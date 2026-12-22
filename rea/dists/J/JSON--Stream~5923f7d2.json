@@ -30,7 +30,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 2,
-        "secs": 25.88,
+        "secs": 25.75,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -42,7 +42,7 @@
         "nok": 0,
         "ok": 111,
         "plan": 111,
-        "secs": 0.53,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -52,28 +52,6 @@
         "nok": 0,
         "ok": 111,
         "plan": 111,
-        "secs": 2.02,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 122,
-        "plan": 122,
-        "secs": 0.56,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/02-t.t",
-      "raku": {
-        "nok": 0,
-        "ok": 122,
-        "plan": 122,
         "secs": 2.12,
         "skip": 0,
         "todo": 0,
@@ -84,9 +62,31 @@
       "cmp": "parity",
       "mutsu": {
         "nok": 0,
+        "ok": 122,
+        "plan": 122,
+        "secs": 0.63,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/02-t.t",
+      "raku": {
+        "nok": 0,
+        "ok": 122,
+        "plan": 122,
+        "secs": 1.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.1,
+        "secs": 0.11,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -96,7 +96,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.75,
+        "secs": 0.85,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -110,10 +110,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "468351f9",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

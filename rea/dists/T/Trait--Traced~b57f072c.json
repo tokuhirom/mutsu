@@ -11,122 +11,7 @@
     "unresolved": []
   },
   "dist": "Trait::Traced",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.3,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/01-sanity.t",
-      "raku": {
-        "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 0.76,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/02-routines.t",
-      "raku": {
-        "first_failure": "Dynamic variable $*W not found",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.46,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/03-stash.t",
-      "raku": {
-        "first_failure": "lang-call cannot invoke object of type 'VMNull' belonging to no language",
-        "nok": 0,
-        "ok": 0,
-        "plan": 28,
-        "secs": 1.16,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 32,
-        "plan": 32,
-        "secs": 0.19,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/04-variables.t",
-      "raku": {
-        "nok": 0,
-        "ok": 32,
-        "plan": 32,
-        "secs": 0.97,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/05-attributes.t",
-      "raku": {
-        "first_failure": "Dynamic variable $*W not found",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.87,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/06-metamodel.t",
-      "raku": {
-        "first_failure": "Dynamic variable $*W not found [at Trait-Traced-1.1.1/t/06-metamodel.t:191]",
-        "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.14,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/07-precomp.t",
-      "raku": {
-        "first_failure": "No such method 'handle' for invocant of type 'Any'",
-        "nok": 0,
-        "ok": 1,
-        "plan": 3,
-        "secs": 1.24,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    }
-  ],
+  "files": [],
   "load": {
     "MetamodelX::Traced::AdHocMethod": "ok",
     "MetamodelX::Traced::AttributeContainer": "ok",
@@ -148,14 +33,14 @@
     "Tracer::File": "ok",
     "Tracer::Memory": "ok",
     "Tracer::Stream": "ok",
-    "Trait::Traced": "ok"
+    "Trait::Traced": "Failed to parse module 'Trait::Traced': An exception X::Undeclared::Symbols occurred while evaluating a BEGIN:"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "468351f9",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -166,12 +51,12 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/T/Trait%3A%3ATraced/Trait%3A%3ATraced%3Aver%3C1.1.1%3E%3Aauth%3Ccpan%3AKAIEPI%3E%3Aapi%3C2%3E.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 34,
-    "baseline_files": 2,
-    "mutsu_assertions": 34,
-    "parity_files": 2,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "1.1.1"

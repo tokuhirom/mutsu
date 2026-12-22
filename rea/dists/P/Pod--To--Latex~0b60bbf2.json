@@ -21,22 +21,23 @@
   "dist": "Pod::To::Latex",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Failed to parse module 'Test::META': Undeclared routine:",
         "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.76,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.27,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/00-meta.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 23.78,
+        "secs": 24.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -48,7 +49,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.05,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,7 +59,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.49,
+        "secs": 0.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -70,10 +71,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "468351f9",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -84,13 +85,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/P/Pod%3A%3ATo%3A%3ALatex/Pod%3A%3ATo%3A%3ALatex%3Aver%3C0.1.1%3E%3Aauth%3Cgithub%3Akalkin%3E.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 2,
     "baseline_files": 2,
-    "mutsu_assertions": 2,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 1,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.1.1"
 }

@@ -36,7 +36,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.75,
+        "secs": 0.72,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -48,7 +48,7 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.06,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,29 +58,30 @@
         "nok": 0,
         "ok": 9,
         "plan": 9,
-        "secs": 0.88,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Failed to parse module 'Test::META': Undeclared routine:",
         "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.51,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/meta.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 23.18,
+        "secs": 23.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -92,7 +93,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.06,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +103,7 @@
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.75,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -114,7 +115,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.07,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -124,7 +125,7 @@
         "nok": 0,
         "ok": 12,
         "plan": 12,
-        "secs": 0.63,
+        "secs": 0.57,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -144,10 +145,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-21",
+    "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "468351f9",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -158,13 +159,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/Auth%3A%3ASASL/Auth%3A%3ASASL%3Aver%3C0.1.1%3E%3Aauth%3Ccpan%3AHANENKAMP%3E.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 36,
     "baseline_files": 5,
-    "mutsu_assertions": 36,
-    "parity_files": 5,
-    "regressed_files": 0
+    "mutsu_assertions": 35,
+    "parity_files": 4,
+    "regressed_files": 1
   },
   "version": "0.1.1"
 }

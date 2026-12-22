@@ -1,14 +1,745 @@
 {
  "by_status": {
   "blocked_dep": 6,
-  "green": 570,
+  "blocked_load": 1,
+  "green": 479,
   "no_baseline": 269,
+  "partial": 68,
+  "red": 22,
   "skipped": 62
  },
  "dataset": "rea-only-v1",
- "dist_parity": 100.0,
+ "dist_parity": 84.2,
  "distributions": 907,
  "failing": [
+  {
+   "baseline": 1,
+   "dist": "CommonMark",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 1,
+   "dist": "Cro::HTTP::Session::Redis",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.7.3"
+  },
+  {
+   "baseline": 1,
+   "dist": "CroX::HTTP::FallbackPassthru",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "DateTime::Extended",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Getopt::ForClass",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.3"
+  },
+  {
+   "baseline": 1,
+   "dist": "Getopt::Long",
+   "passed": 0,
+   "reason": "Undeclared routine:",
+   "status": "red",
+   "version": "0.4.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Hematite",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.10.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Hematite::Middleware::Session",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "HTTP::Supply",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.5.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "META6::bin",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Net::SMTP::Client::Async",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Numeric::Nearest",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.5.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Perl6::Tidy",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.7"
+  },
+  {
+   "baseline": 1,
+   "dist": "Pygments",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "RakuAdvent::WordPress",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "SAT::Solver::MiniSAT",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Shell::Piping",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.11.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Shelve6",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Sparrowdo::Rakudo",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Text::Names",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "UEncoding",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "WebService::SOP",
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.6"
+  },
+  {
+   "baseline": 2,
+   "dist": "Acme::WTF",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Algorithm::SpiralMatrix",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.6.0"
+  },
+  {
+   "baseline": 4,
+   "dist": "ANTLR4",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 3,
+   "dist": "API::Discord",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.6"
+  },
+  {
+   "baseline": 3,
+   "dist": "ArrayHash",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Audio::MIDI::Note",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.001001"
+  },
+  {
+   "baseline": 2,
+   "dist": "Audio::OggVorbis",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 5,
+   "dist": "Auth::SASL",
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "AWS::Session",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.8.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Cofra",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Config::Parser::json",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 4,
+   "dist": "CucumisSextus",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Digest::MurmurHash3",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.5"
+  },
+  {
+   "baseline": 28,
+   "dist": "DNS::Zone",
+   "passed": 27,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Do123",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.4"
+  },
+  {
+   "baseline": 4,
+   "dist": "Documentable",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.0.1"
+  },
+  {
+   "baseline": 105,
+   "dist": "DOM::Tiny",
+   "passed": 104,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Draw2D::Furniture",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Email::Address",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2"
+  },
+  {
+   "baseline": 4,
+   "dist": "Future",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Getopt::Std",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.2"
+  },
+  {
+   "baseline": 4,
+   "dist": "Git::Config",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.7"
+  },
+  {
+   "baseline": 2,
+   "dist": "Haikunator",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 5,
+   "dist": "Hash::MultiValue",
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.7"
+  },
+  {
+   "baseline": 2,
+   "dist": "Hashids",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "HTTP::Request::Supply",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "HTTP::Server::Simple",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 8,
+   "dist": "IO::Glob",
+   "passed": 7,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "jmp",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "10"
+  },
+  {
+   "baseline": 8,
+   "dist": "License::Software",
+   "passed": 7,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.3.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Math::Factorial::Operator",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 5,
+   "dist": "Matrix::Client",
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.7.0"
+  },
+  {
+   "baseline": 5,
+   "dist": "Module::Pod",
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.2"
+  },
+  {
+   "baseline": 3,
+   "dist": "Net::IP",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.1.2"
+  },
+  {
+   "baseline": 3,
+   "dist": "Oddmuse6",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 4,
+   "dist": "OEIS",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Operator::DynvarOr",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Opt::Handler",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.3"
+  },
+  {
+   "baseline": 6,
+   "dist": "Perl6::Documentable",
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "3.0.3"
+  },
+  {
+   "baseline": 7,
+   "dist": "Perl6::TypeGraph",
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.1.3"
+  },
+  {
+   "baseline": 2,
+   "dist": "Pod::To::HTMLBody",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Pod::To::Latex",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.1"
+  },
+  {
+   "baseline": 14,
+   "dist": "Pod::Utilities",
+   "passed": 13,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "ProblemSolver",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Proc::Async::Timeout",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 6,
+   "dist": "Prometheus::Client",
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.4.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Punnable",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 3,
+   "dist": "Rakudo::Slippy::Semilist",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "SAT",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Semaphore::ReadersWriters",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.6.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "Seq::Bounded",
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Shell::Capture",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.4"
+  },
+  {
+   "baseline": 3,
+   "dist": "Slippy::Semilist",
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 18,
+   "dist": "Smack",
+   "passed": 17,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 11,
+   "dist": "SP6",
+   "passed": 10,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Sparrowdo::Cpanm::GitHub",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.4"
+  },
+  {
+   "baseline": 2,
+   "dist": "Sparrowdo::Rvm",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 5,
+   "dist": "String::CamelCase",
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.3"
+  },
+  {
+   "baseline": 9,
+   "dist": "Template::Anti",
+   "passed": 8,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Test::Color",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.001002"
+  },
+  {
+   "baseline": 6,
+   "dist": "Test::Deeply::Relaxed",
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.3"
+  },
+  {
+   "baseline": 7,
+   "dist": "Test::Fuzz",
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.1"
+  },
+  {
+   "baseline": 6,
+   "dist": "Test::Lab",
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.2.0"
+  },
+  {
+   "baseline": 6,
+   "dist": "Time::Crontab",
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "ULID",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Vroom::Reveal",
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 7,
+   "dist": "XML::Rabbit",
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 44,
+   "dist": "XML::XPath",
+   "passed": 42,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.3"
+  },
+  {
+   "baseline": 0,
+   "dist": "Trait::Traced",
+   "passed": 0,
+   "reason": "Trait::Traced: Failed to parse module 'Trait::Traced': An exception X::Undeclared::Symbols occurred while evaluating a BEGIN:",
+   "status": "blocked_load",
+   "version": "1.1.1"
+  },
   {
    "baseline": 0,
    "dist": "App::Perl6LangServer",
@@ -58,19 +789,19 @@
    "version": "0.1"
   }
  ],
- "file_parity": 100.0,
+ "file_parity": 95.1,
  "fixed": [],
- "generated_at": "2026-12-22T00:17:52+00:00",
- "graded": 570,
- "green": 570,
+ "generated_at": "2026-12-22T22:37:45+00:00",
+ "graded": 569,
+ "green": 479,
  "last_green": {
   "ADT": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "AI::NLP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ANTLR4": {
    "date": "2026-12-21",
@@ -81,184 +812,184 @@
    "mutsu_commit": "e0fa77a9"
   },
   "AWS::Pricing": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "AWS::Session": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Acme::Advent::Highlighter": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::Cow6": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::Polyglot::Levenshtein::Damerau": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::Skynet": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::Sudoku": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::Test::Module": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Acme::WTF": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Actor": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Add": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::AhoCorasick": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::BloomFilter": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::DawkinsWeasel": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::Genetic": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::GooglePolylineEncoding": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::Heap::Binary": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::LBFGS": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::Manacher": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::MinMaxHeap": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::NaiveBayes": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::SetUnion": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::SkewHeap": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::SpiralMatrix": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Algorithm::Tarjan": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Algorithm::Trie::libdatrie": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Alma": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Apache::LogFormat": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::FindSource": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Football": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::GTD": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Game::Concentration": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::InstallerMaker::WiX::PreCheck": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Miroku": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::P6Ghq": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Platform": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Pray": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::Squashathons": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::ecogen": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::nm2perl6": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "App::snippet": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ArrayHash": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Astro::Almanac": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "AttrX::Lazy": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "AttrX::PrivateAccessor": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Audio::MIDI::Note": {
    "date": "2026-12-21",
@@ -269,272 +1000,272 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Audio::Taglib::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Auth::SASL": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Avro": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Bailador": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Base58": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Base64": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Base::Any": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Binary::Structured": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Bio::ViennaNGS": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "BioInfo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "BioPerl6": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "BitEnum": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Browser::Open": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Build::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CUID": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cache::Dir": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cache::LRU": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cairo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Calculator": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Canoe": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Carp": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Channel::Pauseable": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CheckedSQL": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Chess": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Clean": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Clifford": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cmark": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cofra": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Color::Scheme": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Colorizable": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CommandLine::Usage": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CommonMark": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "CompUnit::Repository::Github": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CompUnit::Repository::Lib": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CompUnit::Repository::Mask": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CompUnit::Repository::Tar": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CompUnit::Search": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Compress::Brotli": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Concurrent::Channelify": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Concurrent::File::Find": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Config": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Config::Clever": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Config::DataLang::Refine": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Config::Parser::json": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Config::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Context": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cookie::Baker": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Coro::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cro::APIToken": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cro::APIToken::Store::Pg": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cro::H": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Cro::HTTP::Session::Redis": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Cro::ZeroMQ": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CroX::HTTP::FallbackPassthru": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Crust": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crust::Handler::SCGI": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crust::Middleware::Session::Store::DBIish": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crust::Middleware::Syslog": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crypt::RSA": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crypt::Random": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Crypt::TweetNacl": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "CucumisSextus": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Curlie": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DB": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DBDish::ODBC": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DBI::Async": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DBIish::Transaction": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DNS::Zone": {
    "date": "2026-12-21",
@@ -545,84 +1276,84 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Data::DPath6": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Data::ICal": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Data::Section::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Data::Selector": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DateTime::Extended": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "DateTime::Format::LikeGo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DateTime::Format::W3CDTF": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DateTime::Location": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DateTime::Math": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "DateTime::Parse": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Debug::Transput": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Dependency::Sort": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Dictionary::Create": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Digest::BubbleBabble": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Digest::MD5": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Digest::MurmurHash3": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Dist::Helper": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Distribution::Builder::MakeFromJSON": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Distribution::Common": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Distribution::Common::Remote": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Do123": {
    "date": "2026-12-21",
@@ -637,168 +1368,168 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Duo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ENIGMA::Machine": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Email::Address": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Encode": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Excel": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Excel::Text::Template": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::Compare": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::HomeDir": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::LibMagic": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::Path::Resolve": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::Presence": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::Spec::Case": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::Which": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "File::XML::DMARC::Google": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "FileSystem::Capacity": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "FileSystem::Parent": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Finance::CompoundInterest": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Finance::GDAX::API": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Find::Bundled": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "FindBin": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "FindBin::libs": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Flower": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Font::QueryInfo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Future": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "GPGME": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "GTK::Scintilla": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "GTK::Simpler": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Adventure": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Amazing": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Bayes": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Decision": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Numeric": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Quest": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Game::Stats": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Games::Maze": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Games::Wordle": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Gcrypt": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Geo::IP2Location::Lite": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Getopt::Advance": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Getopt::ForClass": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Getopt::Kinoko": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Getopt::Long": {
    "date": "2026-12-21",
@@ -809,116 +1540,116 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Getopt::Subcommands": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Getopt::Tiny": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Git::Config": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Git::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Git::Wrapper": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Gnome::Cairo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Gnome::Gdk3": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Godot::Fun": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Grammar-Common": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Grammar::DiceRolls": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Grammar::HTTP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Grammar::Highlighter": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Grammar::TodoTxt": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "GraphQL": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Graphics::PLplot": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Growl::GNTP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTML::Escape": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTML::Restrict": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Headers": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::MultiPartParser": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::ParseParams": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Parser": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Request::FormData": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Request::Supply": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "HTTP::Router::Blind": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Server::Ogre": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Server::Simple": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "HTTP::Server::Tiny": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "HTTP::Supply": {
    "date": "2026-12-21",
@@ -929,16 +1660,16 @@
    "mutsu_commit": "e0fa77a9"
   },
   "HandleSupplier": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Hash::File": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Hash::Merge": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Hash::MultiValue": {
    "date": "2026-12-21",
@@ -957,556 +1688,556 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Hydrate": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Hyperscript": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "I18N::LangTags": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "I18n::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IConv": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IO::Blob": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IO::Glob": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "IO::Path::Dirstack": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IO::Prompter": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IO::TailFile": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IRC::Async": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Image::RGBA": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Image::RGBA::Text": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Imlib2": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Inform": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Inline::Go": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Intl::BCP47": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Intl::LanguageTag::Simple": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "IoC": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JS::Minify": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSON::Pointer": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSON::Schema": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSON::Stream": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSON::Tiny": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSON::WebToken": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JSONHound": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "JsonC": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LCS::All": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LCS::BV": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LMDB": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LZW::Revolunet": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LendingClub": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LibCurl": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LibUUID": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LibYAML": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LibZip": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Libclang": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Libui": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "License::Software": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Lingua::EN::Numbers::Cardinal": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::EN::Stopwords": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Lipogram": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Palindrome": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Pangram": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Stem::Bulgarian": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Stem::Es": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Stopwords": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::StopwordsISO": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Lingua::Unihan": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Linux-Joystick": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Linux::Process::SignalInfo": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "List::Utils": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Locale::Codes": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Log": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Log::Any": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Log::D": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Log::Minimal": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LogP6": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "LogP6-Writer-Journald": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "META6::Query": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "META6::bin": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "MIME::QuotedPrint": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Magento": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Curves": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Factorial::Operator": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Math::FourierTransform": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Model": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Rmath": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Roman": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::RungeKutta": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::SelfDescriptiveNumbers": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Math::Vector3D": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Matrix::Client": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "MessagePack": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "MetaCPAN::Favorite": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Method::Modifiers": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "MinG": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Module2Rpm::Spec": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Module::Pod": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Mortgage": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "MsgPack": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Music::Engine": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Music::Helpers": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "NCurses": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "NativeHelpers::CBuffer": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::AMQP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::Curl": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::FTP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::HTTP": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::IP": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Net::OSC": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::Osc": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::SMTP::Client::Async": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Net::SOCKS": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::Telnet": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Net::ZMQ": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "November": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Num::HexFloat": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Numeric::Nearest": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Numeric::Pack": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "OAuth2::Client::Google": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "OEIS": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "OLE::Storage_Lite": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Object::Container": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Oddmuse6": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Odoo::Client": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "OpenAPI::Model": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "OpenAPI::Schema::Validate": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "OpenCV": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Operator-grandpa": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Operator::DynvarOr": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Operator::dB": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Operator::defined-alternation": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Operator::grandpa": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Ops::SI": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Opt::Handler": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "P5__DATA__": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "P6TCI": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "P6TK": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PBKDF2": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PDF::Labelmaker": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PKafka": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Package::Updates": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pakku::RecMan::Client": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pakku::Spec": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Parse::Selenese": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pastebin::Pasteee": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Path::Canonical": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Path::Router": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Path::Through": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Path::Util": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PathTools": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pekyll": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Perl6-Math-Quaternion": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Perl6::Documentable": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Perl6::Ecosystem": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Perl6::Maven": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Perl6::Parser": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Perl6::Tidy": {
    "date": "2026-12-21",
@@ -1517,36 +2248,36 @@
    "mutsu_commit": "e0fa77a9"
   },
   "PerlMongers::Hannover": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PerlStore": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::Literate": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::Parser": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::Perl5": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::Render": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::To::BigPage": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::To::Cached": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pod::To::HTMLBody": {
    "date": "2026-12-21",
@@ -1561,24 +2292,24 @@
    "mutsu_commit": "e0fa77a9"
   },
   "PowerNap": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Powerline::Prompt": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Pretty::Table": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Printer::ESCPOS": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "PriorityQueue": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ProblemSolver": {
    "date": "2026-12-21",
@@ -1589,40 +2320,40 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Proc::InvokeEditor": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Proc::More": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Proc::Screen": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ProcStats": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Prometheus::Client": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Prompt::Gruff": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Propius": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Protobuf": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Proxy::Watched": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Punnable": {
    "date": "2026-12-21",
@@ -1633,36 +2364,36 @@
    "mutsu_commit": "e0fa77a9"
   },
   "RDF::Turtle": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "RPG::Base": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "RPi::Device::PiFace": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "RPi::GpioDirect": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "RPi::Wiring::Pi": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Rabble": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Radamsa": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Raku-GitHub-Workflows": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "RakuAdvent::WordPress": {
    "date": "2026-12-21",
@@ -1673,28 +2404,28 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Random::Hawking::Boltzmann": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Reaper::Control": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Redis::Async": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Regex::FuzzyToken": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Repl::Tools": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Router::Boost": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SAT": {
    "date": "2026-12-21",
@@ -1705,60 +2436,60 @@
    "mutsu_commit": "e0fa77a9"
   },
   "SDL2": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SDL2::Raw": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SP6": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "SQL::Lexer": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SVG": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SVG::Plot": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sanity": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Scalar::History": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "ScaleVec": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Scheduler::DRMAA": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Scheduler::DelayBetween": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Search::Dict": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Selenium::WebDriver": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Semantic::Versioning": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Semaphore::ReadersWriters": {
    "date": "2026-12-21",
@@ -1769,16 +2500,16 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Seq::PreFetch": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Serialise::Map": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Serialize::Tiny": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Shell::Capture": {
    "date": "2026-12-21",
@@ -1793,8 +2524,8 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Slang::Predicate": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Slippy::Semilist": {
    "date": "2026-12-21",
@@ -1805,48 +2536,48 @@
    "mutsu_commit": "e0fa77a9"
   },
   "Solstice": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "SortUk": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Soundn::Tina": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparky::Plugin::Hello": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparky::Plugin::Notify::Email": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparky::Plugin::Notify::Telegram": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Archive": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Azure::Web::Cert": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Chef::Client": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Cpanm::GitHub": {
    "date": "2026-12-21",
    "mutsu_commit": "e0fa77a9"
   },
   "Sparrowdo::Goss": {
-   "date": "2026-12-21",
-   "mutsu_commit": "e0fa77a9"
+   "date": "2026-12-22",
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Rakudo": {
    "date": "2026-12-21",
@@ -1854,7 +2585,7 @@
   },
   "Sparrowdo::RemoteFile": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Sparrowdo::Rvm": {
    "date": "2026-12-22",
@@ -1862,35 +2593,35 @@
   },
   "Sparrowform": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Sprockets": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Stache": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Statistics::OutlierIdentifiers": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Stats": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "StrictClass": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "StrictNamedArguments": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "String::CRC32": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "String::CamelCase": {
    "date": "2026-12-22",
@@ -1898,83 +2629,83 @@
   },
   "String::Fold": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "String::Koremutake": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "String::Stream": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "SuperMAIN": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Supply::Folds": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Supply::Timeout": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Swedish::TextDates_sv": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Symbol": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Syndication": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "System::DiskAndUpdatesAlerts": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "System::Stats::CPUsage": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "System::Stats::DISKUsage": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "System::Stats::MEMUsage": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "System::Stats::NETUsage": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TAP::Harness": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TXN::Parser": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TXN::Remarshal": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TagLibC": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TelegramBot": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Temp::Path": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Template::Anti": {
    "date": "2026-12-22",
@@ -1982,43 +2713,43 @@
   },
   "Template::Classic": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Template::Nest": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Term::ANSIColor": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Termbox": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Terminal::ANSI": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Terminal::Caca": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Terminal::Readsecret": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Terminal::Spinners": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Terminal::Table": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Test::Base": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Test::Color": {
    "date": "2026-12-22",
@@ -2034,11 +2765,11 @@
   },
   "Test::Harness": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Test::Inline": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Test::Lab": {
    "date": "2026-12-22",
@@ -2046,47 +2777,47 @@
   },
   "Test::SourceFiles": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TestML": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Texas::To::Uni": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Abbrev": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::BorderedBlock": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Emotion": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Fortune": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Homoglyph": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::LTSV": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Levenshtein::Damerau": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Markdown::Discount": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Names": {
    "date": "2026-12-22",
@@ -2094,31 +2825,31 @@
   },
   "Text::ShellWords": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Sift4": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::TFIdf": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Table::List": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::Table::Simple": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Text::UpsideDown": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Tika": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Time::Crontab": {
    "date": "2026-12-22",
@@ -2126,27 +2857,27 @@
   },
   "Time::Repeat": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Timer::Breakable": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Tinky::Hash": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TinyCC": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Token::Foreign": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Trait::Enum": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Trait::Traced": {
    "date": "2026-12-22",
@@ -2154,23 +2885,23 @@
   },
   "Transit::Network": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TrigPi": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "TweetNacl": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Typesafe::HTML": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Typesafe::XHTML::Writer": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "UEncoding": {
    "date": "2026-12-22",
@@ -2182,35 +2913,35 @@
   },
   "UNIX::Daemonize": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "URL": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "US-ASCII": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "UUID": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Uni63": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Unicode::PRECIS": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Uzu": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Version::Semantic": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Vroom::Reveal": {
    "date": "2026-12-22",
@@ -2218,51 +2949,51 @@
   },
   "WWW::SilverGoldBull": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WWW::vlc::Remote": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WaitGroup": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Web::App::Ballet": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Web::Cache": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Web::RF": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::AWS::S3": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::Discourse": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::FootballData": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::Google::PageRank": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::GoogleDyDNS": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::HazIP": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "WebService::SOP": {
    "date": "2026-12-22",
@@ -2270,23 +3001,23 @@
   },
   "WebSocket": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Win32::Registry::Subkeys": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "X11::Xlib::Raw": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "X::Protocol": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "XML::Parser::Tiny": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "XML::Rabbit": {
    "date": "2026-12-22",
@@ -2294,7 +3025,7 @@
   },
   "XML::Writer": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "XML::XPath": {
    "date": "2026-12-22",
@@ -2302,19 +3033,19 @@
   },
   "Xmav::JSON": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "YAML": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "Zodiac::Chinese": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "epoll": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "jmp": {
    "date": "2026-12-22",
@@ -2322,53 +3053,1237 @@
   },
   "p6-RandomColor": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "pack6": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "panda": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "raku-pod-from-cache": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "sake": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   },
   "wig": {
    "date": "2026-12-22",
-   "mutsu_commit": "e0fa77a9"
+   "mutsu_commit": "468351f9"
   }
  },
  "measured": {
   "date": "2026-12-22",
   "host": "gha-ubuntu24-4c",
-  "mutsu_commit": "e0fa77a9",
+  "mutsu_commit": "468351f9",
   "mutsu_version": "1.0.0",
   "raku_version": "2026.11"
  },
  "previous": {
-  "generated_at": "2026-12-20T20:56:15+00:00",
-  "mutsu_commit": "f43274cb"
+  "generated_at": "2026-12-22T00:17:52+00:00",
+  "mutsu_commit": "e0fa77a9"
  },
- "regressions": [],
- "run_url": "https://github.com/tokuhirom/mutsu/actions/runs/50910945483",
+ "regressions": [
+  {
+   "baseline": 1,
+   "dist": "CommonMark",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 1,
+   "dist": "Cro::HTTP::Session::Redis",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.7.3"
+  },
+  {
+   "baseline": 1,
+   "dist": "CroX::HTTP::FallbackPassthru",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "DateTime::Extended",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Getopt::ForClass",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.3"
+  },
+  {
+   "baseline": 1,
+   "dist": "Getopt::Long",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Undeclared routine:",
+   "status": "red",
+   "version": "0.4.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Hematite",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.10.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Hematite::Middleware::Session",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "HTTP::Supply",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.5.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "META6::bin",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Net::SMTP::Client::Async",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Numeric::Nearest",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.5.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Perl6::Tidy",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.7"
+  },
+  {
+   "baseline": 1,
+   "dist": "Pygments",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "RakuAdvent::WordPress",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "SAT::Solver::MiniSAT",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Shell::Piping",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.11.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "Shelve6",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Sparrowdo::Rakudo",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "Text::Names",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 1,
+   "dist": "UEncoding",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 1,
+   "dist": "WebService::SOP",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "red",
+   "version": "0.0.6"
+  },
+  {
+   "baseline": 2,
+   "dist": "Acme::WTF",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Algorithm::SpiralMatrix",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.6.0"
+  },
+  {
+   "baseline": 4,
+   "dist": "ANTLR4",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 3,
+   "dist": "API::Discord",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.6"
+  },
+  {
+   "baseline": 3,
+   "dist": "ArrayHash",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Audio::MIDI::Note",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.001001"
+  },
+  {
+   "baseline": 2,
+   "dist": "Audio::OggVorbis",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 5,
+   "dist": "Auth::SASL",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "AWS::Session",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.8.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Cofra",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Config::Parser::json",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 4,
+   "dist": "CucumisSextus",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Digest::MurmurHash3",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.5"
+  },
+  {
+   "baseline": 28,
+   "dist": "DNS::Zone",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 27,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Do123",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.4"
+  },
+  {
+   "baseline": 4,
+   "dist": "Documentable",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.0.1"
+  },
+  {
+   "baseline": 105,
+   "dist": "DOM::Tiny",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 104,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Draw2D::Furniture",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Email::Address",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2"
+  },
+  {
+   "baseline": 4,
+   "dist": "Future",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Getopt::Std",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.2"
+  },
+  {
+   "baseline": 4,
+   "dist": "Git::Config",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.7"
+  },
+  {
+   "baseline": 2,
+   "dist": "Haikunator",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 5,
+   "dist": "Hash::MultiValue",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.7"
+  },
+  {
+   "baseline": 2,
+   "dist": "Hashids",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "HTTP::Request::Supply",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "HTTP::Server::Simple",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 8,
+   "dist": "IO::Glob",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 7,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "jmp",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "10"
+  },
+  {
+   "baseline": 8,
+   "dist": "License::Software",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 7,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.3.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Math::Factorial::Operator",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 5,
+   "dist": "Matrix::Client",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.7.0"
+  },
+  {
+   "baseline": 5,
+   "dist": "Module::Pod",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.2"
+  },
+  {
+   "baseline": 3,
+   "dist": "Net::IP",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.1.2"
+  },
+  {
+   "baseline": 3,
+   "dist": "Oddmuse6",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.5"
+  },
+  {
+   "baseline": 4,
+   "dist": "OEIS",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Operator::DynvarOr",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Opt::Handler",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.3"
+  },
+  {
+   "baseline": 6,
+   "dist": "Perl6::Documentable",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "3.0.3"
+  },
+  {
+   "baseline": 7,
+   "dist": "Perl6::TypeGraph",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "2.1.3"
+  },
+  {
+   "baseline": 2,
+   "dist": "Pod::To::HTMLBody",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Pod::To::Latex",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.1"
+  },
+  {
+   "baseline": 14,
+   "dist": "Pod::Utilities",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 13,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "ProblemSolver",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Proc::Async::Timeout",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.2"
+  },
+  {
+   "baseline": 6,
+   "dist": "Prometheus::Client",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.4.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Punnable",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 3,
+   "dist": "Rakudo::Slippy::Semilist",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "SAT",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Semaphore::ReadersWriters",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.6.1"
+  },
+  {
+   "baseline": 4,
+   "dist": "Seq::Bounded",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 3,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "Shell::Capture",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.4"
+  },
+  {
+   "baseline": 3,
+   "dist": "Slippy::Semilist",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 18,
+   "dist": "Smack",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 17,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 11,
+   "dist": "SP6",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 10,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.1"
+  },
+  {
+   "baseline": 2,
+   "dist": "Sparrowdo::Cpanm::GitHub",
+   "last_green": {
+    "date": "2026-12-21",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.4"
+  },
+  {
+   "baseline": 2,
+   "dist": "Sparrowdo::Rvm",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 5,
+   "dist": "String::CamelCase",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.3"
+  },
+  {
+   "baseline": 9,
+   "dist": "Template::Anti",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 8,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.5.2"
+  },
+  {
+   "baseline": 2,
+   "dist": "Test::Color",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.001002"
+  },
+  {
+   "baseline": 6,
+   "dist": "Test::Deeply::Relaxed",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.3"
+  },
+  {
+   "baseline": 7,
+   "dist": "Test::Fuzz",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.2.1"
+  },
+  {
+   "baseline": 6,
+   "dist": "Test::Lab",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.2.0"
+  },
+  {
+   "baseline": 6,
+   "dist": "Time::Crontab",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "1.0.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "ULID",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 2,
+   "dist": "Vroom::Reveal",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 7,
+   "dist": "XML::Rabbit",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 6,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 44,
+   "dist": "XML::XPath",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 42,
+   "reason": "Failed to parse module 'Test::META': Undeclared routine:",
+   "status": "partial",
+   "version": "0.9.3"
+  },
+  {
+   "baseline": 0,
+   "dist": "Trait::Traced",
+   "last_green": {
+    "date": "2026-12-22",
+    "mutsu_commit": "e0fa77a9"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Trait::Traced: Failed to parse module 'Trait::Traced': An exception X::Undeclared::Symbols occurred while evaluating a BEGIN:",
+   "status": "blocked_load",
+   "version": "1.1.1"
+  }
+ ],
+ "run_url": "https://github.com/tokuhirom/mutsu/actions/runs/51161876423",
  "statuses": {
   "6pm": "no_baseline",
   "ADT": "green",
   "AI::Agent": "no_baseline",
   "AI::NLP": "green",
-  "ANTLR4": "green",
-  "API::Discord": "green",
+  "ANTLR4": "partial",
+  "API::Discord": "partial",
   "API::Perspective": "no_baseline",
   "API::USNavalObservatory": "no_baseline",
   "AWS::Pricing": "green",
-  "AWS::Session": "green",
+  "AWS::Session": "partial",
   "Acme::Addslashes": "skipped",
   "Acme::Advent::Highlighter": "green",
   "Acme::Cow6": "green",
@@ -2380,7 +4295,7 @@
   "Acme::Skynet": "green",
   "Acme::Sudoku": "green",
   "Acme::Test::Module": "green",
-  "Acme::WTF": "green",
+  "Acme::WTF": "partial",
   "Acme::ಠ_ಠ": "no_baseline",
   "Actor": "green",
   "Add": "green",
@@ -2399,7 +4314,7 @@
   "Algorithm::NaiveBayes": "green",
   "Algorithm::SetUnion": "green",
   "Algorithm::SkewHeap": "green",
-  "Algorithm::SpiralMatrix": "green",
+  "Algorithm::SpiralMatrix": "partial",
   "Algorithm::Tarjan": "green",
   "Algorithm::Trie::libdatrie": "green",
   "Algorithm::Viterbi": "skipped",
@@ -2439,17 +4354,17 @@
   "App:Ralc": "no_baseline",
   "Archive-Zip-SimpleZip": "skipped",
   "Aria": "no_baseline",
-  "ArrayHash": "green",
+  "ArrayHash": "partial",
   "Astro::Almanac": "green",
   "AttrX::InitArg": "no_baseline",
   "AttrX::Lazy": "green",
   "AttrX::PrivateAccessor": "green",
-  "Audio::MIDI::Note": "green",
-  "Audio::OggVorbis": "green",
+  "Audio::MIDI::Note": "partial",
+  "Audio::OggVorbis": "partial",
   "Audio::Taglib::Simple": "green",
   "Auth::PAM::Simple": "no_baseline",
   "Auth::SAML2": "no_baseline",
-  "Auth::SASL": "green",
+  "Auth::SASL": "partial",
   "Auth::SCRAM": "no_baseline",
   "Auth::SCRAM::Async": "no_baseline",
   "Avolution::Emoji": "no_baseline",
@@ -2497,14 +4412,14 @@
   "Clean": "green",
   "Clifford": "green",
   "Cmark": "green",
-  "Cofra": "green",
+  "Cofra": "partial",
   "Collection-Plugins": "no_baseline",
   "Color::Named": "no_baseline",
   "Color::Scheme": "green",
   "Colorizable": "green",
   "Command::Despatch": "no_baseline",
   "CommandLine::Usage": "green",
-  "CommonMark": "green",
+  "CommonMark": "red",
   "CompUnit::DynamicLib": "no_baseline",
   "CompUnit::Repository::Github": "green",
   "CompUnit::Repository::Lib": "green",
@@ -2519,7 +4434,7 @@
   "Config::Clever": "green",
   "Config::DataLang::Refine": "green",
   "Config::JSON": "no_baseline",
-  "Config::Parser::json": "green",
+  "Config::Parser::json": "partial",
   "Config::Parser::yaml": "no_baseline",
   "Config::Simple": "green",
   "Constants::Net::If": "no_baseline",
@@ -2534,12 +4449,12 @@
   "Cro::APIToken::Store::Pg": "green",
   "Cro::H": "green",
   "Cro::HTTP::Session::Pg": "no_baseline",
-  "Cro::HTTP::Session::Redis": "green",
+  "Cro::HTTP::Session::Redis": "red",
   "Cro::HTTP::Test": "no_baseline",
   "Cro::SSL": "no_baseline",
   "Cro::ZeroMQ": "green",
   "CroX::HTTP::Auth::Munge": "no_baseline",
-  "CroX::HTTP::FallbackPassthru": "green",
+  "CroX::HTTP::FallbackPassthru": "red",
   "CroX::HTTP::Transform::GraphQL": "no_baseline",
   "Crust": "green",
   "Crust::Handler::SCGI": "green",
@@ -2553,7 +4468,7 @@
   "Crypt::RSA": "green",
   "Crypt::Random": "green",
   "Crypt::TweetNacl": "green",
-  "CucumisSextus": "green",
+  "CucumisSextus": "partial",
   "Curlie": "green",
   "DB": "green",
   "DB::Model::Easy": "no_baseline",
@@ -2564,15 +4479,15 @@
   "DBIish::Transaction": "green",
   "DBIx::NamedQueries": "blocked_dep",
   "DEBUG": "no_baseline",
-  "DNS::Zone": "green",
-  "DOM::Tiny": "green",
+  "DNS::Zone": "partial",
+  "DOM::Tiny": "partial",
   "Data::DPath6": "green",
   "Data::ICal": "green",
   "Data::Pretty": "skipped",
   "Data::Section::Simple": "green",
   "Data::Selector": "green",
   "DateTime::DST": "no_baseline",
-  "DateTime::Extended": "green",
+  "DateTime::Extended": "red",
   "DateTime::Format::LikeGo": "green",
   "DateTime::Format::W3CDTF": "green",
   "DateTime::Location": "green",
@@ -2585,15 +4500,15 @@
   "Dictionary::Create": "green",
   "Digest::BubbleBabble": "green",
   "Digest::MD5": "green",
-  "Digest::MurmurHash3": "green",
+  "Digest::MurmurHash3": "partial",
   "Dist::Helper": "green",
   "Distribution::Builder::MakeFromJSON": "green",
   "Distribution::Common": "green",
   "Distribution::Common::Remote": "green",
-  "Do123": "green",
+  "Do123": "partial",
   "Docker::API": "no_baseline",
-  "Documentable": "green",
-  "Draw2D::Furniture": "green",
+  "Documentable": "partial",
+  "Draw2D::Furniture": "partial",
   "Druid": "skipped",
   "Duo": "green",
   "EC::Grammars::DIG": "no_baseline",
@@ -2601,7 +4516,7 @@
   "Ed25519": "no_baseline",
   "Editsrc::Uggedit": "skipped",
   "Electron": "no_baseline",
-  "Email::Address": "green",
+  "Email::Address": "partial",
   "Encode": "green",
   "Excel": "green",
   "Excel::Text::Template": "green",
@@ -2635,7 +4550,7 @@
   "Font::QueryInfo": "green",
   "Foo": "no_baseline",
   "Frinfon": "no_baseline",
-  "Future": "green",
+  "Future": "partial",
   "GGE": "skipped",
   "GIO": "no_baseline",
   "GLib": "no_baseline",
@@ -2656,14 +4571,14 @@
   "Geo::Hash": "no_baseline",
   "Geo::IP2Location::Lite": "green",
   "Getopt::Advance": "green",
-  "Getopt::ForClass": "green",
+  "Getopt::ForClass": "red",
   "Getopt::Kinoko": "green",
-  "Getopt::Long": "green",
-  "Getopt::Std": "green",
+  "Getopt::Long": "red",
+  "Getopt::Std": "partial",
   "Getopt::Subcommands": "green",
   "Getopt::Tiny": "green",
   "Git::Blame": "no_baseline",
-  "Git::Config": "green",
+  "Git::Config": "partial",
   "Git::PurePerl": "no_baseline",
   "Git::Simple": "green",
   "Git::Wrapper": "green",
@@ -2698,23 +4613,23 @@
   "HTTP::ParseParams": "green",
   "HTTP::Parser": "green",
   "HTTP::Request::FormData": "green",
-  "HTTP::Request::Supply": "green",
+  "HTTP::Request::Supply": "partial",
   "HTTP::Router::Blind": "green",
   "HTTP::Server": "skipped",
   "HTTP::Server::Ogre": "green",
-  "HTTP::Server::Simple": "green",
+  "HTTP::Server::Simple": "partial",
   "HTTP::Server::Tiny": "green",
   "HTTP::Signature": "no_baseline",
-  "HTTP::Supply": "green",
-  "Haikunator": "green",
+  "HTTP::Supply": "red",
+  "Haikunator": "partial",
   "HandleSupplier": "green",
   "HarfBuzz::Font::Cairo": "no_baseline",
   "Hash::File": "green",
   "Hash::Merge": "green",
-  "Hash::MultiValue": "green",
-  "Hashids": "green",
-  "Hematite": "green",
-  "Hematite::Middleware::Session": "green",
+  "Hash::MultiValue": "partial",
+  "Hashids": "partial",
+  "Hematite": "red",
+  "Hematite::Middleware::Session": "red",
   "Hinges": "no_baseline",
   "Hydrate": "green",
   "Hyperscript": "green",
@@ -2726,7 +4641,7 @@
   "IO-Compress-Lzma": "skipped",
   "IO-Compress-Lzop": "skipped",
   "IO::Blob": "green",
-  "IO::Glob": "green",
+  "IO::Glob": "partial",
   "IO::Handle::Rollover": "no_baseline",
   "IO::Path::Dirstack": "green",
   "IO::Path::More": "no_baseline",
@@ -2799,7 +4714,7 @@
   "Libarchive": "no_baseline",
   "Libclang": "green",
   "Libui": "green",
-  "License::Software": "green",
+  "License::Software": "partial",
   "Lingua::EN::Numbers::Cardinal": "green",
   "Lingua::EN::Stopwords": "green",
   "Lingua::Lipogram": "green",
@@ -2830,7 +4745,7 @@
   "Logger::ZMQ": "no_baseline",
   "META6::Query": "green",
   "META6::To::Man": "blocked_dep",
-  "META6::bin": "green",
+  "META6::bin": "red",
   "MIME::QuotedPrint": "green",
   "MPD": "no_baseline",
   "MPD::Client": "no_baseline",
@@ -2841,7 +4756,7 @@
   "Math::ChebyshevPolynomial": "skipped",
   "Math::ContinuedFractions": "skipped",
   "Math::Curves": "green",
-  "Math::Factorial::Operator": "green",
+  "Math::Factorial::Operator": "partial",
   "Math::FourierTransform": "green",
   "Math::Model": "green",
   "Math::OddFunctions": "skipped",
@@ -2855,7 +4770,7 @@
   "Math::Vector3D": "green",
   "Matrix::Bot": "no_baseline",
   "Matrix::Bot::Plugin::AutoAcceptInvites": "no_baseline",
-  "Matrix::Client": "green",
+  "Matrix::Client": "partial",
   "MessagePack": "green",
   "MetaCPAN::Favorite": "green",
   "Method::Modifiers": "green",
@@ -2865,7 +4780,7 @@
   "Modular": "skipped",
   "Module2Rpm::Spec": "green",
   "Module::Loader": "no_baseline",
-  "Module::Pod": "green",
+  "Module::Pod": "partial",
   "Module::Toolkit": "no_baseline",
   "MongoDB": "no_baseline",
   "Mortgage": "green",
@@ -2887,7 +4802,7 @@
   "Net::FTPlib": "no_baseline",
   "Net::Ftp": "skipped",
   "Net::HTTP": "green",
-  "Net::IP": "green",
+  "Net::IP": "partial",
   "Net::IRC::Bot": "no_baseline",
   "Net::Jupyter": "no_baseline",
   "Net::LibIDN": "no_baseline",
@@ -2898,33 +4813,33 @@
   "Net::Packet": "skipped",
   "Net::Pcap": "skipped",
   "Net::RCON": "no_baseline",
-  "Net::SMTP::Client::Async": "green",
+  "Net::SMTP::Client::Async": "red",
   "Net::SOCKS": "green",
   "Net::Telnet": "green",
   "Net::XMPP": "skipped",
   "Net::ZMQ": "green",
   "November": "green",
   "Num::HexFloat": "green",
-  "Numeric::Nearest": "green",
+  "Numeric::Nearest": "red",
   "Numeric::Pack": "green",
   "OAuth2::Client::Google": "green",
-  "OEIS": "green",
+  "OEIS": "partial",
   "OLE::Storage_Lite": "green",
   "OO::Schema": "no_baseline",
   "Object::Container": "green",
-  "Oddmuse6": "green",
+  "Oddmuse6": "partial",
   "Odoo::Client": "green",
   "OpenAPI::Model": "green",
   "OpenAPI::Schema::Validate": "green",
   "OpenCV": "green",
   "Operator-grandpa": "green",
-  "Operator::DynvarOr": "green",
+  "Operator::DynvarOr": "partial",
   "Operator::Listcat": "no_baseline",
   "Operator::dB": "green",
   "Operator::defined-alternation": "green",
   "Operator::grandpa": "green",
   "Ops::SI": "green",
-  "Opt::Handler": "green",
+  "Opt::Handler": "partial",
   "P5__DATA__": "green",
   "P6Repl::Helper": "no_baseline",
   "P6SGI": "skipped",
@@ -2952,14 +4867,14 @@
   "PathTools": "green",
   "Pekyll": "green",
   "Perl6-Math-Quaternion": "green",
-  "Perl6::Documentable": "green",
+  "Perl6::Documentable": "partial",
   "Perl6::Ecosystem": "green",
   "Perl6::Literate": "skipped",
   "Perl6::Maven": "green",
   "Perl6::Parser": "green",
-  "Perl6::Tidy": "green",
+  "Perl6::Tidy": "red",
   "Perl6::Tracer": "blocked_dep",
-  "Perl6::TypeGraph": "green",
+  "Perl6::TypeGraph": "partial",
   "PerlMongers::Hannover": "green",
   "PerlStore": "green",
   "Phaser::ATEXIT": "skipped",
@@ -2977,10 +4892,10 @@
   "Pod::To::BigPage": "green",
   "Pod::To::Cached": "green",
   "Pod::To::HTML::Section": "no_baseline",
-  "Pod::To::HTMLBody": "green",
-  "Pod::To::Latex": "green",
+  "Pod::To::HTMLBody": "partial",
+  "Pod::To::Latex": "partial",
   "Pod::To::Pager": "no_baseline",
-  "Pod::Utilities": "green",
+  "Pod::Utilities": "partial",
   "Pod::Weave": "no_baseline",
   "Podviewer": "no_baseline",
   "Pofig": "no_baseline",
@@ -2989,20 +4904,20 @@
   "Pretty::Table": "green",
   "Printer::ESCPOS": "green",
   "PriorityQueue": "green",
-  "ProblemSolver": "green",
-  "Proc::Async::Timeout": "green",
+  "ProblemSolver": "partial",
+  "Proc::Async::Timeout": "partial",
   "Proc::Feed": "no_baseline",
   "Proc::InvokeEditor": "green",
   "Proc::More": "green",
   "Proc::Screen": "green",
   "ProcStats": "green",
-  "Prometheus::Client": "green",
+  "Prometheus::Client": "partial",
   "Prompt::Gruff": "green",
   "Propius": "green",
   "Protobuf": "green",
   "Proxy::Watched": "green",
-  "Punnable": "green",
-  "Pygments": "green",
+  "Punnable": "partial",
+  "Pygments": "red",
   "QM": "no_baseline",
   "Questhub": "no_baseline",
   "RDF::Turtle": "green",
@@ -3014,9 +4929,9 @@
   "Rabble": "green",
   "Radamsa": "green",
   "Raku-GitHub-Workflows": "green",
-  "RakuAdvent::WordPress": "green",
+  "RakuAdvent::WordPress": "red",
   "Rakudo::Perl6::Format": "no_baseline",
-  "Rakudo::Slippy::Semilist": "green",
+  "Rakudo::Slippy::Semilist": "partial",
   "Random::Hawking::Boltzmann": "green",
   "Ranker": "no_baseline",
   "Reaper::Control": "green",
@@ -3026,12 +4941,12 @@
   "Repl::Tools": "green",
   "Result": "no_baseline",
   "Router::Boost": "green",
-  "SAT": "green",
-  "SAT::Solver::MiniSAT": "green",
+  "SAT": "partial",
+  "SAT::Solver::MiniSAT": "red",
   "SDL": "no_baseline",
   "SDL2": "green",
   "SDL2::Raw": "green",
-  "SP6": "green",
+  "SP6": "partial",
   "SQL::Lexer": "green",
   "SSL": "no_baseline",
   "SVG": "green",
@@ -3044,20 +4959,20 @@
   "Search::Dict": "green",
   "Selenium::WebDriver": "green",
   "Semantic::Versioning": "green",
-  "Semaphore::ReadersWriters": "green",
-  "Seq::Bounded": "green",
+  "Semaphore::ReadersWriters": "partial",
+  "Seq::Bounded": "partial",
   "Seq::PreFetch": "green",
   "Serialise::Map": "green",
   "Serialize-Naive": "skipped",
   "Serialize::Naive": "no_baseline",
   "Serialize::Tiny": "green",
-  "Shell::Capture": "green",
-  "Shell::Piping": "green",
-  "Shelve6": "green",
+  "Shell::Capture": "partial",
+  "Shell::Piping": "red",
+  "Shelve6": "red",
   "Slang::AltTernary": "no_baseline",
   "Slang::Predicate": "green",
-  "Slippy::Semilist": "green",
-  "Smack": "green",
+  "Slippy::Semilist": "partial",
+  "Smack": "partial",
   "Solstice": "green",
   "SortUk": "green",
   "Soundn::Tina": "green",
@@ -3070,15 +4985,15 @@
   "Sparrowdo::Chef::Manager": "no_baseline",
   "Sparrowdo::Cordova::OSx::Build": "no_baseline",
   "Sparrowdo::Cordova::OSx::Fortify": "no_baseline",
-  "Sparrowdo::Cpanm::GitHub": "green",
+  "Sparrowdo::Cpanm::GitHub": "partial",
   "Sparrowdo::Cpm": "no_baseline",
   "Sparrowdo::Goss": "green",
   "Sparrowdo::Nginx": "no_baseline",
   "Sparrowdo::Prometheus": "no_baseline",
-  "Sparrowdo::Rakudo": "green",
+  "Sparrowdo::Rakudo": "red",
   "Sparrowdo::RemoteFile": "green",
   "Sparrowdo::Ruby::Bundler": "no_baseline",
-  "Sparrowdo::Rvm": "green",
+  "Sparrowdo::Rvm": "partial",
   "Sparrowdo::Sparrow::Update": "no_baseline",
   "Sparrowdo::VSTS::YAML::Angular::Build": "no_baseline",
   "Sparrowdo::VSTS::YAML::Artifact": "no_baseline",
@@ -3100,7 +5015,7 @@
   "StrictClass": "green",
   "StrictNamedArguments": "green",
   "String::CRC32": "green",
-  "String::CamelCase": "green",
+  "String::CamelCase": "partial",
   "String::Fold": "green",
   "String::Koremutake": "green",
   "String::Stream": "green",
@@ -3129,7 +5044,7 @@
   "Telegram": "no_baseline",
   "TelegramBot": "green",
   "Temp::Path": "green",
-  "Template::Anti": "green",
+  "Template::Anti": "partial",
   "Template::Classic": "green",
   "Template::Nest": "green",
   "Template::Prometheus": "no_baseline",
@@ -3142,14 +5057,14 @@
   "Terminal::Spinners": "green",
   "Terminal::Table": "green",
   "Test::Base": "green",
-  "Test::Color": "green",
-  "Test::Deeply::Relaxed": "green",
+  "Test::Color": "partial",
+  "Test::Deeply::Relaxed": "partial",
   "Test::Diehard": "no_baseline",
-  "Test::Fuzz": "green",
+  "Test::Fuzz": "partial",
   "Test::Harness": "green",
   "Test::Inline": "green",
   "Test::Junkie": "skipped",
-  "Test::Lab": "green",
+  "Test::Lab": "partial",
   "Test::Performance": "no_baseline",
   "Test::SourceFiles": "green",
   "TestML": "green",
@@ -3164,7 +5079,7 @@
   "Text::LTSV": "green",
   "Text::Levenshtein::Damerau": "green",
   "Text::Markdown::Discount": "green",
-  "Text::Names": "green",
+  "Text::Names": "red",
   "Text::ShellWords": "green",
   "Text::Sift4": "green",
   "Text::Slugify": "no_baseline",
@@ -3175,7 +5090,7 @@
   "Text::VimColour": "no_baseline",
   "Tika": "green",
   "Time-Duration": "skipped",
-  "Time::Crontab": "green",
+  "Time::Crontab": "partial",
   "Time::Repeat": "green",
   "Timer::Breakable": "green",
   "Tinky::Hash": "green",
@@ -3185,7 +5100,7 @@
   "Toi": "no_baseline",
   "Token::Foreign": "green",
   "Trait::Enum": "green",
-  "Trait::Traced": "green",
+  "Trait::Traced": "blocked_load",
   "Transit::Network": "green",
   "TrigPi": "green",
   "TweetNacl": "green",
@@ -3194,8 +5109,8 @@
   "Typed::Subroutines": "no_baseline",
   "Typesafe::HTML": "green",
   "Typesafe::XHTML::Writer": "green",
-  "UEncoding": "green",
-  "ULID": "green",
+  "UEncoding": "red",
+  "ULID": "partial",
   "UNIX::Daemonize": "green",
   "URL": "green",
   "US-ASCII": "green",
@@ -3207,7 +5122,7 @@
   "Uzu": "green",
   "Verge::RPC::Client": "no_baseline",
   "Version::Semantic": "green",
-  "Vroom::Reveal": "green",
+  "Vroom::Reveal": "partial",
   "WWW::P6lert": "no_baseline",
   "WWW::SilverGoldBull": "green",
   "WWW::vlc::Remote": "green",
@@ -3224,7 +5139,7 @@
   "WebService::GoogleDyDNS": "green",
   "WebService::HazIP": "green",
   "WebService::Lastfm": "no_baseline",
-  "WebService::SOP": "green",
+  "WebService::SOP": "red",
   "WebService::TelegramBot": "skipped",
   "WebSocket": "green",
   "Webservice::Lastfm": "skipped",
@@ -3237,10 +5152,10 @@
   "X::Protocol": "green",
   "XHTML::Writer": "no_baseline",
   "XML::Parser::Tiny": "green",
-  "XML::Rabbit": "green",
+  "XML::Rabbit": "partial",
   "XML::Signature": "no_baseline",
   "XML::Writer": "green",
-  "XML::XPath": "green",
+  "XML::XPath": "partial",
   "XXX": "skipped",
   "Xmav::JSON": "green",
   "YAML": "green",
@@ -3253,7 +5168,7 @@
   "colomon::App::TagTools": "no_baseline",
   "epoll": "green",
   "ignore": "no_baseline",
-  "jmp": "green",
+  "jmp": "partial",
   "mandelbrot": "no_baseline",
   "p6-RandomColor": "green",
   "p6lert": "no_baseline",
