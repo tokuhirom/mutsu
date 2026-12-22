@@ -889,6 +889,8 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 }
             } else if marks.leading_colons {
                 name_parts::with_leading_empty(&mut fields);
+            } else if marks.trailing_colons {
+                name_parts::with_trailing_empty(&mut fields);
             }
             super::declare_how::add_field(&mut fields, marks.declarator.as_deref(), "class");
             // Field order matches raku: scope, parsed-declarator, name, repr,

@@ -4675,6 +4675,9 @@ pub struct PackageMarks {
     pub colons: bool,
     /// Written `class ::Name`: the name's leading empty part.
     pub leading_colons: bool,
+    /// Written `class Name::`: the name's trailing empty part.
+    #[serde(default)]
+    pub trailing_colons: bool,
     /// The keyword a registered `EXPORTHOW::DECLARE` declarator (`monitor Name { }`), or
     /// a built-in one whose HOW `EXPORTHOW::SUPERSEDE` replaced, declared the package
     /// with: registration resolves the HOW from it, and the RakuAST layer renders it

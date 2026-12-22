@@ -119,6 +119,18 @@ pub fn name_from_parts(parts: Vec<Item>) -> RakuAstNode {
 /// not a plain name (or no field at all) is left alone.
 // Cost: O(k), k = number of parts of the name.
 pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
+    with_empty_edge(fields, false);
+}
+
+/// The empty part after the parts of the `name` field: `class N::` is
+/// `Name.new(Simple("N"), EmptyEdge.new)`.
+// Cost: O(k), k = number of parts of the name.
+pub(super) fn with_trailing_empty(fields: &mut [RakuAstField]) {
+    with_empty_edge(fields, true);
+}
+
+// Cost: O(k), k = number of parts of the name.
+fn with_empty_edge(fields: &mut [RakuAstField], at_end: bool) {
     // The `name` field, or a lone positional one (`Type::Simple`'s name).
     let at = fields
         .iter()
@@ -147,7 +159,11 @@ pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
         },
         _ => return,
     };
-    parts.insert(0, leading_empty());
+    if at_end {
+        parts.push(leading_empty());
+    } else {
+        parts.insert(0, leading_empty());
+    }
     field.value = RakuAstFieldValue::Node(Item::rakuast(Box::new(name_from_parts(parts))));
 }
 
