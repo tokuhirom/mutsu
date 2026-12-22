@@ -625,6 +625,20 @@ impl Interpreter {
             // while the slot holds the real argument.
             let pn = &cf.param_defs[i].name;
             let is_container_param = pn.starts_with('@') || pn.starts_with('%');
+            let v = if is_container_param {
+                // Admitted by `light_named_aggregates_admitted`: the caller's
+                // container itself, de-itemized, as for a plain positional
+                // `@x`/`%x` above.
+                let v = v.deitemize_for_sigil_bind();
+                let sym = match cf.param_name_syms.get(i) {
+                    Some(&sym) => sym,
+                    None => Symbol::intern(pn),
+                };
+                self.bind_light_aggregate_constraint(pn, sym, &v);
+                v
+            } else {
+                v
+            };
             bind_value!(npb.slot, npb.needs_env || is_container_param, v);
         }
         // Surplus positional args are an arity error, all-named signatures
@@ -778,6 +792,16 @@ impl Interpreter {
             }
             if crate::vm::vm_call_eligibility::light_named_copy_param(pd) {
                 self.light_named_copy_unmark(cf, i);
+                continue;
+            }
+            // A plain `@x`/`%x`, positional or `:@x!`, is the caller's
+            // container: a whole `=` stores into it, as on the
+            // positional-light path.
+            if pd.name.starts_with(['@', '%']) {
+                match cf.param_name_syms.get(i) {
+                    Some(sym) => self.lexicals.unmark_readonly_sym(*sym),
+                    None => self.lexicals.unmark_readonly(&pd.name),
+                }
                 continue;
             }
             if !pd.name.is_empty()

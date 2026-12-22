@@ -453,25 +453,28 @@ impl Interpreter {
                 && cf.fingerprint == *cached_fp
             {
                 let base = self.stack.len() - arity_usize;
-                let needs_slow = self.stack[base..].iter().any(|v| {
-                    fn is_guarded(v: &Value) -> bool {
-                        matches!(
-                            v.view(),
-                            ValueView::Array(..)
+                // An out-of-band value for a `:@x!` is no container (those are
+                // guarded below), so only the binder can judge it.
+                let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+                    || self.stack[base..].iter().any(|v| {
+                        fn is_guarded(v: &Value) -> bool {
+                            matches!(
+                                v.view(),
+                                ValueView::Array(..)
                                 | ValueView::Hash(..)
                                 | ValueView::Junction { .. }
                                 // A Slip spreads into the argument list; only the
                                 // slow path flattens it.
                                 | ValueView::Slip(..)
-                        )
-                    }
-                    match v.view() {
-                        // A positional `$var` arg arrives VarRef-wrapped; the
-                        // guard is about the inner value's kind.
-                        ValueView::VarRef { value, .. } => is_guarded(value),
-                        _ => is_guarded(v),
-                    }
-                });
+                            )
+                        }
+                        match v.view() {
+                            // A positional `$var` arg arrives VarRef-wrapped; the
+                            // guard is about the inner value's kind.
+                            ValueView::VarRef { value, .. } => is_guarded(value),
+                            _ => is_guarded(v),
+                        }
+                    });
                 if !needs_slow {
                     let mut args = self.take_args_scratch();
                     args.extend(self.stack.drain(base..));
@@ -1301,15 +1304,14 @@ impl Interpreter {
                     // container; the named light path binds a copy. Decode the
                     // arg sources lazily (only on a named-cache hit) so the
                     // common path pays nothing.
-                    let named_share = self.stack.len() >= arity_usize
-                        && {
-                            let decoded = self.decode_arg_sources(code, arg_sources_idx);
-                            crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
+                    let named_share = self.stack.len() >= arity_usize && {
+                        let decoded = self.decode_arg_sources(code, arg_sources_idx);
+                        crate::vm::vm_call_eligibility::named_light_call_needs_binder(
                             cf,
                             &self.stack[self.stack.len() - arity_usize..],
                             decoded.as_deref(),
                         )
-                        };
+                    };
                     // Junction autothreading happens in the slow dispatch
                     // (maybe_autothread_func_call), which this cache hit
                     // bypasses. A Junction in a positional slot of a mixed
@@ -1435,11 +1437,12 @@ impl Interpreter {
                         // arg-source table to find the caller variable, so decode
                         // it here (only on an otf-cache hit).
                         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
-                        let named_share = crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
-                            &cf,
-                            &args,
-                            decoded_sources.as_deref(),
-                        );
+                        let named_share =
+                            crate::vm::vm_call_eligibility::named_light_call_needs_binder(
+                                &cf,
+                                &args,
+                                decoded_sources.as_deref(),
+                            );
                         // Run the body against the routine's OWN nested-sub
                         // table when it carries one, exactly as the uncached
                         // `compile_and_call_function_def` does (ADR-0019
@@ -2677,7 +2680,7 @@ impl Interpreter {
                 // (roast/S06-multi/positional-vs-named.t).
                 if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
                     && !self.has_multi_candidates_cached_sym(name_sym)
-                    && !crate::vm::vm_call_eligibility::call_shares_container_into_named_scalar_param(
+                    && !crate::vm::vm_call_eligibility::named_light_call_needs_binder(
                         cf,
                         &args,
                         arg_sources.as_deref().map(Vec::as_slice),
