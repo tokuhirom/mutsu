@@ -240,6 +240,67 @@ pub(super) fn named_light_aggregate_args_admitted(
     true
 }
 
+/// A required plain `:@x!` / `:%x!` parameter: untyped, no trait, default,
+/// `where`, shape or sub-signature, and a bare identifier after the sigil. The
+/// named light bind gives it the caller's container, as
+/// [`crate::opcode::FastParamCheck::light_aggregate_sigil`] parameters get
+/// theirs. An omitted optional one seeds a fresh container, which stays with
+/// the general binder.
+// Cost: O(1).
+pub(super) fn is_light_named_aggregate(pd: &crate::ast::ParamDef) -> bool {
+    let mut chars = pd.name.chars();
+    matches!(chars.next(), Some('@' | '%'))
+        && chars.next().is_some_and(char::is_alphabetic)
+        && pd.named
+        && pd.required
+        && !pd.slurpy
+        && !pd.double_slurpy
+        && pd.default.is_none()
+        && pd.type_constraint.is_none()
+        && pd.type_capture.is_none()
+        && pd.where_constraint.is_none()
+        && pd.no_traits()
+        && pd.literal_value.is_none()
+        && pd.sub_signature.is_none()
+        && pd.outer_sub_signature.is_none()
+        && pd.code_signature.is_none()
+        && pd.shape_constraints.is_none()
+}
+
+/// Whether every `:@x!` / `:%x!` parameter of a routine the named light path
+/// serves is given, at THIS call, a container that path may share as it is
+/// ([`light_aggregate_arg_admitted`]). An omitted one is admitted: the light
+/// bind raises the missing-argument error itself. Only in-band `Pair`s are
+/// read, so a call with out-of-band named values asks
+/// [`has_light_named_aggregate`] first.
+// Cost: O(p), p = parameters, plus O(a) for each such parameter, a = arguments.
+pub(super) fn light_named_aggregates_admitted(cf: &CompiledFunction, args: &[Value]) -> bool {
+    cf.param_defs.iter().all(|pd| {
+        if !pd.named || !pd.name.starts_with(['@', '%']) {
+            return true;
+        }
+        let (sigil, key) = pd.name.split_at(1);
+        let sigil = if sigil == "@" { '@' } else { '%' };
+        args.iter()
+            .rev()
+            .find_map(|arg| match arg.unwrap_varref().view() {
+                ValueView::Pair(k, v) if k.as_str() == key => {
+                    Some(light_aggregate_arg_admitted(sigil, v))
+                }
+                _ => None,
+            })
+            .unwrap_or(true)
+    })
+}
+
+/// Whether `cf` has a named `@`/`%` parameter.
+// Cost: O(p), p = parameters.
+pub(super) fn has_light_named_aggregate(cf: &CompiledFunction) -> bool {
+    cf.param_defs
+        .iter()
+        .any(|pd| pd.named && pd.name.starts_with(['@', '%']))
+}
+
 /// One argument of [`positional_light_aggregate_args_admitted`].
 // Cost: O(1).
 pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
