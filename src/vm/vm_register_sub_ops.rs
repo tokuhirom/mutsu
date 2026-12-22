@@ -580,6 +580,26 @@ impl Interpreter {
                 self.block_routine_shadowed_def(key).map(|def| (key, def))
             })
             .flatten();
+            // #22076: the same for a mainline block's `multi` candidate, which
+            // takes a key of its own beside the unit's candidates.
+            let block_multi_before = (scope.is_lexical()
+                && *multi
+                && !*is_export
+                && name_chunk.is_none()
+                && !resolved_name.contains(':')
+                && *mainline_block
+                && self.current_package_is_global()
+                && !self.lexicals.unit_routine_view
+                && !self.enclosing_routine_exists())
+            .then(|| {
+                // The family's definitions, not the table: a second handle on
+                // the table would make the registration copy it.
+                let keys = self.fn_keys_for_base(&resolved_name);
+                let routines = self.types.routines();
+                keys.iter()
+                    .filter_map(|k| routines.function_def(*k).map(|d| (*k, d)))
+                    .collect::<Vec<_>>()
+            });
             let outcome = if let Some(multi_keys) = reused_twin {
                 self.note_registration_callable_id(&self.current_package(), &resolved_name);
                 crate::runtime::registration_sub::SubRegisterOutcome::Installed { multi_keys }
@@ -620,6 +640,17 @@ impl Interpreter {
             }
             if let Some((key, unit_def)) = block_shadow {
                 self.note_block_routine_installed(key, Symbol::intern(&resolved_name), unit_def);
+            }
+            if let Some(before) = block_multi_before
+                && let crate::runtime::registration_sub::SubRegisterOutcome::Installed {
+                    multi_keys,
+                } = &outcome
+            {
+                self.note_block_multi_installed(
+                    multi_keys,
+                    Symbol::intern(&resolved_name),
+                    &before,
+                );
             }
             // A parameter type naming a constant value (`my constant P =
             // C[Int]`) is resolved here, where the constant is assigned, on
