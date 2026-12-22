@@ -1867,6 +1867,7 @@ impl Interpreter {
                     deferred_body_ops,
                     compiled_fns,
                     *role_id,
+                    is_hoisted_shell,
                 )
             )?;
             // A `my role` declared by the EVAL string itself is EVAL-local and

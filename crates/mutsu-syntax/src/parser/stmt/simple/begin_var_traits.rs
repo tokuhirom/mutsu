@@ -24,8 +24,33 @@ use super::begin_at_parse::{UnitBegin, run_unit_begin};
 /// replay the ones the handlers filed through `Variable.block.add_phaser`.
 /// Any other statement is itself alone. `Err` carries the message of a
 /// handler that died: the unit's compile fails at the declaration.
+/// A variable a trait argument declares is a declaration of its own ahead of
+/// them all (#22508).
 // Cost: O(n) besides the loader's run, n = size of the declaration.
-pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String> {
+pub(in crate::parser) fn run_var_traits(mut stmt: Stmt) -> Result<Vec<Stmt>, String> {
+    if crate::parser::in_fragment_parse() || !crate::compile_time_loader::installs_at_parse() {
+        return Ok(vec![stmt]);
+    }
+    let mut out = crate::var_trait_lift::hoist_argument_decls(&mut stmt);
+    for decl in &out {
+        note_declared(decl);
+    }
+    out.extend(apply_var_traits(stmt)?);
+    Ok(out)
+}
+
+/// `decl`'s variable is the scope's from here on, which a trait application
+/// reaches as a `BEGIN` after the declaration does.
+fn note_declared(decl: &Stmt) {
+    if super::in_nested_scope() {
+        super::begin_scope_vars::note_scope_statement(decl);
+    } else {
+        super::begin_at_parse::note_unit_var(decl);
+    }
+}
+
+/// [`run_var_traits`] for a declaration whose trait arguments declare nothing.
+fn apply_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String> {
     let Some((name, applied)) = crate::var_trait_lift::liftable_traits(&stmt, true) else {
         return Ok(vec![stmt]);
     };
@@ -35,22 +60,13 @@ pub(in crate::parser) fn run_var_traits(stmt: Stmt) -> Result<Vec<Stmt>, String>
     // body is a `Sub`, whose traits run once per role (#14532).
     if super::statement_package().is_some()
         || in_role_body()
-        || crate::parser::in_fragment_parse()
-        || !crate::compile_time_loader::installs_at_parse()
         || super::current_scope_is_routine_body()
     {
         return Ok(vec![stmt]);
     }
     let mut decl = stmt.clone();
     crate::var_trait_lift::strip_user_traits(&mut decl);
-    let nested = super::in_nested_scope();
-    // The variable is the scope's from here on, which the application
-    // reaches as a `BEGIN` after the declaration does.
-    if nested {
-        super::begin_scope_vars::note_scope_statement(&decl);
-    } else {
-        super::begin_at_parse::note_unit_var(&decl);
-    }
+    note_declared(&decl);
     let site = crate::var_trait_lift::next_parse_site();
     let is_our = crate::var_trait_lift::declares_our(&stmt);
     let body = crate::var_trait_lift::trait_body(&name, &applied, &site, "Block", is_our);

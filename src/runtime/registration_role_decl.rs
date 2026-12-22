@@ -13,6 +13,9 @@ use crate::ast::ParamDef;
 pub(super) struct RoleDeclCx<'a> {
     pub(super) name: &'a str,
     pub(super) type_params: &'a [String],
+    /// The registration hoisted to the head of the unit, before the
+    /// statements an attribute trait's argument may read have run.
+    pub(super) is_hoisted_shell: bool,
     pub(super) role_is_rw: bool,
     pub(super) role_def: RoleDef,
     /// Attribute names declared in this role body (pre-scan pass).
