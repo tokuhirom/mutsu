@@ -1,0 +1,73 @@
+//! Where a user `infix:<{>` may be taken: rakudo's `$*GOAL` of `'{'` and
+//! `'endargs'`.
+//!
+//! rakudo's `infixstopper` ends an expression at a `{` while the expression is
+//! a control statement's header (`if 1 {`) or a call's arguments (`say 1 {`).
+//! Everywhere else a declared `infix:<{>` is an infix like any other:
+//! `my $x = 1 { 2` applies it, and `say 1 { 2` applies it to the result of
+//! `say 1` (#22962).
+
+thread_local! {
+    /// Whether the expression being parsed ends at a `{`.
+    static ENDS_AT_BRACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// Whether a declared `{` infix was ever looked at on this thread. Only
+    /// then can the goal change what a text parses to.
+    static CONSULTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether `op`, a declared infix symbol, ends the expression being parsed
+/// instead of continuing it.
+// Cost: O(1).
+pub fn stops_expression(op: &str) -> bool {
+    if !op.starts_with('{') {
+        return false;
+    }
+    CONSULTED.with(|c| c.set(true));
+    ENDS_AT_BRACE.with(std::cell::Cell::get)
+}
+
+/// Whether a memoized parse must be kept apart from one of the same text under
+/// the other goal (`parser::memo`). An entry made before any `{` infix was
+/// consulted holds under both goals.
+// Cost: O(1).
+pub fn splits_memo() -> bool {
+    CONSULTED.with(std::cell::Cell::get) && ENDS_AT_BRACE.with(std::cell::Cell::get)
+}
+
+/// Whether `rest`, what follows a call's arguments, begins with a declared
+/// `{` infix, which then takes the whole call as its left operand.
+// Cost: O(i), i = declared infix operators in scope; O(1) unless `rest` is at
+// a `{`.
+pub fn infix_follows(rest: &str) -> bool {
+    rest.starts_with('{')
+        && as_statement(|| {
+            crate::parser::stmt::simple::match_user_declared_infix_symbol_op(rest).is_some()
+        })
+}
+
+/// Run `parse` with the goal set to `ends`, and restore the enclosing goal.
+// Cost: O(1) besides `parse`.
+fn with_goal<T>(ends: bool, parse: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ENDS_AT_BRACE.with(|g| g.set(self.0));
+        }
+    }
+    let _restore = Restore(ENDS_AT_BRACE.with(|g| g.replace(ends)));
+    parse()
+}
+
+/// Run `parse` as a control statement's header or a call's arguments, which
+/// end at a `{`.
+// Cost: O(1) besides `parse`.
+pub fn ending_at_brace<T>(parse: impl FnOnce() -> T) -> T {
+    with_goal(true, parse)
+}
+
+/// Run `parse` as a statement, which has no goal of its own.
+// Cost: O(1) besides `parse`.
+pub fn as_statement<T>(parse: impl FnOnce() -> T) -> T {
+    with_goal(false, parse)
+}

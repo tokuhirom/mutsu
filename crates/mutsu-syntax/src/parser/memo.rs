@@ -54,7 +54,10 @@ pub(super) struct MemoStats {
 ///   same address with the same length (#12065: `native('c', v6)` read back for
 ///   `native('m', v6)`). The soundness no longer depends on every call site
 ///   remembering to open a generation around its own scratch buffer.
-pub(super) type MemoKey = (u64, usize, usize);
+///
+/// The last component is the brace goal (`expr::precedence::brace_goal`), under
+/// which the same text can end earlier.
+pub(super) type MemoKey = (u64, usize, usize, bool);
 
 /// The parse generation in force and the live buffer it covers, as a half-open
 /// address range. Outside any parse the range is empty, so nothing is keyed.
@@ -147,7 +150,12 @@ pub(in crate::parser) fn memo_key(input: &str) -> Option<MemoKey> {
     // A leaked region is never freed, so its addresses are unique forever.
     if (start >= scope.start && end <= scope.end) || super::primary::is_within_leaked_region(input)
     {
-        Some((scope.generation, start, input.len()))
+        Some((
+            scope.generation,
+            start,
+            input.len(),
+            super::expr::precedence::brace_goal::splits_memo(),
+        ))
     } else {
         None
     }
@@ -159,7 +167,11 @@ pub(in crate::parser) fn memo_key(input: &str) -> Option<MemoKey> {
 /// the same `(ptr, len)`.
 // Cost: as `memo_key`.
 pub(in crate::parser) fn record_key(input: &str) -> MemoKey {
-    memo_key(input).unwrap_or((u64::MAX, input.as_ptr() as usize, input.len()))
+    // A record names a place in the text, whichever goal is in force.
+    match memo_key(input) {
+        Some((generation, start, len, _)) => (generation, start, len, false),
+        None => (u64::MAX, input.as_ptr() as usize, input.len(), false),
+    }
 }
 
 /// A thread-local memoization table for parser results.

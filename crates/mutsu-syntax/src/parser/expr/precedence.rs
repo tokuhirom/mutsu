@@ -21,6 +21,7 @@ use super::precedence_meta_ops::{
 };
 
 mod assign;
+pub(in crate::parser) mod brace_goal;
 mod chain_cmp;
 mod comparison;
 mod custom_infix;
@@ -33,6 +34,7 @@ mod logic;
 mod logic2;
 mod logic_worry;
 mod operands;
+mod sequential_comma;
 mod ternary;
 
 // ---- Re-exports preserving each public function's original visibility ----

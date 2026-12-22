@@ -78,6 +78,20 @@ fn condition_has_assignment_tail(rest: &str) -> bool {
 }
 
 fn condition_expr(input: &str) -> PResult<'_, Expr> {
+    header_expr(input, condition_expr_inner)
+}
+
+/// Parse a control statement's header with `parse`: it ends at the `{` of the
+/// block, whatever user `infix:<{>` is in scope (#22962).
+// Cost: O(1) besides `parse`.
+fn header_expr<'a>(
+    input: &'a str,
+    parse: impl FnOnce(&'a str) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
+    crate::parser::expr::precedence::brace_goal::ending_at_brace(|| parse(input))
+}
+
+fn condition_expr_inner(input: &str) -> PResult<'_, Expr> {
     match expression(input) {
         Ok((rest, cond)) => {
             let (tail, _) = ws(rest)?;
