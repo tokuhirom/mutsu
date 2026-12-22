@@ -116,12 +116,14 @@ impl Interpreter {
     ///
     /// The batch's elements are bound as the bind prefix this replaces bound
     /// them (`for_multi_slot`): a `Proxy` fetched, a container read through,
-    /// the value itemized as a `$` store is. Each name is marked readonly, as
+    /// the value itemized as a `$` store is, and an `@` parameter bound to
+    /// the element's list. Each `$` name is marked readonly, as
     /// the prefix marked it, so a write in the body raises as before, and is
     /// mirrored into the env while a run-time name lookup could reach it. A
     /// batch shorter than the parameters raises rakudo's "Too few
     /// positionals" before anything is bound.
-    // Cost: O(p), p = parameters, plus a Proxy element's FETCH.
+    // Cost: O(p), p = parameters, plus a Proxy element's FETCH and, for
+    // an `@` parameter, a non-array element's `.list`.
     pub(super) fn set_loop_item(
         &mut self,
         names: &[(Symbol, Symbol)],
@@ -155,13 +157,22 @@ impl Interpreter {
             } else {
                 elem.clone()
             };
-            let value = Self::itemize_scalar_store_value(value.deref_container());
             let slot = base + i;
             let (sym, hidden) = names[i];
+            let array = sym.with_str(|name| name.starts_with('@'));
+            let value = if array {
+                self.deitemize_for_bind(value)?
+            } else {
+                Self::itemize_scalar_store_value(value.deref_container())
+            };
             if mirror {
                 self.env_mut().insert_sym(sym, value.clone());
             }
             self.locals[slot] = value;
+            // An `@` parameter is an array of its own, never a readonly name.
+            if array {
+                continue;
+            }
             // A statement-form write checks the name, an expression-form one
             // (`do for ... { $a = 9 }`) the slot's own name.
             self.lexicals

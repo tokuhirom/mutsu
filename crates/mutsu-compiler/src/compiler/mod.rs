@@ -4463,7 +4463,20 @@ impl Compiler {
                 self.note_declared_local(&name);
             }
         } else if Self::is_simple_scalar_store_name(&name) {
-            self.code.note_declared_local(&name);
+            if pd.type_constraint.is_none()
+                && pd.type_capture.is_none()
+                && let Some(tc) = pd.assignment_type_constraint()
+            {
+                // `$x is copy`: its fresh container is `of Any`, which the
+                // binder records in the callee frame. Bake it like
+                // `my Any $x`, so a store need not find the record by name.
+                let tc_idx = self.code.add_constant(Value::str(tc.to_string()));
+                self.code.note_declared_constraint(&name, tc);
+                self.code
+                    .note_declared_constraint_text(&name, tc_idx, true, false);
+            } else {
+                self.code.note_declared_local(&name);
+            }
         } else {
             self.note_declared_local(&name);
         }
