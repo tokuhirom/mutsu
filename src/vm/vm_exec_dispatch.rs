@@ -6198,9 +6198,8 @@ impl Interpreter {
                             .any(|a| a.name == spec.decl.name && a.sigil == spec.decl.sigil)
                             || class_def.class_level_attrs.contains_key(&spec.decl.name)
                     })
+                    || self.package_body_accepts_attributes()
                 {
-                    *ip += 1;
-                } else if self.package_body_accepts_attributes() {
                     *ip += 1;
                 } else {
                     let val = spec.error.clone();

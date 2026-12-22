@@ -99,13 +99,9 @@ pub(super) fn early_uses(stmts: &[Stmt]) -> Vec<EarlyUse> {
 /// Adds the routines `stmts` declares in its own list.
 // Cost: O(s), s = statements of the list.
 fn declared_in_list(stmts: &[Stmt], into: &mut HashSet<String>) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } => {
-                into.insert(bare_name(name.as_str()).to_string());
-            }
-            crate::ast::sequence!(body) => declared_in_list(body, into),
-            _ => {}
+    for stmt in crate::ast::scope_members(stmts) {
+        if let Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } = stmt {
+            into.insert(bare_name(name.as_str()).to_string());
         }
     }
 }
