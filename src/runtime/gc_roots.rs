@@ -128,10 +128,12 @@ impl Interpreter {
             match state {
                 ForLoopResumeState::List {
                     items,
+                    live,
                     body_stack,
                     collected,
                     ..
                 } => {
+                    visit_opt(visitor, live);
                     visit_slice(visitor, items);
                     visit_slice(visitor, body_stack);
                     visit_slice(visitor, collected);

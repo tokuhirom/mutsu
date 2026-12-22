@@ -377,6 +377,7 @@ mod vm_for_loop_lazy;
 mod vm_for_loop_list_kernel;
 mod vm_for_loop_map_grep;
 mod vm_for_loop_param_restore;
+mod vm_for_loop_resume;
 mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
@@ -806,6 +807,7 @@ mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
+mod vm_spec_loop_run;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]

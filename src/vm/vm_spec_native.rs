@@ -17,8 +17,8 @@
 //! lives in the Rust loop.
 
 use super::vm_spec_body::{MAX_SPEC_LOCALS, SpecBody};
-use super::vm_spec_body_loop::LoopRun;
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
+use super::vm_spec_loop_run::LoopRun;
 use super::vm_spec_run::SpecStores;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
