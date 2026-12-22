@@ -48,6 +48,9 @@ enum ValueCheck {
         cmp: TopicIntCompare,
         constraint: String,
     },
+    /// The argument must equal the value parameter `param` is written as
+    /// (`multi fact(0)`), its type already answered by the key.
+    Literal { arg: usize, param: usize },
 }
 
 struct ProgramStep {
@@ -79,8 +82,9 @@ impl StageProgram {
             .map(|step| &step.def)
     }
 
-    /// Whether every value check is an inline WhateverCode `where` or a
-    /// subset's single integer comparison ([`ValueCheck::IntCompare`]); no
+    /// Whether every value check is an inline WhateverCode `where`, a
+    /// subset's single integer comparison ([`ValueCheck::IntCompare`]) or a
+    /// comparison with a literal; no
     /// other `subset` predicate, which may be any user block. The multi light
     /// call (`vm_multi_plan_light_call`) runs such a program and may still
     /// fall back to the generic path, which runs the checks again; it takes
@@ -88,9 +92,14 @@ impl StageProgram {
     // Cost: O(s·k), s = steps, k = checks per step.
     pub(crate) fn checks_are_inline_wheres(&self) -> bool {
         self.steps.iter().all(|step| {
-            step.checks
-                .iter()
-                .all(|check| matches!(check, ValueCheck::Where { .. } | ValueCheck::IntCompare { .. }))
+            step.checks.iter().all(|check| {
+                matches!(
+                    check,
+                    ValueCheck::Where { .. }
+                        | ValueCheck::IntCompare { .. }
+                        | ValueCheck::Literal { .. }
+                )
+            })
         })
     }
 }
@@ -455,6 +464,16 @@ impl Interpreter {
                         Some(holds) => holds,
                         None => self.type_matches_value_checked(constraint, &value)?,
                     };
+                    if !holds {
+                        return Ok(false);
+                    }
+                }
+                ValueCheck::Literal { arg, param } => {
+                    // The general matcher's own comparison.
+                    let holds = param_defs[*param]
+                        .literal_value
+                        .as_ref()
+                        .is_some_and(|literal| split_general::check_operand(&args[*arg]) == *literal);
                     if !holds {
                         return Ok(false);
                     }

@@ -112,10 +112,12 @@ impl Interpreter {
         // A type-deterministic family's winner comes from the key alone; a
         // value-dependent one's from its stage program, which has already
         // checked the winner's `where` clauses (`vm_multi_plan_light_call`).
-        // A program-picked winner's constraints were all checked by its stage
-        // program, so it binds without checking them again (ADR-18580 D2).
+        // Either way the winner's constraints hold: its stage program checked
+        // them, or the resolution recorded under this key did and only the
+        // type and the definedness of an argument decide them. So it binds
+        // without checking them again (ADR-18580 D2).
         let (hit, trust) = match typed {
-            Some(Some(hit)) => (hit, super::vm_call_eligibility::LightBindTrust::None),
+            Some(Some(hit)) => (hit, super::vm_call_eligibility::LightBindTrust::Constraints),
             Some(None) => return Ok(false),
             None => {
                 match self.multi_plan_light_winner(
