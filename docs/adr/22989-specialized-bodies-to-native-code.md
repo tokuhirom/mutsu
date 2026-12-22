@@ -1,6 +1,6 @@
 # ADR-22989: Specialized bodies run as native code with unboxed locals, enter each other directly, and inline small callees
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-22)
 - Date: 2026-12-22
 - Issue: [#22989](https://github.com/tokuhirom/mutsu/issues/22989), for
   [#21074](https://github.com/tokuhirom/mutsu/issues/21074) (Anton's application benchmarks)
