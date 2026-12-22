@@ -77,6 +77,10 @@ pub struct SignatureVar {
     /// list is a signature, so `is rw` / `is raw` / `is copy` / `is readonly`
     /// decide how a `:=` bind treats the element.
     pub param_trait: Option<ParamTrait>,
+    /// `$a is default(1)`: the element's container default, as the variable
+    /// trait gives it to `my $a is default(1)`.
+    #[serde(default)]
+    pub container_default: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -102,6 +106,7 @@ impl SignatureVar {
             sigilless: false,
             literal_value: None,
             param_trait: None,
+            container_default: None,
         }
     }
 

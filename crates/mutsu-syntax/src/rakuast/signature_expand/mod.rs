@@ -93,7 +93,8 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
             .per_var_type_constraint
             .clone()
             .or_else(|| type_constraint.clone());
-        let expr = if let Some(def_expr) = group_default_expr {
+        let container_default = dvar.container_default.as_ref().or(group_default_expr.as_ref());
+        let expr = if let Some(def_expr) = container_default {
             dvar.default.clone().unwrap_or_else(|| def_expr.clone())
         } else if let Some(default) = &dvar.default {
             default.clone()
@@ -104,7 +105,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
         } else {
             native_type_default(&effective_tc)
         };
-        let traits = if let Some(def_expr) = group_default_expr {
+        let traits = if let Some(def_expr) = container_default {
             vec![("default".to_string(), Some(def_expr.clone()))]
         } else {
             Vec::new()
@@ -405,7 +406,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         let mut custom_traits = Vec::new();
         // `my ($a, $b) is default(D) = ...`: the group trait applies to every
         // element, through the same variable trait the bare form uses.
-        if let Some(def_expr) = &decl.group_default {
+        if let Some(def_expr) = dvar.container_default.as_ref().or(decl.group_default.as_ref()) {
             custom_traits.push(("default".to_string(), Some(def_expr.clone())));
         }
         let decl = Stmt::VarDecl {

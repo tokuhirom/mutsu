@@ -16,14 +16,27 @@ use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 pub(super) fn parse_element_traits<'a>(
     input: &'a str,
     name: &str,
-) -> Result<(&'a str, Option<ParamTrait>), PError> {
+) -> Result<(&'a str, (Option<ParamTrait>, Option<crate::ast::Expr>)), PError> {
     let mut r = input;
     let mut found = None;
+    let mut container_default = None;
     while let Some(after_is) = keyword("is", r) {
         let Ok((after_ws, _)) = ws1(after_is) else {
             break;
         };
         let (after_name, trait_name) = ident(after_ws)?;
+        // `$a is default(1)`: the variable trait of the element's container.
+        if trait_name == "default"
+            && let Some(after_paren) = after_name.strip_prefix('(')
+        {
+            let (after, _) = ws(after_paren)?;
+            let (after, value) = crate::parser::expr::expression(after)?;
+            let (after, _) = ws(after)?;
+            let (after, _) = parse_char(after, ')')?;
+            container_default = Some(value);
+            r = ws(after)?.0;
+            continue;
+        }
         let t = match trait_name.as_str() {
             "rw" => ParamTrait::Rw,
             "raw" => ParamTrait::Raw,
@@ -46,7 +59,7 @@ Can only use 'is rw' on a scalar ('$' sigil) parameter, not '{name}'"
         let (after, _) = ws(after_name)?;
         r = after;
     }
-    Ok((r, found))
+    Ok((r, (found, container_default)))
 }
 
 /// Collect the flattened targets and the source nesting of a declaration group.
@@ -87,6 +100,7 @@ pub(super) fn collect_nested_group_vars<'a>(
                 sigilless: true,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
             members.push(SignatureGroup::Var(vars.len() - 1));
             r = r2;
@@ -111,6 +125,7 @@ pub(super) fn collect_nested_group_vars<'a>(
                     sigilless: false,
                     literal_value: None,
                     param_trait: None,
+                    container_default: None,
                 });
                 members.push(SignatureGroup::Var(vars.len() - 1));
                 r = r2;

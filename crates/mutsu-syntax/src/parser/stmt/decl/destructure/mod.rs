@@ -435,6 +435,7 @@ fn written_group<'a>(
                     sigilless: false,
                     literal_value: None,
                     param_trait: None,
+                    container_default: None,
                 });
                 group_shape.push(SignatureGroup::Var(vars.len() - 1));
                 r = after_tc_ws;
@@ -464,6 +465,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             let (after, _) = ws(after)?;
@@ -501,6 +503,7 @@ fn written_group<'a>(
                 sigilless: true,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -529,6 +532,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: Some(lit_expr),
                 param_trait: None,
+                container_default: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -570,7 +574,8 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, param_trait) = parse_element_traits(r2, &display_name)?;
+            let (r2, (param_trait, container_default)) =
+                parse_element_traits(r2, &display_name)?;
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
@@ -606,6 +611,7 @@ fn written_group<'a>(
                 sigilless: false,
                 literal_value: None,
                 param_trait,
+                container_default,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
 
@@ -672,6 +678,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
                 sigilless: param.sigilless,
                 literal_value: None,
                 param_trait: None,
+                container_default: None,
             });
         }
         pending.extend(nested.into_iter().rev());
@@ -688,6 +695,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
             sigilless: false,
             literal_value: None,
             param_trait: None,
+            container_default: None,
         });
     }
     let shape = (0..vars.len()).map(SignatureGroup::Var).collect();
