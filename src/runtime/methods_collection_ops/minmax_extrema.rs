@@ -12,7 +12,15 @@ impl Interpreter {
         by: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
         // Every member of a `Setty` has the same value (`self.pairs`).
-        if matches!(target.view(), ValueView::Set(..)) {
+        let setty = match target.view() {
+            ValueView::Set(..) => true,
+            // A user class composing `Setty` answers its own `pairs`.
+            ValueView::Instance { class_name, .. } => {
+                by.is_none() && self.class_does_role(&class_name.resolve(), "Setty")
+            }
+            _ => false,
+        };
+        if setty {
             return self.call_method_with_values(target, "pairs", Vec::new());
         }
         if crate::builtins::methods_0arg::is_value_lazy(&target) {
