@@ -298,6 +298,52 @@ fn core_infix_word_level(name: &str) -> Option<i32> {
     }
 }
 
+/// Parse one application of a user-declared `infix:<word>` operator, or of
+/// the negate metaoperator over one (`1 !same-as 2`), folding it into `left`;
+/// see [`try_custom_infix_word_plain`].
+// Cost: O(n), n = length of the operand.
+pub fn try_custom_infix_word<'a>(
+    r: &'a str,
+    left: &mut Expr,
+    min_level: i32,
+    max_level: i32,
+    operand: &dyn Fn(&str) -> PResult<'_, Expr>,
+) -> Result<Option<&'a str>, PError> {
+    // `1 !same-as 2`: the negate metaoperator over a declared infix (#22962).
+    if let Some(negated) = r.strip_prefix('!')
+        && !negated.starts_with(['!', '='])
+        && parse_custom_infix_word(negated)
+            .is_some_and(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(&name))
+    {
+        let Some(rest) = try_custom_infix_word_plain(negated, left, min_level, max_level, operand)?
+        else {
+            return Ok(None);
+        };
+        *left = Expr::Unary {
+            op: crate::token_kind::TokenKind::Bang,
+            expr: Box::new(std::mem::replace(
+                left,
+                Expr::Literal(crate::ast::Literal::NIL),
+            )),
+            word: false,
+        };
+        return Ok(Some(rest));
+    }
+    // `1 Sfoo 2`: the sequential metaoperator over a declared infix is the
+    // infix itself (mutsu never runs an infix in parallel).
+    let user_infix = |s: &str| {
+        parse_custom_infix_word(s)
+            .filter(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(name))
+    };
+    if let Some(sequential) = r.strip_prefix('S')
+        && user_infix(r).is_none()
+        && user_infix(sequential).is_some()
+    {
+        return try_custom_infix_word_plain(sequential, left, min_level, max_level, operand);
+    }
+    try_custom_infix_word_plain(r, left, min_level, max_level, operand)
+}
+
 /// Parse one application of a user-declared `infix:<word>` operator, folding it
 /// into `left`. Returns `Ok(None)` when `r` does not open with a custom infix
 /// word whose precedence level falls in `(min_level, max_level]` — with `None`
@@ -312,7 +358,8 @@ fn core_infix_word_level(name: &str) -> Option<i32> {
 /// [`PREC_SEQUENCE`](crate::parser::stmt::simple::PREC_SEQUENCE) with `is looser`).
 ///
 /// `operand` parses the right-hand operand at the calling layer's tighter level.
-pub fn try_custom_infix_word<'a>(
+// Cost: O(n), n = length of the operand.
+fn try_custom_infix_word_plain<'a>(
     r: &'a str,
     left: &mut Expr,
     min_level: i32,

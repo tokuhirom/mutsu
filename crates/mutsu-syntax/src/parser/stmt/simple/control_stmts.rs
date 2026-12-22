@@ -691,6 +691,19 @@ fn block_phaser_modifier(rest: &str, bare: bool, stmt: Stmt) -> PResult<'_, Stmt
     if bare {
         return Ok((rest, stmt));
     }
+    // `INIT { 1 } andthen 2`: the phaser is the infix's left operand, which
+    // the expression statement reads (#22962).
+    // A `BEGIN`/`CHECK` ran while it was parsed, so it is never re-read.
+    if !matches!(
+        stmt,
+        Stmt::Phaser {
+            kind: PhaserKind::Begin | PhaserKind::Check,
+            ..
+        }
+    ) && starts_with_infix_operand_marker(rest.trim_start_matches([' ', '\t']))
+    {
+        return Err(PError::expected("statement (phaser is an infix operand)"));
+    }
     crate::parser::stmt::same_line_modifier(rest, stmt)
 }
 

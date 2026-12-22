@@ -166,6 +166,24 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             )?;
             return parse_statement_modifier(rest, stmt);
         }
+        if meta == "reduce"
+            && let Some(routine) = op.strip_prefix('&').filter(|r| !r.is_empty())
+            && matches!(var_expr, Expr::Var(_))
+        {
+            // `$x [&g]= 2` is `$x = $x [&g] 2`.
+            let call = Expr::CallOn {
+                target: Box::new(Expr::CodeVar(routine.to_string())),
+                args: vec![var_expr.clone(), rhs],
+            };
+            let assign = super::written_assignment(var_expr, call);
+            return parse_statement_modifier(rest, Stmt::Expr(assign));
+        }
+        if meta == "reduce" {
+            // `$a [&]= 2`: an infix with no compound form of its own applies
+            // as a routine.
+            let assign = super::written_routine_compound_assignment(var_expr, op, rhs)?;
+            return parse_statement_modifier(rest, Stmt::Expr(assign));
+        }
         if let Some(kind) = crate::ast::parsed::BracketedMeta::from_spelling(&meta) {
             let depth = u8::try_from(bracket_depth)
                 .map_err(|_| PError::expected("a bracketed infix nested at most 255 levels"))?;
@@ -388,6 +406,14 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     crate::parser::stmt::word_logical_split::seed_read_expr(&name_for_seed),
                 )?;
             return parse_statement_modifier(r_final, stmt);
+        }
+        // `@a .= [1]`: a postcircumfix as the call (#22962).
+        if stripped.starts_with(['[', '{', '<', '('])
+            && !stripped.starts_with("<<")
+            && !stripped.starts_with("<=")
+        {
+            let (r, expr) = crate::parser::expr::parse_dot_assign(stripped, var_expr)?;
+            return parse_statement_modifier(r, Stmt::Expr(expr));
         }
         let (r, method_name) = take_while1(stripped, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'

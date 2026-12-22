@@ -14,6 +14,63 @@ type ForParams = (
 /// Returns `(param, param_def, params, rw_block)`.
 /// `rw_block` is `true` when `<->` is used instead of `->`.
 pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
+    let written = parse_for_params_written(input);
+    if let Ok((r, _)) = &written
+        && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
+    {
+        return written;
+    }
+    match general_for_params(input) {
+        Some(general) => Ok(general),
+        None => written,
+    }
+}
+
+/// Pointy parameters the dedicated reader below does not know
+/// (`-> Int { }`, `-> :$a { }`, `-> \a = 1 { }`, #22962), read by the general
+/// signature parser; `None` unless they run up to the block.
+// Cost: O(n), n = bytes of the signature.
+fn general_for_params(input: &str) -> Option<(&str, ForParams)> {
+    let rw_block = input.starts_with("<->");
+    let stripped = if rw_block {
+        &input[3..]
+    } else {
+        input.strip_prefix("->")?
+    };
+    let (r, _) = ws(stripped).ok()?;
+    let (r, defs) = super::super::parse_param_list_pub(r).ok()?;
+    if defs.iter().any(|p| p.is_invocant) {
+        return None;
+    }
+    let (r, _) = ws(r).ok()?;
+    let (r, _) = match r.strip_prefix("-->") {
+        Some(after) => super::super::parse_return_type_annotation_pub(after).ok()?,
+        None => (r, Default::default()),
+    };
+    let (r, _) = ws(r).ok()?;
+    if !r.starts_with('{') {
+        return None;
+    }
+    if defs.is_empty() {
+        // `-> --> Int { }`
+        return Some((r, (None, None, Vec::new(), Vec::new(), rw_block, true)));
+    }
+    let any_rw = rw_block || defs.iter().any(|p| p.traits.iter().any(|t| t == "rw"));
+    // A sigilless name is marked as the dedicated reader marks it.
+    let names = defs
+        .iter()
+        .map(|p| {
+            if p.sigilless {
+                format!("\\{}", p.name)
+            } else {
+                p.name.clone()
+            }
+        })
+        .collect();
+    Some((r, (None, None, names, defs, any_rw, false)))
+}
+
+fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
     fn skip_pointy_return_type<'a>(mut r: &'a str) -> PResult<'a, ()> {
         let (r2, _) = ws(r)?;
         r = r2;

@@ -397,7 +397,13 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     let brace = rest;
     let (role_full_name, package_depth) = super::super::simple::role_full_name(&name);
     let role_body = super::super::simple::enter_role_body(role_full_name, package_depth);
-    let (rest, mut body) = package_body_block_with_captures(rest, &sigilless_terms, &captures)?;
+    ROLE_TYPE_CAPTURES.with(|c| {
+        c.borrow_mut()
+            .push(captures.iter().map(|s| s.to_string()).collect())
+    });
+    let parsed = package_body_block_with_captures(rest, &sigilless_terms, &captures);
+    ROLE_TYPE_CAPTURES.with(|c| c.borrow_mut().pop());
+    let (rest, mut body) = parsed?;
     drop(role_body);
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
@@ -500,4 +506,19 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             },
         ),
     ))
+}
+
+thread_local! {
+    /// The type captures (`::T`) of the role bodies around the parse
+    /// position, innermost last.
+    static ROLE_TYPE_CAPTURES: std::cell::RefCell<Vec<Vec<String>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether `name` is a type capture of a role whose body encloses the parse
+/// position: `has T:D $!x` in `role R[::T]` is checked only once the role is
+/// instantiated (#22962).
+// Cost: O(c), c = captures of the enclosing roles.
+pub(in crate::parser) fn is_role_type_capture(name: &str) -> bool {
+    ROLE_TYPE_CAPTURES.with(|c| c.borrow().iter().any(|caps| caps.iter().any(|n| n == name)))
 }

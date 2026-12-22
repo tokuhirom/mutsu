@@ -17,13 +17,14 @@ pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     // `react { ... }` block form.
     if let Ok((rest, body)) = block(rest) {
-        return Ok((
+        // `react { 1 } for 1` (#22962).
+        return crate::parser::stmt::same_line_modifier(
             rest,
             Stmt::React {
                 body,
                 blorst: false,
             },
-        ));
+        );
     }
     // `react STATEMENT` blorst form (e.g. `react foo`). A `react` takes a
     // block-or-statement; when it's a bare statement, parse a single expression

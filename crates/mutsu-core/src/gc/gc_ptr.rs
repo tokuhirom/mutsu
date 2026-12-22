@@ -38,7 +38,7 @@
 
 use std::cell::UnsafeCell;
 use std::mem::ManuallyDrop;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::stats::{record_gc_candidate_dedup_hit, record_gc_candidate_push};
@@ -182,6 +182,11 @@ struct GcHeader {
     /// the same node being buffered twice (design doc §5.2 allows duplicates,
     /// but deduping keeps the buffer bounded and the dedup counter meaningful).
     buffered: AtomicBool,
+    /// Where the node's candidate entry sits while it is buffered
+    /// (`candidate_slot`, ADR-22946 D3): its index in its address's young
+    /// shard, or in the old pool with `OLD_SLOT` set; `NO_SLOT` otherwise. A
+    /// hint, checked against the entry before use: a drain leaves it stale.
+    slot: AtomicU32,
 }
 
 impl GcHeader {
@@ -193,6 +198,7 @@ impl GcHeader {
             strong: AtomicUsize::new(0),
             color: AtomicU8::new(Color::Black as u8),
             buffered: AtomicBool::new(false),
+            slot: AtomicU32::new(super::candidate_slot::NO_SLOT),
         }
     }
 }
@@ -432,6 +438,14 @@ impl<T: Trace + 'static> Gc<T> {
         // SAFETY: `this.inner` is taken exactly once, here, and `this` is
         // never dropped (it is `ManuallyDrop`), so the `Arc` has one owner.
         let mut inner = unsafe { ManuallyDrop::take(&mut this.inner) };
+        // A buffered node's entry is a weak handle, which `get_mut` refuses:
+        // take it out first (ADR-22946 D3).
+        if Arc::strong_count(&inner) == 1
+            && !collecting()
+            && inner.header.buffered.load(Ordering::Relaxed)
+        {
+            super::candidate_slot::unlink_dying(node_addr(&inner), &inner.header.slot);
+        }
         if Arc::strong_count(&inner) == 1
             && !collecting()
             && let Some(node) = Arc::get_mut(&mut inner)
@@ -726,6 +740,11 @@ impl<T: Trace + 'static> Drop for Gc<T> {
         // finalizer runs now, on the dropping (interpreter) thread, exactly
         // when refcount death occurs, then the `Arc` frees the node.
         if Arc::strong_count(&inner) == 1 {
+            // A buffered node leaves the candidate buffer as it dies, so the
+            // buffer's weak handle does not keep its allocation (ADR-22946 D3).
+            if inner.header.buffered.load(Ordering::Relaxed) {
+                super::candidate_slot::unlink_dying(node_addr(&inner), &inner.header.slot);
+            }
             inner.val().finalize();
             drop(inner);
             return;
@@ -880,13 +899,48 @@ const CANDIDATE_SHARDS: usize = 64;
 /// entries, never correctness.
 static APPROX_BUFFERED: AtomicUsize = AtomicUsize::new(0);
 
-fn candidate_shards() -> &'static Vec<Mutex<Vec<ErasedWeakGc>>> {
+/// The young buffer's approximate count, for `candidate_slot`'s removals.
+pub(super) fn approx_buffered() -> &'static AtomicUsize {
+    &APPROX_BUFFERED
+}
+
+pub(super) fn candidate_shards() -> &'static Vec<Mutex<Vec<ErasedWeakGc>>> {
     static BUF: OnceLock<Vec<Mutex<Vec<ErasedWeakGc>>>> = OnceLock::new();
     BUF.get_or_init(|| {
         (0..CANDIDATE_SHARDS)
             .map(|_| Mutex::new(Vec::new()))
             .collect()
     })
+}
+
+/// The young shard that holds the entry of the node at address `addr`.
+pub(super) fn shard_index(addr: usize) -> usize {
+    // Node addresses are allocator-aligned; drop the low bits before sharding.
+    (addr >> 6) & (CANDIDATE_SHARDS - 1)
+}
+
+/// The address a node's entries and shard are keyed by (`erased_id`).
+fn node_addr<T: ?Sized>(inner: &Arc<GcBox<T>>) -> usize {
+    Arc::as_ptr(inner) as *const () as usize
+}
+
+/// The `slot` word of the node a candidate entry names. The entry's weak
+/// handle keeps the node's allocation, so the header can be read and written
+/// for as long as the entry is borrowed, live node or not.
+pub(super) fn entry_slot(weak: &ErasedWeakGc) -> &AtomicU32 {
+    // SAFETY: a `Weak` keeps its `ArcInner` allocated, so the pointer is valid
+    // for the borrow of `weak`. Only the header is borrowed (never the value,
+    // which may already have been dropped), and the header's fields are
+    // atomics without drop glue, so they stay initialized after the value's
+    // drop.
+    unsafe { &(*weak.as_ptr()).header.slot }
+}
+
+/// The `buffered` flag of the node a candidate entry names (see
+/// [`entry_slot`] for why the header outlives the value).
+pub(super) fn entry_buffered(weak: &ErasedWeakGc) -> &AtomicBool {
+    // SAFETY: as in `entry_slot`.
+    unsafe { &(*weak.as_ptr()).header.buffered }
 }
 
 fn candidate_shard_for(node: &ErasedGc) -> &'static Mutex<Vec<ErasedWeakGc>> {
@@ -910,6 +964,7 @@ fn candidate_shard_for(node: &ErasedGc) -> &'static Mutex<Vec<ErasedWeakGc>> {
 fn prune_dead_candidates(buf: &mut Vec<ErasedWeakGc>) {
     let before = buf.len();
     buf.retain(|weak| weak.strong_count() > 0);
+    super::candidate_slot::reindex(buf, 0);
     let removed = before - buf.len();
     let _ = APPROX_BUFFERED.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(removed))
@@ -945,6 +1000,10 @@ fn buffer_candidate(node: ErasedGc) {
         if buf.len() == buf.capacity() {
             prune_dead_candidates(&mut buf);
         }
+        node.header.slot.store(
+            super::candidate_slot::slot_at(buf.len(), 0),
+            Ordering::Relaxed,
+        );
         buf.push(Arc::downgrade(&node));
     }
     record_gc_candidate_push();
@@ -1061,6 +1120,10 @@ pub fn requeue_candidate_entries(entries: Vec<ErasedWeakGc>) {
         // The same shard `candidate_shard_for` picks for the node.
         let id = (weak.as_ptr() as *const () as usize) >> 6;
         if let Ok(mut buf) = candidate_shards()[id & (CANDIDATE_SHARDS - 1)].lock() {
+            entry_slot(&weak).store(
+                super::candidate_slot::slot_at(buf.len(), 0),
+                Ordering::Relaxed,
+            );
             buf.push(weak);
         }
     }

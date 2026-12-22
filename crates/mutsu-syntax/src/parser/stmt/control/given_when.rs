@@ -27,6 +27,11 @@ fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParam
         return Ok((rest, crate::ast::parsed::BlockParams::None));
     };
     let (r, _) = ws(r)?;
+    // `given 1 -> { }`: no parameters, so the call with the topic dies at run
+    // time, as on rakudo (#22962).
+    if r.starts_with('{') {
+        return Ok((r, crate::ast::parsed::BlockParams::List(Vec::new())));
+    }
     let (r, pd) = parse_pointy_param(r)?;
     let pd = super::conditionals::rw_block_param(pd, rw_block);
     let (r, _) = ws(r)?;

@@ -67,6 +67,11 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
             Some(b'&') if t.starts_with("&&") => false,
             // `[%%]=` is the divisibility infix, not a `%`-sigiled subscript.
             Some(b'%') if t.starts_with("%%") => false,
+            // `[%]=`/`[&]=` are the modulo and junction infixes.
+            Some(b'%' | b'&') if t.len() == 1 => false,
+            // `$x [&g]= 2` applies a routine as an infix: a subscript is never
+            // written after whitespace.
+            Some(b'&') if preceded_by_space(input) && is_routine_name(&t[1..]) => false,
             Some(b'$' | b'@' | b'%' | b'&' | b'"' | b'\'') => true,
             // A `^N` upto-range subscript (`@a[^2]=…`, `@a[^$n]=…`); `^^`, `^ff`
             // and `^fff` stay reduction operators.
@@ -106,4 +111,19 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
     };
     let rest = &after_bracket[1..];
     Some((rest, meta.to_string(), op.to_string()))
+}
+
+/// Whether the source text right before `input` is whitespace.
+fn preceded_by_space(input: &str) -> bool {
+    crate::parser::primary::unit_text_at(input).is_some_and(|(text, at)| {
+        at > 0 && text.chars().nth(at - 1).is_some_and(char::is_whitespace)
+    })
+}
+
+/// Whether `name` is a plain routine name (`g`, `my-op`).
+fn is_routine_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
 }

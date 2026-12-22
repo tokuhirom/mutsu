@@ -61,8 +61,25 @@ sub f { f() }; f(); CATCH { default { say .^name } }
   runs low.
 - Reason: safety. Untrusted nested input must not abort the process, and mutsu's
   VM runs on the Rust stack.
+- Where the limit is (release build of main `2315b82c`, 2026-12-22, the largest
+  depth that still answers; rakudo 2026.11 passes 100,000 for every shape):
+
+  | shape | depth |
+  | --- | ---: |
+  | `sub f($n) { $n == 0 ?? 0 !! 1 + f($n - 1) }` | ~99,000 |
+  | the same through a pointy block in a variable (`$f($n - 1)`) | ~116,000 |
+  | the same with an `if`/`else` body and a `my $r` | ~99,000 |
+  | a method (`self.f($n - 1)`) | ~70,000 |
+  | a sub with `my @a = $n` in its body | ~59,000 |
+  | a `multi` (`multi f(0)` / `multi f($n)`) | ~37,000 |
+
+  So ordinary recursion reaches tens of thousands of levels; only recursion
+  deeper than that raises. The numbers are a snapshot: they move with per-call
+  native frame size, and a debug build stops much earlier. A method that recurses
+  past its limit crashes instead of raising, which is a bug (#22977).
 - Refs: [ADR-0100](adr/0100-deep-recursion-raises-on-native-stack-headroom.md),
-  AGENTS.md hard rules.
+  AGENTS.md hard rules, [#9924](https://github.com/tokuhirom/mutsu/issues/9924)
+  (closed with these numbers).
 
 ### A4. Racy programs do not crash the VM
 

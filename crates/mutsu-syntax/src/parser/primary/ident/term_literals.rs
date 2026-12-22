@@ -724,6 +724,24 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             }
         }
     }
+    // The loop, routine and supply phasers as a term (`say (FIRST { 1 })`,
+    // `say (FIRST my $x = 5)`): the phaser statement itself, as rakudo
+    // parses any phaser where a term goes (#22962).
+    for kw in [
+        "FIRST", "NEXT", "LAST", "PRE", "POST", "KEEP", "UNDO", "CLOSE", "QUIT",
+    ] {
+        if let Some(after) = input.strip_prefix(kw)
+            && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '(')
+            && !after.trim_start().starts_with("=>")
+        {
+            let (r, stmt) = crate::parser::stmt::simple::phaser_stmt(input)?;
+            let r = super::statement_terminator::restore_statement_terminator(input, r);
+            return Ok((
+                r,
+                Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),
+            ));
+        }
+    }
     // `once(...)` -- an identifier directly followed by `(` -- is always a
     // call of a routine named `once`, never the phaser (#18228).
     if input.starts_with("once")

@@ -76,7 +76,7 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
     // parser, which reads the declarator as a term, as it does inside parens.
     let after = rest.trim_start_matches([' ', '\t']);
     if matches!(&stmt, Stmt::VarDecl { has_initializer: false, .. })
-        && after.starts_with(['/', '?', '|', '&', '+', '-', '*', '~', '<', '>', '!', '^', '%'])
+        && infix_follows_declarator(after)
         // A leftward feed into the declaration stays a declaration statement.
         && !after.starts_with("<==")
     {
@@ -85,6 +85,37 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
         ));
     }
     Ok((rest, stmt))
+}
+
+/// Whether `after` (the text right after a declaration with no initializer)
+/// starts with an infix or postfix that applies to the declared variable:
+/// `my $x // 5`, `my $c .. 2`, `my $c.()`, `my $c ∪= 2`, `my $c eq 2`,
+/// `my $c R+= 2` (#22962).
+// Cost: O(w), w = bytes of the leading word.
+fn infix_follows_declarator(after: &str) -> bool {
+    if after.starts_with([
+        '/', '?', '|', '&', '+', '-', '*', '~', '<', '>', '!', '^', '%', '.', '»', '«',
+    ]) {
+        return true;
+    }
+    let Some(first) = after.chars().next() else {
+        return false;
+    };
+    if !first.is_ascii() {
+        return !first.is_alphanumeric() && !first.is_whitespace();
+    }
+    let word: String = after
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    // A meta-prefixed infix: `R+=`, `Z+=`, `X~`.
+    if word.len() == 1 && matches!(first, 'R' | 'Z' | 'X') {
+        return after[1..].starts_with(|c: char| !c.is_whitespace() && !c.is_alphanumeric());
+    }
+    !word.is_empty()
+        && word != "does"
+        && after[word.len()..].starts_with(char::is_whitespace)
+        && crate::core_infix_names::rakudo_declares_infix(&word)
 }
 
 /// Parse a `my`/`our`/`state` declaration in expression context (no statement modifier).
@@ -165,9 +196,10 @@ fn my_decl_hoisting<'a>(
             if let Stmt::EnumDecl { is_my, .. } = &mut stmt {
                 *is_my = !is_our;
             }
-            return Ok((r, stmt));
+            return with_same_line_modifier(apply_modifier, (r, stmt));
         }
-        return super::enum_decl::parse_enum_decl_body(r, !is_our);
+        let parsed = super::enum_decl::parse_enum_decl_body(r, !is_our)?;
+        return with_same_line_modifier(apply_modifier, parsed);
     }
     // Check for `my <Type> enum <Name> ...` (e.g., `my Array enum PageSizes «...»`)
     {
@@ -177,7 +209,9 @@ fn my_decl_hoisting<'a>(
             && let Some(r) = keyword("enum", after_ws)
             && let Ok((r, _)) = ws1(r)
         {
-            return super::enum_decl::parse_enum_decl_body_with_type(r, Some(_type_name), !is_our);
+            let parsed =
+                super::enum_decl::parse_enum_decl_body_with_type(r, Some(_type_name), !is_our)?;
+            return with_same_line_modifier(apply_modifier, parsed);
         }
         rest = saved;
     }
@@ -202,7 +236,7 @@ fn my_decl_hoisting<'a>(
 
     // Try keyword dispatch (typed routines, multi, sub, method, class, etc.)
     if let Some(result) = try_keyword_dispatch(rest, is_state, is_our, apply_modifier)? {
-        return Ok(result);
+        return with_same_line_modifier(apply_modifier, result);
     }
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr
@@ -761,6 +795,16 @@ fn parse_variable_traits<'a>(
     while let Some(after_will) = keyword("will", rest) {
         let (r, _) = ws1(after_will)?;
         let (r, phaser_name) = ident(r)?;
+        // `will complain { ... }` (`use experimental :will-complain`) gives the
+        // message of a failed type check; the parser takes the block and the
+        // message stays the default one (#22962).
+        if phaser_name == "complain" {
+            let (r, _) = ws(r)?;
+            let (r, _complaint) = super::super::block(r)?;
+            let (r2, _) = ws(r)?;
+            rest = r2;
+            continue;
+        }
         let phaser_kind = match crate::ast::var_will::phase_kind(&phaser_name) {
             Some(kind) => kind,
             None => {
@@ -950,4 +994,18 @@ fn parse_variable_traits<'a>(
             where_constraint,
         },
     ))
+}
+
+/// A package, enum, subset or routine declaration is a term too, so a
+/// modifier on its line applies to it: `my class C { } for 1;` (#22962).
+fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> PResult<'_, Stmt> {
+    if apply_modifier
+        && crate::parser::stmt::modifier::leading_modifier_keyword(
+            rest.trim_start_matches([' ', '\t']),
+        )
+        .is_some()
+    {
+        return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
+    }
+    Ok((rest, stmt))
 }

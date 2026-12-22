@@ -126,6 +126,8 @@ pub(super) fn parameterized_type_node_at(
     // represents the executable argument as the bare name T.
     let captures: Vec<_> = type_sources(&inner[open + 1..], ',')
         .enumerate()
+        // `::?CLASS` / `::?ROLE` name the enclosing package: no capture (#22962).
+        .filter(|(_, source)| !source.starts_with("::?"))
         .filter_map(|(index, source)| {
             crate::qualified::type_capture_name(source).map(|name| (index, name))
         })
