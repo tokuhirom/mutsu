@@ -14,7 +14,7 @@
   scalar-replaced objects and inlined leaf methods),
   [ADR-19537](19537-jit-specialized-method-calls-and-construction.md) (the spec gate epoch, D2a),
   [ADR-22733](22733-frameless-inline-leaf-methods.md) (leaf bodies, now executed by ADR-22739).
-- Related: [ADR-22946](22946-cycle-collector-scans-live-candidates-once-per-doubling.md) (the GC
+- Related: [ADR-22946](22946-generational-cycle-candidates.md) (the GC
   work that took Trie-creation's GC share down), [ADR-22730](22730-code-layout-for-module-style-workloads.md)
   (code footprint ratchet), #14633 (the sub call floor outside compiled bodies), #22988 (a `try`
   block closes every method-site cache below it).
