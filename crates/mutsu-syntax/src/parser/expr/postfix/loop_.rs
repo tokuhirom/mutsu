@@ -1250,7 +1250,9 @@ fn postfix_expr_loop_from<'a>(
             // (`42.:all`) — the sorrow is its only complaint and is thrown by
             // itself. Everything else (`42.`, `42.,`, `42.:`, `42.:1`) panics as
             // well and becomes an X::Comp::Group.
-            if dot_target_is_numeric_literal {
+            // A dot after whitespace (`1 . abs`) is the dotty infix, never a
+            // decimal point.
+            if dot_target_is_numeric_literal && !pending_dotty {
                 let ident_start =
                     |s: &str| s.starts_with(crate::parser::helpers::is_raku_identifier_start);
                 let after_ws = after_dot_raw.trim_start_matches([' ', '\t']);
@@ -1279,7 +1281,7 @@ fn postfix_expr_loop_from<'a>(
                 }
             }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
-                if dot_target_is_numeric_literal {
+                if dot_target_is_numeric_literal && !pending_dotty {
                     return Err(illegal_decimal_point_error());
                 }
                 let trimmed = after_dot_raw.trim_start_matches([' ', '\t']);
@@ -3404,6 +3406,25 @@ fn postfix_expr_loop_from<'a>(
                 args: vec![expr],
                 listop: false,
             };
+            continue;
+        }
+
+        // A vulgar fraction as a postfix: `1½` is `1 + ½` (rakudo's
+        // `Postfix::Vulgar`).
+        if let Some(c) = rest.chars().next()
+            && let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(c)
+            && d != 1
+        {
+            rest = &rest[c.len_utf8()..];
+            expr = Expr::spelled(
+                Expr::Binary {
+                    left: Box::new(expr),
+                    op: crate::token_kind::TokenKind::Plus,
+                    right: Box::new(Expr::Literal(crate::ast::Literal::rat(n, d))),
+                    form: Default::default(),
+                },
+                || crate::ast::spelled::Spelling::VulgarFraction,
+            );
             continue;
         }
 

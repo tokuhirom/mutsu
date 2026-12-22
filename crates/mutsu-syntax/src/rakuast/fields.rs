@@ -214,6 +214,7 @@ pub fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
         ],
         Postfix => &[("operator", Absent::Required)],
         PostfixPower => &[("power", Absent::Required)],
+        PostfixVulgar => &[("value", Absent::Required)],
         Block => &[
             ("body", Absent::TypeObject("RakuAST::Blockoid")),
             ("implicit-topic", Absent::TypeObject("Bool")),

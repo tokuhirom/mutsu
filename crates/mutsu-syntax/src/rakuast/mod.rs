@@ -534,6 +534,7 @@ pub enum RakuAstClass {
     ApplyPostfix,
     Postfix,
     PostfixPower,
+    PostfixVulgar,
     Assignment,
     MetaInfixAssign,
     MetaInfixNegate,
@@ -945,6 +946,7 @@ impl RakuAstClass {
             ApplyPostfix => "RakuAST::ApplyPostfix",
             Postfix => "RakuAST::Postfix",
             PostfixPower => "RakuAST::Postfix::Power",
+            PostfixVulgar => "RakuAST::Postfix::Vulgar",
             Assignment => "RakuAST::Assignment",
             MetaInfixAssign => "RakuAST::MetaInfix::Assign",
             MetaInfixNegate => "RakuAST::MetaInfix::Negate",
@@ -1512,6 +1514,7 @@ const RAKUAST_CLASSES: &[RakuAstClass] = &[
     RakuAstClass::ApplyPostfix,
     RakuAstClass::Postfix,
     RakuAstClass::PostfixPower,
+    RakuAstClass::PostfixVulgar,
     RakuAstClass::Assignment,
     RakuAstClass::MetaInfixAssign,
     RakuAstClass::MetaInfixNegate,
@@ -4268,6 +4271,7 @@ fn multi_field_schema(
         }
         ("RakuAST::Postfix", "new") => (RakuAstClass::Postfix, &["operator"][..]),
         ("RakuAST::Postfix::Power", "new") => (RakuAstClass::PostfixPower, &["power"][..]),
+        ("RakuAST::Postfix::Vulgar", "new") => (RakuAstClass::PostfixVulgar, &["value"][..]),
         ("RakuAST::Block", "new") => (RakuAstClass::Block, &["body"][..]),
         ("RakuAST::CompUnit", "new") => (
             RakuAstClass::CompUnit,

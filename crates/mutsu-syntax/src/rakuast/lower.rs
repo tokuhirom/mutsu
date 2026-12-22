@@ -5948,6 +5948,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                 }
                 // `2²`: the superscript power the parser reads as `**`.
                 RakuAstClass::PostfixPower => super::postfix_power::lower_power(postfix, operand),
+                // `1½`: the vulgar fraction the parser adds.
+                RakuAstClass::PostfixVulgar => super::postfix_power::lower_vulgar(postfix, operand),
                 // `$x++` / `$x--` -> Postfix(operator => "++"); a user
                 // operator routine (`5!`, a user `postfix:<++>`) is called.
                 RakuAstClass::Postfix => {
