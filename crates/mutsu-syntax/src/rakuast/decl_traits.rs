@@ -242,6 +242,7 @@ pub(super) fn lower(
         LoweredTraits {
             traits,
             dynamic,
+            dynamic_pos: _,
             of_type: None,
         } => Ok((traits, dynamic)),
         _ => Err(super::lower::unsupported(node)),
@@ -254,6 +255,8 @@ pub(super) struct LoweredTraits {
     pub(super) traits: CustomTraits,
     /// The `is dynamic` among them: `None` without one, else its written argument.
     pub(super) dynamic: Option<Option<Expr>>,
+    /// How many of `traits` came before the `is dynamic`.
+    pub(super) dynamic_pos: usize,
     /// The type of a leading `Trait::Of` (`my @a of Int`).
     pub(super) of_type: Option<String>,
 }
@@ -270,6 +273,7 @@ pub(super) fn lower_with_of(
         return Ok(LoweredTraits {
             traits: Vec::new(),
             dynamic: None,
+            dynamic_pos: 0,
             of_type: None,
         });
     };
@@ -278,6 +282,7 @@ pub(super) fn lower_with_of(
     };
     let mut traits = Vec::with_capacity(items.len());
     let mut dynamic = None;
+    let mut dynamic_pos = 0;
     let mut of_type = None;
     for (index, item) in items.iter().enumerate() {
         let ItemView::RakuAst(t) = item.view() else {
@@ -326,8 +331,12 @@ pub(super) fn lower_with_of(
         }
         match t.fields.as_slice() {
             // `is dynamic` is the declaration's flag, not a custom trait.
-            [_] if name == DYNAMIC => dynamic = Some(None),
+            [_] if name == DYNAMIC => {
+                dynamic_pos = traits.len();
+                dynamic = Some(None);
+            }
             [_, _] if name == DYNAMIC => {
+                dynamic_pos = traits.len();
                 let argument = named_child(t, "argument")?;
                 dynamic = Some(Some(super::attribute::lower_paren_argument(
                     names, t, argument,
@@ -352,6 +361,7 @@ pub(super) fn lower_with_of(
     Ok(LoweredTraits {
         traits,
         dynamic,
+        dynamic_pos,
         of_type,
     })
 }

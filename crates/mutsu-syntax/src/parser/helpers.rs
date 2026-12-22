@@ -528,6 +528,16 @@ pub(super) fn skip_embedded_comment(input: &str) -> Option<&str> {
 }
 
 /// Check if a byte is a valid identifier continuation character.
+/// `rest` (just after a word) continues that word as an identifier through an
+/// apostrophe: `True'x` and `now'x` are single identifiers, not the term `True`
+/// followed by a quote.
+// Cost: O(1).
+pub(in crate::parser) fn continues_with_apostrophe_ident(rest: &str) -> bool {
+    rest.strip_prefix('\'')
+        .and_then(|r| r.chars().next())
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
+}
+
 pub(super) fn is_ident_char(b: Option<u8>) -> bool {
     match b {
         Some(c) => c.is_ascii_alphanumeric() || c == b'_' || c == b'-',

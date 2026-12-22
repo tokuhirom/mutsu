@@ -613,6 +613,7 @@ fn parse_variable_traits<'a>(
             }
             if trait_name == "dynamic" {
                 has_dynamic_trait = true;
+                marks.dynamic_trait_pos = u16::try_from(custom_traits.len()).ok();
             }
             if trait_name == "export" {
                 if !is_our {
@@ -823,6 +824,10 @@ fn parse_variable_traits<'a>(
         };
         let (r, _) = ws(r)?;
         let (r, body) = super::super::block(r)?;
+        if will_phasers.is_empty() {
+            let before = custom_traits.len() + usize::from(marks.dynamic_trait_pos.is_some());
+            marks.will_traits_pos = u16::try_from(before).ok();
+        }
         will_phasers.push((phaser_kind, body));
         let (r2, _) = ws(r)?;
         rest = r2;

@@ -35,6 +35,16 @@ pub struct VarMarks {
     /// The argument of `is dynamic(ARG)`, kept for the RakuAST view; the trait
     /// itself is the declaration's `is_dynamic` flag.
     pub dynamic_argument: Option<Box<Expr>>,
+    /// Where a written `is dynamic` stands among the declaration's rendered
+    /// traits (`my @a is dynamic is default(1)` is 0), kept for the RakuAST
+    /// view: the trait itself is the declaration's `is_dynamic` flag. Not part
+    /// of [`Self::is_plain`]: it changes no execution path.
+    pub dynamic_trait_pos: Option<u16>,
+    /// Where the `will` traits (`my @a is default(1) will enter { }`) stand
+    /// among the declaration's rendered traits, kept for the RakuAST view: the
+    /// parser lifts them into phasers after the declaration. Not part of
+    /// [`Self::is_plain`].
+    pub will_traits_pos: Option<u16>,
     /// The parameter declaration of a pointy `given` / `with` block
     /// (`given $x -> $v is copy { ... }`) that takes a fresh, writable copy of the topic
     /// with no write-back to the source.
