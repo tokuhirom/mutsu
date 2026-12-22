@@ -536,6 +536,33 @@ fn rakudo_parse_parity_22962_part8() {
 /// start with a term or prefix word, `do if` followed by an infix, and
 /// variable traits beside `is dynamic` / `will`.
 #[test]
+fn rakudo_parse_parity_22962_part10() {
+    const ROWS: &[&str] = &[
+        "say \"ab\" ~~ / :dba('x') a /",
+        "class N:: { }",
+        "my ($a is default(1)) = 1",
+        "my ($a, $b) .= new",
+        "say 1 \u{2047} 2 \u{203c} 3",
+        "say 1\u{bd}",
+        "say 1 . abs",
+        "say [+]<1 2>",
+        "sub qx { }; qx()",
+        "sub require($a) { }; require(1)",
+        "sub f { } + 1",
+        "=begin pod\n=begin code\n=end pod\n=end code\n=end pod\nsay 1",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
 fn rakudo_parse_parity_22962_part9() {
     const ROWS: &[&str] = &[
         "my @a is default(1) will enter { .push(42) };",

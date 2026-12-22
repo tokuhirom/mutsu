@@ -8,15 +8,20 @@ use super::super::helpers::register_term_symbol_from_decl_name;
 use super::parse_list_separator;
 use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 
+/// The last `is rw`-style trait of a declarator-list element and the value
+/// of its `is default(EXPR)`.
+pub(super) type ElementTraits = (Option<ParamTrait>, Option<crate::ast::Expr>);
+
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
 /// declarator-list element may carry (`my ($a is rw, $b) := ...`). An unknown
 /// trait is a compile-time error, as in a parameter declaration; `is rw` on an
 /// `@`/`%` element is refused like rakudo does. Returns the input past the
-/// traits (and trailing whitespace) plus the last trait seen.
+/// traits (and trailing whitespace) plus the last trait seen and the
+/// `is default(EXPR)` value.
 pub(super) fn parse_element_traits<'a>(
     input: &'a str,
     name: &str,
-) -> Result<(&'a str, (Option<ParamTrait>, Option<crate::ast::Expr>)), PError> {
+) -> Result<(&'a str, ElementTraits), PError> {
     let mut r = input;
     let mut found = None;
     let mut container_default = None;

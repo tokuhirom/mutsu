@@ -122,11 +122,16 @@ pub(super) fn with_leading_empty(fields: &mut [RakuAstField]) {
     with_empty_edge(fields, false);
 }
 
-/// The empty part after the parts of the `name` field: `class N::` is
-/// `Name.new(Simple("N"), EmptyEdge.new)`.
+/// The empty part before (`class ::N`) or after (`class N::`, which is
+/// `Name.new(Simple("N"), EmptyEdge.new)`) the parts of the `name` field, as
+/// the declaration wrote its colons.
 // Cost: O(k), k = number of parts of the name.
-pub(super) fn with_trailing_empty(fields: &mut [RakuAstField]) {
-    with_empty_edge(fields, true);
+pub(super) fn with_edge_colons(fields: &mut [RakuAstField], marks: &crate::ast::PackageMarks) {
+    if marks.leading_colons {
+        with_empty_edge(fields, false);
+    } else if marks.trailing_colons {
+        with_empty_edge(fields, true);
+    }
 }
 
 // Cost: O(k), k = number of parts of the name.

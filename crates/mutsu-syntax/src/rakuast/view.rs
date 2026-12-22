@@ -11,7 +11,6 @@ pub use super::bareword::simple_type_node;
 pub(super) use super::infix_spelling::plain_infix;
 use super::method_assign_decl::call_method;
 use super::nested_methods::unhoist;
-use super::origin;
 use super::placeholder::{is_placeholder_name, placeholder_node};
 use super::regex_declaration::view_node as regex_declaration;
 pub use super::regex_declaration::with_body as regex_declaration_with_body;
@@ -20,7 +19,7 @@ pub(super) use super::routine_source::routine_node;
 use super::source_identifier::{named_routine_call, written_identifier, written_variable};
 use super::{
     Item, ItemView, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword,
-    decl_traits, hash_literal, name_parts, routine_traits, subscript_adverb,
+    decl_traits, hash_literal, name_parts, origin, routine_traits, subscript_adverb,
 };
 use crate::ast::{AssignOp, Expr, ForMode, LitView, ParamDef, ParamTarget, Stmt};
 use crate::ast::{parse_failure::ParseFailure, parsed::ParsedStmt, spelled::Spelling};
@@ -887,10 +886,8 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                     Some(slot) => *slot = name,
                     None => fields.push(name),
                 }
-            } else if marks.leading_colons {
-                name_parts::with_leading_empty(&mut fields);
-            } else if marks.trailing_colons {
-                name_parts::with_trailing_empty(&mut fields);
+            } else {
+                name_parts::with_edge_colons(&mut fields, marks);
             }
             super::declare_how::add_field(&mut fields, marks.declarator.as_deref(), "class");
             // Field order matches raku: scope, parsed-declarator, name, repr,

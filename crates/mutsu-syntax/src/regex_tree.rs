@@ -1277,9 +1277,7 @@ impl Parser {
                 wrap_last_with_whitespace(nodes);
             }
         } else if saw_whitespace
-            && nodes
-                .last()
-                .is_some_and(|n| !is_modifier(n))
+            && nodes.last().is_some_and(|n| !is_modifier(n))
             && let Some(previous) = nodes.pop()
         {
             nodes.push(RegexNode::WithWhitespace(Box::new(previous)));

@@ -1693,9 +1693,7 @@ impl PackageHead {
 // Cost: O(k), k = length of the name.
 fn trailing_colons_name(node: &RakuAstNode) -> Option<String> {
     match name_parts::name_shape(named_child(node, "name").ok()?)? {
-        NameShape::Stash(stash) if stash != "::" => {
-            stash.strip_suffix("::").map(str::to_string)
-        }
+        NameShape::Stash(stash) if stash != "::" => stash.strip_suffix("::").map(str::to_string),
         _ => None,
     }
 }

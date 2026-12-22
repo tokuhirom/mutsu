@@ -27,7 +27,9 @@ use super::lower::{list_field, lower_expr, named_child, named_child_or_positiona
 use super::view::{leaf_field, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::ast::{Expr, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt};
+use crate::ast::{
+    Expr, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt,
+};
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 

@@ -138,7 +138,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     let group_shape = has_nested_group.then_some(group_shape);
     let is_binding = rest.starts_with(":=") || rest.starts_with("::=");
     if let Some(after) = rest.strip_prefix(".=")
-        && after.trim_start().starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && after
+            .trim_start()
+            .starts_with(crate::parser::helpers::is_raku_identifier_start)
     {
         return parse_destructuring_call_assign(
             after,
@@ -640,8 +642,7 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, (param_trait, container_default)) =
-                parse_element_traits(r2, &display_name)?;
+            let (r2, (param_trait, container_default)) = parse_element_traits(r2, &display_name)?;
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
