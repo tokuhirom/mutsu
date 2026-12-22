@@ -239,6 +239,30 @@ fn int_range_sum(start: Option<i64>, end: Option<i64>, raw_end: i64) -> Value {
     Value::from_bigint((start + end) * n / 2)
 }
 
+/// Whether `value` is a type object or `Nil`, which `+` warns about or refuses.
+// Cost: O(1).
+fn is_undefined_addend(value: &Value) -> bool {
+    value.is_package_value() || value.is_nil()
+}
+
+/// Whether summing the array or list `target` adds an undefined value. An
+/// element that was never assigned (`my @a; @a[2] = 1`) is skipped without a
+/// warning, as in rakudo, and so is any slot of a shaped array.
+// Cost: O(e), e = elements.
+pub(crate) fn has_undefined_addend(target: &Value) -> bool {
+    let ValueView::Array(items, ..) = target.view() else {
+        return false;
+    };
+    items.shape.is_none()
+        && items.iter().enumerate().any(|(i, v)| {
+            is_undefined_addend(v)
+                && items
+                    .initialized
+                    .as_ref()
+                    .is_none_or(|assigned| assigned.contains(&i))
+        })
+}
+
 /// Sum values in an Any receiver's list, preserving numeric promotion and Junctions.
 // Cost: O(e + t + b), e = elements, t = numeric string bytes parsed, b = arithmetic digit growth.
 pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
@@ -247,6 +271,10 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     }
     match target.view() {
         ValueView::Array(items, ..) => {
+            // `Interpreter::undefined_aggregate` folds these: the addend warns.
+            if has_undefined_addend(target) {
+                return None;
+            }
             if items
                 .iter()
                 .any(|v| matches!(v.view(), ValueView::Junction { .. }))
@@ -364,6 +392,9 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let list_target = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum")
                 .unwrap_or_else(|| target.clone());
             let items = crate::runtime::utils::value_to_list_for_receiver(&list_target);
+            if items.iter().any(is_undefined_addend) {
+                return None;
+            }
             if items
                 .iter()
                 .any(|v| matches!(v.view(), ValueView::Junction { .. }))
@@ -392,7 +423,7 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
 /// Validate elements before the arithmetic fold, whose primitive numeric
 /// coercion is intentionally more permissive for some non-numeric values.
 // Cost: O(e + t), e = elements, t = bytes in numeric strings parsed.
-fn validate_sum_items(items: &[Value]) -> Result<(), RuntimeError> {
+pub(crate) fn validate_sum_items(items: &[Value]) -> Result<(), RuntimeError> {
     for item in items {
         if matches!(item.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
             return Err(crate::runtime::numeric_no_match_error("Pair"));

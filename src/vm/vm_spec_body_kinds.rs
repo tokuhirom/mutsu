@@ -78,7 +78,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
         | SOp::ForStart { .. }
-        | SOp::ForNext { .. } => false,
+        | SOp::ForNext { .. }
+        | SOp::ForLast(_) => false,
     })
 }
 

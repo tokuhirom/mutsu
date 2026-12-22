@@ -1,0 +1,110 @@
+use Test;
+
+# The name a "Use of uninitialized value" warning gives an element, and the
+# warnings and `Str` methods of undefined elements in a stringified collection
+# (#23062). Every expectation is Rakudo 2026.11's.
+plan 47;
+
+sub warned(&code) {
+    my @seen;
+    code();
+    CONTROL { when CX::Warn { @seen.push: .message.lines[0]; .resume } }
+    @seen.map({ .comb(/ 'uninitialized value ' <( .*? )> ' '? 'of type'/)[0] // $_ }).join('|')
+}
+# The name between "value" and "of type"; empty for an unnamed one.
+sub names(&code, Str $expected, Str $what) {
+    is warned(&code), $expected, $what;
+}
+
+my @a = Int, 1;
+my %h = k => Int;
+my $i = 0;
+my $k = 'z';
+names { @a[$i].Str },       '@a',      'an element by a variable index';
+names { @a[$i + 5].Str },   '@a[5]',   'a missing element by a computed index';
+names { @a[*-2].Str },      '@a',      'an element from the end';
+names { %h{$k}.Str },       "\%h\{'z'}", 'a missing hash element by a variable key';
+names { "x@a[$i]y" },       '@a',      'an interpolated element';
+{
+    my @m = [Int],;
+    names { @m[0][0].Str }, 'element',    'an element of a nested array';
+    names { @m[0][3].Str }, 'element[3]', 'a missing element of a nested array';
+    my $r = [Int];
+    names { $r[0].Str },    'element',    'an element of an array in a scalar';
+    my %n;
+    names { %n<a><b>.Str }, "element\{'b'}", 'an element of a missing hash';
+    my %o{Int} = 5 => Int;
+    names { %o{5}.Str },    '%o',            'an object hash element';
+    names { %o{6}.Str },    'element of %o', 'a missing object hash element';
+}
+sub by-param(@x) { @x[0].Str }
+names { by-param(@a) }, '@a', 'an array parameter keeps the name of its argument';
+sub by-hash(%x) { %x<k>.Str }
+names { by-hash(%h) },  '%h', 'so does a hash parameter';
+class Attrs {
+    has @.list = Int,;
+    method private { @!list[0].Str }
+    method public  { @.list[0].Str }
+}
+names { Attrs.new.private }, '@!list', 'an attribute element';
+names { Attrs.new.public },  '@!list', 'an attribute element through the accessor form';
+
+names { @a.map({ .Str }).sink },        '@a', 'the topic of map';
+names { @a.map(*.Str).sink },           '@a', 'the * of map';
+names { @a.map(-> $x { $x.Str }).sink }, '',  'a readonly parameter of map';
+names { @a.grep({ .Str }).sink },       '@a', 'the topic of grep';
+names { @a.first({ .Str }).sink },      '@a', 'the topic of first';
+names { %h.values.map({ .Str }).sink }, '%h', 'the topic of a map over hash values';
+names { @a>>.Str },                     '@a', 'a hyper method call';
+names { .Str given @a[0] },             '@a', 'given an element';
+names { given @a[9] { .Str } },         '@a[9]', 'given a missing element';
+names { for @a[0] { .Str } },           '@a', 'for over one element';
+{
+    my @b = Int;
+    names { @a.head(1).Array.elems; @b.map({ @a.map({ .Str }).sink; .Str }).sink }, '@a|@b', 'nested maps';
+    names { @b.map({ .Str for (Int,) }).sink }, '', 'a loop inside map hides its topic';
+    names { @b.map({ .Str given Int }).sink },  '', 'and so does given';
+}
+my $u = Int;
+names { $u.&{ .Str } }, '$u', 'the topic of a block called as a method';
+{
+    my &in-closure = { $u.&{ .Str } };
+    names &in-closure, '$u', 'also for a variable a closure captured';
+    my &called = { .Str };
+    names { called($u) }, '$u', 'the topic of a block called with a variable';
+}
+is @a.map({ .VAR.name }).join(','), '@a,@a', '.VAR.name of an element topic';
+
+# A block called as a method has the invocant's container as its topic.
+{
+    my $n = 1;
+    $n.&{ $_ = 5 };
+    is $n, 5, 'an assignment to the topic reaches the invocant';
+    $n.&(-> $x is rw { $x++ });
+    is $n, 6, 'and so does one to an is rw parameter';
+    my @e = 1, 2;
+    @e[1].&{ $_ = 7 };
+    is @e, (1, 7), 'also when the invocant is an element';
+    is 5.&{ $_ * 2 }, 10, 'a literal invocant';
+}
+
+# Undefined and user-stringified elements of a collection.
+class Q { method Str { 'q' } }
+is join(',', Q, Q), 'q,q', 'join() asks a type object for its Str';
+is (Q, 1).join('-'), 'q-1', 'and so does .join';
+my %q = a => Q.new;
+is %q.join(','), "a\tq", 'Hash.join asks a value for its Str';
+{
+    my $text;
+    names { $text = (1, 2).join(Int) }, '', 'an undefined separator warns';
+    is $text, '12', 'and joins with the empty string';
+    names { $text = %h.Str }, '', 'Hash.Str warns for an undefined value';
+    is $text, "k\t", 'and renders it empty';
+    names { $text = ([Int, 1], 2).join(',') }, '', 'a nested array warns too';
+    is $text, ' 1,2', 'and renders its element empty';
+}
+
+# Numifying a type object.
+enum E <x y>;
+names { try +E }, '', '+E warns first';
+throws-like { quietly +E }, X::Constructor::BadType, 'and an enum cannot be instantiated';

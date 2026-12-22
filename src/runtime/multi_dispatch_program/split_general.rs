@@ -144,7 +144,7 @@ impl Interpreter {
     /// decides, so only the comparison with the literal reads the argument's
     /// value.
     // Cost: O(1) plus one type-constraint classification.
-    fn literal_only_reads_value(&self, pd: &ParamDef) -> bool {
+    pub(in crate::runtime) fn literal_only_reads_value(&self, pd: &ParamDef) -> bool {
         if !pd.is_literal() || pd.named || pd.literal_value.is_none() {
             return false;
         }
@@ -159,7 +159,7 @@ impl Interpreter {
     /// `:degree(:$d)` aside), capture, shape or trait that changes the
     /// match, and not a container sigil.
     // Cost: O(1) plus one subset lookup.
-    fn subset_only_reads_value(&self, pd: &ParamDef) -> bool {
+    pub(in crate::runtime) fn subset_only_reads_value(&self, pd: &ParamDef) -> bool {
         pd.where_constraint.is_none()
             && pd.literal_value.is_none()
             && pd.code_signature.is_none()

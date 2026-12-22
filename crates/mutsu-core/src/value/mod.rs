@@ -755,7 +755,7 @@ pub mod types;
 pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
-pub use inline_given::InlineGivenScope;
+pub use inline_given::{InlineGivenScope, TopicSource};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -4317,6 +4317,10 @@ pub enum ForLoopResumeState {
     /// Resume a list-based for loop at the given index.
     List {
         items: Vec<Value>,
+        /// The Array a compiled body's loop was reading in place when it left
+        /// the iteration at `next_index` to the frame: `items` then ends with
+        /// that iteration's item, and the loop goes on in this Array after it.
+        live: Option<Value>,
         next_index: usize,
         /// The source tag consumed by the original ForLoop entry.  A gather
         /// coroutine resumes at the loop opcode without re-running that tag,

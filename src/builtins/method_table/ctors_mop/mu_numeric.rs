@@ -73,9 +73,15 @@ fn int(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
             // `method Int() { self }`; `UInt` is a subset of `Int`.
             "Int" | "UInt" => Some(Ok(target.clone())),
             // The concrete `Cool` types declare `Int` for a `:D` invocant only.
-            "Num" | "Str" | "Rat" | "FatRat" | "Complex" => {
+            "Num" | "Str" | "Rat" | "FatRat" | "Rational" | "Complex" | "Real" | "Duration"
+            | "Instant" => {
+                let owner = match name.as_str() {
+                    "Rat" | "FatRat" => "Rational",
+                    "Duration" | "Instant" => "Real",
+                    own => own,
+                };
                 Some(Err(RuntimeError::parameter_invalid_concreteness(
-                    &name, &name, "Int", "self", true, true,
+                    owner, &name, "Int", "self", true, true,
                 )))
             }
             _ => None,

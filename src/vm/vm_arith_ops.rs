@@ -1,4 +1,6 @@
+use super::vm_undefined_operands::is_undefined_operand;
 use super::*;
+use crate::runtime::undefined_numeric::routine_no_match;
 use crate::token_kind::MetaAssignIdentity;
 use num_traits::ToPrimitive;
 
@@ -84,6 +86,18 @@ pub(super) fn seed_meta_assign_identity(
             "Too few positionals passed; expected 2 arguments but got 0",
         )),
         MetaAssignIdentity::NoZeroArgGcd => Err(RuntimeError::no_zero_arg_meaning("infix:<gcd>")),
+        MetaAssignIdentity::NoZeroArgLcm => Err(RuntimeError::no_zero_arg_meaning("infix:<lcm>")),
+        MetaAssignIdentity::AllBits => Ok(Value::int(-1)),
+        MetaAssignIdentity::NoZeroArgShiftLeft => {
+            Err(RuntimeError::no_zero_arg_meaning("infix:«+<»"))
+        }
+        MetaAssignIdentity::NoZeroArgShiftRight => {
+            Err(RuntimeError::no_zero_arg_meaning("infix:«+>»"))
+        }
+        MetaAssignIdentity::NoZeroArgDivisible => {
+            Err(RuntimeError::no_zero_arg_meaning("infix:<%%>"))
+        }
+        MetaAssignIdentity::NoZeroArgRepeat => Err(RuntimeError::no_zero_arg_meaning("infix:<x>")),
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
     }
@@ -445,7 +459,7 @@ impl Interpreter {
             {
                 return crate::builtins::arith_add(l, r);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("+", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -526,7 +540,7 @@ impl Interpreter {
             {
                 return Ok(crate::builtins::arith_sub(l, r));
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("-", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -608,7 +622,7 @@ impl Interpreter {
             if let Some(result) = vm.range_instance_arithmetic("*", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("*", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -659,7 +673,7 @@ impl Interpreter {
             if let Some(result) = vm.range_instance_arithmetic("/", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("/", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -699,7 +713,7 @@ impl Interpreter {
             if crate::builtins::arith::is_temporal_operand(&l) {
                 return crate::builtins::arith_mod(l, r);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("%", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -749,7 +763,7 @@ impl Interpreter {
             if let Some(result) = vm.try_user_infix("infix:<**>", &l, &r)? {
                 return Ok(result);
             }
-            let (l, r) = match vm.coerce_numeric_bridge_pair_strict(l, r)? {
+            let (l, r) = match vm.coerce_numeric_bridge_pair_strict("**", l, r)? {
                 Ok(pair) => pair,
                 Err(failure) => return Ok(failure),
             };
@@ -767,13 +781,20 @@ impl Interpreter {
         // then negates. Every other type object warns and resumes with its
         // negated per-type numeric *zero* (`-Int` → 0, `-Num` → -0e0,
         // `-Complex` → 0-0i), matching rakudo — the negate twin of prefix `+`.
+        if val.is_nil() {
+            let zero = self.numify_undefined_operand(val, "Numeric", None)?;
+            self.stack.push(crate::builtins::arith_negate(zero)?);
+            return Ok(());
+        }
         if let ValueView::Package(name) = val.view() {
             let n = name.resolve();
             if n == "Mu" {
-                return Err(RuntimeError::new(format!(
-                    "Cannot resolve caller prefix:<->({}:U); none of these signatures matches:\n    (\\a)",
-                    n
-                )));
+                return Err(RuntimeError::typed_msg(
+                    "X::Multi::NoMatch",
+                    format!(
+                        "Cannot resolve caller prefix:<->({n}:U); none of these signatures matches:\n    (\\a)"
+                    ),
+                ));
             }
             let cn = n;
             if let Some(err) =
@@ -792,7 +813,7 @@ impl Interpreter {
             }
             let neg_zero =
                 crate::builtins::arith_negate(Interpreter::type_object_numeric_zero(&cn))?;
-            let resumed = self.warn_type_object_numeric_context_resume(&cn, neg_zero)?;
+            let resumed = self.numify_type_object(&cn, "Numeric", neg_zero)?;
             self.stack.push(resumed);
             return Ok(());
         }
@@ -831,7 +852,20 @@ impl Interpreter {
     }
 
     pub(super) fn exec_int_bit_neg_op(&mut self) -> Result<(), RuntimeError> {
-        let val = self.stack.pop().unwrap();
+        let mut val = self.stack.pop().unwrap();
+        if is_undefined_operand(&val) {
+            if matches!(val.view(), ValueView::Package(name) if name == crate::sym!("Mu")) {
+                return Err(routine_no_match("prefix:<+^>", &[val]));
+            }
+            val = self.numify_undefined_operand(val, "Numeric", None)?;
+        }
+        if let ValueView::Complex(re, im) = val.view()
+            && im != 0.0
+        {
+            return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                re, im, "Int", &val,
+            ));
+        }
         let val = self.coerce_numeric_bridge_value(val)?;
         self.stack.push(crate::builtins::int_bitneg(&val));
         Ok(())

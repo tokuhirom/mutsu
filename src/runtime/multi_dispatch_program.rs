@@ -344,6 +344,14 @@ impl Interpreter {
             cmp,
             constraint: constraint.to_string(),
         };
+        let (base, cmp) = self.int_compare_subset(tc)?;
+        Some((self.type_matches_value(&base, arg), check(cmp)))
+    }
+
+    /// The base type and integer comparison the subset `tc` (no smiley)
+    /// consists of; `None` as for [`Self::int_compare_subset_check`].
+    // Cost: O(1).
+    pub(crate) fn int_compare_subset(&self, tc: &str) -> Option<(String, TopicIntCompare)> {
         if tc == "UInt" && !self.core_name_subset_applies(tc) {
             // `subset UInt of Int where * >= 0`, matched natively. A unit's
             // own `subset UInt` takes the general subset path below (#21450).
@@ -351,7 +359,7 @@ impl Interpreter {
                 op: IntCompareOp::Ge,
                 rhs: 0,
             };
-            return Some((self.type_matches_value("Int", arg), check(cmp)));
+            return Some(("Int".to_string(), cmp));
         }
         if tc.contains([':', '[', '(', '\0']) {
             return None;
@@ -369,7 +377,7 @@ impl Interpreter {
         {
             return None;
         }
-        Some((self.type_matches_value(&subset.base, arg), check(cmp)))
+        Some((subset.base.clone(), cmp))
     }
 
     /// Run `program` against this call's arguments: the per-call half of a
