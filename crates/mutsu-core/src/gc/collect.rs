@@ -81,103 +81,6 @@ struct Metrics {
     revived: usize,
 }
 
-// The four traversals below walk the candidate subgraph with an explicit work
-// list, not native recursion: a structure built at run time can be a million
-// nodes deep (`$a = [$a]` in a loop), and recursing once per edge walked the
-// collecting thread off its stack (#11217).
-
-// Cost: O(n + e), n = nodes, e = edges of the subgraph reachable from `node`.
-fn mark_gray(node: &ErasedGc, m: &mut Metrics) {
-    let mut work = vec![node.clone()];
-    while let Some(node) = work.pop() {
-        if node.gc_color() == Color::Gray {
-            continue;
-        }
-        node.gc_set_color(Color::Gray);
-        m.traced += 1;
-        for child in children(&node) {
-            child.gc_strong_dec();
-            work.push(child);
-        }
-    }
-}
-
-// Cost: O(n + e) over the gray subgraph reachable from `node`.
-fn scan(node: &ErasedGc, m: &mut Metrics) {
-    let mut work = vec![node.clone()];
-    while let Some(node) = work.pop() {
-        if node.gc_color() != Color::Gray {
-            continue;
-        }
-        if node.gc_strong() > 0 {
-            // Kept alive by an external reference — restore the subgraph.
-            scan_black(&node, m);
-        } else {
-            node.gc_set_color(Color::White);
-            work.extend(children(&node));
-        }
-    }
-}
-
-/// Recolor `node` and every non-black node reachable from it black, giving
-/// back the strong count trial deletion took for each edge out of a node it
-/// blackens. `node` itself must not be black yet.
-// Cost: O(n + e) over the non-black subgraph reachable from `node`.
-fn scan_black(node: &ErasedGc, m: &mut Metrics) {
-    let mut work = vec![node.clone()];
-    while let Some(node) = work.pop() {
-        // A node can be queued twice (two edges reached it before either copy
-        // was processed); only the first copy blackens it and restores its
-        // out-edges.
-        if node.gc_color() == Color::Black {
-            continue;
-        }
-        node.gc_set_color(Color::Black);
-        m.revived += 1;
-        for child in children(&node) {
-            child.gc_strong_inc();
-            if child.gc_color() != Color::Black {
-                work.push(child);
-            }
-        }
-    }
-}
-
-/// Gather the white (garbage) nodes reachable from `node` into `out`, recoloring
-/// them black so each is visited once. Returns whether it started a fresh white
-/// component (used for the rough cycle count).
-///
-/// A white node that is *currently buffered* is collected too: a mutator can
-/// re-buffer a cycle member between the collector's drain and the world
-/// actually stopping (its handle drop raced the STW rendezvous), and skipping
-/// it would strand the node White with strong 0 — deferred a full collect and
-/// flagged by `MUTSU_GC_VERIFY` as an inconsistent survivor. Reclaiming it
-/// here is sound: whiteness was proven on the frozen post-STW counts, and the
-/// re-buffered entry is only a `Weak` handle that fails to upgrade at the
-/// next drain once reclaim frees the node.
-// Cost: O(n + e) over the white subgraph reachable from `node`.
-fn collect_white(node: &ErasedGc, out: &mut Vec<ErasedGc>) -> bool {
-    // A node is visited at most once without a visited set: it is taken only
-    // while White and turned Black the moment it is taken, so a second path to
-    // it finds it Black. (A `HashSet<usize>` of visited ids used to sit here;
-    // its entries were exactly the Black nodes, `insert` on the entry node
-    // always answered "new", and the SipHash per node was ~5% of a Red
-    // `^create`, #15498.)
-    if node.gc_color() != Color::White {
-        return false;
-    }
-    let mut work = vec![node.clone()];
-    while let Some(node) = work.pop() {
-        if node.gc_color() != Color::White {
-            continue;
-        }
-        node.gc_set_color(Color::Black);
-        work.extend(children(&node));
-        out.push(node);
-    }
-    true
-}
-
 /// Break every white node's outgoing `Gc` edges so the backing `Arc`s free them.
 ///
 /// Runs inside a [`CollectGuard`] so the `Gc::drop`s triggered by clearing a
@@ -472,27 +375,20 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
         );
     }
 
-    // The mutators keep no scratch count (ADR-19599 D3): write it now, for
-    // every node the scan will reach.
-    seed_scratch_counts(&roots);
+    // The mutators keep no scratch count (ADR-19599 D3): the flat index
+    // (ADR-22946 D4) writes it now, for every node the scan will reach.
+    let graph = super::collect_flat::FlatGraph::build(roots);
 
     // Pristine snapshot for verify, before trial-deletion mutates strong counts.
-    let snapshot = verify.then(|| snapshot_reachable(&roots));
+    let snapshot = verify.then(|| snapshot_reachable(graph.root_handles()));
 
-    let mut m = Metrics::default();
-    for root in &roots {
-        mark_gray(root, &mut m);
-    }
-    for root in &roots {
-        scan(root, &mut m);
-    }
-    let mut white = Vec::new();
-    let mut cycles = 0;
-    for root in &roots {
-        if collect_white(root, &mut white) {
-            cycles += 1;
-        }
-    }
+    let (outcome, table) = graph.trial_delete();
+    let m = Metrics {
+        traced: outcome.traced,
+        revived: outcome.revived,
+    };
+    let cycles = outcome.cycles;
+    let white = outcome.white;
     let reclaimed_nodes = white.len();
 
     // Keep only survivor snapshot handles across reclaim; dropping the garbage
@@ -516,21 +412,10 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
         verify_reclaimed_are_garbage(cycle, &white);
     }
 
-    // Every root left black survived (a reclaimed root was turned black by
-    // `collect_white` too, so ask the white set). Minor survivors join the
-    // old pool (ADR-22946 D1).
-    let survivors_of_roots: Vec<ErasedGc> = if super::generations::generations_enabled() {
-        let white_ids: HashSet<usize> = white.iter().map(erased_id).collect();
-        roots
-            .iter()
-            .filter(|r| !white_ids.contains(&erased_id(r)))
-            .cloned()
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // Minor survivors join the old pool (ADR-22946 D1).
+    let survivors_of_roots = outcome.surviving_roots;
 
-    reclaim(white, roots);
+    reclaim(white, table);
     if super::generations::generations_enabled() {
         super::generations::note_survivors(full, &survivors_of_roots);
         drop(survivors_of_roots);
@@ -576,45 +461,6 @@ fn collect_cycles_stopped(reason: &str) -> CollectStats {
         roots_scanned,
         reclaimed_nodes,
         reclaimed_cycles: cycles,
-    }
-}
-
-/// Write the scratch count (`GcBox::gc_strong`) of every node reachable from
-/// `roots` as its strong count net of the collector's own handles: the program
-/// handles trial deletion starts from (ADR-19599 D3). Runs with the world
-/// stopped, so the counts cannot move under it.
-///
-/// The walk keeps exactly one handle per node in `seen` (and `roots` one per
-/// root), marking a node `White` when it is first seen; the transient handles
-/// of the work list are gone before any count is read. Every node it reaches is
-/// recolored `Black` afterwards, which `mark_gray` then turns `Gray`.
-// Cost: O(n + e), n = nodes, e = edges of the subgraph reachable from `roots`.
-fn seed_scratch_counts(roots: &[ErasedGc]) {
-    let mut seen: Vec<ErasedGc> = Vec::with_capacity(roots.len());
-    for root in roots {
-        root.gc_set_color(Color::White);
-        seen.push(root.clone());
-    }
-    let mut work: Vec<ErasedGc> = roots.to_vec();
-    // Recording: a node whose trace stops at a shared wrapper is parked until
-    // the wrapper is its own again (`parked`, #19779).
-    let mut recorder = super::parked::Recorder::begin();
-    while let Some(node) = work.pop() {
-        recorder.trace(&node, &mut |child| {
-            if child.gc_color() != Color::White {
-                child.gc_set_color(Color::White);
-                seen.push(child.clone());
-                work.push(child.clone());
-            }
-        });
-    }
-    drop(recorder);
-    drop(work);
-    for (i, node) in seen.iter().enumerate() {
-        // `seen` holds one handle; a root is also held by `roots`.
-        let held = if i < roots.len() { 2 } else { 1 };
-        node.gc_set_strong(std::sync::Arc::strong_count(node).saturating_sub(held));
-        node.gc_set_color(Color::Black);
     }
 }
 
