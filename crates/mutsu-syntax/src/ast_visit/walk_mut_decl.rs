@@ -58,6 +58,7 @@ pub(super) fn walk_type_member_decl_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut
             hash_key_type_expr,
             type_smiley: _,
             is_required: _,
+            required_reason,
             sigil: _,
             where_constraint,
             is_alias: _,
@@ -75,6 +76,9 @@ pub(super) fn walk_type_member_decl_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut
             trait_order: _,
         } => {
             for e in [default, is_default].into_iter().flatten() {
+                v.visit_expr_mut(e);
+            }
+            if let Some(e) = required_reason {
                 v.visit_expr_mut(e);
             }
             for h in handles {

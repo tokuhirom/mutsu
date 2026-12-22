@@ -20,6 +20,8 @@ pub struct AttrDeclChunks {
     /// One compiled chunk per `HandleSpec::Expr` of the attribute's `handles`
     /// list, in order (#21992).
     pub handle_exprs: Option<Vec<DeclTraitArg>>,
+    /// The `is required(...)` reason that is no constant string (#23015).
+    pub required_reason: Option<DeclTraitArg>,
 }
 
 /// A typed mirror of `Stmt::HasDecl` (ADR-0019 D2b), built once by
@@ -50,6 +52,10 @@ pub struct CompiledAttrDecl {
     pub type_constraint: Option<String>,
     pub type_smiley: Option<String>,
     pub is_required: Option<Option<String>>,
+    /// The `is required(...)` reason to run when the class is composed, when
+    /// it is no constant string (#23015); it replaces `is_required`'s
+    /// spelled reason with its value.
+    pub required_reason: Option<DeclTraitArg>,
     pub sigil: char,
     pub where_constraint: Option<DeclTraitArg>,
     pub is_alias: bool,
@@ -109,6 +115,7 @@ impl CompiledAttrDecl {
             self.default.as_ref(),
             self.where_constraint.as_ref(),
             self.is_default.as_ref(),
+            self.required_reason.as_ref(),
         ]
         .into_iter()
         .flatten()
@@ -146,6 +153,7 @@ impl CompiledAttrDecl {
             hash_key_type_expr: _,
             type_smiley,
             is_required,
+            required_reason,
             sigil,
             where_constraint,
             is_alias,
@@ -196,6 +204,12 @@ impl CompiledAttrDecl {
             ),
             type_smiley: type_smiley.clone(),
             is_required: is_required.clone(),
+            required_reason: chunks.required_reason.or_else(|| {
+                required_reason
+                    .as_deref()
+                    .cloned()
+                    .map(|e| DeclTraitArg::Ast(Box::new(e)))
+            }),
             sigil: *sigil,
             where_constraint: chunks.where_constraint.or_else(|| {
                 where_constraint
