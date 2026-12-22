@@ -10,4 +10,5 @@ early reports "Could not find a compile-time-value for lexical &f". The same
 checks apply in a module and in `EVAL` (#9927).
 
 An error in a `BEGIN` block or an `EVAL` statement of a class body is no longer
-dropped: `class C { EVAL q[die "x"] }` dies.
+dropped: `class C { EVAL q[die "x"] }` dies. A `has` that such an `EVAL` declares is
+accepted, as in Rakudo, and adds nothing to the composed class.

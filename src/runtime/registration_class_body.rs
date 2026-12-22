@@ -796,6 +796,17 @@ impl Interpreter {
         )
     }
 
+    /// Whether the running code belongs to a class or role body, whose package
+    /// can hold attributes. A method's code does not: rakudo rejects a `has`
+    /// an `EVAL` in a method declares.
+    // Cost: O(f), f = routine frames, plus two registry probes.
+    pub(crate) fn package_body_accepts_attributes(&self) -> bool {
+        let package = self.current_package();
+        !crate::qualified::is_global_name(&package)
+            && !self.routine_stack.iter().any(|frame| frame.is_method)
+            && (self.types.has_class(&package) || self.types.has_role(&package))
+    }
+
     /// Any other class-body statement: validate anonymous-method attribute
     /// references, then execute the statement with the class visible in the
     /// registry.
