@@ -180,7 +180,7 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
 // Interpolated variables use the same postcircumfix chaining rules as
 // ordinary expressions: `@units[*-1]<plural>` is an index followed by an
 // associative lookup, not an index plus literal `<plural>` text.
-pub(super) fn parse_postcircumfix_index(mut input: &str, mut target: Expr) -> (Expr, &str) {
+pub(in crate::parser::primary::string) fn parse_postcircumfix_index(mut input: &str, mut target: Expr) -> (Expr, &str) {
     loop {
         let (next_target, remainder) = parse_one_postcircumfix_index(input, target);
         if remainder.len() == input.len() {

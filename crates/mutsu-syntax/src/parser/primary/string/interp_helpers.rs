@@ -3,6 +3,7 @@ use crate::symbol::Symbol;
 
 use super::helpers::literal_str;
 use super::interp_hyper_subscript::try_parse_interp_hyper_subscript;
+use super::interp_var::index::parse_postcircumfix_index;
 /// Try to parse a postcircumfix call on an interpolated variable: "$var()" or "$var(args)".
 /// In Raku, `"$callable(args)"` invokes the callable during interpolation. Only triggers
 /// when `(` immediately follows the variable (or its index/postcircumfix). The argument
@@ -113,7 +114,37 @@ pub fn try_parse_interp_self_accessor_call<'a>(
 /// but the chain is only interpolated if the LAST method has parens.
 /// Also supports methods with arguments: "$var.substr(0,1)".
 /// Also supports indirect (quoted) method names: "$var.'method'()" or "$var."method"()".
+/// A chain goes on for as long as each link ends in a bracket, so a call may be
+/// followed by a subscript or another call: "$var.lines()[0].uc()".
+// Cost: O(n) per link, n = chars of the chain.
 pub fn try_parse_interp_method_call(input: &str, target: Expr) -> (Expr, &str) {
+    let (mut expr, mut rest) = interp_method_link(input, target);
+    let mut before = input.len();
+    while rest.len() < before {
+        before = rest.len();
+        (expr, rest) = interp_subscripts(rest, expr);
+        (expr, rest) = try_parse_interp_call(rest, expr);
+        (expr, rest) = interp_method_link(rest, expr);
+    }
+    (expr, rest)
+}
+
+/// The subscripts right after a call of an interpolated chain. An empty one
+/// (`"$var.words()[]"`) is the whole value.
+// Cost: O(n), n = chars of the subscripts.
+fn interp_subscripts(input: &str, target: Expr) -> (Expr, &str) {
+    let zen = ["[]", ".[]", "{}", ".{}", "<>", ".<>"]
+        .iter()
+        .find_map(|zen| input.strip_prefix(zen));
+    match zen {
+        Some(after) => (Expr::ZenSlice(Box::new(target)), after),
+        None => parse_postcircumfix_index(input, target),
+    }
+}
+
+/// One run of `.method` calls of [`try_parse_interp_method_call`], with the
+/// hyper subscripts before it.
+fn interp_method_link(input: &str, target: Expr) -> (Expr, &str) {
     // Hyper postfixes that end in a bracket (`>>.[0]`, `».{$k}`, `>>.<k>`)
     // continue the interpolation, as any bracket-ending postfix does:
     // `"%format{@columns}>>.[HEADER].join(' ')"` (Telemetry's report header).
@@ -410,6 +441,30 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                 continue;
             }
             break;
+        }
+        // A dotted subscript ends the chain in a bracket too:
+        // "$obj.words.[0]". Without the dot ("$file.txt[0]") rakudo leaves the
+        // text after the variable literal.
+        if after_name.starts_with('.') {
+            let mut called = expr.clone();
+            let mut pending_hyper = *hyper;
+            for (name, quoted, modifier) in &chain {
+                called = chain_call(
+                    called,
+                    Symbol::intern(name),
+                    vec![],
+                    *modifier,
+                    *quoted,
+                    &mut pending_hyper,
+                );
+            }
+            let (subscripted, after) = interp_subscripts(after_name, called);
+            if after.len() < after_name.len() {
+                (expr, rest, chain_rest) = (subscripted, after, after);
+                *hyper = pending_hyper;
+                chain.clear();
+                continue;
+            }
         }
         chain_rest = after_name;
     }
