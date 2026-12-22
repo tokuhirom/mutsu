@@ -100,10 +100,9 @@ pub(super) fn lean_param_ok_where(pd: &crate::ast::ParamDef, where_trusted: bool
         && !pd.does_target
         && !pd.block_param
         && pd.default.is_none()
-        && pd
-            .type_constraint
-            .as_deref()
-            .is_none_or(|tc| lean_type_ok(tc) || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc)))
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            lean_type_ok(tc) || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc))
+        })
         && !pd.is_type_only()
         && pd.type_capture.is_none()
         && pd.literal_value.is_none()
