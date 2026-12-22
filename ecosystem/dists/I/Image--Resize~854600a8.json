@@ -15,11 +15,11 @@
       "cmp": "no_baseline",
       "path": "t/01-resize.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<6328034772752>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<5807084521272>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 6,
-        "secs": 3.37,
+        "secs": 2.36,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -29,11 +29,11 @@
       "cmp": "no_baseline",
       "path": "t/02-more.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<2785790040232>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<3141186132136>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 3,
-        "secs": 1.77,
+        "secs": 1.26,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -43,11 +43,11 @@
       "cmp": "no_baseline",
       "path": "t/03-convert.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<3399983609792>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<6422838491072>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 1.82,
+        "secs": 1.46,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -57,11 +57,11 @@
       "cmp": "no_baseline",
       "path": "t/04-scale.rakutest",
       "raku": {
-        "first_failure": "Unable top open 'gdImagePtr<4876075054960>' for writing",
+        "first_failure": "Unable top open 'gdImagePtr<3168310638448>' for writing",
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 1.67,
+        "secs": 1.39,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,7 +76,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "75f23f71",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

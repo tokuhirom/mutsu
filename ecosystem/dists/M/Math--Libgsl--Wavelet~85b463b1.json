@@ -24,7 +24,7 @@
         "nok": 2,
         "ok": 0,
         "plan": 2,
-        "secs": 4.22,
+        "secs": 3.66,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -38,7 +38,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.16,
+        "secs": 1.63,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -52,7 +52,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.21,
+        "secs": 1.9,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -62,11 +62,11 @@
       "cmp": "no_baseline",
       "path": "t/03-oo-1d.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Wavelet-0.0.3/t/03-oo-1d.rakutest:4]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Wavelet-0.0.4/t/03-oo-1d.rakutest:4]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.57,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,11 +76,11 @@
       "cmp": "no_baseline",
       "path": "t/04-oo-2d.rakutest",
       "raku": {
-        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Wavelet-0.0.3/t/04-oo-2d.rakutest:4]",
+        "first_failure": "Must specify a non-empty string as a path [at Math-Libgsl-Wavelet-0.0.4/t/04-oo-2d.rakutest:4]",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.65,
+        "secs": 0.54,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -92,7 +92,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.12,
+        "secs": 0.09,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +102,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.73,
+        "secs": 0.62,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -118,7 +118,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "75f23f71",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -127,7 +127,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_WAVELET/63365a36e2e9449175ac080c3a1a23e4c1d862be.tar.gz"
+    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_WAVELET/91e907858b4ab15e7f327165d367428d05fa6e02.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -137,5 +137,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.0.3"
+  "version": "0.0.4"
 }

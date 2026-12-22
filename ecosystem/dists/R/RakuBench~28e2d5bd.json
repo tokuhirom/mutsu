@@ -1,0 +1,205 @@
+{
+  "axis": "guts",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "JSON::Fast"
+    ],
+    "unresolved": []
+  },
+  "dist": "RakuBench",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 41,
+        "plan": 41,
+        "secs": 0.4,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/01-stats.t",
+      "raku": {
+        "nok": 0,
+        "ok": 41,
+        "plan": 41,
+        "secs": 1.26,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 60,
+        "plan": 60,
+        "secs": 1.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/02-bench-core.t",
+      "raku": {
+        "nok": 0,
+        "ok": 60,
+        "plan": 60,
+        "secs": 4.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/03-baseline-cli.t",
+      "raku": {
+        "first_failure": "X::Parameter::InvalidConcreteness: Invocant of method 'e' must be an object instance of type 'IO::Path',",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.49,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 44,
+        "plan": 44,
+        "secs": 0.09,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/04-version.t",
+      "raku": {
+        "nok": 0,
+        "ok": 44,
+        "plan": 44,
+        "secs": 0.97,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/05-contract.t",
+      "raku": {
+        "first_failure": "X::IO::Dir: Failed to get the directory contents of '/tmp/rakubench-contract-2': Failed to open dir: no such file or directory",
+        "nok": 0,
+        "ok": 20,
+        "plan": null,
+        "secs": 1.38,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/06-advanced.t",
+      "raku": {
+        "first_failure": "at end of input: expected a json object",
+        "nok": 1,
+        "ok": 58,
+        "plan": null,
+        "secs": 6.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/07-bench-suite.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakubench-t07-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/08-bench-gate.t",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/rakubench-t08-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.44,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/09-profile-sample.t",
+      "raku": {
+        "first_failure": "No such method 'contains' for invocant of type 'Any'",
+        "nok": 1,
+        "ok": 4,
+        "plan": null,
+        "secs": 2.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
+  "load": {
+    "Bench": "ok",
+    "Bench::Baseline": "ok",
+    "Bench::CLI": "ok",
+    "Bench::Cpu": "ok",
+    "Bench::Cpu::Win": "ok",
+    "Bench::Digest": "ok",
+    "Bench::Env": "ok",
+    "Bench::Instance::Cmd": "ok",
+    "Bench::Instance::Code": "ok",
+    "Bench::Instance::Sub": "ok",
+    "Bench::Result": "ok",
+    "Bench::Sampler": "ok",
+    "Bench::Scaling": "ok",
+    "Bench::Stats": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-22",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "75f23f71",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/R/AK/RAKUBENCH/228c8cb478eaf48d6bd2b1878d0f923e00d6edf5.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 145,
+    "baseline_files": 3,
+    "mutsu_assertions": 145,
+    "parity_files": 3,
+    "regressed_files": 0
+  },
+  "version": "0.4.2"
+}

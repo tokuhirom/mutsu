@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.1,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -26,7 +26,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.59,
+        "secs": 1.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -38,7 +38,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 0.05,
+        "secs": 0.06,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -48,7 +48,7 @@
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 0.53,
+        "secs": 1.07,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -62,7 +62,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.41,
+        "secs": 1.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -76,7 +76,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.45,
+        "secs": 1.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -90,7 +90,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.67,
+        "secs": 1.51,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -104,7 +104,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.48,
+        "secs": 1.13,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -118,7 +118,7 @@
         "nok": 0,
         "ok": 2,
         "plan": null,
-        "secs": 0.84,
+        "secs": 1.31,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -132,7 +132,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.81,
+        "secs": 1.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -146,7 +146,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.04,
+        "secs": 1.91,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -160,7 +160,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.9,
+        "secs": 2.06,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -174,7 +174,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.12,
+        "secs": 2.02,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -184,11 +184,11 @@
       "cmp": "no_baseline",
       "path": "t/12-manifest-run.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-manifest-2-1797906243' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-manifest-2-1797955783' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.61,
+        "secs": 2.69,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -198,11 +198,11 @@
       "cmp": "no_baseline",
       "path": "t/13-profile-exec.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-profile-2-1797906247' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-profile-2-1797955790' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.14,
+        "secs": 1.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -216,7 +216,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.81,
+        "secs": 1.55,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -230,7 +230,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.99,
+        "secs": 1.35,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -240,11 +240,11 @@
       "cmp": "no_baseline",
       "path": "t/16-daemon-warm.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-daemon-warm-2-1797906256' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-daemon-warm-2-1797955805' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.95,
+        "secs": 1.29,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -254,7 +254,133 @@
       "cmp": "no_baseline",
       "path": "t/17-worker-warm.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-warm-p3-2-1797906259' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-warm-p3-2-1797955809' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/18-suggest.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-suggest-2-1797955815' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.6,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/19-contract.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-contract-2-1797955820' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/20-status.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-status-2-1797955824' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.25,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/21-suggest-bindings.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-suggest-bind-2-1797955828' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.47,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/22-p2-explain.rakutest",
+      "raku": {
+        "first_failure": "at end of input: expected a json object",
+        "nok": 1,
+        "ok": 24,
+        "plan": null,
+        "secs": 4.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/23-p2-bench.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-bench-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.9,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/24-p2-diff-redact.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-p2diff-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.07,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/25-watch.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-watch-2' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.98,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/26-events.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/precache-events-2/proj' with mode '0o777': Failed to mkdir: no such file or directory",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -266,13 +392,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/18-suggest.rakutest",
+      "path": "t/27-warm-schedule.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-suggest-2-1797906262' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-sched-2' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.27,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -280,13 +406,13 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/19-contract.rakutest",
+      "path": "t/28-p4-apply-diff-plan.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-contract-2-1797906266' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-wave2-c3-2-1797955862' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.93,
+        "secs": 1.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -294,48 +420,69 @@
     },
     {
       "cmp": "no_baseline",
-      "path": "t/20-status.rakutest",
+      "path": "t/29-worker-profile.rakutest",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-status-2-1797906269' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/precache-c4-profile-2-1797955867' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.92,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "no_baseline",
-      "path": "t/21-suggest-bindings.rakutest",
-      "raku": {
-        "first_failure": "Failed to create directory '/tmp/precache-suggest-bind-2-1797906272' with mode '0o777': Failed to mkdir: read-only file system",
+      "cmp": "parity",
+      "mutsu": {
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 1.44,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
+      },
+      "path": "t/30-version-guard.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 15,
+        "plan": 15,
+        "secs": 0.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
       }
     }
   ],
   "load": {
+    "Precache::ApplyDraft": "ok",
+    "Precache::Bench": "ok",
     "Precache::Contract": "ok",
+    "Precache::DiffBench": "ok",
     "Precache::Doctor": "ok",
+    "Precache::Events": "ok",
+    "Precache::Explain": "ok",
     "Precache::Isolation": "ok",
     "Precache::Manifest": "ok",
     "Precache::Metrics": "ok",
     "Precache::Paths": "ok",
+    "Precache::PrecompPlan": "ok",
     "Precache::Preload": "ok",
     "Precache::Proc": "ok",
     "Precache::ProfileWorker": "ok",
     "Precache::Proto": "ok",
+    "Precache::Redact": "ok",
+    "Precache::Schedule": "ok",
     "Precache::Shim": "ok",
     "Precache::Snapshot": "ok",
     "Precache::Suggest": "ok",
     "Precache::Warm": "ok",
+    "Precache::Watch": "ok",
+    "Precache::Watch::Inotify": "ok",
+    "Precache::Watch::InotifyParser": "ok",
+    "Precache::Watch::Windows": "ok",
+    "Precache::WorkerProfile": "ok",
     "Precache::XRay": "ok"
   },
   "measured": {
@@ -343,7 +490,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "75f23f71",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -352,15 +499,15 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/P/RE/PRECACHE/51cabf15089725370c670ee3991cd8e1ce21e765.tar.gz"
+    "url": "https://360.zef.pm/P/RE/PRECACHE/8bf5b44bb2e3d2195d31161002db0e248085be24.tar.gz"
   },
   "status": "green",
   "totals": {
-    "baseline_assertions": 54,
-    "baseline_files": 2,
-    "mutsu_assertions": 54,
-    "parity_files": 2,
+    "baseline_assertions": 69,
+    "baseline_files": 3,
+    "mutsu_assertions": 69,
+    "parity_files": 3,
     "regressed_files": 0
   },
-  "version": "0.20.0"
+  "version": "0.23.1"
 }

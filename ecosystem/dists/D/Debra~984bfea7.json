@@ -1,0 +1,104 @@
+{
+  "axis": "guts",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "Anolis",
+      "Color::DirColors",
+      "Data::MessagePack",
+      "DirsOfInterest",
+      "Exportable",
+      "File::Stat",
+      "JSON::Fast",
+      "MoarVM::Remote",
+      "OO::Actors",
+      "OO::Monitors",
+      "Rainbow",
+      "Terminal-API",
+      "Terminal-Widgets-Plugins-Anolis",
+      "Terminal::ANSIColor",
+      "Terminal::ANSIParser",
+      "Terminal::Capabilities",
+      "Terminal::LineEditor",
+      "Terminal::Print",
+      "Terminal::Widgets",
+      "Text::MiscUtils",
+      "nano"
+    ],
+    "unresolved": []
+  },
+  "dist": "Debra",
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 2.31,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-use.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 2.61,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    }
+  ],
+  "load": {
+    "Debra": "ok",
+    "Debra::Controller": "ok",
+    "Debra::Model": "ok",
+    "Debra::Model::Config": "ok",
+    "Debra::Model::File": "ok",
+    "Debra::Model::Frame": "ok",
+    "Debra::Model::PendingFile": "ok",
+    "Debra::Model::Symbol": "ok",
+    "Debra::Model::Thread": "ok",
+    "Debra::SourceRenderer": "ok",
+    "Debra::SourceResolver": "ok",
+    "Debra::View": "ok",
+    "Debra::View::FileBreakpointTree": "ok",
+    "Debra::View::MainUI": "ok",
+    "Debra::View::Proposer": "ok",
+    "Debra::View::SettingsUI": "ok",
+    "Debra::View::SourceView": "ok",
+    "Debra::View::StartUI": "ok",
+    "Debra::View::Symbol": "ok",
+    "Debra::View::UITaskProcessor": "ok",
+    "Net::FreePort": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-22",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "75f23f71",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/D/EB/DEBRA/fbd6d0ca4a6f19b8c886213e49ebeee35dcafbed.tar.gz"
+  },
+  "status": "green",
+  "totals": {
+    "baseline_assertions": 1,
+    "baseline_files": 1,
+    "mutsu_assertions": 1,
+    "parity_files": 1,
+    "regressed_files": 0
+  },
+  "version": "1.0.1"
+}

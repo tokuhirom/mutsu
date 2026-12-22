@@ -24,7 +24,7 @@
         "nok": 2,
         "ok": 0,
         "plan": 2,
-        "secs": 3.62,
+        "secs": 3.18,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -38,7 +38,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.63,
+        "secs": 1.57,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -52,7 +52,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.59,
+        "secs": 1.87,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -64,7 +64,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.18,
+        "secs": 0.09,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -74,7 +74,7 @@
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 0.56,
+        "secs": 0.6,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -90,7 +90,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "e0fa77a9",
+    "mutsu_commit": "75f23f71",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -99,7 +99,7 @@
   "schema": 1,
   "source": {
     "index": "fez",
-    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_PERMUTATION/a78f2a407656cf4bbcdbb4edad1761d3ce39393b.tar.gz"
+    "url": "https://360.zef.pm/M/AT/MATH_LIBGSL_PERMUTATION/ecd6e8e34ac0eecba4cca95f736b95c7e80d3aa3.tar.gz"
   },
   "status": "green",
   "totals": {
@@ -109,5 +109,5 @@
     "parity_files": 1,
     "regressed_files": 0
   },
-  "version": "0.1.1"
+  "version": "0.1.2"
 }

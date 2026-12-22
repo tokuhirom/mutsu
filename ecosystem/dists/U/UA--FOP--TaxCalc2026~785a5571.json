@@ -1,0 +1,39 @@
+{
+  "axis": "pure",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [],
+    "unresolved": []
+  },
+  "dist": "UA::FOP::TaxCalc2026",
+  "files": [],
+  "load": {
+    "UA::FOP::TaxCalc2026": "ok"
+  },
+  "measured": {
+    "attempts": 3,
+    "date": "2026-12-22",
+    "harness": 4,
+    "host": "gha-ubuntu24-4c",
+    "mutsu_commit": "75f23f71",
+    "mutsu_version": "1.0.0",
+    "raku_backend": "moar 2026.11",
+    "raku_version": "2026.11",
+    "sandbox": "bwrap"
+  },
+  "schema": 1,
+  "source": {
+    "index": "fez",
+    "url": "https://360.zef.pm/U/A_/UA_FOP_TAXCALC2026/6ca69c06a8472e0d486dd8006f2922904d582c24.tar.gz"
+  },
+  "status": "no_baseline",
+  "totals": {
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 0
+  },
+  "version": "1.0.1"
+}
