@@ -23,6 +23,19 @@ use crate::token_kind::TokenKind;
 use crate::trir_ir::{TrArg, TrCallee, TrInnerCall, TrKind, TrLink, TrOp};
 
 impl TrirCompiler<'_> {
+    /// Whether calling `name`, with or without an argument list, declines the
+    /// routine: `nextsame` / `nextwith` do not come back, the next candidate's
+    /// value unwinds as this routine's own return, which the VM's call frame
+    /// catches and a TRIR frame does not.
+    // Cost: O(1).
+    pub(super) fn declines_returning_redispatch(&mut self, name: &str) -> bool {
+        let declines = matches!(name, "nextsame" | "nextwith");
+        if declines {
+            self.note_decline(|| format!("{name} returns from the calling frame"));
+        }
+        declines
+    }
+
     /// Compile `name(args)`, answering the kind it leaves on a bank.
     pub(super) fn compile_routine_call(&mut self, name: &str, args: &[Expr]) -> Option<TrKind> {
         if args.len() > u8::MAX as usize || args.iter().any(Self::is_named_arg) {
@@ -52,11 +65,7 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("{name} compiles against the calling frame"));
             return None;
         }
-        // `nextsame` / `nextwith` do not come back: the next candidate's value
-        // unwinds as this routine's own return, which the VM's call frame
-        // catches and a TRIR frame does not.
-        if matches!(name, "nextsame" | "nextwith") {
-            self.note_decline(|| format!("{name} returns from the calling frame"));
+        if self.declines_returning_redispatch(name) {
             return None;
         }
         // `$p.m(...) = v` on a read-only parameter: whether that is legal
