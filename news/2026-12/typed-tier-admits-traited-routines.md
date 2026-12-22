@@ -8,3 +8,7 @@ The record is skipped now, and a call through an imported name (or a `&code` var
 body before the light bind. The body runs in its own compilation unit, so a module's private helpers
 and operators still win over the program's. `is DEPRECATED` routines keep the general path, and
 `is hidden-from-backtrace` is carried to the typed body.
+
+A by-name call out of a typed body also sees two callees it used to miss: a routine whose registration
+a warm precompiled run had deferred, and a `multi` candidate that joins a core routine's family
+(`multi await(Fut $f)`), which the built-in used to win over.
