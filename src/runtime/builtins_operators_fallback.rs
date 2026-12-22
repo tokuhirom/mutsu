@@ -988,8 +988,16 @@ impl Interpreter {
             // Future's `multi await(Future $f) is export` left
             // `await $promise` with only its own candidate.
             if Self::is_builtin_routine_name(name) {
-                self.reify_map_grep_seq_args(args)?;
-                return self.call_function_arms(name, args.to_vec(), None);
+                // The user candidates may alias an argument's variable, so it
+                // arrives as a variable reference; an arm reads the value
+                // (`reduce(&infix:<+>, ...)` found no callable in one).
+                let args: Vec<Value> = args
+                    .iter()
+                    .cloned()
+                    .map(crate::runtime::types::unwrap_varref_value)
+                    .collect();
+                self.reify_map_grep_seq_args(&args)?;
+                return self.call_function_arms(name, args, None);
             }
             return Err(self.multi_no_match_error(name, args));
         }

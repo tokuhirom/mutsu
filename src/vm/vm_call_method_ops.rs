@@ -317,6 +317,23 @@ impl Interpreter {
         }
     }
 
+    /// The receiver of a call with a modifier, as its current composition:
+    /// `@c.?tag`, `@c.+tag` and `@c.*tag` find the methods of a role `does`
+    /// composed onto `@c`, as `@c.tag` does (#23086).
+    // Cost: O(1) for a plain receiver; O(l) otherwise, l = composition layers.
+    pub(super) fn current_modified_call_receiver(
+        &mut self,
+        code: &CompiledCode,
+        modifier_idx: u32,
+        receiver_idx: usize,
+    ) {
+        if crate::vm::vm_value_helpers::const_str(code, modifier_idx) == "^" {
+            self.current_aggregate_receiver(receiver_idx);
+        } else {
+            self.current_routine_receiver(receiver_idx);
+        }
+    }
+
     /// The `CallMethod` body for a method name that is already resolved:
     /// a constant for `CallMethod` itself, the run-time spelling for
     /// `CallMethodDynamic` (which owns only the name resolution, #9454).
@@ -340,10 +357,10 @@ impl Interpreter {
             self.current_routine_receiver(receiver_idx);
             self.decont_itemized_instance_receiver(receiver_idx, name.sym);
             self.object_endpoint_range_receiver(receiver_idx, name.sym)?;
-        } else if is_meta_modifier(code, modifier_idx)
+        } else if let Some(idx) = modifier_idx
             && let Some(receiver_idx) = self.stack.len().checked_sub(arity as usize + 1)
         {
-            self.current_aggregate_receiver(receiver_idx);
+            self.current_modified_call_receiver(code, idx, receiver_idx);
         }
         // ADR-0067's subscript-receiver producer: when the receiver on the stack
         // is already a container (`IndexInvocantRef` put it there), arm slice
@@ -1521,12 +1538,6 @@ fn aggregate_receiver_view(receiver: &Value) -> Option<Value> {
             _ => None,
         }
     })
-}
-
-/// Whether a call's modifier is `^` (a meta-method call).
-// Cost: O(1).
-pub(super) fn is_meta_modifier(code: &CompiledCode, modifier_idx: Option<u32>) -> bool {
-    modifier_idx.is_some_and(|idx| crate::vm::vm_value_helpers::const_str(code, idx) == "^")
 }
 
 /// A method name resolved for dispatch: its spelling and its interned symbol.

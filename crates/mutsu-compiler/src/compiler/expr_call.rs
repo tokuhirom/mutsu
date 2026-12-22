@@ -944,6 +944,11 @@ impl Compiler {
             let sunk_result = std::mem::take(&mut self.sunk_list_assign_result);
             // 1. Compile the RHS and flatten to a list
             self.compile_expr(call.value);
+            // The assignment iterates a Seq, which consumes it; a comma list or
+            // a literal is never one.
+            if !matches!(call.value, Expr::ArrayLiteral(_) | Expr::Literal(_)) {
+                self.code.emit(OpCode::ConsumeReifiedSeq);
+            }
             // Store RHS in a temp variable for indexing
             let tmp_name = format!(
                 "__mutsu_destructure_assign_tmp_{}",

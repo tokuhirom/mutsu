@@ -482,8 +482,11 @@ impl Interpreter {
         //   - a sigilless-readonly marker that would reject the write,
         //   - a `:=` alias chain hanging off THIS slot to walk forward (see
         //     `slot_has_sigilless_meta`),
-        //   - a `Failure` to turn fatal, or a declaration still in flight on
-        //     another thread.
+        //   - a declaration still in flight on another thread.
+        //
+        // `use fatal` / a `try` body is no such lane: a store never throws
+        // for a `Failure`, the call that returned it does
+        // (`FatalizeCallResult`), so the general store does not ask either.
         //
         // Three lanes used to be asked as whole-program latches and are now
         // asked of THIS store (#9494 -- a program that loads a module such as
@@ -508,7 +511,6 @@ impl Interpreter {
                 .get(idx)
                 .is_none_or(|name| crate::runtime::atomic_names::atomic_name_possible(name))
             || self.slot_has_sigilless_meta(code, idx, desc)
-            || self.module.lexical_fatal_mode
             || (!LEAN && !code.our_locals.is_empty()))
     }
 
@@ -845,6 +847,10 @@ impl Interpreter {
         // A list stored to an untyped private array attribute (`@!x = ...`),
         // see `vm_attr_array_store_lane`.
         if self.exec_set_local_attr_array_fast(code, idx)? {
+            return Ok(());
+        }
+        // `@x = <list>` of an untyped lexical, see `vm_array_reassign_lane`.
+        if self.exec_set_local_array_reassign_fast(code, idx)? {
             return Ok(());
         }
         // The same for a plain `my $x = <scalar>` declaration whose slot is its
@@ -1253,7 +1259,13 @@ impl Interpreter {
         // hash coercion below (`value_to_list`/`build_hash_from_items`) reads the
         // items directly and would otherwise store nothing. A `$` scalar target
         // keeps the Seq lazy, and a `:=` bind must not consume it, so both are
-        // excluded.
+        // excluded. A Seq held elsewhere too is consumed by the store.
+        if !is_bind
+            && !is_rebind
+            && let Some(sigil @ ('@' | '%')) = code.locals[idx].chars().next()
+        {
+            raw_popped = self.own_seq_for_store(raw_popped, sigil)?;
+        }
         if !is_bind
             && !is_rebind
             && let ValueView::Seq(body) = raw_popped.view()

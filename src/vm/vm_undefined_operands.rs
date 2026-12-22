@@ -190,7 +190,7 @@ impl Interpreter {
                 "Int" | "UInt" => return Ok(Value::int(0)),
                 "Num" | "Rat" | "FatRat" | "Rational" | "Complex" | "Real" | "Duration"
                 | "Instant" | "Str" | "Bool" => {
-                    return self.call_method_with_values(value, "Int", Vec::new());
+                    return self.try_compiled_method_or_interpret(value, "Int", Vec::new());
                 }
                 _ => {}
             }
@@ -292,7 +292,8 @@ impl Interpreter {
             // A list or range addend counts as its number of elements.
             let counted;
             let item = if item.is_range() || item.as_list_items().is_some() {
-                counted = self.call_method_with_values(item.clone(), "Numeric", Vec::new())?;
+                counted =
+                    self.try_compiled_method_or_interpret(item.clone(), "Numeric", Vec::new())?;
                 &counted
             } else {
                 item

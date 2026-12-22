@@ -130,6 +130,7 @@ pub(super) fn callees<'ast>(
                     && !survey.imports
                     && !survey.code_refs.contains(*name)
                     && !Interpreter::is_builtin_function(name)
+                    && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
         };

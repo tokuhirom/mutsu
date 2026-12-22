@@ -21,8 +21,12 @@
 //! can pick, and every candidate's light-bind admission for the call's
 //! arguments is decided before the program runs. Only "no winner" falls back after the checks ran,
 //! and the generic path then raises the dispatch failure. Only a program whose
-//! checks are all inline WhateverCode `where`s
+//! checks are all inline WhateverCode `where`s or integer comparisons
 //! (`StageProgram::checks_are_inline_wheres`) is taken.
+//!
+//! A candidate with named parameters binds through the named light bind, which
+//! checks the constraints of what it binds itself (`UInt:D :degree(:$d)!`,
+//! `:$knots is copy = Whatever`), whether the call passes one or omits it.
 
 use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
@@ -53,11 +57,11 @@ impl Interpreter {
     pub(super) fn multi_plan_light_winner(
         &mut self,
         code: &CompiledCode,
-        name: &str,
-        name_sym: Symbol,
+        (name, name_sym): (&str, Symbol),
         args: &[Value],
         key: &crate::runtime::FuncMultiResolveKey,
         compiled_fns: &CompiledFns,
+        site: &crate::runtime::CallSite,
     ) -> Option<MultiLightWinner> {
         if self.caches.multi_plan_light_cache.is_empty() {
             return None;
@@ -92,15 +96,21 @@ impl Interpreter {
             }
             .is_some_and(|cf| {
                 // The program checks every constraint of the candidate it
-                // picks (ADR-18580 D2).
-                self.is_positional_light_call_eligible_where(
-                    cf,
-                    name,
-                    argc,
-                    args,
-                    Some(code),
-                    super::vm_call_eligibility::LightBindTrust::Constraints,
-                )
+                // picks (ADR-18580 D2), except those of a parameter the call
+                // omits: such a candidate, like one with a named parameter,
+                // needs the bind that checks what it fills in.
+                (!site.arg_kinds.named
+                    && w.def.param_defs.len() == args.len()
+                    && self.is_positional_light_call_eligible_where(
+                        cf,
+                        name,
+                        argc,
+                        args,
+                        Some(code),
+                        super::vm_call_eligibility::LightBindTrust::Constraints,
+                    ))
+                    || (Self::def_binds_without_arg_sources(&w.def)
+                        && Self::multi_named_light_bind_admits(cf, name, args))
             })
         });
         if !admitted {
@@ -195,20 +205,25 @@ impl Interpreter {
     ) -> Option<PlanLightPrelude> {
         let pkg_sym = self.current_package_sym();
         let generation = self.caches.fn_resolve_gen;
+        let named = site.arg_kinds.named;
         // A family refused once is refused for every key: its calls skip the
         // key derivation below (an allocation per call on
         // `bench-multi-dispatch`'s subset family).
         if self
             .caches
             .multi_plan_light_refused
-            .get(generation, &(pkg_sym, name_sym), || {
+            .get(generation, &(pkg_sym, name_sym, named), || {
                 self.dispatch.fn_family_gens.of_name(name_sym)
             })
             .is_some()
         {
             return None;
         }
-        let keys = self.multi_arg_type_keys_at(args, site)?;
+        let keys = if named {
+            self.multi_arg_type_keys_with_named_at(args, site)?
+        } else {
+            self.multi_arg_type_keys_at(args, site)?
+        };
         let key = (pkg_sym, name_sym, keys);
         if self
             .caches
@@ -230,7 +245,7 @@ impl Interpreter {
                 generation,
                 self.caches.fn_resolve_gen,
                 || self.dispatch.fn_family_gens.of_name(name_sym),
-                (pkg_sym, name_sym),
+                (pkg_sym, name_sym, named),
                 (),
             );
             return None;

@@ -309,6 +309,15 @@ impl Interpreter {
                 if slot <= PROFILE_LEN {
                     slot_nominal = Some(Symbol::intern(&base));
                     slot_declared = slot_nominal;
+                    // The distance below is the bare name's; the declared type
+                    // keeps its arguments, which is what tells `Array[Int]`
+                    // from `Array`.
+                    if let Some(type_args) = super::multi_rank_parametric::type_arguments(effective)
+                        && nominal.as_ref() == crate::runtime::dispatch::constraint_base_name(effective)
+                    {
+                        slot_declared = Some(Symbol::intern(&format!("{base}{type_args}")));
+                        profile.mark_parametric();
+                    }
                 }
                 let distance = self.typed_param_distance(pd, &base, &arg, var_type.as_deref());
                 if distance >= UNRELATED_DISTANCE {

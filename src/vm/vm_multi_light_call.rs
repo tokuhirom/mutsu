@@ -24,12 +24,6 @@
 use super::*;
 
 impl Interpreter {
-    /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
-    /// when the call is not one: not a multi name, a `|` argument, a
-    /// junction or proxy argument, a key the cache does not hold, or a winner
-    /// the light bind does not admit for these arguments.
-    // Cost: O(a + p), a = arguments (the type keys and one hash probe),
-    // p = the winner's parameters (the light bind's admissions), plus the call.
     /// Whether a named argument carries an Array or Hash the light named bind
     /// would bind as a detached copy where Raku shares the container: a typed,
     /// shaped or lazy one. An untyped one binds as the caller's own node
@@ -46,6 +40,12 @@ impl Interpreter {
         })
     }
 
+    /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
+    /// when the call is not one: not a multi name, a `|` argument, a
+    /// junction or proxy argument, a key the cache does not hold, or a winner
+    /// the light bind does not admit for these arguments.
+    // Cost: O(a + p), a = arguments (the type keys and one hash probe),
+    // p = the winner's parameters (the light bind's admissions), plus the call.
     pub(super) fn try_multi_light_call(
         &mut self,
         code: &CompiledCode,
@@ -59,7 +59,7 @@ impl Interpreter {
         // The empty test first: a program that never took a multi's light
         // path pays one load per call here, not the multi-name probe.
         if (self.caches.multi_light_cache.is_empty()
-            && (call_has_named || self.caches.multi_plan_light_cache.is_empty()))
+            && self.caches.multi_plan_light_cache.is_empty())
             || self.in_lvalue_assignment
             || !self.has_multi_candidates_cached_sym(name_sym)
         {
@@ -117,11 +117,15 @@ impl Interpreter {
         let (hit, trust) = match typed {
             Some(Some(hit)) => (hit, super::vm_call_eligibility::LightBindTrust::None),
             Some(None) => return Ok(false),
-            // The stage program's winners all bind positionally.
-            None if call_has_named => return Ok(false),
             None => {
-                match self.multi_plan_light_winner(code, name, name_sym, &args, &key, compiled_fns)
-                {
+                match self.multi_plan_light_winner(
+                    code,
+                    (name, name_sym),
+                    &args,
+                    &key,
+                    compiled_fns,
+                    site,
+                ) {
                     Some(hit) => (hit, super::vm_call_eligibility::LightBindTrust::Constraints),
                     None => return Ok(false),
                 }
@@ -168,12 +172,8 @@ impl Interpreter {
             )
         {
             // Named parameters with fast types and constant defaults bind
-            // through the named light bind, as an `only` sub's do. Without
-            // the arg-source table, an `@`/`%` passed by name could be one
-            // that must share its container, so such a call stays general.
-            let named_light = super::vm_call_eligibility::is_light_call_eligible(cf, name)
-                && !Self::passes_unshared_container_by_name(&args)
-                && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, &args);
+            // through the named light bind, as an `only` sub's do.
+            let named_light = Self::multi_named_light_bind_admits(cf, name, &args);
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make
@@ -301,6 +301,20 @@ impl Interpreter {
         self.stack.push(result);
         self.drain_and_reconcile_after_cached_call(code);
         Ok(true)
+    }
+
+    /// Whether the named light bind takes this call of a multi winner.
+    /// Without the arg-source table, an `@`/`%` passed by name could be one
+    /// that must share its container, so such a call stays general.
+    // Cost: O(a + p), a = arguments, p = parameters (the shape is memoized).
+    pub(super) fn multi_named_light_bind_admits(
+        cf: &CompiledFunction,
+        name: &str,
+        args: &[Value],
+    ) -> bool {
+        super::vm_call_eligibility::is_light_call_eligible(cf, name)
+            && !Self::passes_unshared_container_by_name(args)
+            && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
     }
 
     /// Whether `def`'s binder never reads the call site's argument sources

@@ -636,7 +636,7 @@ impl Interpreter {
                         _ => Value::package(crate::symbol::wk::any()),
                     });
                 let built = self.call_sub_value(build, vec![early, attr_type])?;
-                self.reify_list_attr_value(&built, *sigil)?;
+                let built = self.list_attr_value(built, *sigil)?;
                 crate::runtime::methods_signature::coerce_attr_value_by_sigil(built, *sigil)
             } else if !is_deferred
                 && let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
@@ -684,7 +684,7 @@ impl Interpreter {
                     &attributes,
                     crate::runtime::attr_build_defaults::AttrDeclScope::of(attr),
                 )?;
-                self.reify_list_attr_value(&val, *sigil)?;
+                let val = self.list_attr_value(val, *sigil)?;
                 // Remember a seed default's type object for the next
                 // construction, under the condition `.new`'s native
                 // constructor memoizes it: the value is a type object that

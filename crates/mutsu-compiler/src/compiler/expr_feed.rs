@@ -117,9 +117,11 @@ impl Compiler {
         Some(rewritten)
     }
 
-    /// A variable feed appends into its sink, then returns its original source.
-    /// The raw call temporary preserves List/Array identity and itemization;
-    /// an ordinary scalar store would change the fed value's context.
+    /// A variable feed appends its source's `.list` into the sink and returns
+    /// that list: a fed `Seq` stays readable after the append, a scalar source
+    /// answers a one-element List and an Array answers itself, as in rakudo.
+    /// The raw call temporary preserves the list's identity; an ordinary
+    /// scalar store would change the fed value's context.
     // Cost: O(n), n = source and sink AST nodes compiled.
     pub(super) fn compile_feed_tap(&mut self, source: &Expr, sink: &Expr) -> bool {
         let sink = sink.peel_parens();
@@ -138,7 +140,14 @@ impl Compiler {
         };
         let temp = format!("__feed#{}", super::compile_session::mint());
         let temp_idx = self.code.add_constant(Value::str(temp.clone()));
-        self.compile_expr(source);
+        self.compile_expr(&Expr::MethodCall {
+            target: Box::new(source.clone()),
+            name: Symbol::intern("list"),
+            args: Vec::new(),
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        });
         self.code.emit(OpCode::Dup);
         self.code.emit(OpCode::SetCallTemp(temp_idx));
         self.compile_expr(&Expr::MethodCall {

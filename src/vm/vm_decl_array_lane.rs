@@ -38,7 +38,6 @@
 
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
-use crate::value::ArrayKind;
 
 impl Interpreter {
     /// Try the lane for the `SetLocal` of slot `idx`; `Ok(true)` when the
@@ -106,63 +105,13 @@ impl Interpreter {
             ValueView::ContainerRef(_) => return Ok(false),
             _ => None,
         };
-        let Some(rhs) = self.stack.last() else {
+        let Some(contents) = self.list_assign_contents()? else {
             return Ok(false);
         };
-        let contents = match rhs.view() {
-            ValueView::Array(_, ArrayKind::Array | ArrayKind::List) => {
-                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
-            }
-            ValueView::Seq(body)
-                if !matches!(
-                    body.view(),
-                    crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
-                ) =>
-            {
-                if body.needs_touch() {
-                    if body.unpulled_iterator().is_some() {
-                        return Ok(false);
-                    }
-                    // The declaration copies the values out and holds the
-                    // only handle on the Seq, so a not-yet-run array
-                    // `.grep` need not alias its matches to the source's
-                    // slots, as in the general store (#22291).
-                    crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
-                    let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
-                }
-                let Some(rhs) = self.stack.last() else {
-                    return Ok(false);
-                };
-                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
-            }
-            _ => return Ok(false),
-        };
-        let ValueView::Array(new_gc, ArrayKind::Array) = contents.view() else {
+        let ValueView::Array(new_gc, _) = contents.view() else {
             return Ok(false);
         };
-        if new_gc.value_type.is_some()
-            || new_gc.declared_type.is_some()
-            || new_gc.default.is_some()
-            || new_gc.shape.is_some()
-            || new_gc.iter().any(|v| {
-                v.is_nil()
-                    || matches!(
-                        v.view(),
-                        ValueView::Proxy { .. }
-                            | ValueView::VarRef { .. }
-                            | ValueView::Scalar(..)
-                            | ValueView::ContainerRef(..)
-                            | ValueView::ContainerView(..)
-                            | ValueView::HashEntryRef { .. }
-                            | ValueView::LazyThunk(..)
-                            | ValueView::Slip(..)
-                    )
-                    || old_gc.as_ref().is_some_and(|old| {
-                        matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, old))
-                    })
-            })
-        {
+        if !super::vm_list_assign_contents::list_assign_plain(&new_gc, old_gc.as_ref()) {
             return Ok(false);
         }
         drop(old_gc);

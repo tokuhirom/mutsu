@@ -80,8 +80,8 @@ impl Interpreter {
     /// `compiled_fns`) only the named light bind takes -- it has a named
     /// parameter, passed or not -- so the next call with these argument types
     /// skips the resolution and the general binder ([`Self::try_multi_light_call`]).
-    // Cost: O(1) for a winner the bind refuses or a value-dependent family;
-    // else as [`Self::note_multi_light_call`].
+    // Cost: O(1) for a winner the bind refuses, else as
+    // [`Self::note_multi_light_call`].
     pub(super) fn note_multi_named_light_call(
         &mut self,
         (name, name_sym): (&str, Symbol),
@@ -95,7 +95,6 @@ impl Interpreter {
             && winner.is_some_and(|def| Self::def_binds_without_arg_sources(def))
             && self.has_multi_candidates_cached_sym(name_sym)
             && !Self::passes_unshared_container_by_name(args)
-            && self.func_multi_dispatch_type_cacheable(self.current_package_sym(), name_sym, name)
         {
             self.note_multi_light_call((name, name_sym), args, winner, cf, compiled_fns, site);
         }
@@ -127,7 +126,7 @@ impl Interpreter {
         if !self.func_multi_dispatch_type_cacheable(pkg_sym, name_sym, name) {
             // A value-dependent family: its keyed plan picks the winner per
             // call (ADR-18580), once the light bind admits every candidate.
-            if !site.arg_kinds.named {
+            if !Self::passes_unshared_container_by_name(args) {
                 self.note_multi_plan_light_def_call((name, name_sym), args, def, proto, site);
             }
             return;

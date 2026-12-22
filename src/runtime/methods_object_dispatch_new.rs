@@ -1950,7 +1950,7 @@ impl Interpreter {
                                     package: declaring_package.map(|p| p.as_str()),
                                 },
                             )?;
-                            self.reify_list_attr_value(&val, sigil)?;
+                            let val = self.list_attr_value(val, sigil)?;
                             crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                         }
                     } else {

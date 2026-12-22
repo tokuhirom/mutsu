@@ -398,17 +398,26 @@ impl Interpreter {
     /// reified body; the compiler marks only the explicit call.
     // Cost: O(n) to move the n elements of a Seq into the replacement Seq, O(1) otherwise.
     pub(crate) fn exec_consume_reified_seq_op(&mut self) -> Result<(), RuntimeError> {
-        use crate::value::SeqView;
-        let Some(top) = self.stack.last() else {
+        let Some(top) = self.stack.pop() else {
             return Err(RuntimeError::new(
                 "Interpreter stack underflow in ConsumeReifiedSeq",
             ));
         };
-        let body = match top.view() {
+        let listed = self.consume_seq_as_list(top)?;
+        self.stack.push(listed);
+        Ok(())
+    }
+
+    /// The list a consumed `Seq` leaves: a lazy source goes on being pulled as
+    /// the list is read. Any value but a `Seq` is answered as it is.
+    // Cost: O(n) to move the n elements of a Seq into the replacement Seq, O(1) otherwise.
+    pub(crate) fn consume_seq_as_list(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        use crate::value::SeqView;
+        let body = match value.view() {
             ValueView::Seq(body) if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq) => {
                 Arc::clone(&body)
             }
-            _ => return Ok(()),
+            _ => return Ok(value),
         };
         // A plain gather becomes a List that keeps pulling its coroutine, and
         // a not-yet-run `.map`/`.grep` one that keeps pulling its source
@@ -417,24 +426,21 @@ impl Interpreter {
             .take_gather_as_list()
             .or_else(|| body.take_map_grep_as_list())
         {
-            if let Some(top) = self.stack.last_mut() {
-                *top = Value::seq_body(view);
-            }
-            return Ok(());
+            return Ok(Value::seq_body(view));
         }
         // A lazy iterator becomes a lazy stream over it (ADR-21132 D3): its
         // List keeps pulling as it is read.
         if let Some(stream) =
             crate::builtins::method_table::seq_touch::lazy_iterator_stream(self, &body)
         {
-            *self.stack.last_mut().expect("checked above") = stream?;
-            return Ok(());
+            return stream;
         }
         let (items, outcome) = self.take_seq_body(&body)?;
-        if matches!(outcome, SeqTaken::Taken) {
-            *self.stack.last_mut().expect("checked above") = Value::seq(items);
-        }
-        Ok(())
+        Ok(if matches!(outcome, SeqTaken::Taken) {
+            Value::seq(items)
+        } else {
+            value
+        })
     }
 
     /// rakudo's `sink`: run the source for side effects and discard.
@@ -497,6 +503,27 @@ impl Interpreter {
         {
             let body = Arc::clone(&body);
             self.reify_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// Run a not-yet-run `.map`/`.grep` or a plain gather an argument holds, so
+    /// that a callee's pure code sees its elements. The callee decides whether
+    /// its read consumes the Seq ([`SeqBody::pull`]).
+    // Cost: the Seq's pull; O(1) for every other value.
+    pub(crate) fn pull_argument_seq(
+        &mut self,
+        value: &Value,
+        gather: bool,
+    ) -> Result<(), RuntimeError> {
+        if !value.is_seq_value() {
+            return Ok(());
+        }
+        if let ValueView::Seq(body) = value.view()
+            && (body.is_map_grep_source() || (gather && body.is_gather_source()))
+        {
+            let body = Arc::clone(&body);
+            body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }
         Ok(())
     }
@@ -660,7 +687,7 @@ impl Interpreter {
     // named argument's value) is a Seq or a LazyList.
     pub(crate) fn reify_map_grep_seq_args(&mut self, args: &[Value]) -> Result<(), RuntimeError> {
         for arg in args {
-            self.reify_map_grep_seq(arg)?;
+            self.pull_argument_seq(arg, false)?;
             self.reify_closure_seq_endpoint(arg)?;
             if !arg.is_any_pair_value() {
                 continue;
@@ -674,7 +701,6 @@ impl Interpreter {
                         continue;
                     }
                     let v = v.deref_container();
-                    self.reify_map_grep_seq(&v)?;
                     // A named argument's gather fills what it is bound to
                     // (`C.new(c => gather {...})`, ADR-11678). Its List view
                     // (`(gather {...}).List`) is a List that keeps pulling as
@@ -684,9 +710,7 @@ impl Interpreter {
                         body.view(),
                         crate::value::SeqView::List | crate::value::SeqView::ItemList
                     ));
-                    if !list_view {
-                        self.reify_gather_seq(&v)?;
-                    }
+                    self.pull_argument_seq(&v, !list_view)?;
                     self.reify_closure_seq_endpoint(&v)?;
                 }
                 _ => {}

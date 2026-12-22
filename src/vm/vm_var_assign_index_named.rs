@@ -326,6 +326,9 @@ impl Interpreter {
             idx.view(),
             ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever
         ) || idx.is_range();
+        if idx_is_slice {
+            self.own_stack_top_seq_for_store('@')?;
+        }
         if idx_is_slice && let Some(top) = self.stack.last().cloned() {
             self.reify_map_grep_seq(&top)?;
         }
