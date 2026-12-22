@@ -1895,13 +1895,12 @@ impl Interpreter {
                     } else {
                         (inner, None)
                     };
-                    if let ValueView::Hash(map) = value.view() {
+                    if let ValueView::Hash(_) = value.view() {
                         // Check container type metadata first (typed hashes)
                         if let Some(metadata) = self.types.container_type_metadata(value) {
                             let (vt_base, _) = strip_type_smiley(value_type);
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
                             let value_ok = Self::type_matches(vt_base, mvt_base)
-                                || Self::type_matches(mvt_base, vt_base)
                                 || vt_base == "Mu"
                                 || vt_base == "Any";
                             let key_ok = if let Some(kt) = key_type {
@@ -1920,27 +1919,10 @@ impl Interpreter {
                             };
                             return value_ok && key_ok;
                         }
-                        // No metadata: check all values match the value type
-                        let values_ok =
-                            map.values().all(|v| self.type_matches_value(value_type, v));
-                        // If a key type constraint is given, check it against
-                        // default Str keys (strip smileys for comparison).
-                        let keys_ok = if let Some(kt) = key_type {
-                            let (kt_base, _) = strip_type_smiley(kt);
-                            kt_base == "Str" || kt_base == "Any" || kt_base == "Mu"
-                        } else {
-                            true
-                        };
-                        return values_ok && keys_ok;
-                    }
-                    if let ValueView::Array(items, ..) = value.view() {
-                        return items.iter().all(|item| {
-                            if let ValueView::Pair(_, v) = item.view() {
-                                self.type_matches_value(value_type, v)
-                            } else {
-                                false
-                            }
-                        });
+                        // An untyped Hash is a distinct type from `Hash[Int]`,
+                        // however well its values fit, as an untyped Array is
+                        // from `Array[Int]` (#23085).
+                        return false;
                     }
                     if !matches!(value.view(), ValueView::ParametricRole { .. }) {
                         return false;

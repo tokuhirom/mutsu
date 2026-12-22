@@ -572,10 +572,24 @@ impl Interpreter {
     /// `our @A = 0, 1, {...} ... *`: flag the raw lazy initializer as the
     /// array's list once, before it is duplicated for the local slot and the
     /// package store, so the two stores share one lazy list (#17035).
-    // Cost: O(1) (one lazy-list clone).
-    pub(super) fn exec_share_lazy_array_init_op(&mut self, code: &CompiledCode, name_idx: u32) {
+    ///
+    /// A `Seq` initializer is taken the same way: the first of the two stores
+    /// would consume it (#23081), so the elements move to a `Seq` that keeps
+    /// them for both.
+    // Cost: O(1) (one lazy-list clone); a Seq held elsewhere too costs its pull.
+    pub(super) fn exec_share_lazy_array_init_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<(), RuntimeError> {
+        if self.stack.last().is_some_and(Value::is_seq_value) {
+            let sigil = crate::vm::vm_value_helpers::const_str(code, name_idx)
+                .chars()
+                .next();
+            return self.keep_stack_top_seq_for_stores(sigil.unwrap_or('@'));
+        }
         let Some(top) = self.stack.last().cloned() else {
-            return;
+            return Ok(());
         };
         if let ValueView::LazyList(list) = top.view()
             && !list.is_itemized()
@@ -592,6 +606,7 @@ impl Interpreter {
                 *slot = flagged;
             }
         }
+        Ok(())
     }
 
     /// `package EXPORT::<tag> { our &f = ...; our $v = ... }` -- the manual

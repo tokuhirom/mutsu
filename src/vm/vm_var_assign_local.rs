@@ -53,10 +53,11 @@ impl Interpreter {
         // semantics) — the same rule `exec_set_local_op_inner` applies to the
         // `my @a = SEQ` declaration form. This is the plain reassignment form
         // (`(@p = (^5).map: {...}).tail`).
-        if (code.locals[idx].starts_with('@') || code.locals[idx].starts_with('%'))
-            && let Some(top) = self.stack.last().cloned()
-        {
-            self.reify_map_grep_seq(&top)?;
+        if let Some(sigil @ ('@' | '%')) = code.locals[idx].chars().next() {
+            self.own_stack_top_seq_for_store(sigil)?;
+            if let Some(top) = self.stack.last().cloned() {
+                self.reify_map_grep_seq(&top)?;
+            }
         }
         // Slice 2a/2b: `$scalar = @arr` / chained `$r = $q` reassignment (the
         // VarDecl form goes through `exec_set_local_op`). Promote the source
