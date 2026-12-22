@@ -379,9 +379,9 @@ pub fn pop_scope() {
                 for keyword in &scope.slang_declarators {
                     super::registry::unregister_declare_keyword(keyword);
                 }
-                // A memoized parse that read the keyword as a declarator must
+                // A memoized expression that read the keyword as a declarator must
                 // not be replayed outside the scope.
-                crate::parser::invalidate_all_memos();
+                crate::parser::invalidate_term_memos();
             }
         }
     });

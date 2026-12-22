@@ -352,6 +352,7 @@ pub fn reset_user_subs() {
     }
     compose_at_parse::UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().clear());
     compose_at_parse::UNIT_COMPOSED_ROLES.with(|roles| roles.borrow_mut().clear());
+    compose_at_parse::UNIT_COMPOSE_OUTCOMES.with(|outcomes| outcomes.borrow_mut().clear());
     EXPORTHOW_ERRORS.with(|e| e.borrow_mut().clear());
     super::slang_modes::reset_slang_modes();
     super::slang_hooks::reset_hooks();

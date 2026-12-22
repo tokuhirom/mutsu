@@ -42,7 +42,11 @@ impl Interpreter {
         args: Vec<Value>,
         private: bool,
     ) -> Result<Value, RuntimeError> {
+            // One declaration of a role (what a role HOW's own methods get):
+            // the method goes to that declaration, not to the whole group.
+            let role_target = self.types.role_declaration_target(&args[0]);
             let class_name = match args[0].view() {
+                _ if let Some((group, _)) = &role_target => group.clone(),
                 ValueView::Package(name) => name.resolve(),
                 ValueView::Str(name) => name.to_string(),
                 // The type object of `Class.^mixin(R)`: its mixin class.
@@ -284,14 +288,26 @@ impl Interpreter {
             // made `R.^add_method(...)` invisible to every composer --
             // above all a role built with `Metamodel::ParametricRoleHOW`
             // (Tinky's per-workflow transition role).
-            if !self.types.registry().classes.contains_key(&class_name)
-                && self.types.registry().roles.contains_key(&class_name)
+            if role_target.is_some()
+                || (!self.types.registry().classes.contains_key(&class_name)
+                    && self.types.registry().roles.contains_key(&class_name))
             {
+                // The role's own method handed back (`callsame` in a HOW's
+                // `add_method` override) is already installed.
+                let carried = |key: &str| sub_data.env.get(key).map(Value::to_string_value);
+                if carried("__mutsu_lookup_class").as_deref() == Some(class_name.as_str())
+                    && carried("__mutsu_lookup_method").as_deref() == Some(method_name.as_str())
+                {
+                    return Ok(Value::NIL);
+                }
                 let mut defs = multi_family.unwrap_or_else(|| vec![def]);
                 for d in &mut defs {
                     d.is_private = private;
                 }
-                return self.types.add_methods_to_role(&class_name, &method_name, defs);
+                let role_id = role_target.map(|(_, role_id)| role_id);
+                return self
+                    .types
+                    .add_methods_to_role(&class_name, role_id, &method_name, private, defs);
             }
             // If the class doesn't exist yet (e.g. built-in types like Rat, Int, Str),
             // create a stub ClassDef so methods can be added dynamically.

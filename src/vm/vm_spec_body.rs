@@ -204,7 +204,7 @@ impl SpecBody {
                         && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
                         && declared.len() < MAX_SPEC_LOCALS
-                        && let Some((param, end, source)) = for_loop_shape(body, i)
+                        && let Some((param, end, loop_at, source)) = for_loop_shape(body, i)
                         && loop_param_local_ok(&plan.locals, param)
                         && !declared.contains(&param)
                         && !at_target.iter().any(|(t, _)| *t > i && *t <= end) =>
@@ -212,7 +212,7 @@ impl SpecBody {
                     declared.push(param);
                     let l = loops.len();
                     loops.push(SpecLoop {
-                        loop_ip: u32::try_from(i + 1).ok()?,
+                        loop_ip: u32::try_from(loop_at).ok()?,
                         body_end: u32::try_from(end).ok()?,
                         param: u8::try_from(declared.len() - 1).ok()?,
                         depth: u8::try_from(depth.checked_sub(1)?).ok()?,
@@ -223,6 +223,8 @@ impl SpecBody {
                     open_loop = Some((l, end));
                     *in_loop = Some(i);
                     jumps.push((ops.len(), end + 1));
+                    // The source's call and the `ForLoop` op are one op here.
+                    width = loop_at + 1 - i;
                     SOp::ForStart {
                         l: u8::try_from(l).ok()?,
                         end: 0,
@@ -537,8 +539,6 @@ impl SpecBody {
                 _ if fused.is_some() => 3,
                 // Nothing after it on its branch runs here: on to the join.
                 SOp::Deopt => deopt_skip,
-                // The `ForLoop` op is part of `ForStart`.
-                SOp::ForStart { .. } => 2,
                 _ => width,
             };
         }
