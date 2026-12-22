@@ -27,7 +27,9 @@ use super::lower::{list_field, lower_expr, named_child, named_child_or_positiona
 use super::view::{leaf_field, node_field, unsupported, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
-use crate::ast::{ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt};
+use crate::ast::{
+    Expr, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar, Stmt,
+};
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 
@@ -99,7 +101,22 @@ pub(super) fn view_node(
             super::view::build_type_node(names, type_name)?,
         ));
     }
-    if let Some(init) = &decl.init {
+    if let Some(init) = &decl.init
+        && init.call_assign
+        && let Some(call) = crate::ast::dotty_assign::method_call(&init.rhs)
+    {
+        fields.push(node_field(
+            Some("initializer"),
+            RakuAstNode {
+                origin: Default::default(),
+                class: RakuAstClass::InitializerCallAssign,
+                fields: vec![node_field(
+                    None,
+                    super::method_assign_decl::call_method(names, call.name, call.args, None)?,
+                )],
+            },
+        ));
+    } else if let Some(init) = &decl.init {
         let class = if init.is_binding {
             RakuAstClass::InitializerBind
         } else {
@@ -320,6 +337,16 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     };
     let init = match named_child(node, "initializer") {
         Err(_) => None,
+        // `my ($a, $b) .= new`: the method call on an empty target.
+        Ok(init) if init.class == RakuAstClass::InitializerCallAssign => Some(SignatureInit {
+            is_binding: false,
+            rhs: super::lower::lower_method_postfix(
+                names,
+                Expr::BareWord(String::new()),
+                named_child_or_positional(init)?,
+            )?,
+            call_assign: true,
+        }),
         Ok(init) => Some(SignatureInit {
             is_binding: match init.class {
                 RakuAstClass::InitializerAssign => false,
@@ -327,6 +354,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
                 _ => return Err(super::lower::unsupported(init)),
             },
             rhs: lower_expr(names, named_child_or_positional(init)?)?,
+            call_assign: false,
         }),
     };
     super::signature_expand::pending(SignatureDecl {

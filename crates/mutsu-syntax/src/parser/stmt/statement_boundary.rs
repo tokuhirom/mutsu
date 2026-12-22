@@ -73,6 +73,31 @@ pub(super) fn missing_block_separator() -> PError {
     )
 }
 
+/// A `sub` declaration statement that an infix or a method call continues on
+/// the same line (`sub f { } + 1`, `sub f { }.name`) is an expression whose
+/// term is the `Sub`, as rakudo parses it (#22962). The statement re-parses as
+/// that expression; any other statement is kept.
+pub(super) fn routine_expression_continuation<'a>(
+    input: &'a str,
+    rest: &'a str,
+    stmt: Stmt,
+) -> PResult<'a, Stmt> {
+    if !matches!(stmt, Stmt::SubDecl { .. }) || has_statement_separator(rest) {
+        return Ok((rest, stmt));
+    }
+    let next = rest.trim_start_matches([' ', '\t']);
+    if next.starts_with(['{', '(', '[']) || super::modifier::is_stmt_modifier_keyword(next) {
+        return Ok((rest, stmt));
+    }
+    // The expression has to read past the whitespace and comments after the
+    // block, or nothing continues it (`sub f {} sub g {2}`).
+    let (next, _) = super::ws(rest)?;
+    match super::simple::expr_stmt(input) {
+        Ok((expr_rest, expr_stmt)) if expr_rest.len() < next.len() => Ok((expr_rest, expr_stmt)),
+        _ => Ok((rest, stmt)),
+    }
+}
+
 /// A routine declaration can continue with a postfix or statement modifier.
 pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str) -> bool {
     matches!(

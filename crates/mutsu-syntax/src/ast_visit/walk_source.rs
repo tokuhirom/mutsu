@@ -106,7 +106,12 @@ pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast
     if let Some(expr) = group_default {
         v.visit_expr(expr);
     }
-    if let Some(SignatureInit { is_binding: _, rhs }) = init {
+    if let Some(SignatureInit {
+        is_binding: _,
+        rhs,
+        call_assign: _,
+    }) = init
+    {
         v.visit_expr(rhs);
     }
 }
@@ -124,10 +129,11 @@ pub fn walk_signature_var<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, var: &'ast S
         sigilless: _,
         literal_value,
         param_trait: _,
+        container_default,
     } = var;
     v.visit_name(name, NameKind::VarDecl);
     names(v, per_var_type_constraint.iter(), NameKind::Type);
-    for expr in [default, where_constraint, literal_value]
+    for expr in [default, where_constraint, literal_value, container_default]
         .into_iter()
         .flatten()
     {

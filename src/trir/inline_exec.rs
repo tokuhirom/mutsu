@@ -48,14 +48,14 @@ impl Interpreter {
     ) -> Result<TrOutcome, RuntimeError> {
         // A body with inlined callees (ADR-8673 D2): leaving it any way but
         // through a region's own return undoes the regions still active, and
-        // a `fail` raised inside one is that callee's `Failure` value, as its
-        // routine boundary made it (`run_trir_inner_routine`).
+        // a `fail` or a `return` signal raised inside one is that callee's
+        // value, as its routine boundary made it (`trir_boundary_value`).
         let base = self.trir.inline.len();
         let mut ip = 0usize;
         loop {
             let outcome = self.run_trir_ops(chunk, frame, compiled_fns, ip);
             match outcome {
-                Err(e) if e.is_fail() && self.trir.inline.len() > base => {
+                Err(e) if (e.is_fail() || e.is_return()) && self.trir.inline.len() > base => {
                     let Some(a) = self.trir_inline_leave() else {
                         return Err(e);
                     };
@@ -64,16 +64,15 @@ impl Interpreter {
                         .get(a.region as usize)
                         .map(|r| r.link.chunk.name)
                         .unwrap_or(chunk.name);
-                    let callable_id = self.registration_clone_id(
-                        &self.current_package_sym().resolve(),
-                        callee.as_str(),
-                    );
+                    let boundary = self.trir_boundary_value(callee, e);
                     self.trir_inline_restore_pkg(&a);
-                    if e.fail_passes_frame(callable_id) {
-                        self.trir_inline_unwind(base);
-                        return Err(e);
-                    }
-                    let v = self.fail_error_to_failure_value(&e);
+                    let v = match boundary {
+                        Ok(v) => v,
+                        Err(e) => {
+                            self.trir_inline_unwind(base);
+                            return Err(e);
+                        }
+                    };
                     self.trir.ns.truncate(a.ns_mark as usize);
                     self.trir.os.truncate(a.os_mark as usize);
                     self.trir.os.push(v);

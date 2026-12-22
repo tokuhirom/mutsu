@@ -162,6 +162,15 @@ impl Interpreter {
         code: &CompiledCode,
         ip: usize,
     ) -> Result<(), RuntimeError> {
+        self.with_named_operand_site(code, ip, |vm| vm.exec_call_method_site_op(code, ip))
+    }
+
+    /// The body of [`Self::exec_call_method_site`].
+    fn exec_call_method_site_op(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Result<(), RuntimeError> {
         // Raw `IterationBuffer.push`/`.unshift` arguments (`vm_iterbuf_raw_args`).
         self.bind_iteration_buffer_args_raw(code, ip);
         // A pure built-in method with no arguments on an inert scalar the
@@ -269,6 +278,15 @@ impl Interpreter {
     /// `OpCode::CallMethodMut` / `OpCode::CallMethodDynamicMut` at
     /// `code.ops[ip]`.
     pub(super) fn exec_call_method_mut_site(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+    ) -> Result<(), RuntimeError> {
+        self.with_named_operand_site(code, ip, |vm| vm.exec_call_method_mut_site_op(code, ip))
+    }
+
+    /// The body of [`Self::exec_call_method_mut_site`].
+    fn exec_call_method_mut_site_op(
         &mut self,
         code: &CompiledCode,
         ip: usize,

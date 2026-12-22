@@ -49,6 +49,11 @@ pub struct SignatureInit {
     pub is_binding: bool,
     /// The right-hand side as written, before the expansion wraps it.
     pub rhs: Expr,
+    /// `my ($a, $b) .= new`: a `.=` initializer, whose `rhs` is the method
+    /// call (`Expr::MethodCall` on an empty target). rakudo does not support
+    /// it yet and refuses it when the declaration is compiled.
+    #[serde(default)]
+    pub call_assign: bool,
 }
 
 /// One element of a declarator list.
@@ -77,6 +82,10 @@ pub struct SignatureVar {
     /// list is a signature, so `is rw` / `is raw` / `is copy` / `is readonly`
     /// decide how a `:=` bind treats the element.
     pub param_trait: Option<ParamTrait>,
+    /// `$a is default(1)`: the element's container default, as the variable
+    /// trait gives it to `my $a is default(1)`.
+    #[serde(default)]
+    pub container_default: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -102,6 +111,7 @@ impl SignatureVar {
             sigilless: false,
             literal_value: None,
             param_trait: None,
+            container_default: None,
         }
     }
 

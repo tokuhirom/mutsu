@@ -353,10 +353,8 @@ fn undefined_numeric(
     class: &str,
 ) -> Result<Value, RuntimeError> {
     let fresh = interp.call_method_with_values(target.clone(), "new", Vec::new())?;
-    interp.raise_resumable_warning(
-        &format!("Use of uninitialized value of type {class} in numeric context"),
-        fresh,
-    )
+    let message = interp.numeric_uninit_message(class);
+    interp.raise_resumable_warning(&message, fresh)
 }
 
 /// `Numeric`'s answers written with an operator: `succ` is `self + 1`,

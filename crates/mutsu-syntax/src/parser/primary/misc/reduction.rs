@@ -361,9 +361,16 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         // `[+].^name`: a method-call postfix directly after the `]` applies to the
         // zero-operand reduction (a `..` range operator does not).
         || (is_symbol_op && r.starts_with('.') && !r.starts_with(".."))
+        // `[+]<1 2>`: a subscript directly after the `]` applies to the
+        // zero-operand reduction too.
+        || (is_symbol_op && r.starts_with(['<', '«']))
     {
         return Ok((
-            if r.starts_with([',', '.']) { r } else { r_term },
+            if r.starts_with([',', '.', '<', '«']) {
+                r
+            } else {
+                r_term
+            },
             Expr::Reduction {
                 op,
                 expr: Box::new(Expr::ArrayLiteral(vec![])),

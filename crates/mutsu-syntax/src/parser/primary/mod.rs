@@ -1932,7 +1932,7 @@ mod tests {
         assert_eq!(rest, "");
         assert!(matches!(
             expr,
-            Expr::Call { ref name, ref args, .. } if *name == crate::sym!("qx") && args.len() == 1
+            Expr::Call { ref name, ref args, .. } if name.as_str() == crate::ast::quote_processing::EXEC && args.len() == 1
         ));
     }
 
@@ -1945,7 +1945,7 @@ mod tests {
         assert_eq!(rest, "");
         match expr {
             Expr::Call { name, args, .. } => {
-                assert_eq!(name, crate::sym!("qx"));
+                assert_eq!(name.as_str(), crate::ast::quote_processing::EXEC);
                 assert_eq!(args.len(), 1);
                 assert!(matches!(args[0], Expr::Literal(_)));
             }

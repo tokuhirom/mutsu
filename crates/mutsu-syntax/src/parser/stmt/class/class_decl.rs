@@ -610,8 +610,25 @@ pub fn class_decl_body(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
 /// [`class_decl_body`], optionally for the anonymous spelling (`kw :: is T { }`
 /// / `kw { }`): the declaration gets a fresh internal name, as `class { }`
 /// does in expression position.
+/// `N::` / `A::B::` before something that continues no name: the name
+/// without its trailing `::`, and the input after it.
+// Cost: O(k), k = length of the name.
+fn trailing_colons_name(input: &str) -> Option<(&str, String)> {
+    let end = input
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':')))
+        .unwrap_or(input.len());
+    let head = input[..end].strip_suffix("::")?;
+    let after = &input[end..];
+    if head.is_empty() || head.ends_with(':') || after.starts_with(['(', '<', '$']) {
+        return None;
+    }
+    let (left, name) = qualified_ident(head).ok()?;
+    left.is_empty().then_some((after, name))
+}
+
 pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PResult<'_, Stmt> {
     let mut leading_colons = false;
+    let mut trailing_colons = false;
     let (rest, name, name_expr) = if anonymous {
         let after = input.strip_prefix("::").unwrap_or(input);
         let (after, _) = ws(after)?;
@@ -628,7 +645,14 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             (rest, name, None)
         }
     } else {
-        let (rest, name) = qualified_ident(input)?;
+        // `class N:: { }`: a trailing `::` is the name's empty last part.
+        let (rest, name) = match trailing_colons_name(input) {
+            Some(parsed) => {
+                trailing_colons = true;
+                parsed
+            }
+            None => qualified_ident(input)?,
+        };
         (rest, name, None)
     };
     let name_span = if anonymous {
@@ -908,6 +932,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         export_tags: None,
         marks: crate::ast::PackageMarks {
             leading_colons,
+            trailing_colons,
             rw_also,
             ..Default::default()
         },

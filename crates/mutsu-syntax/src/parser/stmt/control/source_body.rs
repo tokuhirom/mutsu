@@ -144,6 +144,7 @@ mod tests {
             init: Some(crate::ast::SignatureInit {
                 is_binding: true,
                 rhs: Expr::ArrayLiteral(Vec::new()),
+                call_assign: false,
             }),
             group_traits: Default::default(),
         };

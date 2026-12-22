@@ -771,13 +771,12 @@ fn verbatim(lines: &Lines, mut i: usize, kind: &str) -> Option<(Vec<Part>, usize
             return None;
         }
         // An indented directive is text of the verbatim block (a nested
-        // `    =end code` included).
+        // `    =end code` included), and so is the `=end` of another block
+        // (`=end pod` in a `=begin code`, #22962).
         if lines.indent(i) == 0
             && let Some(("end", rest)) = lines.directive(i)
+            && rest.trim() == kind
         {
-            if rest.trim() != kind {
-                return None;
-            }
             break;
         }
         text.push_str(lines.text[i]);

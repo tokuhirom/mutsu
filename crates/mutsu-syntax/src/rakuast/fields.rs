@@ -214,6 +214,7 @@ pub fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
         ],
         Postfix => &[("operator", Absent::Required)],
         PostfixPower => &[("power", Absent::Required)],
+        PostfixVulgar => &[("vulgar", Absent::Required)],
         Block => &[
             ("body", Absent::TypeObject("RakuAST::Blockoid")),
             ("implicit-topic", Absent::TypeObject("Bool")),
@@ -273,6 +274,7 @@ pub fn model_fields(class: RakuAstClass) -> &'static [(&'static str, Absent)] {
         RegexConjunction => &[("branches", Absent::Required)],
         RegexBackReferencePositional => &[("index", Absent::Required)],
         RegexBackReferenceNamed => &[("name", Absent::Required)],
+        RegexInternalModifierDba => &[("name", Absent::Required)],
         RegexStatement => &[("statement", Absent::Required)],
         RegexNested => &[("goal", Absent::Required), ("expr", Absent::Required)],
         VarPositionalCapture => &[("index", Absent::Required)],

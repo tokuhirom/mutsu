@@ -366,7 +366,13 @@ fn resolve_guillemet_symbol(content: &str) -> Option<String> {
 }
 
 fn parse_require_expr<'a>(input: &'a str, rest: &'a str) -> PResult<'a, Expr> {
-    let (mut rest, _) = ws1(rest)?;
+    // `require(EXPR)` takes the parenthesized expression as its operand,
+    // as `require (EXPR)` does (#22962).
+    let mut rest = if rest.starts_with('(') {
+        rest
+    } else {
+        ws1(rest)?.0
+    };
     let mut dist_selectors = String::new();
     let (r_target, target_raw) =
         if let Ok((r_mod, mod_name)) = crate::parser::stmt::parse_sub_name_pub(rest) {

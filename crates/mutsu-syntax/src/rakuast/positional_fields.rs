@@ -18,6 +18,7 @@ pub fn positional_accessor(class: RakuAstClass) -> Option<&'static str> {
         VarCompilerFile => "file",
         VarCompilerLine => "line",
         PostfixPower => "power",
+        PostfixVulgar => "vulgar",
         Label => "name",
         NamePartSimple => "name",
         NamePartExpression => "expr",

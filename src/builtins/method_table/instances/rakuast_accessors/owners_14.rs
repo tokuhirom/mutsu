@@ -3,6 +3,22 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Trait::Trusts",
+        &["RakuAST::Trait::Trusts", "RakuAST::Trait", "RakuAST::Node"],
+    ),
+    (
+        "RakuAST::Trait::Will",
+        &["RakuAST::Trait::Will", "RakuAST::Trait", "RakuAST::Node"],
+    ),
+    (
+        "RakuAST::Trait::WillBuild",
+        &[
+            "RakuAST::Trait::WillBuild",
+            "RakuAST::Trait",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Transliteration",
         &[
             "RakuAST::Transliteration",
@@ -187,41 +203,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::Var::Compiler::Lookup",
         &[
             "RakuAST::Var::Compiler::Lookup",
-            "RakuAST::Var",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Var::Compiler::Resources",
-        &[
-            "RakuAST::Var::Compiler::Resources",
-            "RakuAST::Var::Lexical",
-            "RakuAST::Var",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Var::Compiler::Routine",
-        &[
-            "RakuAST::Var::Compiler::Routine",
-            "RakuAST::Var::Lexical",
-            "RakuAST::Var",
-            "RakuAST::Term",
-            "RakuAST::Termish",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Var::Doc",
-        &[
-            "RakuAST::Var::Doc",
             "RakuAST::Var",
             "RakuAST::Term",
             "RakuAST::Termish",

@@ -190,6 +190,7 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::Postfix", "operator"),
     row!("RakuAST::Postfix", "resolution"),
     row!("RakuAST::Postfix::Power", "power"),
+    row!("RakuAST::Postfix::Vulgar", "vulgar"),
     row!("RakuAST::Postfixish", "colonpairs"),
     row!("RakuAST::Pragma", "argument"),
     row!("RakuAST::Pragma", "name"),
@@ -201,6 +202,4 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::QuotedMatchConstruct", "adverbs"),
     row!("RakuAST::QuotedRegex", "body"),
     row!("RakuAST::QuotedRegex", "match-immediately"),
-    row!("RakuAST::QuotedString", "has-variables"),
-    row!("RakuAST::QuotedString", "processors"),
 ];
