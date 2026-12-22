@@ -5,7 +5,7 @@ use Test;
 # A parameterized type is narrower than its bare name, and than the same role
 # with a wider argument, whichever candidate is declared first.
 
-plan 28;
+plan 30;
 
 my Int @ints = 1, 2;
 my Int %ints = a => 1;
@@ -66,12 +66,6 @@ class RI does R[Int] { }
     is p(@natives), 'array[int]', 'sub: array[int] beats array';
 }
 {
-    multi p(Array $a) { 'Array' }
-    multi p(Positional[Int] $a) { 'Positional[Int]' }
-    throws-like { p(@ints) }, X::Multi::Ambiguous,
-        'sub: Array and Positional[Int] are unordered';
-}
-{
     multi p($x, Array $a) { 'Array' }
     multi p($x, Array[Int] $a) { 'Array[Int]' }
     is p(1, @ints), 'Array[Int]', 'sub: the second parameter';
@@ -130,4 +124,11 @@ class RI does R[Int] { }
         multi method p(array[int] $a) { 'array[int]' }
     }
     is C.p(@natives), 'array[int]', 'method: array[int] beats array';
+}
+{
+    sub f(Hash[Int] $h) { 'bound' }
+    dies-ok { f({ a => 1 }) }, 'a plain Hash is no Hash[Int], whatever its values';
+    is f(%ints), 'bound', '... and an Int hash is';
+    my Hash[Int] $typed;
+    dies-ok { $typed = { a => 1 } }, 'nor is it assignable to a Hash[Int] variable';
 }

@@ -165,6 +165,18 @@ impl Interpreter {
 }
 
 impl crate::runtime::module_state::ModuleState {
+    /// Whether the main script's scoped family `name` joined the one `unit`
+    /// declares, which the script imported (see
+    /// [`Interpreter::scope_main_family`]).
+    // Cost: O(1) hash probes.
+    pub(crate) fn main_family_shared_with(&self, name: &str, unit: Symbol) -> bool {
+        !self.operator_import_units.is_empty()
+            && Symbol::lookup(name)
+                .and_then(|name| self.operator_import_units.get(&name))
+                .and_then(|families| families.get(&crate::runtime::main_unit()))
+                .is_some_and(|sharing| sharing.contains(&unit))
+    }
+
     /// Undo one grant [`Interpreter::grant_scoped_family_import`] made: the family
     /// `name` declared by `unit` is no longer imported by `importer`.
     // Cost: O(1) hash probes, plus a copy of the table while it is shared.

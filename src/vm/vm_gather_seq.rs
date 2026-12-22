@@ -212,6 +212,13 @@ impl Interpreter {
         if !builtin {
             return Ok(args);
         }
+        // `append` and `prepend` iterate a lone bare Seq only: an itemized one
+        // (`@a.append($s)`), and each of several, is one element, stored unread.
+        if matches!(method, "append" | "prepend")
+            && !matches!(args.as_slice(), [only] if plain_seq_body(only, false).is_some())
+        {
+            return Ok(args);
+        }
         self.read_gather_args(method_gather_read(target, method), &args)
     }
 

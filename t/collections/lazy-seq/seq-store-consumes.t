@@ -22,7 +22,7 @@ subtest 'array stores' => {
     { my \s = fresh; my @a; { @a = s }; ok consumed(s), 'inside a block'; }
     { my \s = fresh; my @a; my sub f { @a = s }; f; ok consumed(s), 'inside a closure'; }
     { my \s = fresh; my @a = True ?? s !! 1; ok consumed(s), 'through a ternary'; }
-    { my \s = fresh; state @a = s; ok consumed(s), 'state declaration'; }
+    { my \s = fresh; state @kept = s; ok consumed(s), 'state declaration'; }
 }
 
 subtest 'every kind of source' => {
@@ -91,6 +91,25 @@ subtest 'what keeps the Seq readable' => {
     my \s = fresh;
     my @a = s;
     throws-like { my @b = s }, X::Seq::Consumed, 'a second store of the same Seq dies';
+}
+
+
+subtest 'accessors, `our` and Hash.push' => {
+    plan 10;
+    my class A { has @.a is rw; has %.h is rw }
+    { my \s = fresh; my $o = A.new; $o.a = s; is-deeply $o.a, [1, 2, 3, 4], 'array accessor'; ok consumed(s), '... consumes'; }
+    { my \s = fresh; my $o = A.new; $o.h = s; is $o.h.elems, 2, 'hash accessor'; ok consumed(s), '... consumes'; }
+    { my \s = fresh; my %h; %h.push(s); is %h.elems, 2, 'Hash.push'; ok consumed(s), '... consumes'; }
+    { our @p = (1..4).map(* + 0); is-deeply @p, [1, 2, 3, 4], 'an our array keeps the elements of a map'; }
+    { my \s = fresh; our %q = s; is %q.elems, 2, 'an our hash keeps its pairs'; ok consumed(s), '... and consumes'; }
+    { my \s = fresh; our @r = s; is-deeply @r, [1, 2, 3, 4], 'an our array from a named Seq'; }
+}
+
+subtest 'append stores an itemized Seq unread' => {
+    plan 6;
+    { my $s = fresh; my @a; @a.append($s); is @a.elems, 1, 'append($s) adds one element'; nok consumed($s), '... and reads nothing'; }
+    { my $s = gather { take 1; take 2 }; my @a; @a.prepend($s); is @a.elems, 1, 'a gather too'; nok consumed($s), '... unread'; }
+    { my \s = gather { take 1; take 2 }; my @a; @a.append(s, 3); is @a.elems, 2, 'each of several arguments is one element'; nok consumed(s), '... unread'; }
 }
 
 done-testing;

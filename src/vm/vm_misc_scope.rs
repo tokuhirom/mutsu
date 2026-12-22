@@ -310,9 +310,10 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        if !name.starts_with('@') && !name.starts_with('%') {
+        let Some(sigil @ ('@' | '%')) = name.chars().next() else {
             return Ok(value);
-        }
+        };
+        let value = self.own_seq_for_store(value, sigil)?;
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };

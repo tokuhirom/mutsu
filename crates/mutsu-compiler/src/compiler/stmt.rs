@@ -2352,7 +2352,7 @@ impl Compiler {
                             && !is_constant
                             && !preapply_container_default
                             && !our_typed_aggregate;
-                        if our_dup && name.starts_with('@') {
+                        if our_dup && name.starts_with(['@', '%']) {
                             // A lazy initializer is flagged once, so the local
                             // slot and the package store share one lazy list.
                             let idx = self.code.add_constant(Value::str(name.clone()));

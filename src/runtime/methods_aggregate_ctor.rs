@@ -98,6 +98,7 @@ impl Interpreter {
                     ValueView::Scalar(inner) => inner.clone(),
                     _ => data_val,
                 };
+                let data_val = self.own_seq_for_store(data_val, '@')?;
                 // Populate the shaped array with data
                 let data_items = match data_val.view() {
                     ValueView::Array(items, ..) => items.to_vec(),

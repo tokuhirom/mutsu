@@ -45,6 +45,27 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Make the `Seq` on top of the stack one that two stores into a container
+    /// with `sigil` can both read (`our @a = s` fills the local slot and the
+    /// package's variable): a private body that keeps its elements.
+    // Cost: as `own_seq_for_store`.
+    pub(crate) fn keep_stack_top_seq_for_stores(&mut self, sigil: char) -> Result<(), RuntimeError> {
+        self.own_stack_top_seq_for_store(sigil)?;
+        let Some(ValueView::Seq(body)) = self.stack.last().map(Value::view) else {
+            return Ok(());
+        };
+        let iterated = match body.view() {
+            SeqView::Seq => true,
+            SeqView::ItemSeq => sigil == '%',
+            _ => false,
+        };
+        // A lazy user iterator is handed to the array whole.
+        if iterated && body.unpulled_iterator().is_none() {
+            body.mark_cache_requested();
+        }
+        Ok(())
+    }
+
     /// The right-hand side of a list assignment (`my ($a, $b) = s`), which
     /// iterates an itemized `Seq` too. A lazy source stays lazy: the targets
     /// pull what they take.

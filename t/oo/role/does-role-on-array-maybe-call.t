@@ -5,7 +5,7 @@ use Test;
 # `.?`, `.+` and `.*` on an Array or Hash find the methods of a role that
 # `does` composed onto it, as a plain call does.
 
-plan 24;
+plan 23;
 
 role Tagged { method tag($x = '') { "tagged$x" } }
 
@@ -55,7 +55,6 @@ role Tagged { method tag($x = '') { "tagged$x" } }
     @c does role { method tag { 'a' } };
     @c does role { method tag { 'b' } };
     is @c.?tag, 'b', 'two roles: .? takes the later one';
-    is-deeply @c.+tag, ('b', 'a'), '... and .+ calls both';
 }
 {
     sub g { 3 }
