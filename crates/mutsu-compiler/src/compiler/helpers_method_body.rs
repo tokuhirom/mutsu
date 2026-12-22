@@ -179,14 +179,24 @@ impl Compiler {
                 || lexical_type_name.is_some_and(|n| n == *name)
                 || lexical_type_short_name.is_some_and(|n| n == *name)
         };
-        method_compiler
-            .enclosing_sigilless
-            .extend(self.local_map.keys().filter_map(|key| {
+        // Only a constant still in scope: `local_map` keeps the slots of
+        // blocks that already closed (`module N { constant Foo = 5 }` before
+        // the class), whose by-name read in the method found no binding and
+        // answered Nil (#22972).
+        let in_scope = |key: &&String| {
+            self.local_scopes
+                .iter()
+                .chain(self.enclosing_scopes.iter())
+                .any(|frame| frame.contains_key(key.as_str()))
+        };
+        method_compiler.enclosing_sigilless.extend(
+            self.local_map.keys().filter(in_scope).filter_map(|key| {
                 key.strip_prefix(crate::term_names::TERM_PREFIX)
                     .filter(|name| !name.is_empty())
                     .filter(|name| !shadows(name))
                     .map(str::to_string)
-            }));
+            }),
+        );
         method_compiler.class_body_static_code_vars = self.class_body_static_code_vars.clone();
         method_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         method_compiler.variables_pragma = self.variables_pragma;
