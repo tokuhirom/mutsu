@@ -1096,6 +1096,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
+        // `(whenever $supply { ... }).close`: the statement as a term is its
+        // `Tap` (#22962).
+        "whenever" => {
+            if ws1(rest).is_ok()
+                && let Ok((r, stmt)) = crate::parser::stmt::control::whenever_stmt(input)
+            {
+                return Ok((r, Expr::DoStmt(Box::new(stmt))));
+            }
+        }
         "default" => {
             let after = rest.trim_start();
             if after.starts_with('{')
@@ -1152,6 +1161,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     return Ok((r, Expr::DoStmt(Box::new(stmt))));
                 }
             }
+        }
+        // `has $.v but True`: the declaration is the leading operand.
+        "has" | "HAS" if crate::parser::stmt::has_term_at_pub(input) => {
+            let (r, stmt) = crate::parser::stmt::has_decl_pub(input)?;
+            // The declaration reads the space after its last trait. Give it
+            // back: `has $.x is index [1]` has no subscript.
+            let consumed = input[..input.len() - r.len()].trim_end().len();
+            return Ok((&input[consumed..], Expr::DoStmt(Box::new(stmt))));
         }
         "my" | "our" | "state" => {
             // my/our/state declaration in expression context

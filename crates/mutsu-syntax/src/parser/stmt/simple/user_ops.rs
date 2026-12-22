@@ -197,7 +197,7 @@ pub fn match_user_declared_postfix_op(input: &str) -> Option<(String, usize)> {
 fn is_syntax_conflicting_infix(op: &str) -> bool {
     matches!(
         op,
-        ";" | ")" | "]" | "}" | "," | ":" | "=" | "=>" | "{" | "(" | "["
+        ";" | ")" | "]" | "}" | "," | ":" | "=" | "=>" | "(" | "["
     )
 }
 
@@ -236,7 +236,9 @@ pub fn match_user_declared_infix_symbol_op(input: &str) -> Option<(String, usize
                 if is_syntax_conflicting_infix(op) {
                     continue;
                 }
-                if !input.starts_with(op) {
+                if !input.starts_with(op)
+                    || crate::parser::expr::precedence::brace_goal::stops_expression(op)
+                {
                     continue;
                 }
                 // A `multi` redeclaring a core set operator extends it and keeps

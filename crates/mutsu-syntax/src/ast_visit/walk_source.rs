@@ -27,6 +27,10 @@ pub fn walk_routine_traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'as
                         v.visit_name(name, NameKind::Type)
                     }
                     RoutineTrait::Handles(term) => v.visit_expr(term),
+                    RoutineTrait::Will { phase, block } => {
+                        v.visit_name(phase, NameKind::Trait);
+                        v.visit_expr(block);
+                    }
                     RoutineTrait::Parent { name, args, .. } => {
                         v.visit_name(name, NameKind::Type);
                         for arg in args.iter().flatten() {

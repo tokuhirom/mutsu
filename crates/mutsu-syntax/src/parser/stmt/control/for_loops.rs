@@ -231,18 +231,18 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     let (rest, iterable, rw_detected, iterable_gobbled_block) =
         if let Some(rw_pos) = find_rw_pointy_block(rest) {
             let expr_part = &rest[..rw_pos];
-            let (after_expr, iterable) = parse_comma_or_expr(expr_part)?;
+            let (after_expr, iterable) = header_expr(expr_part, parse_comma_or_expr)?;
             let (leftover, _) = ws(after_expr)?;
             if leftover.is_empty() {
                 let gobbled = gobbled(expr_part, after_expr);
                 (&rest[rw_pos..], iterable, true, gobbled)
             } else {
                 // Expression didn't consume everything before `<->`, fall back
-                let (r, iterable) = parse_comma_or_expr(rest)?;
+                let (r, iterable) = header_expr(rest, parse_comma_or_expr)?;
                 (r, iterable, false, gobbled(rest, r))
             }
         } else {
-            let (r, iterable) = parse_comma_or_expr(rest)?;
+            let (r, iterable) = header_expr(rest, parse_comma_or_expr)?;
             (r, iterable, false, gobbled(rest, r))
         };
     let (rest, _) = ws(rest)?;

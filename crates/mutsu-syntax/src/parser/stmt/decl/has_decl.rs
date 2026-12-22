@@ -394,6 +394,15 @@ fn is_native_scalar_type(type_constraint: &str) -> bool {
 
 /// Parse `has` attribute declaration.
 pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
+    if super::has_tail::is_term_at(input) {
+        return has_decl_as(input, true);
+    }
+    has_decl_as(input, false)
+}
+
+/// [`has_decl`]; with `term`, the declaration alone, as the leading operand of
+/// an expression: neither a modifier nor the terminator is read.
+fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
     // `HAS` is NativeCall's *embedded* attribute declarator: the same
     // declaration syntax as `has`, but the member's storage is inlined into the
     // enclosing `is repr('CStruct')` class instead of being a pointer to it
@@ -1300,7 +1309,14 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     // statement, not a second term. Only fire when the preceding token is NOT `}`.
     let consumed = input.len().saturating_sub(pre_ws_rest.len());
     let block_terminated = consumed > 0 && input[..consumed].trim_end().ends_with('}');
-    if !block_terminated
+    if !term
+        && !block_terminated
+        && let Some(result) = super::has_tail::parse(input, rest)?
+    {
+        return Ok(result);
+    }
+    if !term
+        && !block_terminated
         && !super::super::modifier::is_stmt_modifier_keyword(rest)
         && let Some(first) = rest.chars().next()
         && (first.is_alphabetic() || first == '_' || matches!(first, '$' | '@' | '%' | '&'))
@@ -1338,7 +1354,7 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     // unconditional and the modifier only evaluates its operand, once, as the
     // class body runs. (`try_split_decl_modifier` makes the same compile-time-
     // versus-runtime split for a `my $x = INIT if COND` declaration.)
-    let has_modifier = super::super::modifier::is_stmt_modifier_keyword(rest);
+    let has_modifier = !term && super::super::modifier::is_stmt_modifier_keyword(rest);
     let handles_terms = handles_terms.unwrap_or_default();
     let decl = Stmt::HasDecl {
         name: Symbol::intern(&name),
@@ -1400,6 +1416,9 @@ pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
     } else {
         (rest, decl)
     };
+    if term {
+        return Ok((pre_ws_rest, stmt));
+    }
     let (rest, _) = opt_char(rest, ';');
     let Some((colon_rest, tail)) = colon_arglist else {
         return Ok((rest, stmt));

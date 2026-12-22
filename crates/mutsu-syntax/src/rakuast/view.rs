@@ -4601,6 +4601,10 @@ fn parameter(
                 value: RakuAstFieldValue::Node(Item::truth(false)),
             }),
         }
+        if let Some(w) = pd.where_constraint.as_deref() {
+            fields.push(node_field(Some("where"), view_expr(names, w)?));
+        }
+        fields.extend(parameter_traits(names, pd)?);
         return Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Parameter,
@@ -5196,14 +5200,10 @@ pub(super) fn anonymous_declaration(
 /// A variable reference. A package-qualified one (`$Foo::v`, `@A::B::c`) is a
 /// `Var::Package` carrying the segmented `Name` and the sigil, as Rakudo
 /// 2026.09 renders it; a dynamic one (`$*x`, named `*x` by the parser) is a
-/// `Var::Dynamic` of the whole spelling; anything else is a `Var::Lexical` of
-/// the whole spelling.
+/// `Var::Dynamic` of the whole spelling; anything else is a `Var::Lexical` of it.
 pub(super) fn var_lexical(sigil: &str, name: &str) -> RakuAstNode {
-    // A bare `$` / `@` / `%` is the anonymous declaration itself.
-    if (sigil == "$" && crate::ast::anon_state::is_scalar(name))
-        || (sigil == "@" && crate::ast::anon_state::is_array(name))
-        || (sigil == "%" && crate::ast::anon_state::is_hash(name))
-    {
+    // A bare `$` / `@` / `%` / `&` is the anonymous declaration itself.
+    if crate::ast::anon_state::is_anonymous(sigil, name) {
         return anonymous_declaration(Some("state"), sigil, None);
     }
     written_variable(sigil, name)

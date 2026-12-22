@@ -85,10 +85,10 @@ pub(super) fn mint_scalar() -> String {
 /// lowered: the name with its sigil, declared at the block's top like a scalar.
 // Cost: O(depth), depth = nesting of the lowered blocks.
 fn mint_container(sigil: char) -> String {
-    let name = if sigil == '@' {
-        crate::parser::fresh_anon_array_name()
-    } else {
-        crate::ast::anon_state::fresh_hash_name()
+    let name = match sigil {
+        '@' => crate::parser::fresh_anon_array_name(),
+        '&' => crate::ast::anon_state::fresh_code_name(),
+        _ => crate::ast::anon_state::fresh_hash_name(),
     };
     let declared = format!("{sigil}{name}");
     FRAMES.with(|f| {
@@ -145,6 +145,7 @@ pub(super) fn lower_term(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         "$" => Ok(Expr::Var(mint_scalar())),
         "@" => Ok(Expr::ArrayVar(mint_container('@'))),
         "%" => Ok(Expr::HashVar(mint_container('%'))),
+        "&" => Ok(Expr::CodeVar(mint_container('&'))),
         _ => Err(unsupported(node)),
     }
 }

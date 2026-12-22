@@ -686,7 +686,8 @@ pub(in crate::parser) fn wrap_list_infix_left_operand(
     wrap: impl FnOnce(Expr) -> Expr,
 ) -> Expr {
     let mut operand = &mut source;
-    while matches!(&*operand, Expr::MetaOp { meta, .. } if matches!(meta.as_str(), "X" | "Z")) {
+    while matches!(&*operand, Expr::MetaOp { meta, .. } if matches!(meta.as_str(), "X" | "Z" | "S"))
+    {
         let Expr::MetaOp { left, .. } = operand else {
             unreachable!("checked the operand above");
         };

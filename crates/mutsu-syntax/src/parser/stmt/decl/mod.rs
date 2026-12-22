@@ -8,6 +8,7 @@ pub use enum_decl::{enum_value_names, enum_variants_from_body};
 mod enum_decl_traits;
 mod handles;
 mod has_decl;
+pub(in crate::parser) mod has_tail;
 mod has_trait_argument;
 pub use has_decl::attribute_type_seed;
 mod helpers;
