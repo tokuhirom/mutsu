@@ -247,7 +247,23 @@ impl Interpreter {
             let (code, compiled_fns) = (&plan.code, &plan.fns);
             let declares_routines =
                 crate::compiler::Compiler::stmts_declare_routines(&data.body);
-            let saved = self.enter_inline_loop_env(&data, &plan);
+            // A body that reads its single topic from its slot only and
+            // captures nothing touches no env binding: nothing to install
+            // or to save and restore around the loop (#22833).
+            let env_untouched = arity == 1
+                && rw_param.is_none()
+                && plan.topic_env_free
+                && plan.topic_unobservable
+                && plan.captures.is_empty()
+                && data.fixtures.is_none()
+                && super::resolution_map_grep::implicit_topic_block(&data)
+                && !data
+                    .body
+                    .iter()
+                    .any(|s| matches!(s, crate::ast::Stmt::Phaser { .. }))
+                && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed)
+                    == 0;
+            let saved = (!env_untouched).then(|| self.enter_inline_loop_env(&data, &plan));
 
             // A `$_`-referencing WhateverCode (`@a.map(* eq $_)`) binds the
             // element to its `*` placeholder, so `$_` must keep referring to the
@@ -551,8 +567,10 @@ impl Interpreter {
                 Ok(())
             });
 
-            self.leave_inline_loop_env(saved);
-            self.env.remove_sym(topic_key);
+            if let Some(saved) = saved {
+                self.leave_inline_loop_env(saved);
+                self.env.remove_sym(topic_key);
+            }
             return loop_result;
         }
         // Non-Sub func: delegate to regular map (which never writes back)

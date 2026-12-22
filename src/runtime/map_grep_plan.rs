@@ -331,6 +331,14 @@ impl Interpreter {
                 )
             });
         let keep = |k: &Symbol| -> bool {
+            // The WhateverCode marker is the closure's identity, read from
+            // its own env (`sub_is_whatever_code`); the body never reads it,
+            // and no capture keeps it (`capture_never_keeps_resolved`).
+            // Installing it in the consuming frame for every pull cost a
+            // save, an insert and a restore per `.map` (#22833).
+            if *k == crate::symbol::well_known::callable_type() {
+                return false;
+            }
             // A captured type or enum name the body never mentions is
             // not worth installing in the consuming frame and putting
             // back again for every element: the program's own names
