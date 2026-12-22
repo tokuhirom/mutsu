@@ -717,7 +717,10 @@ impl Compiler {
             || self.lexically_in_routine
             || self.in_closure_body
             || self.in_role_body);
-        sub_compiler.code.declared_in_block = self.lexically_in_block || self.in_closure_body;
+        // A value-position block (`do { my sub h {...} }`) opens a nested
+        // declaration scope without setting `lexically_in_block` (#22076).
+        sub_compiler.code.declared_in_block =
+            self.lexically_in_block || self.in_closure_body || self.decl_scope_depth > 0;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported
         // (`hide_unit_names_from_frame`).
