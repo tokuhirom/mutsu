@@ -50,7 +50,8 @@ pub(crate) struct CompileContext {
     pub(crate) guards_fingerprint: u64,
 }
 
-/// The process-wide latches the compile left set, replayed on a hit.
+/// The process-wide latches the module's own compile set, replayed on a hit:
+/// not what the importing program had set before it (#23104).
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CompileLatches {
     pub(crate) reflective_name_access: bool,
@@ -66,6 +67,34 @@ pub(crate) struct CompileLatches {
     /// A `callframe(N).my` reader (#21699).
     #[serde(default)]
     pub(crate) callframe: bool,
+}
+
+impl From<crate::opcode::CompileLatchSet> for CompileLatches {
+    // Cost: O(1).
+    fn from(set: crate::opcode::CompileLatchSet) -> Self {
+        Self {
+            reflective_name_access: set.reflective_name_access,
+            non_eval_reflective: set.non_eval_reflective,
+            caller_frame_read: set.caller_frame_read,
+            deep_caller_read: set.deep_caller_read,
+            dispatcher: set.dispatcher,
+            callframe: set.callframe,
+        }
+    }
+}
+
+impl From<CompileLatches> for crate::opcode::CompileLatchSet {
+    // Cost: O(1).
+    fn from(latches: CompileLatches) -> Self {
+        Self {
+            reflective_name_access: latches.reflective_name_access,
+            non_eval_reflective: latches.non_eval_reflective,
+            caller_frame_read: latches.caller_frame_read,
+            deep_caller_read: latches.deep_caller_read,
+            dispatcher: latches.dispatcher,
+            callframe: latches.callframe,
+        }
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
