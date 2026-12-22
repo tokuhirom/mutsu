@@ -60,6 +60,10 @@ pub(crate) struct RankProfile {
     /// though the role and another candidate's nominal type may be unrelated
     /// (see [`MultiRank::narrower_by_rank`]).
     role_mixin: bool,
+    /// Some declared type is parameterized (`Array[Int]`): the type distances
+    /// are measured from the bare name, so only the declared types tell
+    /// `Array[Int]` from `Array` (see [`Self::mark_parametric`]).
+    parametric: bool,
 }
 
 impl RankProfile {
@@ -82,6 +86,7 @@ impl RankProfile {
         refined: false,
         unrelated: false,
         role_mixin: false,
+        parametric: false,
     };
 
     /// Record positional parameter `slot`: its type-hierarchy distance from the
@@ -143,6 +148,13 @@ impl RankProfile {
     // Cost: O(1).
     pub(crate) fn mark_role_mixin(&mut self) {
         self.role_mixin = true;
+    }
+
+    /// Record that a positional parameter's declared type carries type
+    /// arguments.
+    // Cost: O(1).
+    pub(crate) fn mark_parametric(&mut self) {
+        self.parametric = true;
     }
 
     /// Whether a coercion parameter appears in the positional prefix shared
@@ -241,6 +253,14 @@ impl RankProfile {
         conforms: &dyn Fn(Symbol, Symbol) -> bool,
     ) -> (bool, bool) {
         let (mut self_wins, mut other_wins) = (false, false);
+        let parametric = self.parametric || other.parametric;
+        let conforms = |a: Symbol, b: Symbol| {
+            if parametric {
+                super::multi_rank_parametric::declared_conforms(a, b, conforms)
+            } else {
+                conforms(a, b)
+            }
+        };
         for i in 0..PROFILE_LEN {
             let (Some(a), Some(b)) = (self.declared[i], other.declared[i]) else {
                 continue;
@@ -498,7 +518,14 @@ impl MultiRank {
         // candidate's nominal type are unrelated) must not put a candidate
         // ahead of one that is narrower on a declared type it does not lose
         // (#14176: `(R, Numeric)` vs `(Rational:D, Rational:D)`).
-        let (decl_self, decl_other) = if self.profile.role_mixin || other.profile.role_mixin {
+        // Two parameterized types, or one and its bare name, are the same
+        // distance from the argument, so there too the declared types decide
+        // (`Array[Int]` is narrower than `Array`, #23085).
+        let by_declared = self.profile.role_mixin
+            || other.profile.role_mixin
+            || self.profile.parametric
+            || other.profile.parametric;
+        let (decl_self, decl_other) = if by_declared {
             self.profile.declared_wins(&other.profile, conforms)
         } else {
             (false, false)
@@ -527,7 +554,7 @@ impl MultiRank {
                 !self.incomparable(other, conforms)
                     && !self.profile.dominated_by(&other.profile, conforms)
             }
-            Ordering::Equal => self_wins && !self.incomparable(other, conforms),
+            Ordering::Equal => (self_wins || decl_self) && !self.incomparable(other, conforms),
             Ordering::Greater => decl_self && !decl_other && self.nominal == other.nominal,
         }
     }
