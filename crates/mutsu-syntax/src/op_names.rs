@@ -222,14 +222,14 @@ pub fn prefix_op_name_to_token_kind(name: &str) -> Option<TokenKind> {
 /// separate pairing, handled by the parser's `parse_meta_set_op` and by the
 /// runtime's own set-operator dispatch.
 pub const UNICODE_INFIX_ALIASES: &[(&str, &str)] = &[
-    ("\u{2218}", "o"),  // ∘ function composition
-    ("\u{00D7}", "*"),  // × multiplication
-    ("\u{00F7}", "/"),  // ÷ division
-    ("\u{2212}", "-"),  // − (U+2212) subtraction
-    ("\u{2264}", "<="), // ≤
-    ("\u{2265}", ">="), // ≥
-    ("\u{2260}", "!="), // ≠
-    ("\u{2A75}", "=="), // ⩵
+    ("\u{2218}", "o"),   // ∘ function composition
+    ("\u{00D7}", "*"),   // × multiplication
+    ("\u{00F7}", "/"),   // ÷ division
+    ("\u{2212}", "-"),   // − (U+2212) subtraction
+    ("\u{2264}", "<="),  // ≤
+    ("\u{2265}", ">="),  // ≥
+    ("\u{2260}", "!="),  // ≠
+    ("\u{2A75}", "=="),  // ⩵
     ("\u{2245}", "=~="), // ≅
 ];
 
