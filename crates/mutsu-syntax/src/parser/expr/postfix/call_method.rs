@@ -194,7 +194,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             r = r3;
             continue;
         }
-        if r2.starts_with(';') && !r2.starts_with(";;") {
+        if r2.starts_with(';') {
             has_semicolons = true;
             // Finish current dimension
             let dim_expr = if current_dim.len() == 1 {
@@ -205,7 +205,12 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             dimensions.push(dim_expr);
             current_dim = Vec::new();
             let (r3, _) = parse_char(r2, ';')?;
-            let (r3, _) = ws(r3)?;
+            let (mut r3, _) = ws(r3)?;
+            // `@a[1;;0]`: each further `;` ends an empty statement, a `Nil` dimension.
+            while let Some(after) = r3.strip_prefix(';') {
+                dimensions.push(Expr::Literal(crate::ast::Literal::NIL));
+                r3 = ws(after)?.0;
+            }
             // A subscript holds a *semilist*, so the `;` may be a terminator
             // rather than a dimension separator: `@!kept[ $i ?? $a !! $b; ] = ...`
             // (Data::RandomKeep) is the one-dimensional `@!kept[...]`, not a

@@ -423,6 +423,9 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
         {
             return Err(PError::expected("word boundary"));
         }
+        if crate::parser::helpers::continues_with_apostrophe_ident(rest) {
+            return Err(PError::expected("word boundary"));
+        }
         // `Any::Grepper`: a package name whose first component is the
         // keyword, not the keyword followed by a stray `::Grepper` (#20459).
         if let Some(after) = rest.strip_prefix("::")
@@ -572,7 +575,9 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     }
 
     // now — returns current time as Instant (term)
-    if let Some(rest) = crate::parser::stmt::simple::l10n_match_keyword("now", input).flatten() {
+    if let Some(rest) = crate::parser::stmt::simple::l10n_match_keyword("now", input).flatten()
+        && !crate::parser::helpers::continues_with_apostrophe_ident(rest)
+    {
         let after = rest.trim_start();
         if after.starts_with('(') {
             return term_call_form("now", input);
@@ -590,6 +595,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
     }
     if input.starts_with("now")
         && !input[3..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-')
+        && !crate::parser::helpers::continues_with_apostrophe_ident(&input[3..])
     {
         let after = input[3..].trim_start();
         // `now` is a term, not a routine: the call form `now(...)` is a

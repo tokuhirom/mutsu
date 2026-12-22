@@ -1739,15 +1739,10 @@ pub(super) fn var_decl_statement(
     let mut traits = decl_traits::view_node(names, custom_traits)?;
     decl_traits::push_of(names, &mut traits, of_type)?;
     if is_dynamic && !twigil_dynamic {
-        // The parser keeps `is dynamic` as a flag, not in source order among
-        // the other traits, so only a lone one renders faithfully.
-        if !traits.is_empty() {
-            return Err(unsupported("`is dynamic` beside other traits"));
-        }
-        traits.push(decl_traits::dynamic_trait(
-            names,
-            marks.dynamic_argument.as_deref(),
-        )?);
+        // The parser keeps `is dynamic` as a flag and its written position.
+        let at = usize::from(marks.dynamic_trait_pos.unwrap_or(0)).min(traits.len());
+        let dynamic = decl_traits::dynamic_trait(names, marks.dynamic_argument.as_deref())?;
+        traits.insert(at, dynamic);
     }
     if let Some(export) = export_trait {
         // Like `is dynamic`, `is export` is a flag of the parsed declaration,
@@ -3092,26 +3087,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             let Spelling::ParenSections(sections) = &spelled.spelling else {
                 unreachable!("guarded above");
             };
-            let fields = sections
-                .iter()
-                .map(|items| {
-                    let expression = match items.as_slice() {
-                        [single] => view_expr(names, single)?,
-                        _ => comma_list_node(names, items)?,
-                    };
-                    let statement = if expression.class == RakuAstClass::StatementExpression {
-                        expression
-                    } else {
-                        statement_expression(expression)
-                    };
-                    Ok(node_field(None, statement))
-                })
-                .collect::<Result<Vec<_>, ParseFailure>>()?;
-            let semilist = RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::SemiList,
-                fields,
-            };
+            let semilist = super::spelled_nodes::paren_semilist(names, sections)?;
             Ok(RakuAstNode {
                 origin: Default::default(),
                 class: RakuAstClass::CircumfixParentheses,

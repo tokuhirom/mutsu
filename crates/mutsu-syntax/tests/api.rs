@@ -531,3 +531,33 @@ fn rakudo_parse_parity_22962_part8() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// #22962 part 9: empty statements in a semilist, apostrophe identifiers that
+/// start with a term or prefix word, `do if` followed by an infix, and
+/// variable traits beside `is dynamic` / `will`.
+#[test]
+fn rakudo_parse_parity_22962_part9() {
+    const ROWS: &[&str] = &[
+        "my @a is default(1) will enter { .push(42) };",
+        "my @a is dynamic is default(1);",
+        "my @a is dynamic will enter { 1 };",
+        "do if 1 { } <=> 1",
+        "do if 0 { } elsif 1 { } <=> 1",
+        "my $a = (;)",
+        "my @a; say @a[1;;2]",
+        "my $a = (1;;2)",
+        "my $a = (;1;;)",
+        "sub True'x { }; True'x()",
+        "sub lazy'x { }; lazy'x()",
+        "sub now'x { }; now'x()",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

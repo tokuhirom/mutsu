@@ -543,6 +543,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     if !names_a_pair_key
         && input.starts_with("lazy")
         && !is_ident_char(input.as_bytes().get(4).copied())
+        && !crate::parser::helpers::continues_with_apostrophe_ident(&input[4..])
         && !user_sub_called_with_parens(input, "lazy")
         && !crate::parser::primary::ident::predicates::declared_term_shadows_prefix(
             "lazy",

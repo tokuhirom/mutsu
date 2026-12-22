@@ -84,6 +84,10 @@ pub fn lower_paren_sections(
 /// Render one semicolon-section: a single item stays bare; multiple items form
 /// a sub-list (via `finalize_paren_list`, so meta-ops etc. still lift).
 fn build_paren_section(items: Vec<Expr>) -> Expr {
+    // An empty statement (`(1;;2)`) is `Nil`.
+    if items.is_empty() {
+        return Expr::Literal(crate::ast::Literal::NIL);
+    }
     if items.len() == 1 {
         items.into_iter().next().unwrap()
     } else {
