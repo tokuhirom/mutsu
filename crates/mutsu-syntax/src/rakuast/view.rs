@@ -2373,16 +2373,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         return node;
     }
     match expr {
-        // `@a[] = 1` / `%h{} = 1`: the assignment to a zen slice, which the
-        // parser keeps as an assignment through the value (#22962).
-        Expr::LvalueCall {
-            form: crate::lvalue_call::LvalueCallForm::AssignCallable,
-            args,
-        } if matches!(args.as_slice(), [Expr::ZenSlice(_), Expr::ArrayLiteral(call_args), _] if call_args.is_empty()) =>
-        {
-            assignment_around(names, view_expr(names, &args[0])?, false, &args[2])
-        }
-        Expr::LvalueCall { form, .. } => Err(desugared(form.name())),
+        Expr::LvalueCall { form, args } => super::term_statement::lvalue_call(names, *form, args),
         // An expression the parser built in its RakuAST shape (ADR-10723
         // Stage 2): rendered, not reconstructed.
         Expr::Ast(node) => super::parsed_view::parsed_expr_node(names, node),
@@ -2988,11 +2979,8 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         // A declaration in expression position (`class { }`, `role { }`,
         // `push my @u, 1`): the parser wraps the declaration in a `DoStmt`,
         // rakudo has the node itself.
-        Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Expr(_)) => {
-            let Stmt::Expr(expr) = stmt.as_ref() else {
-                unreachable!()
-            };
-            view_expr(names, expr)
+        Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Expr(_) | Stmt::Label { .. }) => {
+            super::term_statement::view(names, stmt)
         }
         Expr::DoStmt(stmt)
             if matches!(
@@ -3055,14 +3043,6 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 unreachable!()
             };
             comma_declarations_node(names, declarations)
-        }
-        // `(L: do for ^3 { $_ })`: a labelled statement in term position.
-        // Rakudo's tree has the statement's expression alone (#22962).
-        Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::Label { .. }) => {
-            let Stmt::Label { stmt: inner, .. } = stmt.as_ref() else {
-                unreachable!()
-            };
-            view_expr(names, &Expr::DoStmt(inner.clone()))
         }
         // `do for ... { }` / `do if ... { }` / `do given ... { }`: the loop or
         // conditional statement under `StatementPrefix::Do`.

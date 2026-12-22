@@ -185,20 +185,19 @@ pub fn attach_trailing_adverbs<'a>(input: &'a str, left: &mut Expr) -> Result<&'
                 };
             }
             Expr::InfixFunc { right, .. } => right.push(adverb),
-            Expr::MetaOp { .. } => {
-                let Expr::MetaOp {
-                    op,
-                    left: ml,
-                    right: mr,
-                    ..
-                } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
-                else {
-                    unreachable!()
-                };
+            Expr::MetaOp {
+                op,
+                left: ml,
+                right: mr,
+                ..
+            } => {
                 *left = Expr::InfixFunc {
-                    name: op,
-                    left: mr,
-                    right: vec![*ml, adverb],
+                    name: std::mem::take(op),
+                    left: std::mem::replace(mr, Box::new(Expr::Literal(crate::ast::Literal::NIL))),
+                    right: vec![
+                        std::mem::replace(ml.as_mut(), Expr::Literal(crate::ast::Literal::NIL)),
+                        adverb,
+                    ],
                     modifier: None,
                 };
             }

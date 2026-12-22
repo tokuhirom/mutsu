@@ -308,6 +308,7 @@ pub mod json_dump;
 mod literal_node;
 mod node_origin_debug;
 mod regex_interpolation_origins;
+mod term_statement;
 mod var_decl_constructor;
 mod var_does;
 mod var_will;

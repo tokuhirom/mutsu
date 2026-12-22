@@ -36,7 +36,6 @@ use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 
 use super::helpers::ws;
-pub use postfix::{atomic_elem_update, parse_dot_assign};
 pub(in crate::parser) use postfix::consumed_span;
 pub(in crate::parser) use postfix::is_angle_subscript_key_char;
 pub(in crate::parser) use postfix::is_atomic_elem_target;
@@ -49,6 +48,7 @@ pub(in crate::parser) use postfix::reject_modified_non_identifier;
 pub(in crate::parser) use postfix::without_pending_prefix;
 pub(in crate::parser) use postfix::{ParsedBracketIndex, parse_bracket_indices_inner};
 pub(in crate::parser) use postfix::{QuotedMethodName, parse_quoted_method_name};
+pub use postfix::{atomic_elem_update, parse_dot_assign};
 use precedence::ternary;
 
 // Re-exports for WhateverCode priming-scope detection (`whatever.rs`). These

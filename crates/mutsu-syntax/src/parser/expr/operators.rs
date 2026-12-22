@@ -249,10 +249,7 @@ fn parse_replication_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
         && r.as_bytes().get(1).copied() != Some(b'=')
     {
         Some((ConcatOp::Repeat, 1))
-    } else if r.starts_with('o')
-        && word_infix_ends(&r[1..])
-        && !assign_meta_follows(&r[1..])
-    {
+    } else if r.starts_with('o') && word_infix_ends(&r[1..]) && !assign_meta_follows(&r[1..]) {
         Some((ConcatOp::Compose, 1))
     } else if r.starts_with('\u{2218}') && !assign_meta_follows(&r['\u{2218}'.len_utf8()..]) {
         Some((ConcatOp::Compose, '\u{2218}'.len_utf8()))

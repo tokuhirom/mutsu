@@ -331,7 +331,10 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
         // a loop header, not a modifier) consumes nothing. Stop there, or the
         // loop below would ask again forever (#22962).
         if rest.len() == input.len() {
-            return Err(PError::fatal_at("Confused. Two terms in a row".to_string(), input));
+            return Err(PError::fatal_at(
+                "Confused. Two terms in a row".to_string(),
+                input,
+            ));
         }
         loop {
             let (r, _) = ws(rest)?;
@@ -341,7 +344,10 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
             }
             let (r2, next_stmt) = parse_statement_modifier(r, modified_stmt)?;
             if r2.len() == r.len() {
-                return Err(PError::fatal_at("Confused. Two terms in a row".to_string(), r));
+                return Err(PError::fatal_at(
+                    "Confused. Two terms in a row".to_string(),
+                    r,
+                ));
             }
             rest = r2;
             modified_stmt = next_stmt;

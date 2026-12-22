@@ -394,9 +394,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             && !stripped.starts_with("<<")
             && !stripped.starts_with("<=")
         {
-            let (r, expr) = crate::parser::expr::parse_dot_assign(
-                stripped, var_expr,
-            )?;
+            let (r, expr) = crate::parser::expr::parse_dot_assign(stripped, var_expr)?;
             return parse_statement_modifier(r, Stmt::Expr(expr));
         }
         let (r, method_name) = take_while1(stripped, |c: char| {
