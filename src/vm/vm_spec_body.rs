@@ -586,6 +586,10 @@ impl SpecBody {
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
             accessor_calls: AtomicBool::new(false),
+            #[cfg(feature = "jit")]
+            native_runs: AtomicU32::new(0),
+            #[cfg(feature = "jit")]
+            native: std::sync::OnceLock::new(),
             ret,
             ret_kinds: [AtomicU32::new(0), AtomicU32::new(0)],
             args_proved: AtomicBool::new(false),

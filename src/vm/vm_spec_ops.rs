@@ -64,6 +64,12 @@ pub(crate) struct SpecBody {
     pub(super) args_proved: AtomicBool,
     pub(super) bail_streak: AtomicU32,
     pub(super) disabled: AtomicBool,
+    /// Runs counted toward lowering the body to native code, and its native
+    /// entry once lowered (`None` inside: it cannot be; ADR-22989 N2).
+    #[cfg(feature = "jit")]
+    pub(super) native_runs: AtomicU32,
+    #[cfg(feature = "jit")]
+    pub(super) native: std::sync::OnceLock<Option<usize>>,
     /// The routine-table and lexical-import generations, and the import
     /// chain, under which a `Make` op found `make` to be the built-in
     /// (`spec_make_is_builtin`).

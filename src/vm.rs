@@ -796,6 +796,10 @@ mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
+#[cfg(feature = "jit")]
+mod vm_spec_native;
+#[cfg(feature = "jit")]
+mod vm_spec_native_ops;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;

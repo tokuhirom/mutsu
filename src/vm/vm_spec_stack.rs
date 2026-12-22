@@ -8,6 +8,7 @@ use super::*;
 /// bounded at compile time (`MAX_SPEC_STACK`), so a run allocates nothing.
 /// Slots past `len` hold `Nil`, which owns nothing: only the live prefix is
 /// dropped (`Drop`), not the whole array.
+#[repr(C)]
 pub(super) struct SpecStack {
     pub(super) len: usize,
     items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
@@ -24,6 +25,12 @@ impl Drop for SpecStack {
 }
 
 impl SpecStack {
+    /// Field offsets the native body (`vm_spec_native`) reads and writes.
+    #[cfg(feature = "jit")]
+    pub(super) const LEN_OFFSET: i32 = std::mem::offset_of!(SpecStack, len) as i32;
+    #[cfg(feature = "jit")]
+    pub(super) const ITEMS_OFFSET: i32 = std::mem::offset_of!(SpecStack, items) as i32;
+
     // Cost: O(1).
     pub(super) fn new() -> Self {
         Self {
