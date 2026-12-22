@@ -4,7 +4,7 @@ use Test;
 # (vm_decl_hash_lane.rs); every shape it admits must store what the general
 # store stores, and every shape it declines must keep working.
 
-plan 18;
+plan 21;
 
 sub one($k, $v) { my %h = $k => $v; %h }
 is-deeply one('a', 1), %(a => 1), 'a computed-key Pair';
@@ -61,3 +61,17 @@ is-deeply push-after('a'), %(a => [1, 2]), 'and a second call starts fresh';
 
 sub closure-reads { my %h = k => 1; my &f = { %h<k> }; %h<k> = 2; f() }
 is closure-reads(), 2, 'a closure sees the declared hash';
+
+# A pair made of an `is copy` scalar holds the variable's container.
+sub from-copies(:@point is copy, :$j is copy) {
+    my %h = :@point, :$j;
+    $j = 9;
+    %h<j> = %h<j> * 2;
+    ($j, %h)
+}
+is-deeply from-copies(point => [1, 2], j => 4), (9, %(point => [1, 2], j => 8)),
+    'an is copy scalar in a colonpair is copied, not bound';
+sub from-copy-lists($l is copy) { my %h = :$l; $l = 3; %h }
+is-deeply from-copy-lists([1, 2]), %(l => [1, 2]), 'one holding an Array';
+sub from-nil($n is copy) { $n = Nil; my %h = :$n, a => 1; %h.elems }
+is from-nil(3), 2, 'one reset to its default';

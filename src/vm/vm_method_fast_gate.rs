@@ -289,6 +289,13 @@ impl Interpreter {
                 if crate::vm::vm_method_named_slurpy::method_named_slurpy_light(pd) {
                     return false;
                 }
+                // A plain `*@x`, whose arguments are vetted below
+                // (`vm_method_array_slurpy`).
+                if method_def.has_light_array_slurpy()
+                    && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)
+                {
+                    return false;
+                }
                 // Named params are vetted by `named_params_fast_ok` above.
                 if pd.named {
                     return false;
@@ -359,7 +366,12 @@ impl Interpreter {
                 .iter()
                 .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.double_slurpy && !pd.named)
                 .count();
-            let has_arg_mismatch = positional_arg_count > positional_count;
+            let has_arg_mismatch = positional_arg_count > positional_count
+                && !(method_def.has_light_array_slurpy()
+                    && crate::vm::vm_method_array_slurpy::array_slurpy_args_light(
+                        positional_count,
+                        args,
+                    ));
 
             if !has_unmodeled_pair_arg
                 && named_params_fast_ok

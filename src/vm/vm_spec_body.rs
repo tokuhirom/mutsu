@@ -571,6 +571,7 @@ impl SpecBody {
                 _ => false,
             };
         let leaf = ops_are_leaf(&ops);
+        let match_nums = super::vm_spec_body_typed::match_nums_of(body, &ops)?;
         Some(SpecBody {
             returns_self,
             leaf,
@@ -598,6 +599,7 @@ impl SpecBody {
             disabled: AtomicBool::new(false),
             make_gate: std::array::from_fn(|_| AtomicU64::new(u64::MAX)),
             loops: loops.into_boxed_slice(),
+            match_nums,
             kind_memos: (0..memos).map(|_| AtomicU64::new(0)).collect(),
             typed_decls: typed_decls.into_boxed_slice(),
             array_locals: arrays

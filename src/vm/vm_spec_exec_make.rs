@@ -169,10 +169,10 @@ impl Interpreter {
         stack.push(Value::value_pair(left, right))
     }
 
-    /// `my %h = k => v` into the body's `my` `k`: a fresh Hash of the Pair
-    /// on top of the stack, a `Str` key and a plain value, as the frame's
+    /// `my %h = e` into the body's `my` `k`: a fresh Hash of `v`, a Pair with
+    /// a `Str` key and a plain value or a plain hash, as the frame's
     /// declaration lane stores it (`exec_set_local_decl_hash_fast`).
-    // Cost: O(1).
+    // Cost: O(1) for a Pair; O(n) for a hash of n entries.
     pub(super) fn spec_hash_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
         let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
         let name = run.body.locals.get(slot)?;
@@ -188,6 +188,17 @@ impl Interpreter {
             || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
         {
             return None;
+        }
+        if matches!(v.view(), ValueView::Hash(_)) {
+            // `my %h = <hash>`: the entries copied, read from the snapshot
+            // the frame's lane takes of a hash another thread shares.
+            let snapshot = crate::value::container_read::shared_snapshot(v);
+            let mut hash = crate::vm::vm_decl_hash_lane::plain_hash_copy(
+                snapshot.as_ref().unwrap_or(v),
+                None,
+            )?;
+            hash.stamp_descriptor_name(name);
+            return Some(hash);
         }
         let (ValueView::Pair(_, value) | ValueView::ValuePair(_, value)) = v.view() else {
             return None;

@@ -217,6 +217,11 @@ impl Interpreter {
             }
             self.promote_method_container_args(def, args);
         }
+        if plan.array_slurpy.is_some_and(|lead| {
+            !crate::vm::vm_method_array_slurpy::array_slurpy_args_light(lead, args)
+        }) {
+            return false;
+        }
         // An explicit `*%h`'s leftover arguments, checked per call like the
         // container parameters above; promoted once the deferral frame has
         // recorded the arguments as they arrived.
