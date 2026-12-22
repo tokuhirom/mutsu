@@ -427,7 +427,9 @@ pub(crate) struct LexicalState {
     /// so a name reference evaluated there sees only what the program has
     /// textually reached, as rakudo's compile-time pad install does.
     pub(crate) hoisted_unreached_decls:
-        rustc_hash::FxHashMap<Symbol, crate::runtime::hoist_visibility::HoistedDeclRecord>,
+        rustc_hash::FxHashMap<Symbol, Vec<crate::runtime::hoist_visibility::HoistedDeclRecord>>,
+    /// Whether a `trait_mod:<...>` routine was declared (`Interpreter::at_trait_time`).
+    pub(crate) unit_trait_handlers: bool,
     /// The holder cells the closures of a running `EVAL`'d unit recorded its
     /// scalars in for `UNIT::` (#19009), as (`block_scope_depth` at the
     /// closure's creation, name, holder). The unit fills each with the
@@ -494,6 +496,7 @@ impl LexicalState {
             block_declared_vars: crate::runtime::ScopeStack::new(),
             constant_var_names_seen: rustc_hash::FxHashSet::default(),
             hoisted_unreached_decls: rustc_hash::FxHashMap::default(),
+            unit_trait_handlers: false,
             eval_unit_holders: Vec::new(),
         }
     }
@@ -577,6 +580,7 @@ impl LexicalState {
             block_declared_vars: crate::runtime::ScopeStack::new(),
             constant_var_names_seen: rustc_hash::FxHashSet::default(),
             hoisted_unreached_decls: rustc_hash::FxHashMap::default(),
+            unit_trait_handlers: false,
             eval_unit_holders: Vec::new(),
         }
     }

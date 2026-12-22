@@ -119,13 +119,12 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
                 | ClassBodyOp::Does { args: None, .. }
                 | ClassBodyOp::LeavePhaser { .. } => true,
                 ClassBodyOp::ClassSub {
-                    is_swallowable,
                     is_compile_time_phaser,
                     ..
-                } => !is_swallowable && !is_compile_time_phaser,
+                } => !is_compile_time_phaser,
                 ClassBodyOp::Other {
                     raw,
-                    is_swallowable,
+                    may_change_class,
                     is_compile_time_phaser,
                     ..
                 } => {
@@ -133,7 +132,7 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
                     // expression) may declare a method that closes over
                     // the block's own lexicals, which a full registration
                     // re-captures per entry.
-                    !is_swallowable
+                    !may_change_class
                         && !is_compile_time_phaser
                         && match raw {
                             Stmt::Expr(expr) => !matches!(expr, crate::ast::Expr::DoBlock { .. }),
