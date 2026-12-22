@@ -521,6 +521,10 @@ pub(crate) enum DeferralEntry {
     /// CURRENT invocant and args (a wrapper's `callwith($other, |c)` may have
     /// replaced both), skipping only the dispatcher chain itself.
     Redispatch { name: String },
+    /// The method `name` of the newest role older than `after` on a value
+    /// several roles are mixed into (`((5 but A) but B).m` out of `B.m`).
+    /// Advancing here walks those roles on the frame's current invocant.
+    MixinRole { name: String, after: String },
     /// The builtin method of a core-type receiver (a native value, not an
     /// `Instance`) behind a method the user `augment`ed onto that type
     /// (ADR-11276 slice 4): the last candidate of the receiver's own MRO,

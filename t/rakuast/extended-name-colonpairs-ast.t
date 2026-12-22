@@ -72,7 +72,29 @@ for Q⟦(use Test; 3)⟧, Q⟦[use Test; 3]⟧ -> $code {
         'RakuAST::Statement::Use RakuAST::Statement::Expression', "$code holds the statement";
 }
 
+is Q[sub a:x(3) { }; a:x(3)].AST.statements[1].expression.name.raku, q:to/END/.chomp,
+RakuAST::Name.new(
+  RakuAST::Name::Part::Simple.new("a"),
+  colonpairs => (
+    RakuAST::ColonPair::Value.new(
+      key   => "x",
+      value => RakuAST::Circumfix::Parentheses.new(
+        RakuAST::SemiList.new(
+          RakuAST::Statement::Expression.new(
+            expression => RakuAST::IntLiteral.new(3)
+          )
+        )
+      )
+    ),
+  )
+)
+END
+    'a call keeps the value as written';
+my $value = Q[sub a:x(1+2) { }; a:x(1+2)].AST.statements[1].expression.name.colonpairs.head.value;
+is $value.semilist.statements.head.expression.^name, 'RakuAST::ApplyInfix', '... an expression too';
+
 # The trees run.
+is Q[sub a:x(3) { 6 }; a:x(3)].AST.EVAL, 6, 'EVAL of a call a:x(3)';
 is Q[sub a:x() { 5 }; a:x()].AST.EVAL, 5, 'EVAL of a:x()';
 is Q[sub a:x(3) { 6 }; a:x<3>()].AST.EVAL, 6, 'EVAL of a:x(3)';
 is Q[sub a:x:y<3> { 7 }; a:x:y<3>()].AST.EVAL, 7, 'EVAL of a:x:y<3>';

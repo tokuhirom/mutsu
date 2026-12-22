@@ -281,6 +281,38 @@ impl RankProfile {
         (self_wins, other_wins)
     }
 
+    /// Whether the two candidates type the same positional slots, all of them
+    /// reached, without a coercion or a mixed-in role: rakudo then orders the
+    /// pair by the declared types alone.
+    // Cost: O(1), the profile length is a constant.
+    fn same_plain_slots(&self, other: &RankProfile) -> bool {
+        if self.role_mixin || other.role_mixin {
+            return false;
+        }
+        if (self.coercive | other.coercive | self.unreached | other.unreached) != 0 {
+            return false;
+        }
+        (0..PROFILE_LEN).all(|i| {
+            self.declared[i].is_some() == other.declared[i].is_some()
+                && (self.scores[i] == u16::MAX) == (other.scores[i] == u16::MAX)
+        })
+    }
+
+    /// Whether the two candidates type the same positional slots (see
+    /// [`Self::same_plain_slots`]) and tie on each: some types differ, but
+    /// neither conforms to the other. Their distances from the arguments then
+    /// say nothing about narrowness.
+    // Cost: O(r), r = the cost of one `conforms` call; the profile length is a constant.
+    fn unrelated_types_only(
+        &self,
+        other: &RankProfile,
+        conforms: &dyn Fn(Symbol, Symbol) -> bool,
+    ) -> bool {
+        self.same_plain_slots(other)
+            && self.declared_differs(other)
+            && self.declared_wins(other, conforms) == (false, false)
+    }
+
     /// Rakudo's per-parameter comparison over the optional positionals the
     /// call reaches in neither candidate: `(self wins one, other wins one)`.
     /// Rakudo's tiers are built from the DECLARED types, so such a parameter
@@ -512,6 +544,13 @@ impl MultiRank {
         if other_wins {
             return false;
         }
+        // Unrelated declared types (`Array` and `Positional[Int]`, or two roles
+        // of one class) tie, however near the argument each is. Rakudo then
+        // calls the candidate that needs a bind check (a `where`, a named
+        // parameter) the narrower one (#23098).
+        if self.unrelated_types_only(other, conforms) {
+            return self.bind_check && !other.bind_check;
+        }
         // Rakudo orders two candidates by their DECLARED types, parameter by
         // parameter. A distance artifact (a role mixed into an argument is
         // nearer than the value's own type, though the role and the other
@@ -521,7 +560,12 @@ impl MultiRank {
         // Two parameterized types, or one and its bare name, are the same
         // distance from the argument, so there too the declared types decide
         // (`Array[Int]` is narrower than `Array`, #23085).
-        let by_declared = self.profile.role_mixin
+        // Nor does the distance decide between a class and a role that conforms
+        // to it (every role conforms to `Cool`, which may sit nearer).
+        let same_slots = self.nominal.0 == other.nominal.0
+            && self.profile.same_plain_slots(&other.profile);
+        let by_declared = same_slots
+            || self.profile.role_mixin
             || other.profile.role_mixin
             || self.profile.parametric
             || other.profile.parametric;
@@ -555,8 +599,24 @@ impl MultiRank {
                     && !self.profile.dominated_by(&other.profile, conforms)
             }
             Ordering::Equal => (self_wins || decl_self) && !self.incomparable(other, conforms),
-            Ordering::Greater => decl_self && !decl_other && self.nominal == other.nominal,
+            Ordering::Greater => {
+                decl_self && !decl_other && (same_slots || self.nominal == other.nominal)
+            }
         }
+    }
+
+    /// [`RankProfile::unrelated_types_only`] for two candidates that also agree
+    /// on their literals, invocant and slurpiness.
+    // Cost: O(r), r = the cost of one `conforms` call.
+    fn unrelated_types_only(
+        &self,
+        other: &MultiRank,
+        conforms: &dyn Fn(Symbol, Symbol) -> bool,
+    ) -> bool {
+        self.nominal.0 == other.nominal.0
+            && self.invocant == other.invocant
+            && self.non_slurpy == other.non_slurpy
+            && self.profile.unrelated_types_only(&other.profile, conforms)
     }
 
     /// [`RankProfile::declared_wins`] with the invocant as one more declared
@@ -896,13 +956,14 @@ pub(crate) fn prune_to_maximal<T>(
     let mut maximal: Vec<(MultiRank, T)> =
         matches.into_iter().filter(|(k, _)| !dominated(k)).collect();
     let first = maximal[0].0;
-    if maximal
+    let survivors: Vec<MultiRank> = maximal.iter().map(|(k, _)| *k).collect();
+    if survivors
         .iter()
-        .all(|(k, _)| k.tier_cmp(&first) == Ordering::Equal)
+        .all(|k| k.tier_cmp(&first) == Ordering::Equal)
+        && !declared_split_ambiguous(&survivors, conforms)
     {
         return (maximal, false);
     }
-    let survivors: Vec<MultiRank> = maximal.iter().map(|(k, _)| *k).collect();
     // `is default` settles an incomparable split when exactly one survivor
     // carries it (rakudo calls the split ambiguous, and `is default` is what
     // resolves it).
@@ -954,7 +1015,8 @@ fn split_ambiguous(survivors: &[MultiRank], conforms: &dyn Fn(Symbol, Symbol) ->
 }
 
 /// Whether `survivors` are split purely by declared types: each pair has a
-/// parameter on which one is narrower and another on which the other is, and
+/// parameter on which one is narrower and another on which the other is, or
+/// types no parameter of which is related to the other's (#23098), and
 /// no survivor needs a bind-time check (no `where`, `subset`, literal or named
 /// parameter). Rakudo reports such a pair as `X::Multi::Ambiguous`; with a
 /// bind check it trial-binds in declaration order instead.
@@ -970,7 +1032,10 @@ fn declared_split_ambiguous(
         && survivors.iter().enumerate().all(|(i, a)| {
             survivors[i + 1..]
                 .iter()
-                .all(|b| a.declared_wins_with_invocant(b, conforms) == (true, true))
+                .all(|b| {
+                    a.declared_wins_with_invocant(b, conforms) == (true, true)
+                        || a.unrelated_types_only(b, conforms)
+                })
         })
 }
 

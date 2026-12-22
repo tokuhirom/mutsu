@@ -93,7 +93,9 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                     qualified_ident(r2)?
                 };
                 if parent == "rw" {
-                    class_is_rw = true;
+                    if std::mem::replace(&mut class_is_rw, true) {
+                        crate::parser::stmt::decl::warn_duplicate_trait("rw", name_start);
+                    }
                     super::class_decl::note_is(&mut written, &parent, None);
                     let (r2, _) = ws(r2)?;
                     r = r2;
@@ -363,7 +365,9 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 let (r2, trait_name) = qualified_ident(r2)?;
                 if trait_name == "rw" {
                     super::class_decl::note_is(&mut written, &trait_name, None);
-                    role_is_rw = true;
+                    if std::mem::replace(&mut role_is_rw, true) {
+                        crate::parser::stmt::decl::warn_duplicate_trait("rw", name_start);
+                    }
                     let r2 = skip_balanced_parens(r2);
                     let (r2, _) = ws(r2)?;
                     r = r2;

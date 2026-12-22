@@ -5,6 +5,7 @@ use super::*;
 use crate::symbol::Symbol;
 
 use super::instance_backing::InstanceBacking;
+use super::methods_mixin_dispatch::MixinRoles;
 
 /// Extract `(positional_arg_index, sigil-less_param_name)` for each scalar
 /// `is rw`/`is raw` positional parameter of a multi candidate's signature.
@@ -842,7 +843,7 @@ impl Interpreter {
     pub(super) fn dispatch_next_candidate(
         &mut self,
         func_name: &str,
-        override_args: Option<Vec<Value>>,
+        mut override_args: Option<Vec<Value>>,
         tail_call: bool,
     ) -> Result<Value, RuntimeError> {
         // ADR-0019 E9b-0: resolve to the innermost live dispatch context (by
@@ -1239,6 +1240,32 @@ impl Interpreter {
                     } else {
                         self.run_core_type_builtin(invocant, &name, args)?
                     };
+                    if tail_call {
+                        return Err(RuntimeError::return_signal(result));
+                    }
+                    return Ok(result);
+                }
+                Some(DeferralEntry::MixinRole { name, after }) => {
+                    let (invocant, args) = {
+                        let frame = &mut self.dispatch.method_dispatch_stack[frame_idx];
+                        frame.remaining.remove(0);
+                        if let Some(new_args) = override_args.take() {
+                            frame.args = new_args;
+                        }
+                        (frame.invocant.clone(), frame.args.clone())
+                    };
+                    let Some(result) = self.dispatch_mixin_role_walk(
+                        &invocant,
+                        &name,
+                        args,
+                        None,
+                        MixinRoles::After(&after),
+                    ) else {
+                        // None of those roles takes these arguments: the
+                        // entries after this one do.
+                        return self.dispatch_next_candidate(func_name, None, tail_call);
+                    };
+                    let result = result?;
                     if tail_call {
                         return Err(RuntimeError::return_signal(result));
                     }
@@ -1991,6 +2018,30 @@ impl Interpreter {
                 if let Some(callee) = self.dispatcher_redispatch_callee(&name) {
                     return Ok(callee);
                 }
+            }
+            // A role mixed into a value: the older roles' method, or the
+            // value's own.
+            let mixin_next = self
+                .dispatch
+                .method_dispatch_stack
+                .last()
+                .and_then(|frame| match frame.remaining.first()? {
+                    DeferralEntry::MixinRole { name, after } => {
+                        Some((name.clone(), after.clone()))
+                    }
+                    DeferralEntry::Native {
+                        name,
+                        base: NativeBase::Value,
+                    } if frame.invocant.is_mixin_value() => Some((name.clone(), String::new())),
+                    _ => None,
+                });
+            if let Some((name, after)) = mixin_next
+                && let Some(callee) = self.mixin_next_callee(&name, &after)
+            {
+                if let Some(frame) = self.dispatch.method_dispatch_stack.last_mut() {
+                    frame.remaining.remove(0);
+                }
+                return Ok(callee);
             }
             // The built-in method a subclass of a built-in type inherits: its
             // method object, which runs the built-in on the invocant it is

@@ -137,11 +137,17 @@ impl Compiler {
     pub(super) fn enter_lexical_use_block(&mut self, stmts: &[Stmt]) -> usize {
         let mark = self.lexical_import_chain.len();
         let mut local_multis: Option<Vec<String>> = None;
+        let mut earlier: Vec<Symbol> = Vec::new();
         for stmt in stmts {
             if let Some(id) = Self::block_lexical_use_set_id(stmt) {
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
-                let id = Self::with_block_multis(id, local);
+                let own = Self::with_block_multis(id, local);
+                self.note_use_set_exports(own, stmt);
+                let id = Self::with_earlier_uses(own, &earlier);
                 self.note_use_set_exports(id, stmt);
+                if !earlier.contains(&own) {
+                    earlier.push(own);
+                }
                 // A block's `use` of the import list the unit's own `use`
                 // opened is the block's own set: it takes a second entry.
                 if !self.lexical_import_chain.contains(&id) || self.unit_active_sets.contains(&id) {
@@ -251,6 +257,43 @@ impl Compiler {
         Symbol::intern(&text)
     }
 
+    /// The id of the set `id` for a `use` that stands after the `use`s
+    /// filling `earlier` in the same block. A multi family two of them import
+    /// is one family there (#23099), so the set then differs from the one the
+    /// same `use` fills in another block; `id` itself when no earlier `use`
+    /// exports a routine of the same name.
+    // Cost: O(e * r + n), e = `earlier`, r = routines `id` imports, n = the
+    // length of the ids.
+    fn with_earlier_uses(id: Symbol, earlier: &[Symbol]) -> Symbol {
+        if earlier.is_empty() || earlier.contains(&id) {
+            return id;
+        }
+        let shared: Vec<String> = {
+            let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
+            let Some(Some(names)) = table.get(&id) else {
+                return id;
+            };
+            earlier
+                .iter()
+                .filter(|set| match table.get(*set) {
+                    Some(Some(other)) => names.iter().any(|name| other.contains(name)),
+                    _ => false,
+                })
+                // The marks inside an earlier id are not this id's sections.
+                .map(|set| set.resolve().replace('\u{1}', "\u{2}"))
+                .collect()
+        };
+        if shared.is_empty() {
+            return id;
+        }
+        Symbol::intern(&format!(
+            "{}{}{}",
+            id.resolve(),
+            crate::lexical_import_marks::AFTER_USES_MARK,
+            shared.join("\u{3}")
+        ))
+    }
+
     /// Whether the set `id` names `name` as a family its block extends with a
     /// `multi` of its own (`BLOCK_MULTIS_MARK` / `BLOCK_OPS_MARK`).
     // Cost: O(n), n = length of the id.
@@ -312,7 +355,7 @@ impl Compiler {
 
     /// Whether the set `id` is the one for the import list `base_text`: the
     /// list itself or the list plus the multi families (or user operator
-    /// families) its block declares.
+    /// families) its block declares and the earlier `use`s of the block.
     // Cost: O(n), n = length of an id.
     fn set_id_matches(id: Symbol, base_text: &str) -> bool {
         let text = id.resolve();
@@ -320,6 +363,7 @@ impl Compiler {
             || text.strip_prefix(base_text).is_some_and(|rest| {
                 rest.starts_with(crate::lexical_import_marks::BLOCK_MULTIS_MARK)
                     || rest.starts_with(crate::lexical_import_marks::BLOCK_OPS_MARK)
+                    || rest.starts_with(crate::lexical_import_marks::AFTER_USES_MARK)
             })
     }
 

@@ -278,8 +278,7 @@ impl Interpreter {
         let count = chain
             .iter()
             .filter(|t| {
-                crate::builtins::builtin_type_methods::builtin_type_method_names(t.as_str())
-                    .contains(&method)
+                crate::builtins::builtin_type_methods::builtin_level_declares(t.as_str(), method)
             })
             .count();
         count.max(1)
@@ -292,7 +291,10 @@ impl Interpreter {
         args: &[Value],
         skip_native: bool,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // A mixin's roles answer beside the value it wraps, and count by its
+        // levels: `call_method_all_with_values` collects both.
         if !skip_native
+            && !matches!(target.view(), ValueView::Mixin(..))
             && let Some(native_result) =
                 self.try_native_method(target, Symbol::intern(method), args)
         {

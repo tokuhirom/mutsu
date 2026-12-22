@@ -5239,7 +5239,7 @@ impl Compiler {
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
                 index: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
-                is_positional: false,
+                is_positional: true,
                 spelling: Default::default(),
             };
             // An optional param without a default (`-> $a, $b? {}`) seeds its

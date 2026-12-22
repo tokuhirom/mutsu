@@ -709,7 +709,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                 r = r2;
                 continue;
             } else if parent == "rw" {
-                class_is_rw = true;
+                if std::mem::replace(&mut class_is_rw, true) {
+                    crate::parser::stmt::decl::warn_duplicate_trait("rw", input);
+                }
                 note_is(&mut written, &parent, None);
             } else if parent == "repr" {
                 // Extract repr value from `is repr('CUnion')` or `is repr<CUnion>`.

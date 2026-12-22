@@ -1307,6 +1307,23 @@ fn with_parse_hint(mut err: ParseFailure) -> ParseFailure {
     err
 }
 
+/// The message of a second term with no operator between.
+const TWO_TERMS: &str = "Confused. Two terms in a row";
+
+/// What rakudo says of a non-ASCII symbol or number that follows a term at
+/// byte `at` of `source`, where a word or an ASCII term is "Two terms in a
+/// row": directly after the term it reads as a postfix no one declared
+/// (`1Ⅳ`, `$x∞`), after a space as nothing at all (#23084).
+// Cost: O(1).
+fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
+    let next = source.get(at..)?.chars().next()?;
+    if next.is_ascii() || (next.is_alphabetic() && !next.is_numeric()) {
+        return None;
+    }
+    let spaced = source[..at].ends_with(char::is_whitespace);
+    Some(if spaced { "Confused" } else { "Bogus postfix" })
+}
+
 /// Render one parser failure into the `ParseFailure` every consumer sees: its
 /// position in `source`, the `X::`-typed message where one of the failed
 /// alternatives diagnosed the input precisely, rakudo's `.pre`/`.post` context,
@@ -1325,7 +1342,14 @@ fn with_parse_hint(mut err: ParseFailure) -> ParseFailure {
 fn render_parse_error(source: &str, e: PError) -> ParseFailure {
     if e.is_fatal() {
         // Fatal parse errors (e.g. bare say/print/put) pass through directly
-        let mut err = ParseFailure::new(format!("{}", e));
+        let mut message = format!("{}", e);
+        if message == TWO_TERMS
+            && let Some(at) = e.consumed_from(source.len())
+            && let Some(reason) = symbol_after_term(source, at)
+        {
+            message = format!("Confused. {reason}");
+        }
+        let mut err = ParseFailure::new(message);
         err.set_code(Some(RuntimeErrorCode::ParseGeneric));
         // A fatal raised with `fatal_at` carries the failure position;
         // surface it as line/column so the CLI/`is_run` render the

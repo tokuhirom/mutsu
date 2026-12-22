@@ -1,0 +1,3 @@
+# Unrelated multi candidates are ambiguous, and `Array[Int]` is no `Array[Cool]`
+
+Two multi candidates whose declared types are unrelated (`Array $a` and `Int @a`, or two roles of one class) used to be ordered by how near each type is to the argument. Rakudo orders candidates by their declared types alone, so such a call now throws `X::Multi::Ambiguous`, unless a `where`, a named parameter or `is default` settles it. A parameterized class is also invariant in its arguments: `Array[Int] ~~ Array[Cool]` and `Hash[Int, Str] ~~ Hash[Int]` are `False`, while a role such as `Positional[Int]` still conforms to `Positional[Cool]`.

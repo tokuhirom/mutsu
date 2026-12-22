@@ -729,6 +729,7 @@ mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
 mod vm_iterbuf_raw_args;
+mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
 mod vm_lean_store_slot;
 mod vm_list_assign_contents;
