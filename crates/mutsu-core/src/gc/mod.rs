@@ -21,6 +21,7 @@
 #[cfg(test)]
 mod borrow_shapes;
 mod collect;
+mod collect_flat;
 mod gc_ptr;
 mod generations;
 mod interpreter_thread;
