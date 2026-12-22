@@ -8,6 +8,7 @@
 //! the BEGIN prologue when the parse left them.
 
 use crate::ast::{Expr, PhaserKind, Stmt, VarTraitOp, VarTraitSite};
+use crate::ast_visit::{VisitMut, walk_expr_mut};
 use std::sync::atomic::AtomicU64;
 
 /// The block phasers a lifted declaration's scope gets, with the kind name
@@ -83,6 +84,63 @@ pub fn liftable_traits(stmt: &Stmt, allow_init: bool) -> Option<(String, Applied
         return None;
     }
     Some((name.clone(), applied))
+}
+
+/// Moves the variables `stmt`'s user trait arguments declare (`my @c is
+/// probe(my $r)`) to declarations of their own ahead of it, `my $r; my @c is
+/// probe($r)`: rakudo declares `$r` in the scope of `@c`, so it is ordered
+/// there like any other, and the application reaches it as one.
+// Cost: O(n), n = size of the trait arguments.
+pub fn hoist_argument_decls(stmt: &mut Stmt) -> Vec<Stmt> {
+    let mut hoisted = HoistDecls(Vec::new());
+    if let Stmt::VarDecl { custom_traits, .. } = stmt {
+        for (trait_name, arg) in custom_traits {
+            if is_user_trait(trait_name)
+                && let Some(arg) = arg
+            {
+                hoisted.visit_expr_mut(arg);
+            }
+        }
+    }
+    hoisted.0
+}
+
+/// See [`hoist_argument_decls`].
+struct HoistDecls(Vec<Stmt>);
+
+impl VisitMut for HoistDecls {
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if let Expr::DoStmt(inner) = expr {
+            if let Stmt::VarDecl {
+                name,
+                anonymous: false,
+                is_state: false,
+                is_our: false,
+                has_initializer: false,
+                constant: None,
+                bind: None,
+                ..
+            } = inner.as_ref()
+            {
+                let read = read_var(name);
+                self.0.push((**inner).clone());
+                *expr = read;
+            }
+            return;
+        }
+        // A closure's declarations are its own scope's.
+        if matches!(
+            expr,
+            Expr::Block(_)
+                | Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. }
+                | Expr::Lambda { .. }
+                | Expr::WhateverCurry(..)
+        ) {
+            return;
+        }
+        walk_expr_mut(self, expr);
+    }
 }
 
 /// Whether `stmt` is an `our` declaration.
