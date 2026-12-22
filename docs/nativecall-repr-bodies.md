@@ -146,6 +146,7 @@ promise to make idly. In particular:
   `CArray[Pointer]`, a nested `CArray[CArray[…]]`, a CStruct element. Their
   elements are addresses of other objects, so reading one back means materialising
   the object it points at, which contiguous bytes alone cannot express — MoarVM
-  keeps its parallel `child` table for exactly this. They keep the boxed
-  representation and the per-call `char**` build (ADR-0015's P3c);
+  keeps its parallel `child` table for exactly this. (The per-call `char**`
+  build of ADR-0015's P3c is gone: by then only a plain Raku Array reached it,
+  and it is refused now, as rakudo refuses it, #9938);
 - an ordinary class, which also keeps its identity-derived `.WHERE`.
