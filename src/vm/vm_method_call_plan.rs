@@ -558,13 +558,12 @@ impl Interpreter {
             container_params: def.has_container_params(),
             private,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
-            array_slurpy: def.has_light_array_slurpy()
-                .then(|| {
-                    def.param_defs
-                        .iter()
-                        .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
-                        .count()
-                }),
+            array_slurpy: def.has_light_array_slurpy().then(|| {
+                def.param_defs
+                    .iter()
+                    .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
+                    .count()
+            }),
             arg_sources_unread: lean
                 && !def.has_container_params()
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
