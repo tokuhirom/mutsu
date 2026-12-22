@@ -515,7 +515,10 @@ fn aggregate_kind_fixes_return(kind: u32, root: &str) -> bool {
     use crate::opcode::spec_profile as sp;
     match kind {
         sp::KIND_HASH => matches!(root, "Map" | "Associative" | "Cool" | "Any" | "Mu"),
-        sp::KIND_ARRAY => matches!(root, "List" | "Positional" | "Iterable" | "Cool" | "Any" | "Mu"),
+        sp::KIND_ARRAY => matches!(
+            root,
+            "List" | "Positional" | "Iterable" | "Cool" | "Any" | "Mu"
+        ),
         _ => false,
     }
 }
