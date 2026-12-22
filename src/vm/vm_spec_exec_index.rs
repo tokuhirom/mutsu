@@ -166,14 +166,14 @@ impl Interpreter {
         {
             return None;
         }
-        let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx).strip_prefix('!')?;
-        let callable = self.read_attr_cell_by_key(
-            Some(run.receiver.clone()),
-            None,
-            Symbol::intern(attr),
-            true,
-            '&',
-        )?;
+        let callable = match Self::spec_attr_code_memo_read(run, at) {
+            Some(v) => v,
+            None => {
+                let attr =
+                    crate::vm::vm_value_helpers::const_str(run.body, *name_idx).strip_prefix('!')?;
+                self.spec_attr_code_read(run, at, Symbol::intern(attr))?
+            }
+        };
         // A parameter bound to the caller's variable (`is rw`, `is raw`,
         // `\x`) writes back into the frame's locals, which a compiled
         // body does not have: leave the call to the frame.
@@ -225,6 +225,62 @@ impl Interpreter {
             return Some(Step::Drain);
         }
         Some(Step::Next)
+    }
+
+    /// The `&!attr` of `CallAttrCode` site `at` through the body's memo:
+    /// the slot the last read found, when the receiver's own cell has that
+    /// layout (and no undeclared entries); `None` otherwise.
+    // Cost: O(1).
+    fn spec_attr_code_memo_read(run: &SpecRun<'_>, at: u16) -> Option<Value> {
+        let memo = run.spec.attr_code_memo.load(std::sync::atomic::Ordering::Relaxed);
+        if memo == 0 || (memo >> 48) as u16 != at {
+            return None;
+        }
+        let layout_id = (memo >> 16) as u32;
+        let slot = usize::from((memo as u16).checked_sub(1)?);
+        let ValueView::Instance { attributes, .. } = run.receiver.view() else {
+            return None;
+        };
+        attributes.peek(|map| {
+            if map.layout()?.id() != layout_id || map.has_undeclared() {
+                return None;
+            }
+            Some(map.slot_vivify(slot)?.deref_container())
+        })
+    }
+
+    /// `&!attr` read as the frame reads it (`read_attr_cell_by_key`). When
+    /// the attribute lives in the receiver's own cell at a declared slot,
+    /// the slot is memoized for the next read at site `at`.
+    // Cost: O(m), m = mixin layers of the receiver (one keyed probe each).
+    fn spec_attr_code_read(&self, run: &SpecRun<'_>, at: u16, bare: Symbol) -> Option<Value> {
+        let own = match run.receiver.view() {
+            ValueView::Instance { attributes, .. } => Some(attributes.clone()),
+            _ => None,
+        };
+        let found = self.with_self_attr(run.receiver, None, bare, true, '&', |attrs, map, key| {
+            let value = map.get_vivify(key).map(|v| v.deref_container());
+            let memo = own
+                .as_ref()
+                .filter(|own| crate::gc::Gc::ptr_eq(own, attrs) && !map.has_undeclared())
+                .and_then(|_| {
+                    let layout = map.layout()?;
+                    let slot = u16::try_from(layout.slot_of(key)?.checked_add(1)?).ok()?;
+                    Some((u64::from(at) << 48) | (u64::from(layout.id()) << 16) | u64::from(slot))
+                });
+            (value, memo)
+        });
+        match found {
+            Some((value, memo)) => {
+                if let Some(memo) = memo {
+                    run.spec
+                        .attr_code_memo
+                        .store(memo, std::sync::atomic::Ordering::Relaxed);
+                }
+                value
+            }
+            None => self.read_attr_cell_by_key(Some(run.receiver.clone()), None, bare, true, '&'),
+        }
     }
 
     /// `$o.acc{$k} = v` by the general path's own lane
