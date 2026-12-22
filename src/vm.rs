@@ -806,7 +806,13 @@ mod vm_spec_leaf_closure;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
+mod vm_spec_native_build;
+#[cfg(feature = "jit")]
 mod vm_spec_native_ops;
+#[cfg(feature = "jit")]
+mod vm_spec_native_reads;
+#[cfg(feature = "jit")]
+mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;

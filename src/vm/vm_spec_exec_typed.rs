@@ -26,10 +26,13 @@ fn memo_answer(memo: &AtomicU64, kind: u32) -> Option<bool> {
 
 // Cost: O(1).
 fn remember(memo: &AtomicU64, kind: u32, answer: bool) {
-    memo.store(
-        MEMO_FILLED | (u64::from(kind) << 1) | u64::from(answer),
-        Relaxed,
-    );
+    memo.store(memo_word(kind, answer), Relaxed);
+}
+
+/// The memo word that remembers `answer` for kind `kind`.
+// Cost: O(1).
+pub(super) const fn memo_word(kind: u32, answer: bool) -> u64 {
+    MEMO_FILLED | ((kind as u64) << 1) | answer as u64
 }
 
 impl Interpreter {

@@ -37,6 +37,38 @@ impl Interpreter {
         Some(elem)
     }
 
+    /// Element `i` of the array in the receiver's attribute behind local slot
+    /// `idx`, read where the array is: neither the array nor its handle is
+    /// copied. `None` when [`Self::spec_attr_read`] and [`Self::spec_index`]
+    /// must answer: another mutator thread is live (the array could be
+    /// replaced or restructured under the read), the attribute site is cold,
+    /// the array sits in a container, or a user subscript may take it.
+    // Cost: O(1).
+    pub(super) fn spec_attr_index(&self, run: &SpecRun<'_>, idx: usize, i: i64) -> Option<Value> {
+        if self.dispatch.skip_postcircumfix_overload
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = run.receiver.view() else {
+            return None;
+        };
+        let body = run.body;
+        let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
+        let user_subscript = self.user_subscript_routine_may_answer(true);
+        attributes.peek(|map| {
+            if map.layout()?.id() != layout_id || map.has_undeclared() {
+                return None;
+            }
+            let held = map.slot_vivify(slot)?;
+            let (items, kind) = held.as_array()?;
+            if user_subscript && self.plain_list_skips_user_subscript(held) != Some(true) {
+                return None;
+            }
+            items.plain_positional_read(kind, i)
+        })
+    }
+
     /// `target{index}:exists` for a plain Hash (no composed role, no
     /// shape, no key type) and a `Str` (or decimal `Int`) key, with no user
     /// `postcircumfix:<{ }>` that may answer: the key is absent, or present
