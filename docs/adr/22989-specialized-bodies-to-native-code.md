@@ -332,6 +332,59 @@ on these rows needs N4 and the outside-body costs (#14633's call floor, #22833's
 cost) as well; the ADR does not claim N3 alone gets there. Each stage reports the measured
 column against this table.
 
+**Measured after N0 (2026-12-22).** PR 23000 (#22988 and the three coverage items) and PR 23002
+(#22977, the D4 depth guard on the interpreter side) landed N0. On the 1D trapezoidal rule,
+callgrind with a warm precompilation cache gave these instruction counts (main before → after):
+
+- x²: 7.73G → 5.36G (-31%)
+- 1/√x: 6.97G → 5.22G (-25%)
+- exp(-x²): 10.96G → 10.54G (-4%)
+- sin²x: within its ±10% run-to-run spread
+
+Nearly all of the gain is from the site caches no longer being closed below `try`, not from more
+compiled bodies. Compiled-body entries stayed at about 3,000. The assumption above (60% of 1D
+inside compiled bodies after N0) does not hold. Of the 4.9G left in x² (0.44G of the 5.36G is
+module load), about 120k method calls cost about 40k instructions each. That cost is mostly
+generic work: hash construction, named-argument calls, junctions
+(`%orig-bounds.values.flat(:hammer).any ~~ Callable:D`) and `.flat`. The VariableTransformer
+methods' compiled bodies stop at their first op. `eval-integrand` runs only about 3.8k times and
+stays on a full frame because of `@point is copy`. Admitting it is worth about 1% and was left
+out.
+
+**N1 folded into N2.** Re-measuring the nested call (micro `c1` vs `c5`, about 5.2k instructions
+per nested compiled call) split it as follows (instructions per call):
+
+| part | instructions |
+|---|---:|
+| `replay_method_call_plan` outside the callee | ~100 |
+| the callee's `try_planned_method_spec` checks and routine push | ~650 |
+| the callee's `run_spec_body` (locals array, `SpecStack`, loop state) | ~1,200 |
+| the caller's `spec_call` bookkeeping (named arguments, site entry, argument keys, source line, arg-source slots) | ~600 |
+| releasing instance handles | ~800 |
+| the caller's own op dispatch | the rest |
+
+None of these is the replay that N1 was to remove, so N1 in the executor would save about 10%,
+not 4.9k → 1.5k. The direct call (D4) is therefore built in N2, where the callee's entry, buffer
+and checks are native and the call itself is the saving. The entry word moves with it. The
+expected effects become:
+
+| stage | content | expected effect |
+|---|---|---|
+| N2 (with N1) | Cranelift lowering through shims, native control flow and the simple ops of N2 above, direct native calls with the routine record and the entry word | Spec-heavy fixtures (Trie, heap, Grid) -20 to -30%. 1D: small, since most of its cost is outside compiled bodies |
+
+Updated estimates against rakupp, given the measured N0 effect (1D's trapezoidal rule was most
+of its total):
+
+| row | before N0 vs rakupp | after N0 (estimate from trapezoidal Ir) | after N2 | after N3 |
+|---|---:|---:|---:|---:|
+| 1D-integrals | 2.5x | ~1.8-1.9x | ~1.7x | ~1.5-1.6x |
+| nD-integrals | 1.8x | ~1.5x (not measured) | ~1.4x | ~1.3x |
+| Quantile-regression | 1.7x | unchanged (no `try` on its hot path) | ~1.5x | ~1.3x |
+
+Passing rakupp on 1D and nD now depends mostly on the generic costs outside compiled bodies:
+hashes, named arguments, junctions, and the call floor (#14633). Those belong to other work, not
+to this ADR. The N3 column is lower than the first estimate for the same reason.
+
 N0 and N1 change only the Rust side and pay on their own; they also make the bodies that N2
 lowers the ones that matter. N2 is the first Cranelift stage and is mechanical (shims); N3 is
 where the unboxed values pay. Inlining (N4) comes after N3 because an inlined callee is only
