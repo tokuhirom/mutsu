@@ -61,14 +61,15 @@ fn plain_store_value(value: &Value) -> bool {
 
 impl Interpreter {
     /// Whether `method` on an instance of `class` is a generated public
-    /// accessor of an `is rw` `$` attribute that full dispatch would run
-    /// (the fast accessor read's gate, `accessor_read_is_plain`, plus the
-    /// attribute's own shape), and if so whether the attribute declares a
-    /// type or `where` constraint (`attr_store_has_constraint`). `None` when
-    /// the lane does not apply. Memoized per registry generation.
+    /// accessor that full dispatch would run (the fast accessor read's gate,
+    /// `accessor_read_is_plain`) of an `is rw` `$` attribute or an `@`
+    /// attribute, and if so its sigil and whether it declares a constraint:
+    /// a type or `where` for `$` (`attr_store_has_constraint`), an element
+    /// type for `@`. `None` when no lane applies. Memoized per registry
+    /// generation.
     // Cost: O(1) on a memo hit; a miss costs the probes, each O(d),
     // d = MRO depth.
-    fn accessor_write_plain(&mut self, class: Symbol, method: Symbol) -> Option<bool> {
+    fn accessor_write_plain(&mut self, class: Symbol, method: Symbol) -> Option<(char, bool)> {
         if !self.accessor_read_is_plain(class, method) {
             return None;
         }
@@ -78,11 +79,26 @@ impl Interpreter {
             if assign_lane_excluded_name(name) || crate::sym_in!(class, "Date" | "DateTime") {
                 return None;
             }
-            let rw_scalar = this
+            let sigil = this
                 .types
                 .find_public_class_attribute(cn, name)
-                .is_some_and(|attr| attr.is_public && attr.is_rw && attr.sigil == '$');
-            rw_scalar.then(|| this.attr_store_has_constraint(cn, name))
+                .filter(|attr| attr.is_public)
+                .and_then(|attr| match attr.sigil {
+                    '$' if attr.is_rw => Some('$'),
+                    // An `@` accessor answers the container itself, so a
+                    // list assignment through it refills that container
+                    // whether or not the attribute is `is rw`.
+                    '@' => Some('@'),
+                    _ => None,
+                })?;
+            Some(if sigil == '@' {
+                let typed = this
+                    .get_attr_type_constraint(cn, name)
+                    .is_some_and(|tc| !matches!(tc.as_str(), "Mu" | "Any"));
+                ('@', typed)
+            } else {
+                ('$', this.attr_store_has_constraint(cn, name))
+            })
         })
     }
 
@@ -145,14 +161,26 @@ impl Interpreter {
             }
             _ => value.clone(),
         };
-        if !plain_store_value(&value) {
-            return None;
-        }
         let target_var = args[4].clone();
-        if !matches!(target_var.view(), ValueView::Str(_) | ValueView::Nil) {
-            return None;
+        if !plain_store_value(&value) {
+            if !super::vm_array_attr_clear_lane::is_empty_list_value(&value) {
+                return None;
+            }
+            let ('@', typed) = self.accessor_write_plain(class_name, method_sym)? else {
+                return None;
+            };
+            return self.try_array_attr_clear(
+                base,
+                &target,
+                method_sym,
+                typed,
+                &value,
+                &target_var,
+            );
         }
-        let constrained = self.accessor_write_plain(class_name, method_sym)?;
+        let ('$', constrained) = self.accessor_write_plain(class_name, method_sym)? else {
+            return None;
+        };
         let cn = class_name.as_str();
         if self.types.has_class_level_attr(cn, method) {
             return None;
@@ -163,20 +191,8 @@ impl Interpreter {
             Some(current) if !current.is_container_ref() && !current.is_proxy_value() => {}
             _ => return None,
         }
-        if let ValueView::Str(var) = target_var.view()
-            && let var = var.as_str()
-            && !var.is_empty()
-        {
-            // A deep-readonly binding refuses the write (the builtin's first
-            // check); `self` is rebound by the builtin, and a bound attribute
-            // variable (`$!attr`/`$.attr` inside a method) is refreshed by it.
-            if var == "self"
-                || var.starts_with("__")
-                || self.lexicals.readonly_kind(var) == Some(crate::ast::ReadonlyKind::ImmutableDeep)
-                || self.attribute_variable_bound(method)
-            {
-                return None;
-            }
+        if self.accessor_assign_target_refuses(&target_var, method) {
+            return None;
         }
         let attributes = attributes.clone();
         // An attribute with neither a type nor a `where` constraint has
@@ -194,6 +210,27 @@ impl Interpreter {
         self.stack.truncate(base);
         self.stack.push(stored);
         Some(Ok(()))
+    }
+
+    /// Whether the assignment's target variable (`args[4]`) rules the lane
+    /// out: a deep-readonly binding refuses the write (the builtin's first
+    /// check); `self` is rebound by the builtin, and a bound attribute
+    /// variable (`$!attr`/`$.attr` inside a method) is refreshed by it.
+    // Cost: O(n), n = name length, plus a readonly probe and two env probes.
+    pub(super) fn accessor_assign_target_refuses(&self, target_var: &Value, method: &str) -> bool {
+        match target_var.view() {
+            ValueView::Nil => false,
+            ValueView::Str(var) => {
+                let var = var.as_str();
+                !var.is_empty()
+                    && (var == "self"
+                        || var.starts_with("__")
+                        || self.lexicals.readonly_kind(var)
+                            == Some(crate::ast::ReadonlyKind::ImmutableDeep)
+                        || self.attribute_variable_bound(method))
+            }
+            _ => true,
+        }
     }
 
     /// Whether an attribute variable of this name (`$!name` / `$.name`) is
