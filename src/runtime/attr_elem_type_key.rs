@@ -42,16 +42,33 @@ fn names_storage(constraint: &str, storage: Symbol) -> bool {
 // Cost: O(n), n = bytes of the spelling.
 fn plain_nominal(spelling: &str) -> bool {
     let name = spelling.split_once('\0').map_or(spelling, |(name, _)| name);
-    !name.is_empty()
-        && name.split("::").all(|segment| {
-            segment
-                .as_bytes()
-                .first()
-                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-                && segment
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'\'')
-        })
+    let bytes = name.as_bytes();
+    // Each segment starts with a letter or `_`; segments are joined by
+    // exactly two colons.
+    let mut at_segment_start = true;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b':' {
+            if at_segment_start || bytes.get(i + 1) != Some(&b':') {
+                return false;
+            }
+            at_segment_start = true;
+            i += 2;
+            continue;
+        }
+        let ok = if at_segment_start {
+            b.is_ascii_alphabetic() || b == b'_'
+        } else {
+            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'\'')
+        };
+        if !ok {
+            return false;
+        }
+        at_segment_start = false;
+        i += 1;
+    }
+    !at_segment_start
 }
 
 impl Interpreter {
