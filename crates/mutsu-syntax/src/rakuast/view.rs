@@ -4558,6 +4558,13 @@ fn parameter(
     if let Some(node) = super::literal_parameter::special_num_view(names, pd) {
         return node;
     }
+    // `sub f(True)`: rakudo's tree names the value as the type.
+    if let Some(name) = pd.bool_literal_name() {
+        let mut spelled = pd.clone();
+        spelled.type_constraint = Some(name.to_string());
+        spelled.where_constraint = None;
+        return parameter(names, &spelled, type_setting);
+    }
     let type_capture = match type_capture_name(pd) {
         Some(name) => Some(super::type_capture_ctor::capture_of(names, name, pd)?),
         None => None,
