@@ -17,6 +17,7 @@ mod role_type_distance;
 pub(crate) mod type_conformance;
 mod builtin_conformance;
 mod multi_rank;
+mod multi_rank_parametric;
 mod multi_rank_tiers;
 mod declared_index;
 mod multi_type_walk;

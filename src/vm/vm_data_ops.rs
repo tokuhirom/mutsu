@@ -102,6 +102,12 @@ impl Interpreter {
         // reifies through an `IterationBuffer` (ADR-12700 §3.2).
         let mut spliced_slip = false;
         for val in raw {
+            // `[s]` iterates its one Seq, as `my @a = s` does.
+            let val = if is_real_array && n == 1 {
+                self.own_seq_for_store(val, '@')?
+            } else {
+                val
+            };
             // A `WrapVarRef`-tagged scalar variable element of a List (`($a, $b)`):
             // store the variable's shared `ContainerRef` cell so the List aliases
             // `$a`'s container and a later mutation is visible when the List is

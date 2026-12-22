@@ -89,6 +89,11 @@ impl Interpreter {
     /// all skips the per-package probe entirely, and none of this allocates a
     /// `String` per package as it did when every bare-name multi call built
     /// the list afresh (#10111).
+    ///
+    /// The main script's `multi`s join the family of a `proto` it imported, so
+    /// the module's calls through that proto search the script's `GLOBAL` too
+    /// (#23071); [`Self::operator_candidate_visible`] keeps out what other
+    /// units left there.
     // Cost: O(1) with no proto registered; else O(p), p = enclosing packages.
     fn candidate_search_packages(&self, name: &str) -> crate::runtime::BareNamePackages {
         let pkgs = self.bare_name_packages_syms();
@@ -96,12 +101,23 @@ impl Interpreter {
         if registry.proto_functions.is_empty() {
             return pkgs;
         }
-        let owner = pkgs.iter().position(|pkg| {
+        let proto_in = |pkg: Symbol| {
             dispatch_key::qualified_lookup(pkg.as_str(), name)
-                .is_some_and(|key| registry.proto_functions.contains_key(&key))
-        });
+                .and_then(|key| registry.proto_functions.get(&key))
+        };
+        let owner =
+            pkgs.iter().enumerate().find_map(|(idx, pkg)| proto_in(*pkg).map(|def| (idx, def)));
         match owner {
-            Some(idx) if idx + 1 < pkgs.len() => pkgs[..=idx].into(),
+            Some((idx, proto)) if idx + 1 < pkgs.len() => {
+                let unit = self.io.unit_of_source(proto.source_file.as_deref());
+                let main = crate::runtime::main_unit();
+                // A `proto` of the script's own starts a family of its own.
+                let joined = self.module.main_family_shared_with(name, unit)
+                    && proto_in(crate::symbol::wk::global_package()).is_none_or(|global| {
+                        self.io.unit_of_source(global.source_file.as_deref()) != main
+                    });
+                if joined { pkgs.clone() } else { pkgs[..=idx].into() }
+            }
             _ => pkgs,
         }
     }

@@ -6,6 +6,13 @@
 use super::{MapGrepMode, SeqBody, SeqSource};
 
 impl SeqBody {
+    /// Whether anything but the caller's handle can still reach this body: a
+    /// second `Value`, or a `.list` / `.cache` view sharing its core.
+    // Cost: O(1), no lock.
+    pub fn is_shared(this: &std::sync::Arc<Self>) -> bool {
+        std::sync::Arc::strong_count(this) != 1 || std::sync::Arc::strong_count(&this.core) != 1
+    }
+
     /// Turn a not-yet-pulled [`MapGrepMode::GrepArray`] body into a
     /// [`MapGrepMode::GrepArrayValues`] one, when `this` is the only handle
     /// on it: the caller (an `@`/`%` assignment) copies its elements' values,
@@ -14,8 +21,7 @@ impl SeqBody {
     /// its core) and every other source are left alone.
     // Cost: O(1), one lock.
     pub fn drop_grep_aliasing_if_unshared(this: &std::sync::Arc<Self>) {
-        if std::sync::Arc::strong_count(this) != 1 || std::sync::Arc::strong_count(&this.core) != 1
-        {
+        if Self::is_shared(this) {
             return;
         }
         let mut state = this.lock_state();

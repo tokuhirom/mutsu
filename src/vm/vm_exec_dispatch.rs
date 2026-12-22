@@ -807,6 +807,12 @@ impl Interpreter {
                 // deferred `.map` initializer stored an empty array.
                 if !is_bind_ctx
                     && !is_rebind
+                    && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
+                {
+                    self.own_stack_top_seq_for_store(sigil)?;
+                }
+                if !is_bind_ctx
+                    && !is_rebind
                     && (name_str.starts_with('@') || name_str.starts_with('%'))
                     && let Some(top) = self.stack.last().cloned()
                 {
@@ -3600,9 +3606,12 @@ impl Interpreter {
                 self.shaped_decl_context().set(true);
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::StashVarDeclInit { keep_raw } => {
+            // Cost: O(1); a Seq held elsewhere too costs its pull.
+            OpCode::StashVarDeclInit { keep_raw, hash } => {
                 self.trait_init_context().set(true);
+                if *keep_raw {
+                    self.keep_stack_top_seq_for_stores(if *hash { '%' } else { '@' })?;
+                }
                 // The copy goes below the value the next store pops, for the
                 // `ApplyVarTrait { raw_init: true }` the compiler emitted.
                 if *keep_raw && let Some(top) = self.stack.last().cloned() {
@@ -4366,6 +4375,7 @@ impl Interpreter {
             // Cost: O(1) (see `Interpreter::list_assign_rhs_value`).
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
+                let val = self.own_seq_for_list_assign(val)?;
                 self.stack.push(Self::list_assign_rhs_value(&val));
                 *ip += 1;
             }
@@ -7810,9 +7820,9 @@ impl Interpreter {
                 self.exec_publish_export_stash_var_op(code, *name_idx);
                 *ip += 1;
             }
-            // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily).
+            // Cost: O(1) (one lazy-list header clone; the generation cache is shared lazily); a Seq held elsewhere too costs its pull.
             OpCode::ShareLazyArrayInit { name_idx } => {
-                self.exec_share_lazy_array_init_op(code, *name_idx);
+                self.exec_share_lazy_array_init_op(code, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) plus the trait's own work (a tied container's STORE may copy the initializer, O(e)).
