@@ -253,9 +253,9 @@ slice as subs. `finalize_method_result` reaches the check through
 `resolve_return_spec_in` and `enforce_return_type_constraint` as the sub
 path does, and it has the method's compiled code at hand for the key.
 
-## Amendment 1: a typed aggregate attribute's element check (Proposed, 2026-12-22)
+## Amendment 1: a typed aggregate attribute's element check (Accepted, 2026-12-22)
 
-- **Status**: Proposed (2026-12-22)
+- **Status**: Accepted (tokuhirom, 2026-12-22)
 - **Issue**: [#22885](https://github.com/tokuhirom/mutsu/issues/22885)
 
 ### A1.1 Context
