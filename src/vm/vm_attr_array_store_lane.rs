@@ -66,62 +66,80 @@ impl Interpreter {
         let Some(attributes) = Self::self_instance_attrs(&self_val) else {
             return Ok(false);
         };
-        let Some((key, old_gc)) = plain_array_attr_slot(&attributes, layout_id, slot) else {
+        let Some(stored) = self.refill_plain_array_attr(&attributes, layout_id, slot)? else {
             return Ok(false);
         };
-        self.own_stack_top_seq_for_store('@')?;
-        let Some(rhs) = self.stack.last() else {
+        self.locals[idx] = stored;
+        Ok(true)
+    }
+
+    /// [`Self::exec_set_local_attr_array_fast`] for the by-name `SetGlobal`
+    /// of constant `name_idx`: a method that only assigns `@!x` has no local
+    /// slot for it. The store's own cache word (`vm_attr_global_site`) names
+    /// the slot; the frame has no reference of its own to update.
+    // Cost: O(n), n = elements of the right-hand side, plus O(1) of flag and
+    // site-cache probes.
+    pub(super) fn exec_set_global_attr_array_fast(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Result<bool, RuntimeError> {
+        let Some((layout_id, slot)) = code
+            .attr_sites
+            .cached(code.attr_site_words(), code.global_attr_site(name_idx))
+        else {
             return Ok(false);
         };
-        let contents = match rhs.view() {
-            ValueView::Array(_, ArrayKind::Array | ArrayKind::List) => {
-                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
-            }
-            ValueView::Seq(body)
-                if !matches!(
-                    body.view(),
-                    crate::value::SeqView::ItemSeq | crate::value::SeqView::ItemList
-                ) =>
-            {
-                // A Seq still to be pulled is reified first, as the general
-                // path does -- except over a user iterator, which may make
-                // the target a lazy array (`lazy_array_from_seq`).
-                if body.needs_touch() {
-                    if body.unpulled_iterator().is_some() {
-                        return Ok(false);
-                    }
-                    let body = std::sync::Arc::clone(&body);
-                    self.reify_seq_body(&body)?;
-                }
-                let Some(rhs) = self.stack.last() else {
-                    return Ok(false);
-                };
-                crate::value::array_coerce::coerce_finite_to_array(rhs.clone())
-            }
-            _ => return Ok(false),
-        };
-        let ValueView::Array(new_gc, ArrayKind::Array) = contents.view() else {
-            return Ok(false);
-        };
-        // A `Nil` element becomes the container's element default in the
-        // general path (`is_hole`); an element holding the attribute's own
-        // node is a circular store, whose fixup the general path owns.
-        if new_gc.iter().any(|v| {
-            v.is_nil()
-                || matches!(v.view(), ValueView::Array(g, _) if crate::gc::Gc::ptr_eq(&g, &old_gc))
-        }) {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if !name.starts_with("@!")
+            || !self.mark_ctx.store_flags_clear()
+            || crate::runtime::atomic_names::atomic_name_possible(name)
+            || self.threads.shared_vars_active
+            || self.types.method_class_top_is_role()
+        {
             return Ok(false);
         }
+        let Some(self_val) = self.attr_access_self(code) else {
+            return Ok(false);
+        };
+        let Some(attributes) = Self::self_instance_attrs(&self_val) else {
+            return Ok(false);
+        };
+        Ok(self
+            .refill_plain_array_attr(&attributes, layout_id, slot)?
+            .is_some())
+    }
+
+    /// Refill the untyped Array attribute at `slot` of `attributes` with the
+    /// list on top of the stack and pop it; the attribute's Array. `None`,
+    /// with the stack as found, when the general store has to decide.
+    // Cost: O(n), n = elements of the list.
+    fn refill_plain_array_attr(
+        &mut self,
+        attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
+        layout_id: u32,
+        slot: usize,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some((key, old_gc)) = plain_array_attr_slot(attributes, layout_id, slot) else {
+            return Ok(None);
+        };
+        let Some(contents) = self.list_assign_contents()? else {
+            return Ok(None);
+        };
+        let ValueView::Array(new_gc, _) = contents.view() else {
+            return Ok(None);
+        };
         let stored = if crate::gc::Gc::ptr_eq(&new_gc, &old_gc) {
             // `@!x = @!x`: the contents already are the container's.
             Value::array_with_kind(old_gc, ArrayKind::Array)
-        } else {
+        } else if super::vm_list_assign_contents::list_assign_plain(&new_gc, Some(&old_gc)) {
             crate::vm::vm_var_assign_ops::array_inplace_reassign(&old_gc, &new_gc, ArrayKind::Array)
+        } else {
+            return Ok(None);
         };
         self.stack.pop();
-        self.types.record_build_attr_write(&attributes, key);
-        self.locals[idx] = stored;
-        Ok(true)
+        self.types.record_build_attr_write(attributes, key);
+        Ok(Some(stored))
     }
 }
 
@@ -142,6 +160,7 @@ fn plain_array_attr_slot(
     let layout = map.layout()?;
     if layout.id() != layout_id
         || map.has_undeclared()
+        || map.any_detach_on_store()
         || layout.store_kind(slot) != AttrStoreKind::PlainArray
     {
         return None;
