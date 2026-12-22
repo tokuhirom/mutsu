@@ -182,7 +182,10 @@ impl AdaptInputs {
         adapted.is_rw = self.is_rw;
         adapted.is_raw = self.is_raw;
         adapted.is_hidden_from_backtrace = self.is_hidden_from_backtrace;
-        if let Some(trir) = &mut adapted.trir {
+        for trir in [&mut adapted.trir, &mut adapted.multi_trir]
+            .into_iter()
+            .flatten()
+        {
             std::sync::Arc::make_mut(trir).is_hidden_from_backtrace = self.is_hidden_from_backtrace;
         }
         adapted.source_file.clone_from(&self.source_file);
