@@ -17,7 +17,12 @@ impl Interpreter {
             return Ok(None);
         };
         match rhs.view() {
-            ValueView::Array(_, ArrayKind::Array | ArrayKind::List) | ValueView::Slip(_) => {}
+            ValueView::Array(_, ArrayKind::Array | ArrayKind::List) => {}
+            // One a `$` variable holds is a single element, and a slipped
+            // lazy list keeps the array lazy.
+            ValueView::Slip(items)
+                if !rhs.slip_is_itemized()
+                    && !crate::vm::vm_array_lazy_tail::is_lazy_array_slip(&items) => {}
             ValueView::Seq(body)
                 if !matches!(
                     body.view(),

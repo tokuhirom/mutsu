@@ -3,7 +3,7 @@ use Test;
 # `@x = <list>` and `@!x = <list>` refill the container the variable or the
 # attribute holds; every other name of that container sees the new contents.
 
-plan 27;
+plan 29;
 
 sub hot(&f, $n = 50) { my $r; $r = f() for ^$n; $r }
 
@@ -34,6 +34,11 @@ sub hot(&f, $n = 50) { my $r; $r = f() for ^$n; $r }
     is-deeply @a, [Any, 1], 'a Nil element decays to Any';
     @a = $(1, 2);
     is @a.elems, 1, 'an itemized list is one element';
+    my $slip = |(4, 5);
+    @a = $slip;
+    is @a.elems, 1, 'so is a Slip a scalar holds';
+    @a = |(1..*);
+    is @a[20], 21, 'a slipped endless range stays lazy';
     @a = ();
     is-deeply @a, [], 'an empty list empties it';
 }
