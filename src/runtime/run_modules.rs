@@ -2221,6 +2221,7 @@ impl Interpreter {
         // The nested packages the module published under their short name
         // (#13940).
         self.copy_published_outer_packages(module, &importer_package);
+        self.file_types_see_imported_aliases(module);
         // Record the module's distribution for every class/role it just declared,
         // so an OTF compile of one of their methods resolves `$?DISTRIBUTION`, and
         // its own file-scope bare names (imported type aliases, `constant`s)

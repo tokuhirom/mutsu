@@ -504,6 +504,11 @@ pub(crate) struct ModuleState {
     /// `runtime::toplevel_callable_ids` and `runtime::toplevel_package_symbols`.
     pub(crate) module_toplevel: toplevel_callable_ids::ModuleToplevel,
     pub(crate) module_load_stack: Vec<String>,
+    /// The bare type names each running module load's own file-level `use`s
+    /// imported (module -> bare name -> qualified name): the load's end hands
+    /// them to the types the file declares, whose code sees them lexically
+    /// (`file_imported_type_aliases`, #23078).
+    pub(crate) load_imported_type_aliases: HashMap<String, HashMap<String, String>>,
     /// The current distribution context ($?DISTRIBUTION).
     pub(crate) current_distribution: Option<Value>,
     /// `routine_stack` height when the in-progress module load established
@@ -961,6 +966,7 @@ impl ModuleState {
             chain_reused_types: Default::default(),
             module_toplevel: Default::default(),
             module_load_stack: Vec::new(),
+            load_imported_type_aliases: HashMap::new(),
             current_distribution: None,
             current_distribution_frame_floor: 0,
             module_imported_names: Vec::new(),
@@ -1066,6 +1072,7 @@ impl ModuleState {
             chain_reused_types: self.chain_reused_types.clone(),
             module_toplevel: self.module_toplevel.for_thread(),
             module_load_stack: Vec::new(),
+            load_imported_type_aliases: HashMap::new(),
             current_distribution: self.current_distribution.clone(),
             current_distribution_frame_floor: 0,
             module_imported_names: Vec::new(),
