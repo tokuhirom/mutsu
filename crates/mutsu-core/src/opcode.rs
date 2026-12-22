@@ -17304,6 +17304,9 @@ pub struct CompiledFunction {
     /// reads only this routine's own fields, so it cannot change after the
     /// routine is built.
     pub light_signature_cache: std::sync::OnceLock<bool>,
+    /// The same signature test for a multi winner whose constraints the
+    /// dispatch has already checked. Not serialized.
+    pub light_verified_signature_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
@@ -18006,6 +18009,7 @@ mod compiled_fns_identity {
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
             light_signature_cache: std::sync::OnceLock::new(),
+            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         }
