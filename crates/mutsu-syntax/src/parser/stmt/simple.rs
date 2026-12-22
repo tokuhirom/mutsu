@@ -114,7 +114,7 @@ pub use slang_modes::{
 };
 
 // `pub(super)` re-exports.
-pub(super) use control_stmts::{
+pub(in crate::parser) use control_stmts::{
     block_stmt, catch_stmt, control_stmt, die_stmt, goto_stmt, known_call_stmt, last_stmt,
     next_stmt, phaser_stmt, redo_stmt, return_stmt, take_stmt,
 };

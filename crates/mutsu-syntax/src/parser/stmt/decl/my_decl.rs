@@ -165,9 +165,10 @@ fn my_decl_hoisting<'a>(
             if let Stmt::EnumDecl { is_my, .. } = &mut stmt {
                 *is_my = !is_our;
             }
-            return Ok((r, stmt));
+            return with_same_line_modifier(apply_modifier, (r, stmt));
         }
-        return super::enum_decl::parse_enum_decl_body(r, !is_our);
+        let parsed = super::enum_decl::parse_enum_decl_body(r, !is_our)?;
+        return with_same_line_modifier(apply_modifier, parsed);
     }
     // Check for `my <Type> enum <Name> ...` (e.g., `my Array enum PageSizes «...»`)
     {
@@ -177,7 +178,9 @@ fn my_decl_hoisting<'a>(
             && let Some(r) = keyword("enum", after_ws)
             && let Ok((r, _)) = ws1(r)
         {
-            return super::enum_decl::parse_enum_decl_body_with_type(r, Some(_type_name), !is_our);
+            let parsed =
+                super::enum_decl::parse_enum_decl_body_with_type(r, Some(_type_name), !is_our)?;
+            return with_same_line_modifier(apply_modifier, parsed);
         }
         rest = saved;
     }
@@ -202,7 +205,7 @@ fn my_decl_hoisting<'a>(
 
     // Try keyword dispatch (typed routines, multi, sub, method, class, etc.)
     if let Some(result) = try_keyword_dispatch(rest, is_state, is_our, apply_modifier)? {
-        return Ok(result);
+        return with_same_line_modifier(apply_modifier, result);
     }
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr
@@ -950,4 +953,18 @@ fn parse_variable_traits<'a>(
             where_constraint,
         },
     ))
+}
+
+/// A package, enum, subset or routine declaration is a term too, so a
+/// modifier on its line applies to it: `my class C { } for 1;` (#22962).
+fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> PResult<'_, Stmt> {
+    if apply_modifier
+        && crate::parser::stmt::modifier::leading_modifier_keyword(
+            rest.trim_start_matches([' ', '\t']),
+        )
+        .is_some()
+    {
+        return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
+    }
+    Ok((rest, stmt))
 }

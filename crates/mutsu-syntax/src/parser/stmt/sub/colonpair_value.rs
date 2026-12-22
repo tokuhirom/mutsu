@@ -23,11 +23,15 @@ use crate::ast_visit::{Visit, walk_expr};
 /// or an expression the compile-time run does not take.
 // Cost: O(n) besides a compile-time run of the value, n = the value's length.
 pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
-    let inner = input.strip_prefix('(')?;
+    // `:sym["ab"]` names the rule as `:sym("ab")` does (#22962).
+    let (inner, close) = match input.strip_prefix('(') {
+        Some(inner) => (inner, ')'),
+        None => (input.strip_prefix('[')?, ']'),
+    };
     let (r, _) = ws(inner).ok()?;
     let (r, expr) = expression(r).ok()?;
     let (r, _) = ws(r).ok()?;
-    let rest = r.strip_prefix(')')?;
+    let rest = r.strip_prefix(close)?;
     let text = colonpair_value_text(expr)?;
     Some((rest, text))
 }
@@ -37,6 +41,22 @@ pub fn parse_colonpair_paren_value(input: &str) -> Option<(&str, String)> {
 fn colonpair_value_text(expr: Expr) -> Option<String> {
     match &expr {
         Expr::Literal(value) => return written_text(value),
+        // `:sym("a" ~ "b")`: a concatenation of parts known now.
+        Expr::Binary {
+            left,
+            op: crate::token_kind::TokenKind::Tilde,
+            right,
+            ..
+        } => {
+            if let (Some(l), Some(r)) = (
+                colonpair_value_text((**left).clone()),
+                colonpair_value_text((**right).clone()),
+            ) && !l.starts_with(DEFERRED_NAME_MARK)
+                && !r.starts_with(DEFERRED_NAME_MARK)
+            {
+                return Some(l + &r);
+            }
+        }
         Expr::Host(value) => return value.object().name_text(),
         Expr::BareWord(name) => {
             if let Some(value) = crate::parser::stmt::simple::lookup_compile_time_constant(name) {

@@ -320,6 +320,23 @@ pub fn try_custom_infix_word<'a>(
     operand: &dyn Fn(&str) -> PResult<'_, Expr>,
 ) -> Result<Option<&'a str>, PError> {
     use crate::parser::stmt::simple::{PREC_ADDITIVE, PREC_SEQUENCE};
+    // `1 !same-as 2`: the negate metaoperator over a declared infix (#22962).
+    if let Some(negated) = r.strip_prefix('!')
+        && !negated.starts_with(['!', '='])
+        && parse_custom_infix_word(negated)
+            .is_some_and(|(name, _)| crate::parser::stmt::simple::is_user_defined_infix(&name))
+    {
+        let Some(rest) = try_custom_infix_word(negated, left, min_level, max_level, operand)?
+        else {
+            return Ok(None);
+        };
+        *left = Expr::Unary {
+            op: crate::token_kind::TokenKind::Bang,
+            expr: Box::new(std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))),
+            word: false,
+        };
+        return Ok(Some(rest));
+    }
     let Some((name, len)) = parse_custom_infix_word(r) else {
         return Ok(None);
     };

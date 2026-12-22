@@ -327,6 +327,12 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
     };
     let result = (|| {
         let (mut rest, mut modified_stmt) = parse_statement_modifier(input, stmt)?;
+        // A modifier keyword the modifier parser declines (`(1 for 1 { })`:
+        // a loop header, not a modifier) consumes nothing. Stop there, or the
+        // loop below would ask again forever (#22962).
+        if rest.len() == input.len() {
+            return Err(PError::fatal_at("Confused. Two terms in a row".to_string(), input));
+        }
         loop {
             let (r, _) = ws(rest)?;
             if !is_stmt_modifier_after_trailing_comma(r) {
@@ -334,6 +340,9 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
                 break;
             }
             let (r2, next_stmt) = parse_statement_modifier(r, modified_stmt)?;
+            if r2.len() == r.len() {
+                return Err(PError::fatal_at("Confused. Two terms in a row".to_string(), r));
+            }
             rest = r2;
             modified_stmt = next_stmt;
         }

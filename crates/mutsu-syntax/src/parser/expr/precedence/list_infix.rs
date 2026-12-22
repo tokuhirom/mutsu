@@ -57,9 +57,20 @@ fn wrap_left_exclusive_sequence(op_str: &str, expr: Expr) -> Expr {
 
 /// The source spelling of a binary operator token that a user can also
 /// declare as `sub infix:<op>`. Only these can receive trailing adverbs.
-fn binary_token_op_str(op: &crate::token_kind::TokenKind) -> Option<&'static str> {
+fn binary_token_op_str(op: &crate::token_kind::TokenKind) -> Option<&str> {
     use crate::token_kind::TokenKind;
     Some(match op {
+        TokenKind::PercentPercent => "%%",
+        // The word operators that do not chain (`3 cmp 1 :flag`, #22962): a
+        // chaining one (`eq`) refuses an adverb at compile time.
+        TokenKind::Ident(word)
+            if matches!(
+                word.as_str(),
+                "cmp" | "leg" | "max" | "min" | "minmax" | "div" | "mod" | "gcd" | "lcm"
+            ) =>
+        {
+            word.as_str()
+        }
         TokenKind::Plus => "+",
         TokenKind::Minus => "-",
         TokenKind::Star => "*",
@@ -129,6 +140,8 @@ pub fn attach_trailing_adverbs<'a>(input: &'a str, left: &mut Expr) -> Result<&'
         let attachable = match &*left {
             Expr::Binary { op, .. } => binary_token_op_str(op).is_some(),
             Expr::InfixFunc { .. } => true,
+            // `2 R+ 3 :flag`: the reversed call takes it.
+            Expr::MetaOp { meta, .. } => meta == "R",
             _ => false,
         };
         if !attachable {
@@ -172,6 +185,23 @@ pub fn attach_trailing_adverbs<'a>(input: &'a str, left: &mut Expr) -> Result<&'
                 };
             }
             Expr::InfixFunc { right, .. } => right.push(adverb),
+            Expr::MetaOp { .. } => {
+                let Expr::MetaOp {
+                    op,
+                    left: ml,
+                    right: mr,
+                    ..
+                } = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL))
+                else {
+                    unreachable!()
+                };
+                *left = Expr::InfixFunc {
+                    name: op,
+                    left: mr,
+                    right: vec![*ml, adverb],
+                    modifier: None,
+                };
+            }
             _ => unreachable!(),
         }
         rest = r_next;

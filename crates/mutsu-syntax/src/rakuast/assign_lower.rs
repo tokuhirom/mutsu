@@ -66,6 +66,8 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         | Expr::Binary { .. }
         // `("a" R~ "b") = 1` (dies with `X::Assignment::RO`), `(key => $v) = 1`.
         | Expr::MetaOp { .. }
+        // `@a[] = 1`: the zen slice is the container itself (#22962).
+        | Expr::ZenSlice(_)
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
         | Expr::PositionalPair(_) => true,

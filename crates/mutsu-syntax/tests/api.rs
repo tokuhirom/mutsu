@@ -178,3 +178,62 @@ fn rakudo_parse_parity_22772() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// The constructs of #22962 (the hang of section 1, then rows 1-37), as kfly8
+/// reported them: rakudo 2026.11 parses each, so `parse` reports no
+/// diagnostics, and none of them hangs.
+#[test]
+fn rakudo_parse_parity_22962() {
+    const ROWS: &[&str] = &[
+        "say (react for 1 { })",
+        "(FIRST for 1 { })",
+        "[react for 1 { }]",
+        "my $a = (react for 1 { })",
+        "my class C { } for 1;",
+        "my class C { } while 0;",
+        "my enum E <a b> if 1;",
+        "my subset S of Int if 1;",
+        "my $x = do { 1 } for 1;",
+        "(L: do for ^3 { $_ }).List;",
+        "use v6.e.PREVIEW; say (L: hyper for ^5 { $_ }).List;",
+        "repeat -> $x { } until 1;",
+        "repeat -> { } while 0;",
+        "given 1 -> { }",
+        "grammar G { token tok:sym(\"a\" ~ \"b\") { <sym> } }",
+        "grammar G { token tok:sym[\"ab\"] { <sym> } }",
+        "grammar G { proto token tok:sym(\"ab\") { <sym> } }",
+        "my @a = 1..3; @a .= [1];",
+        "my %h = a => 1; %h .= {1};",
+        "my %h = a => 1; %h .= <a>;",
+        "my $s = 1; $s .= (1);",
+        "my @a; @a[] = 1;",
+        "my %h; %h{} = 1;",
+        "my &f = *.pred; say (&f o= &f);",
+        "my &f = *.pred; &f ∘= &f;",
+        "my $b = 3 %% 1 :flag;",
+        "my $b = 3 cmp 1 :flag;",
+        "say (3 max 1 :flag);",
+        "my $b = 2 R+ 3 :flag;",
+        "sub infix:<pw>($a, $b, :$mod = 0) { $a ** $b + $mod }; my class A { has $.x is default(2 Rpw 3 :mod(1)) }",
+        "sub infix:<same-as>($a, $b) is equiv(&infix:<==>) { $a == $b }; say 1 !same-as 2;",
+        "say (FIRST my $x = 5);",
+        "for 1 { say (FIRST { 1 }) }",
+        "for 1 { say (NEXT { 1 }) }",
+        "for 1 { say (LAST { 1 }) }",
+        "sub s { say (PRE { 1 }) }",
+        "sub s { say (POST { 1 }) }",
+        "sub s { say (KEEP { 1 }) }",
+        "sub s { say (UNDO { 1 }) }",
+        "react { say (CLOSE { 1 }) }",
+        "supply { say (QUIT { 1 }) }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

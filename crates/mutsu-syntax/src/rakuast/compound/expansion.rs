@@ -953,6 +953,17 @@ pub fn build_custom_compound_assign_expr(
             }),
             is_bind: false,
         },
+        // `(&f o= &g)` (#22962).
+        Expr::CodeVar(name) => Expr::AssignExpr {
+            name: format!("&{name}"),
+            expr: Box::new(Expr::InfixFunc {
+                name: op_name,
+                left: Box::new(Expr::CodeVar(name)),
+                right: vec![rhs],
+                modifier: None,
+            }),
+            is_bind: false,
+        },
         Expr::Index {
             target,
             index,
