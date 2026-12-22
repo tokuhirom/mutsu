@@ -636,6 +636,21 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // Fast path: Num / Num, Num / Int, Int / Num with a non-zero divisor,
+        // in Num, as `*` has. A zero divisor keeps the general path, which
+        // raises the divide-by-zero error.
+        if !has_override {
+            let pair = match (left.as_num(), right.as_num()) {
+                (Some(a), Some(b)) => Some((a, b)),
+                _ => mixed_num_int_pair(&left, &right),
+            };
+            if let Some((a, b)) = pair
+                && b != 0.0
+            {
+                self.stack.push(Value::num(a / b));
+                return Ok(());
+            }
+        }
         let _rat_overflow_scope = self.rat_overflow_scope_for_div(&left, &right);
         let result = self.eval_binary_with_junctions(left, right, |vm, l, r| {
             if let Some(result) = vm.try_user_infix("infix:</>", &l, &r)? {
