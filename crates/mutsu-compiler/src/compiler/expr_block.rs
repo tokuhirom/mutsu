@@ -766,6 +766,7 @@ impl Compiler {
                     {
                         self.code.emit(OpCode::StashVarDeclInit {
                             keep_raw: raw_init_pending,
+                            hash: name.starts_with('%'),
                         });
                     }
                     if let Some(slot) = decl_slot {

@@ -376,6 +376,9 @@ impl Interpreter {
         // semantics) — the same rule `exec_set_local_op_inner` /
         // `exec_assign_expr_local_op_inner` apply. This is the by-name
         // reassignment form (an `@a = SEQ` inside a loop body).
+        if let Some(sigil @ ('@' | '%')) = name.chars().next() {
+            self.own_stack_top_seq_for_store(sigil)?;
+        }
         if (name.starts_with('@') || name.starts_with('%'))
             && let Some(top) = self.stack.last().cloned()
         {

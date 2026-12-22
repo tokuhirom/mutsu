@@ -110,6 +110,17 @@ fn push_or_append(
             "Map",
         ));
     }
+    // The pairs come from iterating the arguments, which consumes a Seq.
+    let owned: Vec<Value>;
+    let args = if args.iter().any(Value::is_seq_value) {
+        owned = args
+            .iter()
+            .map(|arg| interp.own_seq_for_store(arg.clone(), '@'))
+            .collect::<Result<_, _>>()?;
+        &owned[..]
+    } else {
+        args
+    };
     // What the type error names: the variable, or `%_` for a hash with none.
     let name = place.name().map(str::to_string);
     let shown = name.clone().unwrap_or_else(|| "%_".to_string());

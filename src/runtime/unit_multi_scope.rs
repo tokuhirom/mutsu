@@ -349,27 +349,38 @@ impl Interpreter {
             contested_only.extend(
                 package_names.iter().filter(|name| contested_main.contains(name) && !names.contains(name)),
             );
-            if !package_names.iter().all(|name| self.module.package_multi_names.contains(name)) {
-                crate::runtime::cow_table_mut(&mut self.module.package_multi_names).extend(package_names);
+            let known = |name: &Symbol| {
+                self.module
+                    .package_multi_names
+                    .get(name)
+                    .is_some_and(|units| units.contains(&decl_unit))
+            };
+            if !package_names.iter().all(known) {
+                let table = crate::runtime::cow_table_mut(&mut self.module.package_multi_names);
+                for name in &package_names {
+                    table.entry(*name).or_default().insert(decl_unit);
+                }
             }
         }
-        if names.is_empty() && contested_only.is_empty() {
+        let shared = self.families_sharing_names(decl_unit, names.iter().chain(&package_names));
+        if names.is_empty() && contested_only.is_empty() && shared.is_empty() {
             return;
         }
         for name in contested_only {
             self.scope_main_family(name);
         }
         let table = crate::runtime::cow_table_mut(&mut self.module.operator_import_units);
-        for name in names {
+        let own = names.iter().map(|name| (*name, decl_unit));
+        for (name, unit) in own.chain(shared) {
             let families = table.entry(name).or_default();
             // Units that imported the family before it was scoped keep seeing it.
             let earlier = self
                 .module
                 .unscoped_import_units
                 .get(&name)
-                .and_then(|units| units.get(&decl_unit));
+                .and_then(|units| units.get(&unit));
             families
-                .entry(decl_unit)
+                .entry(unit)
                 .or_default()
                 .extend(earlier.into_iter().flatten().copied());
             if contested_main.contains(&name) {
@@ -378,6 +389,49 @@ impl Interpreter {
         }
         self.module.operator_import_gen += 1;
         self.invalidate_fn_resolution();
+    }
+
+    /// The `(name, unit)` families, in a package of a module's own, that carry
+    /// no record yet and share one of `names`, which `decl_unit` declares, with
+    /// another module's family.
+    ///
+    /// An import registers a family's candidates under `GLOBAL` aliases, which
+    /// a call in any package searches after its own, so a module's call ranked
+    /// its candidates with the same-named ones the program imported from
+    /// another module (#23082). A name only one module declares needs no
+    /// record, and keeps the unit-blind dispatch caches. An operator or a trait
+    /// is scoped by being imported instead (`operator_scope.rs`), and an
+    /// import inside a module of one that is not leaves no record to see it by.
+    // Cost: O(n * u), n = `names`, u = the units declaring one of them.
+    fn families_sharing_names<'a>(
+        &self,
+        decl_unit: Symbol,
+        names: impl Iterator<Item = &'a Symbol>,
+    ) -> HashSet<(Symbol, Symbol)> {
+        let main = crate::runtime::main_unit();
+        let mut shared = HashSet::new();
+        if decl_unit == main {
+            return shared;
+        }
+        for name in names.filter(|name| !name.as_str().contains(":<")) {
+            let Some(units) = self.module.package_multi_names.get(name) else {
+                continue;
+            };
+            let scoped = self.module.operator_import_units.get(name);
+            let foreign = units.iter().any(|unit| *unit != decl_unit)
+                || scoped.is_some_and(|families| {
+                    families.keys().any(|unit| *unit != decl_unit && *unit != main)
+                });
+            if foreign {
+                shared.extend(
+                    units
+                        .iter()
+                        .filter(|unit| scoped.is_none_or(|families| !families.contains_key(*unit)))
+                        .map(|unit| (*name, *unit)),
+                );
+            }
+        }
+        shared
     }
 
     /// The candidates of the scoped family `name` that compunit `unit`

@@ -10,9 +10,12 @@ impl Interpreter {
     /// container, as a new Array sharing the source's storage where it can.
     /// `None`, with the value left on the stack, for a right-hand side only
     /// the general store knows: an itemized list, a lazy or user-iterator
-    /// Seq, a scalar other than a plain number, string or Bool. An error is the Seq's own (it is reified first).
+    /// Seq, a scalar other than a plain number, string or Bool. An error is
+    /// the Seq's own (it is reified first). A Seq held elsewhere too is
+    /// consumed by the store.
     // Cost: O(n), n = elements.
     pub(super) fn list_assign_contents(&mut self) -> Result<Option<Value>, RuntimeError> {
+        self.own_stack_top_seq_for_store('@')?;
         let Some(rhs) = self.stack.last() else {
             return Ok(None);
         };

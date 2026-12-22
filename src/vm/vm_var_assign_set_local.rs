@@ -1259,7 +1259,13 @@ impl Interpreter {
         // hash coercion below (`value_to_list`/`build_hash_from_items`) reads the
         // items directly and would otherwise store nothing. A `$` scalar target
         // keeps the Seq lazy, and a `:=` bind must not consume it, so both are
-        // excluded.
+        // excluded. A Seq held elsewhere too is consumed by the store.
+        if !is_bind
+            && !is_rebind
+            && let Some(sigil @ ('@' | '%')) = code.locals[idx].chars().next()
+        {
+            raw_popped = self.own_seq_for_store(raw_popped, sigil)?;
+        }
         if !is_bind
             && !is_rebind
             && let ValueView::Seq(body) = raw_popped.view()

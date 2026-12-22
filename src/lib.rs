@@ -5,6 +5,11 @@
 //! mutsu's own binaries, is hidden from these docs and may change in any
 //! release.
 
+// The auto-trait check of the syntax tree (`Expr` -> `RegexLit` -> `RegexTree`
+// -> `Expr` ...) that rustdoc runs on this crate's types nests deeper than the
+// default limit of 128.
+#![recursion_limit = "256"]
+
 #[doc(hidden)]
 pub use mutsu_core::alloc_stats;
 pub(crate) use mutsu_syntax::adverb_name;

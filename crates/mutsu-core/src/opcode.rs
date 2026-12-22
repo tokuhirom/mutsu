@@ -1631,7 +1631,9 @@ pub enum OpCode {
     /// value the store pops (`[v] → [v, v]`): the one `ApplyVarTrait` with
     /// `raw_init` set takes it from there. The compiler sets `keep_raw` only
     /// when it emits that consumer, so the copy never outlives its declaration.
-    StashVarDeclInit { keep_raw: bool },
+    /// A `Seq` both of them read keeps its elements; `hash` (a `%` variable)
+    /// says whether the store iterates an itemized one.
+    StashVarDeclInit { keep_raw: bool, hash: bool },
     /// Register a variable's declared type constraint. Stack: `[] → []`.
     ///
     /// Emitted before the store of a typed declaration that is not scoped to
@@ -5595,12 +5597,13 @@ pub enum OpCode {
     /// declared (unqualified) name. A no-op unless the runtime package is an
     /// export stash.
     PublishExportStashVar { name_idx: u32 },
-    /// Before an untyped `our @a = EXPR` duplicates its initializer for the
-    /// local slot and the package store: if the top of stack is a raw lazy
-    /// list, replace it by its `@`-array-flagged form, so both stores hold the
+    /// Before an untyped `our @a = EXPR` or `our %h = EXPR` duplicates its
+    /// initializer for the local slot and the package store. A `Seq` is taken
+    /// over (consumed) into one that both stores can read. For `@`, a raw lazy
+    /// list becomes its `@`-array-flagged form, so both stores hold the
     /// SAME lazy list (one generation cache) and a generator that reads the
     /// array it builds sees the very list the importer indexes (#17035).
-    /// Stack: `[v] → [v']`. `name_idx` is the declared `@` name's constant.
+    /// Stack: `[v] → [v']`. `name_idx` is the declared name's constant.
     ShareLazyArrayInit { name_idx: u32 },
     /// Apply a custom variable trait via `trait_mod:<is>`.
     /// When `has_arg` is true, pops trait argument value from stack.
@@ -16788,11 +16791,13 @@ pub enum FastParamCheck {
         smiley: Option<TypeSmiley>,
     },
     /// A positional `$` parameter typed with a plain name that is no core
-    /// type (`sub f(Trie $t)`), the spelling pre-interned. Its meaning is the
+    /// type (`sub f(Trie $t)`), or with that name and `:D` (`Trie:D $t`): the
+    /// name pre-interned, without the smiley. Its meaning is the
     /// scope's, so no shape test answers it: the positional-light gate
     /// admits the call only when the routine's parameter type cache
-    /// (ADR-22584) resolves it and the instance memo accepts this call's
-    /// argument; the light binders then have nothing left to check.
+    /// (ADR-22584), which holds the full spelling, resolves it and the
+    /// instance memo accepts this call's argument; the light binders then
+    /// have nothing left to check.
     Nominal { name_sym: Symbol },
 }
 
@@ -16917,11 +16922,14 @@ impl FastParamCheck {
     }
 
     /// [`Self::Nominal`] for `pd`, or `None` unless it is a plain positional
-    /// `$` parameter (no twigil, trait, default, `where`, capture, sub-signature or
-    /// smiley) typed with a name that is not a core type.
+    /// `$` parameter (no twigil, trait, default, `where`, capture or
+    /// sub-signature) typed with a name that is not a core type, with or
+    /// without `:D`. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
+    /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
-        let tc = pd.type_constraint.as_deref()?;
+        let spelling = pd.type_constraint.as_deref()?;
+        let tc = spelling.strip_suffix(":D").unwrap_or(spelling);
         // A `$` parameter's name is stored without its sigil (`$x` is `x`);
         // `@`/`%`/`&` and twigils keep a leading punctuation byte.
         let plain_param = pd
