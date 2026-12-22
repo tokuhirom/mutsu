@@ -11,7 +11,7 @@ macro_rules! junction_row {
             name: $name,
             arity: 0,
             handler: Handler::Interp($handler),
-            flags: RowFlags::TYPE_OBJECT_OK,
+            flags: RowFlags::TYPE_OBJECT_OK.or(RowFlags::CONSUMES),
             named: &[],
         }
     };
@@ -33,7 +33,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "tree",
         arity: 0,
         handler: Handler::Pure(tree),
-        flags: RowFlags::TYPE_OBJECT_OK,
+        flags: RowFlags::TYPE_OBJECT_OK.or(RowFlags::CONSUMES),
         named: &[],
     },
     // `Any.nl-out`: the default newline separator, which `IO::Handle`
@@ -106,7 +106,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         name: "chrs",
         arity: 0,
         handler: Handler::Pure(chrs),
-        flags: RowFlags::NONE,
+        flags: RowFlags::CONSUMES,
         named: &[],
     },
     MethodRow {

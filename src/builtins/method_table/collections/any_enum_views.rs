@@ -44,7 +44,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     view_row!("values", values, RowFlags::CONSUMES),
     view_row!("kv", kv, RowFlags::CONSUMES),
     view_row!("antipairs", antipairs, RowFlags::CONSUMES),
-    view_row!("invert", invert),
+    view_row!("invert", invert, RowFlags::CONSUMES),
 ];
 
 /// Whether one of the six views is named `method`.

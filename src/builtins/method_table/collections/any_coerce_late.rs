@@ -77,8 +77,20 @@ pub(super) static ROWS: &[MethodRow] = &[
         mix_hash
     ),
     late!("Any", "Map", 0, LATE.or(RowFlags::PULL_ONE), map),
-    late!("Any", "Hash", 0, LATE.or(RowFlags::PULL_ONE), hash_coerce),
-    late!("Any", "hash", 0, LATE.or(RowFlags::PULL_ONE), hash),
+    late!(
+        "Any",
+        "Hash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        hash_coerce
+    ),
+    late!(
+        "Any",
+        "hash",
+        0,
+        LATE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        hash
+    ),
     late!(
         "Any",
         "slice",
@@ -93,6 +105,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         "slice",
         0,
         RowFlags::OWNER_ONLY
+            .or(RowFlags::CONSUMES)
             .or(RowFlags::ANY_ARGS)
             .or(RowFlags::SLURPY),
         slice
