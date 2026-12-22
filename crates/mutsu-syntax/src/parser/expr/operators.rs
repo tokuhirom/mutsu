@@ -1028,6 +1028,13 @@ pub(in crate::parser) fn sequential_form(r: &str) -> crate::ast::BinaryForm {
     }
 }
 
+/// Whether `rest`, right after an infix, is the `=` of its assignment
+/// metaoperator (`&f o= &g`, `&f ∘= &g`, #22962), not `==` or `=>`.
+// Cost: O(1).
+fn assign_meta_follows(rest: &str) -> bool {
+    rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>")
+}
+
 #[cfg(test)]
 mod tests {
     use super::ComparisonOp::*;
@@ -1081,11 +1088,4 @@ mod tests {
             "x".to_string()
         )));
     }
-}
-
-/// Whether `rest`, right after an infix, is the `=` of its assignment
-/// metaoperator (`&f o= &g`, `&f ∘= &g`, #22962), not `==` or `=>`.
-// Cost: O(1).
-fn assign_meta_follows(rest: &str) -> bool {
-    rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>")
 }
