@@ -560,6 +560,19 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        // `%h.values` / `.kv` / `.pairs` on a plain hash or array variable: the
+        // element-container producer below, without the receiver probes in
+        // between (`vm_collection_view_lane`).
+        if arity == 0
+            && modifier_idx.is_none()
+            && !quoted
+            && arg_sources_idx.is_none()
+            && !self.accessor_ref().get()
+            && let Some(result) = self.try_collection_view_lane(name)
+        {
+            self.stack.push(result?);
+            return Ok(());
+        }
         // `Pair.new(k, v)` on the built-in `Pair` (`vm_pair_new_lane`).
         if let Some(result) = self.try_pair_new_lane(
             name.sym,
