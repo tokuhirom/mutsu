@@ -488,6 +488,11 @@ pub(crate) struct Registry {
     /// error for an unrelated `EVAL q[class Foo {}]` (verified against real
     /// `raku`, which allows it — see `t/eval-class-redeclaration-cross-boundary.t`).
     pub(crate) lexical_classes: CowTable<HashSet<String>>,
+    /// Storage names of `my` types declared inside a method of the package
+    /// they are named under (`method m { my class Item { } }` in `Holder`
+    /// registers `Holder::Item\0<id>`). Such a type is the method's own: the
+    /// package's attribute types do not resolve to it (#22996).
+    pub(crate) method_local_types: CowTable<HashSet<String>>,
     /// Lexical classes registered in full from a static declaration, keyed by
     /// storage name, with what that registration depended on. A later entry
     /// of the same declaration with an equal stamp keeps the class instead of
