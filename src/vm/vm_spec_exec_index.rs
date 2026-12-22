@@ -169,8 +169,8 @@ impl Interpreter {
         let callable = match Self::spec_attr_code_memo_read(run, at) {
             Some(v) => v,
             None => {
-                let attr =
-                    crate::vm::vm_value_helpers::const_str(run.body, *name_idx).strip_prefix('!')?;
+                let attr = crate::vm::vm_value_helpers::const_str(run.body, *name_idx)
+                    .strip_prefix('!')?;
                 self.spec_attr_code_read(run, at, Symbol::intern(attr))?
             }
         };
@@ -232,7 +232,10 @@ impl Interpreter {
     /// layout (and no undeclared entries); `None` otherwise.
     // Cost: O(1).
     fn spec_attr_code_memo_read(run: &SpecRun<'_>, at: u16) -> Option<Value> {
-        let memo = run.spec.attr_code_memo.load(std::sync::atomic::Ordering::Relaxed);
+        let memo = run
+            .spec
+            .attr_code_memo
+            .load(std::sync::atomic::Ordering::Relaxed);
         if memo == 0 || (memo >> 48) as u16 != at {
             return None;
         }
