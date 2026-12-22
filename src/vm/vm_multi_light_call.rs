@@ -30,14 +30,18 @@ impl Interpreter {
     /// the light bind does not admit for these arguments.
     // Cost: O(a + p), a = arguments (the type keys and one hash probe),
     // p = the winner's parameters (the light bind's admissions), plus the call.
-    /// Whether a named argument carries an Array or Hash: the light named
-    /// bind would bind a detached copy where Raku shares the container.
-    // Cost: one view check per argument.
-    pub(super) fn passes_container_by_name(args: &[Value]) -> bool {
+    /// Whether a named argument carries an Array or Hash the light named bind
+    /// would bind as a detached copy where Raku shares the container: a typed,
+    /// shaped or lazy one. An untyped one binds as the caller's own node
+    /// ([`super::vm_light_aggregate_params::named_container_arg_shared_as_is`]).
+    // Cost: O(a), a = arguments; one view check each.
+    pub(super) fn passes_unshared_container_by_name(args: &[Value]) -> bool {
         args.iter().any(|arg| {
             matches!(
                 arg.unwrap_varref().view(),
-                ValueView::Pair(_, val) if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                ValueView::Pair(_, val)
+                    if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                        && !super::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
             )
         })
     }
@@ -87,7 +91,7 @@ impl Interpreter {
         // A named argument keys by its name and value type, as the resolution
         // itself is cached (`resolve_function_multi_cached_sym`).
         let keys = if call_has_named {
-            if Self::passes_container_by_name(&args) {
+            if Self::passes_unshared_container_by_name(&args) {
                 return Ok(false);
             }
             self.multi_arg_type_keys_with_named_at(&args, site)
@@ -168,7 +172,7 @@ impl Interpreter {
             // the arg-source table, an `@`/`%` passed by name could be one
             // that must share its container, so such a call stays general.
             let named_light = super::vm_call_eligibility::is_light_call_eligible(cf, name)
-                && !Self::passes_container_by_name(&args);
+                && !Self::passes_unshared_container_by_name(&args);
             // A registry-resolved winner the light binds do not take (a
             // default, `is copy`) still skips the resolution: it enters
             // through the by-definition call the generic path would make

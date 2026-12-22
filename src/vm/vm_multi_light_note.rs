@@ -94,7 +94,7 @@ impl Interpreter {
         if super::vm_call_eligibility::is_light_call_eligible(cf, name)
             && winner.is_some_and(|def| Self::def_binds_without_arg_sources(def))
             && self.has_multi_candidates_cached_sym(name_sym)
-            && !Self::passes_container_by_name(args)
+            && !Self::passes_unshared_container_by_name(args)
             && self.func_multi_dispatch_type_cacheable(self.current_package_sym(), name_sym, name)
         {
             self.note_multi_light_call((name, name_sym), args, winner, cf, compiled_fns, site);
@@ -139,7 +139,7 @@ impl Interpreter {
             let bindable = def
                 .compiled_fn()
                 .is_none_or(|cf| super::vm_call_eligibility::is_light_call_eligible(cf, name));
-            if !bindable || Self::passes_container_by_name(args) {
+            if !bindable || Self::passes_unshared_container_by_name(args) {
                 return;
             }
             self.multi_arg_type_keys_with_named_at(args, site)

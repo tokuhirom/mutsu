@@ -4,7 +4,7 @@
 # a winner or a bind.
 use Test;
 
-plan 24;
+plan 28;
 
 multi a(Int $x, Int :$k!) { "int/int $x $k" }
 multi a(Int $x, Str :$k!) { "int/str $x $k" }
@@ -65,6 +65,31 @@ multi d(Str $x, :$list!) { 'str' }
     multi e(Str $x, :%into!) { 'str' }
     e($_, into => %h) for ^5;
     is %h.elems, 5, 'a hash passed by name is shared';
+}
+
+# A typed container keeps its constraint, and an assignment through the
+# parameter reaches the caller's container.
+multi tc(Int $x, :$list!) { $list.push($x) }
+multi tc(Str $x, :$list!) { $list = 1 }
+{
+    my Int @t;
+    tc($_, list => @t) for ^4;
+    is @t.join(','), '0,1,2,3', 'a typed array passed by name is shared';
+    multi bad(Int $x, :$list!) { $list.push('s') }
+    multi bad(Str $x, :$list!) { 0 }
+    my $died = 0;
+    for ^3 { bad(1, list => @t); CATCH { default { $died++ } } }
+    is $died, 3, 'and keeps its element type';
+    my %h = a => 1;
+    multi put(Int $x, :$map!) { $map{$x} = $x }
+    multi put(Str $x, :$map!) { 0 }
+    put($_, map => %h) for ^3;
+    is %h.keys.sort.join(','), '0,1,2,a', 'an untyped hash is shared';
+    my @u = 1, 2;
+    multi set(Int $x, :$list!) { $list[0] = $x }
+    multi set(Str $x, :$list!) { 0 }
+    set($_, list => @u) for ^6;
+    is @u.join(','), '5,2', 'an element assignment reaches the caller';
 }
 
 # `is copy` and a readonly parameter.
