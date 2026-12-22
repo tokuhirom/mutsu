@@ -4728,8 +4728,8 @@ fn name_is_attr_twigil(name: &str) -> bool {
 }
 
 /// Whether `value` is exactly of the builtin value type `tc` names (`Int`,
-/// `Str`, `Num`, `Bool`), by a tag test: an allomorph, a big integer or
-/// any other value answers `false`.
+/// `Str`, `Num`, `Bool`; for `Any`, a plain number, string or Bool), by a tag
+/// test: an allomorph, a big integer or any other value answers `false`.
 // Cost: O(1).
 pub(super) fn builtin_value_type_exact(tc: &Value, value: &Value) -> bool {
     tc.as_str()
@@ -4744,6 +4744,20 @@ pub(super) fn builtin_value_type_exact_named(tc: &str, value: &Value) -> bool {
         "Str" => value.is_str_value(),
         "Num" => value.as_num().is_some(),
         "Bool" => value.as_bool().is_some(),
+        // A value no `Any` container changes or refuses. (`Mu`, a Junction,
+        // `Nil` and a type object are the general check's.)
+        "Any" => matches!(
+            value.view(),
+            ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Num(_)
+                | ValueView::Str(_)
+                | ValueView::Bool(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..)
+                | ValueView::Complex(..)
+        ),
         _ => false,
     }
 }
