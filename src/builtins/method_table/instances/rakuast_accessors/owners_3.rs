@@ -161,12 +161,4 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::Nqp",
         &["RakuAST::Nqp", "RakuAST::Expression", "RakuAST::Node"],
     ),
-    (
-        "RakuAST::Nqp::Const",
-        &[
-            "RakuAST::Nqp::Const",
-            "RakuAST::Expression",
-            "RakuAST::Node",
-        ],
-    ),
 ];

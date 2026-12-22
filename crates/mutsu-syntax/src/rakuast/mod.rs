@@ -4275,7 +4275,7 @@ fn multi_field_schema(
         }
         ("RakuAST::Postfix", "new") => (RakuAstClass::Postfix, &["operator"][..]),
         ("RakuAST::Postfix::Power", "new") => (RakuAstClass::PostfixPower, &["power"][..]),
-        ("RakuAST::Postfix::Vulgar", "new") => (RakuAstClass::PostfixVulgar, &["value"][..]),
+        ("RakuAST::Postfix::Vulgar", "new") => (RakuAstClass::PostfixVulgar, &["vulgar"][..]),
         ("RakuAST::Block", "new") => (RakuAstClass::Block, &["body"][..]),
         ("RakuAST::CompUnit", "new") => (
             RakuAstClass::CompUnit,

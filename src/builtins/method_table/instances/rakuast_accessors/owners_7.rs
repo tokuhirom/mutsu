@@ -3,6 +3,29 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Regex::CharClass::Newline",
+        &[
+            "RakuAST::Regex::CharClass::Newline",
+            "RakuAST::Regex::CharClass::Negatable",
+            "RakuAST::Regex::CharClass",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
+        "RakuAST::Regex::CharClass::Nul",
+        &[
+            "RakuAST::Regex::CharClass::Nul",
+            "RakuAST::Regex::CharClass",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Regex::CharClass::Space",
         &[
             "RakuAST::Regex::CharClass::Space",
@@ -120,6 +143,17 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         ],
     ),
     (
+        "RakuAST::Regex::InternalModifier::Dba",
+        &[
+            "RakuAST::Regex::InternalModifier::Dba",
+            "RakuAST::Regex::InternalModifier",
+            "RakuAST::Regex::Atom",
+            "RakuAST::Regex::Term",
+            "RakuAST::Regex",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Regex::InternalModifier::IgnoreCase",
         &[
             "RakuAST::Regex::InternalModifier::IgnoreCase",
@@ -167,36 +201,6 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         "RakuAST::Regex::Interpolation",
         &[
             "RakuAST::Regex::Interpolation",
-            "RakuAST::Regex::Atom",
-            "RakuAST::Regex::Term",
-            "RakuAST::Regex",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Regex::Literal",
-        &[
-            "RakuAST::Regex::Literal",
-            "RakuAST::Regex::Atom",
-            "RakuAST::Regex::Term",
-            "RakuAST::Regex",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Regex::MatchFrom",
-        &[
-            "RakuAST::Regex::MatchFrom",
-            "RakuAST::Regex::Atom",
-            "RakuAST::Regex::Term",
-            "RakuAST::Regex",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::Regex::MatchTo",
-        &[
-            "RakuAST::Regex::MatchTo",
             "RakuAST::Regex::Atom",
             "RakuAST::Regex::Term",
             "RakuAST::Regex",

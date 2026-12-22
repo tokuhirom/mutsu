@@ -3,6 +3,14 @@ use super::*;
 
 pub(super) const CHAINS: &[OwnerChain] = &[
     (
+        "RakuAST::Nqp::Const",
+        &[
+            "RakuAST::Nqp::Const",
+            "RakuAST::Expression",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::NumLiteral",
         &[
             "RakuAST::NumLiteral",
@@ -136,24 +144,20 @@ pub(super) const CHAINS: &[OwnerChain] = &[
         ],
     ),
     (
+        "RakuAST::Postfix::Vulgar",
+        &[
+            "RakuAST::Postfix::Vulgar",
+            "RakuAST::Postfix::Literal",
+            "RakuAST::Postfixish",
+            "RakuAST::Node",
+        ],
+    ),
+    (
         "RakuAST::Pragma",
         &["RakuAST::Pragma", "RakuAST::Statement", "RakuAST::Node"],
     ),
     (
         "RakuAST::Prefix",
         &["RakuAST::Prefix", "RakuAST::Prefixish", "RakuAST::Node"],
-    ),
-    (
-        "RakuAST::Prefix::Multislice",
-        &[
-            "RakuAST::Prefix::Multislice",
-            "RakuAST::Prefix",
-            "RakuAST::Prefixish",
-            "RakuAST::Node",
-        ],
-    ),
-    (
-        "RakuAST::QuoteWordsAtom",
-        &["RakuAST::QuoteWordsAtom", "RakuAST::Node"],
     ),
 ];

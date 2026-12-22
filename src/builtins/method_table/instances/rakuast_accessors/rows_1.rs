@@ -2,6 +2,8 @@
 use super::*;
 
 pub(super) const ROWS: &[MethodRow] = &[
+    row!("RakuAST::QuotedString", "has-variables"),
+    row!("RakuAST::QuotedString", "processors"),
     row!("RakuAST::QuotedString", "segments"),
     row!("RakuAST::Regex::Assertion::Alias", "assertion"),
     row!("RakuAST::Regex::Assertion::Alias", "name"),
@@ -45,6 +47,7 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::Regex::Group", "regex"),
     row!("RakuAST::Regex::InternalModifier", "modifier"),
     row!("RakuAST::Regex::InternalModifier", "negated"),
+    row!("RakuAST::Regex::InternalModifier::Dba", "name"),
     row!("RakuAST::Regex::Interpolation", "sequential"),
     row!("RakuAST::Regex::Interpolation", "var"),
     row!("RakuAST::Regex::Literal", "text"),
@@ -202,7 +205,4 @@ pub(super) const ROWS: &[MethodRow] = &[
     row!("RakuAST::Trait::Is", "name"),
     row!("RakuAST::Trait::Is", "type"),
     row!("RakuAST::Trait::Of", "IMPL-TRAIT-NAME"),
-    row!("RakuAST::Trait::Returns", "IMPL-TRAIT-NAME"),
-    row!("RakuAST::Trait::Trusts", "IMPL-TRAIT-NAME"),
-    row!("RakuAST::Trait::Trusts", "type"),
 ];
