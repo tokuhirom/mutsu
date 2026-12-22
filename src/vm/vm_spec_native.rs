@@ -49,10 +49,15 @@ struct NativeCtx {
     locals: *mut Value,
     jump: u64,
     env: *mut (),
+    /// The call's positional arguments (read only).
+    args: *const Value,
+    nargs: u64,
 }
 const CTX_STACK: i32 = std::mem::offset_of!(NativeCtx, stack) as i32;
 const CTX_LOCALS: i32 = std::mem::offset_of!(NativeCtx, locals) as i32;
 const CTX_JUMP: i32 = std::mem::offset_of!(NativeCtx, jump) as i32;
+const CTX_ARGS: i32 = std::mem::offset_of!(NativeCtx, args) as i32;
+const CTX_NARGS: i32 = std::mem::offset_of!(NativeCtx, nargs) as i32;
 
 /// The Rust side of one native run, behind `NativeCtx::env`.
 struct StepEnv<'a, 'r> {
@@ -134,6 +139,8 @@ pub(super) fn run_native(
         locals: locals.as_mut_ptr(),
         jump: 0,
         env: (&mut env as *mut StepEnv<'_, '_>).cast(),
+        args: run.args.as_ptr(),
+        nargs: run.args.len() as u64,
     };
     // SAFETY: `entry` is a function `lower` built with the signature
     // `extern "C" fn(*mut NativeCtx, u32) -> u32`, finalized in the
@@ -237,6 +244,7 @@ fn emits_inline(op: &SOp, body: &CompiledCode) -> bool {
         SOp::LocalGet(k) | SOp::LocalSet(k) => usize::from(k) < MAX_SPEC_LOCALS,
         SOp::Arith(sym) => matches!(sym, b'+' | b'-' | b'*'),
         SOp::Jump(_)
+        | SOp::Param(_)
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Dup
@@ -307,6 +315,7 @@ fn build(
         ptr,
         ctx_stack: CTX_STACK,
         ctx_locals: CTX_LOCALS,
+        ctx_args: (CTX_ARGS, CTX_NARGS),
     };
     b.ins().jump(dispatch, &[start.into()]);
 
@@ -356,6 +365,7 @@ fn build(
             SOp::LocalSet(k) if usize::from(k) < MAX_SPEC_LOCALS => {
                 e.local_set(&mut b, k, next, slow);
             }
+            SOp::Param(i) => e.param(&mut b, i, next, slow),
             SOp::Dup => e.dup_pop(&mut b, true, next, slow),
             SOp::Pop => e.dup_pop(&mut b, false, next, slow),
             SOp::Decont => e.decont(&mut b, next, slow),

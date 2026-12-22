@@ -22,6 +22,8 @@ pub(super) struct Emit {
     pub(super) ptr: types::Type,
     pub(super) ctx_stack: i32,
     pub(super) ctx_locals: i32,
+    /// Offsets of the arguments pointer and count.
+    pub(super) ctx_args: (i32, i32),
 }
 
 /// The stack's base, its length, and the address and word of the value
@@ -356,6 +358,34 @@ impl Emit {
         b.ins().store(self.mf, nil, at[0], 0);
         self.set_len(b, &p, -1);
         b.ins().jump(next, &[]);
+    }
+
+    /// `Param(i)` when the arguments up to `i` all own nothing: none is a
+    /// named Pair then, and the executor's arm pushes the argument as it is.
+    pub(super) fn param(&self, b: &mut FunctionBuilder, i: u16, next: Block, slow: Block) {
+        let nargs = b
+            .ins()
+            .load(types::I64, self.mf, self.ctxp, self.ctx_args.1);
+        let have = b.create_block();
+        let short = b
+            .ins()
+            .icmp_imm_s(IntCC::UnsignedLessThanOrEqual, nargs, i64::from(i));
+        b.ins().brif(short, slow, &[], have, &[]);
+        b.switch_to_block(have);
+        let args = b.ins().load(self.ptr, self.mf, self.ctxp, self.ctx_args.0);
+        let mut word = None;
+        for k in 0..=i32::from(i) {
+            let w_k = b.ins().load(types::I64, self.mf, args, k * 8);
+            let ok = b.create_block();
+            self.branch_free(b, w_k, ok, slow);
+            b.switch_to_block(ok);
+            word = Some(w_k);
+        }
+        let Some(word) = word else {
+            b.ins().jump(slow, &[]);
+            return;
+        };
+        self.push(b, word, next, slow);
     }
 
     /// Push local `k` when its word owns nothing.
