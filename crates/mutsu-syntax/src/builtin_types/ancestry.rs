@@ -54,7 +54,7 @@ pub fn builtin_role_ancestors(role: &str) -> &'static [&'static str] {
         "Buf" => &["Blob", "Positional", "Stringy", "Cool"],
         "Blob" => &["Positional", "Stringy", "Cool"],
         "X::OS" => &["Exception", "Cool"],
-        "X::IO" => &["X::OS", "Exception", "Cool"],
+        "X::IO" => &["X::OS", "Cool"],
         "X::Syntax" => &["X::Comp", "Cool"],
         "Numeric"
         | "Stringy"
