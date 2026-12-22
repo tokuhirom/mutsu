@@ -492,6 +492,7 @@ impl Interpreter {
         candidates: &[Value],
         args: &[Value],
     ) -> Option<Result<Option<CapturedWinner>, RuntimeError>> {
+        let armed = self.caches.imported_multi.granted.take();
         // A candidate with an `is rw` parameter matches only an argument that
         // has a container behind it, which the argument type keys do not
         // record (a variable and a literal of the same type share a key).
@@ -543,6 +544,24 @@ impl Interpreter {
                 plan
             }
         };
+        if let Some(armed) = armed
+            && armed.arg_keys == arg_keys
+            && armed.world.functions == generation
+        {
+            self.caches.imported_multi.record(armed, &plan);
+        }
+        Some(self.run_captured_plan(family, args, &plan))
+    }
+
+    /// The winner of `plan`, a captured dispatcher's, for `args`.
+    // Cost: the value checks and bind attempts of the plan's candidates.
+    pub(super) fn run_captured_plan(
+        &mut self,
+        family: &str,
+        args: &[Value],
+        plan: &BareMultiPlan,
+    ) -> Result<Option<CapturedWinner>, RuntimeError> {
+        let site = CallSite::none();
         // The stage's program answers the key-decided checks once per key; a
         // stage it cannot cover, or a call the core-IO candidate rule
         // re-ranks, takes the general bind walk.
@@ -561,9 +580,7 @@ impl Interpreter {
             Some(program) => self.run_stage_program(family, args, program),
             None => self.choose_from_plan_stage(family, args, &plan.stage, &site),
         };
-        Some(winner.map(|winner| {
-            winner.map(|w| (w, plan.captured_remaining.clone(), key_decided))
-        }))
+        winner.map(|winner| winner.map(|w| (w, plan.captured_remaining.clone(), key_decided)))
     }
 
     /// The plan of a captured dispatcher's candidates against `args`' types.

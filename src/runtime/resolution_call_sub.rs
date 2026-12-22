@@ -320,11 +320,57 @@ impl Interpreter {
         // they are handed to the winner again.
         let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
         self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
-        if let Some((candidate, remaining, key_decided)) = self.pick_captured_multi_candidate(
+        let picked = self.pick_captured_multi_candidate(
             family_name.unwrap_or(""),
             candidates,
             &call_args,
-        )? {
+        )?;
+        self.run_captured_pick(func, candidates, family_name, call_args, arg_sources, picked)
+    }
+
+    /// Call `args` through `plan`, the plan an earlier call of the dispatcher
+    /// `func` (`data`) with the same argument types reached.
+    // Cost: the plan's value checks plus the winner's call.
+    pub(crate) fn call_captured_plan(
+        &mut self,
+        func: &Value,
+        data: &crate::value::SubData,
+        plan: &super::multi_dispatch_plan::BareMultiPlan,
+        args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        self.reify_map_grep_seq_args(&args)?;
+        let family = data
+            .env
+            .get_sym(crate::symbol::well_known::multi_dispatch_name())
+            .cloned();
+        let family = match family.as_ref().map(Value::view) {
+            Some(ValueView::Str(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let arg_sources = self.dispatch.take_pending_call_arg_sources_shared();
+        self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
+        let winner = self.run_captured_plan(&family, &args, plan)?;
+        let picked = Self::captured_pick_of(winner);
+        let candidates = match picked {
+            Some(_) => Vec::new(),
+            None => Self::captured_dispatch_candidates(data).unwrap_or_default(),
+        };
+        self.run_captured_pick(func, &candidates, Some(&family), args, arg_sources, picked)
+    }
+
+    /// The call half of [`Self::call_captured_candidates`]: run the picked
+    /// winner, or what answers a call no candidate takes.
+    // Cost: the callee's call.
+    fn run_captured_pick(
+        &mut self,
+        func: &Value,
+        candidates: &[Value],
+        family_name: Option<&str>,
+        call_args: Vec<Value>,
+        arg_sources: Option<std::sync::Arc<Vec<Option<String>>>>,
+        picked: Option<(Value, super::MultiRemaining, bool)>,
+    ) -> Result<Value, RuntimeError> {
+        if let Some((candidate, remaining, key_decided)) = picked {
             self.dispatch.set_pending_call_arg_sources_shared(arg_sources.clone());
             // An imported increment candidate joins the native increment's
             // core candidates and takes the call only when it out-ranks them,
@@ -914,6 +960,14 @@ impl Interpreter {
             }
             // Multi-dispatch dispatcher: captured multi candidates from resolve_code_var
             if let Some(candidates) = Self::captured_dispatch_candidates(&data) {
+                // The import lane's key: only the direct captured dispatch
+                // below may record under it (ADR-18580 Amendment 2).
+                let armed = self
+                    .caches
+                    .imported_multi
+                    .armed
+                    .take()
+                    .filter(|key| std::ptr::eq(key.dispatcher.as_ptr(), crate::gc::Gc::as_ptr(&data)));
                 let func_for_family = func.clone();
                 let family_name = match data.env.get_sym(crate::sym!("__mutsu_multi_dispatch_name")).map(Value::view)
                 {
@@ -1054,6 +1108,10 @@ impl Interpreter {
                     return result;
                 }
                 if !candidates.is_empty() {
+                    self.caches.imported_multi.granted = armed.filter(|_| {
+                        family_name.as_deref().is_some_and(|f| !f.contains(":<"))
+                            && data.routine_cell.added_dispatchees().is_empty()
+                    });
                     return self.call_captured_candidates(
                         &func_for_family,
                         &candidates,

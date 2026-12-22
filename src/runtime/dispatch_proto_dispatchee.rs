@@ -169,17 +169,7 @@ impl Interpreter {
         // argument types (`captured_multi_plan_winner`); the walk below is the
         // miss tail for calls that cannot be keyed.
         if let Some(answer) = self.captured_multi_plan_winner(family, candidates, args) {
-            let Some((winner, remaining, key_decided)) = answer? else {
-                return Ok(None);
-            };
-            let Some(code) = winner.dispatchee().cloned() else {
-                return Ok(None);
-            };
-            return Ok(Some((
-                code,
-                super::MultiRemaining::from_vec(remaining, Some(winner.body_fingerprint())),
-                key_decided,
-            )));
+            return Ok(Self::captured_pick_of(answer?));
         }
         // One declared `multi` can be captured more than once (it sits under
         // several registry keys), each copy a distinct Sub value: keep the
@@ -222,6 +212,22 @@ impl Interpreter {
             super::MultiRemaining::from_vec(remaining, Some(winner.body_fingerprint())),
             false,
         )))
+    }
+
+    /// A captured plan's winner as [`Self::pick_captured_multi_candidate`]
+    /// answers it.
+    // Cost: O(1).
+    pub(super) fn captured_pick_of(
+        winner: Option<super::multi_dispatch_plan::CapturedWinner>,
+    ) -> Option<(Value, super::MultiRemaining, bool)> {
+        let (winner, remaining, key_decided) = winner?;
+        let code = winner.dispatchee()?.clone();
+        let fingerprint = Some(winner.body_fingerprint());
+        Some((
+            code,
+            super::MultiRemaining::from_vec(remaining, fingerprint),
+            key_decided,
+        ))
     }
 
     /// Run `candidate`, the winner [`Self::pick_captured_multi_candidate`]
@@ -390,6 +396,14 @@ impl Interpreter {
         }
         let empty_fns = crate::opcode::CompiledFns::default();
         let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        if cf.multi_trir.is_some() && crate::vm::multi_trir_enabled() {
+            let start = self.stack.len();
+            self.stack.extend(args.iter().cloned());
+            if let Some(result) = self.try_call_multi_winner_trir(&cf, start, None, fns) {
+                return Some(result);
+            }
+            self.stack.truncate(start);
+        }
         Some(self.call_compiled_function_positional_light_verified(
             &cf, args, fns, (name, name_sym), None,
             &crate::runtime::call_site::CallSite::none()))
