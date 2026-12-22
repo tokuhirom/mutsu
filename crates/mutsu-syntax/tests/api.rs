@@ -406,3 +406,37 @@ fn rakudo_parse_parity_22962_part4() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Declarator-list rows of #22962 that rakudo 2026.11 parses (part 5): a
+/// `my (...)` group written as a full signature, and `of`/`does`/`will`
+/// after the group.
+#[test]
+fn rakudo_parse_parity_22962_part5() {
+    const ROWS: &[&str] = &[
+        "my ($v, $w) does Positional",
+        "my ($v, $w) of Int",
+        "my ($v, $w) will begin { 1 }",
+        "my (**@a) = 1",
+        "my (+@a) = 1",
+        "my (@a [$b, $c]) = 1",
+        "my ([$a, $b]) = 1",
+        "my (|c) = 1",
+        "my (1) = 1",
+        "my (:a($b)) = 1",
+        "my (:$a!) = 1",
+        "my ($a!) = 1",
+        "my ($a --> Int) = 1",
+        "my (\\a is raw) = 1",
+        "my ((:$b, :$c)) = 1",
+        "my (Pair $p (:$key, :$value)) = 1",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
