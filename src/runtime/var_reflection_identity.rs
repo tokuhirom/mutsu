@@ -37,6 +37,33 @@ impl Interpreter {
         }
     }
 
+    /// The cell at the end of the container chain `name` holds, if it holds
+    /// one: where a `.VAR` mixin lives so every alias sees it (#22983).
+    // Cost: O(c), as `var_reflection_cell_id`.
+    fn var_mixin_cell(&self, name: &str) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        match self.env.get(name)?.view() {
+            ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell)),
+            _ => None,
+        }
+    }
+
+    /// Record a `.VAR` descriptor with a role mixed in on the container
+    /// `name` is bound to (`$x.VAR does R`), so `$y := $x` and a sigilless
+    /// parameter bound to `$x` see the same mixin (#22983).
+    // Cost: O(c), as `var_reflection_cell_id`.
+    pub(crate) fn set_var_mixin_on_container(&self, name: &str, descriptor: &Value) {
+        if let Some(cell) = self.var_mixin_cell(name) {
+            cell.set_var_mixin(descriptor.clone());
+        }
+    }
+
+    /// The mixed-in `.VAR` descriptor recorded on the container `name` is
+    /// bound to ([`Self::set_var_mixin_on_container`]).
+    // Cost: O(c), as `var_reflection_cell_id`.
+    pub(crate) fn var_mixin_on_container(&self, name: &str) -> Option<Value> {
+        self.var_mixin_cell(name)?.var_mixin()
+    }
+
     /// The container the `.VAR` reflection of `name` describes: the name's
     /// own cell, or, for a binding cell, the container at the end of its
     /// chain. `None` when the name holds no cell.

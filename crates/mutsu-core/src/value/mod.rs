@@ -1524,6 +1524,23 @@ impl ContainerCell {
     pub fn default_value(&self) -> Option<Value> {
         self.extras()?.default.lock().unwrap().clone()
     }
+
+    /// Record the `.VAR` descriptor a role was mixed into
+    /// (`$x.VAR does R`), so every alias of this container sees it (#22983).
+    // Cost: O(1); one allocation when the cell has no side box yet.
+    pub fn set_var_mixin(&self, descriptor: Value) {
+        self.note_side_edge();
+        *self.extras_or_init().var_mixin.lock().unwrap() = Some(descriptor);
+    }
+
+    /// The mixed-in `.VAR` descriptor [`Self::set_var_mixin`] recorded.
+    // Cost: O(1).
+    pub fn var_mixin(&self) -> Option<Value> {
+        if !self.may_have_side_edges() {
+            return None;
+        }
+        self.extras()?.var_mixin.lock().unwrap().clone()
+    }
 }
 
 /// Set once any cell has been given its own `of` constraint or `is default`

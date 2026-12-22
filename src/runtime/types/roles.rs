@@ -261,6 +261,7 @@ impl Interpreter {
             }
             if let Some(target_name) = var_target_name_from_value(&left) {
                 self.set_var_meta_value(&target_name, result.clone());
+                self.set_var_mixin_on_container(&target_name, &result);
             }
             // Persist HOW mixin: if the left is a HOW meta-object, store the
             // composed result so future `.HOW` calls return the mixed-in value.
@@ -297,6 +298,7 @@ impl Interpreter {
         }
         if let Some(target_name) = var_target_name_from_value(&left) {
             self.set_var_meta_value(&target_name, result.clone());
+            self.set_var_mixin_on_container(&target_name, &result);
         }
         Ok(result)
     }

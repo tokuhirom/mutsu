@@ -48,7 +48,8 @@ pub(super) const NATIVE_TYPED: u64 = 1 << 4;
 pub(super) const DECLARED_UNTYPED: u64 = 1 << 5;
 /// Bits 32-63 hold a name.
 const HAS_NAME: u64 = 1 << 6;
-/// The QuantHash weight or the default may hold a value (#19323).
+/// The QuantHash weight, the default or the `.VAR` mixin may hold a value
+/// (#19323, #22983).
 pub(super) const SIDE_EDGES: u64 = 1 << 7;
 /// `Pair.freeze` made the cell read-only (`mark_container_frozen`).
 pub(super) const FROZEN: u64 = 1 << 8;
@@ -69,6 +70,9 @@ pub(super) struct CellExtras {
     pub(super) constraint: Mutex<Option<Arc<CellConstraint>>>,
     pub(super) quanthash_weight: Mutex<Option<QuantHashWeightRef>>,
     pub(super) default: Mutex<Option<Value>>,
+    /// The `.VAR` descriptor a role was mixed into (`$x.VAR does R`), so
+    /// every name bound to this container sees the mixin (#22983).
+    pub(super) var_mixin: Mutex<Option<Value>>,
     /// An identity the cell adopted from the `.VAR` reflection its variable
     /// had before it was boxed at run time; 0 = none (#22042).
     pub(super) identity: AtomicU64,
@@ -136,6 +140,7 @@ impl CellMeta {
                 constraint: Mutex::new(None),
                 quanthash_weight: Mutex::new(None),
                 default: Mutex::new(None),
+                var_mixin: Mutex::new(None),
                 identity: AtomicU64::new(0),
             }));
             let addr = boxed as u64;
