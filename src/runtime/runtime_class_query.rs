@@ -352,6 +352,26 @@ impl Interpreter {
     }
 
 
+    /// Whether the body of `outer`, a package `class`'s name puts it under,
+    /// lexically encloses `class`'s declaration. A class named under a
+    /// package it is not declared inside (`class M::Q { }` after
+    /// `module M { }`) is outside that package's body: the body's lexicals
+    /// are not in its scope (#22972).
+    // Cost: O(1) when no such class exists; else one map probe and
+    // O(d) for the declaring package's depth d.
+    pub(crate) fn package_body_encloses(&self, class: Symbol, outer: Symbol) -> bool {
+        let registry = self.types.registry();
+        if registry.class_decl_packages.is_empty() {
+            return true;
+        }
+        match registry.class_decl_packages.get(class.as_str()) {
+            Some(&declared_in) => {
+                crate::qualified::package_ancestors(declared_in).any(|p| p == outer)
+            }
+            None => true,
+        }
+    }
+
     /// Inject `class_name`'s recorded class-body `my` statics into the current
     /// (method) env so every read path — the GetGlobal opcode AND the many direct
     /// `get_env_with_main_alias` reads used by metamethod/method-call fast paths —
@@ -410,8 +430,10 @@ impl Interpreter {
     // Cost: O(s), s = the statics of `class_name` and its enclosing packages.
     pub(crate) fn collect_class_body_statics(&self, class_name: &str) -> Vec<(Symbol, Value)> {
         let mut out = Vec::new();
-        let enclosing: Vec<Symbol> = crate::qualified::package_ancestors(Symbol::intern(class_name))
+        let class = Symbol::intern(class_name);
+        let enclosing: Vec<Symbol> = crate::qualified::package_ancestors(class)
             .skip(1)
+            .filter(|outer| self.package_body_encloses(class, *outer))
             .collect();
         for outer in enclosing.into_iter().rev() {
             self.collect_own_class_body_statics(outer.as_str(), &mut out);
