@@ -192,7 +192,7 @@ dispatcher, and so does mutsu; the test pins it). Code that names one of those c
 while the body runs, from anywhere the body reaches: an `EVAL` or `EVALFILE` in a callee, a
 `require`, `&EVAL` passed as a value, `&::('nextsame')`, another thread. No static or latch-based
 proof covers all of these, so the frames are never skipped. Skipping them was measured at
-~0.9k Ir per call (A1.3) and is left out of this amendment.
+~0.8k Ir per call (A1.3) and is left out of this amendment.
 
 **D8. A switch.** `MUTSU_MULTI_TRIR=off` turns D6 off, so a suspected regression can be checked
 against the light bind without a rebuild.
@@ -203,16 +203,16 @@ Ir per call; the `only` rows are 3,898 (`Int:D`) and 3,888 (`UInt:D`).
 
 | row | main | D5-D8 | ratio to `only` |
 | --- | ---: | ---: | ---: |
-| `multi (Int:D, Numeric:D)` | 9,001 | 7,371 | 1.89 |
-| `proto` + `multi` | 9,273 | 7,639 | 1.96 |
-| `UInt:D` proto/multi | 11,423 | 10,238 | 2.63 |
+| `multi (Int:D, Numeric:D)` | 9,001 | 7,224 | 1.85 |
+| `proto` + `multi` | 9,273 | 7,521 | 1.93 |
+| `UInt:D` proto/multi | 11,423 | 10,085 | 2.59 |
 | named `d`, either form | unchanged | unchanged | |
 
 (A version that skipped the frames when no code named a redispatch keyword measured 6,453 /
 6,745 / 9,282; dropped per D7.)
 
 This does not meet the close condition by itself. What is left in the `multi (Int:D, ...)` row
-over the `only` sub's 3.9k: the two frames (0.9k), the type keys (1.1k), the copy of the
+over the `only` sub's 3.9k: the two frames (0.8k), the type keys (1.1k), the copy of the
 arguments into a `Vec` and its drop (~0.4k), and the general `CallFunc` entry that the `only` sub
 skips through ADR-23021's front (~1k). The named rows bind through `call_compiled_function_light`
 or the general binder, which D6 does not touch (#22600 item 4, shared with #18267).
@@ -251,8 +251,8 @@ would add a per-call counter to every multi call for little gain.
   pins, each in a warm loop and against rakudo: the `--> Int` return check
   (`X::TypeCheck::Return`), `return`, `&?ROUTINE` (name and signature), `callframe(0)` and
   `callframe(1)`, the backtrace naming the candidate, a call through `&name` as a value, an
-  inner-scope multi shadowing a warm one, a `.wrap` after warming, and a redispatch `EVAL`ed by a
-  callee mid-run. `t/routines/dispatch/multi-winner-trir-tier-redispatch.t` pins a called
+  inner-scope multi shadowing a warm one, a `.wrap` after warming, and the winner going on after a
+  callee `EVAL`s a redispatch mid-run. `t/routines/dispatch/multi-winner-trir-tier-redispatch.t` pins a called
   routine's `nextsame`, `callsame` and `samewith`. The `S06-multi` and `S06-advanced` roast files
   cover the rest.
 
@@ -264,7 +264,7 @@ would add a per-call counter to every multi call for little gain.
 - **Skip the frames when the winner's own body names no redispatch keyword.** Wrong: a routine
   the body calls can redispatch through them (see D7).
 - **Skip the frames under a process-wide latch** ("no code names a redispatch keyword", plus a
-  second latch for anything that brings in code at run time). Saves ~0.9k Ir per call, but `use
+  second latch for anything that brings in code at run time). Saves ~0.8k Ir per call, but `use
   Test` and most modules set the first latch, and the second would have to cover every way code
   arrives mid-call (`EVAL` in a callee, `require`, indirect `&::(...)`, another thread). Left out;
   if the frames matter later, making their push cheaper (no `String` name, no argument `Vec`)
@@ -276,5 +276,8 @@ would add a per-call counter to every multi call for little gain.
 
 ### A1.6 Found on the way
 
+- #23054: a redispatch keyword inside an `EVAL` finds the enclosing multi's dispatcher on mutsu,
+  where rakudo dies with "not in the dynamic scope of a dispatcher". Same with D6 off; D7 keeps
+  today's behaviour, so the fix is independent of this amendment.
 - #23050: `nextsame` called from a sub that a multi candidate calls makes the multi call return
   the next candidate's value, where rakudo returns from the sub. Present on main with D6 off.
