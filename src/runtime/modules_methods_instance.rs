@@ -38,6 +38,8 @@ mod methods_object;
 mod methods_object_attr_constraints;
 mod methods_object_role_pun_ctor;
 mod methods_object_role_submethods;
+pub(crate) mod captured_by_name_route;
+pub(crate) mod imported_multi_cache;
 pub(crate) mod multi_dispatch_plan;
 pub(crate) mod multi_dispatch_program;
 mod object_hash_assign;
