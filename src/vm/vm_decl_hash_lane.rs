@@ -39,6 +39,50 @@
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
 
+type HashGc = crate::gc::Gc<crate::value::HashData>;
+
+/// A value a hash slot stores as it is given, when the slot's hash replaces
+/// `old`.
+// Cost: O(1).
+fn hash_slot_storable(v: &Value, old: Option<&HashGc>) -> bool {
+    !(v.is_nil()
+        || matches!(
+            v.view(),
+            ValueView::Proxy { .. }
+                | ValueView::VarRef { .. }
+                | ValueView::ContainerRef(..)
+                | ValueView::ContainerView(..)
+                | ValueView::HashEntryRef { .. }
+                | ValueView::LazyThunk(..)
+                | ValueView::Slip(..)
+        )
+        || old.is_some_and(
+            |old| matches!(v.view(), ValueView::Hash(g) if crate::gc::Gc::ptr_eq(&g, old)),
+        ))
+}
+
+/// The fresh Hash `my %h = src` stores when `src` is a plain hash whose
+/// entries are all stored as they are; `None` for any other source. `old` is
+/// the hash the variable held.
+// Cost: O(n), n = entries.
+pub(super) fn plain_hash_copy(src: &Value, old: Option<&HashGc>) -> Option<Value> {
+    let ValueView::Hash(src) = src.view() else {
+        return None;
+    };
+    let plain = !(src.has_type_meta()
+        || src.default.is_some()
+        || src.original_keys.is_some()
+        || src.composition.is_composed()
+        || src.bare_values
+        || src.storage_cells
+        || old.is_some_and(|old| crate::gc::Gc::ptr_eq(&src, old)))
+        && src.map.values().all(|v| match v.view() {
+            ValueView::Scalar(inner) => hash_slot_storable(inner, old),
+            _ => hash_slot_storable(v, old),
+        });
+    plain.then(|| Value::hash(src.map.clone()))
+}
+
 impl Interpreter {
     /// Try the lane for the `SetLocal` of slot `idx`; `true` when the store
     /// was done (the value popped), `false` with nothing consumed.
@@ -100,24 +144,18 @@ impl Interpreter {
         let Some(rhs) = self.stack.last() else {
             return false;
         };
-        // A value a hash slot stores as it is given.
-        let storable = |v: &Value| {
-            !(v.is_nil()
-                || matches!(
-                    v.view(),
-                    ValueView::Proxy { .. }
-                        | ValueView::VarRef { .. }
-                        | ValueView::ContainerRef(..)
-                        | ValueView::ContainerView(..)
-                        | ValueView::HashEntryRef { .. }
-                        | ValueView::LazyThunk(..)
-                        | ValueView::Slip(..)
-                )
-                || old_gc.as_ref().is_some_and(
-                    |old| matches!(v.view(), ValueView::Hash(g) if crate::gc::Gc::ptr_eq(&g, old)),
-                ))
+        let storable = |v: &Value| hash_slot_storable(v, old_gc.as_ref());
+        // A pair made of a variable (`:$j` of a captured or `is copy` one)
+        // holds its container: `coerce_to_hash` stores what it holds now.
+        let held_scalar = |v: &Value| {
+            let held = v.deref_container();
+            held.is_inert_scalar_store_payload() && !held.is_nil()
         };
-        let plain_value = |v: &Value| !matches!(v.view(), ValueView::Scalar(..)) && storable(v);
+        let plain_value = |v: &Value| match v.view() {
+            ValueView::Scalar(..) => false,
+            ValueView::ContainerRef(..) => held_scalar(v),
+            _ => storable(v),
+        };
         // A Pair with a string key: `Pair` keeps the key as a string, and a
         // `ValuePair` (`$k => $v` with a computed key) holding a `Str` key is
         // the same entry to `coerce_to_hash`.
@@ -135,24 +173,9 @@ impl Interpreter {
         let rhs = snapshot.as_ref().unwrap_or(rhs);
         let mut copied = None;
         let ok = match rhs.view() {
-            ValueView::Hash(src) => {
-                let plain = !(src.has_type_meta()
-                    || src.default.is_some()
-                    || src.original_keys.is_some()
-                    || src.composition.is_composed()
-                    || src.bare_values
-                    || src.storage_cells
-                    || old_gc
-                        .as_ref()
-                        .is_some_and(|old| crate::gc::Gc::ptr_eq(&src, old)))
-                    && src.map.values().all(|v| match v.view() {
-                        ValueView::Scalar(inner) => storable(inner),
-                        _ => storable(v),
-                    });
-                if plain {
-                    copied = Some(Value::hash(src.map.clone()));
-                }
-                plain
+            ValueView::Hash(_) => {
+                copied = plain_hash_copy(rhs, old_gc.as_ref());
+                copied.is_some()
             }
             ValueView::Pair(..) | ValueView::ValuePair(..) => pair_ok(rhs),
             ValueView::Array(items, kind) => {

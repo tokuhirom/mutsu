@@ -12,6 +12,9 @@ use crate::token_kind::MetaAssignIdentity;
 /// The most type memos (`SOp::TypeCheck`, `SOp::TypeMatch`) one body holds.
 const MAX_SPEC_MEMOS: u16 = 16;
 
+/// `SpecBody::match_nums`.
+pub(super) type MatchNumsTable = Box<[(u16, Box<[f64]>)]>;
+
 /// What the compiler knows of the body's `my` scalars while it compiles one
 /// op.
 pub(super) struct TypedScope<'a> {
@@ -338,13 +341,32 @@ pub(super) fn typed_op(
     })
 }
 
+/// Per `MatchNums` op of `ops`, its body op and the numbers it matches.
+// Cost: O(o + r), o = ops, r = their right-side ops.
+pub(super) fn match_nums_of(body: &CompiledCode, ops: &[SOp]) -> Option<MatchNumsTable> {
+    ops.iter()
+        .filter_map(|op| match op {
+            SOp::MatchNums { at, .. } => Some(*at),
+            _ => None,
+        })
+        .map(|at| {
+            let i = usize::from(at);
+            let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(i) else {
+                return None;
+            };
+            let nums = const_num_rhs(body, i + 1, *rhs_end as usize)?;
+            Some((at, nums.into_boxed_slice()))
+        })
+        .collect()
+}
+
 /// The numbers a smartmatch's right side `[from, to)` of `body` evaluates
 /// to, when it is numeric constants, maybe negated, joined by `|`: an
 /// `any` junction of them (a lone number is a one-element one). The
 /// compiler emits `Negate` and `JunctionAny` only for the built-in
 /// operators. `None` for any other right side.
 // Cost: O(r), r = right-side ops.
-pub(super) fn const_num_rhs(body: &CompiledCode, from: usize, to: usize) -> Option<Vec<f64>> {
+fn const_num_rhs(body: &CompiledCode, from: usize, to: usize) -> Option<Vec<f64>> {
     // Each entry: the numbers of one operand.
     let mut stack: Vec<Vec<f64>> = Vec::new();
     for op in body.ops.get(from..to)? {

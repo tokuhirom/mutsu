@@ -83,6 +83,8 @@ pub(crate) struct SpecBody {
     /// Per type memo (`SOp::TypeCheck`, `SOp::TypeMatch`), the value kind
     /// it last answered for and the answer (`vm_spec_exec_typed`), or 0.
     pub(super) kind_memos: Box<[AtomicU64]>,
+    /// Per `MatchNums` op, its `at` and the numbers of its right side.
+    pub(super) match_nums: super::vm_spec_body_typed::MatchNumsTable,
     /// The `SetVarTypeScoped` op of each typed `my` (`SpecResume`).
     pub(super) typed_decls: Box<[u16]>,
     /// Bit `k`: the body's `my` `k` is an `@` (an empty Array until stored).

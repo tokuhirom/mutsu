@@ -339,7 +339,7 @@ impl Interpreter {
     /// method call) is fetched, so a `where` clause on the slurpy and the body
     /// see the value and not the Proxy.
     // Cost: O(1) plus the FETCH of a Proxy.
-    fn slurpy_item(&mut self, value: Value) -> Value {
+    pub(crate) fn slurpy_item(&mut self, value: Value) -> Value {
         let value = value.into_deref();
         if value.is_proxy_value() {
             return self.auto_fetch_proxy(&value).unwrap_or(value);

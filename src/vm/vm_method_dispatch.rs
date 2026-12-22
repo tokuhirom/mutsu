@@ -1735,6 +1735,8 @@ impl Interpreter {
         // Index into `param_values` of an explicit `*%h`, whose (absent)
         // constraint is registered once the callee's env exists.
         let mut named_slurpy_bind: Option<usize> = None;
+        // The same for a `*@x`.
+        let mut array_slurpy_bind: Option<usize> = None;
         // (name, is-readonly) for a sigilless raw invocant, applied once the
         // param values are installed below.
         let mut raw_invocant_readonly: Option<(&str, bool)> = None;
@@ -1797,6 +1799,14 @@ impl Interpreter {
                         Self::implicit_method_named_slurpy(&method_def.param_defs, &args),
                     ),
                 );
+                continue;
+            }
+            // A plain `*@x`: the remaining positional arguments, flattened.
+            if pd.is_some_and(crate::vm::vm_method_array_slurpy::method_array_slurpy_light) {
+                array_slurpy_bind = Some(param_values.len());
+                let val = self.bind_array_slurpy(&args[arg_idx.min(args.len())..]);
+                arg_idx = args.len();
+                param_values.push_at(idx, (binding_name, binding_sym, val));
                 continue;
             }
             if let Some(pd) = pd.filter(|pd| pd.named) {
@@ -2172,7 +2182,7 @@ impl Interpreter {
         // A light-bound plain `@x`/`%x` carries its constraint in the callee's
         // scope, which exists only now.
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
-        if let Some(i) = named_slurpy_bind {
+        for i in [named_slurpy_bind, array_slurpy_bind].into_iter().flatten() {
             let (name, sym, ref val) = param_values[i];
             let val = val.clone();
             self.bind_light_aggregate_constraint(name, sym, &val);
