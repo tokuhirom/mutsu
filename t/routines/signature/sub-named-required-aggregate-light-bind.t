@@ -3,7 +3,7 @@
 # and values it must leave to the general binder.
 use Test;
 
-plan 26;
+plan 28;
 
 sub total(:@xs!, :$scale = 1) { @xs.sum * $scale }
 my @a = 1, 2, 3;
@@ -24,6 +24,16 @@ sub add($v, :@into!) { @into.push($v); @into.elems }
     sub reset-it(:@into!) { @into = 9, 9 }
     reset-it(into => @l) for ^3;
     is @l.join(','), '9,9', 'a whole assignment reaches the caller';
+}
+sub mixed(@into, :$last) { @into = 1, $last }
+sub mixedh(%into, :$last) { %into = z => $last }
+{
+    my @l;
+    mixed(@l, last => $_) for ^3;
+    is @l.join(','), '1,2', 'a whole assignment to a positional @x beside a named parameter';
+    my %h = a => 1;
+    mixedh(%h, last => $_) for ^3;
+    is %h.pairs.map({ .key ~ .value }).join, 'z2', 'and to a positional %x';
 }
 sub put($k, :%into!) { %into{$k} = $k; %into.elems }
 {

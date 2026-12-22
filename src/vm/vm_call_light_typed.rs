@@ -794,6 +794,16 @@ impl Interpreter {
                 self.light_named_copy_unmark(cf, i);
                 continue;
             }
+            // A plain `@x`/`%x`, positional or `:@x!`, is the caller's
+            // container: a whole `=` stores into it, as on the
+            // positional-light path.
+            if pd.name.starts_with(['@', '%']) {
+                match cf.param_name_syms.get(i) {
+                    Some(sym) => self.lexicals.unmark_readonly_sym(*sym),
+                    None => self.lexicals.unmark_readonly(&pd.name),
+                }
+                continue;
+            }
             if !pd.name.is_empty()
                 && !pd.sigilless
                 && !pd.name.starts_with('!')
