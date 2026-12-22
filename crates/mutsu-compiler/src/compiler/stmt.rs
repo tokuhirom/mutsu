@@ -1712,13 +1712,16 @@ impl Compiler {
                     && !is_constant_decl;
                 // Of a trait written twice, the later one counts.
                 let default_trait_expr =
-                    custom_traits.iter().rev().find_map(|(trait_name, trait_arg)| {
-                        if trait_name == "default" {
-                            trait_arg.as_ref()
-                        } else {
-                            None
-                        }
-                    });
+                    custom_traits
+                        .iter()
+                        .rev()
+                        .find_map(|(trait_name, trait_arg)| {
+                            if trait_name == "default" {
+                                trait_arg.as_ref()
+                            } else {
+                                None
+                            }
+                        });
                 // Register type constraint early (for assignment checking) unless
                 // `is default` trait is present — in that case defer until after
                 // the trait is applied so the default value can be set first.

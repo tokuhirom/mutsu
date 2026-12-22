@@ -2392,7 +2392,8 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             Spelling::SourceIdentifier => written_identifier(names, &spelled.expr),
             Spelling::CallName(written) => {
                 let mut node = view_expr(names, &spelled.expr)?;
-                if let Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } = &spelled.expr {
+                if let Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. } = &spelled.expr
+                {
                     name_parts::set_written_name(names, &mut node, name.as_str(), written);
                 }
                 Ok(node)

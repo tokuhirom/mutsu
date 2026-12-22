@@ -3,7 +3,7 @@ use Test;
 # A bare block as a positional subscript is called with the element count,
 # which is its topic; a bracket written against its operand is a subscript.
 
-plan 14;
+plan 15;
 
 my @a = <a b c>;
 is @a[{ $_ - 1 }], 'c', 'the topic of the block is the element count';
@@ -15,6 +15,8 @@ is @a[&last], 'c', '... for a block in a variable';
 $_ = 1;
 is @a[-> { $_ }], 'b', 'a pointy block without parameters keeps the outer topic';
 is @a[{ 1 }], 'b', 'a constant block';
+my $i = 2;
+is @a[{ $i }], "c", "a block that answers a variable";
 is @a[{ $^n - 1 }], 'c', 'a placeholder';
 
 @a[{ $_ - 1 }]="z";

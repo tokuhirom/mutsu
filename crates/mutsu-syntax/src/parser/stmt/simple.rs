@@ -127,14 +127,15 @@ pub(in crate::parser) use compile_consts::{
     current_scope_anon_state_names_from, current_scope_is_routine_body, enable_experimental_cached,
     experimental_cached_enabled, finish_block_anon_states, is_test_assertion_callable,
     lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
-    lookup_int_constant, lookup_operator_constant, lookup_static_list_constant, mark_current_scope_routine_body,
-    mark_current_scope_self_available, pop_scope, prepend_anon_state_decls, push_scope,
-    push_scope_without_params, quoted_newline, record_anon_state_name,
-    register_compile_time_constant, register_enum_value_text, register_export_tag_constant,
-    register_int_constant, register_loaded_use_exports, register_operator_constant, register_static_list_constant,
-    register_use_exports, register_use_exports_deferring_routines, restore_worries, self_available,
-    set_quoted_newline, set_trace_pragma, suppress_worries, trace_pragma_active,
-    truncate_current_scope_anon_states, worries_suppressed,
+    lookup_int_constant, lookup_operator_constant, lookup_static_list_constant,
+    mark_current_scope_routine_body, mark_current_scope_self_available, pop_scope,
+    prepend_anon_state_decls, push_scope, push_scope_without_params, quoted_newline,
+    record_anon_state_name, register_compile_time_constant, register_enum_value_text,
+    register_export_tag_constant, register_int_constant, register_loaded_use_exports,
+    register_operator_constant, register_static_list_constant, register_use_exports,
+    register_use_exports_deferring_routines, restore_worries, self_available, set_quoted_newline,
+    set_trace_pragma, suppress_worries, trace_pragma_active, truncate_current_scope_anon_states,
+    worries_suppressed,
 };
 pub(in crate::parser) use control_stmts::is_known_call;
 pub(in crate::parser) use l10n::{l10n_vocabulary_snapshot, restore_l10n_vocabulary};

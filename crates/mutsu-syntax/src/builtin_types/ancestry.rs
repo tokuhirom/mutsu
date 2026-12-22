@@ -56,9 +56,21 @@ pub fn builtin_role_ancestors(role: &str) -> &'static [&'static str] {
         "X::OS" => &["Exception", "Cool"],
         "X::IO" => &["X::OS", "Exception", "Cool"],
         "X::Syntax" => &["X::Comp", "Cool"],
-        "Numeric" | "Stringy" | "Positional" | "Associative" | "Iterable" | "Callable"
-        | "Iterator" | "Enumeration" | "Dateish" | "IO" | "Scheduler" | "Distribution"
-        | "PositionalBindFailover" | "Systemic" | "Encoding" => &["Cool"],
+        "Numeric"
+        | "Stringy"
+        | "Positional"
+        | "Associative"
+        | "Iterable"
+        | "Callable"
+        | "Iterator"
+        | "Enumeration"
+        | "Dateish"
+        | "IO"
+        | "Scheduler"
+        | "Distribution"
+        | "PositionalBindFailover"
+        | "Systemic"
+        | "Encoding" => &["Cool"],
         // Classes whose role the catalog and the class table do not record.
         "ThreadPoolScheduler" | "CurrentThreadScheduler" => &["Scheduler"],
         "ForeignCode" => &["Callable"],

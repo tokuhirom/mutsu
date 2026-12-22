@@ -191,9 +191,7 @@ fn unitemized_aggregate_holder(holder: &Value) -> bool {
                     !holder.container_ref_is_itemized() && !inner.hash_is_itemized()
                 }
                 // The cell a block captured the topic in.
-                ValueView::Seq(_) => {
-                    !holder.container_ref_is_itemized() && !inner.is_item_seq()
-                }
+                ValueView::Seq(_) => !holder.container_ref_is_itemized() && !inner.is_item_seq(),
                 ValueView::LazyList(list) => {
                     !holder.container_ref_is_itemized() && !list.is_itemized()
                 }

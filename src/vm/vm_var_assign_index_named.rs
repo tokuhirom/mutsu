@@ -4100,7 +4100,8 @@ impl Interpreter {
             }
             // A slice store answers the elements it filled, not its source,
             // which may be endless.
-            self.stack.push(if slice { Value::array(stored) } else { val });
+            self.stack
+                .push(if slice { Value::array(stored) } else { val });
             return Ok(());
         }
 

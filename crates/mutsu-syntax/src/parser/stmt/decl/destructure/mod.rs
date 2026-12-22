@@ -651,7 +651,8 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, (param_trait, container_default)) = parse_element_traits(r2, r, &display_name)?;
+            let (r2, (param_trait, container_default)) =
+                parse_element_traits(r2, r, &display_name)?;
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {
