@@ -127,6 +127,12 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
 - At lowering, each stack slot and each `my` local gets a kind from the entry tuple, the op's
   feedback and the op's own result type: `i64` (small `Int`), `f64` (`Num`), `bool`, an instance
   pointer of a known class layout, or a boxed word.
+- **Attribute access keeps the executor's synchronization.** An object's attributes live behind
+  its own `RwLock<AttrMap>` (`InstanceAttrs::peek` takes the read lock, every store the write
+  lock). A native attribute read takes the same read lock, reads the slot at the layout's offset
+  and clones the word before releasing it; a native store is a buffered store committed through
+  the same write path the executor commits through (`commit_spec_stores`). Only the slot lookup
+  (the attribute-site cache probe) becomes a constant offset; no lock is removed.
 - A typed value comes from a guard (a tag test, a class/layout compare) or from an op whose
   result kind is fixed. After it, the following ops use the typed form: `Arith`/`NumCmp`/`Truthy`
   on `i64`/`f64` as Cranelift instructions with overflow checks, attribute reads and stores as
@@ -134,11 +140,23 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
 - A `my` scalar whose every store has one kind is a Cranelift `Variable` of that kind. It is
   boxed only when it leaves the body: at a resume point, at the return, or when passed to a shim
   or a call that takes a boxed word.
-- **Borrowed handles.** A value read from an attribute of the receiver, a parameter or a typed
-  local, and used only as a call receiver, an attribute read or a type test, is not cloned: it is
-  borrowed for as long as nothing can drop it. A borrow ends at the next effect (store commit,
-  call, shim that may run user code, safepoint poll), where the value is read again. This removes
-  the refcount traffic of §1.2's last item (about 600 instructions per nested call).
+- **Borrowed handles.** A value used only as a call receiver, an attribute read or a type test
+  is not cloned when nothing can drop it while it is used:
+  - a value `SpecBuf` owns (an argument, a `my` local, an operand already on the stack) may
+    always be borrowed: only this body's own ops can overwrite those slots, and the lowering
+    knows where they do;
+  - a value read from an attribute may be borrowed only while
+    `container_lock::multi_mutator_threads_live()` is false, the sticky flag that is set before
+    the first thread that can run user code is spawned (the gate the container locks already
+    use, ADR-0068). With one mutator thread, only this body can write the attribute, and its
+    stores are buffered until a commit. Once the flag is set, an attribute read clones under the
+    read lock as above, because another thread can store to the attribute and drop the old value
+    at any moment, between any two instructions of this body. The flag is read at body entry;
+    the lowering emits both forms and the entry picks one.
+  A borrow ends at the next effect (store commit, call, shim that may run user code, safepoint
+  poll); a later use reads the value again. This removes the refcount traffic of §1.2's last
+  item (about 600 instructions per nested call) in single-threaded programs and on the owned
+  values of every program.
 - An overflow, a failed tag test or a failed layout compare is a guard failure (D3).
 
 ### D3. Deoptimization is the existing resume, unchanged
@@ -172,6 +190,37 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
   tuple, argument proof) fold into one entry word per (plan, entry tuple), compared once per call.
 - **Epoch.** The callee entry, and the return of any call that can run arbitrary code, compare
   the spec gate epoch; a changed epoch resumes at that point (ADR-22739 D5).
+- **What the caller does with the callee's status.** Before a direct call, the caller commits
+  its buffered stores (as `spec_call` does now, so the call is the caller's first or a later
+  effect) and puts the arguments into the callee's `SpecBuf`, which owns them from then on. They
+  are moved, except that a caller past its first effect clones them and keeps its own copies, so
+  that it can resume at its `Call` op if the callee bails.
+  - `Done`: the result word is moved from the callee's buffer to the caller's stack; the callee's
+    buffer is empty (its `Ret` moved the result out and dropped the rest).
+  - `Bail` (the callee failed a guard before its first effect, so it changed nothing): the call
+    did not happen. The callee's buffer is dropped (its owned words released). The caller
+    handles it as its own `Call` op failing: past its first effect it resumes at that op with
+    the receiver and its kept copies of the arguments on its stack, and the frame makes the call
+    generically; before its first effect it bails as a whole.
+  - `Resume` (the callee stopped after an effect): the callee cannot be rerun. The caller calls
+    the shim `spec_finish_callee`, which builds the callee's frame from the callee's buffer
+    exactly as the Rust side does for a top-level resume (`apply_spec_resume`), runs it to its
+    end on the frame, and returns its result or error. The callee's buffer is consumed by that
+    frame. The caller then continues after its `Call` op as for `Done`, re-checking the epoch and
+    ending every borrow, because the callee's frame may have run any code.
+  - `Err`: the callee raised. Its buffer is dropped. The caller drops its own buffer and returns
+    `Err` with the same error, which is what the executor does with a callee's error today
+    (`RunEnd::Err`: the error is the call's result; stores already committed stay committed).
+    A body with a `CATCH`/`CONTROL` handler or a `try` is not compiled now, so no compiled caller
+    has to handle an error itself.
+- **Depth and polls.** A direct call does not go through the interpreter's call boundary, so it
+  does its checks itself, as the native int kernels do (ADR-19288, `KernelCtx`): `SpecCtx` carries
+  a depth counter and a depth limit computed once per top-level entry from the native stack
+  headroom (`native_stack::headroom_bytes`, ADR-0100). A direct call past the limit returns
+  `Bail` (before the callee's first effect), so the caller's frame makes the call generically and
+  the interpreter's own boundary raises ADR-0100's catchable error. Each direct call and each
+  loop back-edge counts down the same 4,096-step poll counter as the kernels and runs the
+  ordinary safepoint poll at zero; a poll ends every borrow.
 - The sub call floor outside compiled bodies (1,950 instructions for `f($i, 1)`) stays with
   #14633. A sub, pointy block or closure the tier compiles (ADR-22739 D1) enters through this
   protocol like a method.
@@ -201,8 +250,9 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
   when the registry generation drops the plan. Stale code fails its epoch or class compare and
   resumes.
 - A native body is immutable and shared. `SpecCtx` and `SpecBuf` live on the native stack of
-  the calling thread. A borrow (D2) never crosses a poll or a call, so another thread's store
-  cannot drop a borrowed value under it.
+  the calling thread. Attribute access takes the object's lock as the executor does (D2), and an
+  attribute value is borrowed only while no second mutator thread has ever been spawned (D2);
+  values `SpecBuf` owns are private to the thread.
 - The cycle collector counts handles held outside the heap as roots by their counts; the owned
   words in `SpecBuf` are such handles. Borrowed handles are not counts, which is why they end
   before any point where a collect can run.
@@ -215,13 +265,18 @@ extern "C" fn(ctx: *mut SpecCtx, buf: *mut SpecBuf) -> u32   // status: Done, Ba
   `t/` and the whitelisted roast under it at each stage.
 - A three-way comparison on `t/` and the fixtures: executor only, native, native with inlining;
   output must be byte-identical.
-- A debug-build check: after each native run, the same call through the executor on a cloned
-  receiver must give the same result and stores (sampled, `MUTSU_SPEC_VERIFY=1`).
+- A debug-build check (`MUTSU_SPEC_VERIFY=1`, sampled): the call is also run through the
+  executor on a deep copy of the receiver, and the result and the receiver's attributes must
+  match. Running a call twice duplicates its side effects, so the check covers only bodies whose
+  every effect lands on the receiver: no `Call`, `CallValue`, `CallAttrCode`, `New` or `Make`
+  op, no shim marked as able to run user code or I/O, no store through an attribute that holds
+  another object. Other bodies are covered by the three-way comparison above.
 - `MUTSU_SPEC_TIER=why` also prints lowering declines (the op that has no emission and why).
 - Each stage lands with ecosystem ledger parity and the footprint ratchet (ADR-22730).
 
 ### D8. Out of scope
 
+- The wasm build has no Cranelift JIT; it keeps the Rust executor (N0 and N1 still apply there).
 - On-stack replacement into a running mainline loop (ADR-22739 D8).
 - Escape analysis beyond what loop kernels do (ADR-22416); a virtual object inside a lowered
   body is a later decision from measurement.
@@ -242,6 +297,27 @@ the gain.
 | N3 | Typed SSA and unboxed locals (D2), native arithmetic, compares, attribute slot loads and stores, borrowed handles. | Numeric method bodies (NIntegrate's transforms, Quantile's loops through methods) at loop-kernel speed; the 600-instruction handle release per call goes. 1D, nD, Quantile: the main step toward rakupp |
 | N4 | Single-frame inlining (D5 first part), leaf closures and accessors inlined. | Getter/setter/delegate calls cost nothing beyond their ops. Trie, heap, Grid, 1D bounds lookups |
 | N5 | Multi-frame inlining (ADR-22739 S4), then the close measurement: the §1.1 rows against rakudo and rakupp, and which older tiers are now redundant. | ADR-22739 S5: all rows ≤ 1.0x rakudo; rows vs rakupp reported |
+
+**What N3 should bring against rakupp, roughly.** Assumptions (stated so they can be checked
+as stages land): after N0, about 60% of 1D-integrals' instructions are inside compiled bodies
+(today far less: §1.3); N0 and N1 together remove about 25% of the instructions (frames replaced
+by compiled bodies, nested calls 4.9k → 1.5k); N2 cuts the in-body cost about 3x (125 → ~40
+instructions per op, most ops still shims); N3 halves the in-body cost again (native arithmetic,
+compares, slot loads, no refcounts on unboxed and borrowed values); the code outside compiled
+bodies (built-in methods, `.map` closures, hashes, junctions, `sprintf`) is unchanged. Starting
+from 1D's 2.5x rakupp wall (§1.1):
+
+| row | today vs rakupp | after N0+N1 | after N2 | after N3 |
+|---|---:|---:|---:|---:|
+| 1D-integrals | 2.5x | ~1.9x | ~1.4x | ~1.1-1.2x |
+| nD-integrals | 1.8x | ~1.5x | ~1.25x | ~1.0-1.1x |
+| Quantile-regression | 1.7x | ~1.5x | ~1.3x | ~1.1-1.2x |
+
+nD shares 1D's module and rules; Quantile's share inside method bodies has not been measured yet
+(its hot path is partly in list built-ins), so its column is the least certain. Passing rakupp
+on these rows needs N4 and the outside-body costs (#14633's call floor, #22833's `.map` fixed
+cost) as well; the ADR does not claim N3 alone gets there. Each stage reports the measured
+column against this table.
 
 N0 and N1 change only the Rust side and pay on their own; they also make the bodies that N2
 lowers the ones that matter. N2 is the first Cranelift stage and is mechanical (shims); N3 is
