@@ -93,4 +93,11 @@ sub dflt(:$z = ++$calls) { $z }
 many({ dflt() });
 check $calls, 300, 'a default with an effect runs once a call';
 
+# A default that runs code, given and omitted.
+sub later($a, :$k = $a + 1, :$w is copy = Whatever) { $a * $k + ($w === Whatever ?? 0 !! $w) }
+check many({ later(3, k => 5, w => 1) }), 16, 'such a parameter given';
+check many({ later(3) }), 12, 'omitted';
+check many({ later(3, w => 2) }), 14, 'one of two omitted';
+{ my @r; for ^300 { @r.push: $_ %% 2 ?? later(2) !! later(2, k => 1, w => 0) }; check @r.sum, 150 * 6 + 150 * 2, 'both in turn'; }
+
 say "1..$n";

@@ -32,8 +32,8 @@ fn body_name<'a>(pd: &'a ParamDef, npb: &'a NamedParamBind) -> Option<&'a str> {
 }
 
 /// The signature of `cf`, bound through `plan`, with every parameter a
-/// positional one under its body name; `None` when a parameter is filled by
-/// code or by more than one argument.
+/// positional one under its body name; `None` when a parameter converts its
+/// argument or takes more than one.
 // Cost: O(p), p = parameters.
 pub(super) fn positional_twin_def(
     cf: &CompiledFunction,
@@ -47,7 +47,7 @@ pub(super) fn positional_twin_def(
         let twin = match pb {
             LightParamBind::Positional(_) => pd.clone(),
             LightParamBind::Named(npb) => {
-                if npb.deferred || npb.coerces || pd.where_constraint.is_some() {
+                if npb.coerces || pd.where_constraint.is_some() {
                     return None;
                 }
                 let name = body_name(pd, npb)?.to_string();
@@ -135,7 +135,8 @@ fn in_param_order(
         let LightParamBind::Named(npb) = pb else {
             return None;
         };
-        if npb.required {
+        // A default that runs code is the light bind's.
+        if npb.required || npb.deferred {
             return None;
         }
         out[i] = Some(match (&npb.fill, npb.fill_from_slot) {
