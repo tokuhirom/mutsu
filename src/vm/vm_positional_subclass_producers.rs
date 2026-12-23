@@ -4,6 +4,19 @@ use super::vm_element_producers::ELEMENT_PRODUCERS;
 use super::*;
 
 impl Interpreter {
+    /// `.list`, `.eager` and `.cache` of an `is Array` / `is List` instance:
+    /// the instance itself, as each of them answers `self` in rakudo. The
+    /// caller has checked that the class does not override the method.
+    // Cost: O(1).
+    pub(crate) fn positional_subclass_as_list(
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        (args.is_empty() && matches!(method, "list" | "eager" | "cache"))
+            .then(|| target.clone().deitemize_for_sigil_bind())
+    }
+
     /// Native positional subclasses share Array backing storage, but only an
     /// Array subclass may expose that storage's writable element cells. A List
     /// subclass delegates its methods to the same storage while retaining

@@ -1,5 +1,7 @@
 //! Chaining deferred `.map` and `.grep` Seqs while preserving callback order.
 
+use super::vm_for_source_detach::ForSourceRegistration;
+use super::vm_map_grep_pull::follow_detached;
 use super::vm_map_grep_pull::map_grep_pullable_by_prefix;
 use super::*;
 use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
@@ -82,6 +84,11 @@ impl Interpreter {
         let start_pos = *pos;
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
+        // This callback may assign the array the chain reads (#23222); the
+        // upstream's own does so inside its pull, which follows it there.
+        let live = crate::value::live_lists::live_item_array(items)
+            .as_ref()
+            .and_then(ForSourceRegistration::register);
         if (needed == usize::MAX
             && self
                 .dispatch
@@ -127,6 +134,7 @@ impl Interpreter {
             let last =
                 self.pull_chunk_step(func, fatal, mode, plan, items, pos, end, max_matches, out);
             plan.chunk_open = false;
+            follow_detached(live.as_ref(), items, mode);
             if last? {
                 return Ok(true);
             }
