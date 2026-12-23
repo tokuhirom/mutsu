@@ -17050,6 +17050,34 @@ impl FastParamCheck {
         plain.then_some(sigil)
     }
 
+    /// How many slurpies end the signature `defs` in a shape the
+    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
+    /// both in that order, after required positionals only. `None` when the
+    /// signature has a slurpy of any other kind or place.
+    ///
+    /// Plain means what it does for [`Self::light_aggregate_sigil`].
+    // Cost: O(p), p = parameters.
+    pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
+        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let (fixed, tail) = defs.split_at(first);
+        if fixed
+            .iter()
+            .any(|pd| pd.named || pd.optional_marker || pd.default.is_some())
+        {
+            return None;
+        }
+        let plain = |pd: &ParamDef, sigil: char| {
+            let mut bare = pd.clone();
+            bare.slurpy = false;
+            pd.slurpy && Self::light_aggregate_sigil(&bare) == Some(sigil)
+        };
+        match tail {
+            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            _ => None,
+        }
+    }
+
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
     /// `\x` / `:$x`, but not a block's (implicitly `Mu`), and not one whose
@@ -18004,6 +18032,23 @@ impl CompiledFunction {
             .enumerate()
             .filter(|(_, pd)| FastParamCheck::light_aggregate_sigil(pd).is_some())
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
+        // A trailing slurpy is bound as the aggregate parameter it is once the
+        // surplus arguments are packed (`pack_light_slurpies`), which needs
+        // every parameter to own a slot.
+        let count = self.param_defs.len();
+        if count <= 64
+            && self
+                .param_local_slots
+                .as_ref()
+                .is_none_or(|slots| slots.len() == count)
+            && let Some(slurpies) = FastParamCheck::light_trailing_slurpies(&self.param_defs)
+        {
+            for i in count - slurpies..count {
+                self.aggregate_positional_params |= 1u64 << i;
+            }
+            self.light_required_positionals = Some(count - slurpies);
+            self.light_full_arity_only = false;
+        }
     }
 
     /// True if `sym` names a *callee-local* of this function — a parameter, a

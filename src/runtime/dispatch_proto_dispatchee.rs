@@ -382,14 +382,16 @@ impl Interpreter {
         }
         let name_sym = data.name;
         let name = name_sym.as_str();
-        if !self.is_positional_light_call_eligible_where(
-            &cf,
-            name,
-            Self::positional_light_argc(args),
-            args,
-            None,
-            crate::vm::LightBindTrust::Constraints,
-        ) {
+        if crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(&cf)
+            || !self.is_positional_light_call_eligible_where(
+                &cf,
+                name,
+                Self::positional_light_argc(args),
+                args,
+                None,
+                crate::vm::LightBindTrust::Constraints,
+            )
+        {
             return None;
         }
         let empty_fns = crate::opcode::CompiledFns::default();
