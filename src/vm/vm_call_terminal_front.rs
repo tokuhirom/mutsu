@@ -57,6 +57,11 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
             args = leaves;
         }
+        match self.list_subclass_args(name, &args) {
+            Ok(Some(lists)) => args = lists,
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
+        }
         if let Err(e) = self.reify_map_grep_seq_args(&args) {
             return Some(Err(e));
         }

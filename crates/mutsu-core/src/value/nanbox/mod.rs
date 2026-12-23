@@ -176,6 +176,11 @@ pub(in crate::value) enum Kind {
     /// to the pointee's own fields (`instance_sharing_cell` reblesses into a
     /// fresh `InstanceAttrs` node), so the pointee is the single source.
     Instance,
+    /// A `$`-held [`Kind::Instance`] of an `Iterable` class (`my $a =
+    /// (class A is Array {}).new(1, 2)`): the same payload, viewing as the same
+    /// `ValueView::Instance`. The second tag keeps the holder one item in list
+    /// context, as [`Kind::HashItemized`] does for a hash (#23220).
+    InstanceItemized,
     ArrayList,
     ArrayArray,
     ArrayItemList,
@@ -555,7 +560,7 @@ unsafe fn payload_op(kind: Kind, bits: u64, op: PayloadOp) {
             | Kind::ContainerView => gc_op::<crate::value::ContainerCell>(bits, op),
             Kind::Promise => gc_op::<(Mutex<PromiseState>, Condvar)>(bits, op),
             Kind::Channel => gc_op::<(Mutex<ChannelState>, Condvar)>(bits, op),
-            Kind::Instance => match op {
+            Kind::Instance | Kind::InstanceItemized => match op {
                 // A dying plain object may be kept for the next `.new`
                 // (ADR-22816).
                 PayloadOp::Release => release_instance(bits),

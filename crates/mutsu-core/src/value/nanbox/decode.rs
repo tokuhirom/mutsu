@@ -239,7 +239,7 @@ unsafe fn decode_kind(kind: Kind, bits: u64) -> ValueRepr {
         Kind::Channel => ValueRepr::Channel(SharedChannel {
             inner: unsafe { take_gc::<(Mutex<ChannelState>, Condvar)>(bits) },
         }),
-        Kind::Instance => {
+        Kind::Instance | Kind::InstanceItemized => {
             let attributes = unsafe { take_gc::<InstanceAttrs>(bits) };
             ValueRepr::Instance {
                 class_name: attributes.class_name(),
