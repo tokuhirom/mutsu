@@ -891,6 +891,9 @@ impl Interpreter {
         let has_container_source = self.topic_state.topic_container_source.is_some();
         let was_ro_kind = self.lexicals.readonly_kind("_");
         let bypass = was_ro_kind.is_some() && has_container_source;
+        if was_ro_kind.is_some() && !bypass {
+            return self.exec_topic_value_dot_assign();
+        }
         if bypass {
             self.lexicals.unmark_readonly("_");
         }

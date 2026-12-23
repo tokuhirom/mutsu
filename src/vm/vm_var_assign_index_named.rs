@@ -1586,7 +1586,7 @@ impl Interpreter {
                     self.stack.push(val);
                     return Ok(());
                 }
-                return Err(RuntimeError::assignment_ro_value(target_val.clone()));
+                return Err(self.refuse_list_store(&target_val, &idx));
             }
         }
         // Buf/Blob element and slice assignment (`$b[i] = v` / `$b[i,j] = v,w`):
@@ -1777,14 +1777,14 @@ impl Interpreter {
             && !is_positional
             && let Some(held) = self.hash_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(self.refuse_element_store(held));
+            return Err(Self::refuse_element_store(held));
         }
         // And for an element `@a.BIND-POS($i, 42)` bound (#10924).
         if !bind_mode
             && is_positional
             && let Some(held) = self.array_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(self.refuse_element_store(held));
+            return Err(Self::refuse_element_store(held));
         }
         // Native typed arrays store unboxed scalars and cannot bind containers to
         // their elements: `my num @a; @a[0] := $x` is illegal.
@@ -4245,9 +4245,11 @@ impl Interpreter {
                         )
                     })
                 {
-                    return Err(RuntimeError::assignment_ro_value(
-                        inner.descalarize().clone(),
-                    ));
+                    let held = elem.map_or(Value::NIL, |elem| elem.deref_container());
+                    return Err(
+                        RuntimeError::assignment_ro_value(inner.descalarize().clone())
+                            .refusing(held),
+                    );
                 }
                 // ADR-0067 slice 4: an `is rw` accessor handed back the element's
                 // LOCATION. Descend into it and store there, instead of falling
@@ -4743,7 +4745,7 @@ impl Interpreter {
                                     ) && !inner_arr.items().get(j).is_some_and(|v| {
                                         matches!(v.view(), ValueView::ContainerRef(_))
                                     }) {
-                                        return Err(immutable_list_refusal(inner_arr, *kind));
+                                        return Err(immutable_list_refusal(inner_arr, *kind, j));
                                     }
                                     // Container identity (§3): write through a
                                     // shared inner node (a `ContainerRef` cell
@@ -6170,7 +6172,7 @@ impl Interpreter {
                                         matches!(v.view(), ValueView::ContainerRef(_))
                                     })
                                 {
-                                    return Err(immutable_list_refusal(arr_arc, *kind));
+                                    return Err(immutable_list_refusal(arr_arc, *kind, i));
                                 }
                                 let arr = crate::value::gc_data_mut(arr_arc);
                                 Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
@@ -6322,9 +6324,7 @@ impl Interpreter {
         // immutable.  Reject a computed-target element write before the generic
         // path treats it as a scalar to auto-vivify.
         if target.descalarize().is_range() {
-            return Err(RuntimeError::assignment_ro_value(
-                target.descalarize().clone(),
-            ));
+            return Err(self.refuse_list_store(target.descalarize(), &idx));
         }
         // A `List` is immutable as a CONTAINER: its element slots cannot be
         // replaced, so `(5, 6)[0] = 10` is "Cannot modify an immutable List
@@ -6349,9 +6349,7 @@ impl Interpreter {
                 Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
             )
         {
-            return Err(RuntimeError::assignment_ro_value(
-                target.descalarize().clone(),
-            ));
+            return Err(self.refuse_list_store(target.descalarize(), &idx));
         }
         // An immutable `Map` reached through an expression (`@rows[0].raw<k> =
         // v`) refuses the store, as a Map held in a variable does.
@@ -7007,12 +7005,18 @@ fn forget_quanthash_object_key(original_keys: &mut Option<ValueMap>, key: &str) 
 fn immutable_list_refusal(
     items: &crate::gc::Gc<crate::value::ArrayData>,
     kind: crate::value::ArrayKind,
+    index: usize,
 ) -> RuntimeError {
+    let held = items
+        .items()
+        .get(index)
+        .map_or(Value::NIL, Value::deref_container);
     let refused = Value::array_with_kind(items.clone(), kind);
     RuntimeError::assignment_ro_typename(
         crate::runtime::utils::value_type_name(&refused),
         &crate::runtime::utils::gist_value(&refused),
     )
+    .refusing(held)
 }
 
 /// Largest leaf index in a NON-lazy-origin key tree, used to autoviv-resize
@@ -7471,6 +7475,14 @@ pub(crate) fn assign_into_nested_container_keyed(
         // `None` for an Instance and silently no-op the write.
     } else if let Some(r) = target.with_array_mut(|arr, kind| -> Result<(), RuntimeError> {
         if let Ok(i) = outer_key.parse::<usize>() {
+            // A List's slot is writable only through a container it holds.
+            if kind.is_immutable_list()
+                && !arr.items().get(i).is_some_and(|v| {
+                    matches!(v.view(), ValueView::ContainerRef(_) | ValueView::Scalar(_))
+                })
+            {
+                return Err(immutable_list_refusal(arr, *kind, i));
+            }
             // Autovivified gaps fill with the `Any` type object (matching
             // a direct `@a[i] = v`), not `Nil`. A nested hash/array element
             // container is untyped here, so `Any` is the correct hole.
