@@ -82,6 +82,17 @@ fn run(frames: u32) -> (u32, u64) {
 
 #[test]
 fn spawning_more_thread_clones_does_not_copy_the_program_tables_again() {
+    // Loading a module from source and from the precompilation cache copy the
+    // tables a different number of times. The first runs fill that cache, so
+    // compare two runs that both start from the filled one.
+    let mut warm = run(4).1;
+    for _ in 0..4 {
+        let again = run(4).1;
+        if again == warm {
+            break;
+        }
+        warm = again;
+    }
     let (few_parsed, few_clones) = run(4);
     let (many_parsed, many_clones) = run(24);
     assert_eq!(few_parsed, 4, "parser did not emit one request per frame");

@@ -12,8 +12,13 @@ impl Interpreter {
     /// token reading `Any`, see `hash_entry_read`). Returns the Array the call
     /// should run on, or `None` when `name` holds no deferred entry token.
     // Cost: O(1) plus the entry lookup.
-    fn vivify_bound_entry_variable(&mut self, code: &CompiledCode, name: &str) -> Option<Value> {
-        let local_slot = self.resolve_local_slot(code, None, name);
+    fn vivify_bound_entry_variable(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+    ) -> Option<Value> {
+        let local_slot = self.resolve_local_slot(code, slot, name);
         let token = match local_slot {
             Some(slot) => self.locals[slot].clone(),
             None => self.env().get(name)?.clone(),
@@ -33,7 +38,7 @@ impl Interpreter {
         };
         if missing
             && token.hash_entry_locate().and_then(|t| t.peek()).is_none()
-            && let Some(terminal) = token.hash_entry_terminal()
+            && let Some(terminal) = self.entry_terminal(&token).ok().flatten()
         {
             let cell = Value::array_with_kind(
                 crate::gc::Gc::new(crate::value::ArrayData::new(Vec::new())),
@@ -754,7 +759,7 @@ impl Interpreter {
         // autovivify the entry (`hash_entry_invocant`).
         let target = if crate::builtins::method_table::appends_elements(method)
             && !target_name.is_empty()
-            && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
+            && let Some(held) = self.vivify_bound_entry_variable(code, target_slot, target_name)
         {
             held
         } else if target.is_package_value()
@@ -1232,6 +1237,10 @@ impl Interpreter {
             && let Some(result) = self.try_wrapped_accessor_container(&target, method)
         {
             self.stack.push(result?);
+            return Ok(());
+        }
+        if want_ref && let Some(element) = self.element_reference_call(&target, method, &args) {
+            self.stack.push(element);
             return Ok(());
         }
         // Two more dispatch shapes that touch no env -- a pure native method on

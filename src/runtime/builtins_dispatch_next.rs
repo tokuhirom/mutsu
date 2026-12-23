@@ -2285,7 +2285,11 @@ impl crate::runtime::dispatch_state::DispatchState {
         };
         env.insert_sym(
             crate::symbol::wk::samewith_lexical_name(),
-            Value::str(ctx.name.to_string()),
+            // An anonymous routine has no name to re-dispatch by: the
+            // callable itself is kept in the name's place.
+            ctx.callable
+                .clone()
+                .unwrap_or_else(|| Value::str(ctx.name.to_string())),
         );
         if let Some(inv) = &ctx.invocant {
             env.insert_sym(crate::symbol::wk::samewith_lexical_invocant(), inv.clone());
@@ -2386,6 +2390,11 @@ impl crate::runtime::dispatch_state::DispatchState {
         let Some(name) = env.get_sym(crate::symbol::wk::samewith_lexical_name()) else {
             return false;
         };
+        if matches!(name.view(), ValueView::Sub(_)) {
+            let callable = name.clone();
+            self.push_samewith_callable_context(callable);
+            return true;
+        }
         let name = name.to_string_value();
         let invocant = env
             .get_sym(crate::symbol::wk::samewith_lexical_invocant())

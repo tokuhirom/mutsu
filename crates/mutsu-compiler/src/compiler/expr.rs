@@ -287,6 +287,12 @@ impl Compiler {
                     && self.enclosing_local_names.contains("@_")
                     && !self.enclosing_underscore_implicit
                 {
+                    if (self.is_routine || self.enclosing_args_past_routine)
+                        && let Some(depth) = self.outers_declaring_depth("@_")
+                        && self.emit_enclosing_frame_capture("@_", depth)
+                    {
+                        return;
+                    }
                     self.emit_outers_var_access("@_".to_string());
                     return;
                 }
@@ -740,6 +746,11 @@ impl Compiler {
                         {
                             c.mint_named_pair = true;
                         }
+                        // A list literal keeps the containers a list in it holds.
+                        let cells = (!c.suppress_list_var_alias)
+                            .then(|| super::list_item_cells::containers_source(elem))
+                            .flatten();
+                        let elem = cells.as_ref().unwrap_or(elem);
                         if is_root_list && Self::is_nqp_loop_call(elem) {
                             c.with_stmt_root(|c| c.compile_expr(elem));
                         } else {
@@ -1126,6 +1137,22 @@ impl Compiler {
                     sugar: *sugar,
                 };
                 self.compile_expr(&peeled);
+            }
+            // `@a.map({ $_ })[0].VAR` is the Array element's container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && super::list_item_cells::element_of_containers(target).is_some() =>
+            {
+                self.compile_index_element(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             }
             // Method call on mutable variable target (needs writeback)
             Expr::MethodCall {

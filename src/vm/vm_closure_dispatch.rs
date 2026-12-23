@@ -244,7 +244,11 @@ impl Interpreter {
         // keeps the outer topic, and its source with it.
         let saved_topic_source =
             (!cc.is_routine && !args.is_empty()).then(|| self.topic_state.take_topic_source());
+        let pushed_samewith = cc.uses_samewith
+            && !cc.is_routine
+            && self.dispatch.push_captured_samewith_context(&data.env);
         let result = self.call_compiled_closure_in_unit(data, cc, args, topic, compiled_fns);
+        self.dispatch.pop_captured_samewith_context(pushed_samewith);
         if let Some(saved) = saved_topic_source {
             self.topic_state.restore_topic_source(saved);
         }
