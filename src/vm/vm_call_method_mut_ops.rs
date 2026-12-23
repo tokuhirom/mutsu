@@ -1438,6 +1438,8 @@ impl Interpreter {
                             // list while the non-mut `CallMethod` path (which
                             // delegates unconditionally) returned the elements.
                             | "list"
+                            | "eager"
+                            | "cache"
                             | "Array"
                             | "Seq"
                             | "Slip"
@@ -1495,6 +1497,11 @@ impl Interpreter {
                             .iter()
                             .any(|n| Self::is_positional_base(n))
                     {
+                        if let Some(own) = Self::positional_subclass_as_list(&target, method, &args)
+                        {
+                            self.stack.push(own);
+                            return Ok(());
+                        }
                         // A subclass that overrides `iterator` decides every
                         // method raku defines through the Iterable protocol, so
                         // those answer from what the override yields (twins in

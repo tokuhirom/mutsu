@@ -512,7 +512,14 @@ impl Interpreter {
             {
                 Some(crate::value::value_buf::buf_len_or_zero(&attributes))
             }
-            _ => None,
+            // An `is Array` instance's elements are its storage's (#23244).
+            _ => match crate::vm::vm_storage_backed_instance::storage_backed_step_target(v, true)
+                .as_ref()
+                .map(Value::view)
+            {
+                Some(ValueView::Array(items, ..)) => Some(items.len()),
+                _ => None,
+            },
         };
         let target_array_len = match target.map(Value::view) {
             // A `:=`-bound array is held in a `ContainerRef` cell; descend it so
