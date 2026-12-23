@@ -1,7 +1,7 @@
 unit module ImportedProtoFamily;
 
 # Families with a proto, called through an import
-# (t/modules/imported-proto-family-call.t).
+# (t/modules/import-export/imported-proto-family-call.t).
 constant TAG = 'module';
 my $wheres = 0;
 
