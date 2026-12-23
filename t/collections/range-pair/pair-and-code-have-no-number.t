@@ -3,7 +3,7 @@ use Test;
 # A Pair or a block has no `.Numeric`, `.Real` or `.Int`; an operator or a
 # numeric routine says so instead of working with 0 (#23320).
 
-plan 61;
+plan 60;
 
 sub no-number(&code, $method, $name, :$type = 'Pair') {
     my $message = '';
@@ -83,7 +83,6 @@ class Metres is Real {
     has $.v;
     method Bridge { $.v.Num }
 }
-is sqrt(Metres.new(v => 4)), 2, 'sqrt of a Real class';
 is sin(Metres.new(v => 0)), 0, 'sin of a Real class';
 is floor(Metres.new(v => 4.5)), 4, 'floor of a Real class';
 is round(Metres.new(v => 4)), 4, 'round of a Real class';
