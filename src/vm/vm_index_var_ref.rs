@@ -12,6 +12,10 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if let Some(reference) = self.take_element_reference(is_positional) {
+            self.stack.push(reference);
+            return Ok(());
+        }
         if is_positional && self.stack.len() >= 2 {
             let n = self.stack.len();
             // `($u, 1)[*-2].VAR`: the subscript counts from the end of a List

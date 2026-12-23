@@ -33,7 +33,7 @@ impl Interpreter {
     pub(super) fn auto_fetch_proxy_args_for_callee(
         &mut self,
         name: &str,
-        mut args: Vec<Value>,
+        args: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
         // A Proxy bound to a variable arrives tagged with its source
         // (`VarRef`), as `my $p := Proxy.new(...); f($p)` passes it (#18099).
@@ -42,35 +42,41 @@ impl Interpreter {
         }
         let keeps: Vec<bool> = match self.resolve_function(name) {
             Some(def) if !self.has_multi_candidates(name) => {
-                let positional = def.param_defs.iter().filter(|p| !p.named);
-                let mut flags: Vec<bool> = positional
-                    .clone()
-                    // A method's invocant (a `my method` called as a sub,
-                    // `STORE SELF, $v`) is the object itself, never read
-                    // through.
-                    .map(|p| {
-                        (p.binds_caller_container() && !p.is_variadic())
-                            || p.is_invocant
-                            || p.implicit_invocant
-                    })
-                    .collect();
-                // A positional arg past the declared ones never binds a
-                // container parameter -- except to a variadic `is raw` slurpy
-                // (`*@a is raw`, `+@a is raw`), which keeps each element's
-                // container (a `Proxy` stays a Proxy in the List).
-                let raw_slurpy_at = positional.clone().position(|p| {
-                    p.is_variadic() && !p.sigilless && p.traits.iter().any(|t| t == "raw")
-                });
-                flags.resize(args.len(), false);
-                if let Some(at) = raw_slurpy_at {
-                    for f in flags.iter_mut().skip(at) {
-                        *f = true;
-                    }
-                }
-                flags
+                proxy_args_kept(&def.param_defs, args.len())
             }
+            // The matching candidate decides: its binder FETCHes for a value
+            // parameter.
+            _ if self.has_multi_candidates(name) => (0..args.len())
+                .map(|i| self.named_routine_binds_container_at(name, i))
+                .collect(),
             _ => Vec::new(),
         };
+        self.auto_fetch_proxy_args_except(&keeps, args)
+    }
+
+    /// [`Self::auto_fetch_proxy_args`] for a call of a routine with the
+    /// parameters `param_defs`, as [`Self::auto_fetch_proxy_args_for_callee`].
+    // Cost: O(n + p), n = arguments, p = parameters (read only when some
+    // argument is a Proxy).
+    pub(super) fn auto_fetch_proxy_args_for_params(
+        &mut self,
+        param_defs: &[crate::ast::ParamDef],
+        args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !args.iter().any(|a| bound_proxy(a).is_some()) {
+            return Ok(args);
+        }
+        let keeps = proxy_args_kept(param_defs, args.len());
+        self.auto_fetch_proxy_args_except(&keeps, args)
+    }
+
+    /// FETCH every Proxy among `args` but those `keeps` flags.
+    // Cost: O(n), n = arguments, plus the FETCHes.
+    fn auto_fetch_proxy_args_except(
+        &mut self,
+        keeps: &[bool],
+        mut args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
         for (i, arg) in args.iter_mut().enumerate() {
             if keeps.get(i).copied().unwrap_or(false) && bound_proxy(arg).is_some() {
                 continue;
@@ -907,4 +913,33 @@ pub(super) fn decoded_arg_sources(
             names_without_slotted: std::sync::OnceLock::new(),
         })
     })
+}
+
+/// Which of the `arity` positional arguments a routine with the parameters
+/// `param_defs` takes as the container itself, so a Proxy there is not FETCHed.
+// Cost: O(n + p), n = arguments, p = parameters.
+fn proxy_args_kept(param_defs: &[crate::ast::ParamDef], arity: usize) -> Vec<bool> {
+    let positional = param_defs.iter().filter(|p| !p.named);
+    let mut flags: Vec<bool> = positional
+        .clone()
+        // A method's invocant (a `my method` called as a sub, `STORE SELF,
+        // $v`) is the object itself, never read through.
+        .map(|p| {
+            (p.binds_caller_container() && !p.is_variadic()) || p.is_invocant || p.implicit_invocant
+        })
+        .collect();
+    // A positional arg past the declared ones never binds a container
+    // parameter -- except to a variadic `is raw` slurpy (`*@a is raw`,
+    // `+@a is raw`), which keeps each element's container (a `Proxy` stays a
+    // Proxy in the List).
+    let raw_slurpy_at = positional
+        .clone()
+        .position(|p| p.is_variadic() && !p.sigilless && p.traits.iter().any(|t| t == "raw"));
+    flags.resize(arity, false);
+    if let Some(at) = raw_slurpy_at {
+        for f in flags.iter_mut().skip(at) {
+            *f = true;
+        }
+    }
+    flags
 }

@@ -1252,6 +1252,9 @@ impl Compiler {
         catch_value: bool,
         sink_tail: bool,
     ) {
+        // The region is a `:=` source (`$x := try { $s }`): its tail hands out
+        // its container.
+        let rw_branch = std::mem::take(&mut self.rw_tail_branch) && !sink_tail;
         // A body that also has ENTER/LEAVE-family phasers is a phaser scope
         // with this region inside it (`helpers_phaser_try`).
         // Only a region with an explicit handler: rakudo's CATCH/CONTROL
@@ -1271,6 +1274,7 @@ impl Compiler {
                 is_bare_block: std::mem::take(&mut self.next_try_is_bare_block),
             };
             let saved_scope = self.push_dynamic_scope_lexical();
+            self.rw_tail_branch = rw_branch;
             self.compile_phaser_block_scope_inner(body, PhaserBlockResult::Push, Some(region));
             self.pop_dynamic_scope_lexical(saved_scope);
             return;
@@ -1389,6 +1393,7 @@ impl Compiler {
             // routine with `CATCH` plus `LEAVE`/`KEEP` returned `Any`
             // (Red's `automatic-transaction`).
             let saved_scope = self.push_dynamic_scope_lexical();
+            self.rw_tail_branch = rw_branch;
             self.compile_phaser_block_scope(&main_stmts, PhaserBlockResult::Push);
             self.pop_dynamic_scope_lexical(saved_scope);
             main_leaves_value = true;
@@ -1430,6 +1435,14 @@ impl Compiler {
                 // statement-context callers.
                 if is_last {
                     let stmt = self.strip_tail_labels(stmt);
+                    if let Stmt::Expr(expr) = stmt
+                        && rw_branch
+                        && self.return_rw_container_name(expr).is_some()
+                    {
+                        self.compile_return_rw_arg(expr);
+                        main_leaves_value = true;
+                        continue;
+                    }
                     if let Stmt::Expr(expr) = stmt {
                         // The tail of an `is rw` routine body wrapped in an
                         // implicit try (a body with CATCH/CONTROL) is still the
