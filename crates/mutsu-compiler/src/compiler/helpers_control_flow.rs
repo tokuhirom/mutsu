@@ -512,7 +512,7 @@ impl Compiler {
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         // A statement modifier has no block, so its `@_` is the routine's own.
         let needs_at_underscore =
-            !is_statement_modifier && Self::body_uses_legacy_args(then_branch);
+            !is_statement_modifier && self.branch_takes_own_args(cond, then_branch);
         // A bare `if EXPR { ... $^a ... }` whose block has a scalar placeholder
         // receives the condition value as that placeholder (like `-> $a`), so
         // `if 42 { $^a.say }` prints 42. The bind (and the arity failure when the

@@ -1770,11 +1770,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // A `start` block takes no signature, so a placeholder used
                 // directly in it can never be captured: rakudo rejects the
                 // program at compile time, in a routine body as much as in
-                // the mainline (#16303). `%_` is legal in a method.
+                // the mainline (#16303). `%_` is legal in a method, and `@_`
+                // can be the one of the code around (`stray_placeholders`).
                 let arg = if let Some(placeholder) =
                     crate::ast::collect_unattached_placeholders(&body)
                         .into_iter()
-                        .find(|placeholder| placeholder != "%_")
+                        .find(|placeholder| !matches!(placeholder.as_str(), "@_" | "%_"))
                 {
                     return Err(start_block_placeholder_error(&placeholder));
                 } else {
