@@ -1234,6 +1234,10 @@ impl Interpreter {
             self.stack.push(result?);
             return Ok(());
         }
+        if want_ref && let Some(element) = self.element_reference_call(&target, method, &args) {
+            self.stack.push(element);
+            return Ok(());
+        }
         // Two more dispatch shapes that touch no env -- a pure native method on
         // an immutable scalar receiver, and text output to a native
         // `IO::Handle` -- are answered here, before the flatten below, for the

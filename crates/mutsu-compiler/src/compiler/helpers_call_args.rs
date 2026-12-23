@@ -1222,7 +1222,7 @@ impl Compiler {
         let Some(positional) = positional else {
             return;
         };
-        if !matches!(arg, Expr::Index { .. }) {
+        if !matches!(arg, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
             return;
         }
         // Skip back over the post-read ops the argument compile may have
@@ -1239,6 +1239,19 @@ impl Compiler {
             return;
         }
         last -= 1;
+        // A multi-dimensional subscript hands out its leaf's container to any
+        // callee, as it does in the argument list of a named routine.
+        if let OpCode::MultiDimIndex {
+            ndims,
+            is_positional,
+        } = self.code.ops[last]
+        {
+            self.code.ops[last] = OpCode::MultiDimIndexBindRef {
+                ndims,
+                is_positional,
+            };
+            return;
+        }
         let OpCode::Index { is_positional } = self.code.ops[last] else {
             return;
         };

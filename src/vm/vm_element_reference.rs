@@ -95,6 +95,26 @@ impl Interpreter {
         Some(Value::array(elements).with_bound_slice_flag())
     }
 
+    /// The container `$bag.AT-KEY(k)` / `$buf.AT-POS(i)` answers where the
+    /// program asked the call for one (`my $x := $bag.AT-KEY("a")`).
+    // Cost: O(1).
+    pub(crate) fn element_reference_call(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        let is_positional = match method {
+            "AT-POS" => true,
+            "AT-KEY" => false,
+            _ => return None,
+        };
+        let [index] = args else {
+            return None;
+        };
+        self.element_reference(target, index, is_positional)
+    }
+
     /// [`Self::element_reference`] of the target and the index on top of the
     /// stack, which it takes when it answers one.
     // Cost: as `element_reference`.
@@ -139,11 +159,14 @@ impl Interpreter {
         }
         let kind = NativeRefKind::of_buf_class(class);
         let len = crate::value::value_buf::buf_len_or_zero(&attributes);
+        let reference = |i: usize| native_pos_ref(target.clone(), i as i64, kind);
+        if matches!(index.view(), ValueView::Whatever) {
+            return Some(Value::array((0..len).map(reference).collect()));
+        }
         let index = self
             .resolve_generic_range_for_assign(index, len)
             .unwrap_or_else(|| index.clone());
         let index = self.resolve_whatever_index_for_target(index, Some(target));
-        let reference = |i: usize| native_pos_ref(target.clone(), i as i64, kind);
         if let Some(i) = index_to_usize(&index) {
             return Some(reference(i));
         }

@@ -817,6 +817,13 @@ impl Interpreter {
             // the role that returns an lvalue (`self.AT-KEY($k) = v` where
             // AT-KEY hands back a Proxy) is assigned through what it returns.
             ValueView::Mixin(..) => {
+                // A `BagHash` weight has no cell of its own.
+                if let Some(element) =
+                    self.element_reference(&target, &method_args[0], method == "AT-POS")
+                    && let Some(assigned) = self.assign_lvalue_container(&element, value.clone())
+                {
+                    return assigned;
+                }
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();
