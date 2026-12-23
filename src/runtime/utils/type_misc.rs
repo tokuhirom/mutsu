@@ -52,8 +52,8 @@ pub(crate) fn enum_not_instantiable_error(name: &str) -> RuntimeError {
 
 /// Whether `value` is of a built-in type that declares no number at all, so
 /// every numeric coercion of it fails its dispatch: a `Pair`, a bare
-/// `Sub`/`Block`/`Method`/... (#9791), and a bare `Whatever`/`HyperWhatever`
-/// held in a variable (a curried `WhateverCode` is built at parse time and
+/// `Sub`/`Block`/`Method`/`Regex`/... (#9791), a `Promise` or
+/// `Channel`, and a bare `Whatever`/`HyperWhatever` held in a variable (a curried `WhateverCode` is built at parse time and
 /// never reaches an operator as itself).
 // Cost: O(1)
 pub(crate) fn has_no_number(value: &Value) -> bool {
@@ -66,6 +66,10 @@ pub(crate) fn has_no_number(value: &Value) -> bool {
             | ValueView::Sub(_)
             | ValueView::WeakSub(_)
             | ValueView::Routine { .. }
+            | ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(_)
+            | ValueView::Promise(_)
+            | ValueView::Channel(_)
     )
 }
 
