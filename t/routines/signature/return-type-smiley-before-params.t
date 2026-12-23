@@ -1,7 +1,7 @@
 use Test;
 
-# `--> Hash:D[Int:D]` is the same type as `--> Hash[Int:D]:D`: the smiley may
-# precede the parametrization. From Benchmark's
+# `--> Hash:D[Int:D]`: the smiley of a parameterized return type is written
+# before its arguments and named after them. From Benchmark's
 # `sub timethis(... --> Hash:D[Duration:D])` returning `my Duration:D %result`.
 
 plan 3;

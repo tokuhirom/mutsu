@@ -63,6 +63,8 @@ impl Compiler {
             TokenKind::PlusPlus => {
                 // `++($x)` is `++$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                let scope_target = self.scope_name_step_target(expr);
+                let expr = scope_target.as_ref().unwrap_or(expr);
                 if let Some(var) = Self::temp_call_var(expr) {
                     // `++temp $c`: `temp $c` temporizes `$c` (saved for restoration
                     // at scope exit) and yields it as an lvalue, so the `++`
@@ -158,6 +160,8 @@ impl Compiler {
             TokenKind::MinusMinus => {
                 // `--($x)` is `--$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                let scope_target = self.scope_name_step_target(expr);
+                let expr = scope_target.as_ref().unwrap_or(expr);
                 if let Some(var) = Self::temp_call_var(expr) {
                     // `--temp $c`: temporize `$c` then pre-decrement it (see the
                     // `++temp` case above).

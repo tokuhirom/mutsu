@@ -122,18 +122,21 @@ impl Interpreter {
         self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
     }
 
-    /// The first type-parameter argument of the mainline that names no type
-    /// (`my Array[Numerix] $x`), with its line. rakudo rejects it while
+    /// The first type parameterization of the mainline that rakudo refuses
+    /// (`my Array[Numerix] $x`, `my List[Int] $x`), with its line. It does so while
     /// parsing, so it is reported alone, ahead of the CHECK-time list
     /// (#20068). Like the term check, a unit that imports names the walk
     /// cannot see is not judged.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn undeclared_type_arg_mainline(&self, stmts: &[Stmt]) -> Option<(String, i64)> {
+    pub(crate) fn bad_type_args_mainline(
+        &self,
+        stmts: &[Stmt],
+    ) -> Option<(crate::runtime::eval_type_scans::BadTypeArgs, i64)> {
         let mut unseen = UnseenImports::default();
         walk_stmts(&mut unseen, stmts);
         if unseen.found {
             return None;
         }
-        self.first_undeclared_type_arg_in(stmts, &crate::runtime::eval_check::unit_declared_types(stmts).types)
+        self.first_bad_type_args_in(stmts, &crate::runtime::eval_check::unit_declared_types(stmts).types)
     }
 }

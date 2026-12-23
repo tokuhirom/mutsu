@@ -52,11 +52,27 @@ impl OuterWriteScan {
     fn record(&mut self, target: &str, rebinds: bool) {
         if let Some((name, _)) = Compiler::split_outer_name(target)
             .or_else(|| Compiler::split_outers_name(target).map(|name| (name, 0)))
+            .or_else(|| split_enclosing_name(target).map(|name| (name, 0)))
             && !name.starts_with('&')
         {
             *self.names.entry(name).or_default() |= rebinds;
         }
     }
+}
+
+/// The variable a `[sigil]UNIT::name` spelling names, and a
+/// `CALLER::`/`CALLERS::` one, which in an immediate block is the enclosing
+/// scope's (#23397).
+// Cost: O(l), l = the length of the name.
+fn split_enclosing_name(name: &str) -> Option<String> {
+    let (sigil, rest) = match name.as_bytes().first() {
+        Some(b'@' | b'%') => name.split_at(1),
+        _ => ("", name),
+    };
+    let bare = ["UNIT::", "CALLER::", "CALLERS::"]
+        .iter()
+        .find_map(|scope| rest.strip_prefix(scope))?;
+    Some(format!("{sigil}{bare}"))
 }
 
 impl<'ast> Visit<'ast> for OuterWriteScan {
@@ -86,6 +102,15 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
             } => {
                 if let Expr::Var(name) = target.peel_parens() {
                     self.record(name, false);
+                }
+            }
+            // `OUTER::<$x>`, the subscript spelling (#23397). It is read far
+            // more rarely than written, so a read counts too.
+            Expr::IndexAssign { target, index, .. } | Expr::Index { target, index, .. } => {
+                if let Expr::PseudoStash(stash) = target.as_ref()
+                    && let Some(name) = super::pseudo_stash_store::qualified_name(stash, index)
+                {
+                    self.record(&name, false);
                 }
             }
             _ => {}

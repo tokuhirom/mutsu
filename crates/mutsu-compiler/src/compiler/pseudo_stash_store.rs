@@ -1,0 +1,324 @@
+//! Stores through a scope pseudo-package: `CALLERS::<$x> = v`,
+//! `@CALLER::x = ...`, `OUTER::<$x>++`, `UNIT::<@x> = ...` (#23397).
+//!
+//! A pseudo-package names a scope, and `X::<$n>` / `$X::n` are two spellings
+//! of the variable `$n` in it. Each store is therefore one of two things: a
+//! store to a caller frame's variable, which only the run time can reach
+//! (`OpCode::SetCallerVar`), or a store to a lexical this compilation can
+//! name, which compiles as the plain `$OUTER::n` / `$n` store does.
+
+use super::Compiler;
+use crate::ast::{Expr, IndexSpelling};
+use crate::opcode::OpCode;
+use crate::symbol::Symbol;
+use crate::value::Value;
+
+/// Split the sigil a name is compiled with off it: `@`, `%`, `&`, or nothing
+/// for a scalar.
+// Cost: O(1).
+fn split_sigil(name: &str) -> (&str, &str) {
+    match name.as_bytes().first() {
+        Some(b'@' | b'%' | b'&') => name.split_at(1),
+        _ => ("", name),
+    }
+}
+
+/// The key of `STASH::<key>` when it is a literal that spells a sigiled
+/// variable, split into the sigil a compiled name keeps and the bare name.
+// Cost: O(1).
+fn literal_variable_key(index: &Expr) -> Option<(&str, &str)> {
+    let Expr::Literal(lit) = index else {
+        return None;
+    };
+    let key = lit.as_str()?;
+    let (sigil, bare) = match key.as_bytes().first()? {
+        b'$' => ("", &key[1..]),
+        b'@' | b'%' => key.split_at(1),
+        _ => return None,
+    };
+    (!bare.is_empty() && !bare.contains("::")).then_some((sigil, bare))
+}
+
+/// The qualified name (`OUTER::x`, `@CALLERS::x`) that `STASH::<$x>` spells,
+/// for a stash that names one scope or one kind of scope.
+// Cost: O(l), l = the length of the names.
+pub(super) fn qualified_name(stash: &str, index: &Expr) -> Option<String> {
+    let (sigil, bare) = literal_variable_key(index)?;
+    let scope = match stash {
+        "LEXICAL::" => return Some(format!("{sigil}{bare}")),
+        // Only a `*` name is looked up in the dynamic scope, which is what
+        // the plain name does.
+        "DYNAMIC::" if bare.starts_with('*') => return Some(format!("{sigil}{bare}")),
+        "UNIT::" | "OUTERS::" => stash,
+        _ if Compiler::parse_outer_prefix(stash).is_some_and(|(rest, _)| rest.is_empty())
+            || Compiler::parse_caller_prefix(stash).is_some_and(|(rest, _)| rest.is_empty())
+            || Compiler::parse_callers_prefix(stash).is_some_and(|(rest, _)| rest.is_empty()) =>
+        {
+            stash
+        }
+        _ => return None,
+    };
+    Some(format!("{sigil}{scope}{bare}"))
+}
+
+/// `@CALLER::x` as the `CALLER::<@x>` it stands for. The subscript form reads
+/// the frame's own container wherever it is written, so a method call, an
+/// element store or a loop over it reaches the caller's array.
+// Cost: O(l), l = the length of the name.
+pub(super) fn caller_variable_as_subscript(expr: &Expr) -> Option<Expr> {
+    let (sigil, name) = match expr {
+        Expr::Var(name) => ('$', name),
+        Expr::ArrayVar(name) => ('@', name),
+        Expr::HashVar(name) => ('%', name),
+        _ => return None,
+    };
+    let (bare, _) =
+        Compiler::parse_caller_prefix(name).or_else(|| Compiler::parse_callers_prefix(name))?;
+    let stash = &name[..name.len() - bare.len()];
+    if bare.is_empty() || bare.contains("::") {
+        return None;
+    }
+    Some(Expr::Index {
+        target: Box::new(Expr::PseudoStash(stash.to_string())),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(format!(
+            "{sigil}{bare}"
+        )))),
+        is_positional: false,
+        spelling: IndexSpelling::Angle,
+    })
+}
+
+/// The variable a store expression's target subscript spells
+/// (`OUTER::<$x>++`), as the variable expression.
+// Cost: O(l), l = the length of the names.
+fn scalar_subscript_as_variable(expr: &Expr) -> Option<Expr> {
+    let Expr::Index { target, index, .. } = expr else {
+        return None;
+    };
+    let Expr::PseudoStash(stash) = target.as_ref() else {
+        return None;
+    };
+    let name = qualified_name(stash, index)?;
+    (!name.starts_with(['@', '%'])).then_some(Expr::Var(name))
+}
+
+/// `$x` of a caller frame: where the frame is counted from and how.
+struct CallerTarget {
+    sigil: &'static str,
+    bare: String,
+    depth: usize,
+    /// `CALLERS::`: any lexical of the frame, a `*` name of any caller.
+    callers: bool,
+}
+
+impl CallerTarget {
+    // Cost: O(l), l = the length of the name.
+    fn parse(name: &str) -> Option<Self> {
+        let (sigil, rest) = split_sigil(name);
+        let sigil = match sigil {
+            "" => "",
+            "@" => "@",
+            "%" => "%",
+            _ => return None,
+        };
+        let (bare, depth, callers) = match Compiler::parse_caller_prefix(rest) {
+            Some((bare, depth)) => (bare, depth, false),
+            None => {
+                let (bare, depth) = Compiler::parse_callers_prefix(rest)?;
+                (bare, depth, true)
+            }
+        };
+        (!bare.is_empty() && !bare.contains("::")).then_some(Self {
+            sigil,
+            bare,
+            depth,
+            callers,
+        })
+    }
+}
+
+impl Compiler {
+    /// `STASH::<$x> = value` as an expression, when the stash and the key name
+    /// a variable (see [`qualified_name`]). `true` when it was compiled.
+    // Cost: O(s), s = scopes in the chain, plus compiling `value`.
+    pub(super) fn compile_pseudo_stash_store(
+        &mut self,
+        stash: &str,
+        index: &Expr,
+        value: &Expr,
+    ) -> bool {
+        if matches!(value, Expr::IndexBindValue(_)) {
+            return false;
+        }
+        let Some(name) = qualified_name(stash, index) else {
+            return false;
+        };
+        // A lexical no scope known here declares keeps the run-time stash
+        // store.
+        if !name.contains("::") && !name.trim_start_matches(['@', '%']).starts_with('*') {
+            let chain = self.full_scope_chain();
+            if !chain.iter().any(|scope| scope.contains_key(&name)) {
+                return false;
+            }
+        }
+        self.compile_expr(&Expr::AssignExpr {
+            name,
+            expr: Box::new(value.clone()),
+            is_bind: false,
+        });
+        true
+    }
+
+    /// `X::<$x> .= meth`: the store of `meth`'s result to the variable. `true`
+    /// when it was compiled.
+    // Cost: as `compile_pseudo_stash_store`.
+    pub(super) fn compile_pseudo_stash_method_assign(&mut self, target: &Expr, rhs: &Expr) -> bool {
+        let Expr::Index { target, index, .. } = target else {
+            return false;
+        };
+        let Expr::PseudoStash(stash) = target.as_ref() else {
+            return false;
+        };
+        self.compile_pseudo_stash_store(stash, index, rhs)
+    }
+
+    /// `$UNIT::x`'s name as the `OUTER::` chain (or the plain name) that
+    /// reaches the unit's outermost scope from here.
+    // Cost: O(d), d = scopes between here and the unit's.
+    fn unit_name_as_outer(&self, name: &str) -> Option<String> {
+        let (sigil, rest) = split_sigil(name);
+        let bare = rest.strip_prefix("UNIT::")?;
+        // A method body is compiled without the scopes around it.
+        if self.lexically_in_method {
+            return None;
+        }
+        let chain_len = self.enclosing_scopes.len() + self.local_scopes.len();
+        // An EVAL'd unit's outermost scope sits behind a wrapper only its own
+        // mainline knows the place of.
+        let root = match (self.in_eval_lineage, self.enclosing_scopes.is_empty()) {
+            (false, _) => 0,
+            (true, true) => self.unit_root_scope,
+            (true, false) => return None,
+        };
+        let depth = chain_len.checked_sub(root + 1)?;
+        Some(format!("{sigil}{}{bare}", "OUTER::".repeat(depth)))
+    }
+
+    /// Store `value` to a pseudo-package name, leaving the stored variable's
+    /// value on the stack. `true` when `name` was such a name and the store was
+    /// compiled; an `OUTER::` name keeps its own path (`outer_ref`).
+    // Cost: O(s), s = scopes in the chain, plus compiling `value`.
+    pub(super) fn compile_scope_name_store(&mut self, name: &str, value: &Expr) -> bool {
+        if let Some(outer) = self.unit_name_as_outer(name) {
+            self.compile_expr(&Expr::AssignExpr {
+                name: outer,
+                expr: Box::new(value.clone()),
+                is_bind: false,
+            });
+            return true;
+        }
+        let Some(target) = CallerTarget::parse(name) else {
+            return false;
+        };
+        if let Some(lexical) = self.block_caller_name(&target) {
+            self.compile_expr(&Expr::AssignExpr {
+                name: lexical,
+                expr: Box::new(value.clone()),
+                is_bind: false,
+            });
+            return true;
+        }
+        let CallerTarget {
+            sigil,
+            bare,
+            depth,
+            callers,
+        } = target;
+        if sigil.is_empty() {
+            self.compile_expr(value);
+            self.code.emit(OpCode::Dup);
+            let name_idx = self.code.add_constant(Value::str(bare));
+            self.code.emit(OpCode::SetCallerVar {
+                name_idx,
+                depth: depth as u32,
+                callers,
+            });
+            return true;
+        }
+        // An Array or Hash is assigned by storing into it: the frame keeps its
+        // container, whose element type checks the values.
+        let container = match sigil {
+            "@" => Expr::ArrayVar(name[1..].to_string()),
+            _ => Expr::HashVar(name[1..].to_string()),
+        };
+        self.compile_expr(&container);
+        self.compile_expr(value);
+        let name_idx = self.code.add_constant(Value::str_from("STORE"));
+        self.code.emit(OpCode::CallMethod {
+            name_idx,
+            arity: 1,
+            modifier_idx: None,
+            quoted: false,
+            arg_sources_idx: None,
+        });
+        true
+    }
+
+    /// The lexical name a `CALLER::`/`CALLERS::` target has in an immediate
+    /// block, whose caller is the scope around it. For `CALLER::` the read that
+    /// refuses a variable that is not dynamic is emitted first.
+    // Cost: O(s), s = scopes in the chain.
+    fn block_caller_name(&mut self, target: &CallerTarget) -> Option<String> {
+        if target.depth != 1 || !self.in_immediate_block() {
+            return None;
+        }
+        let CallerTarget { sigil, bare, .. } = target;
+        let key = format!("{sigil}{bare}");
+        if !target.callers {
+            self.emit_caller_outer_var_access(key, 1);
+            self.code.emit(OpCode::Pop);
+            return Some(format!("{sigil}OUTER::{bare}"));
+        }
+        if self.outers_declaring_depth(&key).is_none() {
+            // Past the lexical scopes the block's callers are the routine's.
+            return bare.starts_with('*').then_some(key);
+        }
+        Some(format!("{sigil}OUTERS::{bare}"))
+    }
+
+    /// The variable a `++`/`--` of `expr` steps, when `expr` names it through a
+    /// pseudo-package: the subscript spelling as the variable, a unit's or a
+    /// block's caller variable as the lexical it is. The caller variable of a
+    /// routine is read once first, which refuses one that is not dynamic and
+    /// marks this code as reading its caller's frame.
+    // Cost: O(s), s = scopes in the chain.
+    pub(super) fn scope_name_step_target(&mut self, expr: &Expr) -> Option<Expr> {
+        let named = scalar_subscript_as_variable(expr);
+        let variable = named.as_ref().unwrap_or(expr);
+        let Expr::Var(name) = variable else {
+            return None;
+        };
+        if let Some(outer) = self.unit_name_as_outer(name) {
+            return Some(Expr::Var(outer));
+        }
+        let Some(target) = CallerTarget::parse(name) else {
+            return named;
+        };
+        if let Some(lexical) = self.block_caller_name(&target) {
+            return Some(Expr::Var(lexical));
+        }
+        self.compile_expr(variable);
+        self.code.emit(OpCode::Pop);
+        Some(variable.clone())
+    }
+}
+
+/// `name`'s spelling as a method target: see [`caller_variable_as_subscript`].
+/// `VAR` and the like keep the variable form.
+// Cost: O(1) besides the rewrite.
+pub(super) fn method_receiver(target: &Expr, method: Symbol) -> Option<Expr> {
+    if method == crate::sym!("VAR") {
+        return None;
+    }
+    caller_variable_as_subscript(target)
+}

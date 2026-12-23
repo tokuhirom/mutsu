@@ -656,6 +656,9 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         && !quote_literal
         && let Some((r, tc)) = super::type_constraint::parse_type_constraint_expr(rest)
     {
+        if let Some(smiley) = super::type_constraint::smiley_after_type_arguments(rest, r) {
+            return Err(super::super::sub::invalid_param_smiley_error(smiley));
+        }
         // Validate type smiley before proceeding
         super::type_constraint::check_invalid_type_smiley(&Some(tc.clone()))?;
         let (r2, _) = ws(r)?;

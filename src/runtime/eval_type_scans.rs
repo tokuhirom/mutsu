@@ -447,6 +447,14 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
 
 /// Finds the first type argument (`Array[Numerix]`) that names an undeclared
 /// type, in a variable, attribute, parameter or return type.
+/// A type the program parameterizes that rakudo refuses while parsing.
+pub(crate) enum BadTypeArgs {
+    /// `Array[Numerix]`: the argument names no type.
+    Undeclared(String),
+    /// `List[Int]`: the type takes no parameters.
+    NotParametric(String),
+}
+
 pub(super) struct TypeArgs<'a> {
     pub(super) interp: &'a Interpreter,
     /// The type names visible at the statement being walked: those declared
@@ -458,8 +466,10 @@ pub(super) struct TypeArgs<'a> {
     /// The unit's own type names whose declaration is not reached yet: not
     /// visible, even if the registry already holds them.
     pending: HashSet<String>,
+    /// The unit's own classes that take no parameters, declared so far.
+    plain_classes: HashSet<String>,
     captures: Captures,
-    pub(super) found: Option<String>,
+    pub(super) found: Option<BadTypeArgs>,
     /// The line of the statement being walked, and of the argument found.
     line: i64,
     pub(super) found_line: i64,
@@ -478,6 +488,7 @@ impl<'a> TypeArgs<'a> {
             interp,
             visible: declared.difference(own).cloned().collect(),
             pending: own.clone(),
+            plain_classes: HashSet::new(),
             captures: Captures::default(),
             found: None,
             line: 1,
@@ -491,8 +502,41 @@ impl<'a> TypeArgs<'a> {
         {
             self.found = self
                 .interp
-                .first_undeclared_type_arg(tc, &self.visible, &self.pending, &self.captures);
+                .first_undeclared_type_arg(tc, &self.visible, &self.pending, &self.captures)
+                .map(BadTypeArgs::Undeclared);
             self.found_line = self.line;
+            self.check_parametric(tc);
+        }
+    }
+
+    /// Refuses `tc` when a type in it that takes no parameters is given some
+    /// (`List[Int]`, `Array[List[Int]]`).
+    // Cost: O(n), n = the length of `tc`, plus a registry lookup per `[`.
+    fn check_parametric(&mut self, tc: &str) {
+        // A string argument may hold any text.
+        if self.found.is_some() || tc.contains(['"', '\'', '<', '{']) {
+            return;
+        }
+        for (open, _) in tc.match_indices('[') {
+            let head = crate::type_smiley::strip_type_smiley(&tc[..open]);
+            let start = head
+                .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | ':' | '\''))
+                .map_or(0, |at| at + head[at..].chars().next().map_or(1, char::len_utf8));
+            let base = &head[start..];
+            if base.is_empty() || base.starts_with(':') || self.captures.contains(base) {
+                continue;
+            }
+            let own = self.visible.contains(base) || self.pending.contains(base);
+            let plain = if own {
+                self.plain_classes.contains(base)
+            } else {
+                self.interp.is_non_parametric_type(base)
+            };
+            if plain {
+                self.found = Some(BadTypeArgs::NotParametric(base.to_string()));
+                self.found_line = self.line;
+                return;
+            }
         }
     }
 }
@@ -517,6 +561,20 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             self.visible.insert(name);
         }
         match stmt {
+            // A class with a parent or a role may get its parameters from it.
+            Stmt::ClassDecl {
+                parents,
+                does_parents,
+                ..
+            } if parents.is_empty() && does_parents.is_empty() => {
+                self.plain_classes.extend(own.out.classes);
+            }
+            Stmt::ClassDecl { parents, .. } => {
+                for parent in parents {
+                    self.check_parametric(parent);
+                }
+            }
+            Stmt::SubsetDecl { base, .. } => self.check_parametric(base),
             Stmt::VarDecl {
                 type_constraint, ..
             } => self.check(type_constraint.as_deref()),
@@ -552,7 +610,17 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             return;
         }
         let added = expr_captures(expr);
-        Captures::scoped(self, |v| &mut v.captures, added, |v| walk_expr(v, expr));
+        Captures::scoped(
+            self,
+            |v| &mut v.captures,
+            added,
+            |v| {
+                if let Expr::AnonSubParams { return_type, .. } = expr {
+                    v.check(return_type.as_deref());
+                }
+                walk_expr(v, expr)
+            },
+        );
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {

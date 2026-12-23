@@ -184,6 +184,9 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     // A definedness smiley written before the parametrization (`Hash:D[Int:D]`)
     // is the same type as `Hash[Int:D]:D`, the canonical form every type check
     // and `.raku` expects (the `my`/parameter type parser already does this).
+    if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(&annotation, "") {
+        return Err(invalid_param_smiley_error(smiley));
+    }
     annotation = move_smiley_after_parametrization(annotation);
     // A coercion type's empty source is `Any`: `--> Str()` is `Str(Any)`, which is the
     // name `.returns` reports.

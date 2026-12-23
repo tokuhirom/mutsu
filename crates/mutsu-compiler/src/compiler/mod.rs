@@ -1203,6 +1203,7 @@ mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
 mod proto_decl;
+mod pseudo_stash_store;
 mod require_stubs;
 mod static_info;
 mod static_outer;
