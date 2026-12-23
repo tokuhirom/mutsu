@@ -20,10 +20,9 @@ pub(super) fn is_hidden(node: &RakuAstNode, field: &RakuAstField) -> bool {
     node.class == RakuAstClass::Name && field.name == Some(FIELD)
 }
 
-/// The keys that belong to a package or a type, not to a name: `Foo:ver<1>`
-/// is spelled by the declaration's own fields, and `Int:D` is a type smiley.
+/// The keys of a type smiley (`Int:D`), which belong to a type, not to a name.
 fn is_type_key(key: &str) -> bool {
-    matches!(key, "ver" | "auth" | "api" | "D" | "U" | "_")
+    matches!(key, "D" | "U" | "_")
 }
 
 /// One value of a flat name's colonpair.

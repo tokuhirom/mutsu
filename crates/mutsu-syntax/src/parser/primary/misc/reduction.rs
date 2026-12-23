@@ -138,6 +138,8 @@ fn flatten_bracket_op(s: &str) -> String {
     // Handle plain bracket: [op] → flatten(op)
     if first == b'['
         && let Some(end) = find_matching_bracket(s)
+        // `[[+] 1, 2]` is an array of one reduction, not the operator `[+]`.
+        && end + 1 == s.len()
     {
         let inner = &s[1..end];
         return flatten_bracket_op(inner);
@@ -232,7 +234,9 @@ fn is_valid_reduction_op(op: &str) -> bool {
         return true;
     }
     if let Some(stripped) = s.strip_prefix('!')
-        && REDUCTION_OPS.contains(&stripped)
+        && (REDUCTION_OPS.contains(&stripped)
+            || (stripped.starts_with(['(', '∈', '∋', '⊆', '⊇', '⊂', '⊃', '≡'])
+                && is_valid_reduction_op(stripped)))
     {
         return true;
     }
@@ -357,7 +361,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         || r_term.starts_with(';')
         || r_term.starts_with('}')
         || r_term.starts_with(')')
-        || (r.starts_with(',') && is_symbol_op)
+        || (is_symbol_op && (r.starts_with(',') || r_term.starts_with(']')))
         // `[+].^name`: a method-call postfix directly after the `]` applies to the
         // zero-operand reduction (a `..` range operator does not).
         || (is_symbol_op && r.starts_with('.') && !r.starts_with(".."))

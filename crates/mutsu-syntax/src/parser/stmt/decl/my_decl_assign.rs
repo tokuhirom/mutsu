@@ -480,7 +480,9 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         parse_assign_expr_or_comma_no_word_logical(rest)
             .map_err(|e| malformed_initializer(e, rhs_input))?
     } else {
-        expression_no_word_logical(rest).map_err(|e| malformed_initializer(e, rhs_input))?
+        let (rest, expr) =
+            expression_no_word_logical(rest).map_err(|e| malformed_initializer(e, rhs_input))?;
+        crate::parser::stmt::assign::with_block_argument(rhs_input, rest, expr)
     };
     // Detect "two terms in a row" in an initializer (`my $x = 1 1`, `my @a = 1
     // 1`, `my %h = a=>1 2`): a pure-value RHS immediately followed on the same
@@ -553,7 +555,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             ));
             let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers)
                 .map_err(|message| PError::fatal_at(message, input))?;
-            let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;
+            let (rest, stmt) = parse_comma_chained_decls(rest, stmt, s.apply_modifier)?;
             let (rest, stmt) = if s.apply_modifier {
                 consume_scalar_decl_trailing_comma(rest, stmt)?
             } else {
@@ -647,7 +649,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     if let Some(stmt) = rewrite_decl_assignment_or_chain(expr.clone(), base_stmt) {
         let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers.clone())
             .map_err(|message| PError::fatal_at(message, input))?;
-        let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;
+        let (rest, stmt) = parse_comma_chained_decls(rest, stmt, s.apply_modifier)?;
         // For scalar declarations, consume trailing sink expressions (e.g. `my $c = 1, 2, 3;`)
         // Only in statement context (apply_modifier=true). In expression context (e.g.,
         // `(my $x=42,1)`) the comma should be left for the enclosing expression to form a list.
@@ -688,7 +690,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     };
     let stmt = will_decl(stmt, &var_name_for_leave, s.will_phasers.clone())
         .map_err(|message| PError::fatal_at(message, input))?;
-    let (rest, stmt) = parse_comma_chained_decls(rest, stmt)?;
+    let (rest, stmt) = parse_comma_chained_decls(rest, stmt, s.apply_modifier)?;
     // For scalar declarations, consume trailing sink expressions (e.g. `my $c = 1, 2, 3;`)
     // Only in statement context (apply_modifier=true). In expression context (e.g.,
     // `(my $x=42,1)`) the comma should be left for the enclosing expression to form a list.

@@ -85,6 +85,8 @@ impl Interpreter {
             && let Some(target) = self.stack.get(self.stack.len() - 2)
             && vivify_target_is_location(target)
         {
+            let (target, index) = (target.clone(), self.stack.last().cloned());
+            self.vivify_typed_cell(&target, is_positional, index.as_ref())?;
             self.exec_index_autovivify_lazy_op(false, is_positional)?;
             if let Some(location) = self.stack.last().cloned() {
                 self.vivify_typed_hole(&location)?;
@@ -220,6 +222,7 @@ impl Interpreter {
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)
                 .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))
+                .or_else(|| self.take_element_reference(mark.is_positional))
         {
             // Scoped to ONE subscript dispatch; consume it here too so producing
             // a cell instead cannot leak the suppression onto the next one.

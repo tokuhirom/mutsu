@@ -395,6 +395,17 @@ impl PError {
         format!("{}", self)
     }
 
+    /// The error of parsing `part` on its own, placed in `whole`, the longer
+    /// text `part` is a slice of: what follows `part` there is unconsumed too.
+    pub fn within(mut self, whole: &str, part: &str) -> Self {
+        let whole_end = whole.as_ptr() as usize + whole.len();
+        let part_end = part.as_ptr() as usize + part.len();
+        if let Some(remaining) = &mut self.remaining_len {
+            *remaining += whole_end.saturating_sub(part_end);
+        }
+        self
+    }
+
     pub fn consumed_from(&self, total_len: usize) -> Option<usize> {
         self.remaining_len
             .map(|remaining| total_len.saturating_sub(remaining.min(total_len)))

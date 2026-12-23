@@ -145,7 +145,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     // handoff the modifier's keyword is reported as an unexpected second term.
     let (r, first) = {
         let (after_ws, _) = ws(r)?;
-        match crate::parser::primary::container::try_inline_modifier(after_ws, first.clone()) {
+        match crate::parser::primary::container::try_inline_modifier(after_ws, || first.clone()) {
             Some(result) => result?,
             None => (r, first),
         }
@@ -420,11 +420,12 @@ pub fn parse_prefix_as_postfix(input: &str) -> Option<(&str, String)> {
         }
         return Some((&rest[end + '\u{00BB}'.len_utf8()..], op.to_string()));
     }
-    // ["op"]
+    // ["op"] / ['op']
     if let Some(rest) = input.strip_prefix('[')
-        && let Some(rest) = rest.strip_prefix('"')
+        && let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\''))
+        && let Some(rest) = rest.strip_prefix(quote)
     {
-        let end = rest.find('"')?;
+        let end = rest.find(quote)?;
         let op = &rest[..end];
         let rest = &rest[end + 1..];
         let rest = rest.strip_prefix(']')?;

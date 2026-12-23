@@ -91,6 +91,10 @@ pub enum RegexExtension {
         /// against the bare atom, which matches it literally.
         assertion: bool,
         code: Box<RegexCode>,
+        /// The variable was written without the parentheses: `$.x`, `@^w`,
+        /// `<$^w>`. `code` is the variable itself.
+        #[serde(default)]
+        bare: bool,
     },
     /// `$^a`: a placeholder parameter of the enclosing block, interpolated.
     Placeholder { name: String, sequential: bool },

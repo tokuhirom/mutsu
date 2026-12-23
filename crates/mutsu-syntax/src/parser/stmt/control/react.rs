@@ -1,5 +1,20 @@
 use super::*;
 
+/// `react { ... }` alone: a term, whatever operator or modifier follows it.
+// Cost: O(n), n = length of the block.
+pub fn react_block(input: &str) -> PResult<'_, Stmt> {
+    let rest = keyword("react", input).ok_or_else(|| PError::expected("react block"))?;
+    let (rest, _) = ws(rest)?;
+    let (rest, body) = block(rest)?;
+    Ok((
+        rest,
+        Stmt::React {
+            body,
+            blorst: false,
+        },
+    ))
+}
+
 /// Parse `react` block.
 /// Supports both `react { ... }` and `react whenever ... { ... }` (shorthand).
 pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
@@ -21,6 +36,9 @@ pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
     }
     // `react { ... }` block form.
     if let Ok((rest, body)) = block(rest) {
+        if crate::parser::stmt::simple::block_is_operand(rest) {
+            return Err(PError::expected("statement (react is an infix operand)"));
+        }
         // `react { 1 } for 1` (#22962).
         return crate::parser::stmt::same_line_modifier(
             rest,

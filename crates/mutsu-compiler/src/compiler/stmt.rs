@@ -3528,6 +3528,10 @@ impl Compiler {
                     // operand won, at run time (#20102).
                     let choice_topic =
                         !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
+                    // `given @a[0; 1]` and `given $o.list[0]` alias the element
+                    // the subscript names through its own container (#23213).
+                    let element_ref_topic =
+                        !is_copy_topic && !alias_unobservable && self.is_element_loop_source(topic);
                     match topic {
                         _ if choice_topic => self.compile_choice_topic(topic),
                         Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
@@ -3547,6 +3551,7 @@ impl Compiler {
                             self.compile_expr(topic);
                             self.mark_trailing_method_call_as_accessor_ref();
                         }
+                        _ if element_ref_topic => self.compile_element_reference(topic),
                         _ => self.compile_expr(topic),
                     }
                     // `given my $x = EXPR` (a scalar declaration used as the topic)
@@ -3636,6 +3641,7 @@ impl Compiler {
                     // the tag the chosen branch left (or cleared).
                     topic_readonly = !is_copy_topic
                         && !choice_topic
+                        && !element_ref_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);
@@ -5253,7 +5259,16 @@ impl Compiler {
                     }
                 }
             }
-            Stmt::Import { module, tags } => {
+            Stmt::Import { module, tags, arg } => {
+                // The arguments are evaluated at compile time, as the
+                // statement is, and reach nothing.
+                if let Some(arg) = arg {
+                    self.compile_expr(&Expr::PhaserExpr {
+                        kind: crate::ast::PhaserKind::Begin,
+                        body: vec![Stmt::Expr(arg.clone())],
+                    });
+                    self.code.emit(OpCode::Pop);
+                }
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 let tags_idx = if tags.is_empty() {
                     None
@@ -5261,7 +5276,11 @@ impl Compiler {
                     let entries = tags.iter().cloned().map(Value::str).collect::<Vec<Value>>();
                     Some(self.code.add_constant(Value::array(entries)))
                 };
-                self.code.emit(OpCode::ImportModule { name_idx, tags_idx });
+                self.code.emit(OpCode::ImportModule {
+                    name_idx,
+                    tags_idx,
+                    names_only: arg.is_some() && tags.is_empty(),
+                });
             }
             Stmt::No { module, .. } => {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));

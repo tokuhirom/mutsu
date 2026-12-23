@@ -387,6 +387,10 @@ impl Interpreter {
             if crate::runtime::native_attr_ref::is_native_attr_ref_routine(name) {
                 return self.try_native_attr_ref_routine(name, args);
             }
+            // The same for a QuantHash's weight (`Proxy`, #23213).
+            if let Some(result) = self.try_quanthash_elem_ref_routine(name, args) {
+                return Some(result);
+            }
             // The same for a native lexical reference (`IntLexRef`, #11498).
             if let Some(result) = self.try_native_lex_ref_routine(name, args) {
                 return Some(result);
@@ -448,7 +452,10 @@ impl Interpreter {
         // elements, so the exemption is exactly the one-Seq-argument shape.
         let list_is_noop =
             args.len() == 1 && args[0].is_seq_value() && name_sym.with_str(|s| s == "list");
-        if !list_is_noop && let Err(e) = self.reify_map_grep_seq_args(args) {
+        if !list_is_noop
+            && !name_sym.with_str(Self::forwards_to_next_candidate)
+            && let Err(e) = self.reify_map_grep_seq_args(args)
+        {
             return Some(Err(e));
         }
         if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {

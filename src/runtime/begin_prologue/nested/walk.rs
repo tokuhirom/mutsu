@@ -493,9 +493,11 @@ impl Walker<'_> {
                     }
                     return;
                 }
+                let own_scalar = crate::runtime::phasers::ends_with_own_scalar(body);
                 if self.lift(body, Some(&slot), &PhaserKind::Begin) {
                     *expr = match container {
                         Some(var) => Expr::Var(var),
+                        None if own_scalar => Expr::Var(slot),
                         None => slot_read(slot),
                     };
                 }
@@ -505,8 +507,13 @@ impl Walker<'_> {
                 body,
             } => {
                 let slot = next_slot("__init_value_");
+                let own_scalar = crate::runtime::phasers::ends_with_own_scalar(body);
                 if self.lift(body, Some(&slot), &kind.clone()) {
-                    *expr = slot_read(slot);
+                    *expr = if own_scalar {
+                        Expr::Var(slot)
+                    } else {
+                        slot_read(slot)
+                    };
                 } else {
                     walk_expr_mut(self, expr);
                 }

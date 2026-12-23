@@ -173,7 +173,7 @@ impl Parser {
         if !spaced_quantifier {
             self.pos = before_quantifier;
         }
-        let mut quantifier = self.parse_quantifier();
+        let mut quantifier = self.parse_alias_quantifier();
         let mut spaced_separator = false;
         if let Some(quantifier) = &mut quantifier
             && let Some((separator, whitespace_before)) = self.parse_separator()

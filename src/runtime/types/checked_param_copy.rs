@@ -48,7 +48,7 @@ impl Interpreter {
                 Ok(self.lazy_array_value(&list, name))
             } else {
                 let list = crate::gc::Gc::clone(&list);
-                Ok(Value::real_array(self.force_lazy_list_vm(&list)?))
+                Ok(Value::real_array(self.pulling_for_binding(|vm| vm.force_lazy_list_vm(&list))?))
             };
         }
         if let ValueView::Seq(body) = value.view() {
@@ -60,7 +60,7 @@ impl Interpreter {
                 return Ok(value);
             }
             let body = std::sync::Arc::clone(&body);
-            return Ok(Value::real_array(self.reify_seq_body(&body)?));
+            return Ok(Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?));
         }
         if let Some(elements) = self.array_assign_decomposed_instance(&value)? {
             return Ok(elements);

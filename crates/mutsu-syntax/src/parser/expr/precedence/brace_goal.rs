@@ -27,6 +27,14 @@ pub fn stops_expression(op: &str) -> bool {
     ENDS_AT_BRACE.with(std::cell::Cell::get)
 }
 
+/// Whether the expression being parsed ends at a `{`, so that a name before it
+/// cannot take the block. Read only for a name directly followed by a block.
+// Cost: O(1).
+pub fn ends_at_brace() -> bool {
+    CONSULTED.with(|c| c.set(true));
+    ENDS_AT_BRACE.with(std::cell::Cell::get)
+}
+
 /// Whether a memoized parse must be kept apart from one of the same text under
 /// the other goal (`parser::memo`). An entry made before any `{` infix was
 /// consulted holds under both goals.

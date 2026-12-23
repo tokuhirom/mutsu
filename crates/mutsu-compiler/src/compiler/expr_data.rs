@@ -506,8 +506,13 @@ impl Compiler {
                     body_end: 0,
                     site_id,
                 });
+                // As a `:=` source (`$x := BEGIN { ...; $q }`) the body's tail
+                // hands out its container by itself.
+                let is_bind_source = self.rw_tail_branch;
                 self.compile_block_inline(body);
-                self.emit_begin_tail_container(body);
+                if !is_bind_source {
+                    self.emit_begin_tail_container(body);
+                }
                 self.code.patch_body_end(idx);
             }
             _ => self.compile_block_inline(body),

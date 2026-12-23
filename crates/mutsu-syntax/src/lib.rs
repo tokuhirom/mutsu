@@ -47,6 +47,7 @@ pub mod compile_session;
 pub mod compile_time_loader;
 #[doc(hidden)]
 pub mod core_infix_names;
+pub mod core_routine_names;
 #[doc(hidden)]
 pub mod core_type_names;
 #[doc(hidden)]

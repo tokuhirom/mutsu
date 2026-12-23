@@ -206,8 +206,7 @@ pub fn parse_expr_list(input: &str) -> PResult<'_, Vec<Expr>> {
             let is_legitimate_continuation = gap.contains('\n')
                 || r.is_empty()
                 || r.starts_with(';')
-                || r.starts_with('}')
-                || r.starts_with(')')
+                || r.starts_with(['}', ')', ']'])
                 || is_stmt_modifier_keyword(r)
                 || crate::parser::expr::parse_word_logical_op(r).is_some();
             // A completed argument directly followed by another unambiguous
@@ -240,7 +239,7 @@ pub fn parse_expr_list(input: &str) -> PResult<'_, Vec<Expr>> {
         let (r, _) = parse_char(r, ',')?;
         let (r, _) = ws(r)?;
         // Check for end of list
-        if r.starts_with(';') || r.is_empty() || r.starts_with('}') || r.starts_with(')') {
+        if r.starts_with(';') || r.is_empty() || r.starts_with(['}', ')', ']']) {
             return Ok((r, items));
         }
         // Check for statement modifier keywords
@@ -313,8 +312,7 @@ fn parse_io_colon_invocant_stmt<'a>(input: &'a str, method_name: &str) -> PResul
     let args = if rest.is_empty()
         || rest.starts_with(';')
         || rest.starts_with('\n')
-        || rest.starts_with('}')
-        || rest.starts_with(')')
+        || rest.starts_with(['}', ')', ']'])
         || rest.starts_with('#')
         || is_stmt_modifier_keyword(rest)
     {
@@ -339,8 +337,7 @@ fn parse_io_colon_invocant_stmt<'a>(input: &'a str, method_name: &str) -> PResul
             let (r, _) = ws(r)?;
             if r.starts_with(';')
                 || r.is_empty()
-                || r.starts_with('}')
-                || r.starts_with(')')
+                || r.starts_with(['}', ')', ']'])
                 || is_stmt_modifier_keyword(r)
             {
                 break;

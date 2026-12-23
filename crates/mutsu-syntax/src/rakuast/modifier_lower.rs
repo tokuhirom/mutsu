@@ -30,7 +30,12 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     // anyway; the modifier only governs evaluating the statement's (sunk)
     // value, so its operand still runs (#10257). A block-form phaser is the
     // same: it is installed, and runs, whatever the modifier says (#18148).
-    if let Stmt::SubDecl { .. } | Stmt::Phaser { .. } = stmt {
+    // So are a package, an enum and a subset: `class D { } if 0` declares D.
+    // The code of a package's body is what the modifier governs, though, and
+    // `class C { ... } for 1, 2` runs it twice.
+    if (is_compile_time_declaration(&stmt) && !body_runs_code(&stmt))
+        || matches!(stmt, Stmt::Phaser { .. })
+    {
         let value = lower(Modified {
             stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL))),
             condition,
@@ -38,6 +43,22 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
             body: crate::ast::SrcSpan::NONE,
         })?;
         return Ok(Stmt::SyntheticBlock(vec![stmt, value]));
+    }
+    // A lexical one whose body stays under the modifier is still declared when
+    // the modifier skips it: its shell registers here, as the shell of an
+    // `our` one does with the unit's.
+    if is_lexical_class(&stmt) && (condition.is_some() || loop_.is_some()) {
+        let shell = Stmt::NestedTypeShells(vec![crate::ast::NestedTypeShell {
+            packages: Vec::new(),
+            decl: stmt.clone(),
+        }]);
+        let run = lower(Modified {
+            stmt: Box::new(Stmt::SyntheticBlock(vec![stmt])),
+            condition,
+            loop_,
+            body: crate::ast::SrcSpan::NONE,
+        })?;
+        return Ok(Stmt::SyntheticBlock(vec![shell, run]));
     }
     // `has $.x for LIST`: an attribute is composed with its class, so the loop
     // cannot repeat it; the declaration stays and the modifiers only evaluate
@@ -60,6 +81,59 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
         stmt = loop_modifier(modifier, stmt);
     }
     Ok(stmt)
+}
+
+/// Whether `stmt` declares something the compiler installs, which a statement
+/// modifier cannot hold back.
+// Cost: O(1).
+pub fn is_compile_time_declaration(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::SubDecl { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::EnumDecl { .. }
+            | Stmt::SubsetDecl { .. }
+    )
+}
+
+/// Whether `stmt` is a `my` class or role.
+// Cost: O(1).
+fn is_lexical_class(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::ClassDecl {
+            is_lexical: true,
+            ..
+        } | Stmt::RoleDecl {
+            is_lexical: true,
+            ..
+        }
+    )
+}
+
+/// Whether `stmt` is a class or role whose body holds more than declarations.
+// Cost: O(s), s = statements of the body.
+fn body_runs_code(stmt: &Stmt) -> bool {
+    let (Stmt::ClassDecl { body, .. } | Stmt::RoleDecl { body, .. }) = stmt else {
+        return false;
+    };
+    body.iter().any(|member| {
+        !(is_compile_time_declaration(member)
+            || is_attribute_declaration(member)
+            || matches!(
+                member,
+                Stmt::SetLine(..)
+                    | Stmt::MethodDecl { .. }
+                    | Stmt::ProtoDecl { .. }
+                    | Stmt::TokenDecl { .. }
+                    | Stmt::RuleDecl { .. }
+                    | Stmt::ProtoToken { .. }
+                    | Stmt::DoesDecl { .. }
+                    | Stmt::TrustsDecl { .. }
+                    | Stmt::Use { .. }
+            ))
+    })
 }
 
 /// Whether `stmt` is an attribute declaration: one alone, a list of them, or

@@ -15,11 +15,11 @@ const ATTRIBUTES: &str = "attribute-group-members";
 // Cost: O(a), a = total size of the attribute declarations and their expressions.
 pub(super) fn to_signature(
     names: &NameScope,
+    common_type: Option<&str>,
     attributes: &[Stmt],
 ) -> Result<RakuAstNode, ParseFailure> {
     let mut parameters = Vec::with_capacity(attributes.len());
     let mut members = Vec::with_capacity(attributes.len());
-    let mut common_type: Option<&str> = None;
     for attribute in attributes {
         let Stmt::HasDecl {
             name,
@@ -27,17 +27,12 @@ pub(super) fn to_signature(
             is_public,
             is_alias,
             type_constraint,
+            type_smiley,
             ..
         } = attribute
         else {
             return Err(unsupported("grouped attribute declaration"));
         };
-        if let Some(ty) = type_constraint.as_deref() {
-            if common_type.is_some_and(|common| common != ty) {
-                return Err(unsupported("grouped attributes with different types"));
-            }
-            common_type = Some(ty);
-        }
         let spelling = if *is_alias {
             format!("{sigil}{}", name.resolve())
         } else {
@@ -52,13 +47,22 @@ pub(super) fn to_signature(
             class: C::ParameterTargetVar,
             fields: vec![leaf_field(Some("name"), Item::str(spelling))],
         };
+        let mut parameter = Vec::with_capacity(3);
+        if common_type.is_none()
+            && let Some(ty) = type_constraint
+        {
+            let ty = match type_smiley {
+                Some(smiley) => format!("{ty}:{smiley}"),
+                None => ty.clone(),
+            };
+            parameter.push(node_field(Some("type"), build_type_node(names, &ty)?));
+        }
+        parameter.push(node_field(Some("target"), target));
+        parameter.push(leaf_field(Some("optional"), Item::truth(false)));
         parameters.push(Item::rakuast(Box::new(RakuAstNode {
             origin: Default::default(),
             class: C::Parameter,
-            fields: vec![
-                node_field(Some("target"), target),
-                leaf_field(Some("optional"), Item::truth(false)),
-            ],
+            fields: parameter,
         })));
         let Some(member) = super::attribute_decl::view_node(names, attribute)? else {
             return Err(unsupported("grouped attribute declaration"));
@@ -173,9 +177,26 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         };
         attributes.push(super::attribute_decl::lower(names, member)?);
     }
+    // The list's own type is the one every member has.
+    let common_type = match attributes.first() {
+        Some(Stmt::HasDecl {
+            type_constraint: Some(ty),
+            type_smiley,
+            ..
+        }) if node.fields.iter().any(|field| field.name == Some("type")) => {
+            Some(match type_smiley {
+                Some(smiley) => format!("{ty}:{smiley}"),
+                None => ty.clone(),
+            })
+        }
+        _ => None,
+    };
     super::conditional_lower::lower_parsed(
         names,
-        crate::ast::parsed::ParsedStmt::AttributeGroup(attributes),
+        crate::ast::parsed::ParsedStmt::AttributeGroup {
+            common_type,
+            members: attributes,
+        },
     )
 }
 

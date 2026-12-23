@@ -1138,7 +1138,7 @@ impl Interpreter {
     /// ([`Self::held_slot_scalar_type`]) when the source is a slot of `code`,
     /// else the by-name record (ADR-21148).
     // Cost: as `held_slot_scalar_type`, or the by-name probe.
-    fn bind_source_scalar_type(
+    pub(super) fn bind_source_scalar_type(
         &self,
         code: &CompiledCode,
         bind_source_slot: Option<u32>,

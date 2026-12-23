@@ -346,7 +346,7 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> bool {
-        super::vm_call_eligibility::is_light_call_eligible(cf, name)
+        super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && !Self::passes_unshared_container_by_name(args)
             && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
     }

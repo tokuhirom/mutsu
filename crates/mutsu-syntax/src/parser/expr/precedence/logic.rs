@@ -511,7 +511,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         crate::parser::stmt::assign::strip_atomic_compound_assign(r)
     {
         let target = unwrap_grouped_lvalue(expr.clone());
-        if crate::parser::expr::is_atomic_elem_target(&target) {
+        if crate::parser::expr::is_atomic_elem_target(&target) || matches!(target, Expr::Var(_)) {
             let (r2, _) = ws(after_atomic)?;
             let (r2, rhs) = item_expr(r2, mode)?;
             return Ok((
@@ -550,6 +550,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 
     let r = &r[eq_len..];
     let (r, _) = ws(r)?;
+    let after_equals = r;
     // Item assignment (`=`) to a bare scalar variable binds TIGHTER than the
     // comma operator, so an embedded `$x = 1, 2` parses as `($x = 1), 2`. List
     // assignment to an `@`/`%` container — and the parenthesized list-lvalue form
@@ -579,6 +580,22 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     // parentheses of a target the statement parser writes through
     // (`(-$x) = 5`), which builds the assignment node from it as written.
     if !crate::rakuast::is_expression_assign_target(&expr) {
+        // `$x = %c<a> // %c<b> = 2`, `1 && $s = 2 orelse 3`: a tight logical
+        // writes through the operand it answers, and what follows the
+        // assignment is not part of it.
+        if matches!(
+            &expr,
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                ..
+            }
+        ) {
+            let (r, rhs) = item_expr(after_equals, mode)?;
+            return Ok((
+                r,
+                crate::parser::stmt::assign::written_assignment(expr, rhs),
+            ));
+        }
         if crate::rakuast::is_callable_lvalue_assign_target(&expr)
             || crate::rakuast::is_item_assign_target(&expr)
         {

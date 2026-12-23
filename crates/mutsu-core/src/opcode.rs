@@ -1282,6 +1282,20 @@ impl StaticArgTypes {
     }
 }
 
+/// What [`OpCode::AssignThroughTargets`] finds on the stack.
+#[derive(Debug, Clone, Copy, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ThroughSource {
+    /// `[targets, result] → [result]`: a hyper operator.
+    Hyper,
+    /// `[targets, result, right] → [slots]`: a compound hyper operator whose
+    /// right side sets the length (`«+=«`) and may cycle the targets, each
+    /// step applying the operator to the updated slot.
+    Cycled(Symbol),
+    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
+    Meta,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -3133,6 +3147,11 @@ pub enum OpCode {
     /// and a lone lazy element keeps the list lazy. See
     /// [`Self::MakeRealArray`] for the `[...]` form.
     MakeArray(u32),
+    /// [`Self::MakeArray`] for the list a `for` loop that writes its items runs
+    /// over (`for $buf[0], $buf[1] { $_ = 9 }`): a reference to a `Buf` element
+    /// or a QuantHash weight stays one, where every other list literal takes
+    /// the value it reads (#23213).
+    MakeArrayOfRefs(u32),
     /// Like MakeArray but creates a true Array (from [...] literals) instead of a List.
     MakeRealArray(u32),
     /// Like MakeRealArray but never flattens a single element (from `[x,]` trailing comma).
@@ -5079,6 +5098,18 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
     },
+    /// Settle the left side of an element-wise assignment that is not a plain
+    /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
+    /// before the operator reads them. Stack: `[left] → [targets]`. `hyper`
+    /// keeps an `Array` or a `Hash` as the structure a hyper operator descends
+    /// into; `X`/`Z` get a flat List of containers.
+    // Cost: O(e), e = elements of the left side.
+    AssignTargets { hyper: bool },
+    /// Store an element-wise assignment's results through the targets
+    /// [`Self::AssignTargets`] settled, leaving the expression's value. See
+    /// [`ThroughSource`] for the stack each source takes.
+    // Cost: O(r), r = leaves of the result.
+    AssignThroughTargets(ThroughSource),
 
     // -- List-associative n-ary MetaOp (X/Z chained: `a X b X c`) --
     // Pops `count` operands off the stack and combines them in a single
@@ -5507,9 +5538,12 @@ pub enum OpCode {
     /// `import Module :TAGS`: import the exports of an already-loaded module.
     /// Stack: `[] → []`. Operands as [`Self::UseModule`]; runs the runtime
     /// `import_module`.
+    /// `names_only` marks `import M ARGS` without a tag, which imports
+    /// nothing from a module that has to exist.
     ImportModule {
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     },
     /// `no Module` / `no pragma`. Stack: `[] → []`. The operand is the
     /// constant-pool index of the name; the runtime `no_module` switches a
@@ -16705,6 +16739,23 @@ pub struct NamedCallPlan {
     pub uses_arg_array: bool,
     /// Number of positional (non-named) parameters, for arity errors.
     pub positional_count: usize,
+    /// Whether `params` has a [`LightParamBind::NamedSlurpy`].
+    pub named_slurpy: bool,
+}
+
+impl NamedCallPlan {
+    /// Whether a parameter other than a `*%o` takes the named argument `key`.
+    // Cost: O(p), p = parameters and their aliases.
+    pub fn takes_named(&self, key: &str) -> bool {
+        self.params.iter().any(|pb| match pb {
+            LightParamBind::Named(n) => {
+                n.match_key == key
+                    || n.alias_keys.iter().any(|k| k == key)
+                    || n.outer_alias_keys.iter().any(|k| k == key)
+            }
+            LightParamBind::Positional(_) | LightParamBind::NamedSlurpy { .. } => false,
+        })
+    }
 }
 
 /// One parameter's bind entry in a [`NamedCallPlan`].
@@ -16713,6 +16764,14 @@ pub struct NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
+    /// A plain `*%o` ([`FastParamCheck::is_plain_slurpy`]): it takes the named
+    /// arguments no other parameter does.
+    NamedSlurpy {
+        /// The parameter's locals slot, when it has one.
+        slot: Option<usize>,
+        /// Whether the bound Hash must also be written into the overlay env.
+        needs_env: bool,
+    },
 }
 
 /// Per-positional-parameter entry of a [`NamedCallPlan`] (mixed signatures).
@@ -17068,15 +17127,22 @@ impl FastParamCheck {
         {
             return None;
         }
-        let plain = |pd: &ParamDef, sigil: char| {
-            let mut bare = pd.clone();
-            bare.slurpy = false;
-            pd.slurpy && Self::light_aggregate_sigil(&bare) == Some(sigil)
-        };
+        let plain = Self::is_plain_slurpy;
         match tail {
             [one] if plain(one, '@') || plain(one, '%') => Some(1),
             [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
             _ => None,
+        }
+    }
+
+    /// Whether `pd` is a slurpy `*@x` / `*%x` (its `sigil`) that is plain as
+    /// [`Self::light_aggregate_sigil`] means it.
+    // Cost: O(1), plus a copy of a slurpy parameter's definition.
+    pub fn is_plain_slurpy(pd: &ParamDef, sigil: char) -> bool {
+        pd.slurpy && {
+            let mut bare = pd.clone();
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some(sigil)
         }
     }
 
@@ -17653,7 +17719,12 @@ impl CompiledFunction {
         &mut self,
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
-        if self.param_defs.is_empty() || !self.param_defs.iter().any(|pd| pd.named) {
+        let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
+        if !self
+            .param_defs
+            .iter()
+            .any(|pd| pd.named || named_slurpy(pd))
+        {
             return;
         }
         let slot_of = |name: &str| self.code.locals.iter().position(|n| n == name);
@@ -17669,6 +17740,14 @@ impl CompiledFunction {
         let deferrable =
             crate::opcode::default_prologue_scan::light_named_default_deferrable(&self.param_defs);
         for (pd_idx, pd) in self.param_defs.iter().enumerate() {
+            if named_slurpy(pd) {
+                let slot = slot_of(&pd.name);
+                params.push(LightParamBind::NamedSlurpy {
+                    slot,
+                    needs_env: needs_env_of(slot),
+                });
+                continue;
+            }
             if !pd.named {
                 positional_count += 1;
                 let slot = slot_of(&pd.name);
@@ -17788,6 +17867,7 @@ impl CompiledFunction {
             params,
             uses_arg_array: self.code.locals.iter().any(|n| n == "@_"),
             positional_count,
+            named_slurpy: self.param_defs.iter().any(named_slurpy),
         }));
     }
 
