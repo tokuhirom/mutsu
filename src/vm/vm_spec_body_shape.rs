@@ -336,7 +336,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             cell: false,
             ..
         } => SOp::IndexRecv(*is_positional),
-        OpCode::Itemize => SOp::Itemize,
+        OpCode::Itemize | OpCode::ItemizeArg => SOp::Itemize,
         // `{$k}:exists` / `{$k}:!exists`: no argument, no zen, no secondary
         // adverb, an associative subscript.
         OpCode::ExistsIndexAdv(flags)
