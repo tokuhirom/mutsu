@@ -285,7 +285,7 @@ impl Interpreter {
     pub(crate) fn is_non_parametric_type(&self, name: &str) -> bool {
         !is_parametric_builtin_type_name(name)
             && !self.types.is_role(name)
-            && !self.is_container_subclass(name)
+            && !self.is_parametric_container_subclass(name)
             && (is_non_parametric_builtin_type_name(name)
                 || self.types.has_class(name)
                 || self.is_declared_package(name))
@@ -330,14 +330,25 @@ impl Interpreter {
 
 
     pub(crate) fn is_container_subclass(&self, name: &str) -> bool {
-        self.is_container_subclass_seen(name, &mut Vec::new())
-    }
-
-    fn is_container_subclass_seen(&self, name: &str, seen: &mut Vec<String>) -> bool {
         const CONTAINER_TYPES: &[&str] = &[
             "Hash", "Array", "Map", "List", "Bag", "Set", "Mix", "BagHash", "SetHash", "MixHash",
             "Seq",
         ];
+        self.is_subclass_of_any(name, CONTAINER_TYPES, &mut Vec::new())
+    }
+
+    /// Whether a user-declared class inherits `^parameterize` from a container
+    /// that has one. `List`, `Seq` and `Map` have none.
+    // Cost: O(c), c = classes in the parent chain.
+    fn is_parametric_container_subclass(&self, name: &str) -> bool {
+        const PARAMETRIC: &[&str] = &[
+            "Hash", "Array", "Bag", "Set", "Mix", "BagHash", "SetHash", "MixHash",
+        ];
+        self.is_subclass_of_any(name, PARAMETRIC, &mut Vec::new())
+    }
+
+    // Cost: O(c * b), c = classes in the parent chain, b = `bases`.
+    fn is_subclass_of_any(&self, name: &str, bases: &[&str], seen: &mut Vec<String>) -> bool {
         let Some((key, parents)) = self.types.resolved_class_parents(name) else {
             return false;
         };
@@ -346,8 +357,7 @@ impl Interpreter {
         }
         seen.push(key);
         parents.iter().any(|parent| {
-            CONTAINER_TYPES.contains(&parent.as_str())
-                || self.is_container_subclass_seen(parent, seen)
+            bases.contains(&parent.as_str()) || self.is_subclass_of_any(parent, bases, seen)
         })
     }
 

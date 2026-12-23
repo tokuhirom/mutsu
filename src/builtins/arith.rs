@@ -12,6 +12,7 @@ mod add_sub;
 mod int_ops;
 mod mul_div_mod;
 mod pow_negate;
+mod product;
 pub(crate) mod range;
 mod rat;
 mod succ;
@@ -28,6 +29,7 @@ pub(crate) use int_ops::{
     BitOp, bool_bitop, int_abs, int_abs_value, int_bitneg, int_bitop, int_cmp, int_div, int_gcd,
     int_lcm, int_mod_i64, int_negate, int_operand, int_shift_left, int_shift_right, int_to_base,
 };
+pub(crate) use product::int_product;
 pub(crate) use succ::{value_pred, value_succ};
 
 /// `.sqrt` of a real number as a machine float: the one routine every form

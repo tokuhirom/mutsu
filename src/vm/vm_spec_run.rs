@@ -17,6 +17,7 @@
 
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STORES, SpecBody};
 use super::vm_spec_exec::{RunEnd, SpecRun};
+use super::vm_spec_target::SpecTarget;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -24,10 +25,15 @@ use std::sync::atomic::Ordering::Relaxed;
 /// frame that continues it seeds these `my` values into their local slots,
 /// pushes the value stack, and runs the body from op `ip`.
 #[derive(Debug)]
+// Boxed wherever it travels: every call moves the `Option` through the plan
+// replay and the frames, and only a stopped body fills it.
 pub(crate) struct SpecResume {
     pub(super) ip: usize,
     pub(super) stack: Vec<Value>,
     pub(super) locals: Vec<(u32, Value)>,
+    /// The values of the scalar parameters the body stores into: the frame
+    /// stores each as the body's own assignment would.
+    pub(super) seed_stores: Vec<(u32, Value)>,
     /// The body stopped right after a call whose callee left writebacks
     /// for the caller's frame: the frame applies them first.
     pub(super) drain: bool,
@@ -59,7 +65,7 @@ impl Drop for SpecStores {
 
 impl SpecStores {
     // Cost: O(1).
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             len: 0,
             items: std::mem::ManuallyDrop::new(std::array::from_fn(|_| (u32::MAX, Value::NIL))),
@@ -98,7 +104,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
         lean_args: &mut Option<bool>,
-        resume: &mut Option<SpecResume>,
+        resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
         if !super::vm_spec_tier::spec_tier_enabled()
             || !plan.lean
@@ -127,8 +133,12 @@ impl Interpreter {
         let spec = match plan.spec.get() {
             Some(spec) => spec?,
             None if settled => plan.spec.get_or_compile(|| {
-                let compiled =
-                    super::vm_spec_body::SpecBody::compile(def, cc, body_code, plan.owner, args);
+                let compiled = super::vm_spec_body::SpecBody::compile(
+                    SpecTarget::method(plan),
+                    cc,
+                    body_code,
+                    args,
+                );
                 match &compiled {
                     Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
                     None => {
@@ -181,9 +191,10 @@ impl Interpreter {
         let mut stores = SpecStores::new();
         let run = SpecRun {
             spec,
-            plan,
+            target: SpecTarget::method(plan),
             cc,
             body: body_code,
+            fns: def.compiled_fns.as_deref(),
             receiver: target,
             args,
         };
@@ -277,18 +288,21 @@ impl Interpreter {
         callable_id
     }
 
-    /// No positional parameter's type looks at more than the argument's kind
+    /// No parameter's type default is resolved per call
+    /// (`vm_type_default_param`), and no positional one's type looks at more than the argument's kind
     /// or class: none is a subset (a `where` on the value), a coercion or a
     /// parameterized type. With `SpecBody::kinds_fix_arg_gate`, one passing
     /// argument gate holds for every later call with the same entry kinds.
     // Cost: O(p), p = parameters.
-    fn param_types_fix_arg_gate(&self, def: &crate::runtime::MethodDef) -> bool {
+    pub(super) fn param_types_fix_arg_gate(&self, def: &crate::runtime::MethodDef) -> bool {
         let subsets = &self.types.registry().subsets;
-        def.param_defs.iter().all(|pd| {
-            pd.where_constraint.is_none()
+        def.param_defs.iter().enumerate().all(|(idx, pd)| {
+            super::vm_type_default_param::type_default_site(def, idx).is_none()
+                && pd.where_constraint.is_none()
                 && pd.type_constraint.as_deref().is_none_or(|t| {
                     let root = t.split(':').next().unwrap_or(t);
-                    !t.contains(['(', '[', '{']) && !subsets.contains_key(root)
+                    // `UInt` looks at the value.
+                    !t.contains(['(', '[', '{']) && root != "UInt" && !subsets.contains_key(root)
                 })
         })
     }
@@ -302,11 +316,17 @@ impl Interpreter {
     pub(super) fn spec_return_value(
         &mut self,
         spec: &SpecBody,
-        plan: &super::vm_method_call_plan::MethodCallPlan,
+        target: SpecTarget<'_>,
         cc: &CompiledCode,
         v: Value,
     ) -> Option<Value> {
         use super::vm_spec_body::{SpecReturn, kind_fixes_type_check};
+        // A sub's frame decides whether a returned container reaches the
+        // caller or its value does (ADR-20111).
+        if !target.receiver && matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_))
+        {
+            return None;
+        }
         match spec.ret {
             SpecReturn::Plain => return Some(v),
             SpecReturn::Nil => return Some(Value::NIL),
@@ -316,7 +336,7 @@ impl Interpreter {
         if spec.ret_kinds.iter().any(|k| k.load(Relaxed) == kind) {
             return Some(v);
         }
-        let root = plan
+        let root = target
             .def
             .return_type
             .as_deref()
@@ -327,7 +347,7 @@ impl Interpreter {
             return None;
         }
         let checked = self
-            .finalize_planned_return(cc, &plan.def, plan.owner, Ok(v))
+            .finalize_planned_return(cc, target.def, target.owner, Ok(v))
             .ok()?;
         if let Some(free) = spec.ret_kinds.iter().find(|k| k.load(Relaxed) == 0) {
             free.store(kind, Relaxed);
@@ -475,7 +495,7 @@ fn spec_resume_frame_ok(
 pub(super) fn apply_spec_resume(
     vm: &mut Interpreter,
     code: &CompiledCode,
-    resume: Option<SpecResume>,
+    resume: Option<Box<SpecResume>>,
 ) -> usize {
     let Some(resume) = resume else {
         return 0;
@@ -502,6 +522,13 @@ pub(super) fn apply_spec_resume(
         if let Some(local) = vm.locals.get_mut(idx) {
             *local = value;
         }
+    }
+    for (slot, value) in resume.seed_stores {
+        // The slot may hold the cell a closure shares and have an env mirror,
+        // which the assignment's own op writes. The body checked the value
+        // against the parameter's type, so the store cannot fail on it.
+        vm.stack.push(value);
+        let _ = vm.exec_set_local_op(code, slot);
     }
     vm.stack.extend(resume.stack);
     if let Some(state) = resume.for_resume {

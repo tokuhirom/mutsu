@@ -23,7 +23,7 @@ use crate::value::{ArrayData, ArrayKind};
 /// The node of a plain untyped Array: no element type, default, shape,
 /// lazy tail or composed role.
 // Cost: O(1).
-fn plain_array_node(v: &Value) -> Option<crate::gc::Gc<ArrayData>> {
+pub(super) fn plain_array_node(v: &Value) -> Option<crate::gc::Gc<ArrayData>> {
     match v.view() {
         ValueView::Array(gc, ArrayKind::Array)
             if gc.value_type.is_none()

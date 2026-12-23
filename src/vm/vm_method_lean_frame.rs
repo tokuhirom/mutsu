@@ -249,6 +249,8 @@ impl Interpreter {
                     true,
                     def.named_fast(idx),
                 )
+                || (crate::vm::vm_named_param_keys::named_arg_value(pd, args).is_none()
+                    && self.omitted_type_default(def, idx).is_some())
         });
         if !named_ok {
             return false;
@@ -278,6 +280,9 @@ impl Interpreter {
                 return crate::vm::vm_light_aggregate_params::light_aggregate_arg_admitted(
                     sigil, a,
                 );
+            }
+            if crate::opcode::FastParamCheck::is_copied_array(pd) {
+                return crate::vm::vm_light_aggregate_params::copied_array_arg_admitted(a);
             }
             match pd.type_constraint.as_deref() {
                 None => self.light_arg_is_any(a),
@@ -313,7 +318,7 @@ impl Interpreter {
         call: &LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
-        resume: Option<super::vm_spec_run::SpecResume>,
+        resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
@@ -327,7 +332,7 @@ impl Interpreter {
         call: &LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
-        resume: Option<super::vm_spec_run::SpecResume>,
+        resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         // ADR-0100, as in the general binder.
         crate::guard_native_stack!(
@@ -409,6 +414,7 @@ impl Interpreter {
         let mut args = args;
         let mut next_arg = 0usize;
         let mut light_aggregate_binds: Vec<(usize, Option<String>)> = Vec::new();
+        let mut copied_arrays: Vec<usize> = Vec::new();
         for (idx, param_name) in param_storage.iter().enumerate() {
             let pd = method_def.param_defs.get(idx);
             if pd.is_some_and(|pd| pd.is_invocant) {
@@ -426,7 +432,7 @@ impl Interpreter {
             // fast binders' shared named arm writes the attribute and gives
             // the value the frame's local starts from.
             if let Some(pd) = pd.filter(|pd| pd.named) {
-                let (val, _) = self.bind_named_param_fast(
+                let (val, outcome) = self.bind_named_param_fast(
                     owner_sym,
                     method_def,
                     idx,
@@ -439,6 +445,14 @@ impl Interpreter {
                             hint: attr_slots,
                         }),
                 );
+                // The gate admits no other deferred default.
+                let val = match outcome {
+                    super::vm_named_param_bind::NamedParamBind::DeferredDefault => {
+                        super::vm_type_default_param::admitted_type_default(method_def, idx)
+                            .unwrap_or(val)
+                    }
+                    _ => val,
+                };
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
                 continue;
             }
@@ -457,6 +471,9 @@ impl Interpreter {
                         param_values.len(),
                         &mut light_aggregate_binds,
                     )
+                } else if pd.is_some_and(crate::opcode::FastParamCheck::is_copied_array) {
+                    copied_arrays.push(param_values.len());
+                    crate::vm::vm_light_aggregate_params::copied_array_value(val)
                 } else {
                     self.itemize_method_param(method_def, idx, val)
                 };
@@ -474,6 +491,11 @@ impl Interpreter {
             cc.static_name_lookup || cc.needs_reflective_capture,
         );
         self.finish_light_aggregate_binds(&param_values, &light_aggregate_binds);
+        for i in copied_arrays {
+            let (name, sym, ref val) = param_values[i];
+            let val = val.clone();
+            self.bind_light_aggregate_constraint(name, sym, &val);
+        }
         self.dispatch.discard_pending_call_arg_sources();
         self.install_method_capture_fast(cc, method_def);
         self.mark_fast_method_params_readonly(method_def);
