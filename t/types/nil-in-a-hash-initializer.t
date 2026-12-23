@@ -3,7 +3,7 @@ use Test;
 # A `Nil` in what is assigned to a hash becomes what the hash's elements reset
 # to, and every declaration checks its initializer's keys and values (#23288).
 
-plan 38;
+plan 45;
 
 my $str = "b";
 
@@ -109,4 +109,21 @@ throws-like { Hash[Int].new((a => Nil, b => "x")) }, X::TypeCheck::Assignment, '
     ok %h<a> === Nil, 'is default(Nil) keeps a Nil of the initializer';
     %h = a => Nil, b => Nil;
     ok %h<b> === Nil, '... and of an assignment';
+}
+
+# Anonymous hashes and arrays of one expression are separate containers.
+{
+    my @h = (my % is default(42)),
+            (my % is default(42) = o => 768),
+            (my % is default(Nil)),
+            (my Int %{Str:D} is default(7));
+    is @h[0]<o>, 42, 'an anonymous hash before one with an initializer';
+    is @h[1]<o>, 768, '... the one with the initializer';
+    ok @h[2]<o> === Nil, '... one after it';
+    is @h[3]<o>, 7, '... and a typed one';
+    @h[0]<o>++;
+    is @h.map(*.elems).join(','), '1,1,0,0', '... none shares its elements';
+    my @a = (my @ is default(3)), (my @ is default(4) = 1, 2), (my @ is default(5));
+    is @a.map(*[5]).join(','), '3,4,5', 'anonymous arrays keep their own defaults';
+    is @a.map(*.elems).join(','), '0,2,0', '... and elements';
 }
