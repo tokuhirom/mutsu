@@ -8,6 +8,7 @@ use crate::parser::parse_result::PResult;
 use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
 use super::hyper_spelling::{parse_hyper_func_op, parse_hyper_op};
 use super::meta_bracket::block_newline_terminates;
+use super::reverse_assoc::{ReverseLevel, reversed_infix};
 
 /// `TARGET »=» VALUE` as written: kept in its RakuAST shape for the conversion
 /// when the target is a literal list of lvalues, lowered at once otherwise
@@ -147,7 +148,10 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
 /// String concatenation: ~
 pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -214,6 +218,16 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
                 continue;
             }
         }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::Concatenation,
+            &replication_expr,
+        )? {
+            rest = new_rest;
+            continue;
+        }
         if let Some((op, len)) = parse_pure_concat_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);
             let rest_before_op = r;
@@ -259,7 +273,10 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
 /// These bind tighter than ~ (concatenation) but looser than + (additive).
 pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = additive_expr(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -268,6 +285,16 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
         }
         if block_newline_terminates(input, rest, r, &left) {
             break;
+        }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::Replication,
+            &additive_expr,
+        )? {
+            rest = new_rest;
+            continue;
         }
         if let Some((op, len)) = parse_replication_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);
