@@ -8,6 +8,7 @@ pub mod fast_param_check;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
+pub mod subscript_target_sites;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -8274,6 +8275,10 @@ pub struct CompiledCode {
     /// The ops that store a modified element back, sorted (see
     /// `opcode/compound_store_sites.rs`).
     pub compound_store_sites: Vec<u32>,
+    /// Per positional subscript op whose target may be a value no container
+    /// holds, what the target is, sorted by op index (see
+    /// `opcode/subscript_target_sites.rs`).
+    pub subscript_target_sites: Vec<(u32, u32)>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -10211,6 +10216,7 @@ impl CompiledCode {
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
             compound_store_sites: Vec::new(),
+            subscript_target_sites: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,

@@ -61,6 +61,17 @@ impl Interpreter {
             return Ok(());
         }
 
+        // `Any:U.AT-POS` takes one index.
+        if is_positional
+            && let Some(name) = target.package_symbol()
+            && !dims.iter().any(dim_is_multi)
+        {
+            return Err(crate::vm::vm_type_subscript::multi_dim_type_object_error(
+                name,
+                dims.len(),
+            ));
+        }
+
         // A role-punned Positional value is represented as a Mixin and does
         // not expose its storage to the ordinary array-walking reader.  Its
         // AT-POS method is the source of truth, including for a DataFrame-like

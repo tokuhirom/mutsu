@@ -90,6 +90,7 @@ impl Encode for CompiledCode {
             unit_mainline,
             owed_arg_masks,
             compound_store_sites,
+            subscript_target_sites,
             declared_in_block,
             unit_hidden_lexicals,
             reads_args_array,
@@ -302,6 +303,7 @@ impl Encode for CompiledCode {
         unit_mainline.encode(encoder)?;
         owed_arg_masks.encode(encoder)?;
         compound_store_sites.encode(encoder)?;
+        subscript_target_sites.encode(encoder)?;
         declared_in_block.encode(encoder)?;
         unit_hidden_lexicals.is_some().encode(encoder)?;
         if let Some(hidden) = unit_hidden_lexicals {
@@ -489,6 +491,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             unit_mainline: Decode::decode(decoder)?,
             owed_arg_masks: Decode::decode(decoder)?,
             compound_store_sites: Decode::decode(decoder)?,
+            subscript_target_sites: Decode::decode(decoder)?,
             declared_in_block: Decode::decode(decoder)?,
             unit_hidden_lexicals: if bool::decode(decoder)? {
                 Some(std::sync::Arc::new(decode_set(decoder)?))

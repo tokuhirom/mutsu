@@ -363,6 +363,10 @@ impl Interpreter {
                     crate::runtime::utils::value_to_list(&t)
                 };
                 Value::real_array(items)
+            } else if subscript_is_positional == Some(true) && t.package_symbol().is_some() {
+                // A type object has no elements: `$t[0]:p` is `()`. A missing
+                // one reads as `Any`, as an empty Array's does.
+                Value::real_array(Vec::new())
             } else if subscript_is_positional == Some(true)
                 && t.is_one_element_under_positional_subscript()
             {
