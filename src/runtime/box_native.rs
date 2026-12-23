@@ -244,7 +244,7 @@ fn native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     if let ValueView::Mixin(inner, mixins) = val.view() {
         match mixins.get("Str") {
             Some(text) => return Ok(Value::str(text.to_string_value())),
-            None => return native_str_operand(&inner),
+            None => return native_str_operand(inner),
         }
     }
     Err(RuntimeError::new(format!(
@@ -307,7 +307,7 @@ impl crate::runtime::type_state::TypeState {
             && let ValueView::Mixin(inner, _) = val.view()
             && (what == "a num") == matches!(inner.view(), ValueView::Num(_))
         {
-            return self.native_store_value(base, &inner);
+            return self.native_store_value(base, inner);
         }
         let unboxed = match what {
             "a num" => super::nqp_native_operand::nqp_native_num_operand(val),

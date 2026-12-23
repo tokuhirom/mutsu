@@ -462,17 +462,15 @@ impl Interpreter {
             }
             return Err(self.typecheck_assignment_failure(constraint, &value, var_name));
         }
-        if !shadowed_by_subset && crate::runtime::native_types::is_native_int_type(base_constraint)
+        // `my MyByte $x;` where `MyByte` is a constant alias of a native type the
+        // compiler could not resolve (one imported from a module): the
+        // declaration has no initializer, so there is nothing to unbox.
+        if value.is_nil()
+            && !has_explicit_initializer
+            && !shadowed_by_subset
+            && crate::runtime::native_types::is_native_int_type(base_constraint)
         {
-            if value.is_nil() {
-                // `my MyByte $x;` where `MyByte` is a constant alias of a native
-                // type the compiler could not resolve (one imported from a
-                // module): the declaration has no initializer, so there is
-                // nothing to unbox.
-                if !has_explicit_initializer {
-                    return Ok(());
-                }
-            }
+            return Ok(());
         }
         // A native slot takes the value unboxed (`<3>` is 3 in an `int` and "3"
         // in a `str`), wrapped or narrowed to its width, and refuses a value
