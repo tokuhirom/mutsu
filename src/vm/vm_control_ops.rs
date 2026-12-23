@@ -101,18 +101,47 @@ impl Interpreter {
         self.pop_loop_local_scope_impl(code, false);
     }
 
+    /// Leave a scope that declared the names of `prior_marks`: each is as
+    /// readonly as it was before the scope declared it, and a slot of the scope
+    /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
+    /// later write of an enclosing frame's `$x` is not checked against it.
+    // Cost: O(m), m = the names (each has one slot, almost always).
+    pub(super) fn restore_prior_marks(
+        &mut self,
+        code: &CompiledCode,
+        prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
+    ) {
+        for &(sym, kind) in prior_marks {
+            match kind {
+                Some(kind) => self.lexicals.mark_readonly_sym_with(sym, kind),
+                None => {
+                    self.lexicals.unmark_readonly_sym(sym);
+                    for &slot in code.local_slots_of(sym) {
+                        if let Some(binding) = self.locals.get_mut(slot as usize)
+                            && matches!(
+                                binding.view(),
+                                ValueView::ContainerRef(cell)
+                                    if matches!(cell.binding_decision(), Some(Some(_)))
+                            )
+                        {
+                            *binding = Value::NIL;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn pop_loop_local_scope_impl(&mut self, code: &CompiledCode, restore: bool) {
         // `readonly_vars` is keyed by bare name: a `my $x := value` in the
         // body marked that name readonly, which must not outlive the body and
         // refuse a later assignment to an enclosing `my $x`. A bare block
         // drops the marks of its declarations the same way
         // (`exec_block_scope_op`); a name the enclosing scope already had
-        // readonly keeps its mark (`LoopLocals::readonly_free`).
-        if let Some(declared) = self.topic_state.loop_local_vars.last() {
-            let declared: Vec<Symbol> = declared.readonly_free.iter().copied().collect();
-            for sym in declared {
-                self.lexicals.unmark_readonly_sym(sym);
-            }
+        // readonly gets its mark back (`LoopLocals::prior_marks`).
+        if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
+            let prior_marks = std::mem::take(&mut declared.prior_marks);
+            self.restore_prior_marks(code, &prior_marks);
         }
         self.topic_state.loop_local_vars.pop();
         self.topic_state.active_loop_param_names.pop();

@@ -73,9 +73,20 @@ pub struct BlockRangeFacts {
     /// `proto`, class, role or token). A branch scope that does must take the
     /// routine registry back on exit, or the branch's `sub` outlives it.
     pub declares_routines: bool,
+    /// The variables the range declares, each with whether a declaration of it
+    /// may mark it readonly (`my $x := 3`).
+    pub declared_names: Vec<(Symbol, bool)>,
 }
 
 impl BlockRangeFacts {
+    // Cost: O(d), d = names noted so far.
+    fn note_declared(&mut self, name: Symbol, marks: bool) {
+        match self.declared_names.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, marked)) => *marked |= marks,
+            None => self.declared_names.push((name, marks)),
+        }
+    }
+
     // Cost: O(b), b = ops in `[start, end)`.
     pub fn scan(code: &CompiledCode, start: usize, end: usize) -> Self {
         let ops = &code.ops[start..end.min(code.ops.len()).max(start)];
@@ -84,6 +95,16 @@ impl BlockRangeFacts {
         let mut stores_topic = false;
         for op in ops {
             match op {
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    bind_declaration,
+                    ..
+                } => {
+                    facts.note_declared(code.const_sym(*name_idx), *bind_declaration);
+                }
+                OpCode::MarkVarReadonly(name_idx, ..) => {
+                    facts.note_declared(code.const_sym(*name_idx), true);
+                }
                 OpCode::SetLocalDecl { slot, .. } | OpCode::DeclareOurScalar { slot, .. } => {
                     facts.owned_slots.insert(*slot as usize);
                 }

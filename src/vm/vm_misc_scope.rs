@@ -843,6 +843,14 @@ impl Interpreter {
         } else {
             Some(self.locals.clone())
         };
+        let prior_marks: Vec<_> = facts
+            .declared_names
+            .iter()
+            .filter_map(|&(sym, marks)| {
+                let kind = self.lexicals.readonly_kind_sym(sym);
+                (marks || kind.is_some()).then_some((sym, kind))
+            })
+            .collect();
         let once_scope = self.control.next_once_scope_id();
         // Track variables declared within this block scope.
         self.lexicals
@@ -1349,9 +1357,11 @@ impl Interpreter {
         // `my` redeclaration of the same name is not marked as readonly by
         // the now-gone binding (`my %h := SetHash.new(...)` inside a block
         // must not leave `%h` readonly in the outer scope).
+        // A name the outer scope had readonly before is readonly again.
         for sym in &block_declared {
             self.lexicals.unmark_readonly_sym(*sym);
         }
+        self.restore_prior_marks(code, &prior_marks);
         // Note: `our`-scoped variables persist in our_vars and are accessible
         // via package-qualified names (e.g., $Pkg::var) after block exit.
         self.types.pop_enum_scope();
