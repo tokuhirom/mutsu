@@ -340,6 +340,64 @@ impl Interpreter {
         Ok(Value::array(self.force_lazy_list_vm_n(&ll, n)?))
     }
 
+    /// Refuse a hyper operator between a List and an Associative, whose keys
+    /// have no order to match the elements with.
+    // Cost: O(1), plus one type check for an instance.
+    pub(super) fn refuse_unordered_hyper(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        op_name: &str,
+        dwim_left: bool,
+        dwim_right: bool,
+    ) -> Result<(), RuntimeError> {
+        let (l, r) = (
+            deitemize_hyper_operand(left),
+            deitemize_hyper_operand(right),
+        );
+        let unordered = if is_list_value(&l) && self.is_associative_operand(&r) {
+            right
+        } else if is_list_value(&r) && self.is_associative_operand(&l) {
+            left
+        } else {
+            return Ok(());
+        };
+        let type_name = |v: &Value| {
+            let v = v.deref_container();
+            let name = crate::runtime::utils::value_type_name(&v);
+            // The one name the static table does not have: a user class's.
+            match v.view() {
+                ValueView::Instance { class_name, .. } => {
+                    crate::value::user_facing_type_name(&class_name.resolve()).to_string()
+                }
+                _ => name.to_string(),
+            }
+        };
+        Err(RuntimeError::new(format!(
+            "{} {}{op_name}{} {} can never work reliably: order of keys in {} is indeterminate",
+            type_name(left),
+            if dwim_left { "<<" } else { ">>" },
+            if dwim_right { ">>" } else { "<<" },
+            type_name(right),
+            type_name(unordered),
+        )))
+    }
+
+    /// Whether a hyper operand is matched by key.
+    // Cost: O(1), plus one type check for an instance.
+    fn is_associative_operand(&mut self, v: &Value) -> bool {
+        match v.view() {
+            ValueView::Hash(_)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..) => true,
+            ValueView::Instance { .. } => self.type_matches_value("Associative", v),
+            _ => false,
+        }
+    }
+
     /// Apply a hyper binary op to a pair of values, recursing into nested
     /// Iterables so that e.g. `(1, {a=>2}, 4) <<~>> <a b c>` distributes the
     /// op into the hash element, yielding `("1a", {a=>"2b"}, "4c")`.
@@ -351,11 +409,58 @@ impl Interpreter {
         dwim_left: bool,
         dwim_right: bool,
     ) -> Result<Value, RuntimeError> {
+        let op_name = op.as_plain().unwrap_or("op");
+        self.refuse_unordered_hyper(left, right, op_name, dwim_left, dwim_right)?;
         // Hyper descends through Scalar containers at every depth.
         let (left, right) = (
             &deitemize_hyper_operand(left),
             &deitemize_hyper_operand(right),
         );
+        // A Junction of lists or hashes: the operator works on each of them.
+        for (side, junction) in [left, right].into_iter().enumerate() {
+            if let ValueView::Junction { kind, values } = junction.view()
+                && values.iter().any(|v| is_listy(&deitemize_hyper_operand(v)))
+            {
+                let states = values.to_vec();
+                let mut results = Vec::with_capacity(states.len());
+                for state in &states {
+                    let (l, r) = if side == 0 {
+                        (state, right)
+                    } else {
+                        (left, state)
+                    };
+                    results.push(self.hyper_op_pair(op, l, r, dwim_left, dwim_right)?);
+                }
+                return Ok(Value::junction(kind, results));
+            }
+        }
+        // A Pair keeps its key and takes the operator on its value
+        // (https://github.com/rakudo/rakudo/issues/4700): two Pairs of one key
+        // meet value to value, two of different keys give `Nil`, and anything
+        // else that is no list, a Hash included, is applied to the value whole.
+        // ADR-0021 I2: data-minted pairs default positional. A Pair leaf is
+        // just as likely to be the positional flavour here (e.g. `(a => 1)
+        // »+» 1`, an expression-level pair, not a call argument), so match
+        // both.
+        match (as_pair_key_value(left), as_pair_key_value(right)) {
+            (Some(_), Some(_)) if op.as_plain() == Some("=") => return Ok(right.clone()),
+            (Some((lk, lv)), Some((rk, rv))) => {
+                if !lk.eqv(&rk) {
+                    return Ok(Value::NIL);
+                }
+                let v = self.hyper_op_pair(op, &lv, &rv, dwim_left, dwim_right)?;
+                return Ok(Value::value_pair(lk, v));
+            }
+            (Some((k, v)), None) if !is_ordered_list(right) => {
+                let v = self.hyper_op_pair(op, &v, right, dwim_left, dwim_right)?;
+                return Ok(Value::value_pair(k, v));
+            }
+            (None, Some((k, v))) if !is_ordered_list(left) => {
+                let v = self.hyper_op_pair(op, left, &v, dwim_left, dwim_right)?;
+                return Ok(Value::value_pair(k, v));
+            }
+            _ => {}
+        }
         // A Set/Bag/Mix operand is hypered as the Associative it is, at any
         // depth (`(set(1),) «∪» (set(3),)`), not walked as a list of Pairs.
         if let Some(v) = self.hyper_quanthash_pair(op, left, right, dwim_left, dwim_right)? {
@@ -414,29 +519,6 @@ impl Interpreter {
             data.declared_type = map.declared_type.clone();
             data.original_keys = map.original_keys.clone();
             return Ok(Value::hash_with_data(Value::hash_arc(data)));
-        }
-        // A Pair leaf broadcasts the op into its `.value`, keeping `.key`
-        // unchanged (https://github.com/rakudo/rakudo/issues/4700). Only
-        // applies when the *other* side is a plain scalar (not itself a Pair
-        // or an Iterable) — those cases fall through to the generic
-        // element-wise/base-case handling below.
-        // ADR-0021 I2: data-minted pairs default positional. A Pair leaf is
-        // just as likely to be the positional flavour here (e.g. `(a => 1)
-        // »+» 1`, an expression-level pair, not a call argument), so match
-        // both.
-        if let Some((k, v)) = as_pair_key_value(left)
-            && !right.is_string_pair_value()
-            && !is_listy(right)
-        {
-            let new_v = self.hyper_op_pair(op, &v, right, dwim_left, dwim_right)?;
-            return Ok(Value::value_pair(k, new_v));
-        }
-        if let Some((k, v)) = as_pair_key_value(right)
-            && !left.is_string_pair_value()
-            && !is_listy(left)
-        {
-            let new_v = self.hyper_op_pair(op, left, &v, dwim_left, dwim_right)?;
-            return Ok(Value::value_pair(k, new_v));
         }
         // At least one side is a (non-hash) Iterable: distribute element-wise,
         // recursing so nested Iterables/Hashes are handled at every depth.
@@ -651,6 +733,27 @@ pub(super) fn is_listy(val: &Value) -> bool {
             | ValueView::Mix(..)
             | ValueView::Slip(..)
     )
+}
+
+/// Whether `val` is a `List`: a List, an Array or a Slip, but no native array,
+/// Range or Seq.
+// Cost: O(1).
+fn is_list_value(val: &Value) -> bool {
+    match val.view() {
+        ValueView::Array(items, _) => items.native_element_refusal().is_none(),
+        ValueView::Slip(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether `val` is a list whose elements have an order.
+// Cost: O(1).
+fn is_ordered_list(val: &Value) -> bool {
+    is_listy(val)
+        && !matches!(
+            val.view(),
+            ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
 }
 
 /// Build an `X::HyperOp::Infinite` exception carrying the `side` attribute

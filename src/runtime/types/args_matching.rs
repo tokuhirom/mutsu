@@ -88,6 +88,12 @@ impl Interpreter {
 
 
 
+    /// What a parameter of the coercion type `constraint` is dispatched on when
+    /// `arg` is passed: the converted argument, or `None` when the argument is
+    /// of neither the target nor the source type. Whether the conversion works
+    /// does not decide the candidate: binding it reports a failed one, or
+    /// passes on the `Failure` it answered.
+    // Cost: two type checks and one conversion.
     fn coercion_dispatch_value(&mut self, constraint: &str, arg: &Value) -> Option<Value> {
         let (target, source) = parse_coercion_type(constraint)?;
         // Rakudo compiles `T(F)` into TWO candidates — one taking `T` directly
@@ -103,9 +109,10 @@ impl Interpreter {
         {
             return None;
         }
-        self.try_coerce_value_for_constraint(constraint, arg.clone())
-            .ok()
-            .filter(|coerced| self.type_matches_value(target, coerced))
+        Some(
+            self.try_coerce_value_for_constraint(constraint, arg.clone())
+                .unwrap_or_else(|_| arg.clone()),
+        )
     }
 
     pub(in crate::runtime) fn args_match_param_types(
@@ -840,10 +847,6 @@ impl Interpreter {
                         if self
                             .coercion_dispatch_value(&resolved_constraint, arg)
                             .is_none()
-                            || !self.type_matches_value(
-                                crate::runtime::dispatch::constraint_base_name(&resolved_constraint),
-                                &dispatch_arg,
-                            )
                         {
                             return Ok(false);
                         }

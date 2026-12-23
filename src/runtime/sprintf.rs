@@ -6,6 +6,7 @@ use super::sprintf_helpers::{
     format_rat_fixed, format_rat_sci, normalize_sci_exponent, sign_prefix,
 };
 use super::sprintf_hexfloat::format_hexfloat;
+pub(crate) use super::sprintf_coerce::formats_natively;
 pub(crate) use super::sprintf_validate::{
     directives_count_message, sprintf_arg_specs, sprintf_directive_count, sprintf_sequential_count,
     validate_sprintf_arg_types, validate_sprintf_directives,
@@ -296,6 +297,8 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
         let float_val = || match arg.map(Value::view) {
             Some(ValueView::Int(i)) => i as f64,
             Some(ValueView::Num(f)) => f,
+            // The value of a `Set.fmt` pair.
+            Some(ValueView::Bool(b)) => f64::from(u8::from(b)),
             Some(ValueView::Rat(n, d)) if d != 0 => crate::value::rat_to_f64(n, d),
             Some(ValueView::FatRat(n, d)) if d != 0 => crate::value::rat_to_f64(n, d),
             Some(ValueView::BigRat(n, d)) if d != &num_bigint::BigInt::from(0) => {

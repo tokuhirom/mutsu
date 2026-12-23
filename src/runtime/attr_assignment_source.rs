@@ -11,7 +11,9 @@ use super::*;
 impl Interpreter {
     /// `value` as the source of an assignment to the attribute `attr` of
     /// `class`: without a `Nil` element, and refused where no hash can be made
-    /// of it (`has %.h = 5`). A `$` or `&` attribute's value is returned as is.
+    /// of it (`has %.h = 5`). Where the declared type converts elements or
+    /// constrains keys, the container they make, converted and checked. A `$`
+    /// or `&` attribute's value is returned as is.
     // Cost: O(e), e = items of `value`; O(d) more to look the attribute's type
     // up when there is a `Nil`, d = classes in the MRO.
     pub(crate) fn attr_assignment_source(
@@ -24,12 +26,49 @@ impl Interpreter {
         if !matches!(sigil, '@' | '%') {
             return Ok(value);
         }
+        let converting = self
+            .get_attr_type_constraint(class, attr)
+            .filter(|constraint| converts_contents(constraint, sigil))
+            .filter(|_| self.types.attribute_is_type_in_mro(class, attr).is_none());
+        // The keys of a plain Hash are strings, whatever built it.
+        let value = match converting {
+            Some(_) => without_key_objects(value.deref_container()),
+            None => value,
+        };
+        let value = self.attr_source_items(class, attr, sigil, value)?;
+        let Some(constraint) = converting else {
+            return Ok(value);
+        };
+        let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
+        let owner = Some(Symbol::intern(class));
+        self.converted_attr_contents(owner, attr, sigil, &constraint, value)
+    }
+
+    /// The items of [`Self::attr_assignment_source`], before the declared type
+    /// converts them.
+    // Cost: O(e), e = items of `value`; O(d) more when there is a `Nil`, d =
+    // classes in the MRO.
+    fn attr_source_items(
+        &mut self,
+        class: &str,
+        attr: &str,
+        sigil: char,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         // An `is Type` container stores what it is given its own way.
         if sigil == '%'
             && is_one_odd_item(&value)
             && self.types.attribute_is_type_in_mro(class, attr).is_none()
         {
             return crate::runtime::utils::build_hash_from_items(vec![value]);
+        }
+        if sigil == '%'
+            && is_quanthash(&value)
+            && self.types.attribute_is_type_in_mro(class, attr).is_none()
+        {
+            return Ok(crate::runtime::utils::coerce_to_hash(
+                value.deref_container(),
+            ));
         }
         if !holds_nil(&value, sigil) {
             return Ok(value);
@@ -52,34 +91,65 @@ impl Interpreter {
         Ok(crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil))
     }
 
-    /// Refuse `value`, which an initializer gave the `$` or `&` attribute
-    /// `attr` declared with `constraint`, when its type does not match
-    /// (#23325). A `Nil` resets the attribute; a native or coercing type
-    /// converts the value where it is stored; smileys and `where` clauses are
-    /// checked on the finished object.
+    /// `value` as a `$` attribute declared with `constraint` stores it: a
+    /// coercion type converts it, and a native type unboxes it or refuses what
+    /// it cannot hold (#23338). Other types leave it alone, and a `Nil`, which
+    /// resets the attribute, is only refused by a native one.
+    // Cost: O(1) unless the type coerces; else that coercion.
+    pub(crate) fn attr_converted_value(
+        &mut self,
+        constraint: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(stored) = self.types.native_store_value(constraint, &value) {
+            return stored;
+        }
+        if !value.is_nil() && crate::runtime::types::is_coercion_constraint(constraint) {
+            return Ok(self.coerce_value_for_constraint(constraint, value));
+        }
+        Ok(value)
+    }
+
+    /// `value`, which an initializer gave the `$` or `&` attribute `attr`
+    /// declared with `constraint`, converted as the attribute stores it;
+    /// refused when its type does not match (#23325). A `Nil` resets the
+    /// attribute; smileys and `where` clauses are checked on the finished
+    /// object.
     // Cost: O(1) expected for a nominal type; else that type's match.
-    pub(crate) fn check_attr_initial_type(
+    pub(crate) fn checked_attr_initial_value(
         &mut self,
         attr: &str,
         sigil: char,
         constraint: Option<&str>,
-        value: &Value,
-    ) -> Result<(), RuntimeError> {
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         let Some(constraint) = constraint.filter(|_| matches!(sigil, '$' | '&')) else {
-            return Ok(());
+            return Ok(value);
         };
-        let value = value.deref_container();
-        if value.is_nil()
-            || crate::runtime::methods_object::native_scalar_default(constraint).is_some()
-            || crate::runtime::types::is_coercion_constraint(constraint)
-            || self.declared_type_accepts(constraint, &value)?
-            || self.is_container_subclass(constraint)
+        if value.is_nil() {
+            return Ok(value);
+        }
+        if sigil == '$'
+            && let Some(stored) = self
+                .types
+                .native_store_value(constraint, &value.deref_container())
         {
-            return Ok(());
+            return stored;
+        }
+        if crate::runtime::types::is_coercion_constraint(constraint) {
+            return Ok(match sigil {
+                '$' => self.coerce_value_for_constraint(constraint, value),
+                _ => value,
+            });
+        }
+        let held = value.deref_container();
+        if self.declared_type_accepts(constraint, &held)? || self.is_container_subclass(constraint)
+        {
+            return Ok(value);
         }
         Err(self.typecheck_assignment_failure(
             constraint,
-            &value,
+            &held,
             Some(&super::methods_object_attr_constraints::scalar_attr_display(sigil, attr)),
         ))
     }
@@ -116,6 +186,11 @@ impl Interpreter {
         if sigil == '%' && is_one_odd_item(&value) {
             return crate::runtime::utils::build_hash_from_items(vec![value]);
         }
+        if sigil == '%' && is_quanthash(&value) {
+            return Ok(crate::runtime::utils::coerce_to_hash(
+                value.deref_container(),
+            ));
+        }
         if !matches!(sigil, '@' | '%') || !holds_nil(&value, sigil) {
             return Ok(value);
         }
@@ -127,10 +202,185 @@ impl Interpreter {
     }
 }
 
-/// Whether [`Interpreter::attr_assignment_source`] changes or refuses `value`.
+impl Interpreter {
+    /// The Array or Hash `value`, assigned to the attribute `attr` declared
+    /// `constraint`, with the keys and elements that type converts converted,
+    /// and refused when one does not fit (#23338).
+    // Cost: O(1) unless `constraint` converts contents; else O(e), e =
+    // elements, plus their conversions.
+    pub(crate) fn converted_attr_contents(
+        &mut self,
+        owner: Option<Symbol>,
+        attr: &str,
+        sigil: char,
+        constraint: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !converts_contents(constraint, sigil) {
+            return Ok(value);
+        }
+        let (elem_type, key_type) = match sigil {
+            '%' => crate::runtime::types::split_object_hash_constraint(constraint),
+            _ => (constraint, None),
+        };
+        let value = match key_type {
+            Some(key_type) => self.checked_attr_hash_keys(owner, attr, key_type, value)?,
+            None => value,
+        };
+        let mut value = self.coerced_attr_elements(owner, attr, sigil, elem_type, value)?;
+        if key_type.is_some() {
+            value.with_hash_mut(|map| {
+                crate::gc::Gc::make_mut(map).value_type = Some(elem_type.to_string());
+            });
+        }
+        Ok(value)
+    }
+
+    /// The hash `value` assigned to an object-hash attribute (`has %.h{Int}`)
+    /// as an object hash of `key_type`: a coercion type converts a key, and
+    /// one that does not fit is refused as `my %h{Int} = ...` refuses it.
+    // Cost: O(n), n = entries.
+    fn checked_attr_hash_keys(
+        &mut self,
+        owner: Option<Symbol>,
+        attr: &str,
+        key_type: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        // The keys of a shaped hash (`%.h{Str;Int}`) are lists, checked where
+        // it is stored.
+        if matches!(key_type, "Any" | "Mu") || key_type.contains(';') {
+            return Ok(value);
+        }
+        let ValueView::Hash(map) = value.view() else {
+            return Ok(value);
+        };
+        let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
+        let mut pairs = Vec::with_capacity(map.len());
+        for (stored, held) in map.iter() {
+            let key = recorded_key(&map, stored);
+            let key = if self.attr_elem_type_matches(owner, attr, key_type, &key, &mut memo)?
+                && !crate::runtime::types::is_coercion_constraint(key_type)
+            {
+                key
+            } else {
+                self.prepare_object_hash_key(key_type, key)?
+            };
+            pairs.push(Value::value_pair(key, held.clone()));
+        }
+        let built = crate::runtime::utils::build_hash_from_items(pairs)?;
+        Ok(crate::runtime::utils::into_object_hash(built, key_type))
+    }
+
+    /// `value`, assigned to an `@` or `%` attribute whose elements are declared
+    /// with the coercion type `elem_type`, with each element converted; refused
+    /// when one does not convert. Any other element type leaves it alone.
+    // Cost: O(1) unless `elem_type` coerces; else O(e) conversions, e = elements.
+    fn coerced_attr_elements(
+        &mut self,
+        owner: Option<Symbol>,
+        attr: &str,
+        sigil: char,
+        elem_type: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let Some((target, _)) = crate::runtime::types::parse_coercion_type(elem_type) else {
+            return Ok(value);
+        };
+        let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
+        let mut convert = |interp: &mut Self, item: &Value| -> Result<Value, RuntimeError> {
+            if item.is_nil()
+                || interp.attr_elem_type_matches(owner, attr, target, item, &mut memo)?
+            {
+                return Ok(item.clone());
+            }
+            let bare = item.deref_container().into_descalarized();
+            let converted = interp.try_coerce_value_for_constraint(elem_type, bare)?;
+            if interp.attr_elem_type_matches(owner, attr, target, &converted, &mut memo)? {
+                return Ok(converted);
+            }
+            let display = format!("{sigil}!{attr}");
+            Err(interp.type_check_element_failure(&display, elem_type, item))
+        };
+        match value.view() {
+            ValueView::Array(items, kind) if kind != crate::value::ArrayKind::Shaped => {
+                let converted = items
+                    .iter()
+                    .map(|item| convert(self, item))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(converted)),
+                    kind,
+                ))
+            }
+            ValueView::Hash(map) => {
+                // Only the values change: the keys and what the hash records
+                // about them stay.
+                let mut data = (**map).clone();
+                for held in data.map.values_mut() {
+                    *held = convert(self, held)?;
+                }
+                Ok(Value::hash_with_data(crate::gc::Gc::new(data)))
+            }
+            _ => Ok(value),
+        }
+    }
+}
+
+/// Whether a container declared `constraint` converts its elements or
+/// constrains its keys: `Str()`, `Any{Int}`, `Int(){Str()}`.
+// Cost: O(n), n = length of the constraint.
+pub(crate) fn converts_contents(constraint: &str, sigil: char) -> bool {
+    let (elem_type, key_type) = match sigil {
+        '%' => crate::runtime::types::split_object_hash_constraint(constraint),
+        _ => (constraint, None),
+    };
+    crate::runtime::types::is_coercion_constraint(elem_type)
+        || key_type.is_some_and(|key| !matches!(key, "Any" | "Mu"))
+}
+
+/// The key object of the entry `map` stores under `stored`: the one recorded
+/// when a list of pairs built the hash, else the string.
+// Cost: O(1) expected.
+fn recorded_key(map: &crate::value::HashData, stored: &str) -> Value {
+    if map.has_typed_keys() {
+        return map.typed_key(stored);
+    }
+    map.original_keys
+        .as_ref()
+        .and_then(|keys| keys.get(stored).cloned())
+        .unwrap_or_else(|| Value::str(stored.to_string()))
+}
+
+/// `value`, a source of an assignment, without the key objects a plain Hash
+/// recorded while it was built: its keys are strings (`{1 => 2}`).
+// Cost: O(1), or O(n) to copy a hash that recorded some, n = entries.
+pub(crate) fn without_key_objects(value: Value) -> Value {
+    if let ValueView::Hash(map) = value.view()
+        && !map.has_typed_keys()
+        && map.original_keys.is_some()
+    {
+        let mut data = (**map).clone();
+        data.original_keys = None;
+        return Value::hash_with_data(crate::gc::Gc::new(data));
+    }
+    value
+}
+
+/// Whether [`Interpreter::attr_assignment_source`] changes or refuses `value`,
+/// the declared type aside ([`converts_contents`]).
 // Cost: O(e), e = items of `value`.
 pub(super) fn needs_attr_type(value: &Value, sigil: char) -> bool {
-    (sigil == '%' && is_one_odd_item(value)) || holds_nil(value, sigil)
+    (sigil == '%' && (is_one_odd_item(value) || is_quanthash(value))) || holds_nil(value, sigil)
+}
+
+/// Whether `value` is a Set, Bag or Mix, whose pairs a `%` attribute takes.
+// Cost: O(1).
+fn is_quanthash(value: &Value) -> bool {
+    matches!(
+        value.deref_container().view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    )
 }
 
 /// Whether `value` is a single item that makes no hash.

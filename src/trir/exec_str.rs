@@ -40,16 +40,10 @@ impl Interpreter {
         type_name: &str,
         v: Value,
     ) -> Result<i64, RuntimeError> {
-        if v.is_nil() {
-            return Err(RuntimeError::new(format!(
-                "Cannot unbox a type object (Nil) to {type_name}."
-            )));
-        }
-        self.stack.push(v);
-        let checked = self
-            .validate_native_int_assignment(type_name, &self.stack[self.stack.len() - 1].clone());
-        let v = self.stack.pop().unwrap_or(Value::NIL);
-        checked?;
+        let v = match self.types.native_store_value(type_name, &v) {
+            Some(stored) => stored?,
+            None => v,
+        };
         Ok(v.as_int().unwrap_or_else(|| crate::runtime::to_int(&v)))
     }
 

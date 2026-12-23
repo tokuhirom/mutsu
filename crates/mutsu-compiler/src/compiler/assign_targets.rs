@@ -53,6 +53,11 @@ impl Compiler {
             };
             left = &values;
         }
+        // `@a»[0] »+=» 1`: the elements the subscripts name.
+        let cells = matches!(left, Expr::HyperMethodCall { .. })
+            .then(|| super::list_item_cells::containers_source(left))
+            .flatten();
+        let left = cells.as_ref().unwrap_or(left);
         let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);
         let block = std::mem::replace(&mut self.rw_tail_block, false);
         self.compile_return_rw_arg(left);

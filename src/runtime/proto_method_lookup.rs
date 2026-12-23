@@ -5,6 +5,18 @@ use super::*;
 /// Entries of `caches.proto_method_lookup` kept before it is cleared.
 const PROTO_METHOD_LOOKUP_CAP: usize = 4096;
 
+/// How a call through a `proto method` proceeds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProtoMethodCall {
+    /// The proto's own body, signature or traits take part in the call.
+    RunsProto,
+    /// The call is the multi dispatch it would be without the proto.
+    Transparent,
+    /// `{*}` over a lone capture, with no multi candidate from the receiver's
+    /// class up to the proto's: every call fails.
+    NoCandidates,
+}
+
 impl Interpreter {
     /// Look up a `proto method` body for `method_name` in `class_name`'s MRO.
     /// Returns the nearest (owner_class, proto `FunctionDef`). Cheap no-op when
@@ -49,6 +61,10 @@ impl Interpreter {
             let registry = self.types.registry();
             let mut found = None;
             for owner in mro.iter() {
+                // A class's own `only` method replaces the proto a role gave it.
+                if registry.declares_only_method_itself(*owner, method_sym) {
+                    break;
+                }
                 if let Some(f) = registry.method_entry_proto_sym(*owner, method_sym) {
                     found = Some((*owner, f));
                     break;
@@ -94,8 +110,8 @@ impl Interpreter {
         !(proto.body.is_empty() || super::dispatch_proto_rewrite::is_only_star_block(&proto.body))
     }
 
-    /// Whether the `proto method` `method_name` that `class_name`'s MRO finds
-    /// is transparent: a call through it dispatches exactly as the multi
+    /// How a call of the `proto method` `method_name` that `class_name`'s MRO
+    /// finds proceeds. It is transparent when a call through it dispatches exactly as the multi
     /// candidates would without it, so the call may take the ordinary multi
     /// dispatch and its method-call plan instead of running the proto
     /// (#21074). That holds for `proto method m(|) {*}` -- a `{*}`-only body
@@ -103,23 +119,25 @@ impl Interpreter {
     /// no trait that changes the call (`is rw`, `is raw`, `is cached`, a
     /// return type, `is DEPRECATED`) -- when no class above the proto's owner
     /// in the MRO has a candidate of the name, so the proto's candidate-set
-    /// boundary excludes nothing. A wrapped dispatcher is asked about by the
+    /// boundary excludes nothing. A proto of that shape without candidates of
+    /// its own hides the methods above it, and a role's `only` method beside
+    /// it is no candidate either. A wrapped dispatcher is asked about by the
     /// caller.
     // Cost: O(1) for a memoized answer; O(m * c) otherwise, m = MRO length,
     // c = candidates per class.
-    pub(crate) fn proto_method_is_transparent(
+    pub(crate) fn proto_method_call(
         &mut self,
         class_name: &str,
         owner: &str,
         method_name: &str,
         proto: &FunctionDef,
-    ) -> bool {
+    ) -> ProtoMethodCall {
         let key = (Symbol::intern(class_name), Symbol::intern(method_name));
         let generation = self.types.registry_write_generation();
-        if let Some((stamp, transparent)) = self.caches.proto_method_transparent.get(&key)
+        if let Some((stamp, call)) = self.caches.proto_method_calls.get(&key)
             && *stamp == generation
         {
-            return *transparent;
+            return *call;
         }
         let shape_transparent = (proto.body.is_empty()
             || super::dispatch_proto_rewrite::is_only_star_block(&proto.body))
@@ -143,23 +161,38 @@ impl Interpreter {
                     && pd.sub_signature.is_none()
                     && pd.traits.is_empty()
             );
-        let transparent = shape_transparent && {
+        let call = if !shape_transparent {
+            ProtoMethodCall::RunsProto
+        } else {
             let mro = self.types.class_mro(class_name);
             let registry = self.types.registry();
-            mro.iter()
-                .skip_while(|cn| cn.as_str() != owner)
-                .skip(1)
-                .all(|cn| {
-                    registry
-                        .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
-                        .is_none_or(|defs| defs.is_empty())
-                })
+            let above = mro
+                .iter()
+                .position(|cn| cn.as_str() == owner)
+                .map_or(mro.len(), |at| at + 1);
+            let has_candidate = |cn: &Symbol| {
+                registry
+                    .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
+                    .is_some_and(|defs| defs.iter().any(|def| def.is_multi && !def.is_private))
+            };
+            let has_method = |cn: &Symbol| {
+                registry
+                    .get_method_overloads_with_role_fallback(cn.as_str(), method_name)
+                    .is_some_and(|defs| !defs.is_empty())
+            };
+            if !mro[..above].iter().any(has_candidate) {
+                ProtoMethodCall::NoCandidates
+            } else if mro[above..].iter().any(has_method) {
+                ProtoMethodCall::RunsProto
+            } else {
+                ProtoMethodCall::Transparent
+            }
         };
-        let memo = &mut self.caches.proto_method_transparent;
+        let memo = &mut self.caches.proto_method_calls;
         if memo.len() >= PROTO_METHOD_LOOKUP_CAP {
             memo.clear();
         }
-        memo.insert(key, (generation, transparent));
-        transparent
+        memo.insert(key, (generation, call));
+        call
     }
 }
