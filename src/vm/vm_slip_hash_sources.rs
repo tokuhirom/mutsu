@@ -76,8 +76,8 @@ impl Interpreter {
     /// element's cell where the callee binds the container: a named `is rw` /
     /// `is raw` parameter, a `*%o` slurpy or a `|c` capture. `None` when there
     /// is nothing to replace. Takes the recorded hashes.
-    // Cost: O(1) without a recorded hash, else O(a * p), a = arguments,
-    // p = parameters.
+    // Cost: O(1) without a recorded hash, O(p) when no parameter binds
+    // containers, else O(a * p), a = arguments, p = parameters.
     pub(crate) fn args_with_slip_elements(
         &mut self,
         param_defs: &[ParamDef],
@@ -89,9 +89,13 @@ impl Interpreter {
         }
         let hashes = std::mem::take(&mut self.dispatch.call_slip_hashes);
         let sources = sources.filter(|sources| sources.len() == args.len())?;
-        let collects = param_defs
-            .iter()
-            .any(|pd| (pd.slurpy && pd.name.starts_with('%')) || pd.is_plain_capture());
+        // A body that only reads its `*%o` needs no cells.
+        let collects = param_defs.iter().any(|pd| {
+            (pd.slurpy && pd.name.starts_with('%') && pd.elems_exposed) || pd.is_plain_capture()
+        });
+        if !collects && !param_defs.iter().any(ParamDef::binds_caller_container) {
+            return None;
+        }
         let mut out: Option<Vec<Value>> = None;
         for (i, arg) in args.iter().enumerate() {
             let ValueView::Pair(key, held) = arg.view() else {

@@ -4,7 +4,7 @@ use Test;
 # no container, a variable's or a hash element's container is the caller's own
 # (#23284, #23285). The expected values are rakudo's.
 
-plan 44;
+plan 47;
 
 sub runs(*%o) { my $c = 0; for %o<l> { $c++ }; $c }
 sub adverb-runs(*%o) { my $c = 0; for %o<l>:v { $c++ }; $c }
@@ -145,4 +145,13 @@ is (-> *%o { my $c = 0; for %o<l> { $c++ }; $c })(l => @l), 3, 'a block';
     sub add(*%o) { %o<l>.push(4) }
     add(:@l);
     is-deeply @l, [1, 2, 3, 4], 'but .push reaches it';
+}
+
+# --- an argument read from a readonly parameter or loop variable is bare ---
+{
+    sub from-param($p) { set(x => $p) }
+    dies-ok { from-param(1) }, 'a readonly parameter';
+    dies-ok { for 1..2 -> $i { set(x => $i) } }, 'a loop variable over values';
+    sub from-copy($p is copy) { set(x => $p); $p }
+    is from-copy(1), 7, 'an is copy parameter is a container';
 }
