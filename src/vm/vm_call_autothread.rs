@@ -1158,6 +1158,13 @@ fn unwrap_junction_deep(val: &Value) -> Value {
     {
         return unwrap_junction_deep(inner);
     }
+    // A variable passed by name arrives as its container.
+    if val.is_container_ref() {
+        let held = val.deref_container();
+        if unwrap_junction_value(&held).is_some() {
+            return unwrap_junction_deep(&held);
+        }
+    }
     match val.view() {
         ValueView::Junction { values, .. } => {
             if let Some(first) = values.first() {
