@@ -50,24 +50,67 @@ pub(crate) fn enum_not_instantiable_error(name: &str) -> RuntimeError {
     )
 }
 
-/// `Err` when `value` has no `.Numeric` candidate at all and would otherwise
-/// silently numify to a wrong default: a bare `Whatever`/`HyperWhatever` held
-/// in a variable (a curried `WhateverCode` is built at parse time and never
-/// reaches here as itself) and a bare `Sub`/`Block`/`Method`/... (#9791). Every
-/// other operand — including an `Instance`, whose own `.Numeric`/`.Bridge`
-/// bridging lives in `coerce_infix_operand_numeric` — is `Ok(())`.
-pub(crate) fn require_numeric_candidate(value: &Value) -> Result<(), RuntimeError> {
-    if matches!(
+/// Whether `value` is of a built-in type that declares no number at all, so
+/// every numeric coercion of it fails its dispatch: a `Pair`, a bare
+/// `Sub`/`Block`/`Method`/`Regex`/... (#9791), a `Promise` or
+/// `Channel`, and a bare `Whatever`/`HyperWhatever` held in a variable (a curried `WhateverCode` is built at parse time and
+/// never reaches an operator as itself).
+// Cost: O(1)
+pub(crate) fn has_no_number(value: &Value) -> bool {
+    matches!(
         value.view(),
-        ValueView::Whatever
+        ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Whatever
             | ValueView::HyperWhatever
             | ValueView::Sub(_)
             | ValueView::WeakSub(_)
             | ValueView::Routine { .. }
-    ) {
-        return Err(numeric_no_match_error(value_type_name(value)));
+            | ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(_)
+            | ValueView::Promise(_)
+            | ValueView::Channel(_)
+    )
+}
+
+/// `Err` when `value` has no candidate for `coercion` (`Numeric`, `Real` or
+/// `Int`) and would otherwise silently numify to a wrong default (see
+/// [`has_no_number`]). Every other operand — including an `Instance`, whose
+/// own `.Numeric`/`.Bridge` bridging lives in `coerce_infix_operand_numeric` —
+/// is `Ok(())`.
+// Cost: O(1)
+pub(crate) fn require_coercion_candidate(
+    value: &Value,
+    coercion: &str,
+) -> Result<(), RuntimeError> {
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    if has_no_number(value) {
+        return Err(mu_coercion_no_match_error(coercion, value_type_name(value)));
     }
     Ok(())
+}
+
+/// [`require_coercion_candidate`] for `.Numeric`.
+// Cost: O(1)
+pub(crate) fn require_numeric_candidate(value: &Value) -> Result<(), RuntimeError> {
+    require_coercion_candidate(value, "Numeric")
+}
+
+/// The coercion method the generic candidate of the numeric infix `op` calls
+/// on its operands.
+// Cost: O(1)
+pub(crate) fn infix_operand_coercion(op: &str) -> &'static str {
+    match op {
+        "div" => "Int",
+        "%" | "%%" | "!%%" | "mod" | "<" | ">" | "<=" | ">=" | "<=>" => "Real",
+        _ => "Numeric",
+    }
 }
 
 pub(crate) fn is_chain_comparison_op(op: &str) -> bool {

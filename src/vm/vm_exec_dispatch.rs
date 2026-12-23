@@ -3251,9 +3251,18 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ItemizeArg => {
+                let binds = self.item_arg_container().take();
                 if !self.stack.last().is_some_and(Value::is_container_ref) {
-                    let val = self.stack.pop().unwrap_or(Value::NIL);
-                    self.stack.push(Self::itemize_value(val));
+                    let item = Self::itemize_value(self.stack.pop().unwrap_or(Value::NIL));
+                    // `$.attr` is `$(self.attr)`: a value the accessor
+                    // returned is in a container of the item's own.
+                    self.stack.push(if binds {
+                        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                            item,
+                        )))
+                    } else {
+                        item
+                    });
                 }
                 *ip += 1;
             }
@@ -3603,13 +3612,23 @@ impl Interpreter {
                 // `&str` entry point would do (#7766).
                 let callee_sym = code.const_sym(*callee_idx);
                 let callee = crate::vm::vm_value_helpers::const_str(code, *callee_idx).to_string();
-                if self.named_routine_binds_container_at_sym(
-                    &callee,
-                    callee_sym,
-                    *positional as usize,
-                ) {
+                // A routine declared inside a routine is in no registry
+                // (ADR-0113): the chunk's own routine answers for it.
+                let binds = match self.frame_lexical_call_def(code, *callee_idx) {
+                    Some(def) => crate::runtime::rw_arg_container::routine_binds_container_at(
+                        def,
+                        *positional as usize,
+                    ),
+                    None => self.named_routine_binds_container_at_sym(
+                        &callee,
+                        callee_sym,
+                        *positional as usize,
+                    ),
+                };
+                if binds {
                     self.accessor_ref().set(true);
                 }
+                self.item_arg_container().set(binds);
                 *ip += 1;
             }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
@@ -3618,9 +3637,11 @@ impl Interpreter {
                 // The same producer for a callee with no compile-time name: the
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
-                if self.rw_arg_callee_binds_container(code, mark) {
+                let binds = self.rw_arg_callee_binds_container(code, mark);
+                if binds {
                     self.accessor_ref().set(true);
                 }
+                self.item_arg_container().set(binds);
                 *ip += 1;
             }
             // Cost: O(1) (plus a copy of the name when the mark is set).
@@ -3924,7 +3945,6 @@ impl Interpreter {
                 lhs_is_literal,
                 rhs_pure_regex,
                 rhs_is_bare_topic,
-                rhs_numeric_literal,
             } => {
                 self.sync_source_line(code, *ip);
                 // A routine whose `$/` is a (readonly) parameter -- the
@@ -3953,7 +3973,6 @@ impl Interpreter {
                     *lhs_is_literal,
                     *rhs_pure_regex,
                     *rhs_is_bare_topic,
-                    *rhs_numeric_literal,
                     compiled_fns,
                 );
                 if let Some(slash) = saved_slash {
@@ -7234,6 +7253,13 @@ impl Interpreter {
             OpCode::TypeCheckParam(tc_idx, var_name_idx) => {
                 self.sync_source_line(code, *ip);
                 self.exec_type_check_param_op(code, *tc_idx, *var_name_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::CheckCodeVarValue { name_idx, store } => {
+                self.sync_source_line(code, *ip);
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                self.check_code_var_value(name, *store)?;
                 *ip += 1;
             }
             // Cost: O(1).

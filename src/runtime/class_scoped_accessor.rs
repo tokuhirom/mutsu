@@ -57,8 +57,14 @@ impl Interpreter {
             ValueView::Hash(..) => '%',
             _ => return Ok(value),
         };
+        let meta = self.types.container_type_metadata(&current);
+        let value = self.class_attr_assignment_source(
+            meta.as_ref().map(|m| m.value_type.as_str()),
+            sigil,
+            value,
+        )?;
         let coerced = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil).detach_shared_container();
-        let Some(meta) = self.types.container_type_metadata(&current) else {
+        let Some(meta) = meta else {
             return Ok(coerced);
         };
         let elem_type = match &meta.key_type {

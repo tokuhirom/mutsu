@@ -139,6 +139,7 @@ mod bracket;
 mod comma;
 mod op;
 mod paren;
+mod reversed_meta;
 mod set_compound;
 mod sink;
 mod try_assign;
@@ -169,6 +170,7 @@ pub use op::{
     parse_compound_assign_op, parse_custom_compound_assign_op, parse_meta_compound_assign_op,
 };
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
+pub use reversed_meta::{is_reversed_list_assign, parse_reversed_assign_meta};
 pub use set_compound::parse_set_compound_assign_op;
 pub(in crate::parser::stmt) use sink::with_block_argument;
 pub use sink::{parse_assign_expr_or_comma, parse_assign_expr_or_comma_no_word_logical};

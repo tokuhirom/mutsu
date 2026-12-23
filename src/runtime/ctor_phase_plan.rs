@@ -328,7 +328,7 @@ impl Interpreter {
                         && !staged
                         && !live_has_alias
                         && !self.types.has_any_wrap_chains()
-                        && self.phase_step_lean_args_ok(def, &pargs)
+                        && self.phase_step_lean_args_ok(*mro_sym, def, &pargs, &cell)
                         && self.run_phase_step_kernel(pk, inv)
                     {
                         continue;

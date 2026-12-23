@@ -311,6 +311,11 @@ impl Interpreter {
                     // coercing, since a same-sigil `Array` source shares its
                     // `Gc` through the coercion (the common, cheap path) and
                     // still needs its own copy.
+                    let value = self.class_attr_assignment_source(
+                        decl.type_constraint.as_deref(),
+                        decl.sigil,
+                        value,
+                    )?;
                     crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, decl.sigil).detach_shared_container()
                 }
             } else {

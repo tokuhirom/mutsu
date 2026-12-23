@@ -1,5 +1,7 @@
 use super::*;
-use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
+use crate::parser::expr::precedence_meta_ops::{
+    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
+};
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if input.starts_with("not")
@@ -106,6 +108,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let mut last_list_assoc_op: Option<LogicalOp> = None;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -132,6 +135,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::TightOr,
             &|s| tight_operand(s, mode, and_and_expr_mode),
         )? {
@@ -155,6 +159,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             break;
         };
+        reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
         if matches!(op, LogicalOp::Min | LogicalOp::Max) {
             if let Some(prev) = last_list_assoc_op
                 && prev != op
@@ -225,7 +230,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         rest = r;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 pub fn is_loose_not_or_so_prefix(input: &str) -> bool {
@@ -266,6 +271,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = comparison_expr_mode(input, mode)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -292,6 +298,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::TightAnd,
             &|s| tight_operand(s, mode, comparison_expr_mode),
         )? {
@@ -345,7 +352,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         rest = r;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// Boolean bitwise / junction: ?| ?& ?^ | & ^
@@ -397,6 +404,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
     };
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -444,9 +452,11 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                 break;
             }
         }
-        if let Some(new_rest) = reversed_infix(r, &mut left, built_here_before, level, &|s| {
-            operand_of(s, mode, and_level, next_fn)
-        })? {
+        if let Some(new_rest) =
+            reversed_infix(r, &mut left, built_here_before, &mut shifted, level, &|s| {
+                operand_of(s, mode, and_level, next_fn)
+            })?
+        {
             rest = new_rest;
             continue;
         }
@@ -483,6 +493,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
         }) && (op == JunctionInfixOp::All) == and_level
         {
             let form = crate::parser::expr::operators::sequential_form(r);
+            reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
             if let Some(prev) = last_junction
                 && matches!(
                     (prev, op),
@@ -528,5 +539,5 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }

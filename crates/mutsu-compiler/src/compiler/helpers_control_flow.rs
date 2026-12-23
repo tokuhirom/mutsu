@@ -1,6 +1,5 @@
 use super::*;
 use crate::ast::CallArg;
-use crate::value::LiteralValueExt;
 use std::sync::Arc;
 
 impl Compiler {
@@ -372,7 +371,8 @@ impl Compiler {
         // container itself is only bound once the branch is known to be taken,
         // because binding a non-Positional condition (`if 0 -> @a`) is a type
         // error that must not fire when the branch is not entered.
-        if var_name.starts_with('@') || var_name.starts_with('%') {
+        // A `&` parameter takes only a Callable, so it is bound there too.
+        if var_name.starts_with(['@', '%', '&']) {
             let tmp = format!("__mutsu_tmp_if_cond_{}", self.code.constants.len());
             self.compile_stmt(&Self::plain_var_decl(tmp.clone(), cond.clone()));
             return (
@@ -474,6 +474,14 @@ impl Compiler {
         } else {
             source.clone()
         };
+        if name.starts_with('&') {
+            let mut decl = Self::plain_var_decl(name.clone(), source);
+            if let Stmt::VarDecl { marks, .. } = &mut decl {
+                marks.pointy_param = true;
+            }
+            self.compile_stmt(&decl);
+            return;
+        }
         self.compile_stmt(&crate::ast::var_marks::with_bound_mark(
             Self::plain_var_decl(name.clone(), source),
         ));
@@ -1079,30 +1087,6 @@ impl Compiler {
     /// the falsy value a non-matching clause pushes — see [`WhenMatcherKind`]
     /// for the measured Rakudo table and why the runtime value cannot carry
     /// this on its own.
-    /// Whether `expr` is written as an `Int` or `Num` literal, signed or not
-    /// (`2`, `-2`, `2e0`): the RHS shape for which a smartmatch numifies its
-    /// topic (see `OpCode::SmartMatchExpr::rhs_numeric_literal`). A `Rat`
-    /// literal is not one: Rakudo's `Rat.ACCEPTS` answers `False` instead.
-    // Cost: O(1).
-    pub(super) fn is_int_or_num_literal(expr: &Expr) -> bool {
-        // `Inf`/`NaN` are terms, folded to a `Num` literal: not numbers
-        // written in the source.
-        let number = |v: &crate::value::Value| match v.view() {
-            crate::value::ValueView::Int(_) | crate::value::ValueView::BigInt(_) => true,
-            crate::value::ValueView::Num(n) => n.is_finite(),
-            _ => false,
-        };
-        match expr {
-            Expr::Literal(v) => number(&(v.to_value())),
-            Expr::Unary {
-                op: crate::token_kind::TokenKind::Minus | crate::token_kind::TokenKind::Plus,
-                expr,
-                ..
-            } => matches!(expr.as_ref(), Expr::Literal(v) if number(&(v.to_value()))),
-            _ => false,
-        }
-    }
-
     pub(super) fn when_matcher_kind(cond: &Expr) -> WhenMatcherKind {
         match cond {
             // A `/.../` literal is a Regex *object* the source still has to
