@@ -15,6 +15,7 @@ use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::Compiler;
@@ -188,14 +189,15 @@ pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
 
 impl Compiler {
     /// After every operand of a call or operator was compiled, one stack entry
-    /// each: read again the ones a later operand can write. `compile` emits
-    /// operand `i` the way the operand loop did.
+    /// each: read again the ones a later operand can write. `compile` gets the
+    /// expression to read in place of operand `i` and emits it the way the
+    /// operand loop emitted that operand.
     // Cost: O(1) when no operand after the first can write a variable, else
     // O(o * n), o = operands, n = size of their trees.
     pub(super) fn reread_late_written_operands(
         &mut self,
         operands: &[&Expr],
-        mut compile: impl FnMut(&mut Self, usize),
+        mut compile: impl FnMut(&mut Self, &Expr, usize),
     ) {
         let Some(last_writer) = operands
             .iter()
@@ -204,8 +206,8 @@ impl Compiler {
             return;
         };
         for i in 0..last_writer {
-            if self.is_late_written(operands[i], &operands[i + 1..=last_writer]) {
-                compile(self, i);
+            if let Some(read) = self.late_read(operands[i], &operands[i + 1..=last_writer]) {
+                compile(self, &read, i);
                 self.code
                     .emit(OpCode::ReplaceBelow((operands.len() - i) as u32));
             }
@@ -227,11 +229,11 @@ impl Compiler {
         }
         let before = usize::from(invocant.is_some());
         let operands: Vec<&Expr> = invocant.into_iter().chain(args).collect();
-        self.reread_late_written_operands(&operands, |c, i| {
+        self.reread_late_written_operands(&operands, |c, operand, i| {
             if i < before {
-                c.compile_expr(operands[i]);
+                c.compile_expr(operand);
             } else {
-                c.compile_method_arg(operands[i]);
+                c.compile_method_arg(operand);
             }
         });
     }
@@ -239,29 +241,92 @@ impl Compiler {
     /// [`Self::reread_late_written_operands`] for `left OP right`.
     // Cost: as there.
     pub(super) fn reread_late_written_left(&mut self, left: &Expr, right: &Expr) {
-        self.reread_late_written_operands(&[left, right], |c, _| c.compile_expr(left));
+        self.reread_late_written_operands(&[left, right], |c, left, _| c.compile_expr(left));
+    }
+
+    /// What to read once `later` ran to get the value `operand` holds then, or
+    /// `None` when no operand of `later` can change it. Reading it has no side
+    /// effect: an assignment is answered by its variable.
+    // Cost: O(n), n = size of `later`; O(1) for an operand that has no
+    // container the compiler knows.
+    fn late_read<'e>(&self, operand: &'e Expr, later: &[&Expr]) -> Option<Cow<'e, Expr>> {
+        let operand = operand.peel_parens();
+        match operand {
+            Expr::AssignExpr { name, .. } if !name.starts_with(['@', '%', '&', '\\']) => self
+                .can_write(name, later)
+                .then(|| Cow::Owned(Expr::Var(name.clone()))),
+            Expr::CompoundAssign { target, .. } => {
+                let target = target.peel_parens();
+                (matches!(target, Expr::Var(_)) && self.is_late_written(target, later))
+                    .then_some(Cow::Borrowed(target))
+            }
+            Expr::Itemize(item)
+            | Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner: item,
+            } => (matches!(item.peel_parens(), Expr::Var(_)) && self.is_late_written(item, later))
+                .then_some(Cow::Borrowed(operand)),
+            Expr::MethodCall {
+                target, name, args, ..
+            } if *name == crate::sym!("item") && args.is_empty() => {
+                (matches!(target.peel_parens(), Expr::Var(_))
+                    && self.is_late_written(target, later))
+                .then_some(Cow::Borrowed(operand))
+            }
+            // The same branch is taken again: nothing writes the condition.
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let arms = [then_expr.as_ref(), else_expr.as_ref()];
+                (Self::cannot_write_variables(cond)
+                    && !self.is_late_written(cond, later)
+                    && arms.iter().all(|arm| Self::cannot_write_variables(arm))
+                    && arms.iter().any(|arm| self.is_late_written(arm, later)))
+                .then_some(Cow::Borrowed(operand))
+            }
+            _ => self
+                .is_late_written(operand, later)
+                .then_some(Cow::Borrowed(operand)),
+        }
     }
 
     /// Whether evaluating `later` can change what the operand `operand` reads,
     /// so that reading it again answers what its container holds.
     // Cost: O(n), n = size of `later`, for a variable or an element with a
     // plain subscript; O(1) for anything else.
-    pub(super) fn is_late_written(&self, operand: &Expr, later: &[&Expr]) -> bool {
+    fn is_late_written(&self, operand: &Expr, later: &[&Expr]) -> bool {
         let operand = operand.peel_parens();
-        let variable = match operand {
-            // The element is the one the subscript named when it was reached.
-            Expr::Index { target, index, .. }
-                if Self::cannot_write_variables(index)
-                    && !operand_key(index).is_some_and(|key| self.can_write(&key, later)) =>
-            {
-                target
+        // A bare array or hash is passed as itself.
+        if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
+            return false;
+        }
+        let mut variable = operand;
+        while let Expr::Index { target, index, .. } = variable {
+            // The element is the one the subscripts named when it was reached.
+            if !self.subscript_stays(index, later) {
+                return false;
             }
-            // A bare array or hash is passed as itself.
-            Expr::ArrayVar(_) | Expr::HashVar(_) => return false,
-            _ => operand,
-        };
+            variable = target.peel_parens();
+        }
         !self.is_readonly_param_operand(operand)
             && operand_key(variable).is_some_and(|key| self.can_write(&key, later))
+    }
+
+    /// Whether the subscript `index` can be evaluated again after `later` to
+    /// the same keys: plain values, a list of them, or an operator over two.
+    // Cost: O(k * n), k = parts of the subscript, n = size of `later`.
+    fn subscript_stays(&self, index: &Expr, later: &[&Expr]) -> bool {
+        let stays = |part: &Expr| {
+            Self::cannot_write_variables(part)
+                && !operand_key(part).is_some_and(|key| self.can_write(&key, later))
+        };
+        match index.peel_parens() {
+            Expr::ArrayLiteral(parts) => parts.iter().all(stays),
+            Expr::Binary { left, right, .. } => stays(left) && stays(right),
+            part => stays(part),
+        }
     }
 
     /// Whether evaluating `later` can write the variable `key`.

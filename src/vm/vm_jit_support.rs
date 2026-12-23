@@ -205,6 +205,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::SeqToList
             | OpCode::ListToSeq
             | OpCode::Itemize
+            | OpCode::ItemizeArg
             | OpCode::IndexBindValue
             | OpCode::DeitemizeZen
             | OpCode::Decont

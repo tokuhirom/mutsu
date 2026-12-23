@@ -63,6 +63,7 @@ impl Interpreter {
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::Itemize
+            | OpCode::ItemizeArg
             | OpCode::ItemizeVar { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult

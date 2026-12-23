@@ -503,7 +503,9 @@ impl Compiler {
     /// compiles to a `CallMethod`, not a `Var` read — see `compile_expr_var` —
     /// so it is already covered by the accessor-call producer instead).
     pub(super) fn maybe_promote_attr_arg_read(&mut self, arg: &Expr) {
-        let Expr::Var(name) = arg else { return };
+        let Expr::Var(name) = arg.peel_parens() else {
+            return;
+        };
         let Some((bare, _)) = crate::value::attr_twigil_base(name) else {
             return;
         };
@@ -1466,14 +1468,14 @@ impl Compiler {
     /// executed, for the overwhelming majority of call arguments.
     pub(super) fn is_accessor_shaped_arg(arg: &Expr) -> bool {
         matches!(
-            arg,
+            arg.peel_parens(),
             Expr::MethodCall {
                 args,
                 modifier: None,
                 quoted: false,
                 ..
             } if args.is_empty()
-        ) || matches!(arg, Expr::Var(name) if crate::value::attr_twigil_base(name).is_some())
+        ) || matches!(arg.peel_parens(), Expr::Var(name) if crate::value::attr_twigil_base(name).is_some())
     }
 
     /// Turn the trailing `X.values` call, a by-name `CallMethodMut` that hands
@@ -1538,8 +1540,10 @@ impl Compiler {
                 // — `positional_arg_source_name` does not match
                 // `Expr::MethodCall` — so skipping it here cannot walk past an
                 // unrelated `WrapVarRef` belonging to a different argument.
-                // A fatal scope's call-result check follows its call (#18624).
+                // A fatal scope's call-result check follows its call (#18624),
+                // and the itemization of `$.attr` its accessor call.
                 OpCode::Decont
+                | OpCode::Itemize
                 | OpCode::ContainerizePair
                 | OpCode::WrapVarRef { .. }
                 | OpCode::FatalizeCallResult => i -= 1,
@@ -1551,6 +1555,14 @@ impl Compiler {
                     // Keep the ip -> line table (`op_lines`) aligned with `ops`:
                     // the marker inherits the call's line.
                     let line = self.code.op_lines[i - 1];
+                    // An argument's container passes the itemization of `$.attr`.
+                    if matches!(
+                        marker,
+                        OpCode::MarkRwArgRefContext { .. } | OpCode::MarkRwArgRefContextCallee(..)
+                    ) && let Some(op @ OpCode::Itemize) = self.code.ops.get_mut(i)
+                    {
+                        *op = OpCode::ItemizeArg;
+                    }
                     self.code.ops.insert(i - 1, marker);
                     self.code.op_lines.insert(i - 1, line);
                     return;
