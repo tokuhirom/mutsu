@@ -61,7 +61,7 @@ impl Exposed {
     /// Visit an operand whose container the parent never hands on: a slurpy
     /// read there exposes nothing, but its subscript is an ordinary
     /// expression.
-    fn visit_read_operand<'ast>(&mut self, expr: &'ast Expr) {
+    fn visit_read_operand(&mut self, expr: &Expr) {
         match slurpy_read(expr) {
             Some(Some(index)) => self.visit_expr(index),
             Some(None) => {}
