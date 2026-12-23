@@ -52,6 +52,20 @@ fn str_const_sym(code: &CompiledCode, idx: u32) -> Option<Symbol> {
     }
 }
 
+/// The name constant of a bare call, or of the mark that asks the callee of a
+/// bare call whether an argument's container is wanted: the mark has to name
+/// the routine the call names.
+// Cost: O(1).
+fn bare_call_name(op: &mut OpCode) -> Option<&mut u32> {
+    match op {
+        OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+            Some(name_idx)
+        }
+        OpCode::MarkRwArgRefContext { callee_idx, .. } => Some(callee_idx),
+        _ => None,
+    }
+}
+
 /// What a mainline block that may hold block-lexical routines recorded when
 /// its routines were hoisted, for the check when its scope closes.
 #[derive(Clone)]
@@ -408,11 +422,8 @@ impl Compiler {
         for r in &final_refs {
             let mut fresh: Option<u32> = None;
             for i in range.clone() {
-                let idx = match &self.code.ops[i] {
-                    OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
-                        *name_idx
-                    }
-                    _ => continue,
+                let Some(idx) = bare_call_name(&mut self.code.ops[i]).copied() else {
+                    continue;
                 };
                 if str_const_sym(&self.code, idx) != Some(r.name)
                     || self
@@ -427,11 +438,8 @@ impl Compiler {
                     self.code
                         .add_unshared_constant(Value::str(r.name.as_str().to_string()))
                 });
-                match &mut self.code.ops[i] {
-                    OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
-                        *name_idx = new_idx
-                    }
-                    _ => {}
+                if let Some(idx) = bare_call_name(&mut self.code.ops[i]) {
+                    *idx = new_idx;
                 }
             }
             if let Some(idx) = fresh {

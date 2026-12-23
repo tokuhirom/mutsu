@@ -78,12 +78,17 @@ impl Interpreter {
         let storage_sym = (!pd.name.is_empty() && !pd.named_alias).then(|| Symbol::intern(&storage));
         let saved_self = if let Some(storage_sym) = storage_sym {
             let prev = self.env.get_sym(storage_sym).cloned();
-            let shadow = pd
-                .type_constraint
-                .as_deref()
-                .filter(|c| !crate::qualified::is_type_capture(c))
-                .and_then(|c| self.resolve_type_object(c))
-                .unwrap_or(Value::NIL);
+            // An `@`, `%` or `&` parameter starts as what its omission binds:
+            // an empty container or the `Callable` type object.
+            let shadow = if storage.starts_with(['@', '%', '&']) {
+                self.omitted_optional_param_value(pd)
+            } else {
+                pd.type_constraint
+                    .as_deref()
+                    .filter(|c| !crate::qualified::is_type_capture(c))
+                    .and_then(|c| self.resolve_type_object(c))
+                    .unwrap_or(Value::NIL)
+            };
             self.env.insert_sym_noting(storage_sym, shadow);
             Some(prev)
         } else {

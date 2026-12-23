@@ -47,11 +47,25 @@ fn link(node: &RakuAstNode) -> Option<Link<'_>> {
         _ => return None,
     };
     let infix = named_child(operands, "infix").ok()?;
-    if infix.class != RakuAstClass::Infix {
+    // `R<`: a link over the reversed operator.
+    let (base, reversed) = match infix.class {
+        RakuAstClass::Infix => (infix, false),
+        RakuAstClass::MetaInfixReverse => (super::infix_origins::child_at(infix, 0)?, true),
+        _ => return None,
+    };
+    if base.class != RakuAstClass::Infix {
         return None;
     }
-    let op = infix_token(infix).ok()?;
-    crate::chain_compare::is_chain_op(&op).then_some(Link {
+    let op = infix_token(base).ok()?;
+    if !crate::chain_compare::is_chain_op(&op) {
+        return None;
+    }
+    let op = if reversed {
+        TokenKind::Ident(format!("R{}", crate::op_names::token_kind_to_op_name(&op)))
+    } else {
+        op
+    };
+    Some(Link {
         operands,
         op,
         negated,

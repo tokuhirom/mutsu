@@ -94,7 +94,7 @@ impl Interpreter {
             // questions (`vm_phase_step_lean`), and its class is no CStruct
             // (the plan refused those). The cell carries no alias metadata
             // (the caller asked).
-            if !self.phase_step_lean_args_ok(def, pargs) {
+            if !self.phase_step_lean_args_ok(owner_sym, def, pargs, cell) {
                 return false;
             }
             #[cfg(debug_assertions)]

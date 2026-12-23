@@ -637,15 +637,18 @@ impl Interpreter {
                     });
                 let built = self.call_sub_value(build, vec![early, attr_type])?;
                 let built = self.list_attr_value(built, *sigil)?;
-                crate::runtime::methods_signature::coerce_attr_value_by_sigil(built, *sigil)
+                self.attr_initial_value(cn_resolved, attr_name, *sigil, built)?
             } else if !is_deferred
-                && let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
+                && let Some(lit_val) = default
+                    .as_ref()
+                    .and_then(|a| a.literal())
+                    .filter(|value| super::literal_needs_no_type_check(*sigil, value))
             {
                 // Fast path: simple literal defaults (e.g. native type
                 // defaults like Int(0)) don't need interpretation. A `Nil`
                 // initializer (`has $.n = Nil`) resets the Scalar to its
                 // default, as `.new` does.
-                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil);
+                let val = self.attr_initial_value(cn_resolved, attr_name, *sigil, lit_val.into_owned())?;
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -698,7 +701,7 @@ impl Interpreter {
                 {
                     let _ = cell.set(val.clone());
                 }
-                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, *sigil);
+                let val = self.attr_initial_value(cn_resolved, attr_name, *sigil, val)?;
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -777,6 +780,14 @@ impl Interpreter {
             }
             // A `set_build` closure is an initializer the program supplied.
             let seeds = (default.is_none() || attr.default_is_seed) && !built_by_override;
+            if !seeds && !is_deferred {
+                self.check_attr_initial_type(
+                    attr_name,
+                    *sigil,
+                    attr_type_constraint.as_deref(),
+                    &val,
+                )?;
+            }
             if seeds || is_deferred {
                 attributes.insert_seed(attr_sym, val);
             } else if plan.attr_binds[i] {
@@ -853,7 +864,9 @@ impl Interpreter {
                             // `self.bless(|%args)` is used by a custom `new`.
                             self.coerce_value_to_is_type(type_name, sigil, value.clone())?
                         } else {
-                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value.clone(), sigil)
+                            let value =
+                                self.attr_assignment_source(cn_resolved, key, sigil, value.clone())?;
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil)
                         };
                         let coerced = match plan.attr_constraints[i].as_ref() {
                             Some(tc)

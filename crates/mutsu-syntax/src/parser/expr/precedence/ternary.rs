@@ -1,5 +1,5 @@
 use super::*;
-use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
+use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 use crate::parser::primary::misc::colonpair_expr;
 
 thread_local! {
@@ -223,9 +223,14 @@ pub(in crate::parser::expr) fn reject_diffy_assign_meta(
 pub fn structural_comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, mut left) = junctive_expr_mode(input, mode)?;
     let (r, _) = ws(rest)?;
-    if let Some(rest) = reversed_infix(r, &mut left, false, ReverseLevel::Structural, &|s| {
-        junctive_expr_mode(s, mode)
-    })? {
+    if let Some(rest) = reversed_infix(
+        r,
+        &mut left,
+        false,
+        &mut Shifted::default(),
+        ReverseLevel::Structural,
+        &|s| junctive_expr_mode(s, mode),
+    )? {
         return Ok((rest, left));
     }
     let Some((op, len)) = parse_comparison_op(r) else {

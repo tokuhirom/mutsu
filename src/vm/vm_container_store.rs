@@ -292,7 +292,12 @@ impl Interpreter {
                 package: check.package,
             };
             if !self.check_attribute_where_constraint(&check.pred, &val, scope) {
-                return Err(self.typecheck_assignment_failure(&c.ty, &val, c.assign_to.as_deref()));
+                // The type with a `where` clause is an anonymous subset.
+                return Err(self.typecheck_assignment_failure(
+                    "<anon>",
+                    &val,
+                    c.assign_to.as_deref(),
+                ));
             }
         }
         Self::wrap_native_int_by_constraint(&c.ty, val)
