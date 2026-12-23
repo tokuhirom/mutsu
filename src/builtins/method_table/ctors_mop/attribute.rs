@@ -279,6 +279,7 @@ fn auto_viv_container(
                     Some((pred, scope)) => crate::value::register_container_where(
                         &cell,
                         of.as_deref().unwrap_or("Any"),
+                        Some(&format!("$!{bare}")),
                         crate::value::CellWhere {
                             pred,
                             package: scope.package,
@@ -287,7 +288,11 @@ fn auto_viv_container(
                     ),
                     None => {
                         if let Some(of) = &of {
-                            crate::value::register_container_constraint(&cell, of);
+                            crate::value::register_container_constraint_named(
+                                &cell,
+                                of,
+                                &format!("$!{bare}"),
+                            );
                         }
                     }
                 }

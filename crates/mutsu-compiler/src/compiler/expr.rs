@@ -1747,7 +1747,8 @@ impl Compiler {
             // not take a signature in raku, same as its statement-form
             // sibling.
             Expr::PhaserExpr { body, .. } | Expr::Once { body }
-                if self.emit_block_placeholder_die(body) => {}
+                if !crate::ast::is_blockless_prefix(expr)
+                    && self.emit_block_placeholder_die(body) => {}
             // Phaser expression (INIT/CHECK/END as rvalue)
             Expr::PhaserExpr { kind, body } => {
                 self.compile_expr_phaser(kind, body);
@@ -1777,7 +1778,9 @@ impl Compiler {
             // Only the try's OWN main body is checked here; a nested
             // `CATCH`/`CONTROL` phaser body is checked separately inside
             // `compile_try_region` after it is extracted.
-            Expr::Try { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Expr::Try { body, .. }
+                if !crate::ast::is_blockless_prefix(expr)
+                    && self.emit_block_placeholder_die(body) => {}
             Expr::Try { body, catch } => {
                 let top = self.enter_inner_block_if(true);
                 if !self.compile_try_statement_require(body, catch) {
@@ -1802,7 +1805,9 @@ impl Compiler {
             // ADR-0048 Phase 2: `gather {}` does not take a signature in raku
             // (unlike the bare `{}` term/routine bodies): a `$^c` inside it
             // is `X::Placeholder::Block`.
-            Expr::Gather(body) if self.emit_block_placeholder_die(body) => {}
+            Expr::Gather(body)
+                if !crate::ast::is_blockless_prefix(expr)
+                    && self.emit_block_placeholder_die(body) => {}
             Expr::Gather(_) => {
                 if let Expr::Gather(body) = expr {
                     let body = &Self::lower_sunk_list_repeat(body);

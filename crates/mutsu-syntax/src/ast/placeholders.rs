@@ -15,7 +15,7 @@
 //!   `where` block's binder uses it.
 
 use super::placeholder_kind::{
-    PlaceholderBodyKind, placeholder_body_kind, placeholder_body_kind_expr,
+    PlaceholderBodyKind, is_blockless_prefix, placeholder_body_kind, placeholder_body_kind_expr,
 };
 use super::regex_placeholders::{
     placeholder_display_name, regex_literal_source, regex_source_placeholders,
@@ -65,7 +65,7 @@ pub fn is_implicit_placeholder_block(expr: &Expr) -> bool {
 /// A statement whose body is a `{ ... }` block (or a statement modifier's
 /// lowering of one) that the ADR-0048 oracle classifies.
 // Cost: O(1).
-fn has_block_body(stmt: &Stmt) -> bool {
+pub(super) fn has_block_body(stmt: &Stmt) -> bool {
     matches!(
         stmt,
         Stmt::If { .. }
@@ -419,7 +419,7 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
                 ..
             }
         );
-        if opens_own_scope(expr) && !whatever_code {
+        if opens_own_scope(expr) && !whatever_code && !is_blockless_prefix(expr) {
             return;
         }
         if let Some(src) = regex_literal_source(expr) {
