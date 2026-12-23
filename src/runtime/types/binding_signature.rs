@@ -3311,7 +3311,13 @@ impl Interpreter {
                 // checks `:version($) where .so` even with no `--version` (the topic
                 // is then the `Bool` type object, so `.so` is False and the candidate
                 // is rejected) -- gating this on `found` skipped that case.
-                if pd.where_constraint.is_some() {
+                //
+                // Resolution already ran the clause of the winning multi
+                // candidate on a supplied argument: `skip_constraint_recheck`,
+                // as in `check_positional_param_where_constraint` (a `/regex/`
+                // clause is re-run for its `$/`).
+                let verified = found && skip_constraint_recheck && !pd.where_is_regex_match();
+                if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
                 }

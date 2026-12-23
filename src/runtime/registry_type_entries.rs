@@ -337,7 +337,7 @@ impl Registry {
             // Bumped once the copy is done (`bump_method_generation`).
             method_generation: _,
             any_raw_invocant_method,
-            any_container_binding_method_param,
+            container_binding_method_names,
             owner_method_names,
             owner_accessor_names,
             method_renames,
@@ -497,7 +497,7 @@ impl Registry {
         copy(owner_accessor_names, &mut dst.owner_accessor_names, names);
         copy(method_value_prototypes, &mut dst.method_value_prototypes, names);
         dst.any_raw_invocant_method |= *any_raw_invocant_method;
-        dst.any_container_binding_method_param |= *any_container_binding_method_param;
+        union(container_binding_method_names, &mut dst.container_binding_method_names);
         dst.has_metamodel_how_classes |= *has_metamodel_how_classes;
         dst.has_proto_methods |= *has_proto_methods;
         union(dispatcher_wrapped_methods, &mut dst.dispatcher_wrapped_methods);
