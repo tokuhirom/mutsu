@@ -1044,7 +1044,7 @@ pub fn build_meta_assign_expr(
             is_positional,
             spelling,
             ..
-        } => {
+        } if op != "=" => {
             let lhs_expr = Expr::Index {
                 target: target.clone(),
                 index: index.clone(),
@@ -1067,7 +1067,9 @@ pub fn build_meta_assign_expr(
         // `($a, $b) Z= 1, 2` assigns pairwise; `($a, $b) X= 1, 2` assigns
         // every pair of the cross in turn, so each target ends with the last
         // value (#22962). Both store the merged list back into the targets.
-        lhs if (meta == "Z" || meta == "X") && op == "=" => {
+        lhs @ (Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_))
+            if (meta == "Z" || meta == "X") && op == "=" =>
+        {
             let merged = Expr::Call {
                 name: Symbol::intern(if meta == "Z" {
                     "__mutsu_zip_assign"
@@ -1081,6 +1083,14 @@ pub fn build_meta_assign_expr(
                 lhs, merged,
             ))
         }
+        // Any other left side is a list of containers to assign through
+        // (`@a.values X= 5`, #23204).
+        lhs if (meta == "Z" || meta == "X") && op == "=" => Expr::MetaOp {
+            meta,
+            op,
+            left: Box::new(lhs),
+            right: Box::new(rhs),
+        },
         _ => return Err(PError::expected("assignment expression")),
     })
 }

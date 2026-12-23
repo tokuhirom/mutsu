@@ -152,6 +152,7 @@ pub fn interpreter_version() -> String {
     // 132: a parameter records the declaration its written type names (#23111).
     // 133: `TrParam` gained `bind` (#23186).
     // 134: an attribute group's members keep their own types and traits (#23182).
+    // 135: `OpCode::AssignTargets` and `AssignThroughTargets` (#23204).
     // 136: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
     // `names_only`, a regex interpolation gained `bare` (#23182).
     const CACHE_FORMAT_VERSION: u32 = 136;
