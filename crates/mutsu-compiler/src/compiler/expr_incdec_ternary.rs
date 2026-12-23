@@ -33,6 +33,10 @@ impl Compiler {
             self.compile_expr(&desugared);
             return true;
         }
+        if let Some(element) = super::list_item_cells::element_of_containers(expr.peel_parens()) {
+            self.compile_expr(&Self::incdec_of(Box::new(element), &op, postfix));
+            return true;
+        }
         let Some(desugared) = Self::distribute_incdec(expr.peel_parens(), &op, postfix) else {
             return false;
         };
