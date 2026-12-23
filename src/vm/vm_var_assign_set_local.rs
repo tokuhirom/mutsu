@@ -1934,6 +1934,8 @@ impl Interpreter {
                 self.coerce_constant_hash_value(name, raw_popped)?
             } else {
                 let decl = self.local_store_decl(code, idx);
+                let raw_popped =
+                    crate::runtime::attr_assignment_source::attr_store_source(name, raw_popped);
                 self.coerce_hash_store_value(decl, name, raw_popped, None, is_vardecl)?
             }
         } else if is_bind

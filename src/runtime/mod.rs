@@ -2,7 +2,7 @@ use crate::symbol::Symbol;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-mod attr_assignment_source;
+pub(crate) mod attr_assignment_source;
 mod attr_param_assignment;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;

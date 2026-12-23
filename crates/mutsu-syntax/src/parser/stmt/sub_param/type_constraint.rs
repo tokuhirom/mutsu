@@ -195,7 +195,8 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
         let (after_ws, _) = ws(after_open).ok()?;
         if let Some(r3) = after_ws.strip_prefix(')') {
             let (r3, _) = ws(r3).ok()?;
-            return Some((r3, format!("{}()", type_name)));
+            // `Str()` is short for `Str(Any)`, the name `.of` and `.type` report.
+            return Some((r3, format!("{type_name}(Any)")));
         }
         if let Some((inner_r, source_type)) = parse_type_constraint_expr(after_ws) {
             let (inner_r, _) = ws(inner_r).ok()?;

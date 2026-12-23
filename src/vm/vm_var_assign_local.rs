@@ -198,6 +198,7 @@ impl Interpreter {
         let raw_val = self.reify_seq_for_aggregate_assign(name, raw_val)?;
         let mut val = if name.starts_with('%') {
             let decl = self.local_store_decl(code, idx);
+            let raw_val = crate::runtime::attr_assignment_source::attr_store_source(name, raw_val);
             self.coerce_hash_var_value(decl, name, raw_val, None)?
         } else if name.starts_with('@') {
             let mut assigned = if let ValueView::LazyList(list) = raw_val.view() {

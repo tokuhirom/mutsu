@@ -677,7 +677,8 @@ impl Interpreter {
             .any(|tc| self.types.constraint_is_user_subset(tc));
         let new_skips_phases = (has_build || has_tweak)
             && self.types.class_mro(cn_resolved).iter().any(|c| {
-                crate::sym_in!(
+                // A program's own `class Set` derives from no built-in one.
+                c.as_str() != cn_resolved && crate::sym_in!(
                     *c,
                     "Hash"
                         | "Map"

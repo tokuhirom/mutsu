@@ -385,23 +385,17 @@ impl Interpreter {
                 cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }
-            let val = if d.sigil == '$'
-                && let Some(tc) = attr_type_constraints.get(&d.name)
-                && crate::runtime::types::is_coercion_constraint(tc)
-            {
-                self.coerce_value_for_constraint(tc, val)
-            } else {
+            let val = if d.default_is_seed {
                 val
-            };
-            if !d.default_is_seed {
+            } else {
                 let constraint = class_attrs
                     .iter()
                     .find(|attr| attr.name == d.name && attr.sigil == d.sigil)
                     .and_then(|attr| {
                         super::attribute_type_constraint(&class_attrs, attr, &attr_type_constraints)
                     });
-                self.check_attr_initial_type(&d.name, d.sigil, constraint.as_deref(), &val)?;
-            }
+                self.checked_attr_initial_value(&d.name, d.sigil, constraint.as_deref(), val)?
+            };
             // Raku: assigning `Nil` resets a container to its declared type's
             // default — the nominal type object (`Any` when untyped). An
             // attribute initializer is an assignment too, so `has Str $.n = Nil`

@@ -122,6 +122,12 @@ impl Interpreter {
                 Self::clear_hash_type_metadata(val)
             });
         }
+        if !is_bind {
+            let owner = self.self_instance_class();
+            let sigil = if name.starts_with('%') { '%' } else { '@' };
+            let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
+            val = self.converted_attr_contents(owner, bare, sigil, &tc, val)?;
+        }
         let elems: Option<Vec<Value>> = match val.view() {
             ValueView::Array(items, _) => Some(items.iter().cloned().collect()),
             ValueView::Hash(map) => Some(map.values().cloned().collect()),

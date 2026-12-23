@@ -774,19 +774,21 @@ impl Interpreter {
             // What no initializer wrote is the slot's seed: an attribute with
             // no initializer, the parser's synthesized type-object default,
             // and one whose initializer waits for BUILD (`nqp::attrinited`).
-            let mut val = Self::itemize_attr_store_value(*sigil, val);
-            if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
-                val.stamp_descriptor_name(name);
-            }
             // A `set_build` closure is an initializer the program supplied.
             let seeds = (default.is_none() || attr.default_is_seed) && !built_by_override;
-            if !seeds && !is_deferred {
-                self.check_attr_initial_type(
+            let val = if seeds || is_deferred {
+                val
+            } else {
+                self.checked_attr_initial_value(
                     attr_name,
                     *sigil,
                     attr_type_constraint.as_deref(),
-                    &val,
-                )?;
+                    val,
+                )?
+            };
+            let mut val = Self::itemize_attr_store_value(*sigil, val);
+            if let Some(name) = plan.attr_descriptor_names[i].as_deref() {
+                val.stamp_descriptor_name(name);
             }
             if seeds || is_deferred {
                 attributes.insert_seed(attr_sym, val);
@@ -870,12 +872,9 @@ impl Interpreter {
                         };
                         let coerced = match plan.attr_constraints[i].as_ref() {
                             Some(tc)
-                                if seeded.is_none()
-                                    && sigil == '$'
-                                    && !coerced.is_nil()
-                                    && crate::runtime::types::is_coercion_constraint(tc) =>
+                                if seeded.is_none() && sigil == '$' =>
                             {
-                                self.coerce_value_for_constraint(tc, coerced)
+                                self.attr_converted_value(tc, coerced)?
                             }
                             _ => coerced,
                         };
@@ -1089,6 +1088,14 @@ impl Interpreter {
                     Some(&plan),
                 )?;
             }
+        }
+        // A definite type (`has Int:D $.x`) holds before TWEAK runs, as in the
+        // default constructor.
+        if plan.has_smiley
+            && let Some(cell) = Self::self_instance_attrs(&inv)
+        {
+            let attrs = cell.to_map();
+            self.enforce_attribute_smiley_constraints(cn_resolved, &attrs, None)?;
         }
         // `bless` passes its named arguments through to BUILD and TWEAK (as
         // `BUILDALL` does), so a `submethod BUILD(:$!attr!)` with a required named

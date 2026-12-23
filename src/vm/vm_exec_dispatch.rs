@@ -1419,6 +1419,8 @@ impl Interpreter {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
                     // so that typed container assignment sees a Set/Bag/Mix,
                     // not a Hash with element-level type errors.
+                    let raw_val =
+                        crate::runtime::attr_assignment_source::attr_store_source(&name, raw_val);
                     self.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())?
                 } else if name.starts_with('@') {
                     if is_bind_ctx || is_rebind {

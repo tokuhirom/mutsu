@@ -1974,10 +1974,10 @@ impl Interpreter {
                     // provided value. (The bare type-object default for an
                     // uninitialized coercion attribute coerces to itself.)
                     let val = if sigil == '$'
+                        && !seeds
                         && let Some(tc) = attr_type_constraint.as_ref()
-                        && crate::runtime::types::is_coercion_constraint(tc)
                     {
-                        self.coerce_value_for_constraint(tc, val)
+                        self.attr_converted_value(tc, val)?
                     } else {
                         val
                     };
@@ -2327,11 +2327,15 @@ impl Interpreter {
                     // Plain class element types (`has Int @.nums`) and native
                     // ones (`has int @.x = 1, 2` is an `array[int]`, #21394;
                     // the uninitialized seed is tagged where it is built).
-                    // Coercion and parametric elements keep their pre-existing
+                    // A coercion type converts the elements (#23338).
+                    // Parametric elements keep their pre-existing
                     // construction. A lowercase user `subset` (`has ne @.r`)
                     // is a plain predicate check, like an uppercase class
                     // element.
                     if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
+                        && !crate::runtime::attr_assignment_source::converts_contents(
+                            &elem_type, sigil,
+                        )
                         && !self.types.constraint_is_user_subset(&elem_type)
                         && !(sigil == '@'
                             && crate::runtime::native_types::is_native_array_element_type(

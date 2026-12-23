@@ -491,6 +491,7 @@ impl Interpreter {
         // An object-hash attribute (`%.a{Str:D}`) carries its declared type as
         // `ValueType{KeyType}`; the element type is the value part, and the key
         // part is tagged onto the container as the key constraint.
+        let value = self.converted_attr_contents(owner, attr_name, sigil, elem_type, value)?;
         let (elem_type, key_type) = crate::runtime::types::split_object_hash_constraint(elem_type);
         // Assigning an object hash to an ordinary `%` attribute stringifies
         // its keys.  A typed source hash may already store `.WHICH` keys (for

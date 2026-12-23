@@ -53,8 +53,8 @@ impl Interpreter {
         // A native attribute holds no type object: `$o.x = Any` (or `Nil`)
         // into a `has int32 $.x is rw` dies with the unbox refusal, as the
         // same store to a `my int32` variable or to `$!x` does.
-        if let Some(err) = self.types.native_store_unbox_refusal(&type_constraint, &value) {
-            return Err(err);
+        if let Some(stored) = self.types.native_store_value(&type_constraint, &value) {
+            return self.check_attr_store_where(class_name, attr, attr_sigil, stored?);
         }
         // The declared `:D` / `:U` smiley is part of the constraint a store
         // enforces. `Nil` resets the attribute, which a `:D` one cannot hold.
