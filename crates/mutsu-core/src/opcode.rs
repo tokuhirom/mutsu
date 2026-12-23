@@ -747,12 +747,10 @@ pub struct CompiledMethodDecl {
     /// (`compile_method_def_in_place_with_dist`). D3-8a only *populates*
     /// this field; nothing reads it yet (that is D3-8b/c's cutover).
     pub compiled_routine_key: Option<Symbol>,
-    /// ADR-0019 D3-9: whether this method's body reads a bare `@_`
-    /// (`method_signature_shared::auto_signature_uses`'s `positional`
-    /// flag), precomputed once here instead of re-scanning `body` at every
-    /// registration (`class_body_method_decl`/`registration_class_augment.rs`
-    /// each used to call `auto_signature_uses` themselves, on every class
-    /// declaration — including one declared inside a loop). Only meaningful
+    /// ADR-0019 D3-9: whether this method's body reads a bare `@_` outside
+    /// its nested blocks (`method_signature_shared::reads_own_bare_args`),
+    /// precomputed once here instead of re-scanning `body` at every
+    /// registration, including one declared inside a loop. Only meaningful
     /// together with an empty `param_defs` (an explicit signature, even
     /// `()`, opts out) — callers already gate on that themselves, mirroring
     /// `apply_auto_positional_slurpy`'s own `original_param_defs_is_empty`
@@ -798,7 +796,7 @@ impl CompiledMethodDecl {
         else {
             unreachable!("CompiledMethodDecl::from_stmt called on a non-MethodDecl statement");
         };
-        let uses_bare_positional_args = crate::method_signature_shared::auto_signature_uses(body).0;
+        let uses_bare_positional_args = crate::method_signature_shared::reads_own_bare_args(body);
         CompiledMethodDecl {
             value_prototype: *value_prototype,
             name: *name,
@@ -3964,6 +3962,11 @@ pub enum OpCode {
     /// name for an "uninitialized value" warning, read by the compiler only.
     /// Stack: `[v] → [list]`
     ForElementSource(Option<u32>),
+    /// The list a writing loop over `$b.list` / `@$b` / `$b[]` iterates when
+    /// `$b` holds a `Buf`: references to its elements in place of their values.
+    /// Any other source keeps the list that was read.
+    /// Stack: `[list, source] → [list]`
+    ForBufElements,
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),
@@ -6451,13 +6454,15 @@ pub fn compiled_routine_metadata(
     is_definite_return_value: Option<bool>,
     is_rw: bool,
     is_raw: bool,
+    outer_args: crate::ast::parsed::OuterArgs,
 ) -> CompiledRoutineMetadata {
     // `is_rw` / `is_raw` are carried on the plan itself; the only lvalue fact
     // the body contributes is whether it spells `return-rw` (see
     // `RoutineBodyFacts::uses_return_rw`).
     let _ = (is_rw, is_raw);
     let (uses_positional, uses_named) = if params.is_empty() && param_defs.is_empty() {
-        crate::ast_visit::legacy_arg_reads(body)
+        let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+        (positional && !outer_args.array, named && !outer_args.hash)
     } else {
         (false, false)
     };
@@ -15998,6 +16003,7 @@ impl CompiledCode {
         else {
             panic!("add_sub_decl_plan expects SubDecl");
         };
+        let outer_args = spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
         let routine_metadata = compiled_routine_metadata(
             params,
             param_defs,
@@ -16005,6 +16011,7 @@ impl CompiledCode {
             is_definite_return_value,
             *is_rw,
             *is_raw,
+            outer_args,
         );
         let fingerprint = name_expr.is_none().then(|| {
             // The metadata already hashed this body; its fingerprint is the one
@@ -16034,6 +16041,7 @@ impl CompiledCode {
                     is_definite_return_value,
                     *is_rw,
                     *is_raw,
+                    outer_args,
                 )
             })
             .collect();

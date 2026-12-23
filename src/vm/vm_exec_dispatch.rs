@@ -4502,6 +4502,15 @@ impl Interpreter {
                 // Seq"). This op is the coercion that makes the constant's
                 // value, so it is where the body has to be run.
                 self.reify_map_grep_seq(&val)?;
+                // The same for `Seq.new($iterator)` (#23381); a lazy iterator
+                // becomes the lazy list over it.
+                let val = match val.view() {
+                    ValueView::Seq(body) if body.unpulled_iterator().is_some() => {
+                        let body = std::sync::Arc::clone(&body);
+                        self.lazy_array_of_unread_iterator(&body)?.unwrap_or(val)
+                    }
+                    _ => val,
+                };
                 let list_val = match val.view() {
                     // Explicit Arrays ([1,2,3]) are preserved as-is.
                     ValueView::Array(_, kind) if kind.is_real_array() => val,
@@ -5461,6 +5470,15 @@ impl Interpreter {
                     .push(crate::vm::vm_for_loop_topic_source::element_loop_source(
                         element,
                     ));
+                *ip += 1;
+            }
+            // Cost: O(1), O(n) for a Buf of n elements.
+            OpCode::ForBufElements => {
+                let source = self.stack.pop().unwrap_or(Value::NIL);
+                if let Some(elements) = self.element_reference(&source, &Value::WHATEVER, true) {
+                    self.stack.pop();
+                    self.stack.push(elements);
+                }
                 *ip += 1;
             }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).

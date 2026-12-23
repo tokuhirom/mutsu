@@ -33,6 +33,24 @@ impl Interpreter {
         Ok(raw)
     }
 
+    /// Pull a Seq over an iterator nothing has read yet, so that its elements
+    /// can be copied. An iterator that says it is lazy is not run: the answer
+    /// is then the lazy array that reads it.
+    // Cost: O(1) for any other Seq; otherwise the iterator's pull.
+    pub(super) fn lazy_array_of_unread_iterator(
+        &mut self,
+        body: &std::sync::Arc<crate::value::SeqBody>,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if body.unpulled_iterator().is_none() {
+            return Ok(None);
+        }
+        let lazy = self.lazy_array_from_seq(body)?;
+        if lazy.is_none() {
+            self.reify_seq_body(body)?;
+        }
+        Ok(lazy)
+    }
+
     pub(crate) fn exec_assign_expr_local_op_inner(
         &mut self,
         code: &CompiledCode,

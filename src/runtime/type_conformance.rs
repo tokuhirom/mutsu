@@ -363,6 +363,10 @@ impl Interpreter {
             if let Some(roles) = registry.class_composed_roles.get(ancestor.as_str()) {
                 for role in roles {
                     ids.push(Symbol::intern(role).raw());
+                    // A class that does `P["a"]` does the bare `P` (#23380).
+                    if let Some((base, _)) = role.split_once('[') {
+                        ids.push(Symbol::intern(base).raw());
+                    }
                     push_role_ancestors(&registry, role, &mut ids);
                 }
             }

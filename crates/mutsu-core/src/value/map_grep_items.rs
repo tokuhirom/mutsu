@@ -41,13 +41,15 @@ struct MapGrepChainState {
 }
 
 /// Whether a chain's upstream can still produce elements: a not-yet-run
-/// `.map`/`.grep`, or an `IO::Handle.lines`/`.words` read piped one line at a
-/// time (#16065).
+/// `.map`/`.grep`, an `IO::Handle.lines`/`.words` read piped one line at a
+/// time (#16065), or the elements of a live Array (#23332).
 // Cost: O(1).
 fn is_live_upstream(source: &crate::value::SeqSource) -> bool {
     matches!(
         source,
-        crate::value::SeqSource::MapGrep { .. } | crate::value::SeqSource::IoLines { .. }
+        crate::value::SeqSource::MapGrep { .. }
+            | crate::value::SeqSource::IoLines { .. }
+            | crate::value::SeqSource::Pure(_)
     )
 }
 

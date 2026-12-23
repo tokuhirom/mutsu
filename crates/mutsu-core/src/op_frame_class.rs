@@ -419,6 +419,7 @@ impl OpCode {
             | OpCode::MultiDimIndexAssignGeneric { .. }
             | OpCode::MultiDimIndexBindRef { .. }
             | OpCode::ForElementSource(..)
+            | OpCode::ForBufElements
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)
             | OpCode::Last(..)

@@ -29,6 +29,13 @@ fn is_native_elem(elem: &str) -> bool {
         || crate::value::value_buf::native_elem_type(elem).is_some()
 }
 
+/// Whether `value` is an array of a native element type (`my int @a`).
+// Cost: O(1).
+pub(crate) fn is_native_array(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Array(data, ArrayKind::Array | ArrayKind::ItemArray)
+        if data.value_type.as_deref().is_some_and(is_native_elem))
+}
+
 /// `answer` of `method` called on `receiver`, as a native array of the
 /// receiver's type when `receiver` is one and `answer` is a settled `Seq`.
 // Cost: O(1) for a receiver that is not a native array or a method that does

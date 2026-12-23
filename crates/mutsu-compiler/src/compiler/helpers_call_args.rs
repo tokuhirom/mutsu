@@ -161,7 +161,7 @@ impl Compiler {
     /// value is already a shared container reached by its own accessor path),
     /// and only a plain identifier after the twigil, so nothing else that
     /// happens to start with `!` is boxed.
-    fn rw_tail_attribute_name(name: &str) -> Option<String> {
+    pub(super) fn rw_tail_attribute_name(name: &str) -> Option<String> {
         let rest = name.strip_prefix('!')?;
         let first = rest.chars().next()?;
         let plain = (first.is_ascii_alphabetic() || first == '_')
@@ -274,6 +274,15 @@ impl Compiler {
         self.compile_expr(arg);
         self.scalar_bind_autovivify = saved_av;
         self.bind_terminal = saved_terminal;
+    }
+
+    /// The subscript `element` as its container, or as the bare item of a list
+    /// that holds none.
+    // Cost: O(n), n = AST nodes of `element`.
+    pub(super) fn compile_index_element(&mut self, element: &Expr) {
+        let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
+        self.compile_rw_chain_index_arg(element);
+        self.raw_list_elem_terminal = saved_raw_list_elem;
     }
 
     pub(super) fn is_normalized_stmt_call_name(name: &str) -> bool {
@@ -1225,7 +1234,7 @@ impl Compiler {
         let Some(positional) = positional else {
             return;
         };
-        if !matches!(arg, Expr::Index { .. }) {
+        if !matches!(arg, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
             return;
         }
         // Skip back over the post-read ops the argument compile may have
@@ -1245,6 +1254,19 @@ impl Compiler {
             return;
         }
         last -= 1;
+        // A multi-dimensional subscript hands out its leaf's container to any
+        // callee, as it does in the argument list of a named routine.
+        if let OpCode::MultiDimIndex {
+            ndims,
+            is_positional,
+        } = self.code.ops[last]
+        {
+            self.code.ops[last] = OpCode::MultiDimIndexBindRef {
+                ndims,
+                is_positional,
+            };
+            return;
+        }
         let OpCode::Index { is_positional } = self.code.ops[last] else {
             return;
         };
@@ -1348,6 +1370,9 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        // `f(@a.map({ $_ })[0])` hands over the Array element's container.
+        let cells = super::list_item_cells::element_of_containers(arg);
+        let arg = cells.as_ref().unwrap_or(arg);
         let callee = callee.filter(|callee| {
             matches!(arg, Expr::Index { .. })
                 && !Self::index_arg_is_whatever_slice(arg)
@@ -1591,6 +1616,9 @@ impl Compiler {
         };
         let index_is_apart = match index.as_ref() {
             Expr::Literal(_) => true,
+            Expr::ArrayLiteral(keys) => {
+                keys.len() <= 8 && keys.iter().all(|key| matches!(key, Expr::Literal(_)))
+            }
             Expr::Var(other) => other != name,
             _ => false,
         };
@@ -1604,7 +1632,7 @@ impl Compiler {
         if let Some(root) = self.code.ops[..last]
             .iter_mut()
             .rev()
-            .take(3)
+            .take(12)
             .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
         {
             *root = OpCode::GetLocalDeferred(slot);
@@ -1633,6 +1661,66 @@ impl Compiler {
         if !matches!(root, Expr::Var(_)) || !self.emit_bind_chain_raw_target(root) {
             self.compile_expr(root);
         }
+    }
+
+    /// Compile what a writing loop slices (`for $s[0, 1]`, `for %h<x>[0, 1]`): a
+    /// scalar still holding `Any`, or an element that does not exist, is read as
+    /// its location, so that the loop's writes create the containers on the way.
+    // Cost: O(n), n = nodes of `root`.
+    pub(super) fn compile_slice_loop_root(&mut self, root: &Expr) {
+        match root.peel_parens() {
+            inner @ Expr::Index { .. } => {
+                let saved_av = std::mem::replace(&mut self.scalar_bind_autovivify, true);
+                let saved_terminal = std::mem::replace(&mut self.bind_terminal, false);
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, false);
+                self.compile_expr(inner);
+                self.scalar_bind_autovivify = saved_av;
+                self.bind_terminal = saved_terminal;
+                self.raw_list_elem_terminal = saved_raw;
+            }
+            _ => {
+                self.compile_element_topic_root(root);
+                self.emit_attribute_container_target(root);
+            }
+        }
+    }
+
+    /// Compile the slice `target` (`$s<a b>`, `%h{*}`) as the list of its
+    /// elements' containers, missing elements included. Emits nothing and
+    /// answers `false` for any other expression, and for a positional slice of
+    /// an array variable, whose receiver opcode hands out the cells itself.
+    // Cost: O(n), n = nodes of `target`.
+    pub(super) fn emit_slice_locations(&mut self, target: &Expr) -> bool {
+        let Expr::Index {
+            target: root,
+            index,
+            is_positional,
+            ..
+        } = target.peel_parens()
+        else {
+            return false;
+        };
+        let holds_elements = match root.as_ref() {
+            Expr::Var(name) => Self::is_plain_lexical_name(name),
+            Expr::HashVar(_) => !*is_positional,
+            Expr::Index { .. } => true,
+            Expr::MethodCall { .. } => !*is_positional && Self::is_accessor_shaped_arg(root),
+            _ => false,
+        };
+        let is_slice = match index.as_ref() {
+            Expr::ArrayVar(_) => true,
+            other => Self::for_index_is_slice(other),
+        };
+        if !holds_elements || !is_slice {
+            return false;
+        }
+        self.compile_slice_loop_root(root);
+        self.compile_subscript_index(index);
+        self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
+            is_positional: *is_positional,
+            raw_list_elem: true,
+        });
+        true
     }
 
     /// ADR-0067's subscript-receiver producer: swap the just-compiled receiver's

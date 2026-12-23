@@ -1090,6 +1090,12 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                let cells = super::list_item_cells::stored_containers(
+                    name,
+                    bind.is_some() || marks.bound,
+                    expr,
+                );
+                let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {
                     self.trir_forward_declare(crate::symbol::Symbol::intern(routine), None);
@@ -2509,6 +2515,12 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
+                let cells = super::list_item_cells::stored_containers(
+                    name,
+                    matches!(op, AssignOp::Bind),
+                    expr,
+                );
+                let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 // `$OUTER::x := $y` / `$OUTER::x = v` stores to the binding
                 // `OUTER::` names (#10676, #10827): the plain `$x` when no
@@ -4635,6 +4647,7 @@ impl Compiler {
                 scope,
                 custom_traits,
                 is_hidden_from_backtrace,
+                spans,
                 ..
             } => {
                 // A routine declared in a nested block that does not hoist its
@@ -4753,6 +4766,8 @@ impl Compiler {
                 self.compiling_our_sub = *scope == crate::ast::SubScope::Our;
                 let mut compiled_routine_keys = Vec::new();
                 let is_cached = custom_traits.iter().any(|(t, _)| t == "cached");
+                self.next_body_outer_args =
+                    spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,
                     params,

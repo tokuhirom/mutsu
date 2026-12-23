@@ -33,6 +33,7 @@ pub fn routine_spans(
         only: false,
         name_written: None,
         site: crate::ast::parsed::RoutineSite(crate::parser::primary::routine_site(name)),
+        outer_args: Default::default(),
     }))
 }
 

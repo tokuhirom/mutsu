@@ -100,6 +100,30 @@ impl Compiler {
         self.raw_list_elem_terminal = saved_raw_list_elem;
     }
 
+    /// The scalar variable whose elements `iterable` lists: `$b` of `$b.list`,
+    /// `$b.values`, `@$b` and `$b[]`.
+    // Cost: O(1), nested parentheses aside.
+    fn elements_of_scalar(iterable: &Expr) -> Option<&Expr> {
+        let source = match iterable.peel_parens() {
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty() && matches!(name.as_str(), "list" | "values" | "List") => target,
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::List,
+                inner,
+            } => inner,
+            Expr::ZenSlice(inner) => inner,
+            _ => return None,
+        };
+        let source = source.peel_parens();
+        matches!(source, Expr::Var(_)).then_some(source)
+    }
+
     /// Compile an [`Self::is_element_loop_source`] source: read the element as
     /// a list literal holding it does (`(@a[0],)`), as its container or as the
     /// deferred token of a missing element, then let
@@ -417,14 +441,12 @@ impl Compiler {
             dimensions,
             is_positional,
         } = &normalized_iterable
-            && if *is_positional {
-                ((param.is_none() && params.is_empty()) || has_rw && !has_copy)
-                    && dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
-            } else {
-                dimensions
-                    .iter()
-                    .all(|dimension| matches!(dimension, Expr::Whatever))
-            }
+            && (((param.is_none() && params.is_empty()) || has_rw && !has_copy)
+                && dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
+                || !is_positional
+                    && dimensions
+                        .iter()
+                        .all(|dimension| matches!(dimension, Expr::Whatever)))
         {
             self.compile_expr(target);
             for dimension in dimensions {
@@ -465,7 +487,10 @@ impl Compiler {
             // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
             // same for a slice of anything else that holds elements (#23213).
             let cells = super::list_item_cells::containers_source(target);
-            self.compile_expr(cells.as_ref().unwrap_or(target));
+            match &cells {
+                Some(cells) => self.compile_expr(cells),
+                None => self.compile_slice_loop_root(target),
+            }
             self.compile_expr(index);
             self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
                 is_positional,
@@ -493,7 +518,18 @@ impl Compiler {
                     && !super::for_topic_alias::topic_alias_unobservable(body);
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
-            let cells = writes_items
+            let writes_cut_list = !writes_items
+                && super::list_item_cells::cuts_lists(&normalized_iterable)
+                && (param.as_deref().is_some_and(|p| {
+                    super::list_item_cells::writes_element_of(body, p.trim_start_matches('@'))
+                }) || param_def
+                    .as_ref()
+                    .and_then(|def| def.sub_signature.as_ref())
+                    .is_some_and(|defs| {
+                        defs.iter()
+                            .any(|def| def.traits.iter().any(|t| t == "rw" || t == "raw"))
+                    }));
+            let cells = (writes_items || writes_cut_list)
                 .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();
             self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
@@ -504,6 +540,10 @@ impl Compiler {
                     *op = OpCode::MakeArrayOfRefs(n);
                 }
                 self.mark_trailing_slip_as_cells(&normalized_iterable);
+                if let Some(source) = Self::elements_of_scalar(&normalized_iterable) {
+                    self.compile_expr(source);
+                    self.code.emit(OpCode::ForBufElements);
+                }
             }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`
             // alias the attribute's own container, exactly as `my $c :=

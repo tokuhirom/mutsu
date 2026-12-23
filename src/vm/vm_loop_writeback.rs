@@ -620,6 +620,11 @@ pub(super) fn loop_var_unchanged(current: &Value, source_elem: &Value) -> bool {
             let inner = cell.load();
             loop_var_unchanged(current, &inner)
         }
-        _ => false,
+        // Two handles of one Seq body may differ in how they present it (an
+        // itemized element, a List that is still unread).
+        (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
+        // Any other value is unchanged when it is the very same object: a
+        // writeback would only undo a `:=` of the element (#23376).
+        _ => current.same_binding(source_elem),
     }
 }
