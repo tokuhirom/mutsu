@@ -48,6 +48,7 @@ impl Interpreter {
             | OpCode::SetUpvalue { .. }
             | OpCode::VarHasContainer(..) => self.exec_ops_group_02(code, ip, compiled_fns),
             OpCode::Add
+            | OpCode::ArrayElementCells(..)
             | OpCode::BoolBitNeg
             | OpCode::DeSlip
             | OpCode::Decont
@@ -67,7 +68,6 @@ impl Interpreter {
             | OpCode::LoadOutputResult
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
-            | OpCode::ArrayElementCells(..)
             | OpCode::Mod
             | OpCode::Mul
             | OpCode::NativeIntArithmetic { .. }
