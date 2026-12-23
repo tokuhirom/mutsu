@@ -472,31 +472,6 @@ impl Compiler {
         }
     }
 
-    /// Build the right-hand operand for a short-circuiting `Z` meta-op.
-    ///
-    /// For a literal list `(a, b, c)` we produce an array of per-element 0-arg
-    /// thunks so each element's side effects only fire when the operator needs
-    /// it. For any other expression we pass it through as a value (it is already
-    /// evaluated once, like a normal infix operand), and the runtime treats
-    /// non-thunk entries as plain values.
-    fn zip_shortcircuit_rhs_thunks(right: &Expr) -> Expr {
-        if let Expr::ArrayLiteral(items) = right {
-            let thunks = items
-                .iter()
-                .map(|item| Expr::AnonSub {
-                    body: vec![Stmt::Expr(item.clone())],
-                    is_rw: false,
-                    is_raw: false,
-                    is_block: true,
-                    doc: Default::default(),
-                })
-                .collect();
-            Expr::ArrayLiteral(thunks)
-        } else {
-            right.clone()
-        }
-    }
-
     /// A literal list rewritten as a list of argument-less thunks, one per
     /// element — the operand shape a thunky base operator under `X`/`Z` needs,
     /// so it can re-evaluate a single element without re-running its siblings.
@@ -533,6 +508,7 @@ impl Compiler {
         // where `a X b X c` is a single n-ary product (flat tuples): only the
         // operand as written, parenthesization included, can be chained.
         let written_left = left;
+        let written_right = right;
         let left = left.peel_parens();
         let right = right.peel_parens();
         // A grouped declaration used as an X/Z operand (`my ($a, $b) Z ...`)
@@ -562,25 +538,49 @@ impl Compiler {
             self.compile_expr_meta_op(meta, op, &Expr::ArrayLiteral(targets), right);
             return;
         }
-        if meta == "X" && matches!(op, "and" | "&&" | "or" | "||" | "andthen" | "orelse") {
-            let thunked = Expr::AnonSub {
-                body: vec![Stmt::Expr(right.clone())],
-                is_rw: false,
-                is_raw: false,
-                is_block: true,
-                doc: Default::default(),
+        // `X` / `Z` over a short-circuiting operator: a parenthesized literal
+        // list is thunked per element, so an element runs only for the pairs
+        // whose left element does not decide the result. Any other right
+        // operand is evaluated once, which the ordinary MetaOp path does for
+        // every operator but `andthen` (an undefined left element makes no
+        // result) (#23352).
+        if matches!(meta, "X" | "Z") {
+            let thunks = match written_right {
+                Expr::Grouped(_) => Self::per_element_thunks(right),
+                _ => None,
             };
-            let rewritten = Expr::Call {
-                name: Symbol::intern("__mutsu_cross_shortcircuit"),
-                args: vec![
-                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
-                    left.clone(),
-                    thunked,
-                ],
-                listop: false,
+            let short_circuits =
+                matches!(op, "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse");
+            if short_circuits && (thunks.is_some() || op == "andthen") {
+                let thunked = thunks.is_some();
+                let rewritten = Expr::Call {
+                    name: Symbol::intern("__mutsu_metaop_shortcircuit"),
+                    args: vec![
+                        Expr::Literal(crate::ast::Literal::str(meta.to_string())),
+                        Expr::Literal(crate::ast::Literal::str(op.to_string())),
+                        left.clone(),
+                        thunks.unwrap_or_else(|| right.clone()),
+                        Expr::Literal(if thunked {
+                            crate::ast::Literal::TRUE
+                        } else {
+                            crate::ast::Literal::FALSE
+                        }),
+                    ],
+                    listop: false,
+                };
+                self.compile_expr(&rewritten);
+                return;
+            }
+            let plain = match op {
+                "and" => "&&",
+                "or" => "||",
+                "orelse" => "//",
+                _ => op,
             };
-            self.compile_expr(&rewritten);
-            return;
+            if plain != op {
+                self.compile_expr_meta_op(meta, plain, written_left, written_right);
+                return;
+            }
         }
         // `Xxx` / `Zxx` over a literal list: `xx` re-evaluates its left operand
         // once per repetition, and under a cross/zip that re-evaluation is
@@ -602,47 +602,6 @@ impl Compiler {
             let rewritten = Expr::Call {
                 name: Symbol::intern(carrier),
                 args: vec![right.clone(), thunks],
-                listop: false,
-            };
-            self.compile_expr(&rewritten);
-            return;
-        }
-        // Z with short-circuit operators: thunk each right-hand element so its
-        // side effects only fire when the operator actually needs the right
-        // operand. When the right side is a literal list we can thunk per
-        // element; otherwise we pass the pre-evaluated value directly.
-        if meta == "Z" && matches!(op, "and" | "&&" | "or" | "||") {
-            let thunks = Self::zip_shortcircuit_rhs_thunks(right);
-            let rewritten = Expr::Call {
-                name: Symbol::intern("__mutsu_zip_shortcircuit"),
-                args: vec![
-                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
-                    left.clone(),
-                    thunks,
-                ],
-                listop: false,
-            };
-            self.compile_expr(&rewritten);
-            return;
-        }
-        // Zandthen / Zorelse topicalize the right operand with the left value, so
-        // they keep a single whole-list thunk (per-element wrapping would create
-        // an implicit `$_` block parameter that shadows the topic).
-        if meta == "Z" && matches!(op, "andthen" | "orelse") {
-            let thunked = Expr::AnonSub {
-                body: vec![Stmt::Expr(right.clone())],
-                is_rw: false,
-                is_raw: false,
-                is_block: true,
-                doc: Default::default(),
-            };
-            let rewritten = Expr::Call {
-                name: Symbol::intern("__mutsu_zip_shortcircuit_topic"),
-                args: vec![
-                    Expr::Literal(crate::ast::Literal::str(op.to_string())),
-                    left.clone(),
-                    thunked,
-                ],
                 listop: false,
             };
             self.compile_expr(&rewritten);
@@ -777,6 +736,11 @@ impl Compiler {
                         self.compile_expr(operand);
                     }
                 }
+                if !is_identity_op {
+                    self.reread_late_written_operands(&operands, |c, operand, _| {
+                        c.compile_expr(operand)
+                    });
+                }
                 self.emit_lex_import_builtin_meta(op);
                 if op.is_empty() {
                     self.emit_lex_import_list_infix(meta);
@@ -795,6 +759,7 @@ impl Compiler {
         } else {
             self.compile_expr(left);
             self.compile_expr(right);
+            self.reread_late_written_left(left, right);
         }
         self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
         if op.is_empty() && matches!(meta, "X" | "Z") {
@@ -1079,7 +1044,7 @@ impl Compiler {
             );
         }
         let operands: Vec<&Expr> = std::iter::once(left).chain(right).collect();
-        self.reread_late_written_operands(&operands, |c, i| c.compile_call_arg(operands[i]));
+        self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
         // An operator an enclosing block's `use` may have imported
         // (ADR-8751 stage 2); a list-associative chain (`1 op 2 op 3`) takes
         // all its operands.
