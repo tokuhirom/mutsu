@@ -416,6 +416,8 @@ impl Interpreter {
                 // Values the on-demand body already streamed to this tap, and
                 // whether the tap callback stopped it (`done`/`last`).
                 let mut streamed = 0usize;
+                // Held until the tap has registered everything it owes.
+                let mut _tap_setup = None;
                 let mut tap_stopped = false;
                 let values = if let Some(on_demand_cb) = attrs.get("on_demand_callback").cloned()
                     && (!shared_on_demand || !shared_started)
@@ -435,6 +437,10 @@ impl Interpreter {
                         next_supplier_id()
                     };
                     close_supplier_id = Some(emitter_supplier_id);
+                    if !shared_on_demand {
+                        _tap_setup =
+                            Some(crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id));
+                    }
                     // ADR-0031 Decision A: this supply block's own emitter is
                     // what "quit" means for this block — register the tap's
                     // `quit =>` handler once, here, instead of per upstream
@@ -1239,12 +1245,14 @@ impl Interpreter {
                     // finish. A producer that returned without either emits
                     // later (from a timer tap, a `start` block, ...): subscribe
                     // this tap to its emitter and defer `done` to it.
-                    let (_, emitter_done, emitter_quit) = supplier_snapshot(emitter_supplier_id);
+                    // An emitter another thread has finished already takes the
+                    // same road: its history is still owed to the tap, and its
+                    // `done` runs as soon as it is registered.
+                    let (_, _, emitter_quit) = supplier_snapshot(emitter_supplier_id);
                     if !is_block_body
                         && !shared_on_demand
                         && whenever_supplier_count == 0
                         && !body_done
-                        && !emitter_done
                         && emitter_quit.is_none()
                         && on_demand_quit.is_none()
                     {
@@ -1619,7 +1627,7 @@ impl Interpreter {
                                 self.invoke_done_callback(done_fn)?;
                             }
                         } else if !(shared_on_demand && done_group_marker.is_some()) {
-                            self.register_or_run_done_callback(supplier_id as u64, done_fn)?;
+                            register_supplier_done_callback(supplier_id as u64, done_fn);
                         }
                     } else if done_group_marker.is_none() {
                         // Only call done immediately when there are no
