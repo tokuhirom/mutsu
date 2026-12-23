@@ -52,6 +52,38 @@ impl Interpreter {
         Ok(crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil))
     }
 
+    /// Refuse `value`, which an initializer gave the `$` or `&` attribute
+    /// `attr` declared with `constraint`, when its type does not match
+    /// (#23325). A `Nil` resets the attribute; a native or coercing type
+    /// converts the value where it is stored; smileys and `where` clauses are
+    /// checked on the finished object.
+    // Cost: O(1) expected for a nominal type; else that type's match.
+    pub(crate) fn check_attr_initial_type(
+        &mut self,
+        attr: &str,
+        sigil: char,
+        constraint: Option<&str>,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(constraint) = constraint.filter(|_| matches!(sigil, '$' | '&')) else {
+            return Ok(());
+        };
+        let value = value.deref_container();
+        if value.is_nil()
+            || crate::runtime::methods_object::native_scalar_default(constraint).is_some()
+            || crate::runtime::types::is_coercion_constraint(constraint)
+            || self.declared_type_accepts(constraint, &value)?
+            || self.is_container_subclass(constraint)
+        {
+            return Ok(());
+        }
+        Err(self.typecheck_assignment_failure(
+            constraint,
+            &value,
+            Some(&super::methods_object_attr_constraints::scalar_attr_display(sigil, attr)),
+        ))
+    }
+
     /// What an element of the `@`/`%` attribute `attr` of `class` resets to.
     // Cost: O(d), d = classes in the MRO.
     fn attr_element_reset_value(&mut self, class: &str, attr: &str) -> Value {

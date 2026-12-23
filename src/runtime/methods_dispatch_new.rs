@@ -780,6 +780,14 @@ impl Interpreter {
             }
             // A `set_build` closure is an initializer the program supplied.
             let seeds = (default.is_none() || attr.default_is_seed) && !built_by_override;
+            if !seeds && !is_deferred {
+                self.check_attr_initial_type(
+                    attr_name,
+                    *sigil,
+                    attr_type_constraint.as_deref(),
+                    &val,
+                )?;
+            }
             if seeds || is_deferred {
                 attributes.insert_seed(attr_sym, val);
             } else if plan.attr_binds[i] {

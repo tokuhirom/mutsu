@@ -393,6 +393,15 @@ impl Interpreter {
             } else {
                 val
             };
+            if !d.default_is_seed {
+                let constraint = class_attrs
+                    .iter()
+                    .find(|attr| attr.name == d.name && attr.sigil == d.sigil)
+                    .and_then(|attr| {
+                        super::attribute_type_constraint(&class_attrs, attr, &attr_type_constraints)
+                    });
+                self.check_attr_initial_type(&d.name, d.sigil, constraint.as_deref(), &val)?;
+            }
             // Raku: assigning `Nil` resets a container to its declared type's
             // default — the nominal type object (`Any` when untyped). An
             // attribute initializer is an assignment too, so `has Str $.n = Nil`
