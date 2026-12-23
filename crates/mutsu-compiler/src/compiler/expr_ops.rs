@@ -276,7 +276,8 @@ impl Compiler {
         // `(5, 6) »R-=« @a` is `@a »-=« (5, 6)`: a reversed assignment writes
         // its right operand.
         let (op, left, right, dwim_left, dwim_right) = match reversed_assign_op(op) {
-            Some(op) => (op, right.peel_parens(), left, dwim_right, dwim_left),
+            Some((op, true)) => (op, right.peel_parens(), left, dwim_right, dwim_left),
+            Some((op, false)) => (op, left, right, dwim_left, dwim_right),
             None => (op, left, right, dwim_left, dwim_right),
         };
         // Detect assignment hyper-ops (e.g. >>+=>>, >>~=>>)
@@ -809,9 +810,7 @@ impl Compiler {
         // with the operands, and the arrows of a hyper infix, turned round.
         let hyper = hyper_infix_parts(op);
         let inner = hyper.map_or(op, |(_, inner)| inner);
-        let unreversed = reversed_assign_op(inner);
-        let reversed = unreversed.is_some();
-        let inner = unreversed.unwrap_or(inner);
+        let (inner, reversed) = reversed_assign_op(inner).unwrap_or((inner, false));
         let (left, right) = if reversed {
             (right, left)
         } else {
@@ -912,8 +911,9 @@ impl Compiler {
     fn is_meta_assign_op(op: &str) -> bool {
         op.ends_with('=')
             && op.len() > 1
+            // `XR==`: a metaoperator over a comparison is no assignment.
             && !matches!(
-                op,
+                op.trim_start_matches('R'),
                 "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:=" | "!=:="
             )
     }
@@ -1155,15 +1155,13 @@ fn hyper_infix_parts(op: &str) -> Option<([HyperArrow; 2], &str)> {
     (!inner.is_empty()).then_some(([arrow(open), arrow(close)], inner))
 }
 
-/// The assignment infix a reversed one (`R-=`, `Rmax=`, `R=`) assigns with, or
-/// `None` when `op` is not one. `RR-=` is no reversed infix.
+/// The assignment infix a reversed one (`R-=`, `Rmax=`, `R=`) assigns with and
+/// whether its operands are swapped (`RR-=` swaps them back), or `None` when
+/// `op` is not one.
 // Cost: O(n), n = length of `op`.
-fn reversed_assign_op(op: &str) -> Option<&str> {
-    let mut rest = op;
-    let mut reversed = false;
-    while let Some(inner) = rest.strip_prefix('R') {
-        rest = inner;
-        reversed = !reversed;
-    }
-    (reversed && (rest == "=" || Compiler::is_meta_assign_op(rest))).then_some(rest)
+fn reversed_assign_op(op: &str) -> Option<(&str, bool)> {
+    let base = op.trim_start_matches('R');
+    let reversals = op.len() - base.len();
+    (reversals > 0 && (base == "=" || Compiler::is_meta_assign_op(base)))
+        .then_some((base, !reversals.is_multiple_of(2)))
 }

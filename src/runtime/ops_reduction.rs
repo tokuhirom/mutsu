@@ -24,6 +24,7 @@ impl Interpreter {
                 | "/"
                 | "div"
                 | "%"
+                | "%%"
                 | "mod"
                 | "**"
                 | "+&"

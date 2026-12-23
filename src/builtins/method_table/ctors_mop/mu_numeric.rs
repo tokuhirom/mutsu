@@ -124,7 +124,9 @@ fn int(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         }
         // A Pair, a Sub/Block/Method and a Whatever declare no `Int`: `Mu` has only the
         // `:U` candidate, so the defined invocant matches nothing.
-        ValueView::Sub(_)
+        ValueView::Pair(..)
+        | ValueView::ValuePair(..)
+        | ValueView::Sub(_)
         | ValueView::WeakSub(_)
         | ValueView::Routine { .. }
         | ValueView::Pair(..)
@@ -203,7 +205,9 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         }
         // A Pair, a Sub/Block/Method and a Whatever declare no `Numeric`: `Mu` has only the
         // `:U` candidate, so the defined invocant matches nothing.
-        ValueView::Sub(_)
+        ValueView::Pair(..)
+        | ValueView::ValuePair(..)
+        | ValueView::Sub(_)
         | ValueView::WeakSub(_)
         | ValueView::Routine { .. }
         | ValueView::Pair(..)

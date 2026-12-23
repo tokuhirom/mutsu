@@ -118,9 +118,19 @@ fn no_match(method: &str, type_name: &str, profile: &str) -> RuntimeError {
 /// `NAME(T)` when no candidate of the routine takes a `T`.
 // Cost: O(|name| + |type_name|).
 pub(crate) fn routine_no_match(name: &str, args: &[Value]) -> RuntimeError {
-    let types = args
+    let (named, positional): (Vec<&Value>, Vec<&Value>) = args
         .iter()
+        // An operand is positional whatever it is.
+        .partition(|arg| !name.contains(':') && matches!(arg.view(), ValueView::Pair(..)));
+    let types = positional
+        .into_iter()
+        .chain(named)
         .map(|arg| {
+            if !name.contains(':')
+                && let ValueView::Pair(key, value) = arg.view()
+            {
+                return format!(":{key}({})", crate::value::types::what_type_name(value));
+            }
             let smiley = if arg.is_package_value() || arg.is_nil() { "U" } else { "D" };
             format!("{}:{smiley}", crate::value::types::what_type_name(arg))
         })

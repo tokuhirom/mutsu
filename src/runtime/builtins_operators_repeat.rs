@@ -167,6 +167,21 @@ impl Interpreter {
         {
             self.warn_uninitialized_repeat_count(name.as_str())?;
         }
+        // The count of an object is its `.Num`, which a class without a
+        // number does not have.
+        let counted;
+        let right = if matches!(
+            right.view(),
+            ValueView::Instance { .. } | ValueView::Pair(..) | ValueView::ValuePair(..)
+        ) {
+            let caller_code = self.current_code;
+            let count = self.try_compiled_method_or_interpret(right.clone(), "Num", Vec::new());
+            self.reconcile_caller_after_internal_dispatch(caller_code);
+            counted = count?;
+            &counted
+        } else {
+            right
+        };
         let count = Self::parse_repeat_count(right)?;
         match count {
             Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
@@ -268,8 +283,10 @@ impl Interpreter {
     /// operator and the routine form (`infix:<x>(2, $obj)`).
     // Cost: O(1) besides the `.Int` call.
     pub(crate) fn repeat_count_operand(&mut self, right: Value) -> Result<Value, RuntimeError> {
+        if !matches!(right.view(), ValueView::Whatever) {
+            crate::runtime::require_coercion_candidate(&right, "Int")?;
+        }
         if !matches!(right.view(), ValueView::Instance { .. }) {
-            crate::runtime::refuse_pair_operands("Int", &right, &right)?;
             return Ok(right);
         }
         let caller_code = self.current_code;
