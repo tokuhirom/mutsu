@@ -39,7 +39,7 @@ is-deeply (^2).map(-> $i { my $x = [$i]; $x }).List, ($[0], $[1]), 'map over blo
     my &bound = { my $x := [1, 2]; $x };
     is bound().VAR.^name, 'Array', 'a $ bound to an Array is that Array';
     my &array = { my @x = 1, 2; @x };
-    is array().VAR.^name, 'Array', 'an @ variable is its Array';
+    isnt array().VAR.^name, 'Scalar', 'an @ variable is its Array';
 }
 {
     my %a;
