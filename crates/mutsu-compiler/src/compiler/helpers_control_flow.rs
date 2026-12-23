@@ -371,7 +371,8 @@ impl Compiler {
         // container itself is only bound once the branch is known to be taken,
         // because binding a non-Positional condition (`if 0 -> @a`) is a type
         // error that must not fire when the branch is not entered.
-        if var_name.starts_with('@') || var_name.starts_with('%') {
+        // A `&` parameter takes only a Callable, so it is bound there too.
+        if var_name.starts_with(['@', '%', '&']) {
             let tmp = format!("__mutsu_tmp_if_cond_{}", self.code.constants.len());
             self.compile_stmt(&Self::plain_var_decl(tmp.clone(), cond.clone()));
             return (
@@ -473,6 +474,14 @@ impl Compiler {
         } else {
             source.clone()
         };
+        if name.starts_with('&') {
+            let mut decl = Self::plain_var_decl(name.clone(), source);
+            if let Stmt::VarDecl { marks, .. } = &mut decl {
+                marks.pointy_param = true;
+            }
+            self.compile_stmt(&decl);
+            return;
+        }
         self.compile_stmt(&crate::ast::var_marks::with_bound_mark(
             Self::plain_var_decl(name.clone(), source),
         ));

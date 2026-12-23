@@ -104,6 +104,7 @@ impl Compiler {
             if defer_bind_marks {
                 self.emit_rebind_marks(name);
             }
+            self.emit_code_var_check(name, expr, CodeVarStore::Bind);
             self.emit_set_named_var(name);
             // Leave the assigned value on the stack (expression context).
             if let Some(&slot) = self.local_map.get(name) {
@@ -214,6 +215,7 @@ impl Compiler {
         // the statement-position store does: `(@j = $c)` must be one element,
         // like `@j = $c` written as a statement.
         self.emit_array_target_itemize(name, expr);
+        self.emit_code_var_check(name, expr, CodeVarStore::Assign);
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::AssignExprLocal(slot));
         } else if !is_bind

@@ -115,6 +115,10 @@ impl Interpreter {
                 // The twiddle is assigned into the clone's own container, as
                 // `new` does: a later write through the clone's `@`/`%`
                 // attribute must not reach the caller's Array/Hash (#21522).
+                let checked = match self.attr_assignment_source(&cn, key, sigil, checked) {
+                    Ok(value) => value,
+                    Err(err) => return Some(Err(err)),
+                };
                 let coerced = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(checked, sigil);
                 attrs.insert(key.clone(), coerced);
             }

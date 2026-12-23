@@ -183,6 +183,7 @@ impl Interpreter {
     fn plan_store_value(&mut self, task: &PlanTask, value: Value) -> Result<Value, RuntimeError> {
         let (sigil, bare) = task.sigil_and_bare();
         if sigil != '$' {
+            let value = self.attr_assignment_source(&task.owner, bare, sigil, value)?;
             return Ok(crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil));
         }
         let value = match self.types.plan_attr_def(task).and_then(|def| def.type_constraint) {
@@ -201,7 +202,7 @@ impl Interpreter {
     /// the attribute's type; any other payload is the value itself.
     // Cost: O(1) plus the default's own evaluation.
     fn plan_default_value(&mut self, instance: &Value, task: &PlanTask) -> Result<Value, RuntimeError> {
-        let (sigil, _) = task.sigil_and_bare();
+        let (sigil, bare) = task.sigil_and_bare();
         let payload = task.payload.clone().unwrap_or(Value::NIL);
         let native_thunk = matches!(payload.view(),
             ValueView::Sub(data) if data.name == crate::sym!("<attribute-build>"));
@@ -220,6 +221,7 @@ impl Interpreter {
         if task.code == task_code::BIND_DEFAULT_OBJ {
             return Ok(value);
         }
+        let value = self.attr_assignment_source(&task.owner, bare, sigil, value)?;
         let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
         Ok(Self::itemize_attr_store_value(sigil, value))
     }
@@ -279,6 +281,7 @@ impl Interpreter {
                     payload: None,
                 };
                 let value = self.plan_native_default(instance, &task)?;
+                let value = self.attr_assignment_source(owner, &name, sigil, value)?;
                 let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
                 self.plan_bind_attr(instance, &task, Self::itemize_attr_store_value(sigil, value));
             }

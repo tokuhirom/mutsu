@@ -1298,6 +1298,15 @@ pub enum ThroughSource {
     Meta,
 }
 
+/// How [`OpCode::CheckCodeVarValue`]'s value reaches the variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum CodeVarStore {
+    Assign,
+    Bind,
+    Constant,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -1637,6 +1646,11 @@ pub enum OpCode {
     /// Load the value of an `our`-scoped variable from the persistent our_vars store.
     /// Falls back to Nil if not found. Used for `our` redeclarations without initializer.
     GetOurVar(u32),
+    /// Check the value about to be stored into an untyped `&` variable, which
+    /// holds a Callable (`my &f = 5` dies). A `Nil` an assignment stores
+    /// becomes what the variable resets to. Emitted only where the compiler
+    /// does not see that the value is code.
+    CheckCodeVarValue { name_idx: u32, store: CodeVarStore },
     /// Coerce top-of-stack value to a List (ArrayKind::List).
     /// Used for `constant @x = ...` where the @-sigil should produce a List, not an Array.
     CoerceToList,

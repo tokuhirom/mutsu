@@ -79,6 +79,15 @@ impl Interpreter {
                                 Ok(value) => value,
                                 Err(e) => return Some(Err(e)),
                             };
+                            let value = match self.attr_assignment_source(
+                                class_name.as_str(),
+                                method,
+                                sigil,
+                                value,
+                            ) {
+                                Ok(value) => value,
+                                Err(e) => return Some(Err(e)),
+                            };
                             crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil)
                         }
                         _ => args[0].clone(),

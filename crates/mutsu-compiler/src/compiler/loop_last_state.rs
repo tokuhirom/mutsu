@@ -108,13 +108,21 @@ impl Compiler {
 
     fn loop_last_state_decl(name: String, source: Option<Expr>) -> Stmt {
         let has_initializer = source.is_some();
+        let expr = source.unwrap_or_else(|| {
+            crate::parser::default_decl_expr(
+                name.starts_with('@'),
+                name.starts_with('%'),
+                None,
+                None,
+            )
+        });
         let bind = (has_initializer && crate::ast::bind_decl::is_scalar_bind_name(&name))
             .then_some(crate::ast::bind_decl::BindKind::Scalar);
         Stmt::VarDecl {
             marks: Default::default(),
             anonymous: false,
             name,
-            expr: source.unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
+            expr,
             type_constraint: None,
             is_state: false,
             is_our: false,
