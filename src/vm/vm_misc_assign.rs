@@ -122,6 +122,12 @@ impl Interpreter {
                 Self::clear_hash_type_metadata(val)
             });
         }
+        if !is_bind {
+            let owner = self.self_instance_class();
+            let sigil = if name.starts_with('%') { '%' } else { '@' };
+            let bare = crate::value::attr_twigil_base(name).map_or("", |(bare, _)| bare);
+            val = self.converted_attr_contents(owner, bare, sigil, &tc, val)?;
+        }
         let elems: Option<Vec<Value>> = match val.view() {
             ValueView::Array(items, _) => Some(items.iter().cloned().collect()),
             ValueView::Hash(map) => Some(map.values().cloned().collect()),
@@ -1453,105 +1459,6 @@ impl Interpreter {
     // Cost: O(1).
     fn is_dollar_variable_name(name: &str) -> bool {
         name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.starts_with("__")
-    }
-
-    /// Validate and coerce a value for native integer type assignment.
-    /// Throws on: string values, non-integer numerics (floats), NaN, out-of-range values.
-    pub(crate) fn validate_native_int_assignment(
-        &mut self,
-        type_name: &str,
-        value: &Value,
-    ) -> Result<(), RuntimeError> {
-        use crate::runtime::native_types;
-        use num_bigint::BigInt as NumBigInt;
-        use num_traits::ToPrimitive;
-
-        // Reject strings
-        if matches!(value.view(), ValueView::Str(_)) {
-            return Err(RuntimeError::new(format!(
-                "Cannot convert string to native integer type '{}'",
-                type_name
-            )));
-        }
-        // Reject NaN
-        if let ValueView::Num(n) = value.view() {
-            if n.is_nan() {
-                return Err(RuntimeError::new(format!(
-                    "Cannot convert NaN to native integer type '{}'",
-                    type_name
-                )));
-            }
-            // Reject non-integer floats
-            if n.fract() != 0.0 {
-                return Err(RuntimeError::new(format!(
-                    "Cannot convert non-integer value to native integer type '{}'",
-                    type_name
-                )));
-            }
-        }
-        // Reject Rat with non-integer value
-        if let ValueView::Rat(n, d) = value.view()
-            && d != 0
-            && n % d != 0
-        {
-            return Err(RuntimeError::new(format!(
-                "Cannot convert non-integer value to native integer type '{}'",
-                type_name
-            )));
-        }
-
-        // Convert value to BigInt for range checking
-        let big_val = match value.view() {
-            ValueView::Int(n) => NumBigInt::from(n),
-            ValueView::BigInt(n) => (**n).clone(),
-            ValueView::Num(n) => NumBigInt::from(n as i64),
-            ValueView::Rat(n, d) => {
-                if d == 0 {
-                    NumBigInt::from(0)
-                } else {
-                    NumBigInt::from(n / d)
-                }
-            }
-            ValueView::Bool(b) => NumBigInt::from(if b { 1 } else { 0 }),
-            // An Int-valued enum stores its value (`my int $x = E::B`, #9533);
-            // the store itself unboxes it via `unbox_enum_to_native_int`.
-            ValueView::Enum {
-                value: crate::value::EnumValue::Int(n),
-                ..
-            } => NumBigInt::from(*n),
-            _ => {
-                return Err(RuntimeError::new(format!(
-                    "Cannot convert value to native integer type '{}'",
-                    type_name
-                )));
-            }
-        };
-
-        // Wrap out-of-range values for smaller native types (like C semantics).
-        // Full-width signed types (int/int64) throw on overflow.
-        // Unsigned types (uint/uint64) wrap negative values to unsigned range.
-        let wrapped = if !native_types::is_in_native_range(type_name, &big_val) {
-            if matches!(type_name, "int" | "int64") {
-                return Err(RuntimeError::cannot_unbox_bigint(big_val.bits()));
-            }
-            if matches!(type_name, "uint" | "uint64") {
-                // Positive values exceeding u64 range should throw
-                if big_val > NumBigInt::from(0u64) {
-                    return Err(RuntimeError::cannot_unbox_bigint(big_val.bits()));
-                }
-            }
-            native_types::wrap_native_int(type_name, &big_val)
-        } else {
-            big_val
-        };
-
-        // Coerce to Int on the stack
-        let int_val = wrapped.to_i64().map(Value::int).unwrap_or_else(|| {
-            // For uint64 values that don't fit in i64, store as BigInt
-            Value::bigint(wrapped)
-        });
-        *self.stack.last_mut().unwrap() = int_val;
-        Ok(())
     }
 }
 

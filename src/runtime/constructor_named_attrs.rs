@@ -94,8 +94,13 @@ impl Interpreter {
                         {
                             return None;
                         }
-                        // So is an error, or a `Nil` to replace.
-                        if super::attr_assignment_source::needs_attr_type(&val, sigil_of(key)) {
+                        // So is an error, a `Nil` to replace, or contents the
+                        // declared type converts.
+                        if super::attr_assignment_source::needs_attr_type(&val, sigil_of(key))
+                            || type_constraints.get(key).is_some_and(|c| {
+                                super::attr_assignment_source::converts_contents(c, sigil_of(key))
+                            })
+                        {
                             return None;
                         }
                         // Coerce exactly as the interpreter's shared helper does
@@ -106,6 +111,14 @@ impl Interpreter {
                             Some(s) => attrs.insert(s, coerced),
                             None => attrs.insert(key.clone(), coerced),
                         };
+                    }
+                    // A native attribute refuses it, which the full constructor reports.
+                    '$' if val.is_nil()
+                        && type_constraints.get(key).is_some_and(|c| {
+                            crate::runtime::methods_object::native_scalar_default(c).is_some()
+                        }) =>
+                    {
+                        return None;
                     }
                     _ => {
                         // Raku: assigning `Nil` to a scalar container resets it
@@ -121,12 +134,9 @@ impl Interpreter {
                         // A provided value that does not already match its
                         // attribute's type constraint needs the interpreter
                         // (coercion or a proper X::TypeCheck::Assignment) — fall
-                        // through. Native-typed attributes (`int`/`num`/`str`)
-                        // are exempt: the interpreter stores the provided value
-                        // as-is without coercing or type-checking it, so we do
-                        // the same and never fall through on them. Coercion-typed
-                        // attributes (`Int()`) are also exempt — their provided
-                        // value is coerced in the final pass below, not checked.
+                        // through. Native-typed (`int`/`num`/`str`) and
+                        // coercion-typed attributes (`Int()`) are exempt: the
+                        // final pass converts their provided value.
                         if let Some(c) = type_constraints.get(key)
                             && crate::runtime::methods_object::native_scalar_default(c).is_none()
                             && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)

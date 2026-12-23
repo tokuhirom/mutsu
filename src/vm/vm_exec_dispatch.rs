@@ -1413,7 +1413,7 @@ impl Interpreter {
                     // copy that later writes through the source never reached.
                     let raw_val = raw_val.into_deref().deitemize_for_sigil_bind();
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
-                    self.check_hash_bind_value_type(&name, &raw_val)?;
+                    self.check_hash_bind_value_type(None, &name, &raw_val)?;
                     raw_val
                 } else if name.starts_with('%') {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
@@ -1783,13 +1783,14 @@ impl Interpreter {
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the
-                    // SetLocal store does (#21396).
+                    // SetLocal store does (#21396), and any other value is
+                    // stored unboxed or refused (#23382).
                     if !is_bind_ctx
                         && !is_rebind
                         && !self.vardecl_context().get()
-                        && let Some(err) = self.types.native_store_unbox_refusal(&constraint, &val)
+                        && let Some(stored) = self.types.native_store_value(&constraint, &val)
                     {
-                        return Err(err);
+                        val = stored?;
                     }
                     // A Nil ASSIGNED to a typed scalar resets it to its type
                     // object (`my Str $x = "a"; $x = Nil` leaves `$x === Str`),
@@ -5875,6 +5876,12 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
+                    // `[value, index]` → `[value]`.
+                    self.stack.pop();
+                    *ip += 1;
+                    return Ok(());
+                }
                 let stored = self.exec_index_assign_store(
                     code,
                     *name_idx,
@@ -5908,6 +5915,12 @@ impl Interpreter {
                         *index_first,
                     )
                 {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if self.write_back_is_settled(code, *ip, *name_idx, Some(*slot), *is_positional) {
+                    // `[value, index]` → `[value]`.
+                    self.stack.pop();
                     *ip += 1;
                     return Ok(());
                 }
@@ -7187,9 +7200,13 @@ impl Interpreter {
             }
 
             // Cost: `X` O(e_l * e_r), `Z` O(e_l + e_r) inner-op applications, e = elements of each operand (both copied).
-            OpCode::MetaOpAssign { meta, op } => {
+            OpCode::MetaOpAssign {
+                meta,
+                op,
+                right_outer,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op_assign(*meta, *op)?;
+                self.exec_meta_op_assign(*meta, *op, *right_outer)?;
                 *ip += 1;
             }
 

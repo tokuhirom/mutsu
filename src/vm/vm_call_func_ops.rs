@@ -1816,7 +1816,7 @@ impl Interpreter {
             // same ADR-0058 guard `try_native_function` applies); otherwise
             // `Bag(@rows.map({ ... }))` sees the empty seed.
             self.reify_map_grep_seq_args(&args)?;
-            let result = self.vm_call_function(&name, args)?;
+            let result = self.vm_call_function_at(&name, args, site)?;
             self.stack.push(result);
             return Ok(());
         }

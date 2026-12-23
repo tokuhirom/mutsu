@@ -28,6 +28,17 @@ const CELLS: &str = "__mutsu_array_cells";
 /// [`CELLS`], as a List.
 const CELL_LIST: &str = "__mutsu_array_cell_list";
 
+/// The hyper method a subscript operator `op` becomes when its results are
+/// written: `@a»[0]»++` steps the elements the subscripts name.
+// Cost: O(1).
+fn subscript_cells(op: &str) -> Option<&'static str> {
+    match op {
+        "postcircumfix:<[ ]>" => Some("__mutsu_cells:postcircumfix:<[ ]>"),
+        "postcircumfix:<{ }>" => Some("__mutsu_cells:postcircumfix:<{ }>"),
+        _ => None,
+    }
+}
+
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
@@ -102,6 +113,19 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
                 call
             })
         }
+        Expr::HyperMethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+        } => Some(Expr::HyperMethodCall {
+            target: target.clone(),
+            name: Symbol::intern(subscript_cells(name.as_str())?),
+            args: args.clone(),
+            modifier: None,
+            quoted: false,
+        }),
         // One of the Lists `.rotor` and `.batch` cut: `@a.rotor(2)[0][1] = 9`.
         Expr::Index {
             target,
@@ -357,7 +381,9 @@ fn containers_arg(list: &Expr) -> Option<Expr> {
 fn is_block(expr: &Expr) -> bool {
     matches!(
         expr,
-        Expr::AnonSub { is_block: true, .. }
+        // `*[0]`: the element of the item it is given.
+        Expr::WhateverCurry(..)
+            | Expr::AnonSub { is_block: true, .. }
             | Expr::AnonSubParams {
                 is_whatever_code: false,
                 declarator: crate::ast::RoutineDeclarator::PointyBlock,
@@ -370,8 +396,14 @@ fn is_block(expr: &Expr) -> bool {
 /// when its value is not one.
 // Cost: O(n), n = AST nodes of the block.
 fn container_block(block: &Expr) -> Option<Expr> {
-    let mut block = block.clone();
+    let mut block = match block {
+        Expr::WhateverCurry(body, _) if matches!(body.as_ref(), Expr::Index { .. }) => {
+            crate::whatever_curry::build_closure(body)
+        }
+        _ => block.clone(),
+    };
     match &mut block {
+        Expr::Lambda { body, .. } => *body = container_body(body, &[], true)?,
         Expr::AnonSub { body, is_rw, .. } => *body = container_body(body, &[], *is_rw)?,
         Expr::AnonSubParams {
             body,
@@ -438,7 +470,7 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
                 return None;
             }
         }
-        Expr::Index { index, .. } if matches!(index.as_ref(), Expr::Literal(_) | Expr::Var(_)) => {}
+        Expr::Index { index, .. } if is_plain_index(index) => {}
         Expr::MethodCall {
             name,
             args,
@@ -472,4 +504,12 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
         ])))),
         word: false,
     })
+}
+
+/// Whether the subscript `index` names elements without running code: a literal,
+/// a variable, or a list of these.
+// Cost: O(n), n = items of the list.
+fn is_plain_index(index: &Expr) -> bool {
+    let names_one = |item: &Expr| matches!(item, Expr::Literal(_) | Expr::Var(_));
+    names_one(index) || matches!(index, Expr::ArrayLiteral(items) if items.iter().all(names_one))
 }

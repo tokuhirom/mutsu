@@ -154,7 +154,8 @@ impl Interpreter {
                 ValueView::Instance { attributes, .. }
                     if crate::value::value_buf::has_buf_elems(&attributes)
             );
-            if matches!(arg.view(), ValueView::Hash(_)) || is_buf {
+            if matches!(arg.view(), ValueView::Hash(_)) || is_buf || arg.is_iteration_buffer_view()
+            {
                 items.push(arg.clone());
             } else {
                 items.extend(crate::runtime::value_to_list(arg));
@@ -162,7 +163,45 @@ impl Interpreter {
         } else {
             items.extend(args.iter().skip(1).cloned());
         }
+        self.reduce_list(callable, items)
+    }
+
+    /// The reduction of a list, as `.reduce` and `reduce` answer it: a routine
+    /// or block of the program is called with the one element there is, or with
+    /// none, and refuses them when it needs two. A built-in operator has an
+    /// answer of its own for both.
+    // Cost: one call for a list of at most one element; else as
+    // [`Self::reduce_items`].
+    pub(crate) fn reduce_list(
+        &mut self,
+        callable: Value,
+        items: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        if items.len() < 2 && self.reducer_is_user_code(&callable) {
+            let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
+            return self.reduce_call_step(&callable, items);
+        }
         self.reduce_items(callable, items)
+    }
+
+    /// Whether `callable` is code the program wrote, not a built-in routine.
+    // Cost: O(1) for a block; one routine-table probe for a named routine.
+    fn reducer_is_user_code(&self, callable: &Value) -> bool {
+        let (name, is_sub) = match callable.view() {
+            ValueView::Sub(data) => (data.name.resolve(), true),
+            ValueView::Routine { name, .. } => (name.resolve(), false),
+            _ => return false,
+        };
+        match name
+            .strip_prefix("infix:<")
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            Some(op) => {
+                crate::runtime::reduction_identity_opt(op).is_none()
+                    && self.has_declared_function(&name)
+            }
+            None => is_sub || self.has_declared_function(&name),
+        }
     }
 
     /// Cost: O(e) callable calls, e = elements, plus whatever each step costs on

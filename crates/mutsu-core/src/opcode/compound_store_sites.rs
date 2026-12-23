@@ -22,6 +22,9 @@ pub enum CompoundStore {
     PreDecrement,
     PostIncrement,
     PostDecrement,
+    /// The compiler's own store of an element a method call has just written
+    /// (`$o[0].name = v`): no assignment to the subscript in the program.
+    WriteBack,
 }
 
 impl CompoundStore {
@@ -42,7 +45,7 @@ impl CompoundStore {
     // Cost: O(1).
     pub fn step_routine(self) -> Option<&'static str> {
         match self {
-            Self::Modify => None,
+            Self::Modify | Self::WriteBack => None,
             Self::PreIncrement => Some("prefix:<++>"),
             Self::PreDecrement => Some("prefix:<-->"),
             Self::PostIncrement => Some("postfix:<++>"),
@@ -57,6 +60,7 @@ impl CompoundStore {
             2 => Self::PreDecrement,
             3 => Self::PostIncrement,
             4 => Self::PostDecrement,
+            5 => Self::WriteBack,
             _ => Self::Modify,
         }
     }

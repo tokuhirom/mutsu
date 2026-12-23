@@ -196,14 +196,28 @@ fn composes(interp: &mut Interpreter, target: &Value, role: &str) -> bool {
     class_composes(interp, class_name.as_str(), role)
 }
 
-/// [`composes`] for a class, an instance's or a type object's.
+/// [`composes`] for a class, an instance's or a type object's. A class that
+/// inherits from the role (`class M is Real`) has its methods too, from the
+/// class rakudo puns the role into.
 // Cost: as [`composes`].
 fn class_composes(interp: &mut Interpreter, class: &str, role: &str) -> bool {
-    interp.class_does_role(class, role)
+    (interp.class_does_role(class, role) || inherits_from_role(interp, class, role))
         && !interp.types.class_mro(class).iter().any(|c| {
-            !crate::sym_in!(*c, "Any" | "Mu" | "Cool")
+            !crate::sym_in!(*c, "Any" | "Mu" | "Cool" | "Real" | "Numeric")
                 && crate::builtin_types::catalog::builtin_type_mro_strs(c.as_str()).is_some()
         })
+}
+
+/// Whether `Real` or `Numeric`, whichever `role` names, is a parent of `class`.
+// Cost: one MRO read.
+pub(super) fn inherits_from_role(interp: &mut Interpreter, class: &str, role: &str) -> bool {
+    matches!(role, "Real" | "Numeric")
+        && class != role
+        && interp
+            .types
+            .class_mro(class)
+            .iter()
+            .any(|c| c.as_str() == role)
 }
 
 /// Whether `value` is an instance of a user class composing `Real` (not a

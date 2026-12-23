@@ -292,7 +292,11 @@ impl Interpreter {
         let caller_code = self.current_code;
         let count = self.try_compiled_method_or_interpret(right, "Int", vec![]);
         self.reconcile_caller_after_internal_dispatch(caller_code);
-        count
+        let count = count?;
+        match self.failure_to_runtime_error_if_unhandled(&count) {
+            Some(err) => Err(err),
+            None => Ok(count),
+        }
     }
 
     pub(crate) fn call_repeat_infix(

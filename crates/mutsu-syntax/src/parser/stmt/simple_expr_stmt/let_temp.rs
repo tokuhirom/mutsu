@@ -79,6 +79,7 @@ fn let_subscript_stmt<'a>(
     } else {
         crate::ast::IndexSpelling::Subscript
     };
+    let is_positional = rest.starts_with('[');
     let (after_index, index) = if let Some(key_rest) = rest.strip_prefix('<')
         && let Some(end_pos) = key_rest.find('>')
     {
@@ -113,7 +114,8 @@ fn let_subscript_stmt<'a>(
         if r.starts_with(".=") || crate::parser::stmt::assign::parse_compound_assign_op(r).is_some()
         {
             let (r, assign_expr) = expression(var_start)?;
-            let element = crate::ast::temporize::element_expr(full_name, &index, spelling);
+            let element =
+                crate::ast::temporize::element_expr(full_name, &index, is_positional, spelling);
             return parse_statement_modifier(
                 r,
                 temporize(
@@ -130,7 +132,8 @@ fn let_subscript_stmt<'a>(
         } else {
             (r, Assigned::No)
         };
-        let element = crate::ast::temporize::element_expr(full_name, &index, spelling);
+        let element =
+            crate::ast::temporize::element_expr(full_name, &index, is_positional, spelling);
         parse_statement_modifier(r, temporize(is_temp, Target::Element(element), value)?)
     })())
 }

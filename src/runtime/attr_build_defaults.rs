@@ -321,11 +321,13 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                self.attr_initial_value(class_key, &d.name, d.sigil, val)?
+                // What the closure returns is the container, a SetHash included.
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
             } else if d.default_is_seed
-                && attr_type_constraints
-                    .get(&d.name)
-                    .is_some_and(|tc| self.package_type_spelling(tc).is_some())
+                && attr_type_constraints.get(&d.name).is_some_and(|tc| {
+                    super::methods_object::native_scalar_default(tc).is_some()
+                        || self.package_type_spelling(tc).is_some()
+                })
             {
                 // Evaluating the seed's spelling could name a caller's lexical
                 // type (#23111).
@@ -385,23 +387,17 @@ impl Interpreter {
                 cell.with_map_mut(|attrs| crate::runtime::constructor_binding::bind_constructor_attribute(attrs, key, &d.name, val));
                 continue;
             }
-            let val = if d.sigil == '$'
-                && let Some(tc) = attr_type_constraints.get(&d.name)
-                && crate::runtime::types::is_coercion_constraint(tc)
-            {
-                self.coerce_value_for_constraint(tc, val)
-            } else {
+            let val = if d.default_is_seed {
                 val
-            };
-            if !d.default_is_seed {
+            } else {
                 let constraint = class_attrs
                     .iter()
                     .find(|attr| attr.name == d.name && attr.sigil == d.sigil)
                     .and_then(|attr| {
                         super::attribute_type_constraint(&class_attrs, attr, &attr_type_constraints)
                     });
-                self.check_attr_initial_type(&d.name, d.sigil, constraint.as_deref(), &val)?;
-            }
+                self.checked_attr_initial_value(&d.name, d.sigil, constraint.as_deref(), val)?
+            };
             // Raku: assigning `Nil` resets a container to its declared type's
             // default — the nominal type object (`Any` when untyped). An
             // attribute initializer is an assignment too, so `has Str $.n = Nil`

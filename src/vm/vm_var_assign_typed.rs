@@ -269,6 +269,21 @@ impl Interpreter {
                     value_constraint.as_deref(),
                 );
             }
+            // Keys declared with a coercion type (`my %h{Str()}`) are converted
+            // before anything is stored under them.
+            let converted = match &key_constraint {
+                Some(kc) if crate::runtime::types::is_coercion_constraint(kc) => {
+                    Some(self.converted_hash_keys(kc, &map)?)
+                }
+                _ => None,
+            };
+            let (map, saved_original_keys) = match converted.as_ref().map(Value::view) {
+                Some(ValueView::Hash(converted)) => {
+                    let keys = converted.original_keys.clone();
+                    (converted, keys)
+                }
+                _ => (map, saved_original_keys),
+            };
             let mut coerced_map = crate::value::user_key_map::with_capacity(map.len());
             // For an object hash (`my Int %h{Int}`) whose key type is not the
             // default `Str`, record the reconstructed typed key alongside the
@@ -288,15 +303,15 @@ impl Interpreter {
                     // stringified the keys, recording the key objects in
                     // `original_keys`. Check the constraint against the real
                     // key object when recorded (so `my %h{Int} = "42" => 1`
-                    // fails like raku); a key with no recorded object was a
-                    // genuine `Str` key — reconstruct as a last resort.
+                    // fails like raku); a key with no recorded object is a
+                    // genuine `Str` key.
                     let target_type =
                         coercion_target(constraint).unwrap_or_else(|| constraint.clone());
                     let key_as_typed_value = saved_original_keys
                         .as_ref()
                         .and_then(|orig| orig.get(key))
                         .cloned()
-                        .unwrap_or_else(|| try_reconstruct_typed_key(key, &target_type));
+                        .unwrap_or_else(|| Value::str(key.to_string()));
                     if !loan_env!(
                         self,
                         declared_type_matches(&target_type, &key_as_typed_value)
@@ -357,6 +372,28 @@ impl Interpreter {
         }
 
         Ok(value)
+    }
+
+    /// The entries of `map` keyed by what the coercion type `key_type` makes of
+    /// each key, as a plain Hash that records the key objects.
+    // Cost: O(n) conversions, n = entries.
+    fn converted_hash_keys(
+        &mut self,
+        key_type: &str,
+        map: &crate::value::HashData,
+    ) -> Result<Value, RuntimeError> {
+        let mut pairs = Vec::with_capacity(map.len());
+        for (stored, held) in map.iter() {
+            let key = map
+                .original_keys
+                .as_ref()
+                .and_then(|keys| keys.get(stored))
+                .cloned()
+                .unwrap_or_else(|| Value::str(stored.to_string()));
+            let key = self.prepare_object_hash_key(key_type, key)?;
+            pairs.push(Value::value_pair(key, held.clone()));
+        }
+        runtime::utils::build_hash_from_items(pairs)
     }
 
     /// Coerce/check the elements of a typed jagged array (`my Int @a[2;*]`,
@@ -1391,31 +1428,6 @@ pub(crate) fn extract_varref_binding(raw_val: Value) -> (Value, Option<String>) 
         Some((name, inner, _)) => (inner.clone(), Some(name.resolve())),
         None => (raw_val, None),
     }
-}
-
-/// Try to reconstruct a typed value from a stringified hash key.
-/// Hash keys are always stored as strings, but for key-constrained hashes
-/// (e.g. `%h{Int}`), we need to check the original type. If the string
-/// looks like a valid value of the target type, return that typed value.
-pub(crate) fn try_reconstruct_typed_key(key: &str, target_type: &str) -> Value {
-    match target_type {
-        "Int" => {
-            if let Ok(n) = key.parse::<i64>() {
-                return Value::int(n);
-            }
-        }
-        "Num" => {
-            if let Ok(n) = key.parse::<f64>() {
-                return Value::num(n);
-            }
-        }
-        "Numeric" | "Real" | "Cool" | "Any" | "Mu" => {
-            // These accept strings, so just return the string
-            return Value::str(key.to_string());
-        }
-        _ => {}
-    }
-    Value::str(key.to_string())
 }
 
 pub(crate) fn slice_indices_from_index(idx: &Value) -> Option<Vec<usize>> {
