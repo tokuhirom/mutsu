@@ -640,8 +640,9 @@ impl Compiler {
     /// the argument itself is noted in [`Compiler::anon_scalar_arg`].
     // Cost: O(n), n = nodes of `arg`.
     pub(super) fn compile_arg_expr(&mut self, arg: &Expr) {
+        let is_item = std::mem::take(&mut self.anon_scalar_arg_is_item);
         let declared = match arg {
-            Expr::DoStmt(stmt) => match stmt.as_ref() {
+            Expr::DoStmt(stmt) if !is_item => match stmt.as_ref() {
                 Stmt::VarDecl { expr, .. } => std::ptr::from_ref(expr) as usize,
                 _ => 0,
             },

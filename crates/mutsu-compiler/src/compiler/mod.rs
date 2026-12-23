@@ -2367,6 +2367,10 @@ pub struct Compiler {
     /// itemized as well (`WrapScalar`). An address, so that a declaration
     /// inside the initializer never takes it.
     anon_scalar_arg: usize,
+    /// The next call argument becomes an item of a List (`List.new(my $ = 3)`),
+    /// which holds the declaration's container: it is not noted in
+    /// [`Self::anon_scalar_arg`]. Consumed by that argument.
+    anon_scalar_arg_is_item: bool,
     /// When set, an `ArrayLiteral` does NOT box its scalar-variable elements into
     /// aliasing `ContainerRef` cells (the List container-aliasing behavior). Set
     /// while compiling a `for`-loop's synthetic single-element iterable wrap
@@ -2687,6 +2691,7 @@ impl Compiler {
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             anon_scalar_arg: 0,
+            anon_scalar_arg_is_item: false,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
             sunk_list_assign_result: false,
