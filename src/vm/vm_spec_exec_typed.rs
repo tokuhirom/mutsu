@@ -227,7 +227,7 @@ impl Interpreter {
             ValueView::Bool(b) => b,
             _ => return None,
         };
-        self.remember_scalar_type_match(&left, ty);
+        self.remember_scalar_type_match(&left, ty, m);
         Some(m)
     }
 }

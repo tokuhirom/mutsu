@@ -345,11 +345,11 @@ impl Interpreter {
         let out =
             self.eval_smartmatch_with_junctions_ex(left, right, negate, rhs_is_match_regex)?;
         if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
-            if left.is_builtin_scalar() {
-                self.remember_scalar_type_match(&left, type_name);
+            // `!~~` negated the protocol's answer.
+            let matched = out.truthy() != negate;
+            if left.is_builtin_scalar() || left.is_array_view_value() || left.is_hash_view_value() {
+                self.remember_scalar_type_match(&left, type_name, matched);
             } else {
-                // `!~~` negated the protocol's answer.
-                let matched = out.truthy() != negate;
                 self.remember_instance_type_match(&left, &right_for_memo, type_name, matched);
             }
         }
