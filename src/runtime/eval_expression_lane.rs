@@ -321,10 +321,17 @@ impl Interpreter {
     #[cfg(debug_assertions)]
     fn assert_lane_code_agrees(&self, stmts: &[Stmt], code: &CompiledCode) {
         let (fresh, _) = self.compile_block_value_opts(stmts, true);
+        // A folded `10 / 0e0` is a `Failure` constant: each compile makes its
+        // own object, with its own id.
+        let constant = |value: &Value| match value.view() {
+            ValueView::Instance { class_name, .. } => format!("{class_name:?}"),
+            _ => format!("{value:?}"),
+        };
         let shape = |code: &CompiledCode| {
+            let constants: Vec<String> = code.constants.iter().map(constant).collect();
             format!(
                 "{:?} {:?} {:?} {:?} {:?}",
-                code.ops, code.constants, code.op_lines, code.source_file, code.locals
+                code.ops, constants, code.op_lines, code.source_file, code.locals
             )
         };
         assert_eq!(

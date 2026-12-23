@@ -33,7 +33,7 @@ my @errors =
     '3 @'    => X::Comp,
 ;
 
-plan 2 * @values + 2 * @errors + 9;
+plan 2 * @values + 2 * @errors + 11;
 
 for @values {
     is-deeply .key.EVAL, .value, "{.key.raku}.EVAL";
@@ -45,6 +45,8 @@ for @errors {
 }
 
 throws-like { '1 div 0'.EVAL.Str }, X::Numeric::DivideByZero, 'a division by zero';
+fails-like { '10 / 0e0'.EVAL }, X::Numeric::DivideByZero, 'a failure the compiler folds';
+throws-like { '1 + 10 / 0e0'.EVAL }, X::Numeric::DivideByZero, '... throws where it is used';
 throws-like { '(1/0)'.EVAL.Str }, X::Numeric::DivideByZero, 'a zero denominator';
 
 {
