@@ -1025,8 +1025,11 @@ impl Interpreter {
                 };
                 let saved = self.env.get_sym(bind_sym).cloned();
                 self.env.insert_sym(bind_sym, predicate_value);
-                let result = match self.eval_precompiled_block_fast(&compiled.0, &compiled.1) {
-                    Ok(v) => v.truthy(),
+                let result = match self
+                    .eval_precompiled_block_fast(&compiled.0, &compiled.1)
+                    .and_then(|v| self.eval_truthy_result(&v))
+                {
+                    Ok(truth) => truth,
                     Err(e) => {
                         record_subset_where_fail(why, e);
                         false
@@ -1066,7 +1069,7 @@ impl Interpreter {
                         Ok(callable) if matches!(callable.view(), ValueView::Sub(_)) => {
                             self.call_subset_predicate(callable, predicate_value, why)
                         }
-                        Ok(v) => v.truthy(),
+                        Ok(v) => self.eval_truthy(&v),
                         Err(e) => {
                             record_subset_where_fail(why, e);
                             false

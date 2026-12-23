@@ -6981,7 +6981,7 @@ impl Interpreter {
                 self.sync_source_line(code, *ip);
                 // A hyper assignment modifies its left operand's elements.
                 if crate::value::readonly_cells_possible()
-                    && code.is_compound_store(*ip)
+                    && code.compound_store_at(*ip).is_some()
                     && let Some(left) = self.stack.len().checked_sub(2).map(|at| &self.stack[at])
                     && let Some(held) = Self::first_bare_element(left)
                 {

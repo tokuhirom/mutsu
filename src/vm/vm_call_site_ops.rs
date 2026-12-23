@@ -99,6 +99,10 @@ impl Interpreter {
             _ => unreachable!("exec_call_func_site on a non-CallFunc opcode"),
         };
         self.async_state.disarm_task_root_call();
+        let r = match r {
+            Err(_) => self.worded_store_result(code, ip, r),
+            done => done,
+        };
         r.map_err(|mut e| {
             if Self::is_await_park(&e) {
                 // The loops and `try` regions the park unwinds through re-enter

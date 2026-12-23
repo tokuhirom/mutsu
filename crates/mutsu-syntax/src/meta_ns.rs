@@ -698,15 +698,22 @@ mod tests {
             );
             assert_eq!(ns.pair_sep(), sep, "{ns:?} pair separator");
         }
-        // The one namespace with three parts, and the only one whose key is
-        // also used as a PREFIX to scan the env by -- an empty trailing part is
+        // The namespaces whose key has a varying number of parts. The first is
+        // the only one whose key is also used as a PREFIX to scan the env by -- an empty trailing part is
         // how the proto registration asks for `…::<package>::<name>::`, so the
         // trailing separator is part of what it means and must survive.
-        let parts = [(
-            MetaNs::InlinePackageSub,
-            "__mutsu_inline_package_sub_preregistered::GLOBAL::f::17",
-            "__mutsu_inline_package_sub_preregistered::GLOBAL::f::",
-        )];
+        let parts = [
+            (
+                MetaNs::InlinePackageSub,
+                "__mutsu_inline_package_sub_preregistered::GLOBAL::f::17",
+                "__mutsu_inline_package_sub_preregistered::GLOBAL::f::",
+            ),
+            (
+                MetaNs::StaticViewPlan,
+                "__mutsu_static_view_plan::GLOBAL::f::17",
+                "__mutsu_static_view_plan::GLOBAL::f::",
+            ),
+        ];
         for (ns, expected, prefix_form) in parts {
             assert_eq!(
                 ns.owned_key_from_parts(&["GLOBAL", "f", "17"]),

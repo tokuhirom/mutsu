@@ -159,11 +159,12 @@ pub fn interpreter_version() -> String {
     //      `IndexSpelling` gained `DottedBareword`, and `CompiledCode`
     //      gained `type_term_names`.
     // 139: `ForElementSource` (#23183).
-    // 140: an attribute group's members keep their own types and traits (#23182).
-    // 141: `OpCode::AssignTargets` and `AssignThroughTargets` (#23204).
-    // 142: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
+    // 140: a compound store site says what the store does (#23183).
+    // 141: an attribute group's members keep their own types and traits (#23182).
+    // 142: `OpCode::AssignTargets` and `AssignThroughTargets` (#23204).
+    // 143: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
     // `names_only`, a regex interpolation gained `bare` (#23182).
-    const CACHE_FORMAT_VERSION: u32 = 142;
+    const CACHE_FORMAT_VERSION: u32 = 143;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

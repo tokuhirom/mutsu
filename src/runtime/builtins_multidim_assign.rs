@@ -719,13 +719,32 @@ impl Interpreter {
                 kind,
                 crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
             )
-            && !crate::runtime::to_int(&index)
+            && let slot = crate::runtime::to_int(&index)
                 .try_into()
                 .ok()
                 .and_then(|idx: usize| items.get(idx))
-                .is_some_and(Value::is_container_ref)
+            && !slot.is_some_and(Value::is_container_ref)
         {
-            return Err(RuntimeError::assignment_ro_value(current.clone()));
+            return Err(RuntimeError::assignment_ro_value(current.clone())
+                .refusing(slot.map_or(Value::NIL, Value::deref_container)));
+        }
+        // A method handing back a `Seq` (`$s.comb[0] = 1`): its element is
+        // written through the container it is, or refused itself.
+        if (plain_receiver || matches!(target.view(), ValueView::Instance { .. }))
+            && index_is_positional
+            && !is_bind
+            && matches!(current.view(), ValueView::Seq(_))
+        {
+            let element =
+                self.call_method_with_values(current.clone(), "AT-POS", vec![index.clone()])?;
+            if let ValueView::ContainerRef(cell) = element.view()
+                && !cell.is_readonly()
+            {
+                Value::store_through_cell(&cell, &effective_value);
+                return Ok(effective_value);
+            }
+            let held = element.deref_container();
+            return Err(self.assignment_ro_error_for(held.clone()).refusing(held));
         }
         // The same for a method handing back a plain non-container value
         // (`$s.Str[0] = 1`, `$n.Int[0] = 1`, `$n.Str<k> = 1`): the element
