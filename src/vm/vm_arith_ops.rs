@@ -57,6 +57,8 @@ pub(super) fn is_meta_assign_undefined(v: &Value) -> bool {
     match v.view() {
         ValueView::Package(_) | ValueView::Nil => true,
         ValueView::ContainerRef(cell) => is_meta_assign_undefined(&cell.lock().unwrap()),
+        // An element a slice names before it exists (`%h<a b> X*= 5`).
+        ValueView::HashEntryRef { .. } => is_meta_assign_undefined(&v.hash_entry_read()),
         _ => false,
     }
 }

@@ -11,12 +11,13 @@ impl Compiler {
     pub(super) fn compile_complaining_decl(&mut self, bare: &Stmt, block: &Expr) {
         match bare {
             // The initializer is checked against the declaration too, so the
-            // complaint is filed first; the declaration then hides whatever
-            // the name had, so it is filed again behind it.
+            // complaint is filed first, marked as the coming declaration's
+            // own; a declaration that does not take it over (a destructured
+            // one) is followed by a second filing.
             Stmt::VarDecl { name, .. } => {
-                self.emit_var_complaint(name, block);
+                self.emit_var_complaint(name, block, true);
                 self.compile_stmt(bare);
-                self.emit_var_complaint(name, block);
+                self.emit_var_complaint(name, block, false);
             }
             Stmt::SubsetDecl { name, .. }
             | Stmt::ClassDecl { name, .. }
@@ -39,9 +40,9 @@ impl Compiler {
         let bare_value = Expr::DoStmt(Box::new(bare.clone()));
         match bare {
             Stmt::VarDecl { name, .. } => {
-                self.emit_var_complaint(name, block);
+                self.emit_var_complaint(name, block, true);
                 self.compile_expr(&bare_value);
-                self.emit_var_complaint(name, block);
+                self.emit_var_complaint(name, block, false);
             }
             _ => {
                 self.compile_expr(&bare_value);
@@ -50,9 +51,16 @@ impl Compiler {
         }
     }
 
+    /// File `block` for the variable `name`; `ahead` of its declaration it goes
+    /// in an array, by which the declaration knows it for its own and keeps it.
     // Cost: O(n), n = size of the block.
-    fn emit_var_complaint(&mut self, name: &str, block: &Expr) {
-        self.with_escape(true, |c| c.compile_expr(block));
+    fn emit_var_complaint(&mut self, name: &str, block: &Expr, ahead: bool) {
+        if ahead {
+            let own = Expr::ArrayLiteral(vec![block.clone()]);
+            self.with_escape(true, |c| c.compile_expr(&own));
+        } else {
+            self.with_escape(true, |c| c.compile_expr(block));
+        }
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         let trait_name_idx = self
             .code

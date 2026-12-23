@@ -554,11 +554,16 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // A sigilless param (`\name`) may also carry one: `-> Mu \type { ... }`.
     let rest = if let Some((r, tc)) = super::super::sub_param::parse_type_constraint_expr(rest) {
         let (r2, _) = ws(r)?;
+        // `-> Int *@a`, `-> Int +@a` and their `%` forms.
+        if let Some(kind) = super::super::sub_param::array_or_hash_slurpy(r2) {
+            return Err(super::super::sub::typed_slurpy_error(kind, Some(input)));
+        }
         if r2.starts_with('$')
             || r2.starts_with('@')
             || r2.starts_with('%')
             || r2.starts_with('&')
             || r2.starts_with('*')
+            || r2.starts_with('+')
             || r2.starts_with('\\')
         {
             type_constraint = Some(tc);

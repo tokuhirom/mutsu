@@ -35,6 +35,16 @@ fn var_key(name: &str) -> Symbol {
     MetaNs::VarComplaint.key_for_str(name.strip_prefix('$').unwrap_or(name))
 }
 
+/// The block of an entry filed ahead of the variable's declaration, which is an
+/// array of it (`Compiler::emit_var_complaint`).
+// Cost: O(1).
+fn filed_ahead(entry: &Value) -> Option<Value> {
+    match entry.view() {
+        ValueView::Array(items, ..) => items.first().map(Value::deref_container),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// File `block` as the complaint of the type `name`.
     // Cost: O(|name|).
@@ -57,6 +67,8 @@ impl Interpreter {
     }
 
     /// File `block` as the complaint of the variable `name` declared here.
+    /// The code files it in an array when the declaration has still to run
+    /// ([`filed_ahead`]).
     // Cost: O(d), d = env tiers walked.
     pub(crate) fn declare_var_complaint(&mut self, name: &str, block: Value) {
         COMPLAINT_SEEN.store(true, Ordering::Relaxed);
@@ -70,17 +82,20 @@ impl Interpreter {
     }
 
     /// A declaration of `name` without a complaint: it hides the one of an
-    /// enclosing declaration of the same name.
+    /// enclosing declaration of the same name. One filed ahead of this very
+    /// declaration is taken over instead.
     // Cost: O(d), d = env tiers walked; O(1) while no complaint exists.
     pub(crate) fn shadow_var_complaint(&mut self, name: &str) {
         if !complaint_possible() {
             return;
         }
         let key = var_key(name);
-        if self.env.get_sym(key).is_some_and(|v| !v.is_nil()) {
-            self.journal_body_shadowed_meta(key);
-            self.env.insert_sym(key, Value::NIL);
-        }
+        let entry = match self.env.get_sym(key) {
+            Some(filed) if !filed.is_nil() => filed_ahead(filed).unwrap_or(Value::NIL),
+            _ => return,
+        };
+        self.journal_body_shadowed_meta(key);
+        self.env.insert_sym(key, entry);
     }
 
     /// `err`, a failed type check, with the message its variable's, attribute's
@@ -144,7 +159,7 @@ impl Interpreter {
         let block = params
             .iter()
             .find(|p| {
-                check.symbol.as_deref()
+                check.parameter.as_deref()
                     == Some(crate::runtime::types::param_display_name(p).as_str())
             })
             .and_then(|p| crate::ast::will_complain::block_of_args(&p.trait_args));
@@ -163,16 +178,22 @@ impl Interpreter {
     fn symbol_complaint(&mut self, symbol: &str) -> Option<Value> {
         if let Some(attr) = symbol
             .strip_prefix(['$', '@', '%', '&'])
-            .and_then(|s| s.strip_prefix('!'))
+            .unwrap_or(symbol)
+            .strip_prefix('!')
             .filter(|attr| !attr.is_empty())
         {
-            let class = self.current_package();
+            // The class of the running method; a light frame leaves the
+            // current package as its caller had it.
+            let class = match self.types.method_class_stack_top_str() {
+                Some(class) => class.to_string(),
+                None => self.current_package(),
+            };
             return self.attribute_complaint(&class, attr);
         }
         self.env
             .get_sym(var_key(symbol))
             .filter(|v| !v.is_nil())
-            .cloned()
+            .map(|filed| filed_ahead(filed).unwrap_or_else(|| filed.clone()))
     }
 
     // Cost: O(c), c = classes in the MRO of `class`.
@@ -201,8 +222,11 @@ impl Interpreter {
     /// message, as in rakudo.
     // Cost: O(m), m = message length, plus the block's run.
     fn complain(&mut self, mut err: RuntimeError, block: Value, got: Value) -> RuntimeError {
-        let said = self
-            .call_sub_value(block, vec![got])
+        // What the block throws ends here: no `CATCH` of the program sees it.
+        let handlers = std::mem::take(&mut self.control.catch_handlers);
+        let said = self.call_sub_value(block, vec![got]);
+        self.control.catch_handlers = handlers;
+        let said = said
             .ok()
             .filter(|said| matches!(said.view(), ValueView::Str(_)));
         let class = err
@@ -230,8 +254,10 @@ impl Interpreter {
 
 /// What a failed type check says of itself.
 struct FailedCheck {
-    /// The variable, attribute or parameter, as the message spells it.
+    /// The variable or attribute, as the message spells it.
     symbol: Option<String>,
+    /// The parameter, as the message spells it.
+    parameter: Option<String>,
     expected: Value,
     got: Value,
 }
@@ -244,10 +270,16 @@ impl FailedCheck {
         };
         let attrs = attributes.as_map();
         Some(Self {
-            symbol: attrs
-                .get("symbol")
-                .or_else(|| attrs.get("parameter"))
-                .map(Value::to_string_value),
+            symbol: attrs.get("symbol").map(Value::to_string_value),
+            parameter: attrs.get("parameter").map(|p| match p.view() {
+                ValueView::Instance { attributes, .. } => attributes
+                    .as_map()
+                    .get("name")
+                    .map(Value::to_string_value)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "<anon>".to_string()),
+                _ => p.to_string_value(),
+            }),
             expected: attrs.get("expected")?.clone(),
             got: attrs.get("got")?.clone(),
         })

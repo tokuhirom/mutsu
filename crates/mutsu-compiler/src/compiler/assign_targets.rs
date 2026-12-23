@@ -13,7 +13,7 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn is_named_assign_target(left: &Expr) -> bool {
         match left {
-            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_) => true,
+            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) => true,
             Expr::Index {
                 target,
                 index,

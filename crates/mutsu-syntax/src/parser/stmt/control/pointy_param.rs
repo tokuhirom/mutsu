@@ -125,11 +125,16 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let mut type_constraint = None;
     rest = if let Some((r, tc)) = super::super::sub_param::parse_type_constraint_expr(rest) {
         let (r2, _) = ws(r)?;
+        // `-> Int *@a`, `-> Int +@a` and their `%` forms.
+        if let Some(kind) = crate::parser::stmt::sub_param::array_or_hash_slurpy(r2) {
+            return Err(super::super::sub::typed_slurpy_error(kind, Some(input)));
+        }
         if r2.starts_with('$')
             || r2.starts_with('@')
             || r2.starts_with('%')
             || r2.starts_with('&')
             || r2.starts_with('*')
+            || r2.starts_with('+')
             || r2.starts_with('\\')
             || (r2.starts_with(':')
                 && r2.len() > 1

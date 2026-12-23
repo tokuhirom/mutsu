@@ -29,6 +29,14 @@ impl Compiler {
             self.compile_expr(&Self::incdec_of(var, &op, postfix));
             return true;
         }
+        if let Some(var) = Self::bound_scalar(expr) {
+            // `(my $c := $b)++`, `($c := $b)++`: a bind yields the container
+            // it bound (#23261).
+            self.compile_expr(expr);
+            self.code.emit(OpCode::Pop);
+            self.compile_expr(&Self::incdec_of(Box::new(var), &op, postfix));
+            return true;
+        }
         if let Some(desugared) = Self::element_assign_incdec(expr.peel_parens(), &op, postfix) {
             self.compile_expr(&desugared);
             return true;
@@ -38,6 +46,31 @@ impl Compiler {
         };
         self.compile_expr(&desugared);
         true
+    }
+
+    /// The scalar a bind expression names: `($x := EXPR)`, `(my $x := EXPR)`
+    /// or `(my \x = $y)`.
+    // Cost: O(d), d = nesting depth of the parentheses.
+    fn bound_scalar(expr: &Expr) -> Option<Expr> {
+        let scalar = |name: &str| !name.starts_with(['@', '%', '&']) && !name.contains("::");
+        match expr.peel_parens() {
+            Expr::AssignExpr {
+                name,
+                is_bind: true,
+                ..
+            } if scalar(name) => Some(Expr::Var(name.clone())),
+            Expr::DoStmt(stmt) => match stmt.as_ref() {
+                Stmt::BindGroup(inner) => match inner.as_slice() {
+                    [Stmt::VarDecl { name, marks, .. }] if marks.sigilless_decl => {
+                        Some(Expr::BareWord(name.clone()))
+                    }
+                    [Stmt::VarDecl { name, .. }] if scalar(name) => Some(Expr::Var(name.clone())),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// `(@a[i] = v)++` / `(%h<k> = v)++` and the other forms: an element
