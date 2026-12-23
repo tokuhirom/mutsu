@@ -36,6 +36,10 @@ impl Interpreter {
                     | "succeed"
                     | "infix:<,>"
                     | "infix:<=>>"
+                    // Its matcher decides whether a junction topic threads,
+                    // and the answer is a `Bool` (`junction_topic_match`).
+                    | "infix:<~~>"
+                    | "infix:<!~~>"
                     | "say"
                     | "note"
                     | "dd"
@@ -325,6 +329,13 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         // Don't auto-thread args for methods that natively handle junctions
         // or that accept Mu/Junction arguments (matchers, comparators, etc.)
+        // `Junction.ACCEPTS(Mu \topic)`: a type over `Junction` takes one whole.
+        if method == "ACCEPTS"
+            && let ValueView::Package(name) = target.view()
+            && self.type_is_over_junction(name.as_str())
+        {
+            return Ok(None);
+        }
         let multi_accepts = method == "ACCEPTS" && self.user_multi_accepts_threads(target, args)?;
         if !multi_accepts
             && matches!(
@@ -567,7 +578,19 @@ impl Interpreter {
                                 }
                                 indices
                             }
-                            std::option::Option::None => junction_indices,
+                            // No candidate binds the eigenstates; one may
+                            // bind the junction (`multi method m(Junction $j)`
+                            // alone).
+                            std::option::Option::None => {
+                                let mut indices = junction_indices;
+                                self.retain_indices_no_candidate_takes_whole(
+                                    class_name.as_str(),
+                                    method,
+                                    args,
+                                    &mut indices,
+                                );
+                                indices
+                            }
                         }
                     }
                     // A role-mixed value (`$v but role { multi method m(Junction $j) }`)
