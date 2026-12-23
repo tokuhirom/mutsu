@@ -165,6 +165,9 @@ pub(crate) struct DispatchState {
     pub(crate) world_tokens: std::sync::Arc<super::world_tokens::WorldTokenLog>,
     /// How many [`Self::world_tokens`] entries this thread has replayed.
     pub(crate) world_tokens_seen: usize,
+    /// The bare value an element store just refused to replace, for the op
+    /// that wrote it to word the error (`vm_refused_element.rs`).
+    pub(crate) refused_element: Option<Value>,
     /// Stack of wrap dispatch frames for callsame/callwith inside wrappers.
     pub(crate) wrap_dispatch_stack: Vec<WrapDispatchFrame>,
     /// Monotonic counter stamped onto `wrap_dispatch_stack`/`method_dispatch_stack`/

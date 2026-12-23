@@ -158,7 +158,7 @@ impl Interpreter {
         val: Value,
     ) -> Result<Value, RuntimeError> {
         if cell.is_readonly() {
-            return Err(RuntimeError::immutable_value());
+            return Err(self.refuse_element_store(cell.load()));
         }
         let val = if val.is_nil() {
             self.cell_nil_reset_value(cell)
@@ -184,35 +184,30 @@ impl Interpreter {
         Ok(())
     }
 
-    /// Whether `@name[idx] = v` targets an element bound to a bare value
+    /// The bare value `@name[idx] = v` targets, when an element was bound to one
     /// (`@a.BIND-POS($i, 42)`, #10924) — the positional twin of
-    /// [`Self::hash_element_is_readonly_bound`].
+    /// [`Self::hash_element_readonly_bound`].
     ///
     // Cost: O(1) in the common program (one flag load); else one env probe and
     // one element read per index of the subscript.
-    pub(crate) fn array_element_is_readonly_bound(
+    pub(crate) fn array_element_readonly_bound(
         &self,
         place: StorePlace,
         var_name: &str,
         idx: &Value,
-    ) -> bool {
+    ) -> Option<Value> {
         if !crate::value::readonly_cells_possible() || !var_name.starts_with('@') {
-            return false;
+            return None;
         }
-        let Some(container) = self
+        let container = self
             .place_env_get(place, var_name)
-            .map(Value::deref_container)
-        else {
-            return false;
-        };
+            .map(Value::deref_container)?;
         let ValueView::Array(items, _) = container.view() else {
-            return false;
+            return None;
         };
-        let readonly_at = |i: usize| {
-            matches!(
-                items.get(i).map(Value::view),
-                Some(ValueView::ContainerRef(cell)) if cell.is_readonly()
-            )
+        let readonly_at = |i: usize| match items.get(i)?.view() {
+            ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+            _ => None,
         };
         let int_index = |v: &Value| match v.view() {
             ValueView::Int(i) => usize::try_from(i).ok(),
@@ -221,38 +216,37 @@ impl Interpreter {
         match idx.view() {
             // A slice (`@a[0, 1] = ...`) is refused as soon as one of its
             // elements is.
-            ValueView::Array(indices, _) => indices.iter().filter_map(int_index).any(readonly_at),
+            ValueView::Array(indices, _) => {
+                indices.iter().filter_map(int_index).find_map(readonly_at)
+            }
             ValueView::Range(from, to) => {
                 let last = to.min(items.len() as i64 - 1);
-                (from.max(0)..=last).any(|i| readonly_at(i as usize))
+                (from.max(0)..=last).find_map(|i| readonly_at(i as usize))
             }
-            _ => int_index(idx).is_some_and(readonly_at),
+            _ => int_index(idx).and_then(readonly_at),
         }
     }
 
-    /// Whether `%name{idx} = v` targets an entry bound to a bare value
+    /// The bare value `%name{idx} = v` targets, when an entry was bound to one
     /// (`%h.BIND-KEY($k, 42)`), which raku refuses with "Cannot assign to an
     /// immutable value".
     ///
     // Cost: O(1) (one flag load) in the common program; else one env probe and
     // one hash probe per key.
-    pub(crate) fn hash_element_is_readonly_bound(
+    pub(crate) fn hash_element_readonly_bound(
         &self,
         place: StorePlace,
         var_name: &str,
         idx: &Value,
-    ) -> bool {
+    ) -> Option<Value> {
         if !crate::value::readonly_cells_possible() || !var_name.starts_with('%') {
-            return false;
+            return None;
         }
-        let Some(container) = self
+        let container = self
             .place_env_get(place, var_name)
-            .map(Value::deref_container)
-        else {
-            return false;
-        };
+            .map(Value::deref_container)?;
         let ValueView::Hash(map) = container.view() else {
-            return false;
+            return None;
         };
         let readonly_at = |idx: &Value| {
             let key = if map.key_type.is_some() {
@@ -260,12 +254,17 @@ impl Interpreter {
             } else {
                 idx.to_string_value()
             };
-            Self::check_assign_key_writable(&map, &key).is_err()
+            match map.map.get(&key)?.view() {
+                ValueView::ContainerRef(cell) if cell.is_readonly() => Some(cell.load()),
+                _ => None,
+            }
         };
         match idx.view() {
             // A slice (`%h<a b> = ...`) is refused as soon as one of its
             // entries is.
-            ValueView::Array(items, kind) if !kind.is_itemized() => items.iter().any(readonly_at),
+            ValueView::Array(items, kind) if !kind.is_itemized() => {
+                items.iter().find_map(readonly_at)
+            }
             _ => readonly_at(idx),
         }
     }

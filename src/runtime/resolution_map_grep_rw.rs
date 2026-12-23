@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
 use crate::runtime::resolution_grep_loop::LoopSource;
-use crate::runtime::resolution_map_grep::bind_loop_topic;
+use crate::runtime::resolution_map_grep::{bind_loop_topic, check_rw_loop_param};
 use crate::value::{PullOut, ValueView};
 use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 
@@ -126,7 +126,8 @@ impl Interpreter {
                     src.has(i + arity);
                     slot.last_call_args = Some(chunk_at(&src.buf, i));
                     out.consumed = consumed_base + (i + arity).min(src.buf.len());
-                    let called: Result<Value, RuntimeError> = (|| -> Result<Value, RuntimeError> { Ok(if rw_param.is_some() {
+                    let called: Result<Value, RuntimeError> = (|| -> Result<Value, RuntimeError> { Ok(if let Some(pd) = rw_param {
+                        check_rw_loop_param(pd, &src.buf[i], false)?;
                         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
                             src.buf[i].clone(),
                         ));
@@ -404,7 +405,8 @@ impl Interpreter {
                         if arity == 1 {
                             let item = src.buf[i].clone();
                             if let Some(&p) = plan.param_syms.get(assumed_count) {
-                                if rw_param.is_some() {
+                                if let Some(pd) = rw_param {
+                                    check_rw_loop_param(pd, &item, false)?;
                                     // The param is a plain scalar of its own: an
                                     // enclosing `\x`'s readonly marker (same bare
                                     // name) does not apply to it (#11700).
@@ -453,6 +455,9 @@ impl Interpreter {
                             for (idx, &p) in plan.param_syms.iter().skip(assumed_count).enumerate()
                             {
                                 if i + idx < src.buf.len() {
+                                    if let Some(pd) = data.param_defs.get(assumed_count + idx) {
+                                        check_rw_loop_param(pd, &src.buf[i + idx], false)?;
+                                    }
                                     vm.env_mut()
                                         .insert_sym_noting(p, src.buf[i + idx].clone());
                                 }

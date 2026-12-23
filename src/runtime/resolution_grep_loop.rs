@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::runtime::map_grep_plan::{InlineLoopKind, MapGrepPlanSlot};
-use crate::runtime::resolution_map_grep::{bind_loop_topic, unobservable_topic};
+use crate::runtime::resolution_map_grep::{
+    bind_loop_topic, check_rw_loop_param, unobservable_topic,
+};
 use crate::value::{PullOut, ValueView};
 use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 
@@ -476,6 +478,10 @@ impl Interpreter {
                         }
                         i += arity;
                         continue;
+                    }
+                    let params = data.param_defs.iter().skip(data.assumed_positional.len());
+                    for (pd, item) in params.zip(&list_items[i..i + arity]) {
+                        check_rw_loop_param(pd, item, false)?;
                     }
                     'body_redo: loop {
                         vm.frame_authoritative = block_authoritative.clone();
