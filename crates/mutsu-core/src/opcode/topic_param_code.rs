@@ -36,7 +36,7 @@ impl CompiledCode {
             return None;
         }
         let mut twin = self.clone();
-        twin.ops = ops.into();
+        twin.ops = ops;
         twin.is_pointy_block = true;
         twin.locals = vec![crate::symbol::wk::loop_topic().as_str().to_string()];
         // The memos that describe the ops or the slots start over.
