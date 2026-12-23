@@ -1,6 +1,6 @@
 # ADR-23196: Subs, multi candidates and closures enter the specializing tier
 
-- **Status**: Proposed
+- **Status**: Accepted (tokuhirom, 2026-12-23)
 - Date: 2026-12-23
 - Issue: [#23196](https://github.com/tokuhirom/mutsu/issues/23196), from the bare-metal
   measurement in [#23053](https://github.com/tokuhirom/mutsu/issues/23053)
