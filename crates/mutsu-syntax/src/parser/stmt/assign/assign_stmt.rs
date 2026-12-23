@@ -465,6 +465,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         } else {
             (r, Vec::new())
         };
+        let r_after_call = if r_before_ws.trim_start().len() == r.len() {
+            r_before_ws
+        } else {
+            r
+        };
         // A chained `.=` (`$s .= uc .= flip`) must be handled by the expression
         // postfix loop, which threads each step's lvalue back through the next
         // `.=` (`do { $s = $s.uc; $s = $s.flip }`). The statement shortcut here
@@ -475,6 +480,9 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             let (r_peek, _) = ws(r)?;
             if r_peek.starts_with(".=") {
                 return Err(PError::expected("chained .= (handled as expression)"));
+            }
+            if crate::parser::stmt::simple_expr_stmt::infix_follows_call(r_after_call) {
+                return Err(PError::expected("infix after .= (handled as expression)"));
             }
         }
         let expr = Expr::MethodCall {
@@ -577,6 +585,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 remaining_len: err.remaining_len.or(Some(rest.len())),
                 exception: None,
             })?;
+            let (after_rhs, rhs) = super::sink::with_block_argument(rest, after_rhs, rhs);
             let assign_expr = wrap_list_infix_left_operand(rhs, |value| {
                 super::written_assignment(written_target(&var_expr), value)
             });
@@ -588,11 +597,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 while r.starts_with(',') && !r.starts_with(",,") {
                     let (r2, _) = parse_char(r, ',')?;
                     let (r2, _) = ws(r2)?;
-                    if r2.is_empty()
-                        || r2.starts_with(';')
-                        || r2.starts_with('}')
-                        || r2.starts_with(')')
-                    {
+                    if r2.is_empty() || r2.starts_with(';') || r2.starts_with(['}', ')', ']']) {
                         r = r2;
                         break;
                     }

@@ -88,6 +88,7 @@ pub mod signature_expand;
 mod stmt_call;
 mod term_named;
 mod trait_is_constructor;
+mod type_captures;
 pub mod unit_finish;
 pub mod visit_order;
 pub mod why_doc;

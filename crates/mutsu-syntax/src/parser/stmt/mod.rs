@@ -318,20 +318,6 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
         return cached;
     }
     let anon_states_before = simple::current_scope_anon_state_count();
-    if (input.starts_with("qx") || input.starts_with("qqx"))
-        && let Ok((rest, expr)) = crate::parser::primary::string::qx_string(input)
-        // A postfix chain on the qx result (`qx`pwd`.chomp.IO`) must parse as
-        // one expression statement — without this guard the shortcut consumed
-        // only the qx call and `.chomp` became a separate $_-method statement.
-        && !rest.starts_with('.')
-    {
-        let mut result = parse_statement_modifier(rest, Stmt::Expr(expr));
-        if let Ok((_, stmt)) = &mut result {
-            place_modified_body(input, stmt);
-        }
-        STMT_MEMO.store(input, &result);
-        return result;
-    }
     // A slang's own `statement-control` productions compete ahead of the
     // built-in ones (ADR-15762 §2.1).
     if let Some(result) = simple::statement_control_hook(input) {

@@ -82,17 +82,30 @@ fn mark_parenthesized(expr: Expr) -> Expr {
     }
 }
 
-/// The `)` that closes a parenthesized statement carrying a modifier; the
-/// statement may end with its own `;` first (`(|(1, 2) if $x;)`).
-// Cost: O(1).
-fn close_after_modified_statement(input: &str) -> Result<&str, PError> {
-    let (rest, _) = ws(input)?;
-    let rest = match rest.strip_prefix(';') {
-        Some(after) if !after.starts_with(';') => ws(after)?.0,
-        _ => rest,
-    };
-    let (rest, _) = parse_char(rest, ')')?;
-    Ok(rest)
+/// The rest of a parenthesized semilist after `modified`, a statement carrying
+/// a modifier. It is the value of the parentheses when it is the only
+/// statement, with or without its own `;` (`(|(1, 2) if $x;)`), and one of
+/// their sections otherwise (`(1; 2 if $x; 3)`).
+fn after_modified_statement(
+    input: &str,
+    sections: Vec<Vec<Expr>>,
+    modified: Expr,
+    saw_semicolon: bool,
+) -> PResult<'_, Expr> {
+    let (input, _) = ws(input)?;
+    if !saw_semicolon {
+        let after = match input.strip_prefix(';') {
+            Some(after) => ws(after)?.0,
+            None => input,
+        };
+        if let Some(rest) = after.strip_prefix(')') {
+            return Ok((rest, modified));
+        }
+    }
+    if !input.starts_with([';', ')']) {
+        return Err(PError::expected("';' or ')' after a modified statement"));
+    }
+    paren_sections_tail(input, sections, vec![modified], saw_semicolon)
 }
 
 fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
@@ -280,9 +293,8 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     }
     // Check for inline statement modifier: ($_ with data), (expr if cond), etc.
     if let Some(result) = try_inline_modifier(input, first.clone()) {
-        let (rest, modified_expr) = result?;
-        let rest = close_after_modified_statement(rest)?;
-        return Ok((rest, modified_expr));
+        let (rest, modified) = result?;
+        return after_modified_statement(rest, Vec::new(), modified, false);
     }
     // Check for sequence operator after single item: (1 ... 5)
     if let Some(seq) = try_parse_sequence_in_paren(input, std::slice::from_ref(&first)) {
@@ -388,17 +400,33 @@ fn paren_sections_tail(
         // The single-item spelling is handled before the loop; this is the
         // multi-item one, which used to die with "',' or ';' in parenthesized
         // list".
-        if !saw_semicolon
+        if !items.is_empty()
             && let Some(result) = try_inline_modifier(input, finalize_paren_list(items.clone()))
         {
-            let (rest, modified_expr) = result?;
-            let rest = close_after_modified_statement(rest)?;
-            return Ok((rest, modified_expr));
+            let (rest, modified) = result?;
+            return after_modified_statement(rest, sections, modified, saw_semicolon);
+        }
+        // `(1; 1 ... 5)`: the sequence operator owns the comma level of its own
+        // statement only.
+        if saw_semicolon && starts_with_sequence_op(input) {
+            let (rest, sequence) =
+                super::meta_ops::build_sequence_from_seeds(input, std::mem::take(&mut items))?;
+            items.push(sequence);
+            input_rest = rest;
+            continue;
         }
         let sep = if input.starts_with(',') {
             ','
         } else if input.starts_with(';') {
             ';'
+        } else if crate::parser::stmt_ending_brace::at_stmt_ending_brace(input) {
+            // `({ 1 }` and `.b)` on the next line: the `}` ended a statement.
+            saw_semicolon = true;
+            sections.push(std::mem::take(&mut items));
+            let (r, next) = expression_no_sequence(input)?;
+            items.push(next);
+            input_rest = r;
+            continue;
         } else {
             // The next line opens with a plain term after an item that ended the
             // previous line: a missing `,` or `;` (rakudo: "Two terms in a row
@@ -422,12 +450,11 @@ fn paren_sections_tail(
             // `(1;;2)`: each further `;` ends an empty statement, a `Nil` section.
             input = take_empty_statements(input, &mut sections)?;
         }
-        if !saw_semicolon
+        if !items.is_empty()
             && let Some(result) = try_inline_modifier(input, finalize_paren_list(items.clone()))
         {
-            let (rest, modified_expr) = result?;
-            let rest = close_after_modified_statement(rest)?;
-            return Ok((rest, modified_expr));
+            let (rest, modified) = result?;
+            return after_modified_statement(rest, sections, modified, saw_semicolon);
         }
         if let Ok((input, _)) = parse_char(input, ')') {
             return Ok((

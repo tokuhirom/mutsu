@@ -778,12 +778,9 @@ impl Compiler {
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
-            && let Expr::AssignExpr {
-                name: var_name,
-                is_bind: false,
-                ..
-            } = call.callable
+            && let Expr::AssignExpr { name: var_name, .. } = call.callable
         {
+            // `($c := $d) = 4` assigns through the binding just made.
             // `($c = 3) = 4`: an assignment yields the assigned container as an
             // lvalue, so the outer assignment writes through to the same
             // variable. Run the inner assignment for its side effect, then
@@ -948,6 +945,11 @@ impl Compiler {
             // a literal is never one.
             if !matches!(call.value, Expr::ArrayLiteral(_) | Expr::Literal(_)) {
                 self.code.emit(OpCode::ConsumeReifiedSeq);
+            }
+            // `($a, $b) = 5`: a value that does not iterate is a one-element
+            // list, a hash the list of its pairs.
+            if !matches!(call.value, Expr::ArrayLiteral(_)) {
+                self.code.emit(OpCode::ListAssignRhs);
             }
             // Store RHS in a temp variable for indexing
             let tmp_name = format!(

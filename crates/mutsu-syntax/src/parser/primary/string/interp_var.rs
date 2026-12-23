@@ -26,6 +26,7 @@ pub fn split_top_level_commas(content: &str) -> Vec<&str> {
         match c {
             '\'' if !in_d => in_s = !in_s,
             '"' if !in_s => in_d = !in_d,
+            '\\' if in_s || in_d => i += 1,
             _ if in_s || in_d => {}
             '[' | '{' | '(' | '<' => depth += 1,
             ']' | '}' | ')' | '>' => depth -= 1,
@@ -239,6 +240,25 @@ pub fn try_interpolate_var<'a>(
                     return Some(remainder);
                 }
             }
+        }
+        // An itemizer (`"$()"`, `"$[1, 2]"`), a RakuDoc variable (`"$=pod"`)
+        // and a slang's (`"$~MAIN"`): the terms they are outside a string.
+        let after_twigil = &rest[1 + next.len_utf8()..];
+        if (matches!(next, '(' | '[')
+            || (next == '='
+                && ["pod", "finish", "data"]
+                    .iter()
+                    .any(|v| after_twigil.starts_with(v)))
+            || (next == '~' && after_twigil.starts_with(|c: char| c.is_ascii_uppercase())))
+            && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
+        {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+            }
+            let (expr, after) = parse_postcircumfix_index(after, expr);
+            let (expr, after) = try_parse_interp_method_call(after, expr);
+            parts.push(expr);
+            return Some(after);
         }
         // `${...}` is either Raku's item contextualizer over the `{...}`
         // circumfix (`"${:a}"` interpolates the one-pair hash) or the Perl 5

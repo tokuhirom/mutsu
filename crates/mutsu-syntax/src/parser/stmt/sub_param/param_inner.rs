@@ -209,7 +209,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         let (r, sub_params) = super::super::sub::parse_param_list(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ']')?;
-        return Ok((r, ParamDef::destructure(sub_params, true)));
+        let mut p = ParamDef::destructure(sub_params, true);
+        let (r, tail) = super::helpers::parse_subsig_tail(r)?;
+        tail.apply(&mut p);
+        return Ok((r, p));
     }
 
     // Capture-all: (|), (|$c), (|c), or capture sub-signature forms like | ($x)
@@ -229,6 +232,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // `(...)` parameter, which is also recorded under `__subsig__`.
             p.slurpy = true;
             p.sigilless = true;
+            let (r, tail) = super::helpers::parse_subsig_tail(r)?;
+            tail.apply(&mut p);
             return Ok((r, p));
         }
         let (r, _) = ws(r)?;
@@ -246,6 +251,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 let (r, _) = ws(r)?;
                 let (r, _) = parse_char(r, ')')?;
                 p.sub_signature = Some(sub_params);
+                let (r, tail) = super::helpers::parse_subsig_tail(r)?;
+                tail.apply(&mut p);
                 return Ok((r, p));
             }
             return Ok((r, p));
@@ -267,6 +274,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 let (r_ident, _) = ws(r_ident)?;
                 let (r_ident, _) = parse_char(r_ident, ')')?;
                 p.sub_signature = Some(sub_params);
+                let (r_ident, tail) = super::helpers::parse_subsig_tail(r_ident)?;
+                tail.apply(&mut p);
                 return Ok((r_ident, p));
             }
             // Traits on a named capture: |c is raw
@@ -963,6 +972,11 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // `p` to the whole argument AND matches its elements against the inner
         // signature. Recognized directly after the name, before traits, so
         // `\p(Int) is raw` still parses its trait.
+        // From here on the name is a term, whatever quote or keyword it spells:
+        // `\m where m > 0`.
+        if !name.is_empty() {
+            crate::parser::stmt::simple::register_user_term_symbol(&name);
+        }
         let (r_after_name_ws, _) = ws(r)?;
         let (r, sigilless_sub_signature) = if r_after_name_ws.starts_with('(') {
             let (r2, _) = parse_char(r_after_name_ws, '(')?;

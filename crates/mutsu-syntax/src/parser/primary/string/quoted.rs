@@ -354,7 +354,8 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
-                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)?;
+                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)
+                    .map_err(|error| error.within(rest, block_src))?;
                 if parsed.is_none() {
                     // The body did not parse as sliced at the brace that
                     // matched by count. rakudo parses the closure in place,
@@ -540,7 +541,8 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
                 if let Some(block) =
-                    crate::parser::primary::string::parse_interpolation_block(block_src)?
+                    crate::parser::primary::string::parse_interpolation_block(block_src)
+                        .map_err(|error| error.within(rest, block_src))?
                 {
                     // Where the block is written: the statement its terms
                     // belong to in the RakuAST view.

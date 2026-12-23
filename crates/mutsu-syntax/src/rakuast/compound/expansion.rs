@@ -529,17 +529,7 @@ pub fn build_compound_assign_expr(
             // value back. Otherwise `sub f() { 1 }; f() //= 5` — which raku lets
             // live, because the defined LHS short-circuits before any write —
             // would die with "sub is not rw".
-            if matches!(
-                op,
-                CompoundAssignOp::KeywordOr
-                    | CompoundAssignOp::KeywordAnd
-                    | CompoundAssignOp::LogicalOr
-                    | CompoundAssignOp::LogicalAnd
-                    | CompoundAssignOp::DefinedOr
-                    | CompoundAssignOp::Orelse
-                    | CompoundAssignOp::Andthen
-                    | CompoundAssignOp::Notandthen
-            ) {
+            if op.is_short_circuit() {
                 Expr::Binary {
                     left: Box::new(read_back),
                     op: op.token_kind(),
@@ -724,17 +714,7 @@ pub fn build_compound_assign_expr(
             let assign_through = |value: Expr| {
                 crate::rakuast::callable_lvalue_assign_expr(lhs.clone(), Vec::new(), value)
             };
-            if matches!(
-                op,
-                CompoundAssignOp::KeywordOr
-                    | CompoundAssignOp::KeywordAnd
-                    | CompoundAssignOp::LogicalOr
-                    | CompoundAssignOp::LogicalAnd
-                    | CompoundAssignOp::DefinedOr
-                    | CompoundAssignOp::Orelse
-                    | CompoundAssignOp::Andthen
-                    | CompoundAssignOp::Notandthen
-            ) {
+            if op.is_short_circuit() {
                 Expr::Binary {
                     left: Box::new(lhs.clone()),
                     op: op.token_kind(),
@@ -745,22 +725,35 @@ pub fn build_compound_assign_expr(
                 assign_through(compound_assigned_value_expr(lhs.clone(), op, rhs))
             }
         }
+        // `($a, $b) += 1` assigns the one result to the list: `$a` takes it,
+        // `$b` is left undefined. A short-circuit operator stores only when it
+        // reaches its right operand.
+        Expr::ArrayLiteral(items) => {
+            let current = Expr::ArrayLiteral(items.clone());
+            let store = |value: Expr| {
+                crate::rakuast::callable_lvalue_assign_expr(
+                    Expr::ArrayLiteral(items.clone()),
+                    Vec::new(),
+                    value,
+                )
+            };
+            if op.is_short_circuit() {
+                Expr::Binary {
+                    left: Box::new(current),
+                    op: op.token_kind(),
+                    right: Box::new(store(rhs)),
+                    form: Default::default(),
+                }
+            } else {
+                store(compound_assigned_value_expr(current, op, rhs))
+            }
+        }
         other => {
             // For short-circuit operators (or=, and=, ||=, &&=, //=, orelse=,
             // andthen=), preserve short-circuit semantics so that when the LHS
             // triggers short-circuit the RHS is never evaluated and no
             // assignment error is raised.
-            if matches!(
-                op,
-                CompoundAssignOp::KeywordOr
-                    | CompoundAssignOp::KeywordAnd
-                    | CompoundAssignOp::LogicalOr
-                    | CompoundAssignOp::LogicalAnd
-                    | CompoundAssignOp::DefinedOr
-                    | CompoundAssignOp::Orelse
-                    | CompoundAssignOp::Andthen
-                    | CompoundAssignOp::Notandthen
-            ) {
+            if op.is_short_circuit() {
                 Expr::Binary {
                     left: Box::new(other),
                     op: op.token_kind(),
@@ -1000,6 +993,20 @@ pub fn build_custom_compound_assign_expr(
                 name.resolve(),
                 args,
                 assigned_value,
+            )
+        }
+        // `($a, $b) mod= 1` assigns the one result to the list: `$a` takes it.
+        Expr::ArrayLiteral(items) => {
+            let value = Expr::InfixFunc {
+                name: op_name,
+                left: Box::new(Expr::ArrayLiteral(items.clone())),
+                right: vec![rhs],
+                modifier: None,
+            };
+            crate::rakuast::callable_lvalue_assign_expr(
+                Expr::ArrayLiteral(items),
+                Vec::new(),
+                value,
             )
         }
         _ => return Err(PError::expected("assignment expression")),

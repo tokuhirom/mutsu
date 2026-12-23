@@ -56,10 +56,9 @@ pub fn interpolate_string_content_with_modes(
                     }
                 }
                 Ok(None) | Err(_) => {
-                    let c = rest.as_bytes()[1] as char;
-                    current.push('\\');
-                    current.push(c);
-                    rest = &rest[2..];
+                    let escaped = rest.chars().nth(1).map_or(1, |c| 1 + c.len_utf8());
+                    current.push_str(&rest[..escaped]);
+                    rest = &rest[escaped..];
                 }
             }
             continue;

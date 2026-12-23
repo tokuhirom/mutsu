@@ -124,6 +124,26 @@ impl QuoteFlags {
         self.scalar || self.array || self.hash || self.function || self.closure || self.qq_mode
     }
 
+    /// The flags, when they interpolate anything.
+    // Cost: O(1).
+    pub fn interpolating(&self) -> Option<&Self> {
+        self.has_interpolation().then_some(self)
+    }
+
+    /// What follows the interpolation `rest` starts with, if these flags read
+    /// one there.
+    // Cost: O(n), n = the length of the interpolation (a trial parse).
+    pub fn interpolation_end<'a>(&self, rest: &'a str) -> Option<&'a str> {
+        if rest.starts_with('{') {
+            let (after, inner) = self
+                .interp_closure()
+                .then(|| parse_braced_interpolation(rest))
+                .flatten()?;
+            return super::string::parse_closure_part(inner.trim()).map(|_| after);
+        }
+        try_interpolate_with_flags(rest, &mut Vec::new(), &mut String::new(), self)
+    }
+
     /// Whether scalar interpolation is active.
     fn interp_scalar(&self) -> bool {
         self.scalar || self.qq_mode

@@ -114,6 +114,10 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         super::super::simple::restore_worries();
     }
 
+    if module == "fatal" {
+        super::super::simple::set_fatal_pragma();
+    }
+
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
     if module == "newline" && rest.starts_with(':') && !rest.starts_with("::") {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;

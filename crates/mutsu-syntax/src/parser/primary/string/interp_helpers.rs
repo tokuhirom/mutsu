@@ -212,6 +212,34 @@ fn chain_call(
     }
 }
 
+/// The byte offset of the `)` that closes the `(` `input` starts with, past the
+/// parentheses inside quoted strings (`.subst(")", "")`, `.trans('"' => '\'')`).
+// Cost: O(n), n = bytes up to the closer.
+fn closing_paren(input: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut chars = input.char_indices();
+    while let Some((idx, ch)) = chars.next() {
+        match (quote, ch) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (Some(open), _) if ch == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(ch),
+            (None, '(') => depth += 1,
+            (None, ')') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The `.method(...)` chain of [`try_parse_interp_method_call`]; `hyper` makes
 /// its first call a hyper call.
 fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (Expr, &'a str) {
@@ -244,27 +272,7 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                 let name = &after_amp[..end];
                 let after_name = &after_amp[end..];
                 if after_name.starts_with('(') {
-                    let mut depth = 0usize;
-                    let mut paren_end = None;
-                    let mut in_s = false;
-                    let mut in_d = false;
-                    for (idx, ch) in after_name.char_indices() {
-                        match ch {
-                            '\'' if !in_d => in_s = !in_s,
-                            '"' if !in_s => in_d = !in_d,
-                            _ if in_s || in_d => {}
-                            '(' => depth += 1,
-                            ')' => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    paren_end = Some(idx);
-                                    break;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    if let Some(pe) = paren_end {
+                    if let Some(pe) = closing_paren(after_name) {
                         let args_str = &after_name[1..pe];
                         let after_parens = &after_name[pe + 1..];
                         // Flush any pending paren-less `.method` entries collected
@@ -383,27 +391,7 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
             // inside a quoted string argument (e.g. `.join(", ")` or
             // `.subst(")", "")`) so the delimiter-matching quote does not close
             // the arg list early.
-            let mut depth = 0usize;
-            let mut paren_end = None;
-            let mut in_s = false;
-            let mut in_d = false;
-            for (idx, ch) in after_name.char_indices() {
-                match ch {
-                    '\'' if !in_d => in_s = !in_s,
-                    '"' if !in_s => in_d = !in_d,
-                    _ if in_s || in_d => {}
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            paren_end = Some(idx);
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if let Some(pe) = paren_end {
+            if let Some(pe) = closing_paren(after_name) {
                 let args_str = &after_name[1..pe];
                 let after_parens = &after_name[pe + 1..];
                 // Build the full chain

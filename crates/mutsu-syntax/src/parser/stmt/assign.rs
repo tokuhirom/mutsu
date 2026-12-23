@@ -170,5 +170,6 @@ pub use op::{
 };
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
 pub use set_compound::parse_set_compound_assign_op;
+pub(in crate::parser::stmt) use sink::with_block_argument;
 pub use sink::{parse_assign_expr_or_comma, parse_assign_expr_or_comma_no_word_logical};
 pub use try_assign::{parse_colon_args, parse_colon_args_with};

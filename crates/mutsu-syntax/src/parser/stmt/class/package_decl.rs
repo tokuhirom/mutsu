@@ -31,6 +31,23 @@ pub use super::package_syntax::check_pseudo_package_in_decl;
 pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("unit", input).ok_or_else(|| PError::expected("unit statement"))?;
     let (rest, _) = ws1(rest)?;
+    // `unit sub f($a) { ... }`: with a block, `unit` scopes the routine as
+    // `our` does (#23182). A `MAIN` without one is read before this.
+    if keyword("proto", rest).is_some() {
+        return super::proto_decl::proto_decl_scoped(rest, false, true);
+    }
+    if keyword("sub", rest).is_some() {
+        return crate::parser::stmt::decl::our_routine(rest).map_err(|error| {
+            if super::super::simple::package_declared()
+                && crate::parser::stmt::sub::top_level_main_semicolon_decl(input)
+                    .is_err_and(|e| e.is_fatal())
+            {
+                super::package_syntax::unit_scope_too_late("sub", rest)
+            } else {
+                error
+            }
+        });
+    }
     // A unit-scoped declarator after the unit has already declared a package
     // (`role R { }; unit module M;`) is too late (#18588).
     if super::super::simple::package_declared()

@@ -104,7 +104,7 @@ fn parse_prefix_listop_operand(input: &str) -> PResult<'_, Expr> {
     }
     let (r, _) = parse_char(r, ',')?;
     let (r, _) = ws(r)?;
-    if r.starts_with(';') || r.is_empty() || r.starts_with('}') || r.starts_with(')') {
+    if r.starts_with(';') || r.is_empty() || r.starts_with(['}', ')', ']']) {
         return Ok((r, Expr::ArrayLiteral(vec![first])));
     }
     let mut items = vec![first];
@@ -117,7 +117,7 @@ fn parse_prefix_listop_operand(input: &str) -> PResult<'_, Expr> {
         }
         let (r2, _) = parse_char(r2, ',')?;
         let (r2, _) = ws(r2)?;
-        if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') || r2.starts_with(')') {
+        if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             return Ok((r2, Expr::ArrayLiteral(items)));
         }
         let (r2, next) = expression_no_sequence(r2)?;
@@ -691,10 +691,23 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     // tighter than ^), while `^10 .batch(3)` still parses as `(^10).batch(3)`
     // because whitespace-dotty is excluded from the tight variant.
     if input.starts_with('^') && !input.starts_with("^..") {
+        // `^«@a`: the hyper of the prefix, one range for each element.
+        if let Some(operand) = input[1..]
+            .strip_prefix('\u{00AB}')
+            .or_else(|| input[1..].strip_prefix("<<"))
+        {
+            let (operand, _) = ws(operand)?;
+            let (rest, arg) = prefix_expr(operand)?;
+            return Ok((rest, crate::rakuast::hyper_prefix_expr("^", arg)));
+        }
         // Allow optional whitespace after prefix ^: both `^10` and `^ 10` are valid.
         let rest = input[1..].trim_start_matches([' ', '\t']);
-        let parsed_operand = crate::parser::expr::precedence_meta_ops::power_expr_tight(rest)
-            .or_else(|_| prefix_expr(rest));
+        let parsed_operand = if crate::parser::expr::precedence::is_loose_not_or_so_prefix(rest) {
+            prefix_expr(rest)
+        } else {
+            crate::parser::expr::precedence_meta_ops::power_expr_tight(rest)
+                .or_else(|_| prefix_expr(rest))
+        };
         if let Ok((rest, expr)) = parsed_operand {
             let mut node = Expr::Binary {
                 left: Box::new(Expr::Literal(crate::ast::Literal::int(0))),
@@ -745,7 +758,10 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     // which made a term-position `||` unparsable. There is no ambiguity with the
     // infix `||`: an infix is only ever looked for once a term has been parsed,
     // so a `||` reached here has no left operand and cannot be one.
-    if let Some(after_pipe) = input.strip_prefix('|') {
+    // A declared term spelled with one (`sub term:<|AB|>`) is longer.
+    if let Some(after_pipe) = input.strip_prefix('|')
+        && crate::parser::stmt::simple::match_user_declared_term_symbol(input).is_none()
+    {
         let (rest, _) = ws(after_pipe)?;
         let (rest, expr) = prefix_expr(rest)?;
         return Ok((
@@ -1145,7 +1161,10 @@ fn postfix_expr_loop_from<'a>(
         // into this error. `term_ends_with_ws` is the consumed span's own answer
         // to "did I end on whitespace", the same restoration
         // `brace_is_postcircumfix` relies on.
-        if rest.starts_with("->") && !term_ends_with_ws {
+        if rest.starts_with("->")
+            && !term_ends_with_ws
+            && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
+        {
             return Err(PError::obsolete(
                 "-> as postfix",
                 "either . to call a method, or whitespace to delimit a pointy block",
@@ -1691,7 +1710,13 @@ fn postfix_expr_loop_from<'a>(
                         // end of input. (A following infix such as `,` is still
                         // an error, and falls through to the term parser below so
                         // the usual "expected a term" diagnostic is produced.)
-                        if r3.is_empty() || r3.starts_with([';', '}', ')', ']']) {
+                        // A statement modifier leaves it empty too (`$a.abs: if 1`).
+                        if r3.is_empty()
+                            || r3.starts_with([';', '}', ')', ']'])
+                            || crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma(
+                                r3,
+                            )
+                        {
                             r3
                         } else {
                             // A colon-method arg list (`.m: a, b`) is a comma-list at
@@ -2353,7 +2378,7 @@ fn postfix_expr_loop_from<'a>(
         // Must be checked before hyper ops consume «op» as infix hyper operator.
         if rest.starts_with('\u{00AB}') {
             let r = &rest['\u{00AB}'.len_utf8()..];
-            if let Some(end) = r.find('\u{00BB}') {
+            if let Some(end) = crate::parser::primary::word_list_end(r, "«", "»") {
                 let content = &r[..end];
                 let r = &r[end + '\u{00BB}'.len_utf8()..];
                 let (indexed_expr, r) = if split_angle_words(content).is_empty() {
@@ -2364,7 +2389,7 @@ fn postfix_expr_loop_from<'a>(
                             target: Box::new(expr),
                             index: Box::new(crate::parser::primary::spelled_subscript_index_expr(
                                 content, '«',
-                            )),
+                            )?),
                             is_positional: false,
                             spelling: crate::ast::IndexSpelling::Angle,
                         },
@@ -2383,7 +2408,7 @@ fn postfix_expr_loop_from<'a>(
         // treats `<<` as an infix hyper operator (which requires surrounding whitespace).
         if rest.starts_with("<<") {
             let r = &rest[2..];
-            if let Some(end) = r.find(">>") {
+            if let Some(end) = crate::parser::primary::word_list_end(r, "<<", ">>") {
                 let content = &r[..end];
                 let r = &r[end + 2..];
                 let (indexed_expr, r) = if split_angle_words(content).is_empty() {
@@ -2394,7 +2419,7 @@ fn postfix_expr_loop_from<'a>(
                             target: Box::new(expr),
                             index: Box::new(crate::parser::primary::spelled_subscript_index_expr(
                                 content, '<',
-                            )),
+                            )?),
                             is_positional: false,
                             spelling: crate::ast::IndexSpelling::Angle,
                         },
@@ -2606,6 +2631,15 @@ fn postfix_expr_loop_from<'a>(
 
         // Hyper method call: »/>> followed by .method or method name
         // Also hyper postfix: » followed by superscript digits (e.g. »²)
+        // Hyper `.=`: `@a».=abs`.
+        if let Some(after) = rest
+            .strip_prefix("».=")
+            .or_else(|| rest.strip_prefix(">>.="))
+            && !after.starts_with(['=', '>'])
+        {
+            (rest, expr) = super::dot_assign::parse_hyper_dot_assign(after, expr)?;
+            continue;
+        }
         if rest.starts_with('\u{00BB}') || rest.starts_with(">>") {
             let after_hyper = if rest.starts_with('\u{00BB}') {
                 &rest['\u{00BB}'.len_utf8()..]
@@ -3276,8 +3310,12 @@ fn postfix_expr_loop_from<'a>(
             continue;
         }
 
-        // Postfix ++ and --
-        if let Some((op, len)) = parse_postfix_update_op(rest) {
+        // Postfix ++ and --, unless a longer declared postfix starts with one
+        // (`sub postfix:<++z>`).
+        if let Some((op, len)) = parse_postfix_update_op(rest)
+            && crate::parser::stmt::simple::match_user_declared_postfix_op(rest)
+                .is_none_or(|(_, declared)| declared <= len)
+        {
             // A user-declared `postfix:<++>`/`postfix:<-->` makes the operator a
             // multi whose candidate set includes the native implementation, so
             // emit a call and let runtime dispatch rank the two (the native side
@@ -3343,7 +3381,12 @@ fn postfix_expr_loop_from<'a>(
             }
         }
 
-        if !postfix_deferred && let Some((op, len)) = parse_custom_postfix_operator(rest) {
+        // `1× 2`: a core infix glued to its left operand is no undeclared
+        // postfix (#23182).
+        if !postfix_deferred
+            && crate::core_infix_names::longest_core_symbolic_infix(rest).is_none()
+            && let Some((op, len)) = parse_custom_postfix_operator(rest)
+        {
             let after = &rest[len..];
             if is_postfix_operator_boundary(after) {
                 expr = user_postfix_call(&format!("postfix:<{op}>"), expr);

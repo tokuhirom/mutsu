@@ -96,7 +96,7 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     // Read delimited content
     let escape = flags.q_mode || flags.qq_mode || flags.backslash;
     let (after, content) =
-        read_delimited_content_interpolating(rest, escape, flags.has_interpolation())?;
+        read_delimited_content_interpolating(rest, escape, flags.interpolating())?;
 
     // Process content with flags
     if flags.quotewords {
@@ -305,7 +305,7 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
     // Read delimited content
     let escape = flags.q_mode || flags.qq_mode || flags.backslash;
     let (rest, content) =
-        read_delimited_content_interpolating(after_q, escape, flags.has_interpolation())?;
+        read_delimited_content_interpolating(after_q, escape, flags.interpolating())?;
 
     // For q-mode with symmetric delimiters, pre-process \<delim> → <delim>
     let delim_char = after_q.trim_start().chars().next().unwrap_or('/');

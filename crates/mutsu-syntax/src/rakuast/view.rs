@@ -4564,7 +4564,7 @@ pub(super) fn parameter(
         if let Some(t) = super::parameter_signature::bare_capture_type(names, pd, type_setting)? {
             fields.push(node_field(Some("type"), t));
         }
-        fields.push(type_captures_field(type_capture));
+        fields.push(super::type_captures::type_captures_field(type_capture));
         if pd.is_invocant {
             // Rakudo omits the invocant flag of a bare capture from .raku.
             // Retain it as metadata so lowering does not add an argument.
@@ -4697,13 +4697,7 @@ pub(super) fn parameter(
     }
     // `named_parameter` places a named parameter's capture itself.
     if let Some(type_capture) = type_capture.filter(|_| !pd.named) {
-        let target_index = node
-            .fields
-            .iter()
-            .position(|field| field.name == Some("target"))
-            .ok_or_else(|| unsupported("type capture without a parameter target"))?;
-        node.fields
-            .insert(target_index, type_captures_field(type_capture));
+        super::type_captures::insert(&mut node, type_capture);
     }
     // `invocant => True` follows `type`/`type-captures`; a synthesized
     // invocant has no target (measured on rakudo 2026.09).
@@ -4886,13 +4880,6 @@ pub(super) fn type_capture_node(
         class: RakuAstClass::TypeCapture,
         fields: vec![node_field(None, name_from_identifier(name))],
     })
-}
-
-pub(super) fn type_captures_field(type_capture: RakuAstNode) -> RakuAstField {
-    RakuAstField {
-        name: Some("type-captures"),
-        value: RakuAstFieldValue::List(vec![Item::rakuast(Box::new(type_capture))]),
-    }
 }
 
 /// A slurpy parameter `*@a` / `**@a` -> `Parameter(target => …, slurpy =>

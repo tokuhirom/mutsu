@@ -114,6 +114,7 @@ pub use slang_modes::{
 };
 
 // `pub(super)` re-exports.
+pub(in crate::parser::stmt) use control_stmts::block_is_operand;
 pub(in crate::parser) use control_stmts::{
     block_stmt, catch_stmt, control_stmt, die_stmt, goto_stmt, known_call_stmt, last_stmt,
     next_stmt, phaser_stmt, redo_stmt, return_stmt, take_stmt,
@@ -159,14 +160,14 @@ pub use module_exports::{register_loaded_unit_facts, register_module_exports_wit
 /// `constant` may be a type alias the parser cannot see through (#11706).
 pub use pragma_preseed::is_imported_value_term;
 pub(in crate::parser) use pragma_preseed::{
-    cached_type_names, current_attributes_pragma, imported_type_constant_names,
+    cached_type_names, current_attributes_pragma, fatal_pragma, imported_type_constant_names,
     imported_value_term_names, is_user_declared_enum_type, note_import_export_hook,
     push_package_path, register_imported_enum_type, register_imported_enum_value,
     register_imported_type, register_imported_type_constant, register_imported_value_term,
     register_user_enum_type, register_user_enum_value, register_user_type,
     register_user_type_verbatim, reset_package_path, set_attributes_pragma,
     set_eval_operator_assoc_preseed, set_eval_operator_preseed, set_eval_user_sub_preseed,
-    set_eval_user_type_preseed, set_eval_user_value_term_preseed,
+    set_eval_user_type_preseed, set_eval_user_value_term_preseed, set_fatal_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
     in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
@@ -350,6 +351,9 @@ pub(in crate::parser) struct LexicalScope {
     /// it. Inherited via `push_scope`; `no trace` clears it for the rest of the
     /// scope. See `parser::stmt::trace`.
     trace_pragma: bool,
+    /// `use fatal` is in effect: a worry of the parse is an error. Inherited via
+    /// `push_scope`.
+    fatal_pragma: bool,
     /// `use attributes :D/:U/:_` smiley for unsmileyed attribute types; empty
     /// when no pragma is active. Lexical: a nested scope inherits it and its
     /// own `use attributes` ends with the block.
@@ -727,6 +731,7 @@ impl LexicalScope {
             worries_suppressed: parent.worries_suppressed,
             experimental_cached: parent.experimental_cached,
             trace_pragma: parent.trace_pragma,
+            fatal_pragma: parent.fatal_pragma,
             attributes_pragma: parent.attributes_pragma.clone(),
             quoted_newline: parent.quoted_newline,
             self_available: parent.self_available,

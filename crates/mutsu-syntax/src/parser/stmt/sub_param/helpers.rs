@@ -121,6 +121,17 @@ pub struct SubsigTail {
     pub default: Option<Expr>,
 }
 
+impl SubsigTail {
+    /// Set what the tail says on the parameter it follows.
+    // Cost: O(1).
+    pub fn apply(self, p: &mut ParamDef) {
+        p.traits = self.traits;
+        p.trait_args = self.trait_args;
+        p.where_constraint = self.where_constraint;
+        p.default = self.default;
+    }
+}
+
 /// Parse whatever follows a parameter's sub-signature.
 ///
 /// A parameter may carry a sub-signature *and* a post-constraint at once —

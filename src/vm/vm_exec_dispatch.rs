@@ -4392,11 +4392,11 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
-            // Cost: O(1) (see `Interpreter::list_assign_rhs_value`).
+            // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let val = self.own_seq_for_list_assign(val)?;
-                self.stack.push(Self::list_assign_rhs_value(&val));
+                let val = self.list_assign_source(val)?;
+                self.stack.push(val);
                 *ip += 1;
             }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
