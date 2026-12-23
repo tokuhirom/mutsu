@@ -795,7 +795,7 @@ mod vm_sink_call;
 mod vm_sink_lazy_pipe;
 mod vm_sink_pop_op;
 pub(crate) mod vm_smart_match;
-mod vm_smartmatch_numeric_literal;
+mod vm_smartmatch_mu_topic;
 mod vm_smartmatch_ops;
 mod vm_smartmatch_pure_regex;
 mod vm_smartmatch_shared;

@@ -86,7 +86,6 @@ impl Interpreter {
         lhs_is_literal: bool,
         rhs_pure_regex: bool,
         rhs_is_bare_topic: bool,
-        rhs_numeric_literal: bool,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         use crate::opcode::SmartMatchLhs;
@@ -160,9 +159,6 @@ impl Interpreter {
         } else {
             loan_env!(self, auto_fetch_proxy(&left))?
         };
-        if rhs_numeric_literal {
-            self.numeric_literal_topic_check(&left)?;
-        }
         let rhs_start = *ip + 1;
         let rhs_end = rhs_end as usize;
         // Slice 6.3 step 2: clear the regex engine's caller-variable write log so
@@ -297,6 +293,14 @@ impl Interpreter {
         if matches!(right.view(), ValueView::Instance { class_name, .. } if Self::is_io_path_lexical_class(class_name.as_str()))
             && let Some(err) = self.failure_to_runtime_error_if_unhandled(&left)
         {
+            if let Some(v) = saved_topic {
+                self.env_mut().insert_sym(topic, v);
+            } else {
+                self.env_mut().remove_sym(topic);
+            }
+            return Err(err);
+        }
+        if let Err(err) = self.refuse_mu_numeric_topic(&left, &right) {
             if let Some(v) = saved_topic {
                 self.env_mut().insert_sym(topic, v);
             } else {

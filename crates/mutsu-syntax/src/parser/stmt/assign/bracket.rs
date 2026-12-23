@@ -1,4 +1,4 @@
-fn find_matching_bracket(input: &str) -> Option<usize> {
+pub(super) fn find_matching_bracket(input: &str) -> Option<usize> {
     if !input.starts_with('[') {
         return None;
     }
@@ -16,7 +16,7 @@ fn find_matching_bracket(input: &str) -> Option<usize> {
     None
 }
 
-fn flatten_bracket_op(s: &str) -> String {
+pub(super) fn flatten_bracket_op(s: &str) -> String {
     if s.is_empty() {
         return String::new();
     }

@@ -300,6 +300,13 @@ fn meta_letter_phrase(letter: char) -> Option<&'static str> {
 const LOOSER_THAN_ASSIGNMENT: &[&str] =
     &["and", "andthen", "notandthen", "or", "orelse", "xor", ","];
 
+/// Whether the infix `op` is looser than assignment, which has no
+/// assignment metaoperator over it.
+// Cost: O(1).
+pub fn is_looser_than_assignment(op: &str) -> bool {
+    LOOSER_THAN_ASSIGNMENT.contains(&op)
+}
+
 /// Detect `R[and]= 42` and friends — a metaop letter over a bracketed infix
 /// that is looser than assignment, followed by `=`. rakudo names the leftover
 /// `=` itself: "Cannot reverse the args of = because assignment operator
@@ -309,12 +316,22 @@ const LOOSER_THAN_ASSIGNMENT: &[&str] =
 /// `or`/`xor`/`orelse`/`,` variants; the tighter `R[+]= 42` really does
 /// compose and must keep parsing.
 ///
+/// `RX-=` / `RZ=` name the `=` too, as a list assignment.
+///
 /// What follows the `=` does not matter — rakudo raises this for `R[and]== 42`
 /// and `R[and]=> 42` alike.
 pub fn cannot_meta_loose_bracket_assign_error(
     input: &str,
 ) -> Option<crate::parser::parse_result::PError> {
     let phrase = meta_letter_phrase(input.chars().next()?)?;
+    if crate::parser::stmt::assign::is_reversed_list_assign(input) {
+        return Some(cannot_meta_error(
+            phrase,
+            "=",
+            "list assignment",
+            input.len(),
+        ));
+    }
     let r = &input[1..];
     if !r.starts_with('[') {
         return None;
@@ -392,6 +409,13 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     // A block's `}` ending the previous line ended the statement: an
     // operator spelled here starts a new one (`parser::stmt_ending_brace`).
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
+        return None;
+    }
+    if let Some((meta, op, len)) = crate::parser::stmt::assign::parse_reversed_assign_meta(input) {
+        return Some((meta.to_string(), op, len));
+    }
+    // `RX-=` composes to nothing (`cannot_meta_loose_bracket_assign_error`).
+    if crate::parser::stmt::assign::is_reversed_list_assign(input) {
         return None;
     }
     let meta = if input.starts_with('R') {

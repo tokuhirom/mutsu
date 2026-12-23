@@ -118,17 +118,15 @@ fn aggregate_rows_resolve_to_the_rakudo_owners() {
 }
 
 #[test]
-fn hash_sum_rejects_its_pair_list() {
+fn hash_sum_leaves_its_pair_list_to_the_interpreter() {
     // The receiver step reads the Hash as its pairs first (`Any.sum` is
-    // `self.list.sum`), so the pure entry that runs it answers.
+    // `self.list.sum`); a Pair has no number, which the interpreter's fold
+    // reports (`Interpreter::undefined_aggregate`).
     let result = crate::builtins::methods_0arg::native_method_0arg(
         &sample(DispatchShape::Hash),
         crate::sym!("sum"),
     );
-    assert!(
-        matches!(result, Some(Err(_))),
-        "Hash.sum should reject Pairs"
-    );
+    assert!(result.is_none(), "Hash.sum needs the interpreter's fold");
 }
 
 #[test]
