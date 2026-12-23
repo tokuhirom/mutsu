@@ -69,6 +69,7 @@ pub(crate) fn caller_not_dynamic_error(name: &str) -> RuntimeError {
     // the term it spells.
     let symbol = match crate::runtime::term_names::term_spelling(name) {
         Some(term) => term.to_string(),
+        None if name.starts_with(['@', '%', '&']) => name.to_string(),
         None => format!("${name}"),
     };
     let msg =

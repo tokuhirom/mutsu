@@ -755,11 +755,10 @@ impl Compiler {
             && let Expr::Literal(lit) = index
             && let crate::ast::LitView::Str(key) = lit.view()
         {
-            // A `&` key keeps its sigil: a lexical routine lives under `&name`,
-            // and `CALLERS::` walks every caller scope for it.
+            // Only a scalar's binding is keyed without its sigil.
             let bare: String = match key.chars().next() {
-                Some('&') => key.to_string(),
-                Some('$' | '@' | '%') => key.chars().skip(1).collect(),
+                Some('@' | '%' | '&') => key.to_string(),
+                Some('$') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term: a constant's binding is its
                 // term key (#9962, #17846).
                 _ => crate::term_names::term_key(key),
@@ -795,7 +794,8 @@ impl Compiler {
             && let crate::ast::LitView::Str(key) = lit.view()
         {
             let bare: String = match key.chars().next() {
-                Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
+                Some('@' | '%' | '&') => key.to_string(),
+                Some('$') => key.chars().skip(1).collect(),
                 // A sigil-less key names a term (#9962, #17846).
                 _ => crate::term_names::term_key(key),
             };
@@ -826,7 +826,7 @@ impl Compiler {
             && let crate::ast::LitView::Str(key) = lit.view()
         {
             let bare: String = match key.chars().next() {
-                Some('$' | '@' | '%' | '&') => key.chars().skip(1).collect(),
+                Some('$') => key.chars().skip(1).collect(),
                 _ => key.to_string(),
             };
             let name_idx = self.code.add_constant(Value::str(bare));

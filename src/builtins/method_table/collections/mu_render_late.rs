@@ -176,5 +176,5 @@ fn real(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(c), c = cost of compiling and running the receiver's text.
 fn eval(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
-    Some(i.call_function("EVAL", vec![t.clone()]))
+    Some(i.with_eval_through_caller(|i| i.call_function("EVAL", vec![t.clone()])))
 }

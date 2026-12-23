@@ -48,7 +48,7 @@ is oc-eval-param(41), 42, "EVAL reads the sub's param";
 is oc-eval-lexical(), 20, "EVAL reads the sub's lexical";
 is oc-eval-write(), 5, "EVAL writes the sub's lexical";
 is oc-eval-decl-sub(), 107, "EVAL declares and calls a sub";
-is oc-eval-caller-d3(), 17, "EVAL CALLER:: depth 3 reaches the invoking sub";
+is oc-eval-caller-d2(), 17, "EVAL CALLER:: depth 2 reaches the invoking sub";
 is oc-eval-caller-d1(), "Nil", "EVAL CALLER:: depth 1 is the EVAL frame (Nil)";
 is oc-eval-topic(), "10,20,30", "EVAL sees the loop topic";
 is oc-eval-sibling(), "sekrit!", "EVAL calls a module-private sibling sub";

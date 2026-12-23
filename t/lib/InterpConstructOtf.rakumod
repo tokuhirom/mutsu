@@ -208,9 +208,9 @@ our sub oc-eval-decl-sub() is export {
     EVAL 'sub oc-eval-helper($n) { $n + 100 }; oc-eval-helper(7)'
 }
 
-our sub oc-eval-caller-d3() is export {
+our sub oc-eval-caller-d2() is export {
     my $*dz = 17;
-    EVAL 'CALLER::CALLER::CALLER::<$*dz>'
+    EVAL 'CALLER::CALLER::<$*dz>'
 }
 
 our sub oc-eval-caller-d1() is export {

@@ -3,14 +3,33 @@
 use super::*;
 
 impl Interpreter {
+    /// `CALLERS::<$x>` under 6.d: `name` as the frame `depth` calls up sees
+    /// it, in its own pad or in the scopes around it. Unlike `CALLER::` it
+    /// takes a lexical that is not dynamic, and it does not go on to the
+    /// frames that called that one.
+    // Cost: O(t), t = the frame's tiers and the scopes around it.
+    fn callers_static_lookup(&self, name: &str, depth: usize) -> Value {
+        if let Ok(Some(found)) = self.caller_frame_var(name, depth, false, true) {
+            return found;
+        }
+        let Some(env) = (depth > 0)
+            .then(|| self.callframe_stack.len().checked_sub(depth))
+            .flatten()
+            .and_then(|index| self.caller_env_at(index))
+        else {
+            return Value::NIL;
+        };
+        env.get(name)
+            .map_or(Value::NIL, |found| found.deref_container())
+    }
+
     /// Look up a variable through the `$CALLERS::` chain — "any caller scope".
     ///
     /// `cascade` (a `$*`-twigil dynamic name or a routine) walks the caller
     /// frames from the one at `depth` outward to the oldest, returning the
     /// first that holds the dynamic var. A plain name (`cascade == false`)
     /// cascades too under 6.e, as rakudo's does (#18836); under 6.d it is
-    /// [`Self::get_caller_var`]'s, since rakudo 6.d does not cascade a
-    /// non-twigil `is dynamic` lexical.
+    /// [`Self::callers_static_lookup`]'s.
     // Cost: O(c * t), c = caller frames walked, t = each frame's tiers.
     pub(crate) fn get_callers_var(
         &self,
@@ -20,7 +39,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if !cascade {
             if !crate::parser::current_language_version_starts_with("6.e") {
-                return self.caller_var_lookup(name, depth, false);
+                return Ok(self.callers_static_lookup(name, depth));
             }
             // 6.e: `CALLERS::` searches every caller from `depth` outward
             // (#18836), so a block or thunk the routine runs between it and

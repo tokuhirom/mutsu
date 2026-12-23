@@ -901,6 +901,26 @@ impl Compiler {
             });
             return;
         }
+        // `CALLER::<$x> = value` is the stash spelling of `$CALLER::x = value`:
+        // the same store, with its dynamic-ness check. In an immediate block
+        // `CALLER::` is the lexical parent, which the generic path writes.
+        if let Expr::PseudoStash(stash_name) = target
+            && let Some((rest, depth)) = Self::parse_caller_prefix(stash_name)
+            && rest.is_empty()
+            && !(depth == 1 && self.in_immediate_block())
+            && !matches!(value, Expr::IndexBindValue(_))
+            && let Expr::Literal(lit) = index
+            && let Some(bare) = lit.as_str().and_then(|key| key.strip_prefix('$'))
+        {
+            self.compile_expr(value);
+            self.code.emit(OpCode::Dup);
+            let name_idx = self.code.add_constant(Value::str(bare.to_string()));
+            self.code.emit(OpCode::SetCallerVar {
+                name_idx,
+                depth: depth as u32,
+            });
+            return;
+        }
         // `OUR::.<$name> {:=,=} value` is the stash spelling of `$OUR::name
         // {:=,=} value` (roast pseudo-6c: `OUR::.<$x32> := $x`). The subscript
         // key already carries the sigil, so reconstruct the sigiled pseudo-var
