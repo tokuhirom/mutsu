@@ -198,19 +198,22 @@ pub fn rakudo_declares_infix(op: &str) -> bool {
 /// The longest symbolic (non-word) operator rakudo declares as an infix that
 /// `input` starts with (`<=>` before `<=`, `=~=` before `=~`). The plain `=`
 /// and the atomic `⚛` assignments are not metaoperator bases and never match.
-// Cost: O(k), k = the number of core infix names.
+// Cost: O(log k + m), k = the number of core infix names, m = those that share
+// `input`'s first byte. The parser asks this after every term.
 pub fn longest_core_symbolic_infix(input: &str) -> Option<&'static str> {
-    RAKUDO_CORE_INFIX_NAMES
+    // A name `input` starts with has `input`'s first character, so that one
+    // character settles whether the name is a word or an atomic operator.
+    let first = input.chars().next()?;
+    if first.is_alphanumeric() || first == '_' || first == '\u{269B}' {
+        return None;
+    }
+    let byte = input.as_bytes()[0];
+    let from = RAKUDO_CORE_INFIX_NAMES.partition_point(|op| op.as_bytes()[0] < byte);
+    RAKUDO_CORE_INFIX_NAMES[from..]
         .iter()
         .copied()
-        .filter(|op| {
-            // The prefix test goes first: it rules out all but a few names,
-            // where classifying a non-ASCII one costs a table search.
-            input.starts_with(op)
-                && !op.starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                && *op != "="
-                && !op.starts_with('\u{269B}')
-        })
+        .take_while(|op| op.as_bytes()[0] == byte)
+        .filter(|op| *op != "=" && input.starts_with(op))
         .max_by_key(|op| op.len())
 }
 
@@ -224,6 +227,31 @@ mod tests {
             RAKUDO_CORE_INFIX_NAMES.windows(2).all(|w| w[0] < w[1]),
             "RAKUDO_CORE_INFIX_NAMES must be sorted in byte order and free of duplicates"
         );
+    }
+
+    /// The lookup agrees with a scan of the whole table.
+    #[test]
+    fn the_longest_symbolic_infix_is_the_one_a_full_scan_finds() {
+        let scan = |input: &str| {
+            RAKUDO_CORE_INFIX_NAMES
+                .iter()
+                .copied()
+                .filter(|op| {
+                    !op.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                        && *op != "="
+                        && !op.starts_with('\u{269B}')
+                        && input.starts_with(op)
+                })
+                .max_by_key(|op| op.len())
+        };
+        let tails = ["", " 2", "=", "=~=", ">", "x", "\u{2264}"];
+        let others = ["", "3", "_", ")", "\u{e9}", "\u{269B}=", "\u{1F600}"];
+        for op in RAKUDO_CORE_INFIX_NAMES.iter().copied().chain(others) {
+            for tail in tails {
+                let input = format!("{op}{tail}");
+                assert_eq!(longest_core_symbolic_infix(&input), scan(&input), "{input}");
+            }
+        }
     }
 
     #[test]

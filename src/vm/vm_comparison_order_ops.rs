@@ -309,7 +309,12 @@ impl Interpreter {
         }
         // NaN in cmp context: compare as string "NaN"
         if is_nan_value(&left) || is_nan_value(&right) {
-            let ord = left.to_string_value().cmp(&right.to_string_value());
+            // A Bool is its number here, not its name.
+            let text = |v: &Value| match v.as_bool() {
+                Some(flag) => i64::from(flag).to_string(),
+                None => v.to_string_value(),
+            };
+            let ord = text(&left).cmp(&text(&right));
             return Ok(runtime::make_order(ord));
         }
         if let Some(ord) = self.instance_range_cmp(&left, &right)? {

@@ -353,7 +353,10 @@ impl Interpreter {
         }
         let mut result = if matches!(base_class_name, "Array" | "array") {
             // Build a real (mutable) Array, not an immutable List.
-            Value::real_array(items)
+            let stored = items
+                .into_iter()
+                .map(crate::builtins::method_table::stored_element);
+            Value::real_array(stored.collect())
         } else {
             Value::array(items)
         };

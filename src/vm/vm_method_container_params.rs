@@ -605,9 +605,3 @@ fn method_container_cell_ok(cell: &Value) -> bool {
             Some(Some(_))
         )
 }
-
-/// Whether `arg`, which no variable names, is a value without a container.
-// Cost: O(1).
-pub(super) fn is_plain_value_arg(arg: &Value) -> bool {
-    method_container_value_bind(arg) == Some(MethodContainerBind::Readonly)
-}
