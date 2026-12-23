@@ -246,11 +246,18 @@ impl Interpreter {
         // A (non-shaped) Array rotors lazily over its live elements, as
         // Rakudo's does -- unless a negative gap could step before the start
         // of the list, which throws mid-iteration and a pure iterator cannot.
+        let viewed = match target.view() {
+            ValueView::Seq(body) if !RotorState::can_underflow(&rotor_specs) => {
+                body.take_viewed_array()
+            }
+            _ => None,
+        };
+        let (target, cells) = viewed.unwrap_or((target, false));
         if !RotorState::can_underflow(&rotor_specs) {
             let items = crate::value::MapGrepItems::of(&target, Vec::new);
             if matches!(items, crate::value::MapGrepItems::Live(_)) {
                 return Ok(Value::seq_list_gen(
-                    crate::value::ListGen::rotor(items, RotorState::new(rotor_specs, partial)),
+                    crate::value::ListGen::rotor(items, RotorState::new(rotor_specs, partial), cells),
                     false,
                 ));
             }
