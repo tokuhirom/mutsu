@@ -1,0 +1,335 @@
+//! The container an element store makes in a `$` variable that holds a type
+//! object (#23258).
+//!
+//! `my Int $s; $s[0] = 1` asks for a new `Array` in `$s`, so the assignment
+//! that fails is the one of the `Array` to `$s`, not the one of `1` to an
+//! element. The element stores make their container deep inside their own
+//! walks, where the variable's declared type is out of sight. So each of them
+//! calls [`Interpreter::vivify_typed_scalar`] first: it assigns the container
+//! as `$s = []` would, with the declared type, the binding's readonliness and
+//! a parameterized type (`my Array[Int] $s`) all honoured by that assignment.
+//! The store that follows then finds a container. An unconstrained variable is
+//! left to the store's own vivification.
+
+use crate::opcode::CompiledCode;
+use crate::runtime::Interpreter;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// The container types the element stores vivify themselves, by weight or
+/// membership (`my SetHash $s; $s<a> = True`).
+const MUTABLE_QUANT_HASHES: [&str; 3] = ["SetHash", "BagHash", "MixHash"];
+
+/// The method a type serves its own element stores with.
+// Cost: O(1).
+fn store_protocol(positional: bool) -> &'static str {
+    if positional {
+        "ASSIGN-POS"
+    } else {
+        "ASSIGN-KEY"
+    }
+}
+
+/// Type objects whose element is no place to assign to for a subscript of
+/// the given kind.
+// Cost: O(1).
+fn has_no_element_place(type_name: &str, positional: bool) -> bool {
+    matches!(type_name, "Iterable" | "Positional" | "Associative")
+        || (!positional && matches!(type_name, "Set" | "Bag" | "Mix"))
+}
+
+/// Whether the subscript applied first in a chain is positional, from the
+/// chunk's flag list of that chain.
+// Cost: O(1).
+pub(super) fn first_subscript_flag(code: &CompiledCode, flags_idx: u32) -> bool {
+    match code.constants[flags_idx as usize].view() {
+        ValueView::Array(flags, _) => flags.items().first().is_none_or(Value::truthy),
+        _ => true,
+    }
+}
+
+impl Interpreter {
+    /// [`Self::vivify_typed_scalar`] for an op whose first subscript is on
+    /// top of the stack.
+    // Cost: as `vivify_typed_scalar`.
+    pub(super) fn vivify_typed_scalar_at_top(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name.starts_with(['@', '%']) {
+            return Ok(());
+        }
+        let index = self.stack.last().cloned();
+        self.vivify_typed_scalar(code, name_idx, target_slot, positional, index.as_ref())
+    }
+
+    /// Make the container an element store through the `$` variable or
+    /// attribute named by `name_idx` needs, when the variable holds a type
+    /// object and its declared type has a say in it. `positional` and `index`
+    /// describe the first subscript (the one applied to the variable).
+    // Cost: O(1) for an `@`/`%` name and for a slot; O(d) for a name without
+    // one, d = env tiers walked (an attribute: its cell read). The assignment
+    // itself runs once, on the store that vivifies.
+    pub(super) fn vivify_typed_scalar(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        positional: bool,
+        index: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name.starts_with(['@', '%', '&']) {
+            return Ok(());
+        }
+        let Some(type_name) = self.scalar_type_object_name(code, name_idx, target_slot) else {
+            return Ok(());
+        };
+        self.vivify_typed_scalar_cold(code, name_idx, target_slot, positional, index, &type_name)
+    }
+
+    /// The name of the type object the `$` variable holds, `None` when it
+    /// holds anything else.
+    // Cost: as `vivify_typed_scalar`'s lookup.
+    fn scalar_type_object_name(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Option<String> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let held_name = |held: &Value| {
+            held.with_deref(|v| match v.view() {
+                ValueView::Package(type_name) => Some(type_name.resolve()),
+                _ => None,
+            })
+        };
+        if Self::attr_twigil_base(name).is_some() {
+            return held_name(&self.read_self_attr_cell(name)?);
+        }
+        match target_slot {
+            Some(slot) => held_name(self.locals.get(slot as usize)?),
+            None => held_name(&self.get_env_with_main_alias(name)?),
+        }
+    }
+
+    // Cost: O(1) lookups plus the assignment.
+    fn vivify_typed_scalar_cold(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+        positional: bool,
+        index: Option<&Value>,
+        type_name: &str,
+    ) -> Result<(), RuntimeError> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        if self.subscript_store_is_its_own(type_name, positional) {
+            return Ok(());
+        }
+        if positional && let Some(index) = index {
+            self.check_vivifying_index(index)?;
+        }
+        let decl = self.store_decl(code, target_slot, false);
+        let typed = if Self::attr_twigil_base(&name).is_some() {
+            self.scalar_attr_type_constraint(&name).is_some()
+        } else {
+            self.decl_type_constraint(decl, &name).is_some()
+        };
+        if let Err(err) = self.exec_check_read_only_op(code, name_idx) {
+            // A typed parameter's type object has no `AT-POS` that vivifies
+            // into the caller, so it is itself what cannot be modified.
+            let names_the_value = typed
+                || matches!(err.exception_value().view(),
+                    ValueView::Instance { class_name, .. }
+                        if class_name.resolve() == "X::Assignment::RO");
+            return Err(if names_the_value {
+                RuntimeError::assignment_ro_type_object(type_name)
+            } else {
+                err
+            });
+        }
+        let (container, own) = self.vivified_container(type_name, positional)?;
+        if !typed && !own {
+            return Ok(());
+        }
+        self.stack.push(container);
+        match target_slot {
+            Some(slot) => self.exec_assign_expr_local_op_inner(code, slot)?,
+            None => self.exec_assign_expr_op(code, name_idx, false)?,
+        }
+        self.stack.pop();
+        Ok(())
+    }
+
+    /// The same for a store that holds the variable's cell instead of its
+    /// name (`$s<a>.push(1)`): the cell carries the declared type.
+    // Cost: O(1) for a cell without a type or holding no type object.
+    pub(super) fn vivify_typed_cell(
+        &mut self,
+        target: &Value,
+        positional: bool,
+        index: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::ContainerRef(cell) = target.view() else {
+            return Ok(());
+        };
+        if cell.readonly_kind().is_none() && crate::value::lookup_cell_constraint(&cell).is_none() {
+            return Ok(());
+        }
+        let held = target.deref_container();
+        let ValueView::Package(type_name) = held.view() else {
+            return Ok(());
+        };
+        let type_name = type_name.resolve();
+        if self.subscript_store_is_its_own(&type_name, positional) {
+            return Ok(());
+        }
+        if positional && let Some(index) = index {
+            self.check_vivifying_index(index)?;
+        }
+        let (container, _) = self.vivified_container(&type_name, positional)?;
+        let container = self.coerce_container_cell_store(&cell, container)?;
+        Value::store_through_cell(&cell, &container);
+        Ok(())
+    }
+
+    /// The same for `$obj.x[0] = 1`, where the accessor of a scalar attribute
+    /// answered a type object: the container is assigned to the attribute, and
+    /// the answer is that attribute's value after it. `None` when the store
+    /// keeps its own vivification.
+    // Cost: one accessor assignment and one accessor call.
+    pub(crate) fn vivify_accessor_container(
+        &mut self,
+        target: &Value,
+        method: &str,
+        method_args: &[Value],
+        held: &Value,
+        positional: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let ValueView::Package(type_name) = held.view() else {
+            return Ok(None);
+        };
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return Ok(None);
+        };
+        let type_name = type_name.resolve();
+        let typed = self
+            .types
+            .find_public_class_attribute(class_name.as_str(), method)
+            .is_some_and(|attr| attr.sigil == '$');
+        if !typed || type_name == "Any" || self.subscript_store_is_its_own(&type_name, positional) {
+            return Ok(None);
+        }
+        let (container, _) = self.vivified_container(&type_name, positional)?;
+        let assigned = self.assign_method_lvalue_with_values(
+            None,
+            target.clone(),
+            method,
+            method_args.to_vec(),
+            container,
+            false,
+        );
+        if let Err(err) = assigned {
+            // An accessor that hands out no container answers the type object
+            // itself.
+            let read_only = !matches!(err.exception_value().view(),
+                ValueView::Instance { class_name, .. }
+                    if class_name.resolve().starts_with("X::TypeCheck"));
+            return Err(if read_only {
+                RuntimeError::assignment_ro_type_object(&type_name)
+            } else {
+                err
+            });
+        }
+        self.try_compiled_method_or_interpret(target.clone(), method, method_args.to_vec())
+            .map(Some)
+    }
+
+    /// Whether the type object serves the element store itself: a type with
+    /// its own `ASSIGN-POS`/`ASSIGN-KEY`, or a mutable quant hash.
+    // Cost: O(1) amortized (a memoized method lookup).
+    fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
+        let base = type_name.split('[').next().unwrap_or(type_name);
+        MUTABLE_QUANT_HASHES.contains(&base)
+            || self.has_user_method(type_name, store_protocol(positional))
+    }
+
+    /// The container a store through the type object `type_name` makes, and
+    /// whether it is an instance of that very type; the refusal of a type
+    /// whose elements are no place to assign to.
+    // Cost: O(p), p = the class's ancestors, plus the construction.
+    fn vivified_container(
+        &mut self,
+        type_name: &str,
+        positional: bool,
+    ) -> Result<(Value, bool), RuntimeError> {
+        let base = type_name.split('[').next().unwrap_or(type_name);
+        if has_no_element_place(base, positional) || self.types.is_role(type_name) {
+            return Err(RuntimeError::assignment_ro_type_object(type_name));
+        }
+        if positional && base == "List" {
+            return Err(RuntimeError::parameter_invalid_concreteness(
+                "List",
+                "List",
+                store_protocol(positional),
+                "self",
+                true,
+                true,
+            ));
+        }
+        if self.type_object_vivifies_itself(type_name, base, positional) {
+            let class = Value::package(crate::symbol::Symbol::intern(type_name));
+            let made = self.try_compiled_method_or_interpret(class, "new", Vec::new())?;
+            return Ok((made, true));
+        }
+        let plain = if positional {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(crate::value::ValueMap::default())
+        };
+        Ok((plain, false))
+    }
+
+    /// Whether a store through the type object makes an instance of that very
+    /// type: a parameterized `Array`/`Hash` or a class built on one.
+    // Cost: O(p), p = the class's ancestors.
+    fn type_object_vivifies_itself(
+        &mut self,
+        type_name: &str,
+        base: &str,
+        positional: bool,
+    ) -> bool {
+        let wanted = if positional { "Array" } else { "Hash" };
+        if type_name == wanted {
+            return false;
+        }
+        base == wanted
+            || self
+                .types
+                .class_mro(type_name)
+                .iter()
+                .any(|ancestor| ancestor.resolve().split('[').next() == Some(wanted))
+    }
+
+    /// An index counted from the end of a container that does not exist yet
+    /// is out of range before the container is made.
+    // Cost: O(1), plus the call of a `*-1`.
+    fn check_vivifying_index(&mut self, index: &Value) -> Result<(), RuntimeError> {
+        if !matches!(index.view(), ValueView::Sub(_)) {
+            return Ok(());
+        }
+        let resolved = self.call_sub_value(index.clone(), vec![Value::int(0)])?;
+        match resolved.view() {
+            ValueView::Int(i) if i < 0 => Err(RuntimeError::out_of_range(
+                "Effective index",
+                resolved,
+                "0..^Inf",
+            )),
+            _ => Ok(()),
+        }
+    }
+}
