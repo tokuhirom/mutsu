@@ -1408,6 +1408,15 @@ impl Interpreter {
         // as that value: it is not re-boxed, and the env entry below may be a
         // stale pre-slot copy (`sub f is raw { my $v = (1,2); $v }` read `Any`).
         if has_slot || captured.is_container_ref() {
+            // From here on writes reach the cell, not the name, so the cell
+            // carries the variable's declared type (`my $x := do { my Int $q }`).
+            if let ValueView::ContainerRef(cell) = captured.view()
+                && crate::value::lookup_container_constraint(&cell).is_none()
+                && !source_name.starts_with(['@', '%', '&'])
+            {
+                let ty = self.bind_source_scalar_type(code, slot_hint, &source_name);
+                self.seed_container_cell_constraint(&cell, &source_name, ty);
+            }
             self.stack.push(captured);
             return;
         }

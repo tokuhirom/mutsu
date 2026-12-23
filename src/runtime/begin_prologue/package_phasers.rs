@@ -36,6 +36,7 @@
 //! Any phaser this module does not move keeps the per-level handling.
 
 use super::nested::slot_read;
+use crate::runtime::phasers::{ends_with_own_scalar, mark_bound_to_slot};
 use crate::ast::{AssignOp, Expr, PackageRuntimeDecl, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use std::collections::HashSet;
@@ -270,8 +271,14 @@ impl Mover<'_> {
                         let kind = kind.clone();
                         let phaser_body = std::mem::take(phaser_body);
                         let slot = next_value_slot();
+                        let own_scalar = ends_with_own_scalar(&phaser_body);
                         self.push_phaser(kind, phaser_body, Some(&slot));
-                        *expr = slot_read(slot);
+                        if own_scalar {
+                            *expr = Expr::Var(slot);
+                            mark_bound_to_slot(&mut body[i]);
+                        } else {
+                            *expr = slot_read(slot);
+                        }
                     }
                 }
                 _ => {}
@@ -343,6 +350,11 @@ impl Mover<'_> {
     fn push_phaser(&mut self, kind: PhaserKind, body: Vec<Stmt>, slot: Option<&str>) {
         let mut inner = match slot {
             Some(slot) => {
+                let op = if ends_with_own_scalar(&body) {
+                    AssignOp::Bind
+                } else {
+                    AssignOp::Assign
+                };
                 self.moved.slots.push(slot_decl(slot));
                 // A CHECK's error is reported as a BEGIN-time one; the
                 // compiler wraps a DoBlock carrying this label accordingly.
@@ -354,7 +366,7 @@ impl Mover<'_> {
                         label,
                         origin: crate::ast::DoBlockOrigin::Desugar,
                     },
-                    op: AssignOp::Assign,
+                    op,
                     target_is_sigilless: false,
                 }]
             }
