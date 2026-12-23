@@ -166,7 +166,7 @@ impl Interpreter {
                             let left_list = if is_unbounded_operand(&left) {
                                 Vec::new()
                             } else {
-                                crate::vm::vm_helpers_lazy_adaptor::zip_operand_list(&left)
+                                crate::vm::vm_zip_rows::zip_operand_list(&left)
                             };
                             let nested_left = if left_list.len() == 2 {
                                 match left_list[1].view() {

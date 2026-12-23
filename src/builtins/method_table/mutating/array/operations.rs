@@ -49,8 +49,8 @@ pub(super) fn grow(
     // `push` and `unshift` take each argument as one element (a lone `Slip` is
     // spread); `append` and `prepend` flatten a single iterable argument (the
     // one-argument rule), and several arguments are appended as they are.
-    // A deferred `Seq` argument (`.append((1,2).map(...))`, ADR-0058) is
-    // reified first, so it flattens like any other finite list.
+    // The deferred `Seq` a lone `.append((1,2).map(...))` flattens (ADR-0058) is
+    // reified first; one stored as an element stays unread.
     if matches!(op, Op::Append | Op::Prepend)
         && args.len() == 1
         && crate::builtins::is_infinite_range(&args[0])
@@ -76,7 +76,7 @@ pub(super) fn grow(
             ValueView::Seq(body) if matches!(body.view(), crate::value::SeqView::ItemSeq) => {
                 Ok(arg.clone())
             }
-            ValueView::Seq(body) if body.needs_touch() => {
+            ValueView::Seq(body) if one_arg && body.needs_touch() => {
                 interp.reify_seq_body(&body).map(Value::seq)
             }
             // An on-demand pull list (`Channel.list`, a supply's `.list`)

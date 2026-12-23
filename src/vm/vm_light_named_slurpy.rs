@@ -5,10 +5,12 @@
 //! (`call_compiled_function_light_spec`) now collects the named arguments no
 //! other parameter takes into a fresh Hash, as that binder does.
 //!
-//! The Hash of the general binder also keeps the container of an argument the
-//! call wrote as a variable (`f(:$x)`; `%o<x> = 7` then assigns `$x`,
-//! `capture_named_container`). Such a call stays with it: the light bind
-//! serves only leftovers that are values, named by no variable.
+//! The Hash also keeps the container of an argument the call wrote as a
+//! variable (`f(:$x)`; `%o<x> = 7` then assigns `$x`). A call site that builds
+//! its Pairs hands over that container already
+//! (`materialize_named_args`), so the light bind stores what it is given. A
+//! variable whose value alone arrived stays with the general binder, which
+//! looks its container up by name (`capture_named_container`).
 
 use super::*;
 use crate::opcode::{NamedArgsSpec, NamedCallPlan};
@@ -52,54 +54,95 @@ fn leftover_named<'a>(
     })
 }
 
-/// Whether the named light bind may fill the `*%o` of `cf`, if it has one, at
-/// THIS call: every leftover argument is a value, and `arg_sources`, the call
-/// site's source names, name no variable for it.
-// Cost: O(1) without a `*%o`, else O(a * (s + p)) as `leftover_named`.
-pub(super) fn light_named_slurpy_args_admitted(
-    cf: &CompiledFunction,
-    args: &[Value],
-    named_spec: Option<&NamedArgsSpec>,
-    arg_sources: Option<&[Option<String>]>,
-) -> bool {
-    let Some(plan) = cf.named_call_plan.as_deref() else {
-        return true;
-    };
-    if !plan.named_slurpy {
-        return true;
+impl Interpreter {
+    /// Whether the named light bind may fill the `*%o` of `cf`, if it has one,
+    /// at THIS call: what `*%o` stores for each leftover argument is the value
+    /// that arrived. `arg_sources` is the call site's source names. Runs while
+    /// the caller's frame is current.
+    // Cost: O(1) without a `*%o`, else O(a * (s + p)) as `leftover_named`.
+    pub(super) fn light_named_slurpy_args_admitted(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        named_spec: Option<&NamedArgsSpec>,
+        arg_sources: Option<&[Option<String>]>,
+    ) -> bool {
+        let Some(plan) = cf.named_call_plan.as_deref() else {
+            return true;
+        };
+        if !plan.named_slurpy {
+            return true;
+        }
+        let exposed = cf.param_defs.iter().any(|pd| pd.elems_exposed);
+        // A body that may write an element out of `|%h`, or pass it on, needs
+        // the element's cell (`vm_slip_hash_sources`).
+        let slip_admitted = !exposed && !cf.param_defs.iter().any(|pd| pd.elems_slipped);
+        leftover_named(plan, args, named_spec).all(|(pos, _, value)| {
+            // The site tags a variable only where it builds the Pair.
+            let untagged = named_spec.is_some_and(|s| {
+                s.entries
+                    .iter()
+                    .any(|e| e.pos as usize == pos && (e.wrap.is_some() || e.readonly))
+            });
+            if untagged || value.is_varref() {
+                return false;
+            }
+            if value.is_container_ref() {
+                return true;
+            }
+            let Some(source) = arg_sources
+                .and_then(|sources| sources.get(pos))
+                .and_then(Option::as_deref)
+            else {
+                return true;
+            };
+            if crate::vm::vm_slip_hash_sources::is_slip_marker(source) {
+                return slip_admitted;
+            }
+            // The value of a variable. One without a container is a read-only
+            // element, which matters to a body that may store into it (#23305).
+            if source == crate::runtime::types::BARE_NAMED_SOURCE {
+                return !exposed;
+            }
+            source
+                .split_once('=')
+                .is_none_or(|(_, variable)| !exposed && !self.names_assignable_scalar(variable))
+        })
     }
-    // A variable the call site wraps only where it builds a Pair.
-    let written_as_variable = |pos: usize| {
-        named_spec.is_some_and(|s| {
-            s.entries
-                .iter()
-                .any(|e| e.pos as usize == pos && (e.wrap.is_some() || e.readonly))
-        }) || arg_sources
-            .and_then(|sources| sources.get(pos))
-            .is_some_and(Option::is_some)
-    };
-    leftover_named(plan, args, named_spec).all(|(pos, _, value)| {
-        !written_as_variable(pos)
-            && crate::vm::vm_method_container_params::is_plain_value_arg(value)
-    })
+
+    /// Whether the argument source `variable` is a `$` variable with a
+    /// container of its own, as `capture_container_impl` decides it: no
+    /// aggregate, twigil or dynamic name, and no read-only binding.
+    // Cost: O(1).
+    fn names_assignable_scalar(&self, variable: &str) -> bool {
+        variable != "self"
+            && crate::runtime::term_names::term_spelling(variable)
+                .unwrap_or(variable)
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && !self.name_is_readonly_binding(variable)
+    }
 }
 
 /// The Hash a `*%o` binds for a call [`light_named_slurpy_args_admitted`] let
-/// through. `read_only` makes its values read-only elements
-/// ([`crate::runtime::types::bare_named_values`]).
+/// through. `exposed` (`ParamDef::elems_exposed`) makes the values that are in
+/// no container read-only elements, all of them when the call passes
+/// `all_bare` ([`crate::runtime::types::bare_named_entries`]).
 // Cost: O(a * (s + p)) as `leftover_named`.
 pub(super) fn light_named_slurpy_value(
     plan: &NamedCallPlan,
     args: &[Value],
     named_spec: Option<&NamedArgsSpec>,
-    read_only: bool,
+    exposed: bool,
+    all_bare: bool,
 ) -> Value {
     let mut items = crate::value::ValueMap::default();
     for (_, key, value) in leftover_named(plan, args, named_spec) {
         items.insert(key.to_string(), value.clone());
     }
-    if read_only {
-        crate::runtime::types::bare_named_values(&mut items);
+    if exposed {
+        crate::runtime::types::bare_named_entries(&mut items, all_bare);
     }
     Value::hash_bare_values(items)
 }

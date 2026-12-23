@@ -2276,6 +2276,16 @@ impl crate::runtime::type_state::TypeState {
             crate::value::ValueView::Array(_, kind) if !kind.is_itemized() => {
                 crate::runtime::utils::value_to_list(&args[0])
             }
+            crate::value::ValueView::Range(..)
+            | crate::value::ValueView::RangeExcl(..)
+            | crate::value::ValueView::RangeExclStart(..)
+            | crate::value::ValueView::RangeExclBoth(..)
+            | crate::value::ValueView::GenericRange { .. }
+            | crate::value::ValueView::Seq(_)
+                if !args[0].is_item_seq() =>
+            {
+                crate::runtime::utils::value_to_list(&args[0])
+            }
             _ => args,
         }
     }
