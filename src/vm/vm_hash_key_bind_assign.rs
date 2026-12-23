@@ -234,8 +234,8 @@ impl Interpreter {
     /// (`%h.BIND-KEY($k, 42)`), which raku refuses with "Cannot assign to an
     /// immutable value".
     ///
-    // Cost: O(1) (one flag load in the common program; else one env probe and
-    // one hash probe).
+    // Cost: O(1) (one flag load) in the common program; else one env probe and
+    // one hash probe per key.
     pub(crate) fn hash_element_is_readonly_bound(
         &self,
         place: StorePlace,
@@ -254,15 +254,19 @@ impl Interpreter {
         let ValueView::Hash(map) = container.view() else {
             return false;
         };
-        let idx = match idx.view() {
-            ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-            _ => idx.clone(),
+        let readonly_at = |idx: &Value| {
+            let key = if map.key_type.is_some() {
+                crate::runtime::utils::value_which_key(idx)
+            } else {
+                idx.to_string_value()
+            };
+            Self::check_assign_key_writable(&map, &key).is_err()
         };
-        let key = if map.key_type.is_some() {
-            crate::runtime::utils::value_which_key(&idx)
-        } else {
-            idx.to_string_value()
-        };
-        Self::check_assign_key_writable(&map, &key).is_err()
+        match idx.view() {
+            // A slice (`%h<a b> = ...`) is refused as soon as one of its
+            // entries is.
+            ValueView::Array(items, kind) if !kind.is_itemized() => items.iter().any(readonly_at),
+            _ => readonly_at(idx),
+        }
     }
 }

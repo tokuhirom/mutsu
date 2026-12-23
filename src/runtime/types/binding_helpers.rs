@@ -189,6 +189,13 @@ param_defs
     /// positional). A method that declares its own hash slurpy (`*%foo`)
     /// replaces `*%_`; callers skip this then.
     pub(crate) fn implicit_method_named_slurpy(param_defs: &[ParamDef], args: &[Value]) -> Value {
+        Value::hash_bare_values(Self::method_named_slurpy_entries(param_defs, args))
+    }
+
+    /// The entries of a method's named slurpy
+    /// ([`Self::implicit_method_named_slurpy`]).
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(crate) fn method_named_slurpy_entries(param_defs: &[ParamDef], args: &[Value]) -> ValueMap {
         let mut implicit_named = ValueMap::default();
         for arg in args.iter() {
             let unwrapped = arg.unwrap_varref();
@@ -209,7 +216,7 @@ param_defs
                 }
             }
         }
-        Value::hash_bare_values(implicit_named)
+        implicit_named
     }
 
     /// Check shape constraint for array parameters in signatures.

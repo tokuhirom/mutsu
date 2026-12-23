@@ -36,6 +36,13 @@ impl Interpreter {
         if let Some(unit) = crate::runtime::regex::regex_helpers::defining_unit() {
             return unit;
         }
+        // A lazy `.map`/`.grep` callback that another unit's routine pulls runs
+        // with no frame of its own: its declaring unit is the one executing.
+        if let Some((unit, depth)) = self.lexicals.candidate_scope_unit
+            && depth == self.routine_stack.len()
+        {
+            return unit;
+        }
         for frame in self.routine_stack.iter().rev() {
             match frame.def_file {
                 Some(file) => return self.io.unit_of_source_sym(Some(file)),

@@ -1,6 +1,6 @@
 #!/usr/bin/env raku
 # Prints Rakudo's per-class method tables for every built-in owner the committed
-# snapshot (src/builtins/rakudo_method_tables.txt) lists, plus the owners named
+# snapshot (crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt) lists, plus the owners named
 # on the command line.
 #
 # Two lists per owner, tab-separated, one line each:
@@ -36,14 +36,14 @@
 # Regenerate with
 #
 #   raku scripts/gen-rakudo-method-tables.raku [Owner...] > tmp/tables.txt
-#   mv tmp/tables.txt src/builtins/rakudo_method_tables.txt
+#   mv tmp/tables.txt crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt
 #
 # (through a temporary file: the script reads the snapshot it replaces)
 # whenever the method rows gain an owner or the vendored Rakudo moves.
 
 # The owners: those the committed snapshot already lists, and any named on the
 # command line (a class mutsu has gained rows for).
-my $snapshot = $*PROGRAM.parent.parent.add('src/builtins/rakudo_method_tables.txt');
+my $snapshot = $*PROGRAM.parent.parent.add('crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt');
 my @listed = $snapshot.e
     ?? $snapshot.lines.grep(!*.starts-with('#')).map({ .split("\t")[1] }).grep(*.defined)
     !! ();

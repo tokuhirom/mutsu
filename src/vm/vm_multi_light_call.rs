@@ -40,7 +40,7 @@ impl Interpreter {
         })
     }
 
-    /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
+    /// The cached multi call of `name_sym` at a `CallFunc` site, or `false` (stack untouched)
     /// when the call is not one: not a multi name, a `|` argument, a
     /// junction or proxy argument, a key the cache does not hold, or a winner
     /// the light bind does not admit for these arguments.
@@ -49,19 +49,21 @@ impl Interpreter {
     pub(super) fn try_multi_light_call(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        name_sym: Symbol,
         arity: u32,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
         let call_has_named = site.arg_kinds.named;
-        let name_sym = code.const_sym(name_idx);
         // The empty test first: a program that never took a multi's light
         // path pays one load per call here, not the multi-name probe.
         if (self.caches.multi_light_cache.is_empty()
             && self.caches.multi_plan_light_cache.is_empty())
             || self.in_lvalue_assignment
-            || !self.has_multi_candidates_cached_sym(name_sym)
+            // A qualified name (`Mod::f`) is no multi name to that probe, which
+            // looks for candidates of the bare name in the visible packages.
+            || !(crate::qualified::is_qualified(name_sym)
+                || self.has_multi_candidates_cached_sym(name_sym))
         {
             return Ok(false);
         }
@@ -102,7 +104,7 @@ impl Interpreter {
             return Ok(false);
         };
         let key = (self.current_package_sym(), name_sym, keys);
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let name = name_sym.as_str();
         let typed = self
             .caches
             .multi_light_cache
@@ -141,13 +143,14 @@ impl Interpreter {
             return Ok(false);
         }
         // A registry-resolved winner carries its own body (and nested-sub
-        // table); it runs light only inside the caller's own compilation unit,
-        // as `compile_and_call_function_def_named`'s light branch requires.
+        // table); it runs light only from a unit the light binds enter, as
+        // `compile_and_call_function_def_named`'s light branch requires.
         let owned = hit.body.as_ref();
         let caller_fns = compiled_fns;
         let Some(cf) = (match owned {
-            Some(body) => (self.io.unit_of_source_sym(body.source_file_sym()) == self.current_unit)
-                .then_some(body),
+            Some(body) => (hit.caller_unit == self.current_unit
+                && self.unit_admits_light_body(body))
+            .then_some(body),
             None => compiled_fns
                 .get(&hit.key)
                 .filter(|cf| cf.fingerprint == hit.fingerprint),
@@ -163,6 +166,18 @@ impl Interpreter {
         {
             return Ok(false);
         }
+        // The routine runs under its own name, not the qualified one the site
+        // spells, as `compile_and_call_function_def_named` runs it.
+        let site_name_sym = name_sym;
+        let (name, name_sym) = if owned.is_some() && hit.def.name != name_sym {
+            let own = hit.def.name;
+            if self.routine_is_wrapped_mut(own.as_str()) {
+                return Ok(false);
+            }
+            (own.as_str(), own)
+        } else {
+            (name, name_sym)
+        };
         if call_has_named
             || !self.is_positional_light_call_eligible_where(
                 cf,
@@ -223,8 +238,15 @@ impl Interpreter {
                 return Ok(true);
             }
             let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
+            // By the name the site spells: this call may cache the routine
+            // under it, which the bare name of a `Mod::f` must not get.
             let result = self.compile_and_call_function_def_named(
-                &hit.def, args, caller_fns, None, name_sym, site,
+                &hit.def,
+                args,
+                caller_fns,
+                None,
+                site_name_sym,
+                site,
             );
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, fetches_proxy))?,
@@ -303,6 +325,16 @@ impl Interpreter {
         self.stack.push(result);
         self.drain_and_reconcile_after_cached_call(code);
         Ok(true)
+    }
+
+    /// Whether the light binds may run `cf` from here: a body of the running
+    /// compilation unit, or of a settled loaded module, whose unit they enter
+    /// (#22850). An `EVAL` unit's routine keeps the general binder, which
+    /// links it to the code around the `EVAL`.
+    // Cost: O(1).
+    pub(super) fn unit_admits_light_body(&self, cf: &CompiledFunction) -> bool {
+        let unit = self.io.unit_of_source_sym(cf.source_file_sym());
+        unit == self.current_unit || self.module.unit_is_settled_loaded_module(unit)
     }
 
     /// Whether the named light bind takes this call of a multi winner.

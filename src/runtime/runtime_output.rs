@@ -551,10 +551,6 @@ impl crate::runtime::io_state::IoState {
         }
     }
 
-    pub(crate) fn is_thread_clone(&self) -> bool {
-        self.output_sink().is_thread_clone
-    }
-
     /// How far `try_control_inline` may search `control_handlers` for a `warn`
     /// raised right now: every handler, when nothing is suppressed, or only
     /// those registered since the innermost active suppression began.

@@ -12,7 +12,7 @@
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
-const SNAPSHOT: &str = include_str!("rakudo_candidates.txt");
+const SNAPSHOT: &str = mutsu_core::rakudo_data::CANDIDATES;
 
 /// One candidate of a core routine.
 #[derive(Debug, Clone, Copy)]

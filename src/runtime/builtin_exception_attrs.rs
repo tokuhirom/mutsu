@@ -24,7 +24,7 @@ pub(crate) struct Row {
     build: &'static str,
 }
 
-static TSV: &str = include_str!("builtin_exception_attrs.tsv");
+static TSV: &str = mutsu_core::rakudo_data::EXCEPTION_ATTRS;
 
 // Cost: O(r), r = rows of the table, once per process.
 fn table() -> &'static FxHashMap<&'static str, Vec<Row>> {
