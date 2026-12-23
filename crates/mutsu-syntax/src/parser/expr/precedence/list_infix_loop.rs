@@ -85,6 +85,19 @@ pub fn parse_list_infix_loop_with_operand<'a>(
     )
 }
 
+/// Whether the right operand of `meta` over `op` is a comma list. `Ror` and
+/// its like are looser than the comma too, but take one expression, and `S,`
+/// reads its own list.
+// Cost: O(k), k = length of `op`.
+fn takes_comma_list(meta: &str, op: &str) -> bool {
+    let loose = matches!(
+        op,
+        "," | "and" | "or" | "xor" | "andthen" | "orelse" | "notandthen"
+    );
+    matches!(meta, "Z" | "X")
+        || (!loose && crate::rakuast::list_infix::is_list_infix_meta(meta, op))
+}
+
 fn parse_list_infix_loop_impl<'a>(
     input: &'a str,
     orig_input: &str,
@@ -390,11 +403,7 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::MetaOp(meta, op, len) => {
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
-                    let needs_comma_list = matches!(meta.as_str(), "Z" | "X")
-                || !matches!(
-                    op.as_str(),
-                    "," | "and" | "or" | "xor" | "andthen" | "orelse" | "notandthen"
-                ) && crate::rakuast::list_infix::is_list_infix_meta(&meta, &op);
+                    let needs_comma_list = takes_comma_list(&meta, &op);
                     let (r, right) = if needs_comma_list {
                         let (r, items) = operand.parse_comma_list(r)?;
                         if items.len() == 1 {
@@ -619,12 +628,7 @@ fn parse_list_infix_loop_impl<'a>(
             }
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            // `Ror` and its like are looser than the comma too, but their right
-            // operand is one expression, not a comma list; `S,` reads its own.
-            let needs_comma_list = !matches!(
-                op.as_str(),
-                "," | "and" | "or" | "xor" | "andthen" | "orelse" | "notandthen"
-            ) && crate::rakuast::list_infix::is_list_infix_meta(&meta, &op);
+            let needs_comma_list = takes_comma_list(&meta, &op);
             let (r, right) = if needs_comma_list {
                 let (r, items) = operand.parse_comma_list(r)?;
                 if items.len() == 1 {
