@@ -356,12 +356,28 @@ impl Interpreter {
             && self.decl_type_constraint(decl, name).is_none()
     }
 
+    /// The hash (or QuantHash) `value` becomes when it is assigned to the `%`
+    /// variable `name`.
     pub(super) fn coerce_hash_var_value(
         &mut self,
         decl: StoreDecl<'_>,
         name: &str,
         value: Value,
         attr_site: Option<&GlobalAttrSite<'_>>,
+    ) -> Result<Value, RuntimeError> {
+        self.coerce_hash_store_value(decl, name, value, attr_site, false)
+    }
+
+    /// [`Self::coerce_hash_var_value`]; with `fresh`, `value` initializes a
+    /// new variable, so what `name` holds before the store is another
+    /// variable's container, whose default a `Nil` must not take.
+    pub(super) fn coerce_hash_store_value(
+        &mut self,
+        decl: StoreDecl<'_>,
+        name: &str,
+        value: Value,
+        attr_site: Option<&GlobalAttrSite<'_>>,
+        fresh: bool,
     ) -> Result<Value, RuntimeError> {
         // A method returning an element's container (`%!m = @res.tail`, where
         // `.tail` hands back the Array element's cell) assigns the value the
@@ -546,14 +562,34 @@ impl Interpreter {
         // target's default would then be unrecoverable. Only a genuine `Nil`
         // is substituted: an explicit `Any` pair value stays `Any` in raku, and
         // so does a `Nil` that a *Hash* RHS already decayed (`%h = %(b => Nil)`).
-        let target_default = self
-            .container_default(current.as_ref().unwrap_or(&Value::NIL))
-            .or_else(|| self.var_default(name).cloned());
-        let value = match (&target_default, value.view()) {
-            (Some(default), ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)) => {
-                substitute_nil_pair_values(&value, default)
+        // Without a default, a typed hash's `Nil` is its value type's type
+        // object (`my Int %h = a => Nil` is `{a => (Int)}`, #23288).
+        let value = if hash_initializer_has_nil(&value) {
+            let held = match decl {
+                Some((_, idx)) => Some(self.locals[idx].deref_container()),
+                None => current.clone(),
+            };
+            let held = held.filter(|_| !fresh);
+            let default = match &held {
+                Some(held) => self
+                    .container_default(held)
+                    .or_else(|| self.var_default(name).cloned()),
+                None => None,
+            };
+            let nil_value = default.or_else(|| {
+                let tc = match &held {
+                    Some(held) => self.element_constraint_for_decl(decl, name, held)?,
+                    None => self.decl_type_constraint(decl, name)?,
+                };
+                let (value_type, _) = runtime::types::split_object_hash_constraint(&tc);
+                Some(self.nominal_element_type_object(value_type))
+            });
+            match nil_value {
+                Some(nil_value) => substitute_nil_hash_values(&value, &nil_value),
+                None => value,
             }
-            _ => value,
+        } else {
+            value
         };
         // For Array/Seq/Slip values, use `build_hash_from_items` which
         // raises "Odd number of elements" when appropriate. Hash values from
@@ -1044,35 +1080,83 @@ impl Interpreter {
     }
 }
 
-/// Replace a `Nil` *pair value* in a hash-initializer list with `default`,
-/// leaving keys, non-pair items and nested containers untouched. Used by
-/// `coerce_hash_var_value` so a `Nil` in `%h = (a => 1, b => Nil)` lands in
-/// the target's `is default(...)` container value rather than being decayed
-/// to `Any` by the value-level hash builders (which have no access to the
-/// assignment target). Both `Pair` flavours are handled — ADR-0021 makes
-/// named-ness a call-site marker, not a semantic difference here.
-fn substitute_nil_pair_values(value: &Value, default: &Value) -> Value {
-    let map_item = |item: &Value| -> Value {
-        match item.view() {
-            ValueView::Pair(k, v) if v.deref_container().is_nil() => {
-                Value::pair(k.clone(), default.clone())
-            }
-            ValueView::ValuePair(k, v) if v.deref_container().is_nil() => {
-                Value::value_pair(k.clone(), default.clone())
-            }
-            _ => item.clone(),
+/// The value a hash-initializer item stores under its key, when the item is a
+/// `Pair` of either flavour (ADR-0021 makes named-ness a call-site marker, not
+/// a semantic difference here).
+fn initializer_pair_value(item: &Value) -> Option<Value> {
+    match item.view() {
+        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => Some(v.deref_container()),
+        _ => None,
+    }
+}
+
+/// Whether item `i` of a hash initializer is a key whose value is the item
+/// after it: neither a `Pair` nor a bare hash, which bring their own values.
+fn is_initializer_key(item: &Value) -> bool {
+    let bare = crate::builtins::map_hash_coerce::unwrap_contained_pair(item);
+    match bare.view() {
+        ValueView::Pair(..) | ValueView::ValuePair(..) => false,
+        ValueView::Hash(_) => bare.hash_is_itemized(),
+        _ => true,
+    }
+}
+
+/// Whether a hash initializer (a list or one `Pair`) may store a `Nil`.
+// Cost: O(e), e = items of `value`.
+fn hash_initializer_has_nil(value: &Value) -> bool {
+    let nil_item =
+        |item: &Value| item.is_nil() || initializer_pair_value(item).is_some_and(|v| v.is_nil());
+    match value.view() {
+        ValueView::Array(items, _) => items.iter().any(nil_item),
+        ValueView::Seq(items) => items.iter().any(nil_item),
+        ValueView::Slip(items) => items.iter().any(nil_item),
+        _ => initializer_pair_value(value).is_some_and(|v| v.is_nil()),
+    }
+}
+
+/// Replace each `Nil` *value* of a hash initializer with `nil_value`, leaving
+/// keys and nested containers untouched. Used by `coerce_hash_var_value` so a
+/// `Nil` in `%h = (a => 1, b => Nil)` or `%h = "b", Nil` takes what the
+/// target's element containers reset to, rather than being decayed to `Any` by
+/// the value-level hash builders (which have no access to the assignment
+/// target).
+// Cost: O(e), e = items of `value`.
+fn substitute_nil_hash_values(value: &Value, nil_value: &Value) -> Value {
+    let map_pair = |item: &Value| match item.view() {
+        ValueView::Pair(k, v) if v.deref_container().is_nil() => {
+            Value::pair(k.clone(), nil_value.clone())
         }
+        ValueView::ValuePair(k, v) if v.deref_container().is_nil() => {
+            Value::value_pair(k.clone(), nil_value.clone())
+        }
+        _ => item.clone(),
+    };
+    let map_items = |items: &mut dyn Iterator<Item = &Value>| {
+        let mut out = Vec::new();
+        let mut value_follows = false;
+        for item in items {
+            if value_follows {
+                value_follows = false;
+                out.push(if item.is_nil() {
+                    nil_value.clone()
+                } else {
+                    item.clone()
+                });
+            } else {
+                value_follows = is_initializer_key(item);
+                out.push(map_pair(item));
+            }
+        }
+        out
     };
     match value.view() {
         ValueView::Array(items, kind) => Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(
-                items.iter().map(map_item).collect::<Vec<_>>(),
-            )),
+            crate::gc::Gc::new(crate::value::ArrayData::new(map_items(&mut items.iter()))),
             kind,
         ),
-        ValueView::Seq(items) => Value::seq(items.iter().map(map_item).collect::<Vec<_>>()),
-        ValueView::Slip(items) => Value::slip(items.iter().map(map_item).collect::<Vec<_>>()),
-        _ => value.clone(),
+        ValueView::Seq(items) => Value::seq(map_items(&mut items.iter())),
+        ValueView::Slip(items) => Value::slip(map_items(&mut items.iter())),
+        _ => map_pair(value),
     }
 }
 

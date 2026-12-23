@@ -441,7 +441,11 @@ impl Compiler {
                 let wants_preapply_default = !*is_our
                     && !is_constant_decl
                     && !nested_state_init
-                    && name.starts_with('@')
+                    && (name.starts_with('@')
+                        || (name.starts_with('%')
+                            && !custom_traits
+                                .iter()
+                                .any(|(t, _)| Self::is_type_named_trait(t))))
                     && custom_traits.iter().any(|(t, _)| t == "default")
                     && *has_initializer;
                 let decl_slot = if !*is_our && !is_promoted && predeclared_shadow {
@@ -573,9 +577,10 @@ impl Compiler {
                     };
                     if preapply_default && let Some(slot) = decl_slot {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.emit_default_before_array_initializer(
+                        self.emit_default_before_initializer(
                             name_idx,
                             slot,
+                            name.starts_with('%'),
                             default_trait_expr,
                         );
                     }
@@ -592,7 +597,7 @@ impl Compiler {
                     self.compile_expr(expr);
                     let slot = decl_slot.unwrap_or_else(|| self.alloc_local(name));
                     if preapply_default {
-                        self.emit_state_array_store_into_defaulted(slot);
+                        self.emit_state_store_into_defaulted(slot);
                     }
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
@@ -679,9 +684,10 @@ impl Compiler {
                     } else {
                         if preapply_default && let Some(slot) = decl_slot {
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.emit_default_before_array_initializer(
+                            self.emit_default_before_initializer(
                                 name_idx,
                                 slot,
+                                name.starts_with('%'),
                                 default_trait_expr,
                             );
                         }

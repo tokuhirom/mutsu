@@ -1940,7 +1940,7 @@ impl Interpreter {
                 self.coerce_constant_hash_value(name, raw_popped)?
             } else {
                 let decl = self.local_store_decl(code, idx);
-                self.coerce_hash_var_value(decl, name, raw_popped, None)?
+                self.coerce_hash_store_value(decl, name, raw_popped, None, is_vardecl)?
             }
         } else if is_bind
             && !is_vardecl

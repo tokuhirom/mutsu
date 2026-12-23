@@ -73,6 +73,32 @@ fn collect_pairs(
     Ok(pairs)
 }
 
+/// Give each pushed `Nil` the value the hash `stored` resets an element to: its
+/// `is default`, else the type object of `value_type`, else `Any` (#23288).
+// Cost: O(p), p = the pushed values.
+fn decay_nil_values<'v>(
+    interp: &Interpreter,
+    stored: Option<&Value>,
+    value_type: Option<&str>,
+    values: impl Iterator<Item = &'v mut Value>,
+) {
+    let mut nil_value = None;
+    for value in values.filter(|v| v.deref_container().is_nil()) {
+        *value = nil_value
+            .get_or_insert_with(|| {
+                let default = match stored.map(Value::view) {
+                    Some(ValueView::Hash(h)) => h.default.as_deref().cloned(),
+                    _ => None,
+                };
+                default.unwrap_or_else(|| match value_type {
+                    Some(tc) if !tc.is_empty() => interp.nominal_element_type_object(tc),
+                    _ => Value::package(crate::symbol::wk::any()),
+                })
+            })
+            .clone();
+    }
+}
+
 /// Raise the resumable `Trailing item in Hash.push` / `.append` warning;
 /// `type_name` is the hash's type as rakudo names it (`Hash[Int]`).
 // Cost: O(1) plus a CONTROL handler's work.
@@ -162,7 +188,13 @@ fn push_or_append(
         .as_ref()
         .is_some_and(|slot| matches!(slot.view(), ValueView::Hash(_)));
     if hash_present {
-        let pairs = collect_pairs(interp, args, is_push)?;
+        let mut pairs = collect_pairs(interp, args, is_push)?;
+        decay_nil_values(
+            interp,
+            stored.as_ref(),
+            None,
+            pairs.iter_mut().map(|(_, value)| value),
+        );
         // `slot` resolves to the same hash `stored` was cloned from.
         return Ok(place
             .slot(interp)
@@ -184,7 +216,9 @@ fn push_or_append(
         ValueView::Hash(h) => h.map.clone(),
         _ => ValueMap::default(),
     };
-    for (k, v) in collect_pairs(interp, args, is_push)? {
+    let mut pairs = collect_pairs(interp, args, is_push)?;
+    decay_nil_values(interp, None, None, pairs.iter_mut().map(|(_, value)| value));
+    for (k, v) in pairs {
         Interpreter::hash_push_insert(&mut hash, k, v, is_push);
     }
     let result = Value::hash_with_data(Value::hash_arc(hash));
@@ -209,7 +243,13 @@ fn typed_push(
     is_object_hash: bool,
 ) -> Result<Value, RuntimeError> {
     let mut trailing = false;
-    let kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing);
+    let mut kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing);
+    decay_nil_values(
+        interp,
+        stored,
+        value_constraint.as_deref(),
+        kv_pairs.iter_mut().map(|(_, value)| value),
+    );
     if trailing {
         let value = value_constraint.as_deref().unwrap_or("Any");
         let type_name = match key_constraint.as_deref() {
@@ -248,7 +288,7 @@ fn typed_push(
         if let Some(vc) = &value_constraint
             && !matches!(vc.as_str(), "" | "Any" | "Mu")
         {
-            if !matches!(v.view(), ValueView::Nil) && !interp.declared_type_accepts(vc, v)? {
+            if !interp.declared_type_accepts(vc, v)? {
                 return Err(interp.type_check_element_failure(shown, vc, v));
             }
             // A typed Hash-valued append merges two nested hashes, so it does
