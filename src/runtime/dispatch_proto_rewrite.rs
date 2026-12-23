@@ -1,5 +1,14 @@
 use super::*;
 
+/// Whether a proto's signature refuses some values of its parameters' types: a
+/// `where`, or a literal parameter.
+// Cost: O(p), p = parameters.
+pub(crate) fn proto_constrains_a_value(param_defs: &[ParamDef]) -> bool {
+    param_defs
+        .iter()
+        .any(|param| param.where_constraint.is_some() || param.literal_value.is_some())
+}
+
 /// A routine body `{*}` (or `{ * }`): only a bare `*` besides line markers.
 /// The onlystar *term* `{*}` written inside a body is parsed straight into a
 /// `__PROTO_DISPATCH__()` call instead (#10746).

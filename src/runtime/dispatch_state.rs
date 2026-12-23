@@ -55,13 +55,12 @@ pub(crate) struct DispatchState {
     /// imported, in scope for the op `OpCode::LexImportBuiltinOp` is running
     /// (ADR-8751 stage 2): `try_user_infix` answers from them first.
     pub(crate) lexical_operator_scopes: Vec<LexicalOperatorScope>,
-    /// The call instruction being executed is a method or code-value
-    /// call that passes only
-    /// values without a container
+    /// What the method or code-value call being executed knows of its
+    /// arguments' containers
     /// ([`CompiledCode::line_and_bare_args_at`](crate::opcode::CompiledCode::line_and_bare_args_at)).
     /// Every call instruction sets it, together with `cur_source_line`; only
     /// the bind of a `*@x` reads it (#23118).
-    pub(crate) call_site_bare_args: bool,
+    pub(crate) call_site_bare_args: crate::opcode::BareArgs,
     /// Set while a string interpolation folds its pieces through a user
     /// `infix:<~>` (`exec_string_concat_op`, #15932): an interpolation inside
     /// that candidate's own body stringifies plainly instead of re-entering it.
