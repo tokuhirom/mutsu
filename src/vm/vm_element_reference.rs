@@ -38,6 +38,63 @@ impl Interpreter {
         }
     }
 
+    /// The elements a slice of a container that does not exist yet names
+    /// (`$s<a b>`, `%h<x>[0, 1]` while `$s` / `%h<x>` holds `Any`): one deferred
+    /// element per key, which its first write creates, the container included.
+    /// `None` when `target` is no such container, and for a subscript that
+    /// lists no keys of its own (`*`, a `WhateverCode`, an endless range).
+    // Cost: O(k * p), k = selected elements, p = length of the target's path.
+    pub(crate) fn deferred_slice(
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        let (root, path) = match target.view() {
+            ValueView::ContainerRef(cell) if crate::value::is_container_hole(&cell.load()) => {
+                (crate::value::EntryRoot::Cell(cell.clone()), Vec::new())
+            }
+            ValueView::HashEntryRef { root, path, .. }
+                if crate::value::is_container_hole(&target.hash_entry_read()) =>
+            {
+                (root.clone(), path.clone())
+            }
+            _ => return None,
+        };
+        let keys = match index.view() {
+            ValueView::Array(keys, kind) if !kind.is_itemized() => keys.to_vec(),
+            ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+                if !crate::value::flat::is_infinite_range(index) =>
+            {
+                crate::runtime::utils::value_to_list(index)
+            }
+            _ => return None,
+        };
+        let elements = keys
+            .iter()
+            .map(|key| {
+                let key = key.deref_container();
+                let one_element = match key.view() {
+                    ValueView::Int(_) => !is_positional || index_to_usize(&key).is_some(),
+                    ValueView::Str(_) => !is_positional,
+                    _ => false,
+                };
+                one_element.then(|| {
+                    let mut path = path.clone();
+                    path.push(crate::vm::vm_var_deferred_token::deferred_path_step(
+                        &key,
+                        is_positional,
+                    ));
+                    Value::hash_entry_ref(root.clone(), path)
+                })
+            })
+            .collect::<Option<Vec<Value>>>()?;
+        Some(Value::array(elements).with_bound_slice_flag())
+    }
+
     /// [`Self::element_reference`] of the target and the index on top of the
     /// stack, which it takes when it answers one.
     // Cost: as `element_reference`.

@@ -40,6 +40,16 @@ impl Interpreter {
         right: &Value,
     ) -> Result<Value, RuntimeError> {
         let Some((layer, inner)) = op.split_first() else {
+            // A `Proxy` item of an operand list is read, as an operand of the
+            // plain infix is. A user's operator binds its own parameters.
+            if (left.is_proxy_value() || right.is_proxy_value())
+                && !matches!(op.canonical(), "=:=" | "=>" | "," | "=")
+                && !self.user_infix_override(op.canonical())
+            {
+                let left = self.auto_fetch_proxy(left)?;
+                let right = self.auto_fetch_proxy(right)?;
+                return self.eval_infix_leaf(op, &left, &right);
+            }
             let result = self.eval_infix_leaf(op, left, right)?;
             return self.decont_user_infix_result(
                 op.canonical(),

@@ -225,7 +225,11 @@ impl Interpreter {
                 &self.stack[self.stack.len() - 2],
             );
         if undefined_root && self.index_arg_callee_binds_container(code, mark) {
-            return self.exec_index_autovivify_lazy_op(true, mark.is_positional);
+            return self.exec_index_autovivify_lazy_op_raw_list_elem(
+                true,
+                mark.is_positional,
+                true,
+            );
         }
         if self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self

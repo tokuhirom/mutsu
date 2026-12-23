@@ -160,7 +160,7 @@ impl Compiler {
     /// value is already a shared container reached by its own accessor path),
     /// and only a plain identifier after the twigil, so nothing else that
     /// happens to start with `!` is boxed.
-    fn rw_tail_attribute_name(name: &str) -> Option<String> {
+    pub(super) fn rw_tail_attribute_name(name: &str) -> Option<String> {
         let rest = name.strip_prefix('!')?;
         let first = rest.chars().next()?;
         let plain = (first.is_ascii_alphabetic() || first == '_')
@@ -1568,6 +1568,9 @@ impl Compiler {
         };
         let index_is_apart = match index.as_ref() {
             Expr::Literal(_) => true,
+            Expr::ArrayLiteral(keys) => {
+                keys.len() <= 8 && keys.iter().all(|key| matches!(key, Expr::Literal(_)))
+            }
             Expr::Var(other) => other != name,
             _ => false,
         };
@@ -1580,7 +1583,7 @@ impl Compiler {
         if let Some(root) = self.code.ops[..last]
             .iter_mut()
             .rev()
-            .take(3)
+            .take(12)
             .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
         {
             *root = OpCode::GetLocalDeferred(slot);
