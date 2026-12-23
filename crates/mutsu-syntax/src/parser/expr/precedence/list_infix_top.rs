@@ -66,19 +66,7 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
     // top-level `ternary_mode` guard so the caller can retry/report.
     if mode == ExprMode::Full
         && let Expr::BareWord(name) = &then_expr
-        && name != "self"
-        && !name.contains("::")
-        && !crate::known_types::is_known_type_constraint(name)
-        && !crate::builtin_enum_consts::is_variant(name)
-        && !crate::known_types::is_builtin_constant_term(name)
-        && !crate::parser::stmt::simple::is_user_declared_type(name)
-        && !crate::parser::stmt::simple::is_user_declared_value_term(name)
-        && !crate::parser::stmt::simple::is_user_declared_enum_value(name)
-        // A `constant` a `use`d module exports is just as complete a nullary
-        // term as a locally declared one; the module scan files those under
-        // `imported_value_terms`, a different registry from the local
-        // `my \foo` one, so both have to be asked. (`when` already asks both.)
-        && !crate::parser::stmt::simple::is_imported_value_term(name)
+        && !super::ternary::is_complete_term_name(name)
     {
         // Only diagnose the typed SecondPartGobbled when the bareword ends
         // cleanly (see the matching comment on the top-level `ternary_mode`
@@ -145,7 +133,20 @@ fn list_infix_top_feeds(input: &str, mode: ExprMode, allow_feed: bool) -> PResul
         return assign_not_expr_mode(input, mode);
     }
 
-    let (mut rest, mut left) = item_expr(input, mode)?;
+    let (rest, left) = item_expr(input, mode)?;
+    list_infix_after(input, rest, left, mode, allow_feed)
+}
+
+/// The list-infix operators after `left`, a complete item-level operand of the
+/// expression at `input` with `rest` left to read (`1 ?? 2 !! 3 ... 5`).
+// Cost: O(n), n = length of the operators and their right operands.
+pub fn list_infix_after<'a>(
+    input: &'a str,
+    mut rest: &'a str,
+    mut left: Expr,
+    mode: ExprMode,
+    allow_feed: bool,
+) -> PResult<'a, Expr> {
     let operand = ListInfixOperand::Item(mode);
     let mut current_assoc_key: Option<String> = None;
 

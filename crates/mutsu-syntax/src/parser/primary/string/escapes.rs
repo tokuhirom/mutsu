@@ -109,8 +109,8 @@ pub fn process_escape_sequence<'a>(
         _ => {
             if extra_escapes.contains(&c) {
                 current.push(c);
-            } else if !c.is_alphanumeric() {
-                // Non-alphanumeric chars after \ produce themselves in Raku
+            } else if !crate::parser::helpers::is_raku_identifier_continue(c) {
+                // Non-word characters (`½` and `³` too) after \ produce themselves in Raku
                 current.push(c);
             } else {
                 return Ok(None);

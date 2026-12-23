@@ -46,6 +46,12 @@ impl Interpreter {
                 if held.is_proxy_value() {
                     return Some(self.store_proxy_lvalue(&held, value).map(|_| held));
                 }
+                // A cell around the deferred token of a missing element (a bound
+                // slice's `@a[0, 9]`): the element is the container, and this
+                // write creates it.
+                if matches!(held.view(), ValueView::HashEntryRef { .. }) {
+                    return self.assign_lvalue_container(&held, value);
+                }
                 // A promoted typed element carries its constraint on the cell
                 // (`array_slot_ref` / `hash_slot_ref`), so `tel() = "nope"` on
                 // a `my Int @typed` element is rejected here, as `@typed[0] =

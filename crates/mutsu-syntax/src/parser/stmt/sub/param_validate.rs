@@ -276,7 +276,13 @@ pub fn default_type_matches_constraint(
     // `From` type dynamically. So never raise the compile-time
     // X::Parameter::Default::TypeCheck for a coercion constraint -- defer to the
     // runtime binding check like raku does.
-    if base.len() < constraint.len() && constraint.as_bytes()[base.len()] == b'(' {
+    let after_base = &constraint[base.len()..];
+    let after_smiley = after_base
+        .strip_prefix(":D")
+        .or_else(|| after_base.strip_prefix(":U"))
+        .or_else(|| after_base.strip_prefix(":_"))
+        .unwrap_or(after_base);
+    if after_smiley.starts_with('(') {
         return Some(true);
     }
     if matches!(base, "Any" | "Mu" | "Cool") {

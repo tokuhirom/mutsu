@@ -8,6 +8,7 @@ use super::{
     parse_statement_modifier, role_decl, sub_decl_body,
 };
 use crate::ast::Stmt;
+use crate::parser::parse_result::PResult;
 use crate::symbol::Symbol;
 
 /// A `my <Type> sub f(--> OtherType)` declares the return type twice, which is
@@ -46,6 +47,12 @@ fn written_scope(is_our: bool, is_state: bool) -> crate::ast::SubScope {
     } else {
         crate::ast::SubScope::WrittenMy
     }
+}
+
+/// The routine declaration at `input`, scoped as after `our`.
+pub(in crate::parser::stmt) fn our_routine(input: &str) -> PResult<'_, Stmt> {
+    try_keyword_dispatch(input, false, true, true)?
+        .ok_or_else(|| PError::expected("routine declaration"))
 }
 
 /// Try to dispatch to keyword-based declarations (typed routines, multi, sub, method, etc.)

@@ -250,9 +250,26 @@ impl RegexParser<'_> {
             }
         }
         let rest: String = chars[prefix_len..].iter().collect();
-        let (atom, _) = Self::split_first_atom(&rest);
+        let (atom, after) = Self::split_first_atom(&rest);
         let prefix: String = chars[..prefix_len].iter().collect();
-        format!("{prefix}{atom}")
+        let quantifier = &after[..Self::spaced_quantifier_len(&after)];
+        format!("{prefix}{atom}{quantifier}")
+    }
+
+    /// The length of the `*`, `+` or `?` quantifier, its modifier included,
+    /// that whitespace separates from the atom before `s` (`% ',' *`); 0 when
+    /// none does.
+    // Cost: O(w), w = leading whitespace.
+    fn spaced_quantifier_len(s: &str) -> usize {
+        let trimmed = s.trim_start();
+        if trimmed.len() == s.len()
+            || !trimmed.starts_with(['*', '+', '?'])
+            || trimmed.starts_with("**")
+        {
+            return 0;
+        }
+        let modifier = usize::from(trimmed[1..].starts_with(['?', '!', ':']));
+        s.len() - trimmed.len() + 1 + modifier
     }
 
     pub fn split_first_atom(s: &str) -> (String, String) {
