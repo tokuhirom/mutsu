@@ -3866,6 +3866,13 @@ pub enum OpCode {
     /// associative multi-dimensional subscripts retain a list of leaf cells.
     /// Stack: [target, dim0, ..., dimN] → [ContainerRef | List | value]
     MultiDimIndexBindRef { ndims: u32, is_positional: bool },
+    /// Turn the element a `for @a[0] { }` / `for %h{$k} { }` subscript read
+    /// into the list the loop iterates: an element's container, a deferred
+    /// element token or an itemized value is ONE item, a slice or a bare list
+    /// stays the list it is. The operand is the constant holding the source's
+    /// name for an "uninitialized value" warning, read by the compiler only.
+    /// Stack: [v] → [list]
+    ForElementSource(Option<u32>),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),

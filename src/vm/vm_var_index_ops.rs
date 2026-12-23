@@ -421,6 +421,14 @@ impl Interpreter {
             // An Array carrying a `postcircumfix:<[ ]>` candidate that accepts
             // this slice (an imported `CArray` one) is subscripted by that
             // routine, as the plain read does, not bound cell by cell (#16546).
+            if raw_list_elem
+                && terminal
+                && !is_positional
+                && let Some(cells) = hash_slice_cells(&resolved, &index)
+            {
+                self.stack.push(Value::array(cells));
+                return Ok(());
+            }
             if !matches!(resolved.view(), ValueView::Array(..))
                 || (is_positional
                     && self.dispatch.lexical_postcircumfix_in_scope()
@@ -4543,4 +4551,29 @@ fn stash_symbols(target: &Value) -> Option<Value> {
         return None;
     }
     attributes.as_map().get("symbols").cloned()
+}
+
+/// The containers a slice of a plain mutable hash by a flat list of keys
+/// selects, the deferred token of each missing one included, or `None` for
+/// any other receiver or subscript.
+// Cost: O(k), k = keys.
+fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
+    let ValueView::Hash(map) = hash.view() else {
+        return None;
+    };
+    if map.key_type.is_some() || hash.is_immutable_map() {
+        return None;
+    }
+    let ValueView::Array(keys, _) = index.view() else {
+        return None;
+    };
+    keys.iter()
+        .map(|key| {
+            let key = key.deref_container();
+            if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
+                return None;
+            }
+            hash.hash_slot_ref(&Value::hash_key_encode(&key), true)
+        })
+        .collect()
 }

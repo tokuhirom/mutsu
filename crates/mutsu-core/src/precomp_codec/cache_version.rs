@@ -154,7 +154,8 @@ pub fn interpreter_version() -> String {
     // 134: `ButMixin`, `Does` and `DoesVar` gained `tuple` (#23160).
     // 135: `TypeNameSubscript` replaced `WrapGroupedRoleArg` (#23159), and
     //      `IndexSpelling` gained `DottedBareword`.
-    const CACHE_FORMAT_VERSION: u32 = 135;
+    // 136: `ForElementSource` (#23183).
+    const CACHE_FORMAT_VERSION: u32 = 136;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

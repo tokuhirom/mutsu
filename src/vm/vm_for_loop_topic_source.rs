@@ -2,6 +2,38 @@
 
 use super::*;
 
+/// The list `for ELEMENT { }` iterates (`OpCode::ForElementSource`).
+///
+/// A container is one item whatever it holds: the element's cell, or the
+/// deferred token of a missing element, which the first write creates. So is
+/// an itemized value. A cell holding a `:=`-bound bare value is no container
+/// to the program, so its value decides.
+// Cost: O(1).
+pub(super) fn element_loop_source(element: Value) -> Value {
+    let one_item = match element.view() {
+        ValueView::ContainerRef(_) => {
+            if element.is_immutable_element() {
+                return element_loop_source(element.without_readonly_cell());
+            }
+            // A Slip is spliced into the list even from inside a container.
+            let held = element.deref_container();
+            if matches!(held.view(), ValueView::Slip(_)) {
+                return held;
+            }
+            true
+        }
+        ValueView::HashEntryRef { .. } | ValueView::Scalar(_) => true,
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::Seq(body) => body.view().is_item(),
+        _ => false,
+    };
+    if one_item {
+        Value::array(vec![element])
+    } else {
+        element
+    }
+}
+
 impl Interpreter {
     /// Does the loop's tagged source still hold `item` itself?
     ///
@@ -9,9 +41,8 @@ impl Interpreter {
     /// dereferenced container) is a container OF the items and always
     /// qualifies; the per-element routing decides the rest. A bare name is a
     /// scalar variable, and the topic is that variable's container only while
-    /// the variable holds the item: the compiler stages `for $m<list>` in a
-    /// `__for_scalar_elem_src_*` scalar that holds the whole flattening list,
-    /// whose items are the list's elements, not the scalar (#19609).
+    /// the variable holds the item: when the scalar holds a list the loop
+    /// flattens, the items are the list's elements, not the scalar (#19609).
     // Cost: O(l) for the by-name slot lookup, l = frame locals; O(1) compare.
     pub(super) fn scalar_loop_source_holds_item(
         &self,

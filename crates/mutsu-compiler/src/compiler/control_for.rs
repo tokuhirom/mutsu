@@ -39,6 +39,40 @@ pub(super) struct ForParts<'a> {
 }
 
 impl Compiler {
+    /// Whether the loop source is one subscript that may name a single element
+    /// (`for @a[0]`, `for %h{$k}`, `for $o.x[0]`): not a slice by its syntax,
+    /// nor a type name's parameterization.
+    // Cost: O(1).
+    pub(super) fn is_element_loop_source(&self, iterable: &Expr) -> bool {
+        match iterable {
+            Expr::Index { target, index, .. } => {
+                !Self::for_index_is_slice(index)
+                    && !matches!(target.as_ref(), Expr::BareWord(name)
+                        if name != "self" && !self.local_map.contains_key(name))
+            }
+            _ => false,
+        }
+    }
+
+    /// Compile an [`Self::is_element_loop_source`] source: read the element as
+    /// a list literal holding it does (`(@a[0],)`), as its container or as the
+    /// deferred token of a missing element, then let
+    /// `OpCode::ForElementSource` make the loop's list of what was read.
+    // Cost: O(n), n = nodes of `iterable`.
+    fn compile_element_loop_source(&mut self, iterable: &Expr) {
+        let saved_autovivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
+        let saved_terminal = std::mem::replace(&mut self.bind_terminal, true);
+        let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
+        self.compile_expr(iterable);
+        self.scalar_bind_autovivify = saved_autovivify;
+        self.bind_terminal = saved_terminal;
+        self.raw_list_elem_terminal = saved_raw_list_elem;
+        let name = self
+            .interpolation_part_name(iterable)
+            .map(|name| self.code.add_constant(Value::str(name.resolve())));
+        self.code.emit(OpCode::ForElementSource(name));
+    }
+
     /// Whether a multi-dimensional subscript's dimension is written as a slice
     /// (`*`, an index list, a range).
     // Cost: O(1).
@@ -334,6 +368,7 @@ impl Compiler {
             ..
         } = &normalized_iterable
             && matches!(target.as_ref(), Expr::ArrayVar(_))
+            && Self::for_index_is_slice(index)
             && ((param.is_none() && params.is_empty()) || has_rw && !has_copy)
         {
             // `for @a[1..*-1] <-> $t { $t = ... }` / `for @a[1, 2] { $_ *= 2 }`:
@@ -346,6 +381,13 @@ impl Compiler {
                 is_positional: true,
                 raw_list_elem: false,
             });
+        } else if self.is_element_loop_source(&normalized_iterable)
+            || (param.is_none() && params.is_empty() || has_rw && !has_copy)
+                && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
+                    if !matches!(index.as_ref(), Expr::Whatever))
+        {
+            // `for @a[0] { $_++ }` binds the element's own container.
+            self.compile_element_loop_source(&normalized_iterable);
         } else if param.is_none() && params.is_empty() && Self::is_choice_topic(iterable) {
             // `for $c // 2 { $_ = 5 }`: the loop's single item is the operand
             // the choice picked, aliased when it is a variable (#20102).
@@ -830,7 +872,8 @@ impl Compiler {
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
                 body_declares_routines: Self::stmts_declare_routines(&loop_body),
                 source_items_are_bare: self.receiver_provably_yields_bare_items(iterable),
-                source_has_bare_items: Self::list_literal_has_bare_items(iterable),
+                source_has_bare_items: Self::list_literal_has_bare_items(iterable)
+                    || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: has_raw && !has_rw && !has_copy,
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(

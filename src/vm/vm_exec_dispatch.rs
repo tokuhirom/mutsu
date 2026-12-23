@@ -5372,6 +5372,15 @@ impl Interpreter {
                 self.exec_multi_dim_index_bind_ref_op(*ndims, *is_positional)?;
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::ForElementSource(_) => {
+                let element = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack
+                    .push(crate::vm::vm_for_loop_topic_source::element_loop_source(
+                        element,
+                    ));
+                *ip += 1;
+            }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).
             OpCode::HyperSlice(adverb) => {
                 self.exec_hyper_slice_op(*adverb)?;

@@ -60,20 +60,18 @@ impl Compiler {
     }
 
     /// The element an enclosing `for @a[0]` binds to the topic in `topic_slot`.
-    // Cost: O(1) in a chunk without such a loop; O(d) otherwise, d = ops
-    // emitted since the loop was entered.
+    // Cost: O(d), d = ops emitted since the loop was entered.
     fn loop_element_name(&self, topic_slot: u32) -> Option<Symbol> {
-        if self.loop_element_names.is_empty() {
-            return None;
-        }
         let enter = self.code.ops.iter().rposition(
             |op| matches!(op, OpCode::ForLoop(spec) if spec.topic_local == Some(topic_slot)),
         )?;
-        let OpCode::TagContainerRef(name_idx, _) = self.code.ops.get(enter.checked_sub(1)?)? else {
+        let OpCode::ForElementSource(Some(name_idx)) =
+            self.code.ops.get(enter.checked_sub(1)?)?
+        else {
             return None;
         };
-        let source = self.code.constants.get(*name_idx as usize)?.as_str()?;
-        self.loop_element_names.get(source).copied()
+        let name = self.code.constants.get(*name_idx as usize)?.as_str()?;
+        Some(Symbol::intern(name))
     }
 
     /// The variable the slot-held topic of an enclosing `given` aliases
