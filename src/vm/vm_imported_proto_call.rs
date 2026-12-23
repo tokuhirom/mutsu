@@ -75,7 +75,7 @@ impl Interpreter {
         }) {
             return Ok(false);
         }
-        let (args, callsite_line) = self.sanitize_call_args(&self.stack[start..].to_vec());
+        let (args, callsite_line) = self.sanitize_call_args(&self.stack[start..]);
         let name = name_sym.as_str();
         let mut failed = None;
         let winner = self.vm_resolve_trivial_proto_candidate(name, &args, &mut failed, &site);

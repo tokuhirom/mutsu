@@ -19,6 +19,9 @@ use super::*;
 use crate::compiled_lazy::RoutineBodySlot;
 use crate::value::FunctionDefHostExt;
 
+/// The caller variable each argument was read from, where it is one.
+type SharedArgSources = Option<Arc<Vec<Option<String>>>>;
+
 impl Interpreter {
     /// Run `def`, the winner `vm_resolve_trivial_proto_candidate` picked for the
     /// call of the proto `name` with `args`, and remember it for the multi
@@ -29,7 +32,7 @@ impl Interpreter {
         code: &CompiledCode,
         (name, name_sym): (&str, Symbol),
         def: &Arc<crate::ast::FunctionDef>,
-        (args, arg_sources): (Vec<Value>, Option<Arc<Vec<Option<String>>>>),
+        (args, arg_sources): (Vec<Value>, SharedArgSources),
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
