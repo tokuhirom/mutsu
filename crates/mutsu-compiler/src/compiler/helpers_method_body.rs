@@ -168,6 +168,9 @@ impl Compiler {
                 .chain(self.enclosing_sigilless.iter())
                 .cloned(),
         );
+        // A `use`d constant among them names what it holds: `Pointer[uint8]` is
+        // a type in a method body as it is in a sub's (#23363).
+        self.inherit_imported_terms(&mut method_compiler);
         // So is a `my constant` of the enclosing scope, which lives in a slot
         // under its term key (`\C`): read by name, it is in the method's
         // declaration-time capture, and outlives the scope (#14068).

@@ -1208,7 +1208,11 @@ impl Interpreter {
             .enumerate()
             .find_map(|(depth, ancestor)| {
                 let roles = registry.class_composed_roles.get(ancestor.as_str())?;
-                if roles.iter().any(|r| r == base) {
+                // A class that does `P["a"]` does the bare `P` (#23380).
+                if roles
+                    .iter()
+                    .any(|r| r == base || r.split_once('[').is_some_and(|(role, _)| role == base))
+                {
                     return Some(depth + self.composed_role_distance(roles, base));
                 }
                 roles

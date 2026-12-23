@@ -178,9 +178,11 @@ pub(crate) fn values(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
     match target.view() {
         // A lazy list is forced by the interpreter.
         ValueView::LazyList(_) => None,
-        // A List over a gather still being pulled is its own `.values`
-        // (ADR-11678): it reifies from the coroutine as it is read.
-        ValueView::Seq(body) if body.is_gather_source() => Some(Ok(target.clone())),
+        // A List over a gather or a `.map`/`.grep` still being pulled is its
+        // own `.values` (ADR-11678): it reifies as it is read.
+        ValueView::Seq(body) if body.is_gather_source() || body.is_map_grep_source() => {
+            Some(Ok(target.clone()))
+        }
         _ => Some(Ok(Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(
                 crate::runtime::utils::value_to_list(target),

@@ -2064,10 +2064,16 @@ impl Interpreter {
                             crate::value::ArrayKind::List,
                         )
                     }
-                    ValueView::Seq(items) => Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
-                        crate::value::ArrayKind::List,
-                    ),
+                    ValueView::Seq(items) => {
+                        let body = std::sync::Arc::clone(&items);
+                        match self.lazy_array_of_unread_iterator(&body)? {
+                            Some(lazy) => lazy,
+                            None => Value::array_with_kind(
+                                crate::gc::Gc::new(crate::value::ArrayData::new(body.to_vec())),
+                                crate::value::ArrayKind::List,
+                            ),
+                        }
+                    }
                     // CoerceToList leaves a Range intact because a constant
                     // @ bound to one is a lazy Positional range, not a List
                     // containing the Range as its only element.
