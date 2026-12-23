@@ -43,6 +43,12 @@ impl Value {
                 let mut data = (**gc).clone();
                 data.bare_values = false;
                 data.value_type = None;
+                // A slurpy keeps the caller's containers; the copy has its own.
+                for value in data.map.values_mut() {
+                    if value.is_container_ref() {
+                        *value = value.deref_container();
+                    }
+                }
                 if data.declared_type.as_deref() == Some("Map") {
                     data.declared_type = None;
                 }

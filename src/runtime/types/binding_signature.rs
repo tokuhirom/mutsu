@@ -176,9 +176,30 @@ pub(crate) struct CalleeArgsUsage {
 /// Put each value of a `*%x` that is in no container in a read-only cell, so
 /// that the body cannot assign it, as rakudo binds a bare value (#23158).
 // Cost: O(n), n = entries.
-pub(crate) fn bare_named_values(items: &mut ValueMap) {
+fn bare_named_values(items: &mut ValueMap) {
     for value in items.values_mut() {
         *value = Value::bound_element(std::mem::replace(value, Value::NIL));
+    }
+}
+
+/// [`bare_named_values`] for the entries of an explicit `*%x`: every one when
+/// the call passes `all` bare, else those that show it themselves. A container
+/// yields its aggregate itemized, so a plain Array, List or Hash is in none
+/// (`f(l => [1, 2])`, `f(:@l)`).
+// Cost: O(n), n = entries.
+pub(crate) fn bare_named_entries(items: &mut ValueMap, all: bool) {
+    if all {
+        return bare_named_values(items);
+    }
+    for value in items.values_mut() {
+        let plain = match value.view() {
+            ValueView::Array(_, kind) => !kind.is_itemized(),
+            ValueView::Hash(_) => !value.hash_is_itemized(),
+            _ => false,
+        };
+        if plain {
+            *value = Value::bound_element(std::mem::replace(value, Value::NIL));
+        }
     }
 }
 
@@ -1185,6 +1206,17 @@ impl Interpreter {
         // `{*}` / `callsame` redispatch with. One-shot, so a nested call's
         // bind never sees it.
         let capture_handoff = self.dispatch.capture_handoff.take();
+        // The elements of a slipped `|%h` where a parameter binds containers.
+        let slip_cells = if self.dispatch.call_slip_hashes.is_empty() {
+            None
+        } else {
+            let sources = match &options.arg_sources {
+                ArgSourcesFrom::Pending => self.dispatch.pending_call_arg_sources_handle(),
+                ArgSourcesFrom::Site(sources) => sources.clone(),
+            };
+            self.args_with_slip_elements(param_defs, args, sources.as_deref().map(Vec::as_slice))
+        };
+        let args = slip_cells.as_deref().unwrap_or(args);
         // Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument
         // into the `List`/`Hash` over the same storage (ADR-12666).
         let hllized: Vec<Value>;
@@ -2289,11 +2321,22 @@ impl Interpreter {
                                 &mut rw_bindings,
                                 param_defs,
                             );
+                            // The topic of a loop over values, a sigilless
+                            // term: a variable that holds no container.
+                            let kept = if pd.elems_exposed
+                                && !kept.is_container_ref()
+                                && arg_source.is_some_and(|source| {
+                                    self.named_source_is_readonly(source)
+                                }) {
+                                Value::bound_element(kept)
+                            } else {
+                                kept
+                            };
                             hash_items.insert(k.clone(), kept);
                         }
                     }
-                    if bare_args.named && pd.elems_exposed {
-                        bare_named_values(&mut hash_items);
+                    if pd.elems_exposed {
+                        bare_named_entries(&mut hash_items, bare_args.named);
                     }
                     let mut slurpy_value = Value::hash_bare_values(hash_items);
                     // `*%h is copy` owns a fresh Hash of element containers,

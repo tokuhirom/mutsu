@@ -1944,11 +1944,18 @@ impl Compiler {
                 // and the element-wise check here would test the Array itself
                 // against `Int`.
                 let is_array_bind = bind_vardecl && name.starts_with('@');
+                // Without an initializer the value is the default itself. A
+                // literal one that does not fit is reported by the trait loop
+                // below, as `X::Parameter::Default::TypeCheck`.
                 let mut deferred_bind_type_check = None;
                 if let Some(tc) = type_constraint
                     && !is_hash
                     && !is_array_bind
-                    && !defer_type_constraint
+                    && !marks.begin_static_definite
+                    && !(!has_explicit_initializer
+                        && !tc.contains('(')
+                        && matches!(expr, Expr::Literal(_))
+                        && matches!(default_trait_expr, Some(Expr::Literal(_))))
                     && !(has_explicit_initializer
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
@@ -1996,6 +2003,10 @@ impl Compiler {
                             Some(var_name_idx),
                             has_explicit_initializer,
                             smiley_from_pragma,
+                            // `my Int $x is default(3) = f()`: a `Nil` is no
+                            // value to check, the trait applied after the
+                            // store replaces it with the default (#23282).
+                            has_default_trait,
                         ));
                     }
                 }
@@ -3485,7 +3496,7 @@ impl Compiler {
                     let container_idx = self.code.add_constant(Value::str(container));
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];
-                        self.compile_expr(root);
+                        self.compile_element_topic_root(root);
                         self.compile_expr(index);
                         self.code.emit(OpCode::TagElementSource {
                             container_idx,
@@ -3493,7 +3504,7 @@ impl Compiler {
                         });
                     } else {
                         let positionals = path.iter().map(|(_, positional)| *positional).collect();
-                        self.compile_expr(root);
+                        self.compile_element_topic_root(root);
                         for (index, _) in &path {
                             self.compile_expr(index);
                         }
@@ -3721,7 +3732,9 @@ impl Compiler {
                 } else if ladder {
                     Some(self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
                 } else {
-                    self.alloc_topic_slot(body, topic_readonly)
+                    // An element's topic is written back by name, which a bare
+                    // `$_` argument in a slot of its own would miss.
+                    self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
                     && (*is_statement_modifier || !Self::branch_declares_block_local(body))

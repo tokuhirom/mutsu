@@ -64,7 +64,9 @@ impl Interpreter {
             {
                 return None;
             }
-            return self.capture_outer_scalar_cell(source);
+            let cell = self.capture_outer_scalar_cell(source)?;
+            self.type_fresh_topic_cell(&cell, source, None);
+            return Some(cell);
         };
         if code.locals.get(slot as usize).map(String::as_str) != Some(source) {
             return None;
@@ -112,8 +114,129 @@ impl Interpreter {
             return None;
         }
         let cell = self.capture_rw_arg_cell(code, source, topic.clone(), Some(slot));
-        cell.is_container_ref().then_some(cell)
+        if !cell.is_container_ref() {
+            return None;
+        }
+        self.type_fresh_topic_cell(&cell, source, Some((code, slot)));
+        Some(cell)
     }
+
+    /// The topic of `given $x<a>[0]` while `$x` still holds `Any`, and of
+    /// `given @a[0]` for a typed `@a`: the deferred element a write through `$_` creates, `$x`'s own container
+    /// included. The root is on the stack top (`GetLocalDeferred` leaves a
+    /// cell there only for a variable holding `Any`) and is replaced by that
+    /// topic;
+    /// `false` leaves the stack alone.
+    // Cost: O(k), k = path length.
+    pub(super) fn push_vivifying_element_topic(
+        &mut self,
+        path: &[(Value, bool)],
+    ) -> Result<bool, RuntimeError> {
+        let root = self.stack.last();
+        // An element with a declared type is the topic as its container,
+        // which checks what `$_` is assigned.
+        let typed = path.len() == 1 && self.bound_container_element_constraint(root).is_some();
+        if !typed && !root.is_some_and(holds_undefined_container) {
+            return Ok(false);
+        }
+        for (depth, (index, positional)) in path.iter().enumerate() {
+            self.stack.push(index.clone());
+            self.exec_index_autovivify_lazy_op(depth + 1 == path.len(), *positional)?;
+        }
+        let element = self.stack.pop().unwrap_or(Value::NIL);
+        let read = match element.view() {
+            ValueView::HashEntryRef { .. } => element.hash_entry_read(),
+            _ => element.deref_container(),
+        };
+        self.stack.push(read);
+        self.topic_state.element_topic_cell = Some(element);
+        Ok(true)
+    }
+
+    /// Refuse a value the attribute behind `given $!x` does not accept, before
+    /// it is assigned to `$_`.
+    // Cost: O(1) for a topic that is no attribute; else one type check.
+    pub(super) fn check_topic_attribute_type(&mut self, val: &Value) -> Result<(), RuntimeError> {
+        let Some(source) = self.topic_state.topic_source_var.clone() else {
+            return Ok(());
+        };
+        if Self::attr_twigil_base(&source).is_none() {
+            return Ok(());
+        }
+        self.check_topic_source_type(&source, val)
+    }
+
+    /// Refuse a value the declared type of the scalar `source` does not accept.
+    // Cost: O(1) lookups; plus one type check for a typed scalar.
+    pub(super) fn check_topic_source_type(
+        &mut self,
+        source: &str,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        let ty = match self.scalar_attr_type_constraint(source) {
+            Some(ty) => ty,
+            None => match loan_env!(self, var_type_constraint(source)) {
+                Some(ty) => ty,
+                None => return Ok(()),
+            },
+        };
+        let val = val.deref_container();
+        if val.is_nil() || self.declared_type_accepts(&ty, &val)? {
+            return Ok(());
+        }
+        Err(self.typecheck_assignment_failure(&ty, &val, Some(&format!("${source}"))))
+    }
+
+    /// The declared type of the container `$_` is bound to.
+    // Cost: O(1).
+    pub(super) fn topic_cell_type(&self) -> Option<String> {
+        let topic = self.env().get("_")?;
+        let ValueView::ContainerRef(cell) = topic.view() else {
+            return None;
+        };
+        crate::value::lookup_cell_constraint_unless_trivial(&cell).map(|c| c.ty.to_string())
+    }
+
+    /// Give the cell a topic aliases the declared type of its variable, which
+    /// a write through `$_` has to obey (`my Int $x; given $x { $_ = 'a' }`).
+    /// `slot` is the variable's slot when it is a local of the running code.
+    // Cost: O(1) for a cell that has a type; else one lookup of the
+    // variable's declared type.
+    fn type_fresh_topic_cell(
+        &mut self,
+        cell: &Value,
+        source: &str,
+        slot: Option<(&CompiledCode, u32)>,
+    ) {
+        let ValueView::ContainerRef(container) = cell.view() else {
+            return;
+        };
+        if crate::value::lookup_container_constraint(&container).is_some() {
+            return;
+        }
+        match slot {
+            Some((code, slot)) => {
+                self.register_slot_cell_constraint(code, Some(slot), cell, source);
+            }
+            None => self.register_container_cell_constraint_for_name(cell, source),
+        }
+    }
+}
+
+/// Whether `value` is the cell of a variable nothing was assigned to.
+// Cost: O(1).
+pub(super) fn holds_undefined_container(value: &Value) -> bool {
+    let ValueView::ContainerRef(cell) = value.view() else {
+        return false;
+    };
+    let (is_any, is_type) = {
+        let held = cell.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            held.is_any_type_object(),
+            matches!(held.view(), ValueView::Package(_)),
+        )
+    };
+    is_any || (is_type && crate::value::lookup_cell_constraint_unless_trivial(&cell).is_some())
 }
 
 /// Whether the source variable's current content is the topic value

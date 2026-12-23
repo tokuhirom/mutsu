@@ -2782,6 +2782,7 @@ pub(super) fn positional_param(name: &str) -> ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
         type_capture: None,
