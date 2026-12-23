@@ -2,6 +2,7 @@ pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
 mod capture_free_closure;
+mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
@@ -8263,6 +8264,9 @@ pub struct CompiledCode {
     /// positional arguments that are results of owed-argument call sites,
     /// sorted by the site's op index.
     pub owed_arg_masks: Vec<(u32, u32)>,
+    /// The ops that store a modified element back, sorted (see
+    /// `opcode/compound_store_sites.rs`).
+    pub compound_store_sites: Vec<u32>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -10199,6 +10203,7 @@ impl CompiledCode {
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
+            compound_store_sites: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,
