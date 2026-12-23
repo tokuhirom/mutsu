@@ -85,6 +85,10 @@ pub(super) fn hash_assign_key(
     if hash.is_immutable_map() {
         return Some(Err(crate::runtime::refuse_map_assignment(&hash, &key_arg)));
     }
+    let value = match assigned_hash_value(interp, &hash, value) {
+        Ok(value) => value,
+        Err(error) => return Some(Err(error)),
+    };
     let written = hash.with_hash_mut(|gc| -> Result<(), RuntimeError> {
         let data = crate::value::gc_data_mut(gc);
         let object_hash = data.key_type.is_some();
@@ -107,6 +111,36 @@ pub(super) fn hash_assign_key(
         place.reseat(interp);
         value
     }))
+}
+
+/// What `ASSIGN-KEY` stores for `value`: a `Nil` decays to the hash's default,
+/// and any other value must be of the hash's value type, as for `%h{$key} = $value`.
+// Cost: O(T), T = the value type check; only a failing check scans the env, for
+// the variable name its message reports.
+fn assigned_hash_value(
+    interp: &mut Interpreter,
+    hash: &Value,
+    value: Value,
+) -> Result<Value, RuntimeError> {
+    let ValueView::Hash(data) = hash.view() else {
+        return Ok(value);
+    };
+    if value.is_nil() {
+        return Ok(
+            match (data.default.as_deref(), data.value_type.as_deref()) {
+                (Some(default), _) => default.clone(),
+                (None, Some(value_type)) => interp.nominal_element_type_object(value_type),
+                (None, None) => Value::package(Symbol::intern("Any")),
+            },
+        );
+    }
+    if let Some(value_type) = data.value_type.as_deref()
+        && !interp.declared_type_accepts(value_type, &value)?
+    {
+        let name = interp.hash_binding_name(&data);
+        return Err(interp.type_check_element_failure(&name, value_type, &value));
+    }
+    Ok(value)
 }
 
 /// `Hash.DELETE-KEY($key)`: remove the pair and answer what it held (the hash's

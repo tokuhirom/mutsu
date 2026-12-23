@@ -64,6 +64,7 @@ impl Encode for CompiledCode {
             lexically_in_routine,
             method_fatal_pragma,
             return_spec_capture_free,
+            return_written_type,
             return_spec_cache: _,
             param_types_capture_free,
             param_type_cache: _,
@@ -275,6 +276,7 @@ impl Encode for CompiledCode {
         lexically_in_routine.encode(encoder)?;
         method_fatal_pragma.encode(encoder)?;
         return_spec_capture_free.encode(encoder)?;
+        return_written_type.encode(encoder)?;
         param_types_capture_free.encode(encoder)?;
         fatalize_calls.encode(encoder)?;
         caller_topic_dynamic.encode(encoder)?;
@@ -456,6 +458,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             lexically_in_routine: Decode::decode(decoder)?,
             method_fatal_pragma: Decode::decode(decoder)?,
             return_spec_capture_free: Decode::decode(decoder)?,
+            return_written_type: Decode::decode(decoder)?,
             return_spec_cache: Default::default(),
             param_types_capture_free: Decode::decode(decoder)?,
             param_type_cache: Default::default(),

@@ -1695,7 +1695,8 @@ impl Interpreter {
         }
         let (_, _) = crate::value::attr_twigil_base(name)?;
         let tc = self.self_attr_type_constraint(name)?;
-        (!matches!(tc.as_str(), "Mu" | "Any")).then_some(tc)
+        (!matches!(tc.as_str(), "Mu" | "Any"))
+            .then(|| self.package_type_spelling(&tc).unwrap_or(tc))
     }
 
     /// [`Self::scalar_attr_type_constraint`] for a caller that already holds
@@ -1711,7 +1712,8 @@ impl Interpreter {
         }
         let (_, _) = crate::value::attr_twigil_base(name)?;
         let tc = self.self_attr_type_constraint_sym(name, name_sym)?;
-        (!matches!(tc.as_str(), "Mu" | "Any")).then_some(tc)
+        (!matches!(tc.as_str(), "Mu" | "Any"))
+            .then(|| self.package_type_spelling(&tc).unwrap_or(tc))
     }
 
     /// De-itemize a `for … -> @a` chunk element while preserving its element

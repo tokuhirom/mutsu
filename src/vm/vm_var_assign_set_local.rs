@@ -2791,7 +2791,7 @@ impl Interpreter {
                     && !sigilless_aggregate_restore
                     && (!check_val.is_nil() || binding)
                     // A subset's `where` that throws raises its exception.
-                    && !self.type_matches_value_checked(constraint, check_val)?
+                    && !self.declared_type_accepts(constraint, check_val)?
                 {
                     return Err(if binding {
                         self.type_check_binding_failure(constraint, check_val)

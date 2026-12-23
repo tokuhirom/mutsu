@@ -85,7 +85,7 @@ impl Interpreter {
             return Ok(());
         }
         let check = |interp: &mut Self, key: &Value| {
-            if interp.type_matches_value(&constraint, key) {
+            if interp.declared_type_matches(&constraint, key) {
                 Ok(())
             } else {
                 Err(interp.typecheck_binding_parameter_failure("key", &constraint, key))

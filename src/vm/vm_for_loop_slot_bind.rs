@@ -131,10 +131,13 @@ impl Interpreter {
         sink: super::vm_for_loop_body::LoopItemSink,
         item: Value,
     ) -> Result<(), RuntimeError> {
-        let super::vm_for_loop_body::LoopItemSink::ChunkSlots { base, count } = sink else {
+        if !matches!(
+            sink,
+            super::vm_for_loop_body::LoopItemSink::ChunkSlots { .. }
+        ) {
             self.set_loop_topic(topic_local, sink, item);
             return Ok(());
-        };
+        }
         let single;
         let elems: &[Value] = match item.view() {
             ValueView::Array(chunk, ..) => {
@@ -142,6 +145,22 @@ impl Interpreter {
                 single.items()
             }
             _ => std::slice::from_ref(&item),
+        };
+        self.bind_loop_slots(names, sink, elems)
+    }
+
+    /// Bind one batch's elements into a slot-bound multi-parameter loop's
+    /// slots ([`Interpreter::set_loop_item`]); nothing for any other `sink`.
+    // Cost: O(p), p = parameters, plus a Proxy element's FETCH and, for
+    // an `@` parameter, a non-array element's `.list`.
+    pub(super) fn bind_loop_slots(
+        &mut self,
+        names: &[(Symbol, Symbol)],
+        sink: super::vm_for_loop_body::LoopItemSink,
+        elems: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let super::vm_for_loop_body::LoopItemSink::ChunkSlots { base, count } = sink else {
+            return Ok(());
         };
         if elems.len() < count {
             return Err(RuntimeError::new(format!(

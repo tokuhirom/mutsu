@@ -797,6 +797,7 @@ impl Interpreter {
             caller_unit || program_nested || unit.wants_value,
             &fragment_lexicals,
             &compose_code_vars,
+            Vec::new(),
             package_scope.as_deref(),
         );
         // The unit's variables it reaches are its free variables, which the

@@ -65,7 +65,10 @@ impl Interpreter {
                     if crate::runtime::methods_object::native_scalar_default(tc).is_some()
                         || crate::runtime::types::is_coercion_constraint(tc)
                         || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
-                        || tc.contains(['[', ':', '(']) =>
+                        || tc.contains(['[', ':', '('])
+                        // The general path tells the package's type from a
+                        // caller's lexical one (#23111).
+                        || self.package_type_spelling(tc).is_some() =>
                 {
                     return None;
                 }
