@@ -400,6 +400,12 @@ impl<'ast> Visit<'ast> for Scan {
             Stmt::PackageRuntimeBody { name, body, .. } => {
                 self.walk_package_runtime_body(stmt, *name, body)
             }
+            // Nor is a phaser written without a block (`BEGIN sub foo { 4 }`).
+            Stmt::Phaser {
+                body, bare: true, ..
+            } if crate::ast::prefix_phaser_decls::sole_declaration(body).is_some() => {
+                walk_stmts(self, body)
+            }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.
             Stmt::Phaser {
                 kind: crate::ast::PhaserKind::Begin,
@@ -486,6 +492,13 @@ impl<'ast> Visit<'ast> for Scan {
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
         {
             self.code_vars.push((name.clone(), self.line));
+        }
+        // A phaser written without a block opens no scope.
+        if let Expr::PhaserExpr { body, .. } = expr
+            && matches!(body.as_slice(), [Stmt::Expr(_)])
+        {
+            walk_stmts(self, body);
+            return;
         }
         // `$( ... )` is parsed as the `.item` of a desugared block, but is not
         // a lexical scope: a routine declared inside belongs to the enclosing one.

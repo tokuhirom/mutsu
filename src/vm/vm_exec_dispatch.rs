@@ -3795,13 +3795,13 @@ impl Interpreter {
                 const_idx,
                 negate,
             } => {
-                self.exec_str_eq_local_const_op(code, *slot, *const_idx, *negate)?;
+                self.exec_str_eq_local_const_op(code, *slot, *const_idx, *negate, *ip)?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) for `eq`/`ne` when the
             // lengths differ (see exec_str_cmp_locals_op).
             OpCode::StrCmpLocals { left, right, kind } => {
-                self.exec_str_cmp_locals_op(code, *left, *right, *kind)?;
+                self.exec_str_cmp_locals_op(code, *left, *right, *kind, *ip)?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
@@ -4007,7 +4007,7 @@ impl Interpreter {
             // Cost: O(n), n = chars of the left operand (one repeat strand,
             // ADR-0120; see exec_string_repeat_op).
             OpCode::StringRepeat => {
-                self.exec_string_repeat_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_string_repeat_op())?;
                 *ip += 1;
             }
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width

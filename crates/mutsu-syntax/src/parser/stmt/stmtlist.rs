@@ -834,7 +834,9 @@ fn stmt_list_inner(
                     && !has_statement_separator(r)
                     && !routine_decl_continuation_follows(&stmt, r_ws)
                 {
-                    return Err(super::statement_boundary::missing_block_separator());
+                    return Err(super::statement_boundary::missing_block_separator(
+                        &input_before_stmt[consumed.len()..],
+                    ));
                 }
                 // Whatever the statement is, a `}` that ends it wants a separator
                 // before more text on its line (`if 1 { } say 2`, #23233); only
@@ -845,7 +847,9 @@ fn stmt_list_inner(
                     && !routine_decl_continuation_follows(&stmt, r_ws)
                     && !r_ws.starts_with([')', ']'])
                 {
-                    return Err(super::statement_boundary::missing_block_separator());
+                    return Err(super::statement_boundary::missing_block_separator(
+                        &input_before_stmt[consumed.len()..],
+                    ));
                 }
                 // A statement that stopped short of a separator on the same line
                 // left a term behind: `my $x = (1,2) cross (3,4)`, where `cross`

@@ -627,6 +627,12 @@ impl Interpreter {
                     self.call_method_with_values(right.clone(), "ACCEPTS", vec![left.clone()]);
                 self.match_answer_truth(answer, err)
             }
+            // An `is Array` / `is List` instance is matched, and matches, as the
+            // list of its elements (`$i ~~ (1, 2)`); an `is Hash` one accepts
+            // a key (`'a' ~~ $h`).
+            _ if let Some((left, right)) = storage_operands(left, right) => {
+                self.smart_match_inner(&left, &right, err)
+            }
             // An instance of a user subclass of a built-in type with a native
             // payload (`class Q is Range`, `class I is Int`) accepts through the
             // payload's `ACCEPTS`, which it inherits (#14015).
@@ -2503,5 +2509,30 @@ impl Interpreter {
             class_name,
             "Kernel" | "Distro" | "VM" | "Raku" | "Perl" | "Compiler"
         )
+    }
+}
+
+/// The operands of a smartmatch with an `is Array` / `is List` instance read
+/// as its elements, or `None` when neither operand is one that needs it.
+// Cost: O(1).
+fn storage_operands(left: &Value, right: &Value) -> Option<(Value, Value)> {
+    let storage = |v: &Value, key: crate::symbol::Symbol| match v.view() {
+        ValueView::Instance { attributes, .. } => attributes.as_map().get(key).cloned(),
+        _ => None,
+    };
+    let array = crate::symbol::wk::array_storage();
+    let as_list = |v: &Value| match v.view() {
+        ValueView::Array(..) => Some(v.clone()),
+        _ => storage(v, array),
+    };
+    if matches!(left.view(), ValueView::Junction { .. }) {
+        return None;
+    }
+    if storage(left, array).is_some() || storage(right, array).is_some() {
+        return Some((as_list(left).unwrap_or_else(|| left.clone()), as_list(right)?));
+    }
+    match left.view() {
+        ValueView::Hash(..) | ValueView::Instance { .. } | ValueView::Package(..) => None,
+        _ => Some((left.clone(), storage(right, crate::symbol::wk::hash_storage())?)),
     }
 }
