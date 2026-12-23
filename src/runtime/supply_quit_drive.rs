@@ -83,14 +83,33 @@ impl Interpreter {
                 let _ = take_supplier_done_callbacks(supplier_id);
             } else {
                 for callback in take_supplier_done_callbacks(supplier_id) {
-                    let _ = self.invoke_done_callback(callback);
+                    let _ = if crate::runtime::whenever_end::is_whenever_end(&callback) {
+                        self.end_whenever_by_quit(&callback)
+                    } else {
+                        self.invoke_done_callback(callback).map(|_| ())
+                    };
                 }
             }
         } else {
             for callback in take_supplier_quit_callbacks_via_group(supplier_id) {
                 self.call_supply_quit_handler(callback, reason.clone())?;
             }
-            let _ = take_supplier_done_callbacks(supplier_id);
+            // The blocks listening to this supplier have quit, and so has the
+            // block whose emitter it is.
+            for callback in take_supplier_done_callbacks(supplier_id) {
+                if let Some(block) =
+                    crate::runtime::whenever_end::forget_whenever_closers(&callback)
+                {
+                    self.tear_down_quit_block(block)?;
+                    continue;
+                }
+                // This supplier is a block's own emitter.
+                if crate::runtime::whenever_end::completes_a_block(&callback) {
+                    crate::runtime::native_methods::supplier_mark_block_closed(supplier_id);
+                    self.run_supply_close_callbacks(supplier_id)?;
+                    self.close_block_upstream(&callback)?;
+                }
+            }
         }
         close_all_supplier_taps(supplier_id);
         if !already_marked {

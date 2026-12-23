@@ -67,7 +67,7 @@ pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
 // re-exported `pub(crate)` below for the VM-side react/supply drive loop
 // (`crate::vm::vm_react_loop`): the supplier registry accessors it polls.
 pub(in crate::runtime) use state::{
-    supplier_mark_block_terminated,
+    supplier_block_is_closed, supplier_mark_block_closed, supplier_mark_block_terminated,
     discard_supply_channel, get_supply_collected_output, get_supply_enc,
     get_tcp_stream, register_tcp_stream, remove_tcp_stream,
     get_supply_done_taps, get_supply_quit_taps, get_supply_taps, is_supply_live_tapped,
@@ -122,7 +122,8 @@ pub(in crate::runtime) use state_supplier::{
     take_supplier_quit_callbacks_via_group, take_supplier_reduce_results,
     take_supplier_tail_results,
     take_supplier_whenever_quit_callbacks, thread_supplier_done_count, update_classify_state,
-    whenever_done_group_decrement, whenever_done_group_increment, zip_buffer_value,
+    cancel_supplier_terminal_callbacks, register_whenever_closer, register_whenever_tap, take_whenever_closers,
+    whenever_done_group_decrement, whenever_done_group_is_at_last, whenever_done_group_increment, zip_buffer_value,
     zip_latest_buffer_value, zip_latest_source_done, zip_latest_state_info, zip_source_done,
     zip_state_info,
 };
