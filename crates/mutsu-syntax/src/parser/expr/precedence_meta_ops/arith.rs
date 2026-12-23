@@ -15,7 +15,7 @@ use super::meta_bracket::{
     BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
     parse_meta_op,
 };
-use super::reverse_assoc::{ReverseLevel, reversed_infix};
+use super::reverse_assoc::{ReverseLevel, Shifted, reversed_infix};
 
 /// Try to parse a custom infix word operator at a given precedence range.
 /// Returns Some(remaining_input) if a custom infix was parsed, None otherwise.
@@ -129,6 +129,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = multiplicative_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -241,6 +242,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::Additive,
             &multiplicative_expr,
         )? {
@@ -281,7 +283,7 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// Call `prefix_expr` and then apply whitespace-separated dotty method calls.
@@ -320,6 +322,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = prefix_expr_with_ws_dot(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -444,6 +447,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::Multiplicative,
             &prefix_expr_with_ws_dot,
         )? {
@@ -483,7 +487,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// Autoincrement prefix: ++expr, --expr
@@ -672,9 +676,14 @@ fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a,
             rest = r;
             continue;
         }
-        if let Some(new_rest) =
-            reversed_infix(r, &mut base, false, ReverseLevel::Power, &prefix_expr)?
-        {
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut base,
+            false,
+            &mut Shifted::default(),
+            ReverseLevel::Power,
+            &prefix_expr,
+        )? {
             rest = new_rest;
             base_is_own_chain = false;
             continue;

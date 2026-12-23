@@ -37,6 +37,8 @@ pub fn item_expr(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let (r, right) = item_expr_inner(r, mode, true).map_err(|err| {
             enrich_expected_error(err, "expected expression after 'R=>'", r.len())
         })?;
+        // `=>` groups to the right: `1 R=> 2 => 3` is `1 R=> (2 => 3)`.
+        let (r, right) = crate::parser::expr::fat_arrow_tail(r, right)?;
         left = Expr::MetaOp {
             meta,
             op,
