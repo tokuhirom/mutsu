@@ -379,7 +379,19 @@ impl Interpreter {
                         }
                         _ => raw,
                     };
+                    // `Seq.new($iterator)` holds nothing until it is read, and
+                    // `List.STORE` reads all of it (#23381).
+                    // A lazy one is the declared array's already.
+                    let mut taken = false;
+                    if let ValueView::Seq(body) = raw.view() {
+                        let body = std::sync::Arc::clone(&body);
+                        taken = body.is_consumed();
+                        if !taken {
+                            self.reify_seq_body(&body)?;
+                        }
+                    }
                     match raw.view() {
+                        _ if taken => {}
                         ValueView::Instance { .. } | ValueView::Mixin(..) => {
                             if let Some(items) = self.try_iterable_instance_items(&raw)? {
                                 raw_list = Some(Value::array(items));

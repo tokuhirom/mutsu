@@ -1392,6 +1392,24 @@ impl Interpreter {
                     }
                     continue;
                 }
+                ParamReadonlyMark::Leaf {
+                    sym,
+                    writable: true,
+                } => {
+                    if self.lexicals.is_readonly_sym(sym) {
+                        self.lexicals.unmark_readonly_sym(sym);
+                    }
+                    continue;
+                }
+                ParamReadonlyMark::Leaf {
+                    sym,
+                    writable: false,
+                } => {
+                    if !self.lexicals.is_readonly_sym(sym) {
+                        self.lexicals.mark_readonly_sym(sym);
+                    }
+                    continue;
+                }
                 ParamReadonlyMark::Mark => {}
             }
             let kind = crate::vm::vm_scalar_param_bind::readonly_kind_for_bind(

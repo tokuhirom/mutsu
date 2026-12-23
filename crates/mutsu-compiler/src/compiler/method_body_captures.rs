@@ -122,7 +122,7 @@ impl Compiler {
             // A signature-less body reading a bare `@_` is installed as the
             // die-only placeholder body, which captures nothing.
             if param_defs.is_empty()
-                && crate::method_signature_shared::auto_signature_uses(method_body).0
+                && crate::method_signature_shared::reads_own_bare_args(method_body)
             {
                 continue;
             }

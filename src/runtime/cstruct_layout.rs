@@ -407,7 +407,9 @@ impl crate::runtime::Interpreter {
     /// is tagged with the short name (`SSL`), and a field's declared type
     /// carries the package path it was written with (`OpenSSL::Bio::BIO`). All
     /// three name the same class, so matching falls back to the last `::`
-    /// component on both sides.
+    /// component on both sides. A name that is itself a registered class refers
+    /// to that class only: `Pop::Point` is no `SDL::Point` (#23374).
+    // Cost: O(c), c = classes declared as structs or unions.
     pub(crate) fn cstruct_class_name(&self, name: &str) -> Option<String> {
         let reg = self.types.registry();
         // A union is a struct whose fields overlay one another: it has the same
@@ -420,6 +422,9 @@ impl crate::runtime::Interpreter {
         }
         if sets.iter().any(|set| set.contains(name)) {
             return Some(name.to_string());
+        }
+        if reg.classes.contains_key(name) {
+            return None;
         }
         let short = crate::qualified::last_segment(crate::symbol::Symbol::intern(name)).as_str();
         sets.iter().find_map(|set| {
@@ -442,6 +447,9 @@ impl crate::runtime::Interpreter {
         }
         if set.contains(name) {
             return Some(name.to_string());
+        }
+        if self.types.registry().classes.contains_key(name) {
+            return None;
         }
         let short = crate::qualified::last_segment(crate::symbol::Symbol::intern(name)).as_str();
         set.iter()

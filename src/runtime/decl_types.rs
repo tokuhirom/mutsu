@@ -136,6 +136,17 @@ pub(crate) struct RoleDef {
     pub(crate) pending_param_type_checks: Vec<PendingRoleParamTypeCheck>,
 }
 
+impl RoleDef {
+    /// Whether the role's own body declares `proto method NAME`.
+    // Cost: O(n), n = statements of the role body that run at composition.
+    pub(crate) fn declares_proto_method(&self, method: &str) -> bool {
+        self.deferred_body.iter().any(|op| {
+            matches!(&op.raw, crate::ast::Stmt::ProtoDecl { name, is_method: true, .. }
+                if name.as_str() == method)
+        })
+    }
+}
+
 /// One entry of [`RoleDef::pending_param_type_checks`]: a role-method
 /// parameter type constraint whose resolvability could not be decided at
 /// role-registration time because a module the role body `use`s had not

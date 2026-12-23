@@ -166,7 +166,13 @@ impl Interpreter {
             let composes_submethods = !self.types.type_decl_is_6e(&entry.base_role)
                 && !crate::parser::current_language_version().starts_with("6.e");
             for (name, defs) in &role.methods {
+                // The role's own `proto` hides the `only` method of a role it
+                // composes (see `drop_only_methods_under_proto`).
+                let has_proto = defs.len() > 1 && role.declares_proto_method(name);
                 for def in defs {
+                    if has_proto && !def.is_multi && !def.is_private && def.role_origin.is_some() {
+                        continue;
+                    }
                     if def.is_my && !def.is_submethod
                         || def.is_submethod && !def.is_private && !composes_submethods
                     {

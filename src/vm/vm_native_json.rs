@@ -66,6 +66,9 @@ impl Interpreter {
                 Ok(false)
             }
             ValueView::Seq(items) => {
+                // A List over a `.map`/`.grep` that has not run yet holds
+                // nothing until it is read (#23377).
+                self.reify_seq_body(&items)?;
                 let items = items.to_vec();
                 for item in &items {
                     if self.json_subject_needs_prepare(item, depth + 1)? {
@@ -95,6 +98,9 @@ impl Interpreter {
             ValueView::Scalar(inner) => {
                 let inner = inner.clone();
                 self.json_subject_needs_prepare(&inner, depth + 1)
+            }
+            ValueView::ContainerRef(_) => {
+                self.json_subject_needs_prepare(&val.deref_container(), depth + 1)
             }
             _ => Ok(false),
         }
@@ -176,6 +182,17 @@ impl Interpreter {
             ValueView::Scalar(inner) => {
                 let inner = inner.clone();
                 self.prepare_to_json_subject(&inner, depth + 1)
+            }
+            ValueView::ContainerRef(_) => {
+                self.prepare_to_json_subject(&val.deref_container(), depth + 1)
+            }
+            ValueView::Seq(items) => {
+                let items: Result<Vec<Value>, _> = items
+                    .to_vec()
+                    .iter()
+                    .map(|i| self.prepare_to_json_subject(i, depth + 1))
+                    .collect();
+                Ok(Value::array(items?))
             }
             _ => Ok(val.clone()),
         }
