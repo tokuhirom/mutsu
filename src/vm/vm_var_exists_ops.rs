@@ -44,6 +44,11 @@ impl Interpreter {
             self.reify_array_for_index(&target, &index)?;
         }
 
+        if !is_zen && let Some(index) = self.stack.pop() {
+            let index = self.itemized_seq_subscript(index)?;
+            self.stack.push(index);
+        }
+
         // Determine effective negation
         let effective_negated = if has_arg {
             !arg_val.truthy() // falsy arg => negate
@@ -236,6 +241,17 @@ impl Interpreter {
             // `how[$idx]:exists` with a Seq filler).
             let target = match target.view() {
                 ValueView::Seq(body) if kind == SubscriptKind::Positional && !body.is_lazy() => {
+                    // A List that reifies as it is read pulls up to the index.
+                    if target.is_unread_list() {
+                        match idx.view() {
+                            ValueView::Int(i) if i >= 0 => {
+                                self.reify_seq_body_prefix(&body, i as usize + 1)?;
+                            }
+                            _ => {
+                                self.reify_seq_body(&body)?;
+                            }
+                        }
+                    }
                     Value::array_with_kind(
                         Value::array_arc(body.to_vec()),
                         crate::value::ArrayKind::List,

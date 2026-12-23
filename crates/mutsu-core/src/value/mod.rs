@@ -830,6 +830,7 @@ pub use lex_import_site::LexImportSiteCaches;
 pub use method_site::MethodSiteCaches;
 pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
+pub use seq_body::live_lists;
 pub use seq_body::{
     MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
     is_regex_comb_iterator,
