@@ -4,6 +4,14 @@ use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 
+/// Whether two spellings of a trait with its bracket (`rec[1, 2]`) are the same
+/// one: a resolved type name has lost the blanks the source wrote.
+// Cost: O(n), n = length of the spellings.
+fn same_trait_spelling(written: &str, resolved: &str) -> bool {
+    let glyphs = |text: &str| -> String { text.split_whitespace().collect() };
+    written == resolved || glyphs(written) == glyphs(resolved)
+}
+
 /// The source spelling of a parent the compiler package-qualified (`foo` for
 /// `M::foo` inside `unit module M`), recorded in `parent_spellings`.
 // Cost: O(p), p = the declaration's package-qualified parents.
@@ -1323,7 +1331,11 @@ impl Interpreter {
                     for trait_name in deferred_traits {
                         let spelling =
                             parent_spelling(parent_spellings, trait_name).unwrap_or(trait_name);
-                        let named_arg = Value::pair(spelling.to_string(), Value::TRUE);
+                        let args = parent_arg_chunks
+                            .iter()
+                            .find(|(key, _)| same_trait_spelling(key, trait_name))
+                            .map(|(_, args)| args.as_slice());
+                        let named_arg = self.deferred_trait_argument(spelling, args)?;
                         match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
                             Ok(_) => {}
                             Err(err) if Self::is_trait_mod_no_candidate(&err) => {
@@ -2150,7 +2162,11 @@ impl Interpreter {
                 // candidate actually matches this shape (see the matching
                 // comment on the class-registration site above).
                 for trait_name in &role_deferred {
-                    let named_arg = Value::pair(trait_name.clone(), Value::TRUE);
+                    let args = parent_ops
+                        .iter()
+                        .find(|op| same_trait_spelling(op.name.as_str(), trait_name))
+                        .and_then(|op| op.args.as_deref());
+                    let named_arg = self.deferred_trait_argument(trait_name, args)?;
                     match self.vm_call_trait_mod_is(vec![type_obj.clone(), named_arg]) {
                         Ok(_) => {}
                         Err(err) if Self::is_trait_mod_no_candidate(&err) => {

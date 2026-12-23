@@ -152,6 +152,17 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                 parent_roles.push((full_name, args, true));
                 let (r, _) = ws(r)?;
                 rest = r;
+            } else if r.starts_with('{')
+                && let Some((r, pairs)) = super::class_decl::circumfix_argument(r)
+            {
+                super::class_decl::note_is(
+                    &mut written,
+                    &trait_name,
+                    Some(TraitArgument::Parentheses(pairs.clone())),
+                );
+                custom_traits.push((trait_name, Some(pairs)));
+                let (r, _) = ws(r)?;
+                rest = r;
             } else {
                 // Unknown trait (e.g. `ctype`, which has no dedicated field
                 // on RoleDecl either) — record name + argument via

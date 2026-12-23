@@ -661,6 +661,7 @@ fn sub_decl_body_parsed(
     // ($^a, $^b, &^c, etc.) from the body as implicit parameters.
     let (params, param_defs) =
         crate::ast::implicit_placeholder_signature(params, param_defs, &body);
+    traits.take_also(&mut body);
     // Merge return type: `-->` from inside params has priority, then `returns`/`of` traits.
     // Declaring the return type twice (e.g. `sub f(--> List) returns Str { }`) is
     // X::Redeclaration of the return type.
