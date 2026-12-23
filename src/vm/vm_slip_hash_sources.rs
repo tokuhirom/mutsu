@@ -21,15 +21,18 @@ pub(super) fn slip_marker(n: usize) -> String {
     format!("{SLIP_MARKER}{n}")
 }
 
+/// Whether an argument source is a [`slip_marker`].
+// Cost: O(1).
+pub(super) fn is_slip_marker(source: &str) -> bool {
+    source.starts_with(SLIP_MARKER)
+}
+
 impl Interpreter {
-    /// Record the hashes a call site slips, while the caller's frame is
+    /// Record the hashes a call site slips (into the emptied list), while the caller's frame is
     /// current: one entry per source, `Nil` for a variable that holds no plain
     /// mutable `Hash`.
     // Cost: O(s), s = the call site's `|%h` and `|$h` arguments.
     pub(super) fn record_slip_hashes(&mut self, sources: &[(usize, String, Option<u32>)]) {
-        if !self.dispatch.call_slip_hashes.is_empty() {
-            self.dispatch.call_slip_hashes.clear();
-        }
         for (_, name, slot) in sources {
             let held = match slot {
                 Some(slot) => self.locals.get(*slot as usize).cloned(),
@@ -54,7 +57,7 @@ impl Interpreter {
         self.dispatch
             .pending_call_arg_sources()
             .and_then(|sources| sources.get(idx)?.as_deref())
-            .is_some_and(|source| source.starts_with(SLIP_MARKER))
+            .is_some_and(is_slip_marker)
     }
 
     /// The element cell of the named argument `key` whose source is `source`,

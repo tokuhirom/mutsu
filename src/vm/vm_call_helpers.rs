@@ -179,6 +179,7 @@ impl Interpreter {
         // the `Pair(name, Int(slot))` arg-source entries. Cleared first so a call
         // with no slotted sources leaves it empty (no stale slot from a prior call).
         self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.call_slip_hashes.clear();
         let idx = arg_sources_idx?;
         let decode = decoded_arg_sources(code, idx)?; // A sigilless parameter the executing frame's record keeps as readonly
         // is a value, not a variable, exactly like a readonly term (filtered
