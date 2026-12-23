@@ -1116,6 +1116,8 @@ impl Compiler {
                     .and_then(|tc| self.shadowed_core_type_constraint(tc))
                     .map(Some);
                 let type_constraint = shadowed_core_constraint.as_ref().unwrap_or(type_constraint);
+                let named_coercion = Self::named_coercion_constraint(type_constraint);
+                let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                 // ADR-0061: `my $self` declares the reserved lexical key, unless
                 // this routine's signature already declares a `$self` parameter
                 // (a redeclaration, which then shares that parameter's binding).

@@ -110,7 +110,13 @@ impl Compiler {
                 return Some(resolved);
             }
         }
-        self.shadowed_core_type_constraint(tc)
+        self.shadowed_core_type_constraint(tc).or_else(|| {
+            // A type argument that is a coercion from anything (`Array[Int()]`)
+            // is part of the type's name, which spells the source out.
+            (tc.contains('[') && tc.contains("()"))
+                .then(|| crate::type_smiley::name_empty_coercions(tc.to_string()))
+                .filter(|named| named != tc)
+        })
     }
 
     /// The constant index of the type constraint text at `tc_idx` with a

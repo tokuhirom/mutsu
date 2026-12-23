@@ -596,6 +596,8 @@ impl Compiler {
                             .map(Some);
                         let type_constraint =
                             pragma_type_constraint.as_ref().unwrap_or(type_constraint);
+                        let named_coercion = Self::named_coercion_constraint(type_constraint);
+                        let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                         // Record for an enclosing scope-isolating do-block.
                         self.record_block_decl(name);
                         let is_dynamic = *ast_is_dynamic || self.var_is_dynamic(name);

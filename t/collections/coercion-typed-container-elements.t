@@ -3,7 +3,7 @@ use Test;
 # A container whose element type is a coercion type converts what is stored in
 # it, and its type names the coercion as `Int(Any)`. #23307
 
-plan 34;
+plan 36;
 
 is Array[Int()].^name, 'Array[Int(Any)]', 'the name of a coercion among type arguments';
 is Array[Int()].new.of.^name, 'Int(Any)', '.of';
@@ -15,6 +15,9 @@ is Array[Int()].new.of.^name, 'Int(Any)', '.of';
 { my $a = Hash[Int()].new; $a<b> = "4"; is-deeply $a<b>, 4, 'a hash store' }
 sub opt(Array[Int()] $x?) { $x.^name }
 is opt(), 'Array[Int(Any)]', 'an omitted parameter';
+class Holder { has Array[Int()] $.x }
+is Holder.new.x.^name, 'Array[Int(Any)]', 'an unset attribute';
+is &opt.signature.raku, ':(Array[Int(Any)] $x?)', 'a signature';
 {
     my Int() @a = "4", "5";
     is-deeply @a.List, (4, 5), 'a list assignment';

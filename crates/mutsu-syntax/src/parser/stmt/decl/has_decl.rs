@@ -238,7 +238,7 @@ pub fn auto_default_expr_for_type(tc: &str) -> Expr {
             }
             "num" | "num32" | "num64" => Expr::Literal(crate::ast::Literal::num(0.0)),
             "str" => Expr::Literal(crate::ast::Literal::str("".to_string())),
-            _ => Expr::BareWord(tc.to_string()),
+            _ => Expr::BareWord(crate::type_smiley::name_empty_coercions(tc.to_string())),
         }
     }
 }

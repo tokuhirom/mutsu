@@ -504,6 +504,17 @@ impl Interpreter {
                     &cell.lock().unwrap_or_else(|e| e.into_inner()),
                 ) =>
             {
+                // A position no array has (`$x["a"]`, `$x[-1]`) names no element
+                // to create later: the read answers with its Failure.
+                if is_positional
+                    && matches!(index.view(), ValueView::Str(_) | ValueView::Int(_))
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_none()
+                {
+                    let held = cell.load();
+                    self.stack.push(held);
+                    self.stack.push(index);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let step =
                     crate::vm::vm_var_deferred_token::deferred_path_step(&index, is_positional);
                 self.stack.push(Value::hash_entry_ref(
