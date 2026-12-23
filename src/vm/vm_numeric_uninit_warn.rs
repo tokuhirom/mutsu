@@ -177,6 +177,7 @@ impl Interpreter {
         let Some(operand) = self.stack.iter().rev().nth(below) else {
             return false;
         };
+        let operand = operand.unwrap_varref();
         let is_type_object = if operand.is_container_ref() {
             is_type_object(&operand.deref_container())
         } else {

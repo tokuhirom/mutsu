@@ -1,5 +1,7 @@
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
+use super::call_site::CallSite;
+use super::type_invocation::{coercion_type_literal, impossible_coercion, named_coercion_error};
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
@@ -277,6 +279,12 @@ impl Interpreter {
         let variants = enum_name
             .and_then(|enum_name| self.types.registry().enum_types.get(enum_name.as_str()).cloned());
         if let Some(variants) = variants {
+            if site.static_args.type_name_arg
+                && let [arg] = args
+                && let Some(literal) = coercion_type_literal(name, arg)
+            {
+                return Ok(literal);
+            }
             let Some(first) = args.first().cloned() else {
                 return Ok(Value::NIL);
             };
@@ -304,124 +312,27 @@ impl Interpreter {
                 failure_attrs,
             ));
         }
-        // Calling a type with a type object argument constructs a coercion type
-        // object (e.g. Str(Any), Int(Str), Child(Parent)) -- when the argument
-        // is written as a LITERAL type reference at the call site (`A(Any)`,
-        // `Int(Str)`), this is that syntax unconditionally, even when the
-        // type declares `CALL-ME`
-        // (`roast/S13-overloading/typecasting-long.t`'s `A() is a type
-        // coercion literal` / `A(Any) is a type coercion literal`).
-        //
-        // But `A(Any)` and `Trap(my $*OUT)` (`$*OUT`'s `is raw`-bound
-        // container, not yet assigned) evaluate to the IDENTICAL runtime
-        // value -- mutsu seeds every not-yet-defined scalar with
-        // `Value::package(Any)`, the same value a literal `Any` bareword
-        // constant-folds to -- so the value's `ValueView` alone cannot tell
-        // "the literal `Any`" apart from "a variable that merely happens to
-        // hold `Any` right now". The compiler-tracked source of the
-        // argument CAN: `pending_call_arg_sources` names the caller-visible
-        // variable a positional argument traces back to (the same signal
-        // `substr-rw`'s Proxy support below reads), and is `None` for a
-        // literal/computed expression with no such variable. When the sole
-        // argument traces to a variable, `CALL-ME` wins over coercion (same
-        // rule the `has_class` branch below applies) -- without this, a
-        // class like `Trap` whose `CALL-ME(Trap:U: $one is raw) { $one =
-        // self.new }` had its `CALL-ME` invocation preempted here and
-        // silently answered the symbolic type object `Trap(Any)` instead.
-        if args.len() == 1
+        // Calling a type with a written type name names a coercion type
+        // (`Str(Any)`, `Child(Parent)`), even when the type declares `CALL-ME`
+        // (`roast/S13-overloading/typecasting-long.t`). A type object from
+        // anywhere else (`my $a; Int($a)`) is a value to coerce.
+        if site.static_args.type_name_arg
+            && let [arg] = args
             && (self.has_type(name)
                 || crate::runtime::utils::is_known_type_constraint(name)
                 || self.types.registry().subsets.contains_key(name)
                 || self.types.registry().roles.contains_key(name))
+            && let Some(literal) = coercion_type_literal(name, arg)
         {
-            let arg_traces_to_a_variable = self
-                .dispatch.call_arg_sources
-                .as_ref()
-                .and_then(|sources| sources.first())
-                .is_some_and(|source| source.is_some());
-            let call_me_wins = arg_traces_to_a_variable
-                && (self
-                    .resolve_bare_type_name(name)
-                    .is_some_and(|resolved| self.types.class_has_method(&resolved, "CALL-ME"))
-                    || self.types.class_has_method(name, "CALL-ME")
-                    || self.types.role_has_method(name, "CALL-ME"));
-            let source = if call_me_wins {
-                None
-            } else {
-                match args[0].view() {
-                    ValueView::Package(sym) => Some(sym.resolve()),
-                    ValueView::ParametricRole {
-                        base_name,
-                        type_args,
-                    } => {
-                        let args_str = type_args
-                            .iter()
-                            .map(|arg| match arg.view() {
-                                ValueView::Package(n) => n.resolve(),
-                                _ => arg.to_string_value(),
-                            })
-                            .collect::<Vec<_>>()
-                            .join(",");
-                        Some(format!("{}[{}]", base_name.resolve(), args_str))
-                    }
-                    ValueView::Nil => Some("Any".to_string()),
-                    _ => None,
-                }
-            };
-            if let Some(source) = source {
-                return Ok(Value::package(Symbol::intern(&format!("{name}({source})"))));
+            return Ok(literal);
+        }
+        // Invoking a *subset* type object coerces.
+        if self.types.is_subset_type_name(name) {
+            if let Some(refused) = named_coercion_error(name, args) {
+                return Err(refused);
             }
-        }
-        // Invoking a *subset* type object coerces, as invoking its base does,
-        // then checks the subset's `where`: `subset Short of Int where * < 100;
-        // Short("50")` is `50` (XML::Class deserialises a subset-typed
-        // attribute through `$type($text)`). A value outside the subset is
-        // X::Coerce::Impossible.
-        if self.types.is_subset_type_name(name)
-            && let Some(refused) = named_coercion_error(name, args)
-        {
-            return Err(refused);
-        }
-        if args.len() == 1
-            && self.types.is_subset_type_name(name)
-            && !matches!(
-                args[0].view(),
-                ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Nil
-            )
-        {
-            let base = self.types.resolve_subset_base_type(name);
-            if base != name {
-                // The coercion protocol: `Int("50")` is `"50".Int`.
-                let coerced = if self.type_matches_value(&base, &args[0]) {
-                    args[0].clone()
-                } else if base.contains('[') {
-                    // A parameterized refinee (`subset Names of Array[Name]`)
-                    // has no method of its own name to call: it coerces as
-                    // `Array[Name](value)` does.
-                    self.try_coerce_value_for_constraint(&format!("{base}()"), args[0].clone())?
-                } else {
-                    self.call_method_with_values(args[0].clone(), &base, vec![])?
-                };
-                if self.type_matches_value(name, &coerced) {
-                    return Ok(coerced);
-                }
-                let source_type = crate::runtime::types::diagnostic_type_name(&args[0]);
-                let display_name = crate::value::user_facing_type_name(name);
-                let msg = format!(
-                    "Impossible coercion from '{source_type}' into '{display_name}': \
-                     the coerced value does not satisfy the subset"
-                );
-                return Err(RuntimeError::typed(
-                    "X::Coerce::Impossible",
-                    ValueMap::from_iter([
-                        (
-                            "target-type".to_string(),
-                            Value::str(display_name.to_string()),
-                        ),
-                        ("from-type".to_string(), Value::str(source_type)),
-                        ("message".to_string(), Value::str(msg)),
-                    ]),
-                ));
+            if let Some(done) = self.call_subset(name, args) {
+                return done;
             }
         }
         // `zip` over an unbounded column (an infinite Range, a lazy list):
@@ -596,203 +507,12 @@ impl Interpreter {
             .or_else(|| self.resolve_bareword_type_name(name));
         let name: &str = qualified_type.as_deref().unwrap_or(name);
 
-        // Invoking a *class* type object coerces: `Foo($x)` is `Foo.COERCE($x)`
-        // when the class defines COERCE, else `Foo.new($x)`, else
-        // X::Coerce::Impossible — the same protocol the role branch below
-        // implements after punning. Built-in types (`Int("42")`), roles and enums
-        // already went through their own paths; a user-declared class had none, so
-        // `Locale::Dates($locale)` died with "Unknown function: Dates".
-        //
-        // `CALL-ME` wins over both: a type object carrying one is invocable
-        // rather than coercive.
-        // `!has_role`: coercing a role puns it to a class, so after the first
-        // `R1("x")` the pun makes `has_class("R1")` true and this branch would
-        // shadow the role branch below for every later call. The role branch owns
-        // roles (it also handles the `does`-RHS Pair form), so defer to it.
-        if self.types.has_class(name) && !self.types.has_role(name) && !args.is_empty() {
-            if self.types.class_has_method(name, "CALL-ME") {
-                return self.call_method_with_values(
-                    Value::package(Symbol::intern(name)),
-                    "CALL-ME",
-                    args.to_vec(),
-                );
-            }
-            if let Some(refused) = named_coercion_error(name, args) {
-                return Err(refused);
-            }
-            // A coercion takes ONE value: `B("q", "r")` coerces the List, it does
-            // not splat two arguments. raku shows this by rejecting
-            // `class B { method new($x, $y) {…} }; B("q","r")` with "Impossible
-            // coercion from 'List'" while accepting it for `new($x)`.
-            let coercee = if args.len() == 1 {
-                vec![args[0].clone()]
-            } else {
-                vec![Value::array(args.to_vec())]
-            };
-            // COERCE first, then `new` — and fall back from a COERCE that has no
-            // matching candidate to `new`, which is what raku does (a class may
-            // declare `multi method COERCE(Str)` and `multi method new(Int)` and
-            // accept both spellings). Mirrors the role branch below.
-            if self.types.class_has_method(name, "COERCE") {
-                let coerced = self.call_method_with_values(
-                    Value::package(Symbol::intern(name)),
-                    "COERCE",
-                    coercee.clone(),
-                );
-                if coerced.is_ok() || !self.types.class_has_method(name, "new") {
-                    return coerced;
-                }
-            }
-            if self.types.class_has_method(name, "new") {
-                return self.call_method_with_values(
-                    Value::package(Symbol::intern(name)),
-                    "new",
-                    coercee,
-                );
-            }
-            // Raku's coercion protocol also accepts a method named after the
-            // target type on the VALUE: `Promise($supply)` is `$supply.Promise`
-            // when the target declares no COERCE/new for it. This is the branch
-            // built-in targets with native-only constructors land in
-            // (`class_has_method` sees user methods only), e.g.
-            // Cro::MessageWithBody.body-blob's `Promise(supply { ... })`.
-            // The method carries the type's full name, so a package-qualified
-            // type has none a `method Name` could answer.
-            if args.len() == 1 && !crate::qualified::is_qualified_str(name) {
-                match self.call_method_with_values(args[0].clone(), name, vec![]) {
-                    Ok(res) => return Ok(res),
-                    // Only fall through to "impossible coercion" when the value
-                    // genuinely has no `.<Target>` method. An error *raised by*
-                    // that method is a real failure and must propagate:
-                    // swallowing it reported a nonsense "Impossible coercion
-                    // from 'Any'" and hid the true cause (a Cro response body
-                    // supply died with "No such method 'data'", and all the user
-                    // saw was a bogus coercion error).
-                    Err(err) if err.is_method_not_found_for(name) => {}
-                    Err(err) => return Err(err),
-                }
-            }
-            // Coercing to a type the value ALREADY conforms to is the identity
-            // — there is nothing to convert. rakudo answers `Any(1, 2, 3)` with
-            // `(1 2 3)` and `Mu("z")` with `"z"` on exactly this rule, which is
-            // what an undefined variable called as a function
-            // (`my $x; $x("hi")` — `$x` is the `Any` type object) relies on.
-            // Checked LAST, so a real `COERCE` / `new` / `.<Target>` still
-            // wins for a value that happens to satisfy the target type.
-            // (`$x()` with no arguments never gets here: the whole branch is
-            // gated on a non-empty argument list, so it falls through to
-            // `CALL-ME` and dies, as rakudo does.)
-            if self.type_matches_value(name, &coercee[0]) {
-                return Ok(coercee[0].clone());
-            }
-            // A class that INHERITS a built-in scalar type (`class CM is Str
-            // {}`) answers `CM('hello')` through the parent's inherited
-            // `COERCE` -- the built-in payload coerced from the argument,
-            // boxed into a real instance of `CM`. Mirrors
-            // `coerce_into_builtin_inheriting_role` just above for the ROLE
-            // case; see that function's doc comment and #8856.
-            if let Some(coerced) = self.coerce_into_builtin_inheriting_class(name, &coercee[0]) {
-                return coerced;
-            }
-            let source_type = crate::runtime::types::diagnostic_type_name(&args[0]);
-            // `name` may be a lexical class's mangled storage name
-            // (ADR-0047 P1: `Foo\u{0}<decl-id>`) resolved above via
-            // `resolve_bare_type_name` -- show the user-facing bare name in
-            // both the message and the `target-type` attribute.
-            let display_name = crate::value::user_facing_type_name(name);
-            let msg = format!(
-                "Impossible coercion from '{}' into '{}': no acceptable coercion method found",
-                source_type, display_name
-            );
-            return Err(RuntimeError::typed(
-                "X::Coerce::Impossible",
-                ValueMap::from_iter([
-                    (
-                        "target-type".to_string(),
-                        Value::str(display_name.to_string()),
-                    ),
-                    ("from-type".to_string(), Value::str(source_type)),
-                    ("message".to_string(), Value::str(msg)),
-                ]),
-            ));
+        // Invoking a class or role type object coerces. `has_role`: coercing a
+        // role puns it to a class.
+        if !args.is_empty() && (self.types.has_class(name) || self.types.has_role(name)) {
+            return self.call_user_type(name, args);
         }
-
         if self.types.has_role(name) {
-            // If the role has CALL-ME, dispatch to it on the type object
-            if self.types.role_has_method(name, "CALL-ME") {
-                return self.call_method_with_values(
-                    Value::package(Symbol::intern(name)),
-                    "CALL-ME",
-                    args.to_vec(),
-                );
-            }
-            if let Some(refused) = named_coercion_error(name, args) {
-                return Err(refused);
-            }
-            // If the role has COERCE or new, pun it to a class and dispatch coercion
-            if (self.types.role_has_method(name, "COERCE") || self.types.role_has_method(name, "new"))
-                && args.len() == 1
-            {
-                self.ensure_role_punned_to_class(name)?;
-                // Try COERCE first, then fall back to new
-                if self.types.role_has_method(name, "COERCE") {
-                    let coerce_result = self.call_method_with_values(
-                        Value::package(Symbol::intern(name)),
-                        "COERCE",
-                        args.to_vec(),
-                    );
-                    if coerce_result.is_ok() {
-                        return coerce_result;
-                    }
-                }
-                // Fall back to new
-                if self.types.role_has_method(name, "new") {
-                    let new_result = self.call_method_with_values(
-                        Value::package(Symbol::intern(name)),
-                        "new",
-                        args.to_vec(),
-                    );
-                    if new_result.is_ok() {
-                        return new_result;
-                    }
-                }
-            }
-            // A role that INHERITS a built-in type (`role Markup is Str {}`)
-            // describes "a Str that also does Markup", so the coercion
-            // `Markup('x')` is that Str carrying the role -- which is exactly
-            // how mutsu represents a non-`Instance` value with a mixed-in role
-            // (`types::role_mixin_class`'s wrapper path: an `Int`/`Str` has no
-            // shared attribute node to rebless, so the role rides in the
-            // wrapper). `Air::Functional` returns every rendered tag through
-            // such a coercion (`method HTML(--> Markup())`), and without this
-            // the role had no CALL-ME/COERCE/new to reach and the call died
-            // with X::Coerce::Impossible.
-            //
-            // The CLASS twin (`class C is Str {}; C('x')`) is handled in the
-            // `has_class` branch above, via `coerce_into_builtin_inheriting_class`.
-            if args.len() == 1
-                && let Some(coerced) = self.coerce_into_builtin_inheriting_role(name, &args[0])
-            {
-                return coerced;
-            }
-            // Role called with args but no CALL-ME/COERCE/new: X::Coerce::Impossible.
-            // (A `does`/`but` initializer `R(v)` never gets here: the compiler
-            // builds it with `MakeRoleInit`.)
-            if !args.is_empty() {
-                let source_type = crate::runtime::types::diagnostic_type_name(&args[0]);
-                let msg = format!(
-                    "Impossible coercion from '{}' into '{}': no acceptable coercion method found",
-                    source_type, name
-                );
-                return Err(RuntimeError::typed(
-                    "X::Coerce::Impossible",
-                    ValueMap::from_iter([
-                        ("target-type".to_string(), Value::str(name.to_string())),
-                        ("from-type".to_string(), Value::str(source_type)),
-                        ("message".to_string(), Value::str(msg)),
-                    ]),
-                ));
-            }
             return Ok(Value::pair(name.to_string(), Value::array(args.to_vec())));
         }
         if name.starts_with("X::") {
@@ -1227,6 +947,13 @@ impl Interpreter {
         if self.type_matches_value(name, &coercee) {
             return Some(Ok(coercee));
         }
+        // The core subset: `Int` coerces, then its `where` decides.
+        if name == "UInt" {
+            return Some(
+                self.call_function_at("Int", vec![coercee.clone()], &CallSite::of_type())
+                    .and_then(|int| self.checked_coercion(name, name, &coercee, "Int", int)),
+            );
+        }
         if matches!(name, "Instant" | "Scalar") {
             return Some(Err(RuntimeError::new(format!(
                 "Cannot make a {name} object using .new"
@@ -1248,43 +975,6 @@ impl Interpreter {
             done => Some(done),
         }
     }
-}
-
-/// `X::Coerce::Impossible` for coercing a `source` value to the type `target`.
-// Cost: O(1).
-fn impossible_coercion(source: &str, target: &str, hint: &str) -> RuntimeError {
-    let msg = format!("Impossible coercion from '{source}' into '{target}': {hint}");
-    RuntimeError::typed(
-        "X::Coerce::Impossible",
-        ValueMap::from_iter([
-            ("target-type".to_string(), Value::str(target.to_string())),
-            ("from-type".to_string(), Value::str(source.to_string())),
-            ("message".to_string(), Value::str(msg)),
-        ]),
-    )
-}
-
-/// The refusal of a type call with named arguments (`Foo(1, :a)`): a coercion
-/// takes none, and without a positional one there is nothing to coerce.
-/// `None` when every argument is positional.
-// Cost: O(n), n = arguments.
-fn named_coercion_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
-    let is_named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
-    if !args.iter().any(|arg| is_named(&arg)) {
-        return None;
-    }
-    let target = crate::value::user_facing_type_name(name);
-    let mut positionals = args.iter().filter(|arg| !is_named(arg));
-    let Some(first) = positionals.next() else {
-        return Some(RuntimeError::new(format!(
-            "No such method 'CALL-ME' for invocant of type '{target}'"
-        )));
-    };
-    let source = match positionals.next() {
-        Some(_) => "List".to_string(),
-        None => crate::runtime::types::diagnostic_type_name(first),
-    };
-    Some(impossible_coercion(&source, &target, "named arguments passed"))
 }
 
 /// The error of calling a native type (`num(3)`): rakudo reads it as a
@@ -1313,6 +1003,16 @@ fn native_type_call_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
         [arg] => crate::runtime::types::diagnostic_type_name(arg),
         _ => "List".to_string(),
     };
+    if let [arg] = args
+        && matches!(arg.view(), ValueView::Package(_))
+        && base != "array"
+    {
+        return Some(if base == "str" {
+            RuntimeError::new(format!("Cannot unbox a type object ({source}) to a str."))
+        } else {
+            impossible_coercion(&source, name, "no acceptable coercion method found")
+        });
+    }
     let hint = match base {
         "array" => return Some(RuntimeError::new("array *must* be parameterized")),
         "str" if source == "Str" => {

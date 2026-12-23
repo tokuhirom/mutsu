@@ -1434,6 +1434,13 @@ impl Interpreter {
             // (`$list.&(Array[Int])` in OEIS's tests).
             if Self::parse_parametric_type_name(&name).is_some()
                 && !self.types.user_declared_classes.contains(&name)
+                && let Some(refused) =
+                    crate::runtime::type_invocation::named_coercion_error(&name, &args)
+            {
+                return Err(refused);
+            }
+            if Self::parse_parametric_type_name(&name).is_some()
+                && !self.types.user_declared_classes.contains(&name)
                 && let Some(result) = self.try_native_aggregate_construct_for_package(sym, &args)
             {
                 return result;

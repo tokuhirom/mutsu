@@ -30,6 +30,39 @@ impl Compiler {
     pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
         self.static_types_of_args(args)
             .with_bare_args(self.bare_args(args))
+            .with_type_name_arg(self.sole_arg_names_a_type(args))
+    }
+
+    /// Whether the call has one argument, a written type name.
+    // Cost: O(d), d = nesting depth of the coercion types it is made of.
+    pub(super) fn sole_arg_names_a_type(&self, args: &[Expr]) -> bool {
+        let mut written = args
+            .iter()
+            .filter(|arg| !Self::is_callsite_line_marker(arg));
+        written.next().is_some_and(|arg| self.names_a_type(arg)) && written.next().is_none()
+    }
+
+    /// Whether `expr` is a type written as one: a type's name, a
+    /// parameterization (`Array[Int]`), a coercion type (`Int(Any)`), `Nil`.
+    /// A parenthesized one is an expression, as in rakudo.
+    // Cost: O(d), d = nesting depth of the coercion types it is made of.
+    pub(super) fn names_a_type(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Nil) => true,
+            Expr::Index { target, .. } => {
+                matches!(target.as_ref(), Expr::BareWord(_)) && self.bareword_names_type(target)
+            }
+            Expr::Call { name, args, .. } => {
+                let is_type = name.with_str(|n| {
+                    super::compile_inputs::is_user_declared_type(n)
+                        || crate::known_types::is_known_type_constraint(n)
+                });
+                is_type
+                    && (self.sole_arg_names_a_type(args)
+                        || args.iter().all(Self::is_callsite_line_marker))
+            }
+            _ => self.bareword_names_type(expr),
+        }
     }
 
     /// Which arguments of the call are [`Self::is_bare_value_arg`]. A

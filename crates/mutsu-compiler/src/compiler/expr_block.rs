@@ -1689,6 +1689,18 @@ impl Compiler {
     }
 
     fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr]) {
+        // `Foo(Any)` spelled as a call of the type object (a routine shares the
+        // type's name, or an imported constant holds the type): the coercion
+        // type, as `CallFunc` makes it.
+        if (matches!(target, Expr::BareWord(_)) || self.names_a_type(target))
+            && self.sole_arg_names_a_type(args)
+        {
+            self.compile_expr_call(
+                &Symbol::intern("__mutsu_coercion_type"),
+                &[target.clone(), args[0].clone()],
+            );
+            return;
+        }
         // @($x) -- array contextualizer: coerce single arg to Array
         if let Expr::ArrayVar(name) = target
             && (name == "__ANON_ARRAY__" || name.starts_with("__ANON_ARRAY_"))
