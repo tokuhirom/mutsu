@@ -12,7 +12,7 @@ use crate::scope::NameScope;
 
 /// The `Trait::Will` of `will PHASE BLOCK`.
 // Cost: O(n), n = nodes of the block.
-pub(super) fn view_node(
+pub(super) fn will_node(
     names: &NameScope,
     phase: &str,
     block: Option<&Expr>,
@@ -118,6 +118,6 @@ pub(super) fn take_complain(
 /// The `Trait::Will` of a declaration's `complaint` block.
 // Cost: O(n), n = nodes of the block.
 pub(super) fn complain_node(names: &NameScope, block: &Expr) -> Result<Item, ParseFailure> {
-    let node = view_node(names, crate::ast::will_complain::COMPLAIN, Some(block))?;
+    let node = will_node(names, crate::ast::will_complain::COMPLAIN, Some(block))?;
     Ok(Item::rakuast(Box::new(node)))
 }

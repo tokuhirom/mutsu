@@ -57,7 +57,7 @@ pub(super) fn is_block_ending_stmt(stmt: &Stmt, consumed: &str) -> bool {
 
 /// Check a proto body's source boundary before its AST loses body syntax.
 pub(super) fn require_proto_body_boundary(rest: &str) -> Result<(), PError> {
-    if has_statement_separator(rest) || rest.starts_with(['(', '[', '{', ')', ']']) {
+    if has_statement_separator(rest) || rest.starts_with(['(', '[', '{', '<', ')', ']']) {
         return Ok(());
     }
     let (next, _) = ws(rest)?;
@@ -102,7 +102,10 @@ pub(super) fn routine_expression_continuation<'a>(
 }
 
 /// A routine declaration can continue with a postfix or statement modifier.
-pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str) -> bool {
+/// `rest` follows the declaration and `next` the space after it: a subscript
+/// (`proto f(|) {*}[0]`) has to touch the block.
+// Cost: O(1).
+pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str, next: &str) -> bool {
     matches!(
         stmt,
         Stmt::SubDecl { .. }
@@ -120,7 +123,9 @@ pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str) -> bool
                 is_our: false,
                 ..
             }
-    ) && (rest.starts_with('.') || super::modifier::is_stmt_modifier_keyword(rest))
+    ) && (next.starts_with('.')
+        || rest.starts_with(['[', '(', '{', '<'])
+        || super::modifier::is_stmt_modifier_keyword(next))
 }
 
 /// Check that the remaining input has a proper statement separator

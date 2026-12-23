@@ -624,7 +624,8 @@ impl Interpreter {
             "item" => Ok(crate::runtime::builtins_collection::builtin_item(&args)),
             // See `make_list_expr`: the word-quoting literal's reserved
             // spelling, so a user's own `sub list` cannot capture it.
-            "list" | "__mutsu_word_list" => self.builtin_list(&args),
+            "list" => self.builtin_list(&args),
+            "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
             "cache" => self.builtin_cache(&args),
             "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
             "lol" => Ok(Value::array(args.clone())),

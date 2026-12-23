@@ -152,7 +152,7 @@ pub(super) fn view_node(
             continue;
         }
         if let Some(phase) = crate::ast::routine_trait::will_phase(name) {
-            let node = super::will_trait::view_node(names, phase, arg.as_ref())?;
+            let node = super::will_trait::will_node(names, phase, arg.as_ref())?;
             items.push(Item::rakuast(Box::new(node)));
             continue;
         }

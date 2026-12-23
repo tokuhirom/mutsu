@@ -1,7 +1,7 @@
 use Test;
 
 # `minmax`, `[minmax]`, `&minmax` and `.minmax` fold the same way (#23219).
-plan 34;
+plan 41;
 
 sub message(&code) { try { code().sink }; $!.?message // 'lived' }
 
@@ -43,3 +43,14 @@ is message({ 1i minmax 2 }), 'Complex objects are not valid endpoints for Ranges
 is (3, 1, "2").minmax(-*).raku, '3..1', '.minmax with a mapper';
 is (1..^5).minmax.raku, '(1, 4)', 'a Range answers its Int bounds';
 is ([\minmax] 3, 1, 4).raku, '(3..3, 1..3, 1..4).Seq', 'the triangle form';
+
+# --- an endpoint is the value itself
+is <1>.minmax.raku, 'IntStr.new(1, "1")..IntStr.new(1, "1")', 'an allomorph';
+is (<1>, 2).minmax.raku, 'IntStr.new(1, "1")..2', 'an allomorph and an Int';
+
+# --- min and max of nothing
+is min(), Inf, 'min()';
+is max(), -Inf, 'max()';
+is min(:by(*.abs)), Inf, 'min() with a mapper';
+is min(%()), Inf, 'min of an empty Hash';
+is max(%()), -Inf, 'max of an empty Hash';

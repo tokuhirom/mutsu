@@ -409,7 +409,8 @@ impl Interpreter {
             // `__mutsu_word_list` is the word-quoting literal's reserved
             // spelling (see `make_list_expr`): identical behaviour, but a name
             // a user's own `sub list` cannot shadow.
-            "list" | "__mutsu_word_list" => self.builtin_list(args),
+            "list" => self.builtin_list(args),
+            "__mutsu_word_list" => Ok(Self::builtin_word_list(args)),
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),
             "item" => Ok(builtin_item(args)),

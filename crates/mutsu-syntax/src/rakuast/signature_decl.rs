@@ -233,7 +233,7 @@ fn parameter(
         traits.push(super::signature_decl_traits::default_trait(names, default)?);
     }
     if let Some(block) = &var.complaint {
-        traits.push(super::will_trait::view_node(
+        traits.push(super::will_trait::will_node(
             names,
             crate::ast::will_complain::COMPLAIN,
             Some(block),

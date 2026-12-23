@@ -385,6 +385,13 @@ impl Interpreter {
         Ok(Value::array(result))
     }
 
+    /// The words of a word quote (`«a $x»`): an interpolated one gives as many
+    /// as its value splits into.
+    // Cost: O(n), n = words.
+    pub(super) fn builtin_word_list(args: &[Value]) -> Value {
+        Value::array(args.iter().flat_map(Self::value_to_list).collect())
+    }
+
     pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `cache(gather {...})` is the gather's own `.cache`: a List over the
         // cached Seq that pulls the body only as far as it is read, so an

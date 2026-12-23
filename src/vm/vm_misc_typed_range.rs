@@ -353,6 +353,19 @@ pub(crate) fn range_of_endpoints(
     excludes_min: bool,
     excludes_max: bool,
 ) -> Result<Value, RuntimeError> {
+    // Unlike `..`, it keeps an allomorph as it is.
+    let is_allomorph = |value: &Value| {
+        matches!(value.view(), ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some())
+    };
+    if is_allomorph(&left) || is_allomorph(&right) {
+        return Ok(Value::generic_range(
+            left,
+            right,
+            excludes_min,
+            excludes_max,
+        ));
+    }
     let (left, right) = checked_range_endpoints(left, right, |im| im == 0.0)?;
     Ok(match (left.view(), right.view()) {
         (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, excludes_min, excludes_max),
