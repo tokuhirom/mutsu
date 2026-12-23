@@ -71,6 +71,34 @@ pub fn arg_source_entry_slip_source(item: &Value) -> Option<&Value> {
     (items.first()?.as_bool() == Some(true)).then(|| items.get(1))?
 }
 
+/// The variable the entry's argument is, which an `is rw`/`is raw` parameter
+/// can write: `f $y`, and `f :p($y)` alike. `None` for any other argument,
+/// and for a slipped variable, which is read and never written through its
+/// own container.
+// Cost: O(|name|).
+pub fn arg_source_variable(item: &Value) -> Option<String> {
+    if arg_source_entry_is_slip(item) {
+        return None;
+    }
+    // Entries are `Str(name)` or `Pair(name, Int(slot))`; a named argument
+    // wraps its descriptor as `[FALSE, descriptor]`
+    // (`add_arg_sources_constant`).
+    let descriptor = match item.view() {
+        ValueView::Array(parts, ..) if parts.len() == 2 => parts[1].clone(),
+        _ => item.clone(),
+    };
+    let name = match descriptor.view() {
+        ValueView::Str(s) => s.to_string(),
+        ValueView::Pair(k, _) => k.to_string(),
+        _ => return None,
+    };
+    // A named argument's source is encoded `key=var`.
+    Some(match name.split_once('=') {
+        Some((_, var)) => var.to_string(),
+        None => name,
+    })
+}
+
 /// Whether any argument of the call site names a source variable, which is
 /// what `decode_arg_sources` would report as a `Some` -- answered from the
 /// descriptor without decoding (allocating) the names.

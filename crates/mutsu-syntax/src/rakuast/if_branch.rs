@@ -31,7 +31,7 @@ pub struct ElseClause {
 /// the surrounding frame instead of through the real signature binder.
 /// [`declared_param_branch`] keeps it read-only there.
 // Cost: O(1).
-fn is_simple_if_binding(param: &ParamDef) -> bool {
+pub(super) fn is_simple_if_binding(param: &ParamDef) -> bool {
     param.traits.is_empty()
         && param.shape_constraints.is_none()
         && !param.named
@@ -207,32 +207,35 @@ fn ensure_last_clause_binding_var(clauses: &mut [IfChainClause]) -> Option<Strin
 }
 
 /// Bind the last clause's condition to a hidden argument scalar when that
-/// clause declared its own simple `-> $q`, so an `else` whose signature goes
-/// through the real binder (`else -> $y is rw`) receives the condition's
-/// container rather than `$q`'s copy of its value (#21208). The clause's own
-/// `$q` is then declared from that scalar at the top of its branch.
-// Cost: O(1).
+/// clause declared its own simple `-> $q`: the `else` is handed the
+/// condition's container rather than `$q`'s copy of its value (#21208), and
+/// does not name `$q`, which its own block does not see (#23436).
+// Cost: O(n), n = statements of the clause's branch.
 fn rebind_last_clause_to_condition(clauses: &mut [IfChainClause]) {
-    let Some(last_clause) = clauses.last_mut() else {
-        return;
-    };
-    let Some(existing) = last_clause.binding_var.as_deref() else {
-        return;
-    };
-    let bare = existing.trim_start_matches(['$', '\\']);
-    if is_if_bind_tmp(bare) {
-        return;
+    if let Some(last_clause) = clauses.last_mut()
+        && let Some(param) = last_clause.binding_var.as_deref()
+        && let Some(hidden) = hide_if_param(param, &mut last_clause.then_branch)
+    {
+        last_clause.binding_var = Some(hidden);
     }
-    let sigilless = existing.starts_with('\\');
-    let user_name = if sigilless {
-        bare.to_string()
-    } else {
-        existing.to_string()
-    };
-    let generated = next_if_bind_arg_name();
-    let bind = simple_pointy_bind(&user_name, &binding_var_read(&generated), sigilless);
-    last_clause.then_branch.insert(0, bind);
-    last_clause.binding_var = Some(generated);
+}
+
+/// Declare the simple parameter `param` (as `binding_var` spells it) of an
+/// `if` in its `then_branch`, from a hidden scalar whose name is the answer:
+/// the `if` then binds that one, and an `else` sees an enclosing variable
+/// called like the parameter. `None` when `param` is hidden already.
+// Cost: O(n), n = statements of the branch.
+pub fn hide_if_param(param: &str, then_branch: &mut Vec<Stmt>) -> Option<String> {
+    let bare = param.trim_start_matches(['$', '\\']);
+    if is_if_bind_tmp(bare) {
+        return None;
+    }
+    let sigilless = param.starts_with('\\');
+    let user_name = if sigilless { bare } else { param };
+    let hidden = next_if_bind_arg_name();
+    let bind = simple_pointy_bind(user_name, &binding_var_read(&hidden), sigilless);
+    then_branch.insert(0, bind);
+    Some(hidden)
 }
 
 /// Read the value the last clause's binding variable holds.
@@ -341,13 +344,7 @@ fn lower_else_clause(
     if else_clause.binding_params.is_none() {
         return Ok(else_clause.body);
     }
-    if else_clause
-        .binding_params
-        .as_ref()
-        .is_some_and(|params| !(params.len() == 1 && is_simple_if_binding(&params[0])))
-    {
-        rebind_last_clause_to_condition(clauses);
-    }
+    rebind_last_clause_to_condition(clauses);
     let Some(source_binding) = ensure_last_clause_binding_var(clauses) else {
         return Ok(else_clause.body);
     };

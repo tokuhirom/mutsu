@@ -250,6 +250,13 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
+                // The block's own `my` ends with it (#23440). A placeholder
+                // is a parameter of this block, not of a `do` inside it.
+                let scoped_body = (!is_statement_modifier
+                    && !Self::inlined_body_binds_supplied_value(body))
+                .then(|| super::body_scans::scope_dynamic_branch(body, true))
+                .flatten();
+                let body = scoped_body.as_ref().unwrap_or(body);
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);

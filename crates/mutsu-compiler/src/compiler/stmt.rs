@@ -3033,7 +3033,11 @@ impl Compiler {
                 // BlockScope naturally prevents `$_` from propagating out.
                 // Note: plain `$_ =` does NOT trigger wrapping — that would break `with`-block
                 // topic restoration which relies on `body_mutates_topic` for isolation.
-                let body_rebinds_topic = Self::body_rebinds_topic(&loop_body);
+                // So does a body with a `my $x` while the condition names an
+                // enclosing `$x` (#23440).
+                let own_block = Self::body_rebinds_topic(&loop_body)
+                    || !*is_statement_modifier
+                        && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
                 let loop_idx = self.code.emit(OpCode::WhileLoop {
                     cond_end: 0,
                     body_end: 0,
@@ -3066,9 +3070,8 @@ impl Compiler {
                     self.compile_condition_expr(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
-                if body_rebinds_topic {
-                    self.synthetic_block_body = true;
-                    self.compile_stmt(&Stmt::Block(loop_body.clone()));
+                if own_block {
+                    self.compile_loop_body_block(&loop_body);
                 } else {
                     // A sole `{ ... }` in a prefix `while`/`until` body is a
                     // NESTED bare block that re-clones per iteration, so its
@@ -3251,7 +3254,14 @@ impl Compiler {
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
-                self.compile_scope_restored_loop_body(&loop_body, body, false);
+                if super::body_scans::header_names_body_decl(
+                    &[cond.as_ref(), step.as_ref()],
+                    &loop_body,
+                ) {
+                    self.compile_loop_body_block(&loop_body);
+                } else {
+                    self.compile_scope_restored_loop_body(&loop_body, body, false);
+                }
                 self.code.patch_cstyle_step_start(loop_idx);
                 // Compile step (if any)
                 if let Some(step_expr) = step {
@@ -4269,8 +4279,13 @@ impl Compiler {
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
-                for s in body {
-                    self.compile_stmt(s);
+                // Its declarations end with the block (#23440).
+                if Self::branch_declares_block_local(body) {
+                    self.compile_block_local_branch(body);
+                } else {
+                    for s in body {
+                        self.compile_stmt(s);
+                    }
                 }
                 self.code.patch_body_end(idx);
             }

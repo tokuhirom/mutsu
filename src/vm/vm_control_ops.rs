@@ -231,6 +231,9 @@ impl Interpreter {
         let facts = code.block_range_facts(*ip, body_end);
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
+        // A suspended lazy-gather pull re-enters the branch where it stopped,
+        // as it does a bare block (`exec_block_scope_op`).
+        let resume_ip = self.async_state.take_try_catch_gather_resume(code, *ip);
         // A branch is a block, so a `sub` it declares is lexical to it: take
         // the routine registry back on exit, as `OpCode::BlockScope` and
         // `DoBlockExpr`'s `scope_routines` do, and raise `block_scope_depth`
@@ -271,7 +274,19 @@ impl Interpreter {
         self.lexicals
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
-        let res = self.run_range(code, body_start, body_end, compiled_fns);
+        let res = match resume_ip {
+            Some(at) => self
+                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
+                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
+            None => self.run_range(code, body_start, body_end, compiled_fns),
+        };
+        let suspension = match &res {
+            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e) => {
+                let stack = self.suspended_body_stack(e, code, stack_base);
+                Some((stack, self.block_slot_values(owned_slots)))
+            }
+            _ => None,
+        };
         // A `when`/`default` succeed exits its innermost enclosing block — this
         // one, when the `when` sits in a bare block / branch body rather than
         // directly in a `given` (`given 5 { { when Int {...} }; say "after" }`
@@ -305,6 +320,18 @@ impl Interpreter {
             // The entry env's own map, as the `keys()` snapshot this replaces
             // saw it: a name only a base tier binds does not count.
             .filter(|sym| closed.base.overlay_get_sym(*sym).is_some())
+            .collect();
+        // The ones a tier below the entry env's own map binds, such as an
+        // enclosing variable this routine captured: that binding shows again
+        // once the branch's own entry goes (#23440).
+        let lower_binds = |sym: Symbol| closed.base.get_sym(sym).is_some();
+        let shadowed_below: Vec<(Symbol, bool)> = block_declared
+            .iter()
+            .filter(|sym| !env_had_before.contains(sym) && lower_binds(**sym))
+            .map(|&sym| {
+                let record = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
+                (sym, lower_binds(record))
+            })
             .collect();
         match closed.writes {
             super::vm_block_env::BlockWrites::Tier(overlay) => {
@@ -388,7 +415,12 @@ impl Interpreter {
             {
                 continue;
             }
-            self.env_mut().remove_sym(*sym);
+            let below = shadowed_below.iter().find(|(name, _)| name == sym);
+            if below.is_some() {
+                self.env_mut().unshadow_sym(*sym);
+            } else {
+                self.env_mut().remove_sym(*sym);
+            }
             // ADR-0042 slice 1 step 4: also strip the env-scoped
             // type-constraint metadata key (`__mutsu_type::<name>`; a key
             // type travels on the hash itself, #21148) so a block-local typed
@@ -398,17 +430,26 @@ impl Interpreter {
             // branch exits. Mirrors the prefix-stripping restore
             // `exec_block_scope_op` already does for genuine `{ ... }`
             // blocks.
-            self.env_mut()
-                .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(
-                    *sym,
-                ));
+            let record = crate::runtime::runtime_var_meta::type_meta_key_for_sym(*sym);
+            if below.is_some_and(|&(_, record_below)| record_below) {
+                self.env_mut().unshadow_sym(record);
+            } else {
+                self.env_mut().remove_sym(record);
+            }
             for &idx in owned_slots {
                 if idx < self.locals.len() && code.local_sym(idx) == Some(*sym) {
                     self.locals[idx] = Value::NIL;
                 }
             }
         }
-        res?;
+        if let Err(e) = res {
+            return Err(match suspension {
+                Some((stack, slots)) => {
+                    self.suspend_block(code, *ip, body_end, e, stack, slots, &block_declared)
+                }
+                None => e,
+            });
+        }
         *ip = body_end;
         Ok(())
     }

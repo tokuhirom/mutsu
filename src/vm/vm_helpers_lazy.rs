@@ -1645,6 +1645,9 @@ impl Interpreter {
         // Initialize locals for the compiled code
         self.locals.refill_slots(cc.locals.len());
         for (i, name) in cc.locals.iter().enumerate() {
+            if super::vm_helpers_lazy_pull::slot_hides_env_variable(cc.as_ref(), i) {
+                continue;
+            }
             if let Some(val) = self.env().get(name) {
                 self.locals[i] = val.clone();
             }
@@ -1704,10 +1707,11 @@ impl Interpreter {
         // to the interpreter env. We must flush them so the merge logic below
         // can see the changes made by the gather body.
         for (i, name) in cc.locals.iter().enumerate() {
-            {
-                let __v = self.locals[i].clone();
-                self.env_mut().insert(name.clone(), __v);
+            if super::vm_helpers_lazy_pull::slot_hides_env_variable(cc.as_ref(), i) {
+                continue;
             }
+            let value = self.locals[i].clone();
+            self.env_mut().insert(name.clone(), value);
         }
 
         // Restore the outer environment, selectively merging changes from

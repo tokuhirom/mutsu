@@ -26,6 +26,26 @@ impl Ctx {
         self.scopes.pop();
     }
 
+    /// Visits a `loop` or `repeat`. The header's declarations live in a scope
+    /// around the body's: `repeat { my $x } while $x` reads the enclosing `$x`.
+    fn visit_loop(
+        &mut self,
+        init: &mut Option<Box<Stmt>>,
+        cond: &mut Option<Expr>,
+        step: &mut Option<Expr>,
+        body: &mut Vec<Stmt>,
+    ) {
+        self.scoped(Vec::new(), |c| {
+            if let Some(init) = init {
+                c.visit_stmt_mut(init);
+            }
+            for header in cond.iter_mut().chain(step) {
+                c.visit_expr_mut(header);
+            }
+            c.scoped(Vec::new(), |c| c.visit_stmts_mut(body));
+        });
+    }
+
     /// Runs `f` inside the body of a `BEGIN`.
     fn in_begin(&mut self, f: impl FnOnce(&mut Ctx)) {
         let outer = std::mem::replace(&mut self.in_begin, true);
@@ -89,8 +109,7 @@ impl VisitMut for Ctx {
                 let key = name.clone();
                 // What a `BEGIN` that already ran left in a variable is bound
                 // to it by its replay, a parameter included.
-                let replayed =
-                    self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
+                let replayed = self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
                 if !replayed {
                     self.check_rebind(&key);
                 }
@@ -165,10 +184,17 @@ impl VisitMut for Ctx {
             | Stmt::Default(_)
             | Stmt::Catch(_)
             | Stmt::Control(_)
-            | Stmt::React { .. }
-            // A C-style loop's `init` declarations share the loop's scope.
-            | Stmt::Loop { .. } => self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt)),
-            Stmt::Given { topic: cond, body, .. }
+            | Stmt::React { .. } => self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt)),
+            Stmt::Loop {
+                init,
+                cond,
+                step,
+                body,
+                ..
+            } => self.visit_loop(init, cond, step, body),
+            Stmt::Given {
+                topic: cond, body, ..
+            }
             | Stmt::When { cond, body, .. }
             | Stmt::While { cond, body, .. } => {
                 self.visit_expr_mut(cond);
@@ -176,10 +202,6 @@ impl VisitMut for Ctx {
             }
             // A conditional kept in its RakuAST shape (ADR-10723 Stage 2):
             // each clause's block is a scope of its own.
-            // A C-style loop's `init` declarations share the loop's scope.
-            Stmt::Ast(node) if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::Loop(_)) => {
-                self.scoped(Vec::new(), |c| crate::ast_visit::walk_parsed_mut(c, node))
-            }
             // A statement modifier introduces no scope of its own.
             Stmt::Ast(node)
                 if matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::Modified(_)) =>
@@ -194,9 +216,7 @@ impl VisitMut for Ctx {
                         self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut c.then.body));
                         for clause in &mut c.clauses {
                             self.visit_expr_mut(&mut clause.condition);
-                            self.scoped(Vec::new(), |v| {
-                                v.visit_stmts_mut(&mut clause.then.body)
-                            });
+                            self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut clause.then.body));
                         }
                         if let Some(block) = &mut c.else_block {
                             self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut block.body));
@@ -217,8 +237,13 @@ impl VisitMut for Ctx {
                     ParsedStmt::Default(block) | ParsedStmt::BareBlock(block) => {
                         self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut block.body));
                     }
-                    ParsedStmt::Loop(_) => unreachable!("handled by the arm above"),
-                    ParsedStmt::For { .. } | ParsedStmt::BindDecl(_) => unreachable!("peeled above"),
+                    ParsedStmt::Loop(l) => {
+                        let body = &mut l.block.body;
+                        self.visit_loop(&mut l.init, &mut l.condition, &mut l.step, body);
+                    }
+                    ParsedStmt::For { .. } | ParsedStmt::BindDecl(_) => {
+                        unreachable!("peeled above")
+                    }
                     ParsedStmt::DoesDecl { .. } => crate::ast_visit::walk_parsed_mut(self, node),
                     ParsedStmt::DeclTail { .. }
                     | ParsedStmt::DeclCompound { .. }
@@ -229,9 +254,9 @@ impl VisitMut for Ctx {
                     | ParsedStmt::AttributeGroup { .. }
                     | ParsedStmt::AttributeColonArglist(_)
                     | ParsedStmt::MethodAssignDecl(_)
-            | ParsedStmt::SignatureBind { .. }
-            | ParsedStmt::SignatureDecl(_)
-            | ParsedStmt::Temporize(_)
+                    | ParsedStmt::SignatureBind { .. }
+                    | ParsedStmt::SignatureDecl(_)
+                    | ParsedStmt::Temporize(_)
                     | ParsedStmt::TakeLogicalTail { .. }
                     | ParsedStmt::DoneValue(_)
                     | ParsedStmt::InlineProtoUse { .. }
@@ -282,7 +307,9 @@ impl VisitMut for Ctx {
             } => {
                 self.visit_expr_mut(iterable);
                 let mut seeds = param_keys(params, params_def);
-                let single = param.iter().chain(param_def.as_ref().as_ref().map(|d| &d.name));
+                let single = param
+                    .iter()
+                    .chain(param_def.as_ref().as_ref().map(|d| &d.name));
                 seeds.extend(single.filter_map(|n| decl_key(n)));
                 self.scoped(seeds, |c| {
                     if !*rw_block {

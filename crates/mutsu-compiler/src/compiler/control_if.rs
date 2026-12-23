@@ -79,6 +79,11 @@ impl Compiler {
                 else_block.as_deref().unwrap_or(else_branch),
             )
         };
+        let own_param = self.if_param_in_branch(binding_var, then_branch, else_branch);
+        let (binding_var, then_branch) = match &own_param {
+            Some((hidden, branch)) => (hidden, &branch[..]),
+            None => (binding_var, then_branch),
+        };
         self.compile_if_construct_inner(
             cond,
             then_branch,
@@ -134,14 +139,9 @@ impl Compiler {
             bind_cond_placeholders && Self::inlined_body_binds_supplied_value(then_branch);
         let needs_cond_value = needs_at_underscore || binds_cond_placeholder;
 
-        // The pointy parameter is the branch block's own lexical, not a
-        // declaration in the enclosing scope: give it a scope of its own, so a
-        // same-named outer variable gets a distinct slot back when the `if`
-        // ends (`my $c = 7; if 8 -> $c { }; say $c` is 7).
-        let binding_scope = binding_var.is_some();
-        if binding_scope {
-            self.push_local_scope();
-        }
+        let binding_scope = binding_var
+            .as_deref()
+            .map(|param| self.open_if_param_scope(param));
         let mut deferred_container_decl = None;
         let mut has_element_source_capture = false;
         if let Some(var_name) = binding_var {
@@ -277,12 +277,70 @@ impl Compiler {
             }
             self.code.patch_jump(jump_end);
         }
+        if let Some(scope) = binding_scope {
+            self.close_if_param_scope(scope);
+        }
         if pointy_topic_scope {
             self.code.emit(OpCode::ExitPointyTopic);
         }
-        if binding_scope {
-            self.pop_local_scope();
+    }
+
+    /// Open the scope of an `if EXPR -> $x { }`: the parameter is the branch
+    /// block's own lexical, not a declaration in the enclosing scope, so a
+    /// same-named outer variable gets a distinct slot back when the `if` ends
+    /// (`my $c = 7; if 8 -> $c { }; say $c` is 7). One that hides an outer
+    /// variable also needs the run-time scope, for whatever reads that variable
+    /// by name afterwards (#23436); the answer is the op
+    /// [`Self::close_if_param_scope`] ends.
+    // Cost: O(d + f), as `EnclosingNames::contains`.
+    pub(super) fn open_if_param_scope(&mut self, param: &str) -> Option<usize> {
+        let hides_outer = self.if_param_hides_outer(param);
+        self.push_local_scope();
+        hides_outer.then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        })
+    }
+
+    /// The hidden parameter and the `then` branch of an `if` that has an
+    /// `else` (or `elsif`) and whose own parameter hides an enclosing
+    /// variable: the branch declares the parameter, so that the `else` sees
+    /// the enclosing one (#23436). `None` for any other `if`.
+    // Cost: O(1) for an `if` without such a parameter; else O(n), n = AST
+    // nodes of the branch.
+    pub(super) fn if_param_in_branch(
+        &self,
+        binding_var: &Option<String>,
+        then_branch: &[Stmt],
+        else_branch: &[Stmt],
+    ) -> Option<(Option<String>, Vec<Stmt>)> {
+        let param = binding_var.as_deref()?;
+        if else_branch.is_empty() || !self.if_param_hides_outer(param) {
+            return None;
         }
+        let mut branch = then_branch.to_vec();
+        let hidden = crate::rakuast::if_branch::hide_if_param(param, &mut branch)?;
+        Some((Some(hidden), branch))
+    }
+
+    /// Whether an `if` parameter has the name of a variable visible around
+    /// the `if`.
+    // Cost: O(d + f), as `EnclosingNames::contains`.
+    fn if_param_hides_outer(&self, param: &str) -> bool {
+        // A sigilless name is kept under its `\\name` spelling.
+        let name = param.trim_start_matches('$');
+        name != "_"
+            && (self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
+    }
+
+    /// End what [`Self::open_if_param_scope`] opened.
+    pub(super) fn close_if_param_scope(&mut self, scope: Option<usize>) {
+        if let Some(idx) = scope {
+            self.code.patch_block_local_body_end(idx);
+        }
+        self.pop_local_scope();
     }
 
     /// Compile the condition of an `if` with `compile`. When the `if` is the
