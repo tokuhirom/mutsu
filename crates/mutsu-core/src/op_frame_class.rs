@@ -370,6 +370,7 @@ impl OpCode {
             | OpCode::MakeRangeExclStart
             | OpCode::MakeRangeExclBoth
             | OpCode::MakeArray(..)
+            | OpCode::MakeArrayOfRefs(..)
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)
             | OpCode::MakeRealArrayOfVar { .. }
@@ -480,6 +481,8 @@ impl OpCode {
             | OpCode::HyperFuncOp { .. }
             | OpCode::MetaOp { .. }
             | OpCode::MetaOpAssign { .. }
+            | OpCode::AssignTargets { .. }
+            | OpCode::AssignThroughTargets(..)
             | OpCode::MetaOpNary { .. }
             | OpCode::InfixFunc { .. }
             | OpCode::FlipFlopExpr { .. }

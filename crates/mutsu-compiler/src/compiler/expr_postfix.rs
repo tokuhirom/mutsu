@@ -126,6 +126,19 @@ impl Compiler {
         } else if self.compile_postfix_incdec_method_lvalue(expr, true)
             || self.compile_multidim_incdec(expr, true, true)
         {
+        } else if let Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } = expr
+            && !name.starts_with(['@', '%', '&'])
+        {
+            // `($x := $y)++` binds, then steps the variable `$x` now names.
+            self.compile_expr(expr);
+            self.code.emit(OpCode::Pop);
+            let slot = self.local_map.get(name).copied();
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            self.code.emit(OpCode::PostIncrement(name_idx, slot));
         } else if !self.compile_incdec_named_sub_lvalue(expr, true, false) {
             self.compile_incdec_nomatch("postfix:<++>", expr);
         }
@@ -218,6 +231,19 @@ impl Compiler {
         } else if self.compile_postfix_incdec_method_lvalue(expr, false)
             || self.compile_multidim_incdec(expr, false, true)
         {
+        } else if let Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } = expr
+            && !name.starts_with(['@', '%', '&'])
+        {
+            // `($x := $y)--` binds, then steps the variable `$x` now names.
+            self.compile_expr(expr);
+            self.code.emit(OpCode::Pop);
+            let slot = self.local_map.get(name).copied();
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            self.code.emit(OpCode::PostDecrement(name_idx, slot));
         } else if !self.compile_incdec_named_sub_lvalue(expr, false, false) {
             self.compile_incdec_nomatch("postfix:<-->", expr);
         }

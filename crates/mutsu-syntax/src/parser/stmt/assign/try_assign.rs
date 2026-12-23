@@ -101,6 +101,13 @@ pub fn parse_colon_args_with(
 ) -> PResult<'_, Vec<Expr>> {
     let r = &input[1..];
     let (r, _) = ws(r)?;
+    // `.abs: for $a`: an empty list.
+    if r.is_empty()
+        || r.starts_with([';', '}', ')', ']'])
+        || crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma(r)
+    {
+        return Ok((r, Vec::new()));
+    }
     // Raku's list-infix operators are LOOSER than the comma separating the
     // arguments, so `.= new: 10, 20 ... 100` is ONE sequence argument whose seed
     // is the whole comma level — exactly as `(10, 20 ... 100)` in parens. Parsed

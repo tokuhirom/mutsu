@@ -991,7 +991,7 @@ pub(in crate::parser) fn run_unit_begin_value(body: &[Stmt], bare: bool) -> Unit
         && tail_var.as_ref().is_some_and(|name| {
             var_nested || !UNIT_VARS.with(|vars| vars.borrow().iter().any(|(var, _)| var == name))
         });
-    let declares = bare && body.iter().any(|stmt| matches!(stmt, Stmt::VarDecl { .. }));
+    let declares = bare && crate::ast::prefix_phaser_decls::sole_declaration(body).is_some();
     if !crate::compile_time_loader::runs_value_begins_at_parse() || hands_out_var || declares {
         trace_kept(body, nested, "a BEGIN value the loader does not run");
         super::note_unit_compile_time_effect();
@@ -1128,6 +1128,17 @@ fn run_unit_begin_as(body: &[Stmt], bare: bool, as_value: bool, both_forms: bool
             || (crate::parser::in_block_fragment_parse() && !as_value));
     if !candidate {
         trace_kept(body, nested, "a prologue effect precedes it");
+        super::note_unit_compile_time_effect();
+        return UnitBegin::Kept;
+    }
+    // `BEGIN sub foo { ... }` declares a routine of the scope around it.
+    if bare
+        && matches!(
+            crate::ast::prefix_phaser_decls::sole_declaration(body),
+            Some(Stmt::SubDecl { .. })
+        )
+    {
+        trace_kept(body, nested, "it declares a routine");
         super::note_unit_compile_time_effect();
         return UnitBegin::Kept;
     }

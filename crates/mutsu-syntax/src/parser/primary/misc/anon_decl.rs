@@ -112,9 +112,9 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
     let AnonClassClauses {
         mut parents,
         does_roles,
-        parent_args,
+        mut parent_args,
         is_rw: clauses_is_rw,
-        custom_traits: clause_traits,
+        custom_traits: mut clause_traits,
         written,
     } = clauses;
     // Same `also is Parent` / `also is rw` extraction the statement path does:
@@ -127,12 +127,16 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         if crate::parser::stmt::class::stmt_is_also_is_rw(stmt) {
             class_is_rw = true;
             false
-        } else if let Some(parent_name) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
+            clause_traits.push(applied);
+            false
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
+                &mut parent_args,
                 &mut implicit_grammar_parent,
-                parent_name,
+                parent,
             );
             false
         } else {
@@ -303,9 +307,9 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     let AnonClassClauses {
         parents: clause_parents,
         does_roles,
-        parent_args,
+        mut parent_args,
         is_rw: _,
-        custom_traits,
+        mut custom_traits,
         written,
     } = clauses;
     // As in the statement form, Grammar is the parent unless an `is` clause
@@ -326,12 +330,16 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     // named `grammar G { also is Base }.parse(...)` takes.
     let mut body_parents: Vec<String> = Vec::new();
     body.retain(|stmt| {
-        if let Some(parent_name) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
+            custom_traits.push(applied);
+            false
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
+                &mut parent_args,
                 &mut implicit_grammar_parent,
-                parent_name,
+                parent,
             );
             false
         } else {
@@ -387,16 +395,21 @@ pub fn anon_role_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr>
     // postfix left to the caller (#22065).
     if let Some(after) = keyword("role", input)
         && let Ok((after, _)) = ws1(after)
-        && after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && let null_name = after
+            .strip_prefix("::")
+            .is_some_and(|after| ws1(after).is_ok_and(|(after, _)| !after.starts_with(['{', '['])))
+        && (null_name || after.starts_with(crate::parser::helpers::is_raku_identifier_start))
     {
         match crate::parser::stmt::class::role_decl_term(input) {
             Ok((rest, mut stmt)) => {
                 if let Stmt::RoleDecl {
                     is_lexical: lexical,
+                    marks,
                     ..
                 } = &mut stmt
                 {
                     *lexical = is_lexical;
+                    marks.colons |= null_name;
                 }
                 return Ok((rest, Expr::DoStmt(Box::new(stmt))));
             }

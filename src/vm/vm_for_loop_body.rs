@@ -444,7 +444,8 @@ impl Interpreter {
             let immutable_map = matches!(
                 &source_binding_view,
                 Some(ValueView::Hash(d))
-                    if d.declared_type.as_deref() == Some("Map") || d.bare_values
+                    if d.declared_type.as_deref() == Some("Map")
+                        || (d.bare_values && !d.holds_container())
             );
             // A *mutable* QuantHash (MixHash/BagHash/SetHash) source iterated via
             // `.values`/`.kv`/`.pairs` aliases its weights: `$_ = X for $b.values`,
@@ -880,9 +881,11 @@ impl Interpreter {
             self.in_task_root_frame(code),
         );
         // A wholesale assignment to the live source hands this loop the
-        // elements it started with (#22125).
-        let source_registration =
-            live.and_then(super::vm_for_source_detach::ForSourceRegistration::register);
+        // elements it started with (#22125). So does one to a shaped source,
+        // whose leaves are listed up front but aliased by index (#23222).
+        let source_registration = live
+            .or(element_alias.indexed_array())
+            .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
         'for_loop: loop {
             if let Some(reg) = &source_registration
                 && let Some(detached) = reg.take_detached()
@@ -1828,6 +1831,13 @@ impl Interpreter {
                             // earlier element before the producer re-enters; the
                             // source-entry guard must compare the same cell, not
                             // the old by-value snapshot that preceded promotion.
+                            if let Some(reg) = &source_registration
+                                && let Some(detached) = reg.take_detached()
+                                && let ForItemIter::Live { array, .. } = &mut loop_items
+                            {
+                                // Assigned by this very iteration (#23222).
+                                *array = detached;
+                            }
                             let mut resume_items = match (live, &mut loop_items) {
                                 (Some(live_array), current) => {
                                     // A detached source (#22125) is what the

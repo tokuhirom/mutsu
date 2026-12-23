@@ -22,8 +22,8 @@ $object.x = 8;
 is $object.x, 8, 'the group trait remains applied after the RakuAST round trip';
 
 my $defaulted = EVAL(Q[class RakuAstGroupedDefaults { has Numeric ($.x = 9, $.y = 10) }].AST).new;
-is $defaulted.x, Numeric, 'a per-member default stays ignored as in Rakudo';
-is $defaulted.y, Numeric, 'each typed member retains its type-object default';
+is $defaulted.x, 9, 'a member keeps its own default';
+is $defaulted.y, 10, 'and so does the next one';
 
 my $colon-ast = Q[class RakuAstAttributeColon { has Int $.gid: has Str @.m }].AST;
 my $colon-declaration = $colon-ast.statements[0].expression.body.body.statement-list.statements[0].expression;

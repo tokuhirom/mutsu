@@ -17,11 +17,17 @@ impl Interpreter {
         is_temp: bool,
         is_positional: bool,
         vivified: bool,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let raw_container = self.stack.pop().unwrap_or(Value::NIL);
         let container = raw_container.deref_container().descalarize().clone();
-        let is_container = matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_));
+        // A `Buf` element or a QuantHash weight has no container to save; its
+        // value is, and the restore stores it back (#23213).
+        // (`is_positional` is not asked: `$b<a>` on a scalar arrives with it set.)
+        let positional = !crate::runtime::quanthash_elem_ref::is_mutable_quanthash(&container);
+        let by_value = self.element_reference(&container, &key, positional);
+        let is_container = by_value.is_some()
+            || matches!(container.view(), ValueView::Array(..) | ValueView::Hash(_));
         if !is_container {
             // Nothing to address yet: ask the compiled code to save the element
             // again once the assignment has vivified the path. The vivified
@@ -30,7 +36,14 @@ impl Interpreter {
             if !vivified {
                 self.stack.push(Value::TRUE);
             }
-            return;
+            return Ok(());
+        }
+        if let Some(reference) = by_value {
+            self.save_referenced_elements(&reference, is_temp)?;
+            if !vivified {
+                self.stack.push(Value::FALSE);
+            }
+            return Ok(());
         }
         let key = if is_positional && matches!(container.view(), ValueView::Array(..)) {
             self.resolve_whatever_index_for_target(key, Some(&container))
@@ -55,6 +68,27 @@ impl Interpreter {
         if !vivified {
             self.stack.push(Value::FALSE);
         }
+        Ok(())
+    }
+
+    /// Save what `reference` reads (each of the references a slice lists), to
+    /// be stored back through it at scope exit.
+    // Cost: O(1) for one element; O(k) for a slice, k = its elements.
+    fn save_referenced_elements(
+        &mut self,
+        reference: &Value,
+        is_temp: bool,
+    ) -> Result<(), RuntimeError> {
+        if let ValueView::Array(references, _) = reference.view() {
+            for reference in references.iter() {
+                self.save_referenced_elements(reference, is_temp)?;
+            }
+            return Ok(());
+        }
+        let old = self.auto_fetch_proxy(reference)?;
+        self.control
+            .let_saves_push_elem(reference.clone(), Value::NIL, old, is_temp);
+        Ok(())
     }
 }
 

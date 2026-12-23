@@ -142,6 +142,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         unit_mainline,
         owed_arg_masks,
         compound_store_sites,
+        subscript_target_sites,
         declared_in_block,
         reads_args_array,
         reads_args_hash,

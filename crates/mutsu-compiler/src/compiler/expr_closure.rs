@@ -289,6 +289,7 @@ impl Compiler {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
                 elems_exposed: Default::default(),
+                elems_slipped: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),
@@ -807,35 +808,26 @@ impl Compiler {
                     }
             )
         {
-            // A Whatever index is always positional, so the sliced container is
-            // an Array. `type` and `message` mirror what rakudo's exception
-            // carries (`X::Bind::Slice.new(type => Array).message` is
-            // "Cannot bind to Array slice").
+            // `type` is the class of what is subscripted, which the message
+            // names too (`Cannot bind to Array slice`).
             self.compile_expr(&Expr::Call {
                 name: Symbol::intern("die"),
                 args: vec![Expr::MethodCall {
                     target: Box::new(Expr::BareWord("X::Bind::Slice".to_string())),
                     name: Symbol::intern("new"),
-                    args: vec![
-                        Expr::Binary {
-                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "type".to_string(),
-                            ))),
-                            op: TokenKind::FatArrow,
-                            right: Box::new(Expr::BareWord("Array".to_string())),
-                            form: Default::default(),
-                        },
-                        Expr::Binary {
-                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "message".to_string(),
-                            ))),
-                            op: TokenKind::FatArrow,
-                            right: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "Cannot bind to Array slice".to_string(),
-                            ))),
-                            form: Default::default(),
-                        },
-                    ],
+                    args: vec![Expr::Binary {
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str("type".to_string()))),
+                        op: TokenKind::FatArrow,
+                        right: Box::new(Expr::MethodCall {
+                            target: Box::new(target.clone()),
+                            name: Symbol::intern("WHAT"),
+                            args: Vec::new(),
+                            modifier: None,
+                            quoted: false,
+                            sugar: false,
+                        }),
+                        form: Default::default(),
+                    }],
                     modifier: None,
                     quoted: false,
                     sugar: false,
@@ -1172,6 +1164,8 @@ impl Compiler {
                     let i = indices[0] as usize;
                     if i < elements.len() {
                         if let Expr::Var(name) = &elements[i] {
+                            self.compile_unassigned_elements(&elements[..i]);
+                            self.compile_unassigned_elements(&elements[i + 1..]);
                             self.compile_expr(value);
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
                             self.code.emit(OpCode::AssignExpr(name_idx, false));
@@ -1184,7 +1178,9 @@ impl Compiler {
                             // the store writes through it exactly like the
                             // `Expr::Var` case above -- run the declaration
                             // (and its initializer) first for its side effect.
+                            self.compile_unassigned_elements(&elements[..i]);
                             self.compile_stmt(decl_stmt);
+                            self.compile_unassigned_elements(&elements[i + 1..]);
                             self.compile_expr(value);
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
                             self.code.emit(OpCode::AssignExpr(name_idx, false));
@@ -1229,6 +1225,19 @@ impl Compiler {
             self.code.emit(OpCode::IndexAssignGeneric {
                 is_positional: outer_positional,
             });
+        }
+    }
+
+    /// Evaluate for their effects the elements of a list literal that a
+    /// subscript store does not name: `(my $x = 1, my $y = 2)[0] = 5` still
+    /// initializes `$y`, `($x, f())[0] = 5` still calls `f`.
+    // Cost: O(n), n = nodes of `elements`.
+    fn compile_unassigned_elements(&mut self, elements: &[Expr]) {
+        for element in elements {
+            if !matches!(element, Expr::Var(_) | Expr::Literal(_)) {
+                self.compile_expr(element);
+                self.code.emit(OpCode::Pop);
+            }
         }
     }
 
@@ -1324,13 +1333,24 @@ impl Compiler {
     /// Each index maps to an element in the target ArrayLiteral.
     /// Variable elements get assigned; literal elements cause X::Assignment::RO.
     fn compile_list_slice_assign(&mut self, elements: &[Expr], indices: &[i64], value: &Expr) {
+        // The variable an element denotes: one it reads, or one it declares.
+        fn variable(element: &Expr) -> Option<&String> {
+            match element {
+                Expr::Var(name) => Some(name),
+                Expr::DoStmt(stmt) => match stmt.as_ref() {
+                    Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => Some(name),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
         // Check if all indexed elements are variables (for success path)
         // or if any is a literal (for error path — dies-ok test).
         let mut all_vars = true;
         let mut has_literal = false;
         for &i in indices {
             let i = i as usize;
-            if i < elements.len() && !matches!(&elements[i], Expr::Var(_)) {
+            if i < elements.len() && variable(&elements[i]).is_none() {
                 all_vars = false;
                 has_literal = true;
             }
@@ -1339,14 +1359,14 @@ impl Compiler {
         if all_vars {
             // Extract value elements: compile value, then assign each element
             // to the corresponding variable.
-            // First, compute the value into an array.
+            // The list is built first (its declarations and calls run), then
+            // the value is computed into an array.
+            self.compile_unassigned_elements(elements);
             self.compile_expr(value);
             // For each index, extract element and assign to var.
             for (pos, &i) in indices.iter().enumerate() {
                 let i = i as usize;
-                if i < elements.len()
-                    && let Expr::Var(name) = &elements[i]
-                {
+                if let Some(name) = elements.get(i).and_then(variable) {
                     // Dup the value array, index into it, assign to var
                     self.code.emit(OpCode::Dup);
                     let idx = self.code.add_constant(Value::int(pos as i64));

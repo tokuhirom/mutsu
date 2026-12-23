@@ -65,10 +65,24 @@ impl Value {
             {
                 "array"
             }
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) => "List",
             ValueView::Array(..) => "Array",
             // A lazy list presents as `Seq` (gather, closure sequence) or
             // `List`/`Array` (context-tagged); `.isa` follows that same type.
             ValueView::LazyList(_) => crate::value::type_name::value_type_name(self),
+            // A List that still reads its elements from a Seq's core
+            // (`@a.map(...).List`, `$s.cache`) is a List to every type check.
+            ValueView::Seq(ref body)
+                if matches!(
+                    body.view(),
+                    crate::value::SeqView::List | crate::value::SeqView::ItemList
+                ) =>
+            {
+                "List"
+            }
             ValueView::Seq(_) => "Seq",
             ValueView::HyperSeq(_) => "HyperSeq",
             ValueView::RaceSeq(_) => "RaceSeq",
@@ -428,12 +442,15 @@ impl Value {
                     // `(1,2).hyper ~~ Positional` is False), so binding one
                     // to an `@`/`Positional` parameter caches it to a List.
                     ValueView::Array(..)
-                        | ValueView::LazyList(_)
                         | ValueView::Range(_, _)
                         | ValueView::RangeExcl(_, _)
                         | ValueView::RangeExclStart(_, _)
                         | ValueView::RangeExclBoth(_, _)
                         | ValueView::GenericRange { .. }
+                ) || (
+                    // A lazy list is a List or a Seq by its view (`(1...*)`).
+                    matches!(self.view(), ValueView::LazyList(_))
+                        && crate::value::type_name::value_type_name(self) != "Seq"
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)
@@ -511,14 +528,19 @@ impl Value {
             // Sequence` and `~~ PositionalBindFailover` are both False, while
             // `(1,2,3).sort ~~ Sequence` and a `HyperSeq` from `.hyper.map`
             // are both True for both roles).
+            // A Seq core or a lazy list that stands for a List or an Array
+            // (`@a.map(...).List`, `(1...*).List`) answers as that type.
             "Sequence" | "PositionalBindFailover" => {
-                matches!(
+                (matches!(
                     self.view(),
                     ValueView::LazyList(_)
                         | ValueView::Seq(_)
                         | ValueView::HyperSeq(_)
                         | ValueView::RaceSeq(_)
-                ) || matches!(
+                ) && matches!(
+                    crate::value::type_name::value_type_name(self),
+                    "Seq" | "HyperSeq" | "RaceSeq"
+                )) || matches!(
                     self.view(),
                     ValueView::Package(name)
                         if matches!(name.as_str(), "Seq" | "HyperSeq" | "RaceSeq")

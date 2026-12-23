@@ -48,16 +48,17 @@ impl Interpreter {
         named_slurpy_leftovers(method_def, args)
             .iter()
             .all(|(idx, _, value)| {
-                matches!(
-                    self.method_container_arg_classify(true, *idx, value, args.len()),
-                    Some(
-                        MethodContainerBind::Readonly
-                            | MethodContainerBind::Relay
-                            | MethodContainerBind::RelayHeld(_)
-                            | MethodContainerBind::RelayCaptured
-                            | MethodContainerBind::Promote(_)
+                self.named_arg_from_slip(*idx)
+                    || matches!(
+                        self.method_container_arg_classify(true, *idx, value, args.len()),
+                        Some(
+                            MethodContainerBind::Readonly
+                                | MethodContainerBind::Relay
+                                | MethodContainerBind::RelayHeld(_)
+                                | MethodContainerBind::RelayCaptured
+                                | MethodContainerBind::Promote(_)
+                        )
                     )
-                )
             })
     }
 
@@ -74,19 +75,49 @@ impl Interpreter {
         if !method_has_light_named_slurpy(method_def) {
             return;
         }
+        let sources = self.dispatch.pending_call_arg_sources_handle();
+        if let Some(cells) = self.args_with_slip_elements(
+            &method_def.param_defs,
+            args,
+            sources.as_deref().map(Vec::as_slice),
+        ) {
+            args.clone_from_slice(&cells);
+        }
         let arg_count = args.len();
+        let exposed = method_def
+            .param_defs
+            .iter()
+            .any(|pd| pd.elems_exposed && method_named_slurpy_light(pd));
         for (idx, key, value) in named_slurpy_leftovers(method_def, args) {
-            let bind = self.method_container_arg_classify(true, idx, &value, arg_count);
-            // A value or a cell is already what the hash stores.
-            if matches!(
-                bind,
-                Some(MethodContainerBind::Readonly | MethodContainerBind::Relay)
-            ) {
+            if self.named_arg_from_slip(idx) {
                 continue;
+            }
+            let bind = self.method_container_arg_classify(true, idx, &value, arg_count);
+            // A cell is already what the hash stores; a value is too, unless
+            // the body may assign it.
+            match bind {
+                Some(MethodContainerBind::Relay) => continue,
+                Some(MethodContainerBind::Readonly) => {
+                    if exposed && self.readonly_named_source(idx) {
+                        args[idx] = Value::pair(key, Value::bound_element(value));
+                    }
+                    continue;
+                }
+                _ => {}
             }
             let promoted = self.promote_classified_container_arg(bind, true, idx, value);
             args[idx] = Value::pair(key, promoted);
         }
+    }
+
+    /// Whether argument `idx` was read from a variable that holds no container
+    /// (the topic of a loop over values, a sigilless term).
+    // Cost: O(1).
+    fn readonly_named_source(&self, idx: usize) -> bool {
+        self.dispatch
+            .pending_call_arg_sources()
+            .and_then(|sources| sources.get(idx)?.as_deref())
+            .is_some_and(|source| self.named_source_is_readonly(source))
     }
 }
 

@@ -710,7 +710,8 @@ impl Compiler {
                         // later write through the alias still does (rakudo:
                         // `[Any, Any, Any, Any, Any, 9]`).
                         let element_ref =
-                            matches!(elem, Expr::Index { .. }) && !c.suppress_list_var_alias;
+                            matches!(elem, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+                                && !c.suppress_list_var_alias;
                         let saved_autoviv = c.scalar_bind_autovivify;
                         let saved_terminal = c.bind_terminal;
                         let saved_raw_list_elem = c.raw_list_elem_terminal;
@@ -1863,6 +1864,7 @@ impl Compiler {
             Expr::IndexBindValue(rhs) => {
                 // The VM takes the bound value and its source variables; the
                 // sources derive from the RHS.
+                let rhs = rhs.peel_parens();
                 self.compile_call_arg(rhs);
                 self.emit_index_bind_sources(rhs);
                 self.code.emit(OpCode::IndexBindValue);

@@ -15,6 +15,25 @@ impl Compiler {
             .is_some_and(|attr| !attr.is_empty() && !attr.starts_with(['@', '%', '&']))
     }
 
+    /// Mark the next store to `name` as a `:=` rebind in expression context.
+    ///
+    /// A container rebind (`isa-ok (%qh := $t.new), $t`) replaces the whole
+    /// container instead of assigning *into* the current value, which for a
+    /// `%h` holding an immutable Set would wrongly throw "Cannot modify an
+    /// immutable Set". A scalar rebind is a bind too: without its marker
+    /// `SetLocal` treats it as a plain assignment, so `($p := IterationEnd)
+    /// ...; $p =:= IterationEnd` would still see `$p` owning a Scalar.
+    // Cost: O(1).
+    fn emit_rebind_marks(&mut self, name: &str) {
+        if name.starts_with(['@', '%']) {
+            self.code.emit(OpCode::MarkBindContext);
+        } else if !name.starts_with('&') {
+            self.code.emit(OpCode::MarkScalarBindContext);
+        }
+        // Signal rebind context for cleanup of old bind pairs / aliases.
+        self.code.emit(OpCode::MarkRebindContext);
+    }
+
     /// Compile AssignExpr: assignment as expression.
     pub(super) fn compile_expr_assign(&mut self, name: &str, expr: &Expr, is_bind: bool) {
         // Consume the `$.attr OP= v` marker the `Expr::CompoundAssign` arm set for
@@ -38,23 +57,27 @@ impl Compiler {
         // (e.g., `if $_ := $c { }`). We compile it like `Stmt::Assign { op: Bind }`
         // so the old alias is broken and a new one is set up.
         if is_bind {
-            // A container rebind (`@a := ...`, `%h := ...`) in expression context
-            // (e.g. `isa-ok (%qh := $t.new), $t`) must mark the bind so the store
-            // replaces the whole container instead of assigning *into* the current
-            // value — otherwise a `%h` holding an immutable Set wrongly throws
-            // "Cannot modify an immutable Set". Mirrors the `Stmt::Assign` path.
-            if name.starts_with('@') || name.starts_with('%') {
-                self.code.emit(OpCode::MarkBindContext);
-            } else if !name.starts_with('&') {
-                // A scalar rebind is a bind too, as in the `Stmt::Assign`
-                // path: without the marker `SetLocal` treats it as a plain
-                // assignment, so `($p := IterationEnd) ...; $p =:= IterationEnd`
-                // would still see `$p` owning a Scalar.
-                self.code.emit(OpCode::MarkScalarBindContext);
+            let scalar_target = !name.starts_with(['@', '%', '&']);
+            // As in the statement form: parentheses change nothing, and a
+            // declaration runs before the markers its own store would consume,
+            // to be bound as the variable it declares (#23236).
+            let expr = if scalar_target {
+                expr.peel_parens()
+            } else {
+                expr
+            };
+            let declared = Self::scalar_decl_bind_source(name, expr).map(|(decl, declared)| {
+                self.compile_stmt(decl);
+                Expr::Var(declared.to_string())
+            });
+            let expr = declared.as_ref().unwrap_or(expr);
+            let defer_bind_marks = super::body_scans::expr_declares_bound_var(expr);
+            if !defer_bind_marks {
+                self.emit_rebind_marks(name);
             }
-            // Signal rebind context for cleanup of old bind pairs / aliases.
-            self.code.emit(OpCode::MarkRebindContext);
-            if !name.starts_with(['@', '%', '&']) && matches!(expr, Expr::Index { .. }) {
+            if scalar_target
+                && (matches!(expr, Expr::Index { .. }) || Self::is_bind_container_block(expr))
+            {
                 // `($x := @a[0])`: alias the element's own cell, exactly as the
                 // statement form (`Stmt::Assign`'s `scalar_elem_bind`) does.
                 let saved_av = self.scalar_bind_autovivify;
@@ -71,7 +94,15 @@ impl Compiler {
                 {
                     self.register_container_ref_capture_if_free(src);
                 }
+                self.bind_target_direct = scalar_target
+                    && matches!(
+                        expr,
+                        Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
+                    );
                 self.compile_call_arg(expr);
+            }
+            if defer_bind_marks {
+                self.emit_rebind_marks(name);
             }
             self.emit_set_named_var(name);
             // Leave the assigned value on the stack (expression context).
@@ -475,8 +506,13 @@ impl Compiler {
                     body_end: 0,
                     site_id,
                 });
+                // As a `:=` source (`$x := BEGIN { ...; $q }`) the body's tail
+                // hands out its container by itself.
+                let is_bind_source = self.rw_tail_branch;
                 self.compile_block_inline(body);
-                self.emit_begin_tail_container(body);
+                if !is_bind_source {
+                    self.emit_begin_tail_container(body);
+                }
                 self.code.patch_body_end(idx);
             }
             _ => self.compile_block_inline(body),
@@ -667,7 +703,7 @@ impl Compiler {
                 // indices in their normal left-to-right order; the path opcode
                 // performs the chained read and records the path, under the
                 // root's name, for writeback.
-                self.compile_expr(root);
+                self.compile_element_topic_root(root);
                 for (path_index, _) in &path {
                     self.compile_subscript_index(path_index);
                 }
@@ -681,7 +717,7 @@ impl Compiler {
                 return;
             }
             if path_matches {
-                self.compile_expr(root);
+                self.compile_element_topic_root(root);
                 self.compile_subscript_index(index);
                 let container_idx = self.code.add_constant(Value::str(container));
                 self.code.emit(OpCode::TagElementSource {
@@ -969,6 +1005,9 @@ impl Compiler {
                 self.compile_expr(target);
             }
             let single_read = self.code.ops.len() == read_at + 1;
+            let target_kind = is_positional
+                .then(|| self.subscript_target_kind(target, read_at))
+                .flatten();
             self.compile_subscript_index(index);
             // `Array[Int]`: only the runtime knows whether the bareword is a
             // type, whose subscript parameterizes it (#19881, #23159). An
@@ -988,6 +1027,9 @@ impl Compiler {
                 self.emit_lex_import_subscript(is_positional);
                 let index_at = self.code.ops.len();
                 self.code.emit(OpCode::Index { is_positional });
+                if let Some(kind) = target_kind {
+                    self.code.note_subscript_target(index_at, kind);
+                }
                 if fusable_target && single_read {
                     self.code
                         .upvalue_index_candidates

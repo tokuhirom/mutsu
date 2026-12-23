@@ -25,7 +25,7 @@
 
 use super::view::{
     build_type_node, implicit_parameter_type, node_field, split_sigil, type_capture_name,
-    type_capture_node, type_captures_field, unsupported, view_expr,
+    type_capture_node, unsupported, view_expr,
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
@@ -169,7 +169,9 @@ pub(super) fn named_parameter(
         value: RakuAstFieldValue::List(flat.names.into_iter().map(Item::str).collect()),
     });
     if let Some(name) = type_capture_name(pd) {
-        fields.push(type_captures_field(type_capture_node(names, name)?));
+        fields.push(super::type_captures::type_captures_field(
+            type_capture_node(names, name)?,
+        ));
     }
     if !anonymous {
         fields.push(node_field(
@@ -288,6 +290,7 @@ fn bare_level(name: &str, named: bool, like: &ParamDef) -> ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
         target: ParamTarget::of_name(name),

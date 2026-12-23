@@ -41,6 +41,9 @@ impl Interpreter {
         mut scan: impl FnMut(&mut Self, &[Value], bool) -> Result<Option<(usize, Value)>, RuntimeError>,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         let as_cells = Self::promotable_array_len(target).is_some();
+        // A matcher that assigns the array wholesale leaves the scan on the
+        // elements it held (#23222).
+        let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(target.clone()));
         let current_len = |t: &Value| {
             if as_cells {
                 // Re-read per chunk under the node's stripe
@@ -65,17 +68,19 @@ impl Interpreter {
         if from_end {
             let mut hi = current_len(target);
             while hi > 0 {
+                let target = &live.array_or(target);
                 let lo = hi.saturating_sub(chunk);
                 let items = fetch(target, lo, hi);
                 if let Some((i, v)) = scan(self, &items, true)? {
                     return Ok(Some((lo + i, v)));
                 }
-                hi = lo.min(current_len(target));
+                hi = lo.min(current_len(&live.array_or(target)));
                 chunk = chunk.saturating_mul(2);
             }
         } else {
             let mut lo = 0;
             loop {
+                let target = &live.array_or(target);
                 let len = current_len(target);
                 if lo >= len {
                     break;

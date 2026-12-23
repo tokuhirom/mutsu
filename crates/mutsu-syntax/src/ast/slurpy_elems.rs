@@ -20,7 +20,11 @@ const READING_METHODS: [&str; 13] = [
 /// Collects the names, with their sigil, of the `@` and `%` variables with a
 /// use that is not a plain read.
 #[derive(Default)]
-struct Exposed(Vec<String>);
+struct Exposed {
+    names: Vec<String>,
+    /// The `%` variables slipped into a call or list (`|%h`).
+    slipped: Vec<String>,
+}
 
 /// The `@` or `%` variable `expr` reads, itself or one of its elements, with the
 /// subscript of the latter.
@@ -76,14 +80,16 @@ impl Exposed {
 impl<'ast> Visit<'ast> for Exposed {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
-            Expr::ArrayVar(name) => self.0.push(format!("@{name}")),
-            Expr::HashVar(name) => self.0.push(format!("%{name}")),
+            Expr::ArrayVar(name) => self.names.push(format!("@{name}")),
+            Expr::HashVar(name) => self.names.push(format!("%{name}")),
             // `|%h` hands the entries to another call, which binds them.
             Expr::Unary {
                 op: TokenKind::Pipe,
                 expr,
                 ..
-            } if matches!(expr.as_ref(), Expr::HashVar(_)) => {}
+            } if let Expr::HashVar(name) = expr.as_ref() => {
+                self.slipped.push(format!("%{name}"));
+            }
             Expr::Binary {
                 left, op, right, ..
             } if reads_operands(op) => {
@@ -129,7 +135,7 @@ fn fills_with_bare_values(pd: &ParamDef) -> bool {
         && pd.name.starts_with(['@', '%'])
 }
 
-/// Set [`ParamDef::elems_exposed`] on each `*@x` and `*%x` of `params` whose elements
+/// Set [`ParamDef::elems_exposed`] and [`ParamDef::elems_slipped`] on each `*@x` and `*%x` of `params` whose elements
 /// `body` may write or hand out.
 // Cost: O(b + p), b = size of the body, p = parameter count; O(p) without
 // such a parameter.
@@ -145,6 +151,7 @@ pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
         // A name in another position (an assignment target, a
         // `for` source name) is a `String` field the expression walk does not
         // reach, but such a write replaces the whole array.
-        pd.elems_exposed = exposed.0.contains(&pd.name);
+        pd.elems_exposed = exposed.names.contains(&pd.name);
+        pd.elems_slipped = exposed.slipped.contains(&pd.name);
     }
 }

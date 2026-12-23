@@ -383,7 +383,8 @@ fn cannot_meta_error(
 /// The iffy infixes a metaoperator may negate (`X!~~`, `Z!eq`, `X!and`).
 const NEGATABLE_META_BASES: &[&str] = &[
     "~~", "==", "===", "=:=", "<", ">", "<=", ">=", "eq", "ne", "lt", "gt", "le", "ge", "eqv",
-    "%%", "before", "after", "(elem)", "(cont)", "∈", "∋", "&&", "||", "^^", "and", "or", "xor",
+    "%%", "before", "after", "(elem)", "(cont)", "∈", "∋", "(<)", "(>)", "(<=)", "(>=)", "(==)",
+    "⊂", "⊃", "⊆", "⊇", "≡", "&&", "||", "^^", "and", "or", "xor",
 ];
 
 /// Parse meta operator: R-, X+, Zcmp, R[+], Z[~], R[R[R-]], RR[R-], etc.
@@ -399,6 +400,13 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
         "X"
     } else if input.starts_with('Z') {
         "Z"
+    } else if input.starts_with("!R") {
+        // `1 !R== 2`: the negation of a reversed iffy infix (#23182).
+        let (meta, op, len) = parse_meta_op(&input[1..])?;
+        let base = op.trim_start_matches('R');
+        return NEGATABLE_META_BASES
+            .contains(&base)
+            .then(|| ("!".to_string(), format!("{meta}{op}"), 1 + len));
     } else {
         return None;
     };
@@ -590,7 +598,12 @@ fn strip_sequence_op_plain(input: &str) -> Option<(&str, TokenKind, &str)> {
         Some((rest, TokenKind::DotDotDotCaret, "...^"))
     } else if let Some(rest) = input.strip_prefix("…^") {
         Some((rest, TokenKind::DotDotDotCaret, "…^"))
-    } else if input.starts_with("...") && !input.starts_with("....") {
+    } else if input.starts_with("...")
+        // `1....chars` is `1 ... .chars` (#23182).
+        && !input[3..]
+            .strip_prefix('.')
+            .is_some_and(|after| !after.starts_with(crate::parser::helpers::is_raku_identifier_start))
+    {
         Some((&input[3..], TokenKind::DotDotDot, "..."))
     } else if let Some(rest) = input.strip_prefix("…") {
         Some((rest, TokenKind::DotDotDot, "…"))

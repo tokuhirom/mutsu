@@ -61,6 +61,17 @@ impl Interpreter {
             return Ok(());
         }
 
+        // `Any:U.AT-POS` takes one index.
+        if is_positional
+            && let Some(name) = target.package_symbol()
+            && !dims.iter().any(dim_is_multi)
+        {
+            return Err(crate::vm::vm_type_subscript::multi_dim_type_object_error(
+                name,
+                dims.len(),
+            ));
+        }
+
         // A role-punned Positional value is represented as a Mixin and does
         // not expose its storage to the ordinary array-walking reader.  Its
         // AT-POS method is the source of truth, including for a DataFrame-like
@@ -1187,6 +1198,14 @@ impl Interpreter {
         // descends (a flat pre-pass mis-resolves a deeper `*`/slice — it would
         // use the outermost length, not the inner container's).
         let target_val = self.env().get(&var_name).cloned().unwrap_or(Value::NIL);
+        let protocol = if is_positional {
+            "ASSIGN-POS"
+        } else {
+            "ASSIGN-KEY"
+        };
+        let storage = self.storage_behind_subscript(&target_val, is_positional, protocol);
+        let into_storage = storage.is_some();
+        let target_val = storage.unwrap_or(target_val);
         let resolved_dims = self.resolve_multidim_indices_for_assign(&target_val, &dims)?;
 
         // Check if target is a shaped array - use bounds-checked assignment.
@@ -1234,6 +1253,25 @@ impl Interpreter {
         }
         let mut assigned_values = Vec::new();
         let assigned_values_ref = &mut assigned_values;
+        if into_storage {
+            // The elements of an `is Array` / `is Hash` instance: `target_val`
+            // is a handle on its storage, which the store writes in place.
+            let mut container = target_val;
+            self.multi_dim_assign(
+                &mut container,
+                &dims,
+                assign_value,
+                is_positional,
+                assigned_values_ref,
+            )?;
+            self.stack
+                .push(if is_slice_assignment && assigned_values.len() > 1 {
+                    Value::array(assigned_values)
+                } else {
+                    value
+                });
+            return Ok(());
+        }
         self.mutate_named_container(code, &var_name, !is_shaped, move |slf, container| {
             if is_shaped {
                 // For shaped arrays, use bounds-checked assignment

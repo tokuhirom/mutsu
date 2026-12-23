@@ -453,9 +453,39 @@ impl Interpreter {
                 && cf.fingerprint == *cached_fp
             {
                 let base = self.stack.len() - arity_usize;
+                let sources = super::vm_light_named_slurpy::has_light_named_slurpy(cf)
+                    .then_some(arg_sources_idx)
+                    .flatten()
+                    .and_then(|idx| super::vm_call_helpers::decoded_arg_sources(code, idx));
+                // Neither has the bind a fallback of its own once the names
+                // are out of band: a `@a` given a `Seq` and a `*%o` given a
+                // variable's container take the binder from here.
                 // An out-of-band value for a `:@x!` is no container (those are
                 // guarded below), so only the binder can judge it.
+                // A user-typed or coercing parameter the light bind cannot
+                // take is refused here: past this point the named values have
+                // lost their names.
                 let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+                    || cf.named_call_plan.as_deref().is_some_and(|plan| {
+                        !self.light_nominal_named_args_admitted(
+                            cf,
+                            plan,
+                            &self.stack[base..],
+                            Some(spec),
+                        )
+                    })
+                    || (cf.aggregate_positional_params != 0
+                        && !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                            cf,
+                            &self.stack[base..],
+                            Some(spec),
+                        ))
+                    || !super::vm_light_named_slurpy::light_named_slurpy_args_admitted(
+                        cf,
+                        &self.stack[base..],
+                        Some(spec),
+                        sources.as_deref().map(|decode| decode.names.as_slice()),
+                    )
                     || self.stack[base..].iter().any(|v| {
                         fn is_guarded(v: &Value) -> bool {
                             matches!(

@@ -211,6 +211,7 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
                     elems_exposed: Default::default(),
+                    elems_slipped: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
                     trait_host: Default::default(),
@@ -257,6 +258,7 @@ pub fn parse_optional_role_type_params(input: &str) -> PResult<'_, (Vec<String>,
                         implicit_invocant: Default::default(),
                         does_target: Default::default(),
                         elems_exposed: Default::default(),
+                        elems_slipped: Default::default(),
                         spans: Default::default(),
                         trait_host: Default::default(),
                         type_capture: None,
@@ -341,7 +343,15 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     let rest = keyword(kw, input).ok_or_else(|| PError::expected("role declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = match rest.strip_prefix("::") {
+        // `role :: does Callable { }`: the null name.
+        Some(after)
+            if as_term && !after.starts_with(crate::parser::helpers::is_raku_identifier_start) =>
+        {
+            (after, crate::parser::next_anon_role_name())
+        }
+        _ => qualified_ident(rest)?,
+    };
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
     let (mut rest, (mut type_params, mut type_param_defs)) = parse_optional_role_type_params(rest)?;
@@ -366,7 +376,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             mut role_is_rw,
             is_export,
             export_tags,
-            custom_traits,
+            mut custom_traits,
             written,
         },
     ) = header::parse(name_start, rest)?;
@@ -420,21 +430,24 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     });
     // `also is Parent;` in the role body is the header's `role R is Parent`
     // (Gnome::Gio::EmblemedIcon: `unit role ...; also is Gnome::GObject::Object;`).
-    let mut also_parents: Vec<String> = Vec::new();
+    let mut also_parents = Vec::new();
     body.retain(|stmt| {
-        if let Some(parent) = stmt_also_is_parent(stmt) {
+        if let Some(applied) = super::stmt_also_is_trait(stmt) {
+            custom_traits.push(applied);
+            false
+        } else if let Some(parent) = stmt_also_is_parent(stmt) {
             also_parents.push(parent);
             false
         } else {
             true
         }
     });
-    for parent in also_parents.into_iter().rev() {
+    for (parent, args) in also_parents.into_iter().rev() {
         body.insert(
             0,
             Stmt::DoesDecl {
                 name: Symbol::intern(&parent),
-                args: None,
+                args,
                 from_is: true,
                 also: false,
             },

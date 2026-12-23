@@ -19,14 +19,25 @@ impl Interpreter {
     /// Snapshot a list's elements to plain VALUES (see `OpCode::DecontListElems`).
     /// Reads each element through its `ContainerRef` cell and descalarizes it, so
     /// a list-assignment RHS is fully decontainerized into a value buffer before
-    /// any LHS container is written.
-    pub(super) fn exec_decont_list_elems_op(&mut self) {
-        let val = self.stack.pop().unwrap();
-        let items = crate::runtime::value_to_list(&val)
-            .into_iter()
-            .map(|e| e.into_deref().into_descalarized())
-            .collect::<Vec<_>>();
+    /// any LHS container is written. A `Proxy` element (a `Buf` element or a
+    /// QuantHash weight a list literal took by reference, #23213) is FETCHed
+    /// for the same reason: `($b[0], $b[1]) = ($b[1], $b[0])` swaps.
+    // Cost: O(e), e = elements, plus the FETCH of each Proxy.
+    pub(super) fn exec_decont_list_elems_op(&mut self) -> Result<(), RuntimeError> {
+        let val = self.stack.pop().unwrap_or(Value::NIL);
+        let mut items = crate::runtime::value_to_list(&val);
+        for item in &mut items {
+            let value = std::mem::replace(item, Value::NIL)
+                .into_deref()
+                .into_descalarized();
+            *item = if value.is_proxy_value() {
+                self.auto_fetch_proxy(&value)?
+            } else {
+                value
+            };
+        }
         self.stack.push(Value::real_array(items));
+        Ok(())
     }
 
     /// `MakeSlip` on the entry `depth` below the stack top (`MakeSlipAt`).
@@ -45,6 +56,10 @@ impl Interpreter {
     pub(super) fn exec_array_element_cells_op(&mut self, depth: usize) {
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
+        // An `is Array` instance's elements are its storage's.
+        let operand =
+            crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
+                .unwrap_or(operand);
         if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
         }

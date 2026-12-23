@@ -17,6 +17,7 @@
 
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STORES, SpecBody};
 use super::vm_spec_exec::{RunEnd, SpecRun};
+use super::vm_spec_target::SpecTarget;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -64,7 +65,7 @@ impl Drop for SpecStores {
 
 impl SpecStores {
     // Cost: O(1).
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             len: 0,
             items: std::mem::ManuallyDrop::new(std::array::from_fn(|_| (u32::MAX, Value::NIL))),
@@ -132,8 +133,12 @@ impl Interpreter {
         let spec = match plan.spec.get() {
             Some(spec) => spec?,
             None if settled => plan.spec.get_or_compile(|| {
-                let compiled =
-                    super::vm_spec_body::SpecBody::compile(def, cc, body_code, plan.owner, args);
+                let compiled = super::vm_spec_body::SpecBody::compile(
+                    SpecTarget::method(plan),
+                    cc,
+                    body_code,
+                    args,
+                );
                 match &compiled {
                     Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
                     None => {
@@ -185,10 +190,12 @@ impl Interpreter {
         }
         let mut stores = SpecStores::new();
         let run = SpecRun {
+            upvalues: &[],
             spec,
-            plan,
+            target: SpecTarget::method(plan),
             cc,
             body: body_code,
+            fns: def.compiled_fns.as_deref(),
             receiver: target,
             args,
         };
@@ -288,14 +295,15 @@ impl Interpreter {
     /// parameterized type. With `SpecBody::kinds_fix_arg_gate`, one passing
     /// argument gate holds for every later call with the same entry kinds.
     // Cost: O(p), p = parameters.
-    fn param_types_fix_arg_gate(&self, def: &crate::runtime::MethodDef) -> bool {
+    pub(super) fn param_types_fix_arg_gate(&self, def: &crate::runtime::MethodDef) -> bool {
         let subsets = &self.types.registry().subsets;
         def.param_defs.iter().enumerate().all(|(idx, pd)| {
             super::vm_type_default_param::type_default_site(def, idx).is_none()
                 && pd.where_constraint.is_none()
                 && pd.type_constraint.as_deref().is_none_or(|t| {
                     let root = t.split(':').next().unwrap_or(t);
-                    !t.contains(['(', '[', '{']) && !subsets.contains_key(root)
+                    // `UInt` looks at the value.
+                    !t.contains(['(', '[', '{']) && root != "UInt" && !subsets.contains_key(root)
                 })
         })
     }
@@ -309,11 +317,17 @@ impl Interpreter {
     pub(super) fn spec_return_value(
         &mut self,
         spec: &SpecBody,
-        plan: &super::vm_method_call_plan::MethodCallPlan,
+        target: SpecTarget<'_>,
         cc: &CompiledCode,
         v: Value,
     ) -> Option<Value> {
         use super::vm_spec_body::{SpecReturn, kind_fixes_type_check};
+        // A sub's frame decides whether a returned container reaches the
+        // caller or its value does (ADR-20111).
+        if !target.receiver && matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_))
+        {
+            return None;
+        }
         match spec.ret {
             SpecReturn::Plain => return Some(v),
             SpecReturn::Nil => return Some(Value::NIL),
@@ -323,7 +337,7 @@ impl Interpreter {
         if spec.ret_kinds.iter().any(|k| k.load(Relaxed) == kind) {
             return Some(v);
         }
-        let root = plan
+        let root = target
             .def
             .return_type
             .as_deref()
@@ -334,7 +348,7 @@ impl Interpreter {
             return None;
         }
         let checked = self
-            .finalize_planned_return(cc, &plan.def, plan.owner, Ok(v))
+            .finalize_planned_return(cc, target.def, target.owner, Ok(v))
             .ok()?;
         if let Some(free) = spec.ret_kinds.iter().find(|k| k.load(Relaxed) == 0) {
             free.store(kind, Relaxed);

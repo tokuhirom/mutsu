@@ -36,7 +36,7 @@ impl Interpreter {
     /// omitted parameter whose default has to be computed.
     // Cost: O(a), a = arguments (the last-wins key scan).
     pub(super) fn spec_named_param(&mut self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
-        let def = run.plan.def.as_ref();
+        let def = run.target.def;
         let pd = def.param_defs.get(idx)?;
         let plan = def.named_fast(idx)?;
         match crate::vm::vm_named_param_keys::named_arg_value(pd, run.args) {

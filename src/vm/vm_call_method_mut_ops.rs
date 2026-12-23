@@ -757,6 +757,11 @@ impl Interpreter {
             && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
         {
             held
+        } else if target.is_package_value()
+            && crate::builtins::method_table::appends_elements(method)
+            && !target_name.is_empty()
+        {
+            self.vivify_append_receiver(code, target_name_idx, target)?
         } else {
             target
         };
@@ -862,12 +867,12 @@ impl Interpreter {
         // shadowing user class, a rebound name) unwraps to the plain value —
         // identical to an untagged compile.
         let mut args = if has_varref {
-            let native_pair_new = self.constructs_native_pair(method, &target);
+            let holds_arg_containers = self.constructs_native_container_holder(method, &target);
             args.into_iter()
                 .map(|a| match a.view() {
                     ValueView::VarRef { name, value, .. } => {
                         let inner = value.clone();
-                        if native_pair_new {
+                        if holds_arg_containers {
                             let slot_hint = a.varref_slot();
                             // `box_type_objects`, exactly as the fat-arrow
                             // `MakePair` path does: an UNINITIALIZED declared
@@ -1438,6 +1443,8 @@ impl Interpreter {
                             // list while the non-mut `CallMethod` path (which
                             // delegates unconditionally) returned the elements.
                             | "list"
+                            | "eager"
+                            | "cache"
                             | "Array"
                             | "Seq"
                             | "Slip"
@@ -1495,6 +1502,11 @@ impl Interpreter {
                             .iter()
                             .any(|n| Self::is_positional_base(n))
                     {
+                        if let Some(own) = Self::positional_subclass_as_list(&target, method, &args)
+                        {
+                            self.stack.push(own);
+                            return Ok(());
+                        }
                         // A subclass that overrides `iterator` decides every
                         // method raku defines through the Iterable protocol, so
                         // those answer from what the override yields (twins in

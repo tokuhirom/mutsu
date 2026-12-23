@@ -50,8 +50,54 @@ impl Compiler {
                     && !matches!(target.as_ref(), Expr::BareWord(name)
                         if name != "self" && !self.local_map.contains_key(name))
             }
+            // `for @a[0; 1]`, `for %h{'a'; 'b'}` (#23213).
+            Expr::MultiDimIndex { dimensions, .. } => {
+                !dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
+            }
             _ => false,
         }
+    }
+
+    /// The target, index and kind of a slice the loop source `iterable` takes
+    /// of a value (`$x[0, 1]`, `(@a[1..2])`, `$h{*}`), whose elements the loop
+    /// may write. Not a type name's parameterization, nor `%h{*}` and
+    /// `%h<a b>`, which have their own lanes.
+    // Cost: O(d), d = parentheses around `iterable`.
+    fn loop_slice_through_expression<'e>(
+        &self,
+        iterable: &'e Expr,
+    ) -> Option<(&'e Expr, &'e Expr, bool)> {
+        let Expr::Index {
+            target,
+            index,
+            is_positional,
+            ..
+        } = iterable.peel_parens()
+        else {
+            return None;
+        };
+        let names_type = matches!(target.as_ref(), Expr::BareWord(name)
+            if name != "self" && !self.local_map.contains_key(name));
+        let is_slice = if *is_positional {
+            Self::for_index_is_slice(index)
+        } else {
+            matches!(index.as_ref(), Expr::Whatever) && !matches!(target.as_ref(), Expr::HashVar(_))
+        };
+        (is_slice && !names_type).then_some((target, index, *is_positional))
+    }
+
+    /// Compile the subscript `element` for the container it names: the
+    /// element's own, the deferred token of a missing element, or the bare
+    /// value of an immutable List.
+    // Cost: O(n), n = nodes of `element`.
+    pub(super) fn compile_element_reference(&mut self, element: &Expr) {
+        let saved_autovivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
+        let saved_terminal = std::mem::replace(&mut self.bind_terminal, true);
+        let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
+        self.compile_expr(element);
+        self.scalar_bind_autovivify = saved_autovivify;
+        self.bind_terminal = saved_terminal;
+        self.raw_list_elem_terminal = saved_raw_list_elem;
     }
 
     /// Compile an [`Self::is_element_loop_source`] source: read the element as
@@ -60,13 +106,7 @@ impl Compiler {
     /// `OpCode::ForElementSource` make the loop's list of what was read.
     // Cost: O(n), n = nodes of `iterable`.
     fn compile_element_loop_source(&mut self, iterable: &Expr) {
-        let saved_autovivify = std::mem::replace(&mut self.scalar_bind_autovivify, true);
-        let saved_terminal = std::mem::replace(&mut self.bind_terminal, true);
-        let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
-        self.compile_expr(iterable);
-        self.scalar_bind_autovivify = saved_autovivify;
-        self.bind_terminal = saved_terminal;
-        self.raw_list_elem_terminal = saved_raw_list_elem;
+        self.compile_element_reference(iterable);
         let name = self
             .interpolation_part_name(iterable)
             .map(|name| self.code.add_constant(Value::str(name.resolve())));
@@ -76,8 +116,29 @@ impl Compiler {
     /// Whether a multi-dimensional subscript's dimension is written as a slice
     /// (`*`, an index list, a range).
     // Cost: O(1).
-    fn multidim_dim_is_slice_syntax(dim: &Expr) -> bool {
+    pub(super) fn multidim_dim_is_slice_syntax(dim: &Expr) -> bool {
         matches!(dim, Expr::Whatever | Expr::ArrayLiteral(_)) || Self::for_index_is_slice(dim)
+    }
+
+    /// The declaration and the name of the scalar that a loop's source declares
+    /// (`for (my $q = 7) {...}`, `for my $ = 7 {...}`): the loop's one item is
+    /// that variable's container.
+    // Cost: O(p), p = the parentheses around the source.
+    fn for_declared_scalar_source(iterable: &Expr) -> Option<(&Stmt, &String)> {
+        let Expr::DoStmt(stmt) = iterable.peel_parens() else {
+            return None;
+        };
+        match stmt.as_ref() {
+            Stmt::VarDecl {
+                name,
+                is_state: false,
+                is_our: false,
+                constant: None,
+                bind: None,
+                ..
+            } if !name.starts_with(['@', '%', '&']) => Some((stmt.as_ref(), name)),
+            _ => None,
+        }
     }
 
     /// Compile a `for` construct in either position.
@@ -94,6 +155,18 @@ impl Compiler {
             rewritten = body;
             ForParts {
                 body: &rewritten,
+                ..parts
+            }
+        } else {
+            parts
+        };
+        // `for (my $q = 7) {...}` loops over the declared variable itself.
+        let declared;
+        let parts = if let Some((decl, name)) = Self::for_declared_scalar_source(parts.iterable) {
+            self.compile_stmt(decl);
+            declared = Expr::Var(name.clone());
+            ForParts {
+                iterable: &declared,
                 ..parts
             }
         } else {
@@ -381,6 +454,21 @@ impl Compiler {
                 is_positional: true,
                 raw_list_elem: false,
             });
+        } else if let Some((target, index, is_positional)) =
+            self.loop_slice_through_expression(&normalized_iterable)
+            && (param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body)
+                || has_rw && !has_copy)
+        {
+            // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
+            // same for a slice of anything else that holds elements (#23213).
+            self.compile_expr(target);
+            self.compile_expr(index);
+            self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
+                is_positional,
+                raw_list_elem: true,
+            });
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
@@ -404,6 +492,11 @@ impl Compiler {
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
             self.compile_expr(&normalized_iterable);
             if writes_items {
+                if let Some(op @ OpCode::MakeArray(_)) = self.code.ops.last_mut()
+                    && let OpCode::MakeArray(n) = *op
+                {
+                    *op = OpCode::MakeArrayOfRefs(n);
+                }
                 self.mark_trailing_slip_as_cells(&normalized_iterable);
             }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`

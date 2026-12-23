@@ -888,7 +888,7 @@ pub(super) fn hash_live_pairs(
     if gc.bare_values || gc.declared_type.as_deref() == Some("Map") {
         return gc
             .iter()
-            .map(|(k, v)| Value::value_pair(gc.typed_key(k), v.clone()))
+            .map(|(k, v)| Value::value_pair(gc.typed_key(k), v.clone().without_readonly_cell()))
             .collect();
     }
     // ADR-0021 I2: data-minted pairs default positional.

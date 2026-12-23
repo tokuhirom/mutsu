@@ -363,6 +363,10 @@ impl Interpreter {
                     crate::runtime::utils::value_to_list(&t)
                 };
                 Value::real_array(items)
+            } else if subscript_is_positional == Some(true) && t.package_symbol().is_some() {
+                // A type object has no elements: `$t[0]:p` is `()`. A missing
+                // one reads as `Any`, as an empty Array's does.
+                Value::real_array(Vec::new())
             } else if subscript_is_positional == Some(true)
                 && t.is_one_element_under_positional_subscript()
             {
@@ -788,7 +792,7 @@ impl Interpreter {
                     "kv" => Value::array(vec![key, value]),
                     "p" => Value::value_pair(key, value),
                     "k" => key,
-                    "v" => value,
+                    "v" => value.without_readonly_cell(),
                     _ => Value::NIL,
                 });
             }
@@ -1112,7 +1116,7 @@ fn format_adverb_rows(
             "kv" => Value::array(vec![key, value]),
             "p" => Value::value_pair(key.descalarize().clone().deitemize_for_sigil_bind(), value),
             "k" => key,
-            "v" => value,
+            "v" => value.without_readonly_cell(),
             _ => Value::NIL,
         };
     }

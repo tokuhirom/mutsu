@@ -85,6 +85,8 @@ impl Interpreter {
             && let Some(target) = self.stack.get(self.stack.len() - 2)
             && vivify_target_is_location(target)
         {
+            let (target, index) = (target.clone(), self.stack.last().cloned());
+            self.vivify_typed_cell(&target, is_positional, index.as_ref())?;
             self.exec_index_autovivify_lazy_op(false, is_positional)?;
             if let Some(location) = self.stack.last().cloned() {
                 self.vivify_typed_hole(&location)?;
@@ -216,10 +218,20 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
+        // element's container creates it, and `$x`'s, on its first write.
+        let undefined_root = self.stack.len() >= 2
+            && super::vm_given_topic_alias::holds_undefined_container(
+                &self.stack[self.stack.len() - 2],
+            );
+        if undefined_root && self.index_arg_callee_binds_container(code, mark) {
+            return self.exec_index_autovivify_lazy_op(true, mark.is_positional);
+        }
         if self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)
                 .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))
+                .or_else(|| self.take_element_reference(mark.is_positional))
         {
             // Scoped to ONE subscript dispatch; consume it here too so producing
             // a cell instead cannot leak the suppression onto the next one.

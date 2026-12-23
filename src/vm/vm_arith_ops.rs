@@ -127,7 +127,7 @@ impl Interpreter {
         // Native candidates remain overridable by a user-declared infix. Put
         // the operands back and use the ordinary path so its junction and
         // dispatch semantics stay unchanged.
-        if self.user_infix_override(op_name) {
+        if self.plain_infix_override(op_name) {
             self.stack.push(left);
             self.stack.push(right);
             match op {
@@ -233,6 +233,17 @@ impl Interpreter {
             return false;
         }
         self.user_infix_override_probe(canon)
+    }
+
+    /// [`Self::user_infix_override`] for two plain core operands (numbers,
+    /// strings, or a scalar container of one): whether a user candidate could
+    /// take them. A program whose operators all need an instance of a user
+    /// class (`Interpreter::note_infix_decl`) answers from one load.
+    // Cost: O(1), as `user_infix_override`.
+    #[inline]
+    pub(crate) fn plain_infix_override(&self, canon: &str) -> bool {
+        super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0
+            && self.user_infix_override(canon)
     }
 
     #[inline(never)]
@@ -386,7 +397,7 @@ impl Interpreter {
         // A user-declared `infix:<+>` sub can override even native Int/Num
         // addition (roast S06-operator-overloading/infix.t), so the native
         // fast paths below must be skipped whenever one is in scope.
-        let has_override = self.user_infix_override("infix:<+>");
+        let has_override = self.plain_infix_override("infix:<+>");
         // Fast path: Int + Int (most common case in numeric loops)
         if !has_override
             && let Some(a) = left.as_int()
@@ -473,7 +484,7 @@ impl Interpreter {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A user `infix:<->` overrides the native fast paths, same as `+`.
-        let has_override = self.user_infix_override("infix:<->");
+        let has_override = self.plain_infix_override("infix:<->");
         // Fast path: Int - Int
         if !has_override
             && let Some(a) = left.as_int()
@@ -553,7 +564,7 @@ impl Interpreter {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A user `infix:<*>` overrides the native fast paths, same as `+`.
-        let has_override = self.user_infix_override("infix:<*>");
+        let has_override = self.plain_infix_override("infix:<*>");
         // Fast path: Int * Int
         if !has_override
             && let Some(a) = left.as_int()
@@ -635,7 +646,7 @@ impl Interpreter {
     pub(super) fn exec_div_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let has_override = self.user_infix_override("infix:</>");
+        let has_override = self.plain_infix_override("infix:</>");
         // Fast path: a plain Rat/Int pair whose result fits an i64 Rat (#19312).
         // No junction, Range instance or bridge coercion applies to it, and
         // only a result that does not fit consults `$*RAT-OVERFLOW`, so the
@@ -694,7 +705,7 @@ impl Interpreter {
         if let Some(a) = left.as_int()
             && let Some(b) = right.as_int()
             && b != 0
-            && !self.user_infix_override("infix:<%>")
+            && !self.plain_infix_override("infix:<%>")
         {
             self.stack
                 .push(Value::int(crate::builtins::arith::int_mod_i64(a, b)));
@@ -727,7 +738,7 @@ impl Interpreter {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A user `infix:<**>` overrides the native fast path, same as `+`.
-        let has_override = self.user_infix_override("infix:<**>");
+        let has_override = self.plain_infix_override("infix:<**>");
         // Fast path: Int ** small non-negative Int
         if !has_override
             && let Some(base) = left.as_int()

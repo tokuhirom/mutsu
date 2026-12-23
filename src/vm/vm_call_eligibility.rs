@@ -426,6 +426,17 @@ fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast:
                 .is_some_and(|chunks| chunks.default_chunk.is_some()))
 }
 
+/// Whether parameter `i` is a `*%o` the light named-call plan fills.
+// Cost: O(1).
+fn light_plan_fills_named_slurpy(cf: &CompiledFunction, i: usize) -> bool {
+    matches!(
+        cf.named_call_plan
+            .as_deref()
+            .and_then(|plan| plan.params.get(i)),
+        Some(crate::opcode::LightParamBind::NamedSlurpy { .. })
+    )
+}
+
 fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
     plain_scalar_rename_chain(pd, false)
 }
@@ -523,12 +534,18 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
         // the positional-light path (#17497).
         && (!cf.has_inner_subs || cf.inner_subs_are_closures)
         && !cf.param_defs.is_empty()
-        && cf.param_defs.iter().any(|pd| pd.named)
+        && (cf.param_defs.iter().any(|pd| pd.named)
+            || super::vm_light_named_slurpy::has_light_named_slurpy(cf))
         // A `$self` parameter binds the reserved `LEX_SELF` lexical, which
         // the light named bind (keyed by the parameter's own name) cannot
         // reach; the general binder does.
         && !cf.param_defs.iter().any(|pd| pd.declares_self_lexical())
         && cf.param_defs.iter().enumerate().all(|(i, pd)| {
+            // A plain `*%o`, whose Hash the light bind fills when the call's
+            // arguments admit it (`light_named_slurpy_args_admitted`).
+            if light_plan_fills_named_slurpy(cf, i) {
+                return true;
+            }
             // A named default the light plan binds itself: a rename's
             // constant, or one its prologue evaluates in the callee frame.
             let planned_default = light_named_default_planned(cf, i, pd);
@@ -545,11 +562,14 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 && !pd.double_slurpy
                 && (pd.default.is_none()
                     || named_fast.as_ref().is_some_and(|fill| fill.is_some())
-                    // A default that is an earlier positional (`:$t = $n`)
+                    // A default that is an earlier parameter (`:$t = $n`)
                     // binds that slot's value, checked like a passed one.
                     || (named_fast.is_some()
-                        && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
-                            .is_some())
+                        && matches!(
+                            cf.named_call_plan.as_deref().and_then(|plan| plan.params.get(i)),
+                            Some(crate::opcode::LightParamBind::Named(npb))
+                                if npb.fill_from_slot.is_some()
+                        ))
                     || planned_default)
                 && pd.code_signature.is_none()
                 && !pd.sigilless
@@ -606,10 +626,13 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // `is_positional_light_call_eligible`).
                 !pd.optional_marker
                     && pd.sub_signature.is_none()
-                    && pd
+                    && (pd
                         .type_constraint
                         .as_deref()
                         .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
+                        // A user type or a core container type, answered per
+                        // call (`light_nominal_named_args_admitted`).
+                        || light_nominal_param_ok(cf, i))
                     // A plain `@x`/`%x` binds the caller's container when
                     // the call's argument admits it
                     // (`named_light_aggregate_args_admitted`).
@@ -833,7 +856,14 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
             !pd.named
                 && (pd.where_constraint.is_none()
                     || (where_verified && !pd.where_is_regex_match()))
-                && !pd.slurpy
+                // A plain trailing `*@r`/`*%o` is packed into its aggregate
+                // before the bind (`pack_light_slurpies`).
+                && (!pd.slurpy
+                    || (i < 64
+                        && cf.aggregate_positional_params & (1u64 << i) != 0
+                        && cf.param_local_slots.as_ref().is_some_and(|slots| {
+                            slots.len() == cf.param_defs.len()
+                        })))
                 && !pd.double_slurpy
                 && pd.code_signature.is_none()
                 // A sigilless `\x` binds through
@@ -1003,7 +1033,7 @@ pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
 /// Whether this call of a routine the named light path serves by shape
 /// ([`is_light_call_eligible`]) must take the general binder for its
 /// arguments: a plain `:@x!` / `:%x!` is given a value that is not a container
-/// the light bind may share, or
+/// the light bind may share, a `*%o` would collect a variable's container, or
 /// an `@`/`%` *variable* is passed by name to a plain readonly
 /// scalar `$` *named* param (`sub f(:$n) { $n.push }` called as
 /// `f(n => @a)`). Raku binds the same mutable container; the slot-only
@@ -1019,7 +1049,14 @@ pub(super) fn named_light_call_needs_binder(
     args: &[Value],
     arg_sources: Option<&[Option<String>]>,
 ) -> bool {
-    if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args) {
+    if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+        || !super::vm_light_named_slurpy::light_named_slurpy_args_admitted(
+            cf,
+            args,
+            None,
+            arg_sources,
+        )
+    {
         return true;
     }
     let Some(sources) = arg_sources else {

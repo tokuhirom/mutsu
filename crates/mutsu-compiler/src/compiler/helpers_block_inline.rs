@@ -320,6 +320,12 @@ impl Compiler {
     // Cost: as compiling the body.
     pub(super) fn compile_modifier_body_value(&mut self, stmts: &[Stmt]) {
         if let [Stmt::Expr(expr)] = stmts {
+            if std::mem::take(&mut self.rw_tail_branch)
+                && self.return_rw_container_name(expr).is_some()
+            {
+                self.compile_return_rw_arg(expr);
+                return;
+            }
             self.compile_expr(expr);
         } else {
             self.compile_block_inline(stmts);
@@ -329,6 +335,8 @@ impl Compiler {
     /// [`Compiler::compile_block_inline`] for a caller that has already
     /// opened the block's import scope itself.
     pub(super) fn compile_block_inline_body(&mut self, stmts: &[Stmt]) {
+        // The block is a `:=` source: only its own tail hands out a container.
+        let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         let saved = self.push_dynamic_scope_lexical();
         if stmts.is_empty() {
             self.code.emit(OpCode::LoadNil);
@@ -364,6 +372,27 @@ impl Compiler {
             if is_last {
                 let stmt = self.strip_tail_labels(stmt);
                 match stmt {
+                    // `$x := do { my $q = 5; $q }` binds `$q`'s own container.
+                    Stmt::Expr(expr)
+                        if rw_branch && self.return_rw_container_name(expr).is_some() =>
+                    {
+                        self.compile_return_rw_arg(expr);
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
+                    Stmt::VarDecl {
+                        name,
+                        is_state: false,
+                        is_our: false,
+                        constant: None,
+                        bind: None,
+                        ..
+                    } if rw_branch && Self::is_plain_lexical_name(name) => {
+                        self.compile_stmt(stmt);
+                        self.compile_return_rw_arg(&Expr::Var(name.clone()));
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
                         // Don't emit Pop — leave value on stack as block's return value
@@ -377,6 +406,7 @@ impl Compiler {
                         // real `BlockScope` (inlining would silently drop them);
                         // `result_on_stack` keeps its value on the stack, matching
                         // the inline path.
+                        self.rw_tail_branch = rw_branch;
                         if Self::needs_phaser_block_scope(inner) {
                             if matches!(stmt, Stmt::Block(_)) {
                                 self.compile_phaser_block_literal_inline(inner);
@@ -417,6 +447,7 @@ impl Compiler {
                         is_statement_modifier,
                         ..
                     } => {
+                        self.rw_tail_branch = rw_branch;
                         self.compile_do_if_expr_bound(
                             cond,
                             then_branch,

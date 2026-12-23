@@ -14,7 +14,8 @@ pub fn parse_assign_expr_or_comma(input: &str) -> PResult<'_, Expr> {
     if let Some((rest, assign_expr)) = chained_assign_expr(input) {
         return Ok((rest, assign_expr));
     }
-    parse_comma_or_expr(input)
+    let (rest, expr) = parse_comma_or_expr(input)?;
+    Ok(with_block_argument(input, rest, expr))
 }
 
 /// The chained assignment `input` starts with, if any. A parenthesized one
@@ -39,6 +40,32 @@ fn chained_assign_expr(input: &str) -> Option<(&str, Expr)> {
 /// `(@a = 1, 2) and 3` while `$x ||= 42, 43` keeps its item-assignment
 /// (comma-tight) `||=`.
 pub fn parse_assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = assign_expr_or_comma_no_word_logical(input)?;
+    Ok(with_block_argument(input, rest, expr))
+}
+
+/// `$x = Foo::bar { 1 }`: a qualified call is not known to be one until its
+/// block is seen. Any other right side comes back as it is.
+// Cost: O(n), n = length of the block.
+pub(in crate::parser::stmt) fn with_block_argument<'a>(
+    input: &'a str,
+    rest: &'a str,
+    expr: Expr,
+) -> (&'a str, Expr) {
+    if let Expr::BareWord(name) = &expr
+        && crate::qualified::is_qualified_str(name)
+        && let Some(call) = crate::parser::stmt::simple_expr_stmt::bareword_block_call_expr(
+            input,
+            &expr,
+            rest.trim_start_matches([' ', '\t']),
+        )
+    {
+        return call;
+    }
+    (rest, expr)
+}
+
+fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
     // See the matching comment in `parse_assign_expr_or_comma` above (#6953):
     // only take the parenthesized-assignment shortcut when nothing but a
     // clean terminator follows the `)`.
@@ -52,8 +79,7 @@ pub fn parse_assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Ex
         {
             let (r2, _) = parse_char(r, ',')?;
             let (r2, _) = ws(r2)?;
-            if !(r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') || r2.starts_with(')'))
-            {
+            if !(r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']'])) {
                 let mut items = vec![expr.clone()];
                 let (mut r_iter, second) = expression_no_word_logical(r2)?;
                 items.push(second);

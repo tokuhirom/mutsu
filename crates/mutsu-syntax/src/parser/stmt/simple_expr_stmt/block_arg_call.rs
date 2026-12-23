@@ -25,7 +25,8 @@ pub(in crate::parser) fn bareword_block_call_expr<'a>(
         return None;
     };
     // A type name is never a call head: `Foo { ... }` stays the error it is.
-    if !name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') || name.contains("::") {
+    let routine = name.rsplit("::").next().unwrap_or(name);
+    if !routine.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') {
         return None;
     }
     if !rest.starts_with('{') || braces_are_hash_composer(rest) {

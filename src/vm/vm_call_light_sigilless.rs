@@ -471,7 +471,8 @@ pub(super) fn light_sigilless_param_ok(pd: &crate::ast::ParamDef) -> bool {
 // Cost: as `light_sigilless_array_is_slice`.
 #[inline]
 fn light_sigilless_plain_bind(arg: &Value) -> Option<LightSigillessBind> {
-    if light_sigilless_array_is_slice(arg) {
+    // A Proxy is a container: the general binder aliases it.
+    if light_sigilless_array_is_slice(arg) || arg.is_proxy_value() {
         return None;
     }
     Some(LightSigillessBind::Readonly)

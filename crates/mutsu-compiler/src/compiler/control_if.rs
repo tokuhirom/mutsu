@@ -99,6 +99,8 @@ impl Compiler {
         position: IfPosition,
     ) {
         let value_mode = position == IfPosition::Value;
+        // For the branches' tails only, never the condition (#23236).
+        let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         // A pointy `if EXPR -> $_ { }` binds a FRESH lexical `$_` (like `for ->
         // $_`), so its topic must NOT flow back to an enclosing `given $x`'s
         // source variable. `EnterPointyTopic` saves + clears `topic_source_var`
@@ -150,20 +152,8 @@ impl Compiler {
             deferred_container_decl = deferred;
             self.compile_condition_expr(&desugared_cond);
         } else {
-            let saved_element_source_capture = self.with_element_source_capture.take();
-            // Only the topicalizing `given` of a plain `with` consumes the tag.
-            // A pointy `with X -> \v { }` has none; tagging it left the element
-            // pending for the first `given`/`with` of any routine its body
-            // called, which then wrote its own topic back into `X`.
-            let element_source_capture = then_branch
-                .iter()
-                .any(|stmt| matches!(stmt, Stmt::Given { .. }))
-                .then(|| crate::with_desugar::condition_element_source(cond))
-                .flatten();
-            has_element_source_capture = element_source_capture.is_some();
-            self.with_element_source_capture = element_source_capture;
-            self.compile_condition_expr(cond);
-            self.with_element_source_capture = saved_element_source_capture;
+            has_element_source_capture =
+                self.with_element_capture(then_branch, cond, |c| c.compile_condition_expr(cond));
         }
         if needs_cond_value {
             // Duplicate the condition value: one copy for `JumpIfFalse`'s
@@ -189,6 +179,7 @@ impl Compiler {
         // `OpCode::ResetStateLocals`.
         let then_state_reset = self.emit_branch_state_reset(then_branch, is_statement_modifier);
         self.with_element_tag_pending = has_element_source_capture;
+        self.rw_tail_branch = rw_branch;
         self.compile_if_branch(then_branch, position, is_statement_modifier);
         self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
@@ -263,18 +254,22 @@ impl Compiler {
                     }
                     // Value position recurses directly: `compile_stmt` would
                     // compile the `elsif` for effect and leave no value.
-                    IfPosition::Value => self.compile_if_construct(
-                        inner_cond,
-                        inner_then,
-                        inner_else,
-                        inner_binding,
-                        *inner_is_modifier,
-                        position,
-                    ),
+                    IfPosition::Value => {
+                        self.rw_tail_branch = rw_branch;
+                        self.compile_if_construct(
+                            inner_cond,
+                            inner_then,
+                            inner_else,
+                            inner_binding,
+                            *inner_is_modifier,
+                            position,
+                        );
+                    }
                 }
             } else {
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
+                self.rw_tail_branch = rw_branch;
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
                 self.patch_nested_block_state_reset(else_state_reset);
             }
@@ -286,6 +281,34 @@ impl Compiler {
         if binding_scope {
             self.pop_local_scope();
         }
+    }
+
+    /// Compile the condition of an `if` with `compile`. When the `if` is the
+    /// desugaring of a `with`/`without` on an element, the condition's own read
+    /// of the element tags it as the source of the branch's topic; the answer
+    /// tells whether it did.
+    // Cost: O(b) plus the condition, b = statements of the branch.
+    pub(super) fn with_element_capture(
+        &mut self,
+        then_branch: &[Stmt],
+        cond: &Expr,
+        compile: impl FnOnce(&mut Self),
+    ) -> bool {
+        let saved = self.with_element_source_capture.take();
+        // Only the topicalizing `given` of a plain `with` consumes the tag.
+        // A pointy `with X -> \v { }` has none; tagging it left the element
+        // pending for the first `given`/`with` of any routine its body
+        // called, which then wrote its own topic back into `X`.
+        let capture = then_branch
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::Given { .. }))
+            .then(|| crate::with_desugar::condition_element_source(cond))
+            .flatten();
+        let captured = capture.is_some();
+        self.with_element_source_capture = capture;
+        compile(self);
+        self.with_element_source_capture = saved;
+        captured
     }
 
     /// Emit one branch body of an `if` chain for the position it is compiled in.

@@ -289,7 +289,7 @@ impl Interpreter {
         // `.grep(...).map(...)` chain and the callee takes `*@depends`).
         // The RECEIVER is handled separately, by
         // `reify_or_consume_seq_target`.
-        self.reify_map_grep_seq_args(&args)?;
+        self.reify_native_method_seq_args(&target, Symbol::intern(method), &args)?;
         // A plain gather argument of a built-in type's method is read the way
         // Rakudo's method reads it (ADR-11678 §8.3).
         let args = self.method_gather_args(&target, method, args)?;
@@ -520,6 +520,9 @@ impl Interpreter {
                 ..
             } = target.view()
         {
+            if let Some(own) = Self::positional_subclass_as_list(&target, method, &args) {
+                return Ok(own);
+            }
             // A subclass that overrides `iterator` decides every method raku
             // defines through the Iterable protocol, so those delegate to what
             // the override yields rather than to the raw storage.

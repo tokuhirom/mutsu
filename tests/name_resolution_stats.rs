@@ -94,10 +94,11 @@ fn counters_track_calls_and_closure_creations() {
         c20.capture_own_entries - c10.capture_own_entries >= 10,
         "capture entries must be counted"
     );
-    // Two calls per iteration (`mk` and the closure); each chains at least
-    // one overlay over its caller today.
+    // `mk`'s call chains an overlay over its caller. The closure's call is a
+    // light one (its `$b` is read from the closure's own captures), which
+    // chains none.
     assert!(
-        c20.scoped_overlays - c10.scoped_overlays >= 20,
+        c20.scoped_overlays - c10.scoped_overlays >= 10,
         "every call's overlay must be counted"
     );
     // The loop resolves names by walking the caller chain. Only a debug

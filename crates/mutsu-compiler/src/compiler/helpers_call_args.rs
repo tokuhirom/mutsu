@@ -245,6 +245,18 @@ impl Compiler {
         None
     }
 
+    /// Tag the element container a subscript just left on the stack as the
+    /// source of a bind, so the store sees one.
+    // Cost: O(1).
+    fn emit_bind_index_tag(&mut self) {
+        let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
+        let name_idx = self.code.add_constant(Value::str(tmp));
+        self.code.emit(OpCode::WrapVarRef {
+            name_idx,
+            slot: u32::MAX,
+        });
+    }
+
     /// Compile a subscript call argument as the element's container, for the
     /// lvalue chain of a `return-rw` operand (see `rw_return_operand`). This is
     /// the single-dimension twin of the `MultiDimIndexBindRef` argument path
@@ -612,7 +624,7 @@ impl Compiler {
                 let inserted = call_arg_decl
                     .as_ref()
                     .is_some_and(|name| s.call_arg_decl_slots.insert(name.clone()));
-                s.compile_expr(arg);
+                s.compile_arg_expr(arg);
                 if inserted && let Some(name) = call_arg_decl.as_ref() {
                     s.call_arg_decl_slots.remove(name);
                 }
@@ -634,6 +646,23 @@ impl Compiler {
         if !Self::is_named_arg_expr(arg) {
             self.code.emit(OpCode::ContainerizePair);
         }
+    }
+
+    /// Compile the value of the call argument `arg`; a declaration written as
+    /// the argument itself is noted in [`Compiler::anon_scalar_arg`].
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn compile_arg_expr(&mut self, arg: &Expr) {
+        let is_item = std::mem::take(&mut self.anon_scalar_arg_is_item);
+        let declared = match arg {
+            Expr::DoStmt(stmt) if !is_item => match stmt.as_ref() {
+                Stmt::VarDecl { expr, .. } => std::ptr::from_ref(expr) as usize,
+                _ => 0,
+            },
+            _ => 0,
+        };
+        let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
+        self.compile_expr(arg);
+        self.anon_scalar_arg = outer;
     }
 
     /// Check if an expression produces an array value that needs decontainerization
@@ -828,6 +857,9 @@ impl Compiler {
         // does not inherit the suppression.
         let suppress_multidim_bind_ref = self.suppress_multidim_bind_ref_arg;
         self.suppress_multidim_bind_ref_arg = false;
+        if is_bind_target && self.compile_bind_to_anon_scalar(arg) {
+            return;
+        }
         if is_bind_target
             && self.compile_bind_through_ternary(arg, escaping, suppress_multidim_bind_ref)
         {
@@ -883,6 +915,11 @@ impl Compiler {
                 ndims: dimensions.len() as u32,
                 is_positional: *is_positional,
             });
+            // `my \x = @a[0; 1]` binds the cell, as the one-dimensional
+            // subscript below does (#23213).
+            if is_bind_target {
+                self.emit_bind_index_tag();
+            }
             return;
         }
         // Inside a `return-rw` operand a single-dimension subscript argument is
@@ -918,7 +955,13 @@ impl Compiler {
         let suppress_pairs =
             !matches!(arg, Expr::PositionalPair(_)) && !Self::is_named_arg_expr(arg);
         self.with_escape(escaping, |c| {
-            c.with_suppress_pair_capture(suppress_pairs, |c| c.compile_expr(arg))
+            c.with_suppress_pair_capture(suppress_pairs, |c| {
+                if is_bind_target {
+                    c.compile_expr(arg);
+                } else {
+                    c.compile_arg_expr(arg);
+                }
+            })
         });
         if inserted && let Some(name) = call_arg_decl.as_ref() {
             self.call_arg_decl_slots.remove(name);
@@ -966,12 +1009,7 @@ impl Compiler {
             // `IndexArgRef` so a callee that binds the caller's container
             // receives the element's own location (ADR-0059 Slice 3, which
             // retired the copy-in/copy-out `__mutsu_index_rw_arg_*` temps).
-            let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
-            let name_idx = self.code.add_constant(Value::str(tmp));
-            self.code.emit(OpCode::WrapVarRef {
-                name_idx,
-                slot: u32::MAX,
-            });
+            self.emit_bind_index_tag();
         } else if is_bind_target
             && let Expr::Var(name) = arg
             && Self::is_package_scalar_name(name)
@@ -1204,6 +1242,7 @@ impl Compiler {
         let OpCode::Index { is_positional } = self.code.ops[last] else {
             return;
         };
+        self.defer_undefined_arg_root(arg, last);
         let line = self.code.op_lines[last];
         self.code.ops[last] = OpCode::IndexArgRef(Box::new(crate::opcode::IndexArgRefMark {
             mark: crate::opcode::RwArgCalleeMark {
@@ -1511,6 +1550,49 @@ impl Compiler {
                 }
                 _ => return,
             }
+        }
+    }
+
+    /// Read the root of the subscript argument `arg` (`f($x<a>)`), whose
+    /// `Index` is op `last`, as its container while it still holds `Any`: a
+    /// parameter that binds the element then creates it in `$x` on the first
+    /// write. Only an index that cannot read `$x` itself qualifies, so the
+    /// nearest read of the slot before `last` is the root's.
+    // Cost: O(k), k = ops of the index expression.
+    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
+        let Expr::Index { target, index, .. } = arg else {
+            return;
+        };
+        let Expr::Var(name) = target.as_ref() else {
+            return;
+        };
+        let index_is_apart = match index.as_ref() {
+            Expr::Literal(_) => true,
+            Expr::Var(other) => other != name,
+            _ => false,
+        };
+        if !index_is_apart || !Self::is_plain_lexical_name(name) {
+            return;
+        }
+        let Some(slot) = self.local_map.get(name.as_str()).copied() else {
+            return;
+        };
+        if let Some(root) = self.code.ops[..last]
+            .iter_mut()
+            .rev()
+            .take(3)
+            .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
+        {
+            *root = OpCode::GetLocalDeferred(slot);
+        }
+    }
+
+    /// Compile the root variable of an element topic (`given $x<a>`): a plain
+    /// scalar still holding `Any` is read as its container, which a write
+    /// through `$_` vivifies.
+    pub(super) fn compile_element_topic_root(&mut self, root: &Expr) {
+        if !matches!(root, Expr::Var(_)) || !self.emit_bind_chain_raw_target(root) {
+            self.compile_expr(root);
         }
     }
 

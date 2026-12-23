@@ -3,6 +3,7 @@
 //! accessors this file used to hold moved to `end_phasers`, next to the pass
 //! that installs them.)
 use super::*;
+use crate::runtime::lexical_state::MainlineLexicalOwner;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
@@ -27,7 +28,46 @@ impl Interpreter {
             std::sync::Arc::clone(&self.dispatch.user_declared_infix_ops),
             std::sync::Arc::clone(&self.module.imported_routine_aliases),
             std::sync::Arc::clone(&self.module.imported_exported_proto_tags),
+            std::sync::Arc::clone(&self.lexicals.mainline_lexical_subs),
         )
+    }
+
+    /// Give each routine body that a scope registered again, under the scope's
+    /// own variables, back to the variables it had before the scope: a nested
+    /// block that declares the same sub with the same body shares the outer
+    /// sub's compiled body (#23228). A body only the scope registered stays,
+    /// for the closures that outlive the scope.
+    // Cost: O(1) when the scope captured nothing new; otherwise O(o), o = the
+    // routines that captured before the scope.
+    fn restore_lexical_owners(
+        &mut self,
+        before: &std::sync::Arc<rustc_hash::FxHashMap<String, Vec<MainlineLexicalOwner>>>,
+    ) {
+        if std::sync::Arc::ptr_eq(before, &self.lexicals.mainline_lexical_subs) {
+            return;
+        }
+        let taken: Vec<(&String, &MainlineLexicalOwner)> = before
+            .iter()
+            .flat_map(|(name, owners)| owners.iter().map(move |owner| (name, owner)))
+            .filter(|(name, owner)| {
+                self.lexicals
+                    .mainline_lexical_subs
+                    .get(*name)
+                    .is_some_and(|now| now.iter().any(|o| o.same_body_elsewhere(owner)))
+            })
+            .collect();
+        if taken.is_empty() {
+            return;
+        }
+        let table = crate::runtime::cow_table_mut(&mut self.lexicals.mainline_lexical_subs);
+        for (name, owner) in taken {
+            if let Some(now) = table.get_mut(name) {
+                now.retain(|o| !o.same_body_elsewhere(owner));
+                now.push(owner.clone());
+            }
+        }
+        // A cached free-variable cell was resolved through the owner.
+        self.lexicals.unit_lexical_gen = self.lexicals.unit_lexical_gen.wrapping_add(1);
     }
 
     pub(crate) fn restore_routine_registry(&mut self, snapshot: RoutineRegistrySnapshot) {
@@ -69,6 +109,7 @@ impl Interpreter {
     // token table is O(R), R = routine-registry entries; amortized O(1) for a
     // scope that runs repeatedly.
     fn restore_routine_registry_impl(&mut self, snapshot: RoutineRegistrySnapshot, is_eval: bool) {
+        self.restore_lexical_owners(&snapshot.9);
         // Nothing to put back: skip the diff and, above all, the token/method
         // generation bumps below, which would otherwise retire every
         // generation-keyed method cache on each exit of a block that declared
@@ -91,6 +132,7 @@ impl Interpreter {
             user_infix_ops,
             imported_routine_aliases,
             imported_exported_proto_tags,
+            _,
         ) = snapshot;
         // Restore the user-declared infix operator set.  In Raku, operators are
         // lexically scoped per compilation unit; not restoring this caused a
@@ -370,6 +412,11 @@ impl Interpreter {
             return;
         }
         match save.elem {
+            // A `Buf` element or a QuantHash weight was saved through its
+            // reference (#23213).
+            Some((reference, _)) if reference.is_proxy_value() => {
+                let _ = self.store_proxy_lvalue(&reference, save.value);
+            }
             Some((container, key)) => {
                 // The element existed when it was saved (or was vivified by the
                 // temporizing assignment), so this write cannot need to grow

@@ -5,9 +5,11 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
+pub mod subscript_target_sites;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -1279,6 +1281,20 @@ impl StaticArgTypes {
     pub fn owed_arg_consumer(self) -> bool {
         self.0 & Self::OWED_ARG_CONSUMER != 0
     }
+}
+
+/// What [`OpCode::AssignThroughTargets`] finds on the stack.
+#[derive(Debug, Clone, Copy, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ThroughSource {
+    /// `[targets, result] → [result]`: a hyper operator.
+    Hyper,
+    /// `[targets, result, right] → [slots]`: a compound hyper operator whose
+    /// right side sets the length (`«+=«`) and may cycle the targets, each
+    /// step applying the operator to the updated slot.
+    Cycled(Symbol),
+    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
+    Meta,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -3132,6 +3148,11 @@ pub enum OpCode {
     /// and a lone lazy element keeps the list lazy. See
     /// [`Self::MakeRealArray`] for the `[...]` form.
     MakeArray(u32),
+    /// [`Self::MakeArray`] for the list a `for` loop that writes its items runs
+    /// over (`for $buf[0], $buf[1] { $_ = 9 }`): a reference to a `Buf` element
+    /// or a QuantHash weight stays one, where every other list literal takes
+    /// the value it reads (#23213).
+    MakeArrayOfRefs(u32),
     /// Like MakeArray but creates a true Array (from [...] literals) instead of a List.
     MakeRealArray(u32),
     /// Like MakeRealArray but never flattens a single element (from `[x,]` trailing comma).
@@ -5078,6 +5099,18 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
     },
+    /// Settle the left side of an element-wise assignment that is not a plain
+    /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
+    /// before the operator reads them. Stack: `[left] → [targets]`. `hyper`
+    /// keeps an `Array` or a `Hash` as the structure a hyper operator descends
+    /// into; `X`/`Z` get a flat List of containers.
+    // Cost: O(e), e = elements of the left side.
+    AssignTargets { hyper: bool },
+    /// Store an element-wise assignment's results through the targets
+    /// [`Self::AssignTargets`] settled, leaving the expression's value. See
+    /// [`ThroughSource`] for the stack each source takes.
+    // Cost: O(r), r = leaves of the result.
+    AssignThroughTargets(ThroughSource),
 
     // -- List-associative n-ary MetaOp (X/Z chained: `a X b X c`) --
     // Pops `count` operands off the stack and combines them in a single
@@ -5506,9 +5539,12 @@ pub enum OpCode {
     /// `import Module :TAGS`: import the exports of an already-loaded module.
     /// Stack: `[] → []`. Operands as [`Self::UseModule`]; runs the runtime
     /// `import_module`.
+    /// `names_only` marks `import M ARGS` without a tag, which imports
+    /// nothing from a module that has to exist.
     ImportModule {
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     },
     /// `no Module` / `no pragma`. Stack: `[] → []`. The operand is the
     /// constant-pool index of the name; the runtime `no_module` switches a
@@ -6441,6 +6477,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -8274,6 +8311,10 @@ pub struct CompiledCode {
     /// The ops that store a modified element back, sorted (see
     /// `opcode/compound_store_sites.rs`).
     pub compound_store_sites: Vec<u32>,
+    /// Per positional subscript op whose target may be a value no container
+    /// holds, what the target is, sorted by op index (see
+    /// `opcode/subscript_target_sites.rs`).
+    pub subscript_target_sites: Vec<(u32, u32)>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -9499,6 +9540,12 @@ pub struct ArgSourceDecode {
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
+    /// The variables written `|%h` or `|$h`: argument position, name, slot.
+    pub slip_sources: Vec<(usize, String, Option<u32>)>,
+    /// The named arguments read from `$_` or a sigilless term
+    /// (`f(x => $_)`): position and variable. Such a variable may hold no
+    /// container, which is known only when the call runs.
+    pub named_maybe_bare: Vec<(usize, crate::symbol::Symbol)>,
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
@@ -10211,6 +10258,7 @@ impl CompiledCode {
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
             compound_store_sites: Vec::new(),
+            subscript_target_sites: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,
@@ -13689,6 +13737,11 @@ impl CompiledCode {
                     self.constants.get(idx as usize).map(Value::view)
             {
                 for item in items.iter() {
+                    // A slipped variable (`[TRUE, source]`) is read, never
+                    // written through its own container.
+                    if arg_descriptor::arg_source_entry_is_slip(item) {
+                        continue;
+                    }
                     // Entries are `Str(name)` or `Pair(name, Int(slot))`; a
                     // named argument wraps its descriptor as
                     // `[FALSE, descriptor]` (`add_arg_sources_constant`), and
@@ -16697,6 +16750,23 @@ pub struct NamedCallPlan {
     pub uses_arg_array: bool,
     /// Number of positional (non-named) parameters, for arity errors.
     pub positional_count: usize,
+    /// Whether `params` has a [`LightParamBind::NamedSlurpy`].
+    pub named_slurpy: bool,
+}
+
+impl NamedCallPlan {
+    /// Whether a parameter other than a `*%o` takes the named argument `key`.
+    // Cost: O(p), p = parameters and their aliases.
+    pub fn takes_named(&self, key: &str) -> bool {
+        self.params.iter().any(|pb| match pb {
+            LightParamBind::Named(n) => {
+                n.match_key == key
+                    || n.alias_keys.iter().any(|k| k == key)
+                    || n.outer_alias_keys.iter().any(|k| k == key)
+            }
+            LightParamBind::Positional(_) | LightParamBind::NamedSlurpy { .. } => false,
+        })
+    }
 }
 
 /// One parameter's bind entry in a [`NamedCallPlan`].
@@ -16705,6 +16775,14 @@ pub struct NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
+    /// A plain `*%o` ([`FastParamCheck::is_plain_slurpy`]): it takes the named
+    /// arguments no other parameter does.
+    NamedSlurpy {
+        /// The parameter's locals slot, when it has one.
+        slot: Option<usize>,
+        /// Whether the bound Hash must also be written into the overlay env.
+        needs_env: bool,
+    },
 }
 
 /// Per-positional-parameter entry of a [`NamedCallPlan`] (mixed signatures).
@@ -16765,6 +16843,10 @@ pub struct NamedParamBind {
     /// is not and the default may run after every parameter is bound
     /// ([`crate::opcode::default_prologue_scan::light_named_default_deferrable`]).
     pub deferred: bool,
+    /// The type is a coercion (`Real() :$value`): the light path serves only
+    /// a call whose value for it is already of the target type
+    /// ([`crate::opcode::inline_param_admission`]).
+    pub coerces: bool,
 }
 
 /// A compiled function body (SubDecl compiled to bytecode).
@@ -17044,6 +17126,41 @@ impl FastParamCheck {
         plain.then_some(sigil)
     }
 
+    /// How many slurpies end the signature `defs` in a shape the
+    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
+    /// both in that order, after required positionals only. `None` when the
+    /// signature has a slurpy of any other kind or place.
+    ///
+    /// Plain means what it does for [`Self::light_aggregate_sigil`].
+    // Cost: O(p), p = parameters.
+    pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
+        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let (fixed, tail) = defs.split_at(first);
+        if fixed
+            .iter()
+            .any(|pd| pd.named || pd.optional_marker || pd.default.is_some())
+        {
+            return None;
+        }
+        let plain = Self::is_plain_slurpy;
+        match tail {
+            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Whether `pd` is a slurpy `*@x` / `*%x` (its `sigil`) that is plain as
+    /// [`Self::light_aggregate_sigil`] means it.
+    // Cost: O(1), plus a copy of a slurpy parameter's definition.
+    pub fn is_plain_slurpy(pd: &ParamDef, sigil: char) -> bool {
+        pd.slurpy && {
+            let mut bare = pd.clone();
+            bare.slurpy = false;
+            Self::light_aggregate_sigil(&bare) == Some(sigil)
+        }
+    }
+
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
     /// `\x` / `:$x`, but not a block's (implicitly `Mu`), and not one whose
@@ -17059,7 +17176,7 @@ impl FastParamCheck {
     /// [`Self::Nominal`] for `pd`, or `None` unless it is a plain positional
     /// `$` parameter (no twigil, trait, default, `where`, capture or
     /// sub-signature) typed with a name that is not a core type, with or
-    /// without `:D`. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
+    /// without `:D`, or with a core type [`inline_param_admission`] answers for. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
     /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
@@ -17100,7 +17217,11 @@ impl FastParamCheck {
             })
             && !crate::known_types::is_known_type_constraint(tc)
             && !crate::native_types::is_native_int_type(tc);
-        (plain_param && plain_name).then(|| Self::Nominal {
+        // A core type the argument's shape answers for is admitted per call
+        // like a user type (`light_nominal_args_admitted`).
+        let admitted_name =
+            plain_name || inline_param_admission::InlineParamAdmission::of(spelling).is_some();
+        (plain_param && admitted_name).then(|| Self::Nominal {
             name_sym: Symbol::intern(tc),
         })
     }
@@ -17617,7 +17738,12 @@ impl CompiledFunction {
         &mut self,
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
-        if self.param_defs.is_empty() || !self.param_defs.iter().any(|pd| pd.named) {
+        let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
+        if !self
+            .param_defs
+            .iter()
+            .any(|pd| pd.named || named_slurpy(pd))
+        {
             return;
         }
         let slot_of = |name: &str| self.code.locals.iter().position(|n| n == name);
@@ -17633,6 +17759,14 @@ impl CompiledFunction {
         let deferrable =
             crate::opcode::default_prologue_scan::light_named_default_deferrable(&self.param_defs);
         for (pd_idx, pd) in self.param_defs.iter().enumerate() {
+            if named_slurpy(pd) {
+                let slot = slot_of(&pd.name);
+                params.push(LightParamBind::NamedSlurpy {
+                    slot,
+                    needs_env: needs_env_of(slot),
+                });
+                continue;
+            }
             if !pd.named {
                 positional_count += 1;
                 let slot = slot_of(&pd.name);
@@ -17662,8 +17796,20 @@ impl CompiledFunction {
                 .to_string();
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
-            let fill_from_slot = crate::ast::default_reads_earlier_positional(&self.param_defs, pd)
-                .and_then(slot_of);
+            let fill_from_slot = crate::ast::default_reads_earlier_param(&self.param_defs, pd)
+                // An earlier named one must hold its final value when this
+                // default is read: not one the prologue fills in later.
+                .filter(|earlier| {
+                    !earlier.named
+                        || params
+                            .iter()
+                            .zip(self.param_defs.iter())
+                            .any(|(bind, def)| {
+                                std::ptr::eq(def, *earlier)
+                                    && matches!(bind, LightParamBind::Named(n) if !n.deferred)
+                            })
+                })
+                .and_then(|earlier| slot_of(&earlier.name));
             let mut alias_keys = Vec::new();
             let mut alias_binds = Vec::new();
             if let Some(ref sub_params) = pd.sub_signature {
@@ -17746,12 +17892,17 @@ impl CompiledFunction {
                 deferred: deferrable && fill.is_none() && fill_from_slot.is_none(),
                 fill,
                 fill_from_slot,
+                coerces: pd
+                    .type_constraint
+                    .as_deref()
+                    .is_some_and(|tc| inline_param_admission::identity_coercion_base(tc).is_some()),
             }));
         }
         self.named_call_plan = Some(Box::new(NamedCallPlan {
             params,
             uses_arg_array: self.code.locals.iter().any(|n| n == "@_"),
             positional_count,
+            named_slurpy: self.param_defs.iter().any(named_slurpy),
         }));
     }
 
@@ -17954,7 +18105,16 @@ impl CompiledFunction {
         self.param_fast_types = self
             .param_defs
             .iter()
-            .map(|pd| FastParamCheck::of_param(pd).or_else(|| FastParamCheck::nominal_of_param(pd)))
+            .map(|pd| {
+                FastParamCheck::of_param(pd)
+                    .or_else(|| FastParamCheck::nominal_of_param(pd))
+                    // A named `Real() :$v`: the light named bind takes only
+                    // a value of the target type (`NamedParamBind::coerces`).
+                    .or_else(|| {
+                        let tc = pd.type_constraint.as_deref().filter(|_| pd.named)?;
+                        FastParamCheck::of_identity_coercion(tc)
+                    })
+            })
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
         let (return_fast_type, return_smiley) = Self::return_fast_plan(self.return_type.as_deref());
@@ -17998,6 +18158,23 @@ impl CompiledFunction {
             .enumerate()
             .filter(|(_, pd)| FastParamCheck::light_aggregate_sigil(pd).is_some())
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
+        // A trailing slurpy is bound as the aggregate parameter it is once the
+        // surplus arguments are packed (`pack_light_slurpies`), which needs
+        // every parameter to own a slot.
+        let count = self.param_defs.len();
+        if count <= 64
+            && self
+                .param_local_slots
+                .as_ref()
+                .is_none_or(|slots| slots.len() == count)
+            && let Some(slurpies) = FastParamCheck::light_trailing_slurpies(&self.param_defs)
+        {
+            for i in count - slurpies..count {
+                self.aggregate_positional_params |= 1u64 << i;
+            }
+            self.light_required_positionals = Some(count - slurpies);
+            self.light_full_arity_only = false;
+        }
     }
 
     /// True if `sym` names a *callee-local* of this function — a parameter, a

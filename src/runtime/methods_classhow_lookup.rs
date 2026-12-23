@@ -900,7 +900,7 @@ pub(super) fn method_def_callable(owner: &str, name: &str, def: &MethodDef) -> V
 }
 
 /// The implicit `*%_` every method carries.
-pub(super) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
+pub(crate) fn implicit_named_slurpy_param() -> crate::ast::ParamDef {
     crate::ast::ParamDef {
         name: "%_".to_string(),
         multi_invocant: true,
@@ -916,6 +916,7 @@ pub(super) fn make_invocant_param(class_name: &str) -> crate::ast::ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         target: Default::default(),
         type_capture: None,
         type_capture_smiley: None,

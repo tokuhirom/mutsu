@@ -363,6 +363,7 @@ fn plain_positional_shape(pd: &ParamDef, type_checked_elsewhere: bool) -> bool {
         does_target,
         // Only a slurpy, refused below, has it.
         elems_exposed: _,
+        elems_slipped: _,
         implicit_invocant: _,
         shape_constraints,
         // Only the implicit nominal type of an *unpassed* optional depends on

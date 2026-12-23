@@ -4,6 +4,7 @@ mod lift;
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::value::Value;
 use crate::value::ValueMap;
+pub(in crate::runtime) use lift::{ends_with_own_scalar, mark_bound_to_slot};
 use lift::{lift_phasers, recurse_into_stmt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -34,6 +35,7 @@ fn next_temp_name() -> String {
 /// Returns the length of the unit's BEGIN prologue (ADR-0134), which is left at
 /// the head of `stmts`.
 pub(crate) fn reorder_phasers(stmts: &mut Vec<Stmt>) -> usize {
+    crate::ast::prefix_phaser_decls::hoist(stmts);
     crate::runtime::begin_prologue::lift_nested_exports(stmts);
     // A trailing `FIRST` statement gives its block a value (#23004).
     crate::ast::first_tail::hoist_tail_first_below(stmts);
@@ -55,6 +57,7 @@ pub(crate) fn reorder_phasers(stmts: &mut Vec<Stmt>) -> usize {
 /// Returns the length of the unit's BEGIN prologue (zero when the unit has no
 /// BEGIN-time effect).
 pub(crate) fn reorder_phasers_for_eval(stmts: &mut Vec<Stmt>) -> usize {
+    crate::ast::prefix_phaser_decls::hoist(stmts);
     crate::runtime::begin_prologue::lift_nested_exports(stmts);
     crate::ast::first_tail::hoist_tail_first_below(stmts);
     let mut prologue_len = reorder_recursive(stmts, true, true);

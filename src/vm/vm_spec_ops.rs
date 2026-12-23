@@ -182,6 +182,14 @@ pub(super) enum IndexFrom {
     Const(u16),
 }
 
+/// The operator of a `Divide`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DivOp {
+    Div,
+    IntDiv,
+    Pow,
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -199,6 +207,9 @@ pub(super) enum SOp {
     Named(u16),
     /// Push the receiver.
     SelfValue,
+    /// Captured variable `i` of the closure being run (`SpecRun::upvalues`),
+    /// of whatever kind it holds.
+    Upvalue(u16),
     /// Push the receiver's scalar attribute behind local slot `idx`: the
     /// buffered store when the body stored it, else the attribute cell's
     /// value through the body's attribute-site cache.
@@ -222,6 +233,8 @@ pub(super) enum SOp {
     Decont,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
+    /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
     /// `eq` (`false`) or `ne` (`true`) of two plain strings.
@@ -293,6 +306,20 @@ pub(super) enum SOp {
     /// `CallOnValue` at body op `at`: call the value under `arity` bare
     /// arguments with them (an effect).
     CallValue { at: u16, arity: u8 },
+    /// `CallFunc` at body op `at` with `arity` positional arguments: the
+    /// routine the name's light-call cache holds (an effect).
+    CallSub { at: u16, arity: u8 },
+    /// The same for a built-in numeric function (`pure_builtin`) of plain
+    /// numbers, which no routine of the program hides.
+    CallPure { at: u16, arity: u8 },
+    /// `WrapVarRef` of an argument of the `CallFunc` at body op `at`: its
+    /// callee binds the value, so the value goes as it is.
+    ValueArg(u16),
+    /// `WhileLoop`: the loop runs from here.
+    WhileStart(u8),
+    /// The end of the condition of loop `l`: pop it, and leave the loop when
+    /// it is false.
+    WhileTest(u8),
     /// `Class.new(k => v, ...)` at body op `at`, every one of its `arity`
     /// arguments named, through the construction lanes (an effect).
     New { at: u16, arity: u8 },

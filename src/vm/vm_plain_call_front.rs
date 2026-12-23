@@ -39,7 +39,7 @@ impl Interpreter {
     /// grows, so their sum is unchanged exactly when none of them changed.
     // Cost: O(1), three atomic loads.
     #[inline]
-    fn plain_call_world_gen(&self) -> u64 {
+    pub(super) fn plain_call_world_gen(&self) -> u64 {
         self.module
             .world
             .module_visibility

@@ -100,7 +100,7 @@ impl Interpreter {
         // what a typed `CArray`'s `AT-POS` answers) reads its element
         // directly: its FETCH is a built-in routine, and the closure-call
         // machinery below cost ~7.7k Ir per element of `CArray.list` (#16215).
-        if let Some(element) = crate::runtime::native_pos_ref::fetch_native_pos_ref(value) {
+        if let Some(element) = crate::vm::vm_element_reference::fetch_element_ref(value) {
             return Ok(element);
         }
         // A FETCH may itself answer a container: the documented `AT-KEY`
@@ -435,6 +435,9 @@ impl Interpreter {
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
             {
                 let coerced = crate::runtime::utils::coerce_to_array(value);
+                if let ValueView::Array(items, _) = coerced.view() {
+                    self.check_aggregate_element_types(result, &items)?;
+                }
                 result
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
@@ -444,6 +447,10 @@ impl Interpreter {
                     return Err(err);
                 }
                 let coerced = self.coerce_object_to_hash(value);
+                if let ValueView::Hash(map) = coerced.view() {
+                    let values: Vec<Value> = map.values().cloned().collect();
+                    self.check_aggregate_element_types(result, &values)?;
+                }
                 result
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
@@ -466,6 +473,22 @@ impl Interpreter {
             }
             _ => None,
         })
+    }
+
+    /// Refuse `values` the element type of the Array or Hash `target` does not
+    /// accept, naming the variable it was declared as.
+    // Cost: O(1) for an untyped `target`; O(k) type checks otherwise, k =
+    // values.
+    pub(crate) fn check_aggregate_element_types(
+        &mut self,
+        target: &Value,
+        values: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let name = match target.view() {
+            ValueView::Array(data, _) => data.descriptor_name.as_deref().map(str::to_string),
+            _ => None,
+        };
+        self.check_named_array_element_types(target, values, name.as_deref().unwrap_or("@_"))
     }
 
     pub(crate) fn assign_proxy_lvalue(
@@ -968,8 +991,56 @@ impl Interpreter {
         if args.len() > 1 {
             return Ok(Value::array(args.to_vec()));
         }
-        let v = self.own_seq_for_list_assign(v.clone())?;
-        Ok(Self::list_assign_rhs_value(&v))
+        self.list_assign_source(v.clone())
+    }
+
+    /// The list a list assignment takes its values from, for the right-hand
+    /// side `value`: a Seq is consumed, a hash is the list of its pairs, a user
+    /// `Iterable` the elements it iterates, and a value that does not iterate
+    /// (`($a, $b) = 5`, a `Set`, a `Buf`) a list of itself.
+    // Cost: O(1); O(e) for a hash of e entries or an `Iterable` instance of e
+    // elements, plus one `Iterable` type check for an instance.
+    pub(crate) fn list_assign_source(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        let value = self.own_seq_for_list_assign(value)?;
+        let value = Self::list_assign_rhs_value(&value);
+        let inner = value.deref_container().descalarize().clone();
+        if inner.is_range() {
+            return Ok(inner);
+        }
+        match inner.view() {
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_) => return Ok(value),
+            ValueView::Hash(_) => {
+                if let Some(pairs) =
+                    crate::builtins::method_table::collections::map::list(&inner, &[])
+                {
+                    return pairs;
+                }
+            }
+            ValueView::Instance { class_name, .. } if class_name == crate::sym!("WalkList") => {
+                return Ok(Value::array(crate::runtime::value_to_list(&inner)));
+            }
+            ValueView::Instance { .. } | ValueView::Mixin(..) => {
+                if let Some(items) = self.try_iterable_instance_items(&inner)? {
+                    return Ok(Value::array(items));
+                }
+                if matches!(inner.view(), ValueView::Instance { attributes, .. }
+                    if attributes.as_map().contains_key(crate::symbol::wk::hash_storage()))
+                {
+                    return Ok(Value::array(crate::runtime::value_to_list(&inner)));
+                }
+                // An `is Array` subclass reads the elements it stores.
+                if self.type_matches_value("Iterable", &inner) {
+                    return Ok(value);
+                }
+            }
+            _ => {}
+        }
+        Ok(Value::array(vec![inner]))
     }
 
     /// The list a list-assigning declaration's staging array is assigned

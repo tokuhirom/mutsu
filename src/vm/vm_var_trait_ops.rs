@@ -810,9 +810,12 @@ impl Interpreter {
             }
         }
 
-        // For array/hash variables with a class trait that inherits from Array[X] or Hash[V,K],
-        // propagate the element type constraint so .of works correctly.
-        if name.starts_with('@') || name.starts_with('%') {
+        // For array/hash variables whose trait is `Array[X]` or `List[X]` itself,
+        // propagate the element type constraint so .of works correctly. A class
+        // inheriting one is instantiated below, and its storage has the type.
+        if (name.starts_with('@') || name.starts_with('%'))
+            && !self.types.registry().classes.contains_key(&trait_name)
+        {
             let element_type = self.types.find_parameterized_container_parent(&trait_name);
             if let Some(et) = element_type {
                 if has_arg {

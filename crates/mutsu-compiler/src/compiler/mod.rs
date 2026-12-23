@@ -1096,6 +1096,7 @@ mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
 pub use mutsu_syntax::compile_session;
+mod assign_targets;
 #[doc(hidden)]
 pub mod const_fold;
 mod container_identity;
@@ -1218,6 +1219,7 @@ mod static_call_args;
 mod stmt;
 mod stmt_nested_decl;
 mod stmt_synthetic;
+mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
 mod temp_method;
@@ -2359,6 +2361,16 @@ pub struct Compiler {
     /// `.value = v` and an `is rw` alias over `.value`/`.kv` write it, as in
     /// rakudo. Consumed by the first anonymous declaration compiled.
     anon_scalar_as_cell: bool,
+    /// The address of the initializer of the anonymous scalar declaration that
+    /// is a call argument itself (`f(my $ = [1, 2])`), or 0. The argument is
+    /// tagged with its variable like `f(my $q = ...)`, so its value is not
+    /// itemized as well (`WrapScalar`). An address, so that a declaration
+    /// inside the initializer never takes it.
+    anon_scalar_arg: usize,
+    /// The next call argument becomes an item of a List (`List.new(my $ = 3)`),
+    /// which holds the declaration's container: it is not noted in
+    /// [`Self::anon_scalar_arg`]. Consumed by that argument.
+    anon_scalar_arg_is_item: bool,
     /// When set, an `ArrayLiteral` does NOT box its scalar-variable elements into
     /// aliasing `ContainerRef` cells (the List container-aliasing behavior). Set
     /// while compiling a `for`-loop's synthetic single-element iterable wrap
@@ -2678,6 +2690,8 @@ impl Compiler {
             suppress_pair_capture: false,
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
+            anon_scalar_arg: 0,
+            anon_scalar_arg_is_item: false,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
             sunk_list_assign_result: false,
@@ -4974,6 +4988,28 @@ impl Compiler {
         }
     }
 
+    /// The source descriptor of the variable a `|%h` or `|$h` argument slips.
+    // Cost: O(1).
+    fn slip_source_variable(&mut self, arg: &Expr) -> Option<Value> {
+        let Expr::Unary { expr, .. } = arg else {
+            return None;
+        };
+        let name = match expr.as_ref() {
+            Expr::HashVar(name) => format!("%{name}"),
+            Expr::Var(name) => name.clone(),
+            _ => return None,
+        };
+        let plain = name.strip_prefix('%').unwrap_or(&name);
+        if !plain.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            return None;
+        }
+        let name = self.hidden_slot_source_name(name);
+        Some(match self.local_map.get(&name) {
+            Some(&slot) => Value::pair(name, Value::int(i64::from(slot))),
+            None => Value::str(name),
+        })
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         for arg in args {
@@ -4985,7 +5021,12 @@ impl Compiler {
                 // `Pair(name, Int(slot))`. `decode_arg_sources` returns these
                 // positions so a call op can spread by call-site syntax
                 // instead of the argument's runtime Slip-shape.
-                entries.push(Value::TRUE);
+                // `|%h` and `|$h` also name their variable, `[TRUE, source]`:
+                // the elements of a hash are the named arguments' containers.
+                entries.push(match self.slip_source_variable(arg) {
+                    Some(source) => Value::array(vec![Value::TRUE, source]),
+                    None => Value::TRUE,
+                });
                 continue;
             }
             if let Expr::DoStmt(stmt) = arg
@@ -5004,7 +5045,10 @@ impl Compiler {
                     self.declare_local(name);
                 }
             }
-            let source = if !self.is_readonly_param_operand(arg)
+            let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
+                if self.reads_bare_binding(right));
+            let source = if !bare_named
+                && !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
                 let name = self.hidden_slot_source_name(name);
@@ -5654,6 +5698,13 @@ impl Compiler {
             // `(@a,)` / `(%h,)`: the item IS the Array/Hash, which is a
             // container but not a `Scalar`, so `$_ = 5` is still refused.
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
+            // `(@a[0, 1],)`, `((1, 2),)`: the item is a List, not the
+            // containers it holds (#23213).
+            Expr::Index { index, .. } => Self::for_index_is_slice(index),
+            Expr::MultiDimIndex { dimensions, .. } => {
+                dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
+            }
+            Expr::ArrayLiteral(_) => true,
             // A `Range` item yields the Range object itself here, and an
             // arithmetic/string operator mints a fresh value whatever its
             // operands are (`for $x + 1, $y { }`), so unlike
@@ -6543,6 +6594,10 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
+        // hands out its container, and no other statement sees the flag.
+        let rw_branch =
+            std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -6661,6 +6716,7 @@ impl Compiler {
             let nil_tail = stmts
                 .get(last_idx)
                 .is_some_and(crate::ast::is_nil_valued_tail_phaser);
+            self.rw_tail_branch = rw_branch && !nil_tail;
             self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail);
         } else if last_is_enter {
             // The block result comes from the trailing ENTER phaser, so none of the
@@ -6714,7 +6770,16 @@ impl Compiler {
                                 name_idx,
                                 local_idx: Some(slot),
                             });
-                            raw_tail = true;
+                            raw_tail = !rw_branch;
+                        }
+                        PhaserBlockResult::Push
+                            if rw_branch
+                                && matches!(s, Stmt::Expr(expr)
+                                    if self.return_rw_container_name(expr).is_some()) =>
+                        {
+                            if let Stmt::Expr(expr) = s {
+                                self.compile_return_rw_arg(expr);
+                            }
                         }
                         // `Discard` leaves the value on the stack too (see the
                         // trailing `Pop` at the end of this function) so the

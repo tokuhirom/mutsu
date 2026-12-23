@@ -59,6 +59,18 @@ impl Value {
         }
     }
 
+    /// Whether this is an instance of a class that `is Hash`, kept over a
+    /// backing hash.
+    // Cost: O(1).
+    pub fn instance_has_hash_storage(&self) -> bool {
+        match self.view() {
+            ValueView::Instance { attributes, .. } => {
+                attributes.contains_key(crate::symbol::wk::hash_storage())
+            }
+            _ => false,
+        }
+    }
+
     /// A fresh `List` of `cells` marked as a `:=`-bound slice
     /// (`ArrayData::bound_slice`).
     // Cost: O(1) beyond moving `cells`.
@@ -127,9 +139,11 @@ impl Value {
     /// `@`/`%` attribute initialized from a supplied named argument, which in
     /// Raku gets its own container so later mutation through the attribute
     /// cannot reach the caller's array (`C.new(x => @src); $o.x.push(9)` leaves
-    /// `@src` alone).
+    /// `@src` alone). The elements are the copy's own too
+    /// ([`Value::own_element_containers`]).
+    // Cost: O(e), e = elements.
     pub fn detached_container_copy(&self) -> Option<Value> {
-        match self.view() {
+        let copy = match self.view() {
             ValueView::Array(arc, kind) => Some(Value::array_with_kind(
                 crate::gc::Gc::new((**arc).clone()),
                 kind,
@@ -139,7 +153,8 @@ impl Value {
                 self.hash_is_itemized(),
             )),
             _ => None,
-        }
+        };
+        copy.map(Value::own_element_containers)
     }
 
     /// Replace the *contents* of an `Array`/`Hash` container in place with
@@ -186,7 +201,16 @@ impl Value {
                 if crate::gc::Gc::ptr_eq(&dst_arc, &src_map) {
                     return true;
                 }
-                let new_map = src_map.map.clone();
+                let mut new_map = src_map.map.clone();
+                // The elements are assigned, so the destination does not share
+                // the source's cells.
+                for value in new_map.values_mut() {
+                    if value.is_container_ref() {
+                        *value = std::mem::replace(value, Value::NIL)
+                            .into_deref()
+                            .itemize_for_hash_element();
+                    }
+                }
                 let new_original_keys = src_map.original_keys.clone();
                 // SAFETY: aliased in-place mutation of a shared container; see
                 // `gc_contents_mut`. No borrow into the map is live across the

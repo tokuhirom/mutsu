@@ -330,7 +330,7 @@ impl Interpreter {
     // Cost: O(1).
     pub(super) fn strv_concat_ok(&self) -> bool {
         !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.user_infix_override("infix:<~>")
+            && !self.plain_infix_override("infix:<~>")
     }
 
     /// The end of a run for `Str` value slot `slot`, whose lane is `lane`:

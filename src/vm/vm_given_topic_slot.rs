@@ -62,6 +62,7 @@ impl Interpreter {
         // topicalizer, as `exec_given_op` consumes it: left set, it would make
         // a later env-path `given` write its topic into that element.
         self.topic_state.element_source = None;
+        let element_cell = self.topic_state.element_topic_cell.take();
         // As the env path (`exec_given_op`): a sigilless source's binding is
         // a writable container or a value, which only the captured source
         // cell tells, so a read-only verdict does not exclude it. The slot
@@ -81,6 +82,7 @@ impl Interpreter {
             }
             None => topic,
         };
+        let topic = element_cell.unwrap_or(topic);
         let slot = slot as usize;
         // A program that reads a frame's lexicals by a run-time name
         // (`CALLERS::('$_')`, `EVAL`, `::('$_')`) may name this `$_` from a

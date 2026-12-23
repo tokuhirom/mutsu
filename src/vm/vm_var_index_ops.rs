@@ -378,6 +378,15 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // A `Buf` or a mutable QuantHash has no element cells (#23213). A Pair's
+        // value and a named argument (`raw_list_elem` unset) read the value.
+        if terminal
+            && raw_list_elem
+            && let Some(reference) = self.take_element_reference(is_positional)
+        {
+            self.stack.push(reference);
+            return Ok(());
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         // A Failure key is read here as on the plain subscript: a block's
@@ -388,6 +397,11 @@ impl Interpreter {
         } else {
             index
         };
+        // An `is Array` / `is Hash` instance's elements live in its storage.
+        let protocol = if is_positional { "AT-POS" } else { "AT-KEY" };
+        let target = self
+            .storage_behind_subscript(&target, is_positional, protocol)
+            .unwrap_or(target);
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
@@ -542,6 +556,14 @@ impl Interpreter {
                         None => Value::NIL,
                     };
                     self.stack.push(value);
+                } else if terminal
+                    && raw_list_elem
+                    && map.bare_values
+                    && let Some(value) = map.map.get(&key)
+                {
+                    // An entry of a `*%o` is the argument itself, a container
+                    // only when the caller passed one (#23284).
+                    self.stack.push(value.clone());
                 } else if let Some(slot_ref) = resolved.hash_slot_ref(&key, terminal) {
                     self.stack.push(slot_ref);
                 } else {
@@ -2756,15 +2778,22 @@ impl Interpreter {
             // A `WhateverCode` position (`$o[*-1]`) on a user Positional is
             // computed against its `.elems`, whether the class lists its keys or
             // only answers AT-POS (Trie's `$t[*-1]`).
-            (ValueView::Instance { class_name, .. }, ValueView::Sub(_))
-                if is_positional
-                    && ((self.type_matches_value("Positional", &target)
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Sub(_),
+            ) if is_positional
+                && (attributes.contains_key(crate::symbol::wk::array_storage())
+                    || (self.type_matches_value("Positional", &target)
                         && (self.has_user_method_including_role(class_name.as_str(), "keys")
                             || self.has_user_method_including_role(
                                 class_name.as_str(),
                                 "AT-POS",
                             )))
-                        || self.is_iterator_sequence_instance(&target)) =>
+                    || self.is_iterator_sequence_instance(&target)) =>
             {
                 // A `Sequence` class's `elems` is the delegate's, which reads
                 // its iterator; `call_method_with_values` reaches it.
@@ -4560,14 +4589,20 @@ fn stash_symbols(target: &Value) -> Option<Value> {
 }
 
 /// The containers a slice of a plain mutable hash by a flat list of keys
-/// selects, the deferred token of each missing one included, or `None` for
-/// any other receiver or subscript.
-// Cost: O(k), k = keys.
+/// selects, the deferred token of each missing one included, or those of all
+/// its values for `*`. `None` for any other receiver or subscript.
+// Cost: O(k), k = keys (all of them for `*`).
 fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
     let ValueView::Hash(map) = hash.view() else {
         return None;
     };
-    if map.key_type.is_some() || hash.is_immutable_map() {
+    if hash.is_immutable_map() {
+        return None;
+    }
+    if matches!(index.view(), ValueView::Whatever) {
+        return hash.hash_element_cells(|_, cell| cell);
+    }
+    if map.key_type.is_some() {
         return None;
     }
     let ValueView::Array(keys, _) = index.view() else {

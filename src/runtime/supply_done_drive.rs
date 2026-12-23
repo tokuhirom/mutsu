@@ -21,7 +21,7 @@ use crate::runtime::native_methods::{
     ZipAction, close_supplier_channel_taps, flush_supplier_batch_taps, flush_supplier_line_taps,
     flush_supplier_words_taps, get_classify_sub_supplier_ids, get_start_output_supplier_ids,
     get_supplier_merge_state_ids, get_supplier_zip_latest_state_ids, get_supplier_zip_state_ids,
-    get_transform_output_supplier_ids, merge_source_done, supplier_done,
+    get_transform_output_supplier_ids, merge_source_done, register_supplier_done_callback, supplier_done, unless_supplier_done,
     take_supplier_done_callbacks, take_supplier_reduce_results, take_supplier_tail_results,
     zip_latest_source_done, zip_source_done,
 };
@@ -117,5 +117,30 @@ impl Interpreter {
                 let _ = self.invoke_done_callback(done_cb);
             }
         }
+    }
+
+    /// Register `done_cb` to run when the supplier `sid` is done, or run it
+    /// now if that has happened already.
+    ///
+    /// Another thread may finish `sid` at any moment. Its `done` takes the
+    /// callbacks after setting the flag and then drops any that are left
+    /// (`close_all_supplier_taps`), so the check and the registration are one
+    /// step against the flag: the callback runs on exactly one side.
+    /// The caller holds a [`TapSetupHold`](crate::runtime::native_methods::TapSetupHold)
+    /// so that the flag outlives the `done`.
+    ///
+    /// Cost: O(1) plus the callback.
+    pub(in crate::runtime) fn register_or_run_done_callback(
+        &mut self,
+        sid: u64,
+        done_cb: Value,
+    ) -> Result<(), RuntimeError> {
+        let registered = unless_supplier_done(sid, || {
+            register_supplier_done_callback(sid, done_cb.clone());
+        });
+        if !registered {
+            self.invoke_done_callback_or_quit(done_cb, sid)?;
+        }
+        Ok(())
     }
 }

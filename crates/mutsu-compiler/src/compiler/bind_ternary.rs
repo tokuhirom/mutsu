@@ -57,6 +57,35 @@ impl Compiler {
         true
     }
 
+    /// Compile `my $ = v`, the source of a bind, as the anonymous Scalar
+    /// itself: it has no name to alias, so its cell is what the target binds.
+    /// Returns false (emitting nothing) when `arg` is anything else.
+    // Cost: O(n), n = nodes of the initializer compiled.
+    pub(super) fn compile_bind_to_anon_scalar(&mut self, arg: &Expr) -> bool {
+        let Expr::DoStmt(stmt) = arg else {
+            return false;
+        };
+        if !matches!(
+            stmt.as_ref(),
+            Stmt::VarDecl {
+                anonymous: true,
+                is_state: false,
+                is_our: false,
+                type_constraint: None,
+                constant: None,
+                bind: None,
+                name,
+                ..
+            } if !name.starts_with(['@', '%', '&'])
+        ) {
+            return false;
+        }
+        self.anon_scalar_as_cell = true;
+        self.compile_expr(arg);
+        self.anon_scalar_as_cell = false;
+        true
+    }
+
     fn compile_bind_branch(&mut self, branch: &Expr, escaping: bool, suppress: bool) {
         self.bind_target_direct = true;
         self.suppress_multidim_bind_ref_arg = suppress;
@@ -70,7 +99,17 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn is_bind_container_block(arg: &Expr) -> bool {
         match arg {
-            Expr::Grouped(_) | Expr::DoBlock { .. } => true,
+            Expr::Grouped(_)
+            | Expr::DoBlock { .. }
+            | Expr::Try { .. }
+            | Expr::PhaserExpr {
+                kind:
+                    crate::ast::PhaserKind::Begin
+                    | crate::ast::PhaserKind::Check
+                    | crate::ast::PhaserKind::Init
+                    | crate::ast::PhaserKind::Enter,
+                ..
+            } => true,
             // `my $a := my $b` is an inline declaration bound as a whole
             // (the `VarDecl` arm of the bind path), not a block's tail.
             Expr::DoStmt(stmt) => !matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
@@ -99,7 +138,7 @@ impl Compiler {
                 self.compile_call_arg_with_escape(inner, escaping);
                 true
             }
-            Expr::DoBlock { .. } | Expr::DoStmt(_) => {
+            Expr::DoBlock { .. } | Expr::DoStmt(_) | Expr::Try { .. } | Expr::PhaserExpr { .. } => {
                 let saved = std::mem::replace(&mut self.rw_tail_branch, true);
                 self.compile_expr(arg);
                 self.rw_tail_branch = saved;

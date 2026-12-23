@@ -3,6 +3,7 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::types::is_stash_class_name;
+use crate::vm::vm_storage_backed_instance::slice_keys;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -671,6 +672,27 @@ impl Interpreter {
             } else {
                 None
             };
+            // `*-1` on an `is Array` instance reaches the method as a number.
+            // A slice stores into the inherited elements without calling
+            // `ASSIGN-POS`, as rakudo's Array slice does.
+            let resolved = if is_positional && method.is_some() {
+                self.storage_store_index(idx.clone(), &target)
+            } else {
+                idx.clone()
+            };
+            let idx = &resolved;
+            if is_positional
+                && method == Some(assign_method)
+                && slice_keys.is_some()
+                && let ValueView::Instance { attributes, .. } = target.view()
+                && attributes.contains_key(crate::symbol::wk::array_storage())
+            {
+                let raw_val = self.stack.pop().unwrap_or(Value::NIL);
+                let (val, _) = Self::unwrap_bind_index_value(raw_val);
+                let assigned = self.assign_storage_elements(&attributes, idx, val)?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
             if let Some(method) = method {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 // Unwrap the bind marker so neither BIND-KEY nor the ASSIGN
@@ -678,7 +700,7 @@ impl Interpreter {
                 let (val, bind_source) = Self::unwrap_bind_index_value(raw_val);
                 if is_positional
                     && method == assign_method
-                    && let Some(result) = self.assign_slice_through_assign_pos(&target, &idx, &val)
+                    && let Some(result) = self.assign_slice_through_assign_pos(&target, idx, &val)
                 {
                     let result = result?;
                     self.apply_pending_rw_writeback(code);
@@ -909,6 +931,11 @@ impl Interpreter {
         // `ValueView::Array` test stopped matching — and a `@b[^3] = …` Range
         // subscript silently stringified into the single key "0 1 2".
         let index_target_deref = index_target.as_ref().map(Value::deref_container);
+        let into_array_storage = is_positional
+            && index_target_deref.as_ref().is_some_and(|target| {
+                crate::vm::vm_storage_backed_instance::storage_backed_step_target(target, true)
+                    .is_some()
+            });
         let ct_native = index_target_deref
             .clone()
             .and_then(|v| self.types.container_type_metadata(&v))
@@ -937,11 +964,12 @@ impl Interpreter {
         // Guarded on a finite end: an infinite or `Whatever`-ended Range
         // (`@a[0..*]`, `@a[^Inf]`) must not be enumerated. That is the same
         // `b != i64::MAX` precedent the Buf slice arm below uses.
-        let expand_positional_range = !var_name.starts_with('%')
-            && matches!(
-                index_target_deref.as_ref().map(Value::view),
-                Some(ValueView::Array(..))
-            );
+        let expand_positional_range = into_array_storage
+            || !var_name.starts_with('%')
+                && matches!(
+                    index_target_deref.as_ref().map(Value::view),
+                    Some(ValueView::Array(..))
+                );
         let finite_positional_range = |b: i64| expand_positional_range && b != i64::MAX && b >= 0;
         let idx = match idx.view() {
             ValueView::Seq(items) => Value::array_with_kind(
@@ -1008,6 +1036,15 @@ impl Interpreter {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
             };
+        if bind_mode
+            && let Some(target) = target_slot
+                .and_then(|slot| self.locals.get(slot as usize))
+                .or_else(|| self.place_env_get_sym(place, var_sym))
+            && let Some(refusal) =
+                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional)
+        {
+            return Err(refusal);
+        }
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
         // (#20576). (The associative `$d<k> := v` does vivify.)
@@ -1181,12 +1218,6 @@ impl Interpreter {
         } else {
             val
         };
-        if !bind_mode
-            && let Some(result) =
-                self.try_capture_element_store(place, &var_name, var_sym, &idx, is_positional, &val)
-        {
-            return result;
-        }
         // `$vec[1] = x` / `$vec[1]--` on an `is Array` subclass instance held in
         // a scalar: write into the backing `__mutsu_array_storage` element in
         // place, instead of the associative path treating the instance as a hash
@@ -1199,48 +1230,9 @@ impl Interpreter {
             && let ValueView::Instance { attributes, .. } = inst.view()
             && attributes.contains_key(crate::symbol::wk::array_storage())
         {
-            let idx_i = crate::runtime::utils::to_int(&idx);
-            if idx_i >= 0 {
-                let idx_u = idx_i as usize;
-                let mut refused = None;
-                attributes.with_attr_mut("__mutsu_array_storage", |storage| {
-                    Self::with_array_storage_mut(storage, |items| {
-                        let old_len = items.items().len();
-                        if idx_u >= old_len {
-                            // ADR-0049 slice 5: fill skipped slots with the
-                            // standard `Package("Any")` gap marker instead of a
-                            // raw `Value::NIL` -- `Nil` is no longer a hole
-                            // sentinel, only `ArrayData::initialized` is.
-                            items.resize(idx_u + 1, Self::native_fill_for_constraint(None));
-                        }
-                        // Through an element container a `for` alias or a `:=`
-                        // bind holds, like a plain Array's store (#10350); a
-                        // `Nil` decays to the element default (ADR-0049).
-                        if let Err(native) = items.assign_elem(
-                            idx_u,
-                            val.clone(),
-                            crate::value::ArrayKind::Array,
-                            |t| self.nominal_element_type_object(t),
-                        ) {
-                            refused = Some(native);
-                            return;
-                        }
-                        // Materialize the "all present" range before recording
-                        // `idx_u` as present, so a skipped intermediate slot from
-                        // the resize above is correctly left OUT and reads as a
-                        // gap via `hole_at`.
-                        items
-                            .initialized
-                            .get_or_insert_with(|| (0..old_len).collect())
-                            .insert(idx_u);
-                    });
-                });
-                if let Some(native) = refused {
-                    return Err(native.into_error(crate::value::NativeNilStoreOp::Element(idx_i)));
-                }
-                self.stack.push(val);
-                return Ok(());
-            }
+            let assigned = self.assign_storage_elements(&attributes, &idx, val)?;
+            self.stack.push(assigned);
+            return Ok(());
         }
         // `$vec[1] := $x` on an `is Array` subclass instance held in a scalar:
         // the element becomes the source variable's container (a shared cell),
@@ -1354,6 +1346,40 @@ impl Interpreter {
                 )?;
                 self.stack.push(bound);
                 return Ok(());
+            }
+            // `$h<a b> = 1, 2`: one store per key.
+            if !bind_mode && let Some(keys) = slice_keys(&idx) {
+                let mut values = self.assignment_rhs_values(&val)?.into_iter();
+                let mut assigned = Vec::with_capacity(keys.len());
+                for key in keys {
+                    let value = values
+                        .next()
+                        .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+                    let args = [key, value.clone()];
+                    let stored = match self.try_hash_storage_delegate_mut(
+                        &var_name,
+                        &inst,
+                        "ASSIGN-KEY",
+                        &args,
+                    ) {
+                        Some(stored) => Some(stored),
+                        None => self.try_baggy_storage_delegate_mut(
+                            &var_name,
+                            &inst,
+                            "ASSIGN-KEY",
+                            &args,
+                        ),
+                    };
+                    let Some(stored) = stored else {
+                        break;
+                    };
+                    stored?;
+                    assigned.push(value);
+                }
+                if !assigned.is_empty() {
+                    self.stack.push(Value::array(assigned));
+                    return Ok(());
+                }
             }
             let method = if bind_mode { "BIND-KEY" } else { "ASSIGN-KEY" };
             // A `:=` binds the element to the source variable's container,
@@ -1564,13 +1590,30 @@ impl Interpreter {
                     && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                     && matches!(
                         items.get(i).map(Value::view),
-                        Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
+                        Some(
+                            ValueView::Scalar(_)
+                                | ValueView::ContainerRef(_)
+                                | ValueView::HashEntryRef { .. }
+                        )
                     ) {
                     Some((items.clone(), i, kind))
                 } else {
                     None
                 };
                 if let Some((items, i, kind)) = list_container_hit {
+                    // The deferred token of a missing element (`my \x = @a[1, 2];
+                    // x[0] = 5`), bare or in a cell: the write creates it.
+                    let token = items.get(i).and_then(|slot| match slot.view() {
+                        ValueView::HashEntryRef { .. } => Some(slot.clone()),
+                        ValueView::ContainerRef(cell) => Some(cell.load())
+                            .filter(|held| matches!(held.view(), ValueView::HashEntryRef { .. })),
+                        _ => None,
+                    });
+                    if let Some(token) = token {
+                        token.hash_entry_write(val.clone());
+                        self.stack.push(val);
+                        return Ok(());
+                    }
                     // Write through the element's container in place.
                     // SAFETY: aliased in-place mutation of a shared list backing;
                     // see `gc_contents_mut`. No borrow into the items is live
@@ -2361,6 +2404,9 @@ impl Interpreter {
                 // parameterised one says what its elements must be -- the same
                 // reduction the single-element store path applies.
                 let slice_constraint = match self.element_store_constraint(decl, &var_name) {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }
@@ -2603,6 +2649,9 @@ impl Interpreter {
                 // stored value against the whole `array[uint8]` spelling
                 // rejected every legal store.
                 let array_elem_constraint = match array_elem_constraint {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }
@@ -4317,15 +4366,21 @@ impl Interpreter {
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
         let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
-            let inner_container: Option<Value> =
-                match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                    Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
-                    Some(ValueView::Array(arr, ..)) => inner_key
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|i| arr.items().get(i).cloned()),
-                    _ => None,
-                };
+            let root = self.place_env_get_sym(place, var_sym).map(|root| {
+                crate::vm::vm_storage_backed_instance::storage_backed_step_target(
+                    root,
+                    inner_positional,
+                )
+                .unwrap_or_else(|| root.clone())
+            });
+            let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
+                Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
+                Some(ValueView::Array(arr, ..)) => inner_key
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| arr.items().get(i).cloned()),
+                _ => None,
+            };
             self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref())
         } else {
             outer_idx
@@ -4418,6 +4473,22 @@ impl Interpreter {
                 self.stack.push(val);
                 return Ok(());
             }
+            // So is a Capture: `$c[0][1] = v` stores into the captured Array.
+            if !is_bind_value
+                && let Some(aggregate) =
+                    super::vm_capture_element_store::capture_subscript_aggregate(
+                        root.deref_container().descalarize(),
+                        &inner_idx,
+                        inner_positional,
+                        outer_positional,
+                    )
+            {
+                let mut aggregate = aggregate?;
+                self.check_aggregate_element_types(&aggregate, std::slice::from_ref(&val))?;
+                assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;
+                self.stack.push(val);
+                return Ok(());
+            }
             if let Some(err) =
                 Self::pair_subscript_store_refusal(&root, inner_positional, inner_key_for_pair)
             {
@@ -4445,33 +4516,13 @@ impl Interpreter {
             }
         }
 
-        // If the outer hash has a value type constraint, nested autovivification
-        // would need to create a Hash value which won't match the constraint
-        // (e.g. `my Int %h; %h<z><t> = 3` should die because %h<z> can't be a Hash).
-        if var_name.starts_with('%')
-            && let Some(constraint) = self.decl_type_constraint(decl, &var_name)
-        {
-            let inner_value = if outer_positional {
-                Value::real_array(Vec::new())
-            } else {
-                Value::hash(ValueMap::default())
-            };
-            if !loan_env!(self, declared_type_matches(&constraint, &inner_value)) {
-                return Err(RuntimeError::new(format!(
-                    "Type check failed in assignment to {var_name}; expected {constraint} but got {} (autovivification)",
-                    if outer_positional { "Array" } else { "Hash" }
-                )));
-            }
-        }
-
-        // The array twin of the check above. `my Int @a; @a[0][1] = 5` must die
-        // for the same reason -- descending a second subscript through an
+        // `my Int @a; @a[0][1] = 5` must die: descending a second subscript through an
         // element that does not exist autovivifies an Array/Hash *into* that
         // element, and a typed container refuses it. mutsu silently accepted it
         // and left `[[(Int) 5]]` where raku throws "Type check failed for an
         // element of @a[0]; expected Int but got Array ([])".
         //
-        // Unlike the hash check above, this one reads the constraint off the
+        // This reads the constraint off the
         // CONTAINER (`ArrayData::value_type`) rather than off the variable's
         // declaration, so it fires for any root that reaches this op -- a `my`
         // array, a `:=`-bound alias, or the shared array an attribute accessor
@@ -4484,6 +4535,24 @@ impl Interpreter {
         {
             return Err(err);
         }
+        let val = if is_bind_value {
+            val
+        } else {
+            let inner = {
+                let _structure = self.chained_root_guard(place, &var_name);
+                self.place_env_get(place, &var_name).and_then(|root| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        root,
+                        &inner_key,
+                        inner_positional,
+                    )
+                })
+            };
+            match inner {
+                Some(inner) => self.typed_leaf_value(&inner, val)?,
+                None => val,
+            }
+        };
 
         // Autovivify the root. A declared-but-undefined scalar (`my $x;` holds
         // the `Any` type object) needs this just as much as a wholly absent
@@ -4598,7 +4667,11 @@ impl Interpreter {
                     };
                     // Container identity (§3): write through a shared node.
                     let arr = crate::value::gc_data_mut(outer_arr);
-                    Self::autoviv_resize_tracking(arr, inner_i, native_fill.clone())?;
+                    Self::autoviv_resize_tracking(
+                        arr,
+                        inner_i,
+                        Self::missing_slot_fill(arr, &native_fill),
+                    )?;
                     // A Buf/Blob-shaped Instance in the slot (`@a[0]` holding a
                     // `Buf[uint64]`) carries its element storage in a shared
                     // attribute cell, not as a raw Array/Hash payload, so the
@@ -4741,7 +4814,11 @@ impl Interpreter {
                                     // shared inner node (a `ContainerRef` cell
                                     // alias, a by-value holder).
                                     let inner = crate::value::gc_data_mut(inner_arr);
-                                    Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
+                                    Self::autoviv_resize_tracking(
+                                        inner,
+                                        j,
+                                        Self::missing_slot_fill(inner, &native_fill),
+                                    )?;
                                     inner
                                         .assign_elem(j, val.clone(), *kind, row_nominal_fallback)
                                         .map_err(|native| {
@@ -5082,6 +5159,116 @@ impl Interpreter {
         }
     }
 
+    /// What fills the slots a store past the end of `arr` skips: the array's
+    /// default or element type object, or the native zero of the store's own
+    /// variable.
+    // Cost: O(|ty|), ty = the element type's name.
+    fn missing_slot_fill(arr: &crate::value::ArrayData, native_fill: &Value) -> Value {
+        let typed = arr
+            .value_type
+            .as_deref()
+            .is_some_and(|ty| !crate::runtime::native_types::is_native_array_element_type(ty));
+        if typed || arr.stored_default().is_some() {
+            arr.array_hole_value()
+        } else {
+            native_fill.clone()
+        }
+    }
+
+    /// The declared element type of an `Array`/`Hash`, `None` when it accepts
+    /// anything.
+    // Cost: O(1) plus a copy of the type's name.
+    fn container_element_type(container: &Value) -> Option<String> {
+        container
+            .with_deref(|v| match v.view() {
+                ValueView::Array(arr, _) => arr.value_type.clone(),
+                ValueView::Hash(map) => map.value_type.clone(),
+                _ => None,
+            })
+            .filter(|ty| !matches!(ty.as_str(), "Any" | "Mu"))
+    }
+
+    /// The refusal of a deeper chained store that would make a plain container
+    /// in a missing element whose declared type takes none
+    /// (`my Int %h; %h<a><b><c> = 1`).
+    // Cost: O(1) for an untyped container; else one type check.
+    fn untyped_descent_refusal(
+        &mut self,
+        container: &Value,
+        var_name: &str,
+        key: &str,
+        positional: bool,
+        next_positional: bool,
+    ) -> Option<RuntimeError> {
+        let ty = Self::container_element_type(container)?;
+        let existing =
+            crate::vm::vm_var_assign_bind_path::subscript_peek_step(container, key, positional);
+        if existing.is_some_and(|v| !crate::value::is_container_hole(&v))
+            || Self::fresh_typed_element(&ty, next_positional).is_some()
+        {
+            return None;
+        }
+        let probe = if next_positional {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(ValueMap::default())
+        };
+        if loan_env!(self, declared_type_matches(&ty, &probe)) {
+            return None;
+        }
+        let slot = if positional {
+            format!("{var_name}[{key}]")
+        } else {
+            format!("{var_name}{{'{key}'}}")
+        };
+        Some(self.type_check_element_failure(&slot, &ty, &probe))
+    }
+
+    /// The value a chained store puts in an element of `container`, checked
+    /// against the container's element type (`@a[0][1] = 'x'` where `@a[0]` is
+    /// an `Array[Int]`).
+    // Cost: O(1) for an untyped container; else one type check.
+    fn typed_leaf_value(&mut self, container: &Value, val: Value) -> Result<Value, RuntimeError> {
+        let Some(ty) = Self::container_element_type(container) else {
+            return Ok(val);
+        };
+        if val.is_nil() {
+            return Ok(val);
+        }
+        let val = if ty.ends_with(')') {
+            self.try_coerce_value_for_constraint(&ty, val)?
+        } else {
+            val
+        };
+        if self.declared_type_accepts(&ty, &val)? {
+            Ok(val)
+        } else {
+            Err(self.typecheck_assignment_failure(&ty, &val, None))
+        }
+    }
+
+    /// The container a chained store vivifies in a missing element whose type
+    /// is `ty`: an `Array[Int]` element is made as one. `None` when `ty` is no
+    /// parameterized `Array`/`Hash` of the kind the next subscript needs.
+    // Cost: O(|ty|).
+    pub(crate) fn fresh_typed_element(ty: &str, positional: bool) -> Option<Value> {
+        let wanted = if positional { "Array[" } else { "Hash[" };
+        if !ty.starts_with(wanted) || ty.contains(',') {
+            return None;
+        }
+        let fresh = Self::fresh_autoviv_container(positional);
+        Self::tag_element_value_type_in_place(fresh.descalarize(), ty);
+        Some(fresh)
+    }
+
+    /// [`Self::fresh_typed_element`], or a plain container for an element
+    /// without such a type.
+    // Cost: O(|ty|).
+    fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
+        ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
+            .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
+    }
+
     pub(crate) fn fresh_autoviv_container(positional: bool) -> Value {
         // A brand-new autovivified row tracks its gaps from birth
         // (`real_array_unassigned`, an empty `initialized` set), so a slot the
@@ -5338,6 +5525,26 @@ impl Interpreter {
         }
         drop(root);
         drop(structure);
+        // `my Hash[Hash[Int]] $s; $s<a><b> = 1` makes the element's own type.
+        if let Some(made) = Self::fresh_typed_element(&ty, outer_positional) {
+            let mut root = self.place_env_get(place, var_name)?.deref_container();
+            let stored = root
+                .with_array_mut(|arc, _| {
+                    let i = inner_key.parse::<usize>().unwrap_or_default();
+                    let arr = crate::value::gc_data_mut(arc);
+                    let hole = Value::package(Symbol::intern(&ty));
+                    Self::autoviv_resize_tracking(arr, i, hole)?;
+                    arr.store_element(i, made.clone());
+                    Ok(())
+                })
+                .or_else(|| {
+                    root.with_hash_mut(|arc| {
+                        crate::value::gc_data_mut(arc).insert(inner_key.to_string(), made.clone());
+                        Ok(())
+                    })
+                });
+            return stored.and_then(Result::err);
+        }
         let probe = if outer_positional {
             Value::real_array(Vec::new())
         } else {
@@ -5932,13 +6139,23 @@ impl Interpreter {
             if level < depth - 1 {
                 // Intermediate level: autovivify and descend
                 let next_positional = positional_flags[level + 1];
+                let container = unsafe { (*current).clone() };
+                if let Some(err) = self.untyped_descent_refusal(
+                    &container,
+                    &var_name,
+                    key,
+                    is_positional,
+                    next_positional,
+                ) {
+                    return Err(err);
+                }
                 unsafe {
                     let cur = &mut *current;
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
+                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, &native_fill))?;
                                 // A defined non-container value in the slot is
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
@@ -5973,9 +6190,10 @@ impl Interpreter {
                                 if needs_viv {
                                     binding_creates_path = true;
                                     // A fresh container is never `Nil`.
-                                    arr.store_element(
+                                    let element_type = arr.value_type.clone();
+arr.store_element(
                                         i,
-                                        Self::fresh_autoviv_container(next_positional),
+                                        Self::fresh_element_container(element_type.as_deref(), next_positional),
                                     );
                                 }
                                 // The descent's next level is this slot itself
@@ -5995,9 +6213,10 @@ impl Interpreter {
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
-                            hash.insert(
+                            let element_type = hash.value_type.clone();
+hash.insert(
                                 key.clone(),
-                                Self::fresh_autoviv_container(next_positional),
+                                Self::fresh_element_container(element_type.as_deref(), next_positional),
                             );
                         }
                         hash.get_mut(key.as_str()).unwrap() as *mut Value
@@ -6018,6 +6237,20 @@ impl Interpreter {
                         // what decides whether a `Pair` here is being indexed
                         // associatively (a descent into its value) or
                         // positionally (a refusal naming the Pair).
+                        // A Capture's subscript descends into what was captured.
+                        if let Some(aggregate) =
+                            super::vm_capture_element_store::capture_subscript_aggregate(
+                                cur.descalarize(),
+                                &Value::str(key.to_string()),
+                                positional_flags[level],
+                                positional_flags.get(level + 1).copied().unwrap_or(true),
+                            )
+                        {
+                            object_step_containers.push(Box::new(aggregate?));
+                            current =
+                                &mut **object_step_containers.last_mut().unwrap() as *mut Value;
+                            continue;
+                        }
                         if let Some(err) = subscript_descent_refusal_at(
                             cur,
                             positional_flags[level],
@@ -6062,9 +6295,10 @@ impl Interpreter {
                                         Value::package(crate::symbol::wk::any()),
                                     )?;
                                     // A fresh container is never `Nil`.
-                                    arr.store_element(
+                                    let element_type = arr.value_type.clone();
+arr.store_element(
                                         i,
-                                        Self::fresh_autoviv_container(next_positional),
+                                        Self::fresh_element_container(element_type.as_deref(), next_positional),
                                     );
                                     // The descent's next level is this slot.
                                     arr.elem_slot_raw(i)
@@ -6080,9 +6314,10 @@ impl Interpreter {
                             current = next?;
                         } else if let Some(next) = cur.with_hash_mut(|hash_arc| {
                             let hash = crate::value::gc_data_mut(hash_arc);
-                            hash.insert(
+                            let element_type = hash.value_type.clone();
+hash.insert(
                                 key.clone(),
-                                Self::fresh_autoviv_container(next_positional),
+                                Self::fresh_element_container(element_type.as_deref(), next_positional),
                             );
                             hash.get_mut(key.as_str()).unwrap() as *mut Value
                         }) {
@@ -6107,6 +6342,25 @@ impl Interpreter {
                         continue;
                     }
                 }
+                let val = if is_bind_value {
+                    val.clone()
+                } else {
+                    // The check may run a `where` block, which may move the slot
+                    // `current` points at: the store goes on from an owned
+                    // handle on the same container.
+                    let container = unsafe { (*current).clone() };
+                    match Self::container_element_type(&container) {
+                        Some(_) => {
+                            let checked = self.typed_leaf_value(&container, val.clone())?;
+                            object_step_containers.push(Box::new(container));
+                            if let Some(owned) = object_step_containers.last_mut() {
+                                current = &mut **owned as *mut Value;
+                            }
+                            checked
+                        }
+                        None => val.clone(),
+                    }
+                };
                 // Final level: assign the value. When binding, install the
                 // shared cell *directly* (replacing any prior leaf), rather than
                 // writing through it — a fresh `:=` rebinds the element to the
@@ -6151,7 +6405,11 @@ impl Interpreter {
                                     return Err(immutable_list_refusal(arr_arc, *kind, i));
                                 }
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
+                                Self::autoviv_resize_tracking(
+                                    arr,
+                                    i,
+                                    Self::missing_slot_fill(arr, &native_fill),
+                                )?;
                                 if is_bind_value {
                                     // A bind is not a store: a bound `Nil`
                                     // stays, so this is a raw slot write.
@@ -6335,6 +6593,11 @@ impl Interpreter {
                 &idx,
             ));
         }
+        let idx = if is_positional {
+            self.storage_store_index(idx, &target)
+        } else {
+            idx
+        };
         let key = idx.to_string_value();
         // A `Pair` target reached through an EXPRESSION (`Crane::At.at($root,
         // @path){$step} = $value`, the shape every non-in-place `Crane.replace`
@@ -6452,6 +6715,19 @@ impl Interpreter {
         {
             result?;
             self.stack.push(val);
+            return Ok(());
+        }
+
+        // A slice of an `is Array` instance (`$b.items[0, 1] = 9, 8`).
+        if is_positional
+            && !was_bind
+            && slice_keys(&idx).is_some()
+            && let ValueView::Instance { attributes, .. } =
+                target.deref_container().descalarize().view()
+            && attributes.contains_key(crate::symbol::wk::array_storage())
+        {
+            let assigned = self.assign_storage_elements(&attributes, &idx, val)?;
+            self.stack.push(assigned);
             return Ok(());
         }
 

@@ -71,11 +71,16 @@ impl Interpreter {
         // A plain `@x`/`%x` positional is bound as the container it is only
         // for an argument the light bind can take as it is
         // (`vm_light_aggregate_params`); any other call keeps the binder.
-        let plan = cf.named_call_plan.as_deref().filter(|_| {
-            cf.aggregate_positional_params == 0
+        // The same holds for a user-typed or coercing parameter
+        // (`vm_call_light_nominal`); a call with out-of-band names asked
+        // before it came here, while the names were still at hand.
+        let plan = cf.named_call_plan.as_deref().filter(|plan| {
+            (cf.aggregate_positional_params == 0
                 || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
                     cf, args, named_spec,
-                )
+                ))
+                && (named_spec.is_some()
+                    || self.light_nominal_named_args_admitted(cf, plan, args, None))
         });
         let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();
@@ -253,6 +258,23 @@ impl Interpreter {
             }
             let npb = match pb {
                 crate::opcode::LightParamBind::Named(npb) => npb,
+                crate::opcode::LightParamBind::NamedSlurpy { slot, needs_env } => {
+                    let pd = &cf.param_defs[i];
+                    let val = super::vm_light_named_slurpy::light_named_slurpy_value(
+                        plan,
+                        args,
+                        named_spec,
+                        pd.elems_exposed,
+                        site.static_args.bare_args.named,
+                    );
+                    let sym = match cf.param_name_syms.get(i) {
+                        Some(&sym) => sym,
+                        None => Symbol::intern(&pd.name),
+                    };
+                    self.bind_light_aggregate_constraint(&pd.name, sym, &val);
+                    bind_value!(*slot, *needs_env, val);
+                    continue;
+                }
                 crate::opcode::LightParamBind::Positional(ppb) => {
                     // Advance past named args — in-band Pairs and out-of-band
                     // spec positions — plus the synthetic callsite-line marker
@@ -315,6 +337,15 @@ impl Interpreter {
                         // The declared constraint, or the `Any` an untyped
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
+                            // Checked before the frame was opened
+                            // (`light_nominal_named_args_admitted`).
+                            _ if matches!(
+                                cf.param_fast_types.get(i),
+                                Some(crate::opcode::FastParamCheck::Nominal { .. })
+                            ) =>
+                            {
+                                None
+                            }
                             Some(tc) if !self.light_type_check_by_name(&val, tc) => Some(tc),
                             // An untyped `&c` requires a `Callable`, as on the
                             // positional-light path.
@@ -476,7 +507,7 @@ impl Interpreter {
                     }
                 }
             }
-            // A default that reads an earlier positional (`:$target = $n`)
+            // A default that reads an earlier parameter (`:$target = $n`)
             // stands in for a passed value: the same checks then apply.
             let from_earlier: Option<Value> = if found_val.is_none() {
                 npb.fill_from_slot
@@ -580,7 +611,9 @@ impl Interpreter {
                 break 'bind;
             }
             // A fast-typed named parameter (`Bool :$flag`) checks what it was given.
+            // A coercing one was given a value of the target type.
             if npb.typed
+                && !npb.coerces
                 && let Some(tc) = cf.param_defs[i].type_constraint.as_deref()
                 && !self.light_type_check_by_name(&v, tc)
             {
@@ -680,21 +713,10 @@ impl Interpreter {
             }
         }
         // A named argument no parameter answers to is an error, as in the
-        // general binder (eligibility excludes a slurpy hash, which would take
-        // it): `sub f(:$a) {}; f(:b(1))` dies in Rakudo with "Unexpected named
-        // argument 'b' passed". An empty key (`'' => v` out of a hash) binds
+        // general binder (a slurpy hash took it): `sub f(:$a) {}; f(:b(1))`
+        // dies in Rakudo with "Unexpected named argument 'b' passed". An empty key (`'' => v` out of a hash) binds
         // nothing and is ignored there too.
-        if bind_err.is_none() {
-            let known = |key: &str| {
-                plan.params.iter().any(|pb| match pb {
-                    crate::opcode::LightParamBind::Named(n) => {
-                        n.match_key == key
-                            || n.alias_keys.iter().any(|k| k == key)
-                            || n.outer_alias_keys.iter().any(|k| k == key)
-                    }
-                    crate::opcode::LightParamBind::Positional(_) => false,
-                })
-            };
+        if bind_err.is_none() && !plan.named_slurpy {
             let unknown = named_spec
                 .into_iter()
                 .flat_map(|s| s.entries.iter().map(|e| e.key.as_ref()))
@@ -705,7 +727,7 @@ impl Interpreter {
                     ValueView::Pair(k, _) if !Self::is_callsite_line_marker(a) => Some(k.as_str()),
                     _ => None,
                 }))
-                .find(|k| !k.is_empty() && !known(k))
+                .find(|k| !k.is_empty() && !plan.takes_named(k))
                 .map(str::to_string);
             if let Some(key) = unknown {
                 bind_err = Some(RuntimeError::new(format!(
@@ -929,6 +951,7 @@ impl Interpreter {
         // non-panicking path. See
         // `news/2026-08/light-call-state-leak-on-panic-unwind.md`.
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
+        let entry_call_depth = self.call_frames.len();
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -1047,6 +1070,7 @@ impl Interpreter {
         let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
             Ok(triple) => triple,
             Err(panic_payload) => {
+                self.unwind_call_frames_to(entry_call_depth);
                 // Restore every piece of caller-side state this function
                 // manages outside RAII, mirroring the unconditional
                 // restoration below (see this block's doc comment above),
