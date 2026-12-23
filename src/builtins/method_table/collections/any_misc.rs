@@ -222,11 +222,17 @@ pub(crate) fn batch(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
         return Some(Err(err));
     }
     let n = n as usize;
+    let viewed = match target.view() {
+        ValueView::Seq(body) => body.take_viewed_array(),
+        _ => None,
+    };
+    let cells = viewed.as_ref().is_some_and(|(_, cells)| *cells);
+    let target = viewed.as_ref().map_or(target, |(array, _)| array);
     if let ValueView::Array(_, kind) = target.view()
         && kind != crate::value::ArrayKind::Shaped
     {
         return Some(Ok(Value::seq_list_gen(
-            crate::value::ListGen::batch(target.clone(), n),
+            crate::value::ListGen::batch(target.clone(), n, cells),
             false,
         )));
     }
