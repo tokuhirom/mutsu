@@ -2648,6 +2648,12 @@ impl Compiler {
                 let check_read_only =
                     !matches!(op, AssignOp::Bind) && effective_name != "__ANON_STATE#";
                 if matches!(op, AssignOp::Bind) {
+                    // `$a := ($z)` binds what `$a := $z` does (#23236).
+                    let expr = if effective_name.starts_with(['@', '%', '&']) {
+                        expr
+                    } else {
+                        expr.peel_parens()
+                    };
                     // `$a := my $z = 2` binds `$a` to `$z`'s container.
                     // Evaluated as an expression the declaration yields only
                     // its value, so the rebind stored it into a fresh cell
@@ -2658,9 +2664,11 @@ impl Compiler {
                     let mut deferred_bind_marks: Vec<OpCode> = Vec::new();
                     let defer_bind_marks = super::body_scans::expr_declares_bound_var(expr);
                     let decl_source = Self::scalar_decl_bind_source(effective_name, expr);
-                    if let Some((decl, _)) = decl_source {
+                    let declared = decl_source.map(|(decl, declared)| {
                         self.compile_stmt(decl);
-                    }
+                        Expr::Var(declared.to_string())
+                    });
+                    let expr = declared.as_ref().unwrap_or(expr);
                     let mut scalar_elem_bind = false;
                     if effective_name.starts_with('@') || effective_name.starts_with('%') {
                         // A container rebind (`@a := ...`, `%h := ...`) replaces
@@ -2698,7 +2706,10 @@ impl Compiler {
                                 Expr::Ternary { then_expr, else_expr, .. }
                                     if matches!(then_expr.as_ref(), Expr::Index { .. })
                                         || matches!(else_expr.as_ref(), Expr::Index { .. })
-                            );
+                            )
+                            // `$t := do { ...; $s }`: the block's tail names
+                            // the container (#23236).
+                            || Self::is_bind_container_block(expr);
                     }
                     // Signal rebind context for cleanup of old bind pairs.
                     if defer_bind_marks {
@@ -2713,8 +2724,6 @@ impl Compiler {
                         self.compile_call_arg(expr);
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
-                    } else if let Some((_, decl_name)) = decl_source {
-                        self.compile_call_arg(&Expr::Var(decl_name.to_string()));
                     } else if let Expr::BareWord(word) = expr
                         && !self.bareword_denotes_variable(word)
                     {
@@ -2779,6 +2788,12 @@ impl Compiler {
                         {
                             self.register_container_ref_capture_if_free(src);
                         }
+                        // `$x := $obj.attr` binds the attribute's container.
+                        self.bind_target_direct = !effective_name.starts_with(['@', '%', '&'])
+                            && matches!(
+                                expr,
+                                Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. }
+                            );
                         self.compile_call_arg(expr);
                     }
                     // The markers are consumed by the store below, so they are

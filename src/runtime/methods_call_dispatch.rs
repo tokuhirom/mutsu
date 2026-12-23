@@ -520,6 +520,9 @@ impl Interpreter {
                 ..
             } = target.view()
         {
+            if let Some(own) = Self::positional_subclass_as_list(&target, method, &args) {
+                return Ok(own);
+            }
             // A subclass that overrides `iterator` decides every method raku
             // defines through the Iterable protocol, so those delegate to what
             // the override yields rather than to the raw storage.

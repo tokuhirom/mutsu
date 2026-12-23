@@ -560,6 +560,35 @@ impl Interpreter {
         cell
     }
 
+    /// The element `\($name)` captures: the variable's container
+    /// ([`Self::capture_rw_arg_cell`]), carrying the variable's own type and
+    /// default, which a store through the Capture obeys (#23222).
+    // Cost: O(l), l = locals of the frame, plus the type lookups by name.
+    fn captured_var_cell(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        slot_hint: Option<u32>,
+    ) -> Value {
+        let cell = self.capture_rw_arg_cell(code, name, inner, slot_hint);
+        if let ValueView::ContainerRef(container) = cell.view()
+            && !name.starts_with(['@', '%', '&'])
+            && crate::value::lookup_container_constraint(&container).is_none()
+        {
+            let bare = name.strip_prefix('$').unwrap_or(name);
+            if let Some(ty) = self
+                .running_baked_scalar_type(bare)
+                .or_else(|| self.var_type_constraint(bare))
+            {
+                let display = format!("${bare}");
+                crate::value::register_container_constraint_named(&container, &ty, &display);
+            }
+            self.register_container_cell_default_for_name(&container, bare);
+        }
+        cell
+    }
+
     /// The shared cell of the scalar `name`, for a variable that is not a local
     /// of the running frame (a captured outer lexical `substr-rw` is called
     /// on inside a routine): the env entry is promoted to a `ContainerRef` in
@@ -789,12 +818,7 @@ impl Interpreter {
                 let slot_hint = val.varref_slot();
                 // An uninitialized scalar is a container too: `\($t)` sees a
                 // later `$t = 5` (#22808).
-                positional.push(self.capture_var_cell_boxing_type_objects(
-                    code,
-                    &source_name,
-                    inner,
-                    slot_hint,
-                ));
+                positional.push(self.captured_var_cell(code, &source_name, inner, slot_hint));
                 continue;
             }
             match val.view() {
@@ -811,12 +835,7 @@ impl Interpreter {
                         let source_name = source_name.resolve();
                         let inner = inner.clone();
                         let slot_hint = v.varref_slot();
-                        let cell = self.capture_var_cell_boxing_type_objects(
-                            code,
-                            &source_name,
-                            inner,
-                            slot_hint,
-                        );
+                        let cell = self.captured_var_cell(code, &source_name, inner, slot_hint);
                         named.insert(k.clone(), cell);
                     } else {
                         named.insert(k.clone(), v.clone());

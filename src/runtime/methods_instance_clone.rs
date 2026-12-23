@@ -29,6 +29,13 @@ impl Interpreter {
             .map(|attr| attr.name.as_str())
             .collect();
         let mut attrs = attributes.to_clone_map(&|name| initialized.contains(name));
+        // The elements of an `is Array` / `is Hash` instance are the clone's own:
+        // a container a `:=` or a `for` made of one stays with the original.
+        for key in [crate::symbol::wk::array_storage(), crate::symbol::wk::hash_storage()] {
+            if let Some(copy) = attrs.get(key.as_str()).and_then(storage_without_cells) {
+                attrs.insert(key.resolve(), copy);
+            }
+        }
         let sigil_map: HashMap<String, char> = class_attrs_info
             .iter()
             .map(|attr| (attr.name.clone(), attr.sigil))
@@ -117,3 +124,27 @@ impl Interpreter {
 
 }
 
+
+/// A copy of an instance's element storage with the values of its element
+/// containers in their place; `None` when no element is held in one.
+// Cost: O(e), e = elements.
+fn storage_without_cells(storage: &Value) -> Option<Value> {
+    match storage.view() {
+        ValueView::Array(data, kind) if data.items().iter().any(Value::is_container_ref) => {
+            let mut copy = (**data).clone();
+            for i in 0..copy.len() {
+                let value = copy.items()[i].deref_container();
+                copy.replace_elem_raw(i, value);
+            }
+            Some(Value::array_with_kind(crate::gc::Gc::new(copy), kind))
+        }
+        ValueView::Hash(data) if data.map.values().any(Value::is_container_ref) => {
+            let mut copy = (**data).clone();
+            for value in copy.map.values_mut() {
+                *value = value.deref_container();
+            }
+            Some(Value::hash(copy))
+        }
+        _ => None,
+    }
+}

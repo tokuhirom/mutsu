@@ -699,9 +699,15 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // ...`, `once my $x`), is a thunk: its declarations go into the
             // enclosing scope, as in rakudo. A block form's body starts with
             // its `SetLine`.
-            Expr::Try { body, .. } | Expr::Once { body } | Expr::Gather(body)
+            Expr::Try { body, .. }
+            | Expr::Once { body }
+            | Expr::Gather(body)
                 if !matches!(body.first(), Some(Stmt::SetLine(..))) =>
             {
+                self.judging(true, |v| walk_expr(v, expr))
+            }
+            // So is a phaser without a block (`(BEGIN my @l).push(1)`).
+            Expr::PhaserExpr { body, .. } if matches!(body.as_slice(), [Stmt::Expr(_)]) => {
                 self.judging(true, |v| walk_expr(v, expr))
             }
             // A supply block's `CLOSE` phaser is registered ahead of the
