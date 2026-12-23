@@ -45,6 +45,12 @@ impl Interpreter {
         if crate::runtime::is_set_relation_op(canonical) {
             return self.call_infix_routine(canonical, &[left.clone(), right.clone()]);
         }
+        // A smartmatch (`&infix:<~~>`, `[~~]`, `Z~~`) threads by its matcher's
+        // rules and answers a `Bool`, not a junction of them (#23210).
+        if matches!(canonical, "~~" | "!~~") {
+            let matched = self.try_smart_match(left, right)?;
+            return Ok(Value::truth(matched != (canonical == "!~~")));
+        }
         // Thread junctions through arithmetic/comparison reduction ops
         if matches!(left.view(), ValueView::Junction { .. })
             || matches!(right.view(), ValueView::Junction { .. })
@@ -1272,6 +1278,8 @@ impl Interpreter {
                         | "infix:<and>"
                         | "infix:<or>"
                         | "infix:<not>"
+                        | "infix:<~~>"
+                        | "infix:<!~~>"
                 )
             {
                 // Find the leftmost positional Junction arg

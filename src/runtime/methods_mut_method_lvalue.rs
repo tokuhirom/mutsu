@@ -427,7 +427,7 @@ impl Interpreter {
             if let Some(var_name) = target_var {
                 self.env.insert_through(
                     var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, cn, target_id),
+                    Value::instance_sharing_cell(&attributes, cn, target_id).with_itemization_of(&target),
                 );
             }
             return Ok(value);
@@ -497,7 +497,7 @@ impl Interpreter {
                     );
                     // Commit into the instance's shared cell even with no
                     // caller variable to rebind (`D.^lookup('x')($e) = 5`).
-                    let written = Value::write_back_sharing(&attributes, cn, updated, target_id);
+                    let written = Value::write_back_sharing(&attributes, cn, updated, target_id).with_itemization_of(&target);
                     if let Some(var_name) = target_var {
                         self.env.insert_through(var_name.to_string(), written);
                     }
@@ -579,7 +579,7 @@ impl Interpreter {
                     );
                     // Commit into the instance's shared cell even with no
                     // caller variable to rebind (`D.^lookup('x')($e) = 5`).
-                    let written = Value::write_back_sharing(&attributes, cn, updated, target_id);
+                    let written = Value::write_back_sharing(&attributes, cn, updated, target_id).with_itemization_of(&target);
                     if let Some(var_name) = target_var {
                         self.env.insert_through(var_name.to_string(), written);
                     }
@@ -943,7 +943,7 @@ impl Interpreter {
             if let Some(var_name) = target_var {
                 self.env.insert_through(
                     var_name.to_string(),
-                    Value::write_back_sharing(&attributes, class_name, updated, target_id),
+                    Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target),
                 );
             }
             return Ok(result);
@@ -1294,7 +1294,7 @@ impl Interpreter {
                 // instance is reachable through other aliases.
                 attributes.commit_attrs(updated);
                 if let Some(var_name) = target_var {
-                    let shared = Value::instance_sharing_cell(&attributes, class_name, target_id);
+                    let shared = Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
                     if !self.store_invocant_by_name(var_name, &shared) {
                         self.env.insert_through(var_name.to_string(), shared);
                     }
@@ -1331,7 +1331,7 @@ impl Interpreter {
                         if let Some(var_name) = target_var {
                             self.env.insert_through(
                                 var_name.to_string(),
-                                Value::instance_sharing_cell(&attributes, class_name, target_id),
+                                Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target),
                             );
                         }
                         return Ok(result);
@@ -1403,7 +1403,7 @@ impl Interpreter {
                 self.env.remove(&temp_var);
                 let mut updated = attributes.to_map();
                 updated.insert(attr_key.to_string(), updated_delegate);
-                let written = Value::write_back_sharing(&attributes, class_name, updated, target_id);
+                let written = Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
                 // With no variable to rebind (an object reached through an
                 // accessor, `$o.conv{k} = v`), the in-place write into the
                 // shared attribute cell is the whole store.
@@ -1570,7 +1570,7 @@ impl Interpreter {
             // so the store commits into it whether or not the invocant was a
             // named variable: `f().z = 9` and `D.^lookup('z')($d) = 9` have no
             // `target_var` and silently dropped the write before (#10220).
-            let written = Value::write_back_sharing(&attributes, class_name, updated, target_id);
+            let written = Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
             if let Some(var_name) = target_var {
                 self.env.insert_through(var_name.to_string(), written);
             }
@@ -1659,7 +1659,7 @@ impl Interpreter {
                 if let Some(var_name) = target_var {
                     self.env.insert_through(
                         var_name.to_string(),
-                        Value::write_back_sharing(&attributes, class_name, updated, target_id),
+                        Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target),
                     );
                 }
                 return Ok(result);

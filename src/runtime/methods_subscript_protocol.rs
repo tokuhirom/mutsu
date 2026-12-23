@@ -52,11 +52,16 @@ pub(crate) fn refuse_map_removal(target: &Value) -> Result<(), RuntimeError> {
 // Cost: O(k) expected, k = key string length.
 pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
     let key = key.to_string_value();
-    let (verb, prep) = match map.view() {
-        ValueView::Hash(data) if data.contains_key(&key) => ("change", "in"),
-        _ => ("add", "to"),
+    let held = match map.view() {
+        ValueView::Hash(data) => data.get(&key).map(Value::deref_container),
+        _ => None,
+    };
+    let (verb, prep) = match held {
+        Some(_) => ("change", "in"),
+        None => ("add", "to"),
     };
     RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable Map"))
+        .refusing(held.unwrap_or(Value::NIL))
 }
 
 impl Interpreter {

@@ -702,6 +702,7 @@ impl Interpreter {
         &mut self,
         items: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let items = Self::expand_hash_subclasses(items);
         crate::runtime::utils::build_hash_from_items_with_key_coercion(items, |kk| {
             if matches!(kk.view(), ValueView::Package(_)) {
                 Ok((self.coerce_type_object_hash_key(kk)?, false))
