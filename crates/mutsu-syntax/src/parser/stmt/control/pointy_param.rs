@@ -541,6 +541,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         param.double_slurpy = double_slurpy;
         param.type_constraint = type_constraint;
         param.block_param = true;
+        let rest = crate::parser::stmt::sub_param::literal_param_tail(rest, &mut param)?;
         return Ok((rest, param));
     }
 

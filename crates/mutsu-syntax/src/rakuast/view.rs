@@ -4424,9 +4424,7 @@ pub(super) fn parameter(
     // `implicit-invocant` trait as well; RakuAST has the one `invocant` flag.
     let implicit_invocant = pd.implicit_invocant;
     let user_traits: Vec<&str> = pd.traits.iter().map(String::as_str).collect();
-    let refusal = if pd.literal_value.is_some()
-        && (pd.named || pd.slurpy || pd.onearg || !user_traits.is_empty())
-    {
+    let refusal = if pd.literal_value.is_some() && (pd.named || pd.slurpy || pd.onearg) {
         Some("literal-value parameter with more than a value")
     } else if user_traits.iter().any(|t| !is_parameter_trait_name(t)) {
         Some("parameter with a trait the view does not render")

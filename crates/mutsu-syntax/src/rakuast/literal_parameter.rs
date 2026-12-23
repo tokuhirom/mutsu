@@ -51,6 +51,7 @@ pub(super) fn view_node(
             value: RakuAstFieldValue::Node(Item::truth(false)),
         }),
     }
+    fields.extend(super::view::parameter_traits(names, pd)?);
     if let Some(constraint) = &pd.where_constraint {
         fields.push(node_field(
             Some("where"),

@@ -482,24 +482,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
             } else {
                 "positional"
             };
-            let msg = format!(
-                "Slurpy {} parameters with type constraints are not supported",
-                kind
-            );
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "kind",
-                crate::ast::compile_error::ErrAttr::str(kind.to_string()),
-            );
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(msg.clone()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                crate::symbol::Symbol::intern("X::Parameter::TypedSlurpy"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(msg, Box::new(ex)));
+            return Err(typed_slurpy_error(kind, None));
         }
         // X::Parameter::Default: a default value is illegal on a slurpy parameter
         // (`*@a = 2`, `*@ = 2`) or a required parameter (`$x! = 3`, `:$x! = 3`).
@@ -711,4 +694,31 @@ pub fn placeholder_overrides_signature_error(
         }
     }
     None
+}
+
+/// `X::Parameter::TypedSlurpy` for a `kind` (`"positional"`, `"named"`)
+/// parameter, at `at` when its text is at hand.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn typed_slurpy_error(kind: &str, at: Option<&str>) -> PError {
+    let msg = format!(
+        "Slurpy {} parameters with type constraints are not supported",
+        kind
+    );
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "kind",
+        crate::ast::compile_error::ErrAttr::str(kind.to_string()),
+    );
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Parameter::TypedSlurpy"),
+        attrs,
+    );
+    match at {
+        Some(at) => PError::fatal_with_exception_at(msg, Box::new(ex), at),
+        None => PError::fatal_with_exception(msg, Box::new(ex)),
+    }
 }

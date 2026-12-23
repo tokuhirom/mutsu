@@ -316,6 +316,38 @@ pub fn literal_constrains_param(rest: &str) -> bool {
         && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
 
+/// The kind of parameter a slurpy marker with an `@` or `%` sigil at `input`
+/// makes, as `X::Parameter::TypedSlurpy` names it.
+// Cost: O(1).
+pub fn array_or_hash_slurpy(input: &str) -> Option<&'static str> {
+    let r = input
+        .strip_prefix("**")
+        .or_else(|| input.strip_prefix(['*', '+']))?;
+    match r.chars().next()? {
+        '@' => Some("positional"),
+        '%' => Some("named"),
+        _ => None,
+    }
+}
+
+/// Read what may follow a literal parameter's value into `p`: traits, a `where`
+/// clause and a default (`1 is copy where 2 = 1`).
+// Cost: O(n), n = length of the clauses.
+pub fn literal_param_tail<'a>(input: &'a str, p: &mut ParamDef) -> Result<&'a str, PError> {
+    let (rest, (traits, args)) = param_traits(input)?;
+    p.traits = traits;
+    p.trait_args = args;
+    let (rest, constraint) = super::where_constraint::parse_optional_where(rest)?;
+    p.where_constraint = constraint;
+    if starts_param_default(rest) {
+        let (rest, _) = crate::parser::helpers::ws(&rest[1..])?;
+        let (rest, default) = parse_param_default_expr(rest)?;
+        p.default = Some(default);
+        return Ok(rest);
+    }
+    Ok(rest)
+}
+
 /// Whether `rest` starts a parameter's default value.
 // Cost: O(1).
 pub fn starts_param_default(rest: &str) -> bool {
@@ -332,6 +364,8 @@ pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Liter
             // `1 where 1`, `1 = 1` (#23182).
             || crate::parser::stmt::keyword("where", after_lit).is_some()
             || starts_param_default(after_lit)
+            // `1 is copy` (#23261).
+            || crate::parser::stmt::keyword("is", after_lit).is_some()
             // The literal constrains the parameter that follows it
             // (`'multi' :$multiness!`, #20466).
             || (after_lit.len() < lit_rest.len() && literal_constrains_param(after_lit));

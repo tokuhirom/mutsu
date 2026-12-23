@@ -53,7 +53,7 @@ pub(super) fn numeric_pair_through_cells(left: Value, right: Value) -> (Value, V
 /// zero-argument value. Mirrors rakudo's `nqp::isconcrete` test: type objects
 /// (and `Nil`, which resets a container to its type object) are seeded; every
 /// concrete value — including a `Failure` — is left alone.
-fn is_meta_assign_undefined(v: &Value) -> bool {
+pub(super) fn is_meta_assign_undefined(v: &Value) -> bool {
     match v.view() {
         ValueView::Package(_) | ValueView::Nil => true,
         ValueView::ContainerRef(cell) => is_meta_assign_undefined(&cell.lock().unwrap()),

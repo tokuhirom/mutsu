@@ -6994,7 +6994,8 @@ impl Interpreter {
                 {
                     return Err(self.assignment_ro_error_for(held));
                 }
-                self.exec_hyper_op(*op, *dwim_left, *dwim_right)?;
+                let assigning = code.compound_store_at(*ip).is_some();
+                self.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)?;
                 *ip += 1;
             }
 

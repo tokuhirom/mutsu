@@ -87,6 +87,9 @@ impl Compiler {
             idx
         });
         self.emit_lex_import_meta(op);
+        if base_op != "=" {
+            self.code.note_compound_op(self.code.ops.len());
+        }
         self.code.emit(OpCode::HyperOp {
             op,
             dwim_left,

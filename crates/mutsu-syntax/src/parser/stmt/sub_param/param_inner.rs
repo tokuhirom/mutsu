@@ -659,6 +659,10 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // Validate type smiley before proceeding
         super::type_constraint::check_invalid_type_smiley(&Some(tc.clone()))?;
         let (r2, _) = ws(r)?;
+        // `Int *@x`, `Int **@x`, `Int +@x` and their `%` forms.
+        if let Some(kind) = super::helpers::array_or_hash_slurpy(r2) {
+            return Err(super::super::sub::typed_slurpy_error(kind, Some(rest)));
+        }
 
         // Check for coercion type: Int() or Int(Rat)
         // Also handles sub-signature: Type (inner-params)
@@ -930,15 +934,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             )
         });
         p.literal_value = Some(v);
-        let (after_lit, constraint) = super::where_constraint::parse_optional_where(after_lit)?;
-        p.where_constraint = constraint;
-        if super::helpers::starts_param_default(after_lit) {
-            let (r, _) = ws(&after_lit[1..])?;
-            let (r, default) = super::helpers::parse_param_default_expr(r)?;
-            p.default = Some(default);
-            return Ok((r, p));
-        }
-        return Ok((after_lit, p));
+        let rest = super::helpers::literal_param_tail(after_lit, &mut p)?;
+        return Ok((rest, p));
     }
 
     // Sigilless parameter: \name or anonymous \
