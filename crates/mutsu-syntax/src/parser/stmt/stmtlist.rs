@@ -468,6 +468,7 @@ fn stmt_list_inner(
                     parents,
                     body_parents,
                     class_is_rw,
+                    is_hidden,
                     implicit_grammar_parent,
                     marks,
                     custom_traits,
@@ -492,6 +493,9 @@ fn stmt_list_inner(
                         if class::stmt_is_also_is_rw(stmt) {
                             *class_is_rw = true;
                             marks.rw_also = true;
+                            false
+                        } else if class::stmt_is_also_is_hidden(stmt) {
+                            *is_hidden = true;
                             false
                         } else if let Some(applied) = class::stmt_also_is_trait(stmt) {
                             custom_traits.push(applied);

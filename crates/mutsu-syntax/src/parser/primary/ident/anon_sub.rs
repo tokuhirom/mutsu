@@ -46,7 +46,12 @@ pub fn make_anon_method(
     body: Vec<crate::ast::Stmt>,
     declarator: crate::ast::RoutineDeclarator,
 ) -> Expr {
-    anon_method_expr(Vec::new(), None, body, declarator)
+    crate::parser::stmt::sub::anon_routine_with_also(anon_method_expr(
+        Vec::new(),
+        None,
+        body,
+        declarator,
+    ))
 }
 
 /// What the parser's fold of a method literal's declared invocant left in
@@ -337,10 +342,11 @@ pub fn parse_anon_sub_rest(
     // The signature parser only sees the `-->` form inside the parentheses,
     // so preserve the trait form on the closure node as well. Otherwise the
     // runtime signature reports the default `Mu` and drops return-type checks.
-    let return_type = return_type.or(traits.return_type);
+    let return_type = return_type.or(traits.return_type.take());
     // The literal's own parameters have to be in scope for its body parse — see
     // `parse_block_body_routine_with_params`.
     let (r, mut body) = parse_block_body_routine_with_params(r, &param_defs)?;
+    traits.take_also(&mut body);
     let mut param_defs = param_defs;
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
