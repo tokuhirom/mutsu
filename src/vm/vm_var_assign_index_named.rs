@@ -1181,12 +1181,6 @@ impl Interpreter {
         } else {
             val
         };
-        if !bind_mode
-            && let Some(result) =
-                self.try_capture_element_store(place, &var_name, var_sym, &idx, is_positional, &val)
-        {
-            return result;
-        }
         // `$vec[1] = x` / `$vec[1]--` on an `is Array` subclass instance held in
         // a scalar: write into the backing `__mutsu_array_storage` element in
         // place, instead of the associative path treating the instance as a hash
@@ -4416,6 +4410,22 @@ impl Interpreter {
                 self.stack.push(val);
                 return Ok(());
             }
+            // So is a Capture: `$c[0][1] = v` stores into the captured Array.
+            if !is_bind_value
+                && let Some(aggregate) =
+                    super::vm_capture_element_store::capture_subscript_aggregate(
+                        root.deref_container().descalarize(),
+                        &inner_idx,
+                        inner_positional,
+                        outer_positional,
+                    )
+            {
+                let mut aggregate = aggregate?;
+                self.check_aggregate_element_types(&aggregate, std::slice::from_ref(&val))?;
+                assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;
+                self.stack.push(val);
+                return Ok(());
+            }
             if let Some(err) =
                 Self::pair_subscript_store_refusal(&root, inner_positional, inner_key_for_pair)
             {
@@ -6016,6 +6026,20 @@ impl Interpreter {
                         // what decides whether a `Pair` here is being indexed
                         // associatively (a descent into its value) or
                         // positionally (a refusal naming the Pair).
+                        // A Capture's subscript descends into what was captured.
+                        if let Some(aggregate) =
+                            super::vm_capture_element_store::capture_subscript_aggregate(
+                                cur.descalarize(),
+                                &Value::str(key.to_string()),
+                                positional_flags[level],
+                                positional_flags.get(level + 1).copied().unwrap_or(true),
+                            )
+                        {
+                            object_step_containers.push(Box::new(aggregate?));
+                            current =
+                                &mut **object_step_containers.last_mut().unwrap() as *mut Value;
+                            continue;
+                        }
                         if let Some(err) = subscript_descent_refusal_at(
                             cur,
                             positional_flags[level],

@@ -457,25 +457,27 @@ impl Interpreter {
         // `items` is the LIVE Array's node even once a second mutator thread
         // exists (#12484, ADR-0068 §16.1): every read and the promotion below
         // take its container stripe, and the callback runs with nothing held.
-        let stripe = || crate::gc::Gc::as_ptr(&items) as usize;
-        let lock = || crate::value::container_lock::ContainerStructGuard::acquire(stripe());
+        let lock = |node: &crate::gc::Gc<crate::value::ArrayData>| {
+            crate::value::container_lock::ContainerStructGuard::acquire(
+                crate::gc::Gc::as_ptr(node) as usize
+            )
+        };
+        let source = Value::array_with_kind(items.clone(), crate::value::ArrayKind::Array);
+        let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(source.clone()));
         let start = {
-            let _guard = lock();
+            let _guard = lock(&items);
             range.start.min(items.len())
         };
         let mut matches = crate::value::PullOut::default();
         let grepped = match max_matches {
             Some(max_matches) => {
-                let fetch = |i: usize| {
-                    let _guard = lock();
-                    items.get(start + i).cloned()
-                };
+                let fetch = |i: usize| live.get(start + i);
                 let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, max_matches);
                 self.eval_grep_over_feed_into(func, feed, plan, &mut matches)
             }
             None => {
                 let slice = {
-                    let _guard = lock();
+                    let _guard = lock(&items);
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()
                 };
@@ -489,6 +491,12 @@ impl Interpreter {
                 partial.consumed += matches.consumed;
                 return Err(e);
             }
+        };
+        // The matcher may have assigned the array wholesale: the slots it was
+        // called on are then the ones the array held before (#23222).
+        let grepped_array = live.array_or(&source);
+        let ValueView::Array(items, _) = grepped_array.view() else {
+            return Ok((Value::array(matches.produced), start));
         };
         let filtered = Value::array(matches.produced);
         let end = start + mutated_items.len();
@@ -518,7 +526,7 @@ impl Interpreter {
         let mut shared_cells: Vec<Value> = Vec::with_capacity(indices.len());
         // Held from the hole check through the in-place store: no user code
         // runs in between, so §7.4's "never across user code" holds.
-        let promotion_guard = lock();
+        let promotion_guard = lock(&items);
         // `alias` is false when the result's consumer copies the values and
         // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
         // cell is minted, and only the callback's own writes are published.
