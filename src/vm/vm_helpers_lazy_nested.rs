@@ -7,7 +7,7 @@ impl Interpreter {
         &mut self,
         value: &Value,
     ) -> Result<(), RuntimeError> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = SeenNodes::default();
         self.reify_nested_map_grep_for_read_inner(value, false, &mut seen)
     }
 
@@ -18,7 +18,7 @@ impl Interpreter {
         &mut self,
         item: &Value,
     ) -> Result<(), RuntimeError> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = SeenNodes::default();
         self.reify_nested_map_grep_for_read_inner(item, true, &mut seen)
     }
 
@@ -26,7 +26,7 @@ impl Interpreter {
         &mut self,
         value: &Value,
         nested: bool,
-        seen: &mut std::collections::HashSet<(u8, usize)>,
+        seen: &mut SeenNodes,
     ) -> Result<(), RuntimeError> {
         // One native frame per nesting level: raise rather than overflow on a
         // structure nested deeper than the stack holds (#11217).
@@ -56,28 +56,23 @@ impl Interpreter {
             }
             ValueView::Array(items, _) => {
                 if seen.insert((1, crate::gc::Gc::as_ptr(&items) as usize)) {
-                    // Clone the elements under the stripe (a leaf: no user code),
-                    // then recurse with nothing held (#12631).
+                    // Clone what there is to walk under the stripe (a leaf: no
+                    // user code), then recurse with nothing held (#12631).
+                    // Scalar leaves, bare or in an element container, are not
+                    // copied at all.
                     let elems: Vec<Value> = {
                         let _guard =
                             crate::value::container_lock::ContainerStructGuard::acquire_for(
                                 None, value,
                             );
-                        // Only scalar leaves: nothing below to reify, so no copy
-                        // of the elements either (O(1) per element, a tag test).
-                        if items.iter().all(Value::is_scalar_leaf) {
-                            Vec::new()
-                        } else {
-                            items.iter().cloned().collect()
-                        }
+                        items
+                            .iter()
+                            .filter(|item| reify_walk_may_descend(item))
+                            .cloned()
+                            .collect()
                     };
                     for item in &elems {
-                        // A scalar word (Int, Str, Num, a type object, ...) holds
-                        // nothing this walk acts on: skip it on its tag, without a
-                        // stack check, a `view()` and a call per element.
-                        if reify_walk_may_descend(item) {
-                            self.reify_nested_map_grep_for_read_inner(item, true, seen)?;
-                        }
+                        self.reify_nested_map_grep_for_read_inner(item, true, seen)?;
                     }
                 }
             }
@@ -127,11 +122,62 @@ impl Interpreter {
 }
 
 /// Whether the nested-read walk may have something to do for `item`:
-/// everything but a scalar leaf (an `Int`, `Str`, ... holds no nested
-/// `Seq`). A pure tag probe, so the walk skips the leaves of a large list
-/// without a stack check, a `view()` and a call per element.
+/// everything but a scalar leaf (an `Int`, `Str`, ... holds no nested `Seq`),
+/// bare or held by an element container. The walk skips the leaves of a list
+/// without a stack check, a copy and a call per element.
 // Cost: O(1).
 #[inline]
 fn reify_walk_may_descend(item: &Value) -> bool {
-    !item.is_scalar_leaf()
+    if item.is_scalar_leaf() {
+        return false;
+    }
+    match item.view() {
+        ValueView::ContainerRef(cell) => cell.lock().is_ok_and(|held| !held.is_scalar_leaf()),
+        _ => true,
+    }
+}
+
+/// The containers one nested-read walk has visited, as (kind, address). Most
+/// walks see a handful, which an inline array answers without hashing or an
+/// allocation; the rest go to a set.
+#[derive(Default)]
+struct SeenNodes {
+    few: [(u8, usize); Self::FEW],
+    len: usize,
+    rest: rustc_hash::FxHashSet<(u8, usize)>,
+}
+
+impl SeenNodes {
+    const FEW: usize = 16;
+
+    /// Record `node`; false when it was visited before.
+    // Cost: O(1).
+    fn insert(&mut self, node: (u8, usize)) -> bool {
+        if self.few[..self.len].contains(&node) {
+            return false;
+        }
+        if self.len < Self::FEW {
+            self.few[self.len] = node;
+            self.len += 1;
+            return true;
+        }
+        self.rest.insert(node)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SeenNodes;
+
+    #[test]
+    fn a_node_is_new_once_inline_and_in_the_set() {
+        let mut seen = SeenNodes::default();
+        let nodes = || (0..3 * SeenNodes::FEW).map(|i| ((i % 3) as u8, i / 3));
+        for node in nodes() {
+            assert!(seen.insert(node), "{node:?} is new");
+        }
+        for node in nodes() {
+            assert!(!seen.insert(node), "{node:?} was seen");
+        }
+    }
 }

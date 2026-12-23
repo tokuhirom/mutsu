@@ -10,13 +10,14 @@ instruction's self cost to its 64-byte line, and count the lines that hold
 
     scripts/footprint.py measure BIN [WORKLOAD...]   # print the numbers as JSON
     scripts/footprint.py check BIN [--main-result=F] [--out=F]   # compare with the limit
+    scripts/footprint.py main-result REV --out=F     # main's latest numbers, from CI
     scripts/footprint.py parse CALLGRIND.OUT         # numbers for an existing profile
     scripts/footprint.py --self-test                 # parser self-test (make checks)
 
 The ratchet is the 90% line count of each workload in benchmarks/footprint/.
 `check` fails when a workload grows past (1 + threshold) times the larger of
 its committed baseline (`benchmarks/footprint/baseline.json`) and the latest
-measurement of `main` (CI caches it). A change that grows it on purpose raises
+measurement of `main` (`main-result`). A change that grows it on purpose raises
 that workload's baseline in the same PR and says why; nothing has to lower it.
 The binary is a plain `cargo build --release` (not PGO): the ratchet measures
 the layout the source gives, which is what new tiers and fallbacks change.
@@ -24,18 +25,25 @@ the layout the source gives, which is what new tiers and fallbacks change.
 
 from __future__ import annotations
 
+import io
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKLOAD_DIR = os.path.join(REPO, "benchmarks", "footprint")
 BASELINE = os.path.join(WORKLOAD_DIR, "baseline.json")
 LINE = 64
 SHARES = (50, 90, 99)
+
+# Every CI run that measures uploads its result under this name plus the sha it
+# ran for: a PR's head, or the commit itself for a run on `main`.
+ARTIFACT = "footprint-result-"
+# How many merges back `main-result` looks. A docs-only merge has no result.
+MERGES_BACK = 40
 
 
 def parse(lines) -> dict:
@@ -177,6 +185,69 @@ def check(binary: str, main_result: str | None = None, out: str | None = None) -
     return 1 if failed else 0
 
 
+def git(*args) -> str:
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True,
+                          cwd=REPO).stdout
+
+
+def gh_api(path: str) -> bytes:
+    return subprocess.run(["gh", "api", path], check=True, capture_output=True).stdout
+
+
+def pick_artifact(listing: dict, sha: str) -> int | None:
+    """The id of the newest live result of a run for `sha` in an artifact
+    listing. The run's own sha is checked, not only the artifact's name: a
+    fork's run may name an artifact anything."""
+    live = [a for a in listing.get("artifacts", [])
+            if a["name"] == ARTIFACT + sha and not a["expired"]
+            and (a.get("workflow_run") or {}).get("head_sha") == sha]
+    return max(live, key=lambda a: a["created_at"])["id"] if live else None
+
+
+def read_result(archive: bytes) -> dict:
+    """The measurement in an artifact's zip, reduced to what `check` reads."""
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        result = json.loads(z.read("footprint.json"))
+    return {name: {"lines90": int(numbers["lines90"])} for name, numbers in result.items()}
+
+
+def main_result(rev: str, repo: str, api=gh_api) -> tuple[str, dict] | None:
+    """The latest measurement of `main` at `rev`, with the merge it is of.
+
+    `main` itself is only measured by its scheduled run, which GitHub starts
+    every few hours. A merged PR's last run measured the merge that `main`
+    became, so walking back over the merges finds a number that is one or two
+    merges old. Cost: one request per commit looked at, two for a hit's.
+    """
+    log = git("rev-list", "--first-parent", "--parents", f"--max-count={MERGES_BACK}", rev)
+    for line in log.splitlines():
+        commit, *parents = line.split()
+        for sha in [commit, *parents[1:]]:
+            listing = json.loads(api(f"repos/{repo}/actions/artifacts?name={ARTIFACT}{sha}"))
+            artifact = pick_artifact(listing, sha)
+            if artifact is not None:
+                return commit, read_result(
+                    api(f"repos/{repo}/actions/artifacts/{artifact}/zip"))
+    return None
+
+
+def write_main_result(rev: str, out: str) -> int:
+    # A failed lookup leaves the committed baseline alone as the reference.
+    try:
+        found = main_result(rev, os.environ["GITHUB_REPOSITORY"])
+    except (subprocess.CalledProcessError, ValueError, KeyError, zipfile.BadZipFile) as err:
+        print(f"::warning::could not read main's footprint: {err}")
+        return 0
+    if found is None:
+        print(f"no footprint result in the last {MERGES_BACK} merges before {rev}")
+        return 0
+    commit, result = found
+    print(f"main's footprint, measured for {commit}: {json.dumps(result, sort_keys=True)}")
+    with open(out, "w", encoding="utf-8") as fh:
+        json.dump(result, fh)
+    return 0
+
+
 SELF_TEST = """\
 version: 1
 positions: instr line
@@ -206,6 +277,26 @@ def self_test() -> int:
     if got != want:
         print(f"footprint.py self-test: got {got}, want {want}", file=sys.stderr)
         return 1
+    return self_test_main_result()
+
+
+def self_test_main_result() -> int:
+    def artifact(ident, sha, created, expired=False, name=None):
+        return {"id": ident, "name": name or ARTIFACT + sha, "created_at": created,
+                "expired": expired, "workflow_run": {"head_sha": sha}}
+    listing = {"artifacts": [
+        artifact(1, "a", "2026-01-01"), artifact(2, "a", "2026-01-03"),
+        artifact(3, "a", "2026-01-04", expired=True),
+        artifact(4, "fork", "2026-01-05", name=ARTIFACT + "a"),
+    ]}
+    picked = (pick_artifact(listing, "a"), pick_artifact(listing, "b"))
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr("footprint.json", json.dumps({"w.raku": {"lines90": 7, "ir": 9}}))
+    result = read_result(packed.getvalue())
+    if picked != (2, None) or result != {"w.raku": {"lines90": 7}}:
+        print(f"footprint.py self-test: got {picked}, {result}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -218,6 +309,8 @@ def main(argv) -> int:
     if len(argv) >= 3 and argv[1] == "check":
         opts = dict(arg.split("=", 1) for arg in argv[3:] if arg.startswith("--"))
         return check(argv[2], opts.get("--main-result"), opts.get("--out"))
+    if len(argv) == 4 and argv[1] == "main-result" and argv[3].startswith("--out="):
+        return write_main_result(argv[2], argv[3].split("=", 1)[1])
     if len(argv) == 3 and argv[1] == "parse":
         with open(argv[2], encoding="utf-8", errors="replace") as fh:
             print(json.dumps(parse(line.rstrip("\n") for line in fh), sort_keys=True))

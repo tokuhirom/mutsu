@@ -5596,7 +5596,9 @@ pub enum OpCode {
     /// active `use variables :D/:U` rather than written in the source, which
     /// rakudo's `X::Syntax::Variable::MissingInitializer` reports as
     /// `implicit` (`":D by pragma"`).
-    TypeCheck(u32, Option<u32>, bool, bool),
+    /// The third `bool` lets a `Nil` pass unchecked: the declaration has an
+    /// `is default` trait, which replaces it with the default after the store.
+    TypeCheck(u32, Option<u32>, bool, bool, bool),
 
     /// Like TypeCheck, but for `:=` binds to a typed scalar. On a type
     /// mismatch this raises X::TypeCheck::Binding (e.g. `my Str $x := 3`)
