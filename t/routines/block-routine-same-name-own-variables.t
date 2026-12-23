@@ -2,7 +2,7 @@ use Test;
 
 # A program that mentions `CALLER::OUTER::` runs a block-declared sub with its
 # declaring scope's view. Each same-named sub has the view of its own block.
-plan 9;
+plan 11;
 
 sub peek { $CALLER::OUTER::zz }
 
@@ -37,4 +37,13 @@ my $n = 10;
     { my $i = 40; sub step { $i += 2 }; step(); is $i, 42, 'a nested block\'s sub has its own variable'; }
     step();
     is $i, 22, 'and the outer sub keeps its variable after that block';
+}
+
+{
+    my $i = 20;
+    sub twin { $i++ }
+    twin();
+    { my $i = 40; sub twin { $i++ }; twin(); is $i, 41, 'a nested block\'s sub with the same body has its own variable'; }
+    twin();
+    is $i, 22, 'and the outer one keeps its variable after that block';
 }

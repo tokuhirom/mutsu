@@ -380,7 +380,7 @@ impl Interpreter {
             frame_lexical_value: _,
             block_operator_set: _,
             mainline_block,
-            site: _,
+            site,
         }) = code.sub_decl_plans.get(idx as usize)
         {
             let resolved_name = if let Some(chunk) = name_chunk {
@@ -997,10 +997,11 @@ impl Interpreter {
                     // this one: with the name alone, the inner declaration
                     // replaced the cells the outer one had captured.
                     Some(format!(
-                        "{}{} {}>",
+                        "{}{} {} {}>",
                         crate::runtime::BLOCK_LEXICAL_UNIT_PREFIX,
                         resolved_name,
-                        site_fp.unwrap_or_default()
+                        site_fp.unwrap_or_default(),
+                        site.0
                     ))
                 } else {
                     None
