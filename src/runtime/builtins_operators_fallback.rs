@@ -377,6 +377,11 @@ impl Interpreter {
         // Short("50")` is `50` (XML::Class deserialises a subset-typed
         // attribute through `$type($text)`). A value outside the subset is
         // X::Coerce::Impossible.
+        if self.types.is_subset_type_name(name)
+            && let Some(refused) = named_coercion_error(name, args)
+        {
+            return Err(refused);
+        }
         if args.len() == 1
             && self.types.is_subset_type_name(name)
             && !matches!(
@@ -612,6 +617,9 @@ impl Interpreter {
                     args.to_vec(),
                 );
             }
+            if let Some(refused) = named_coercion_error(name, args) {
+                return Err(refused);
+            }
             // A coercion takes ONE value: `B("q", "r")` coerces the List, it does
             // not splat two arguments. raku shows this by rejecting
             // `class B { method new($x, $y) {…} }; B("q","r")` with "Impossible
@@ -717,6 +725,9 @@ impl Interpreter {
                     "CALL-ME",
                     args.to_vec(),
                 );
+            }
+            if let Some(refused) = named_coercion_error(name, args) {
+                return Err(refused);
             }
             // If the role has COERCE or new, pun it to a class and dispatch coercion
             if (self.types.role_has_method(name, "COERCE") || self.types.role_has_method(name, "new"))
@@ -1206,13 +1217,8 @@ impl Interpreter {
         if let Some(message) = refusal {
             return Some(Err(RuntimeError::new(message)));
         }
-        if args
-            .iter()
-            .any(|arg| matches!(arg.view(), ValueView::Pair(..)))
-        {
-            return Some(Err(RuntimeError::new(format!(
-                "No such method 'CALL-ME' for invocant of type '{name}'"
-            ))));
+        if let Some(refused) = named_coercion_error(name, args) {
+            return Some(Err(refused));
         }
         let coercee = match args {
             [arg] => arg.clone(),
@@ -1258,6 +1264,29 @@ fn impossible_coercion(source: &str, target: &str, hint: &str) -> RuntimeError {
     )
 }
 
+/// The refusal of a type call with named arguments (`Foo(1, :a)`): a coercion
+/// takes none, and without a positional one there is nothing to coerce.
+/// `None` when every argument is positional.
+// Cost: O(n), n = arguments.
+fn named_coercion_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
+    let is_named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
+    if !args.iter().any(|arg| is_named(&arg)) {
+        return None;
+    }
+    let target = crate::value::user_facing_type_name(name);
+    let mut positionals = args.iter().filter(|arg| !is_named(arg));
+    let Some(first) = positionals.next() else {
+        return Some(RuntimeError::new(format!(
+            "No such method 'CALL-ME' for invocant of type '{target}'"
+        )));
+    };
+    let source = match positionals.next() {
+        Some(_) => "List".to_string(),
+        None => crate::runtime::types::diagnostic_type_name(first),
+    };
+    Some(impossible_coercion(&source, &target, "named arguments passed"))
+}
+
 /// The error of calling a native type (`num(3)`): rakudo reads it as a
 /// coercion to that type, and a native type has none.
 /// `None` when `name` is no native type of the setting or there is no argument.
@@ -1276,6 +1305,9 @@ fn native_type_call_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
         || !crate::core_type_names::contains(base)
     {
         return None;
+    }
+    if let Some(refused) = named_coercion_error(name, args) {
+        return Some(refused);
     }
     let source = match args {
         [arg] => crate::runtime::types::diagnostic_type_name(arg),

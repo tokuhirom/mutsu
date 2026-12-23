@@ -3,7 +3,7 @@ use Test;
 # `Name(...)` with a type `Name` in scope invokes the type; a sub of the same
 # name is reachable as `&Name(...)` only.
 
-plan 37;
+plan 45;
 
 sub refuses($code, $like, $desc) {
     my $message = '';
@@ -27,12 +27,12 @@ is &str(3), 'sub 3', '&str(3) is the sub';
 refuses { (num)(3) }, /"into 'num'"/, 'a parenthesized native type';
 { my $type = num; refuses { $type(3) }, /"into 'num'"/, 'a native type in a variable' }
 
-class Plain { }
-sub Plain($x) { "sub $x" }
-refuses { Plain(3) }, /"Impossible coercion from 'Int' into 'Plain'"/, 'a class without a coercion';
-is &Plain(3), 'sub 3', '&Plain(3) is the sub';
-is (3, 4).map(&Plain), ('sub 3', 'sub 4'), '&Plain as a callback';
-is Plain(Any).^name, 'Plain(Any)', 'a type object argument makes the coercion type';
+class PlainRole { }
+sub PlainRole($x) { "sub $x" }
+refuses { PlainRole(3) }, /"Impossible coercion from 'Int' into 'PlainRole'"/, 'a class without a coercion';
+is &PlainRole(3), 'sub 3', '&PlainRole(3) is the sub';
+is (3, 4).map(&PlainRole), ('sub 3', 'sub 4'), '&PlainRole as a callback';
+is PlainRole(Any).^name, 'PlainRole(Any)', 'a type object argument makes the coercion type';
 
 class Called { method CALL-ME(*@a, *%h) { "called @a[] %h<k>" } }
 sub Called(|) { 'sub' }
@@ -86,3 +86,16 @@ for Pair, 'Pair', Signature, 'Signature', Callable, 'Callable' -> $type, $name {
 }
 refuses { Date(3) }, /"Impossible coercion from 'Int' into 'Date'"/, 'Date(3)';
 refuses { Block(3) }, /'Cannot invoke a Block type object'/, 'Block(3)';
+
+# A coercion takes no named arguments; `CALL-ME` does.
+class WithNew { method new($x, :$a) { "new $x" } }
+class WithCallMe { method CALL-ME($x, :$a) { "called $x $a" } }
+role BareRole { }
+subset TinyInt of Int where * < 10;
+for WithNew, 'WithNew', BareRole, 'BareRole', TinyInt, 'TinyInt', Date, 'Date', Version, 'Version' -> $type, $name {
+    refuses { $type(3, :a) }, /"Impossible coercion from 'Int' into '$name': named arguments passed"/,
+        "$name\(3, :a)";
+}
+refuses { WithNew(:a) }, /"No such method 'CALL-ME' for invocant of type 'WithNew'"/, 'WithNew(:a)';
+refuses { num(3, :a) }, /"into 'num': named arguments passed"/, 'num(3, :a)';
+is WithCallMe(3, :a), 'called 3 True', 'CALL-ME takes a named argument';
