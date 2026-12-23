@@ -603,7 +603,9 @@ pub struct RoutineSpans {
 }
 
 /// Which of `@_` and `%_` are variables of the code around a routine.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct OuterArgs {
     pub array: bool,
     pub hash: bool,

@@ -743,11 +743,9 @@ pub struct CompiledMethodDecl {
     /// this field; nothing reads it yet (that is D3-8b/c's cutover).
     pub compiled_routine_key: Option<Symbol>,
     /// ADR-0019 D3-9: whether this method's body reads a bare `@_` outside
-    /// its nested blocks
-    /// (`method_signature_shared::reads_own_bare_args`), precomputed once here instead of re-scanning `body` at every
-    /// registration (`class_body_method_decl`/`registration_class_augment.rs`
-    /// each used to scan the body themselves, on every class
-    /// declaration — including one declared inside a loop). Only meaningful
+    /// its nested blocks (`method_signature_shared::reads_own_bare_args`),
+    /// precomputed once here instead of re-scanning `body` at every
+    /// registration, including one declared inside a loop. Only meaningful
     /// together with an empty `param_defs` (an explicit signature, even
     /// `()`, opts out) — callers already gate on that themselves, mirroring
     /// `apply_auto_positional_slurpy`'s own `original_param_defs_is_empty`
