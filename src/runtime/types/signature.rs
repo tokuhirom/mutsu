@@ -1116,14 +1116,12 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         // (`check_and_coerce_param_type`): the wrapper `ParamDef` carries the
         // caller-facing key, so its sigil never triggers that coercion.
         let seq_view;
-        let mut seq_cached = false;
         let value = if bind_name.starts_with('@')
             && let ValueView::Seq(body) = value.view()
         {
             let body = std::sync::Arc::clone(&body);
             body.mark_cache_requested();
             seq_view = Value::seq_list_view(&body);
-            seq_cached = true;
             &seq_view
         } else {
             value
@@ -1183,7 +1181,10 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
             ));
         }
         // Sigil-based type check: %param requires Associative, @param requires Positional
-        if bind_name.starts_with('%') && !matches!(value.view(), ValueView::Hash(..)) {
+        if bind_name.starts_with('%')
+            && !matches!(value.view(), ValueView::Hash(..))
+            && !interpreter.type_matches_value("Associative", value)
+        {
             return Err(RuntimeError::typecheck_binding_parameter(
                 bind_name,
                 "Associative",
@@ -1193,7 +1194,7 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         }
         if bind_name.starts_with('@')
             && !matches!(value.view(), ValueView::Array(..) | ValueView::Nil)
-            && !(seq_cached && interpreter.type_matches_value("Positional", value))
+            && !interpreter.type_matches_value("Positional", value)
         {
             return Err(RuntimeError::typecheck_binding_parameter(
                 bind_name,
@@ -1219,8 +1220,8 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
             // body's `$format = ...` hits the caller's read-only cell (WWW::Ollama).
             let copy_only = wrapper_traits.iter().any(|t| t == "copy")
                 && !wrapper_traits.iter().any(|t| t == "rw" || t == "raw");
-            let bound = if copy_only && !bind_name.starts_with(['@', '%']) {
-                value.deref_container()
+            let bound = if copy_only {
+                interpreter.param_container_copy(bind_name, value.deref_container())?
             } else {
                 value.clone()
             };
@@ -1229,20 +1230,6 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         }
     }
     Ok(())
-}
-
-/// A shallow copy of `value` for an `is copy` `@`/`%` sub-parameter: the
-/// elements of an array (or list), the pairs of a hash. Anything else is
-/// returned as is.
-// Cost: O(n), n = elements copied.
-fn copy_aggregate_for_sigil(name: &str, value: &Value) -> Value {
-    let value = value.deref_container();
-    let value = value.descalarize();
-    match (name.chars().next(), value.view()) {
-        (Some('@'), ValueView::Array(data, _)) => Value::real_array(data.items().to_vec()),
-        (Some('%'), ValueView::Hash(map)) => Value::hash(map.map.clone()),
-        _ => value.clone(),
-    }
 }
 
 /// Bind one destructured sub-parameter into the environment.
@@ -1535,7 +1522,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     candidate.view(),
                     ValueView::Array(..) | ValueView::Nil | ValueView::Slip(_) | ValueView::Seq(_)
                 )
-                && !candidate.is_range()
+                && !interpreter.type_matches_value("Positional", &candidate)
             {
                 return Err(RuntimeError::typecheck_binding_parameter_value(
                     &sub_pd.name,
@@ -1555,6 +1542,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             }
             if sub_pd.name.starts_with('%')
                 && !matches!(candidate.view(), ValueView::Hash(..) | ValueView::Nil)
+                && !interpreter.type_matches_value("Associative", &candidate)
             {
                 return Err(RuntimeError::typecheck_binding_parameter_value(
                     &sub_pd.name,
@@ -1624,7 +1612,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             // owns a fresh aggregate: a `.pop` in the body must not reach the
             // caller's array.
             let bound = if sub_pd.traits.iter().any(|t| t == "copy") {
-                copy_aggregate_for_sigil(&sub_pd.name, &candidate)
+                interpreter.param_container_copy(&sub_pd.name, candidate.deref_container())?
             } else {
                 candidate.clone()
             };

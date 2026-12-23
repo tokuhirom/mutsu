@@ -499,6 +499,7 @@ impl Interpreter {
             if this.is_str_keyed_hash_var(decl, name) {
                 this.build_hash_from_items_warning(items)
             } else {
+                let items = Self::expand_hash_subclasses(items);
                 runtime::utils::build_hash_from_items(items)
             }
         };
@@ -589,6 +590,15 @@ impl Interpreter {
             ) =>
             {
                 build_items(self, vec![value])?
+            }
+            // An instance of a Hash/Array subclass stores its pairs or
+            // elements, a `$` or not (#23220).
+            _ if value.is_iterable_instance() => {
+                let bare = value.clone().with_instance_itemized(false);
+                match self.subclass_storage_list(&bare) {
+                    Some(list) => build_items(self, runtime::utils::value_to_list(&list))?,
+                    None => self.coerce_object_to_hash(value),
+                }
             }
             _ => self.coerce_object_to_hash(value),
         };

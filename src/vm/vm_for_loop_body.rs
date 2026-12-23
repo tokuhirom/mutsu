@@ -928,32 +928,16 @@ impl Interpreter {
                 let copies_aggregate = param_name
                     .as_deref()
                     .is_none_or(|name| name.starts_with(['@', '%']));
-                let mut item = if param_is_copy && copies_aggregate {
-                    item.deref_container().detach_shared_container()
-                } else if param_is_copy {
-                    item.deref_container()
-                } else {
-                    item
+                // An `@`/`%` one owns the container a routine's `is copy`
+                // parameter would (`for (1..2, 3..4) -> @p is copy`).
+                let mut item = match param_name.as_deref() {
+                    Some(name) if param_is_copy && copies_aggregate => {
+                        self.param_container_copy(name, item.deref_container())?
+                    }
+                    None if param_is_copy => item.deref_container().detach_shared_container(),
+                    _ if param_is_copy => item.deref_container(),
+                    _ => item,
                 };
-                // An `@` loop parameter with `is copy` has the same mutable-Array
-                // semantics as an ordinary `@` sub parameter. The loop source may
-                // be a List (notably a `%hash.kv` pair), but detaching preserves
-                // that immutable kind; reify it before binding so `shift` and
-                // element assignment work on the copy.
-                if param_is_copy
-                    && param_name
-                        .as_deref()
-                        .is_some_and(|name| name.starts_with('@'))
-                    && let ValueView::Array(
-                        gc,
-                        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
-                    ) = item.view()
-                {
-                    item = Value::array_with_kind(
-                        crate::gc::Gc::new((**gc).clone()),
-                        crate::value::ArrayKind::Array,
-                    );
-                }
                 if spec.multi_param_is_copy.contains(&true)
                     && let ValueView::Array(gc, kind) = item.view()
                 {

@@ -94,6 +94,9 @@ pub(crate) struct SpecBody {
     /// Per named parameter bound at entry into a `my` of the run
     /// (`vm_spec_body_hash`): the `my`'s index and the parameter's.
     pub(super) seeds: Box<[(u8, u16)]>,
+    /// Bit `k`: the body stores into the scalar parameter held in its `my`
+    /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
+    pub(super) stored_seeds: u16,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -397,6 +400,21 @@ pub(super) enum SOp {
     /// `my %h = k => v, ...` of the `n` Pairs on top of the stack into the
     /// body's `my` `k`.
     HashDeclList { k: u8, n: u8 },
+    /// `@a[$i].m` / `%h{$k}.m`'s receiver (`IndexInvocantRef`): the element's
+    /// value, while no method takes its invocant raw. The field: `[ ]`.
+    IndexRecv(bool),
+    /// `Itemize`: the value as one item.
+    Itemize,
+    /// The type a bare word of constant `name` names behind import chain
+    /// `chain` (`LexImportCall`, `GetBareWord`): the site's remembered type.
+    ImportWord { chain: u32, name: u32 },
+    /// `$p = e` on an `is copy` scalar parameter `param`, which the run holds
+    /// in its `my` `k`: a value its type admits, but not `Nil` (the store
+    /// would reset it).
+    SeedSet { k: u8, param: u16 },
+    /// `@x = |e` (`MakeSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
+    /// `@` `k`: a plain Array's elements, refilled in place.
+    SlipRefill(u8),
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `%h{key} = v` (key, value) into the body's own `%` `k`.

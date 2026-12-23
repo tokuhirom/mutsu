@@ -851,6 +851,7 @@ mod vm_trait_mod_export_ops;
 mod vm_trait_mod_of_ops;
 mod vm_try_catch_gather;
 mod vm_try_catch_ops;
+pub(crate) mod vm_type_default_param;
 mod vm_type_object_concreteness;
 mod vm_type_subscript;
 mod vm_type_term;

@@ -349,8 +349,8 @@ impl Literal {
             Repr::Int(n) => Some(*n as f64),
             Repr::BigInt(n) => n.to_f64(),
             Repr::Num(f) => Some(*f),
-            Repr::Rat(n, d) => Some(*n as f64 / *d as f64),
-            Repr::BigRat(n, d) => Some(n.to_f64()? / d.to_f64()?),
+            Repr::Rat(n, d) => Some(crate::rational_float::rat_to_f64(*n, *d)),
+            Repr::BigRat(n, d) => Some(crate::rational_float::bigrat_to_f64(n, d)),
             _ => None,
         }
     }

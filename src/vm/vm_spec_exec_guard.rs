@@ -74,10 +74,11 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::Defined => {
-                let v = stack.peek(0)?;
-                let answer = match spec_defined(v) {
+                // (An `is rw` attribute reads as its Scalar.)
+                let v = stack.peek(0)?.deref_container();
+                let answer = match spec_defined(&v) {
                     Some(answer) => answer,
-                    None => self.spec_object_defined(v)?,
+                    None => self.spec_object_defined(&v)?,
                 };
                 stack.set_top(Value::truth(answer))?;
             }
@@ -86,14 +87,23 @@ impl Interpreter {
         Some(())
     }
 
-    /// `.defined` of a plain object whose class has no `defined` of its own.
-    // Cost: O(1) expected (a memoized method probe).
+    /// `.defined` of a plain object, or of a user class's type object, whose
+    /// class has no `defined` of its own.
+    // Cost: O(1) expected (memoized probes).
     fn spec_object_defined(&mut self, v: &Value) -> Option<bool> {
-        let class = v.plain_instance_class()?;
+        let (class, answer) = match v.plain_instance_class() {
+            Some(class) => (class, true),
+            None => match v.view() {
+                ValueView::Package(class) if self.types.is_lean_nominal_class(class.as_str()) => {
+                    (class, false)
+                }
+                _ => return None,
+            },
+        };
         (class.as_str() != "Failure"
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.has_user_method_memo(class, crate::sym!("defined")))
-        .then_some(true)
+        .then_some(answer)
     }
 
     /// `target`'s generated accessor through the accessor-lane entry the
@@ -147,7 +157,8 @@ impl Interpreter {
     /// The plan of the plain-method lane for a call of `method` on an
     /// instance of `class` (its type object with `type_object`) with `args`,
     /// under the gates the lane's early form asks
-    /// (`try_plain_method_early_lane`); `None` when the lane holds no plan
+    /// (`try_plain_method_early_lane`), or the one a compiled body filed for
+    /// the same call (`spec_call_plan_resolved`); `None` when there is none
     /// for these argument keys.
     // Cost: O(a) to key the arguments, a = arguments.
     pub(super) fn spec_call_plan_by_keys(
@@ -182,12 +193,11 @@ impl Interpreter {
             if type_object {
                 keys.push(super::vm_method_call_plan::type_object_marker());
             }
-            let key = (class, method, keys);
-            let plan = if self.caches.plain_method_lane.contains(&key) {
-                self.method_call_plan_lookup(&key).flatten()
-            } else {
-                None
-            };
+            let mut key = (class, method, keys);
+            if !self.caches.plain_method_lane.contains(&key) {
+                key.2.push(super::vm_spec_call_resolve::spec_args_marker());
+            }
+            let plan = self.method_call_plan_lookup(&key).flatten();
             keys = key.2;
             plan
         } else {

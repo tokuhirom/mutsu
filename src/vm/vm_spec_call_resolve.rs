@@ -16,6 +16,14 @@
 use super::vm_method_site_ic::MethodSiteIcAction;
 use super::*;
 
+/// Ends the argument keys of a plan filed by a compiled body for a call whose
+/// arguments it holds as values: the frame's own site passes a `:$var` in its
+/// container, which its entry's keys record, so that entry never matches.
+// Cost: O(1).
+pub(super) fn spec_args_marker() -> Symbol {
+    crate::sym!("\u{0}spec-args")
+}
+
 impl Interpreter {
     /// The plan for the call of `method` on the instance `target` with
     /// `args` at the site `key`, resolved and filed under the site when the
@@ -32,8 +40,14 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         let class = target.as_instance()?.class_name;
-        if self.method_site_ic_entry(key, class, method).is_some()
-            || method.as_str().starts_with('!')
+        // A site whose entry holds other argument keys keeps it: the plan is
+        // filed under this call's own keys instead.
+        let site_taken = match self.method_site_ic_entry(key, class, method) {
+            None => false,
+            Some((MethodSiteIcAction::Plan { .. }, _)) => true,
+            Some(_) => return None,
+        };
+        if method.as_str().starts_with('!')
             || !self.method_site_ic_gates_clear()
             || self.types.registry().method_sym_ever_wrapped(method)
             || super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
@@ -45,6 +59,16 @@ impl Interpreter {
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return None;
         }
+        let lane_key = site_taken.then(|| {
+            let mut keys = arg_keys.clone();
+            keys.push(spec_args_marker());
+            (class, method, keys)
+        });
+        if let Some(lane_key) = &lane_key
+            && let Some(decided) = self.method_call_plan_lookup(lane_key)
+        {
+            return decided;
+        }
         let resolved =
             self.resolve_method_with_owner_invocant(class.as_str(), method.as_str(), args, target);
         let plan = match resolved {
@@ -55,6 +79,10 @@ impl Interpreter {
             }
             _ => None,
         };
+        if let Some(lane_key) = lane_key {
+            self.store_method_call_plan(lane_key, plan.clone());
+            return plan;
+        }
         let action = match &plan {
             Some(plan) => MethodSiteIcAction::Plan {
                 arg_keys: arg_keys.into(),

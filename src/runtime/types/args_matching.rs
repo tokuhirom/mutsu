@@ -481,6 +481,12 @@ impl Interpreter {
                             if !pd.double_slurpy && arg.is_string_pair_value() {
                                 continue;
                             }
+                            // The binder flattens an Array/Hash subclass instance
+                            // as well.
+                            let arg = match self.subclass_storage_list(&arg) {
+                                Some(list) if !pd.double_slurpy => list,
+                                _ => arg,
+                            };
                             if !pd.double_slurpy {
                                 if let ValueView::Array(arr, kind) = arg.view()
                                     && !kind.is_itemized()
