@@ -21,6 +21,84 @@ impl Compiler {
     /// Known gap: the parser folds `pi`/`e`/`tau` into numeric literals, so
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
+        let types = self.static_types_of_args(args);
+        if Self::passes_only_bare_values(args) {
+            types.with_bare_args()
+        } else {
+            types
+        }
+    }
+
+    /// Whether the call passes arguments and all of them are
+    /// [`Self::is_bare_value_arg`].
+    // Cost: O(n), n = arguments.
+    fn passes_only_bare_values(args: &[Expr]) -> bool {
+        let mut real = args
+            .iter()
+            .filter(|arg| !Self::is_callsite_line_marker(arg))
+            .peekable();
+        real.peek().is_some() && real.all(Self::is_bare_value_arg)
+    }
+
+    /// Record on the method or code-value call just emitted that it passes only bare values
+    /// (`CompiledCode::mark_last_op_bare_args_site`).
+    // Cost: O(n), n = arguments.
+    pub(super) fn mark_bare_args_site(&mut self, args: &[Expr]) {
+        if Self::passes_only_bare_values(args) {
+            self.code.mark_last_op_bare_args_site();
+        }
+    }
+
+    /// Whether `arg` certainly evaluates to a value that is in no container
+    /// and is not `Iterable`: a literal, a type object of a core type, a
+    /// string interpolation, or the result of an arithmetic, string or
+    /// comparison operator. `false` only means that it is not certain.
+    // Cost: O(d), d = parentheses around the argument.
+    fn is_bare_value_arg(mut arg: &Expr) -> bool {
+        while let Expr::Grouped(inner) = arg {
+            arg = inner;
+        }
+        match arg {
+            Expr::Literal(v) | Expr::LiteralSrc(v, _) => matches!(
+                v.view(),
+                crate::ast::LitView::Int(_)
+                    | crate::ast::LitView::BigInt(_)
+                    | crate::ast::LitView::Num(_)
+                    | crate::ast::LitView::Rat(..)
+                    | crate::ast::LitView::Str(_)
+                    | crate::ast::LitView::Bool(_)
+                    | crate::ast::LitView::Nil
+            ),
+            Expr::StringInterpolation(_) => true,
+            Expr::BareWord(name) => {
+                !name.contains(':') && crate::known_types::is_known_type_constraint(name)
+            }
+            Expr::Unary {
+                op: TokenKind::Plus | TokenKind::Minus | TokenKind::Tilde | TokenKind::Question,
+                ..
+            } => true,
+            Expr::Binary { op, .. } => matches!(
+                op,
+                TokenKind::Plus
+                    | TokenKind::Minus
+                    | TokenKind::Star
+                    | TokenKind::StarStar
+                    | TokenKind::Slash
+                    | TokenKind::Percent
+                    | TokenKind::Tilde
+                    | TokenKind::EqEq
+                    | TokenKind::BangEq
+                    | TokenKind::Lt
+                    | TokenKind::Lte
+                    | TokenKind::Gt
+                    | TokenKind::Gte
+            ),
+            _ => false,
+        }
+    }
+
+    /// See [`Self::static_arg_types`].
+    fn static_types_of_args(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
         use crate::opcode::StaticArgTypes;
         if !args.iter().all(|arg| self.is_static_typed_arg(arg)) {
             return StaticArgTypes::NONE;

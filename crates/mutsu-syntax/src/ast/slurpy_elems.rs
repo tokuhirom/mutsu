@@ -1,0 +1,140 @@
+//! Which `*@x` parameters have a body that may observe whether the elements
+//! of `@x` are containers (#23118).
+//!
+//! Rakudo's `*@x` holds the bare values when a call passes only values without
+//! a container (`f(1)`), so the body cannot assign an element. mutsu puts a
+//! read-only cell in each element of such a slurpy, which costs an allocation
+//! per element, so the binder does it only for a parameter marked here. The
+//! scan answers "exposed" for every use it does not know to be a plain read.
+
+use super::{Expr, ParamDef, Stmt};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt};
+use crate::token_kind::TokenKind;
+
+/// Methods of a slurpy that only read its elements and answer a new value.
+const READING_METHODS: [&str; 12] = [
+    "elems", "end", "join", "sum", "gist", "Str", "raku", "Bool", "Int", "Numeric", "min", "max",
+];
+
+/// Collects the names of the `@` variables with a use that is not a plain
+/// read.
+#[derive(Default)]
+struct Exposed(Vec<String>);
+
+/// The `@` variable `expr` reads, itself or one of its elements, with the
+/// subscript of the latter.
+// Cost: O(1).
+fn slurpy_read(expr: &Expr) -> Option<Option<&Expr>> {
+    match expr {
+        Expr::ArrayVar(_) => Some(None),
+        Expr::Index { target, index, .. } if matches!(target.as_ref(), Expr::ArrayVar(_)) => {
+            Some(Some(index))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the operator reads its operands' values and keeps no operand.
+// Cost: O(1).
+fn reads_operands(op: &TokenKind) -> bool {
+    matches!(
+        op,
+        TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::StarStar
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::Tilde
+            | TokenKind::Question
+            | TokenKind::Bang
+            | TokenKind::EqEq
+            | TokenKind::BangEq
+            | TokenKind::Lt
+            | TokenKind::Lte
+            | TokenKind::Gt
+            | TokenKind::Gte
+    )
+}
+
+impl Exposed {
+    /// Visit an operand whose container the parent never hands on: a slurpy
+    /// read there exposes nothing, but its subscript is an ordinary
+    /// expression.
+    fn visit_read_operand(&mut self, expr: &Expr) {
+        match slurpy_read(expr) {
+            Some(Some(index)) => self.visit_expr(index),
+            Some(None) => {}
+            None => self.visit_expr(expr),
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Exposed {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::ArrayVar(name) => self.0.push(name.clone()),
+            Expr::Binary {
+                left, op, right, ..
+            } if reads_operands(op) => {
+                self.visit_read_operand(left);
+                self.visit_read_operand(right);
+            }
+            Expr::Unary { op, expr, .. } if reads_operands(op) => self.visit_read_operand(expr),
+            Expr::StringInterpolation(parts) => {
+                for part in parts {
+                    self.visit_read_operand(part);
+                }
+            }
+            Expr::MethodCall {
+                target, name, args, ..
+            } if args.is_empty() && name.with_str(|n| READING_METHODS.contains(&n)) => {
+                self.visit_read_operand(target);
+            }
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::Say(args) | Stmt::Print(args) | Stmt::Put(args) | Stmt::Note(args) = stmt {
+            for arg in args {
+                self.visit_read_operand(arg);
+            }
+            return;
+        }
+        walk_stmt(self, stmt);
+    }
+}
+
+/// Whether `pd` is a `*@x` that rakudo may fill with bare values: `+@x` and
+/// `**@x` always make containers, and `is copy` / `is raw` / `is rw` bind
+/// something else.
+// Cost: O(1).
+fn fills_with_bare_values(pd: &ParamDef) -> bool {
+    pd.slurpy
+        && !pd.double_slurpy
+        && !pd.onearg
+        && !pd.sigilless
+        && pd.traits.is_empty()
+        && pd.name.starts_with('@')
+}
+
+/// Set [`ParamDef::elems_exposed`] on each `*@x` of `params` whose elements
+/// `body` may write or hand out.
+// Cost: O(b + p), b = size of the body, p = parameter count; O(p) without a
+// `*@x`.
+pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
+    if !params.iter().any(fills_with_bare_values) {
+        return;
+    }
+    let mut exposed = Exposed::default();
+    for stmt in body {
+        exposed.visit_stmt(stmt);
+    }
+    for pd in params.iter_mut().filter(|pd| fills_with_bare_values(pd)) {
+        // A name in a non-`ArrayVar` position (an assignment target, a
+        // `for` source name) is a `String` field the expression walk does not
+        // reach, but such a write replaces the whole array.
+        pd.elems_exposed = exposed.0.iter().any(|name| pd.name[1..] == **name);
+    }
+}

@@ -46,6 +46,10 @@ pub(crate) struct TopicArgSite {
     /// is a plain scalar lexical: raku binds the implicit `$_` raw, so `my $b =
     /// { $_ = 9 }; $b($v)` leaves `$v` at 9.
     pub(crate) source: Option<String>,
+    /// The arguments fill a `*@x` with bare values
+    /// ([`crate::opcode::StaticArgTypes::with_bare_args`]). Narrower than
+    /// `bare`, which also holds for a list or a read-only parameter.
+    pub(crate) bare_slurpy: bool,
 }
 
 impl Interpreter {
@@ -898,6 +902,7 @@ impl Interpreter {
                             caller_topic_readonly: false,
                             skip_constraint_recheck: constraints_verified,
                             arg_sources: crate::runtime::types::ArgSourcesFrom::Pending,
+                            bare_args: site.bare_slurpy,
                         },
                         &param_name_syms.param_defs,
                         &param_name_syms.params
@@ -1043,6 +1048,14 @@ impl Interpreter {
             // nothing is installed in the caller's env or written back by
             // name (ADR-19693 §1.2, #17134).
             let mut topic_slot_bound = false;
+            // A captured caller variable is a cell already; `$_.VAR.name` in
+            // the block reports its name.
+            if let Some(source) = topic_alias_source.as_ref()
+                && first.is_container_ref()
+                && !source.starts_with(['@', '%', '&', '\\', '!', '.'])
+            {
+                crate::value::name_container_cell(first, source);
+            }
             if let (Some(source), Some(slot)) = (topic_alias_source.as_ref(), topic_source_slot)
                 && !first.is_container_ref()
                 && !topic_arg_is_bare

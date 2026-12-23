@@ -47,6 +47,7 @@ mod named_call_intern_budget;
 mod nested_sub_in_block_no_otf_recompile;
 mod nextcallee_continuation_skips_template;
 mod param_default_literal_binds_directly;
+mod precomp_latches_per_module;
 mod profile_allocations;
 mod profile_counts;
 mod profile_regions;

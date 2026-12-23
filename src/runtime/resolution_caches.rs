@@ -770,6 +770,9 @@ pub(crate) struct ResolutionCaches {
         crate::runtime::multi_dispatch_plan::BareMultiPlanKey,
         Arc<crate::runtime::multi_dispatch_plan::BareMultiPlan>,
     >,
+    /// The plans imported families' dispatcher calls settled on (ADR-18580
+    /// Amendment 2).
+    pub(crate) imported_multi: crate::runtime::imported_multi_cache::ImportedMultiCache,
     /// `(operator, candidate, argument type keys) -> does the core candidate
     /// set out-rank this user infix candidate` (#10111,
     /// `native_infix_dispatch.rs`). The candidate's `Arc` is held so a hit can

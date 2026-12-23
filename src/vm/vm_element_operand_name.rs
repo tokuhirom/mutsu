@@ -77,7 +77,13 @@ impl Interpreter {
         let (base, exists) = match aggregate.view() {
             ValueView::Array(items, kind) => {
                 if !kind.is_real_array() {
-                    return None;
+                    // A `List` element is a container only when the list was
+                    // built from a variable (`($u, 1)`), whose name it has.
+                    let at: usize = self.operand_key_text(key)?.parse().ok()?;
+                    let ValueView::ContainerRef(cell) = items.get(at)?.view() else {
+                        return None;
+                    };
+                    return cell.descriptor_name().map(|name| name.resolve());
                 }
                 let base = items.descriptor_name.as_deref().unwrap_or("element");
                 let at = self.operand_key_text(key).and_then(|key| key.parse().ok());

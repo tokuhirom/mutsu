@@ -242,7 +242,8 @@ fn int_range_sum(start: Option<i64>, end: Option<i64>, raw_end: i64) -> Value {
 /// Whether `value` is a type object or `Nil`, which `+` warns about or refuses.
 // Cost: O(1).
 fn is_undefined_addend(value: &Value) -> bool {
-    value.is_package_value() || value.is_nil()
+    let undefined = |v: &Value| v.is_package_value() || v.is_nil();
+    undefined(value) || (value.is_container_ref() && undefined(&value.deref_container()))
 }
 
 /// Whether summing the array or list `target` adds an undefined value. An

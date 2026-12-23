@@ -217,6 +217,7 @@ pub(crate) fn implicit_topic_block(data: &SubData) -> bool {
 /// `item`: the plain value of a `:=`/element cell, or the item itself when it
 /// is no cell or its cell holds something a read still has to resolve (a
 /// `Proxy`, a nested cell, a lazy thunk, `Nil`, a deferred hash entry), which the ordinary read path owns.
+/// A type object keeps its cell, whose name a warning about it gives.
 // Cost: O(1) (one cell lock and a value clone).
 pub(crate) fn unobservable_topic(item: &Value) -> Value {
     if !item.is_container_ref() {
@@ -226,6 +227,7 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
     if value.is_proxy_value()
         || value.is_container_ref()
         || value.is_lazy_thunk_value()
+        || value.is_package_value()
         || matches!(value.view(), ValueView::Nil | ValueView::HashEntryRef { .. })
     {
         item.clone()
@@ -261,12 +263,11 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
 /// a `List` (`($x, $y).map(&f)`) is writable, a bare one is not (#16949).
 // Cost: O(1).
 pub(crate) fn set_loop_topic_readonly(vm: &mut Interpreter, immutable_topic: bool, per_element: bool) {
+    let topic = vm.env().get_sym(crate::symbol::wk::topic());
     let immutable_topic = immutable_topic
-        || (per_element
-            && !vm
-                .env()
-                .get_sym(crate::symbol::wk::topic())
-                .is_some_and(|v| v.is_container_ref()));
+        || (per_element && !topic.is_some_and(|v| v.is_container_ref()))
+        || (crate::value::readonly_cells_possible()
+            && topic.is_some_and(Value::is_immutable_element));
     if immutable_topic {
         vm.lexicals.mark_readonly_sym_with(
             crate::symbol::wk::topic(),
@@ -1309,7 +1310,12 @@ impl Interpreter {
         if data
             .param_defs
             .iter()
-            .any(|pd| pd.sub_signature.is_some() || pd.outer_sub_signature.is_some())
+            .any(|pd| {
+                pd.sub_signature.is_some()
+                    || pd.outer_sub_signature.is_some()
+                    // The binder makes the copy, as for `.map`.
+                    || pd.traits.iter().any(|t| t == "copy")
+            })
         {
             return None;
         }

@@ -587,13 +587,14 @@ mod tests {
     /// ADR-22946 D1: a root that survives a minor collect waits in the old
     /// pool. Releasing its last external handle then dedups against the pool
     /// entry, so the next minor collect does not see the now-garbage cycle;
-    /// the full collect does.
+    /// the full collect does. With generations off, or under a stress trigger
+    /// (D6), every collect is a full one: the root is released instead, and
+    /// the collect after its next buffering reclaims the cycle (#23150).
     #[test]
     fn minor_survivor_waits_in_old_pool_until_a_full_collect() {
         let _g = lock();
-        if !super::super::generations::generations_enabled() {
-            return;
-        }
+        let minor_collects = super::super::generations::generations_enabled()
+            && !super::super::safepoint::stress_triggers();
         drain_candidates();
         let before = DROPS.load(Ordering::Relaxed);
         let a = TestNode::new();
@@ -605,7 +606,18 @@ mod tests {
 
         let _ = collect_cycles_at("backedge");
         assert_eq!(DROPS.load(Ordering::Relaxed) - before, 0);
-        assert!(a.erased().gc_buffered(), "a minor survivor stays buffered");
+        assert_eq!(
+            a.erased().gc_buffered(),
+            minor_collects,
+            "a minor survivor stays buffered, a full one is released"
+        );
+        if !minor_collects {
+            a.buffer_as_candidate();
+            drop(a);
+            let _ = collect_cycles_at("backedge");
+            assert_eq!(DROPS.load(Ordering::Relaxed) - before, 2);
+            return;
+        }
 
         drop(a);
         let _ = collect_cycles_at("backedge");

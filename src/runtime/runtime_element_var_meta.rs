@@ -191,13 +191,22 @@ impl Interpreter {
         // dimensioned repr, and a chained/literal subscript's parent has no
         // variable name at all. Nothing keys off the old suffix -- a `.VAR`
         // reflection object is identified by `__mutsu_var_target`.
-        let anonymous = source_name.is_empty()
-            || container
-                .as_ref()
-                .is_some_and(|c| crate::runtime::utils::shaped_array_shape(c).is_some());
+        let shaped = container
+            .as_ref()
+            .is_some_and(|c| crate::runtime::utils::shaped_array_shape(c).is_some());
+        let anonymous = source_name.is_empty() || shaped;
         // An element of an array a `$` variable holds (`$x[0]`) lives in an
         // anonymous container too: rakudo names it `element` (#19080).
-        let base = if anonymous || (container.is_some() && !source_name.starts_with(['@', '%'])) {
+        // The container's own name wins over the variable's it was reached by: a
+        // slurpy's elements are `element`, an attribute's are `@!a` (#23107).
+        let own_name = container.as_ref().and_then(|c| match c.view() {
+            ValueView::Array(data, _) => data.descriptor_name.as_deref().map(str::to_string),
+            ValueView::Hash(data) => data.descriptor_name.as_deref().map(str::to_string),
+            _ => None,
+        });
+        let base = if let Some(own) = own_name.as_deref().filter(|_| !shaped) {
+            own
+        } else if anonymous || (container.is_some() && !source_name.starts_with(['@', '%'])) {
             "element"
         } else {
             source_name
