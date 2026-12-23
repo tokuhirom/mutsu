@@ -1219,7 +1219,7 @@ impl Interpreter {
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
                 bind_source
                     .as_deref()
-                    .and_then(|source| self.lexicals.readonly_kind(source))
+                    .and_then(|source| self.source_readonly_kind(source))
             } else {
                 None
             };
@@ -2955,7 +2955,7 @@ impl Interpreter {
             // variable, exactly as `$ro = 3` would be. Writing an unconditional
             // `False` here made the alias writable and silently dropped the store.
             // (The SetGlobal bind path already propagates this.)
-            let source_kind = self.lexicals.readonly_kind(&resolved_source);
+            let source_kind = self.source_readonly_kind(&resolved_source);
             let readonly_key = runtime::sigilless_readonly_key(name);
             if source_kind.is_some() {
                 self.env_mut().insert_sym_noting(readonly_key, Value::TRUE);
@@ -3476,7 +3476,7 @@ impl Interpreter {
                 if is_vardecl
                     && let ValueView::ContainerRef(cell) = container.view()
                     && cell.binding_decision().is_none()
-                    && self.lexicals.readonly_kind(&resolved_source).is_none()
+                    && self.source_readonly_kind(&resolved_source).is_none()
                 {
                     cell.set_binding_decision(None);
                 }

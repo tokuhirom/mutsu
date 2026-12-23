@@ -3263,13 +3263,13 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         // `sub { }` is a routine boundary (unlike bare blocks)
         return Ok(Some((
             r,
-            Expr::AnonSub {
+            crate::parser::stmt::sub::anon_routine_with_also(Expr::AnonSub {
                 body,
                 is_rw: false,
                 is_raw: false,
                 is_block: false,
                 doc: Default::default(),
-            },
+            }),
         )));
     }
     // A NAMED sub in expression position (`my $s = sub foo {...}`)

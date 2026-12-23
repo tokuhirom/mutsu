@@ -48,6 +48,8 @@ impl BindingFlags {
     const SIMPLE_ARRAY_LOCAL: u16 = 0b1000_0000;
     /// See [`BindingFlags::simple_hash_local`].
     const SIMPLE_HASH_LOCAL: u16 = 0b1_0000_0000;
+    /// See [`BindingFlags::marked_readonly`].
+    const MARKED_READONLY: u16 = 0b10_0000_0000;
 
     #[inline]
     pub fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -150,6 +152,20 @@ impl BindingFlags {
     #[inline]
     pub fn note_named_by_stashed_body(&mut self) {
         self.0 |= Self::NAMED_BY_STASHED_BODY;
+    }
+
+    /// Whether a statement of the chunk marks the slot's variable read-only by
+    /// name after its declaration (`Stmt::MarkReadonly`: an unpacked loop or
+    /// `given` parameter).
+    #[inline]
+    pub fn marked_readonly(self) -> bool {
+        self.0 & Self::MARKED_READONLY != 0
+    }
+
+    /// Record a read-only mark of the slot's variable.
+    #[inline]
+    pub fn note_marked_readonly(&mut self) {
+        self.0 |= Self::MARKED_READONLY;
     }
 
     /// Record that the slot is a value-bound readonly loop parameter's.

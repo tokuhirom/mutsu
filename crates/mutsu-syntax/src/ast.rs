@@ -4070,6 +4070,7 @@ pub mod literal;
 pub mod origin_hash;
 pub mod parse_failure;
 pub mod regex_lit;
+pub mod scalar_writes;
 pub use host_value::HostValue;
 pub use literal::{LitView, Literal};
 pub mod atomic_op;

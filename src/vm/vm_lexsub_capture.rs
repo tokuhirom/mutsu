@@ -306,6 +306,7 @@ impl Interpreter {
         }
         let cur = self.locals.get(slot)?.clone();
         if cur.is_container_ref() {
+            self.decide_captured_local_writable(&cur, name);
             return Some(cur);
         }
         if cur.is_nil() || self.type_constrained_unboxable(name) {
@@ -313,8 +314,25 @@ impl Interpreter {
         }
         let boxed = cur.into_container_ref();
         self.locals[slot] = boxed.clone();
+        self.decide_captured_local_writable(&boxed, name);
         self.env_mut().insert(name.to_string(), boxed.clone());
         Some(boxed)
+    }
+
+    /// Record on the cell of a captured local that the variable is
+    /// writable, unless its name is marked read-only where the capture is
+    /// taken (a parameter, a pointy alias). The captured routine's writes then
+    /// ask the cell: the name-keyed registry may hold the mark of a same-named
+    /// parameter of whichever frame calls it (ADR-11142 §2.3).
+    // Cost: O(1).
+    pub(super) fn decide_captured_local_writable(&self, boxed: &Value, name: &str) {
+        if let ValueView::ContainerRef(cell) = boxed.view()
+            && cell.binding_decision().is_none()
+            && self.lexicals.readonly_kind(name).is_none()
+            && !crate::env::sigilless_readonly_key_possible_for(Symbol::intern(name))
+        {
+            cell.set_binding_decision(None);
+        }
     }
 
     /// [`Self::box_local_for_lexsub_capture`] for a static view's slot, which
@@ -334,19 +352,23 @@ impl Interpreter {
             return None;
         }
         let cur = self.locals.get(slot)?.clone();
+        let visible = self
+            .env()
+            .get_sym(sym)
+            .is_some_and(|v| v.same_binding(&cur));
         if cur.is_container_ref() {
+            if visible {
+                sym.with_str(|name| self.decide_captured_local_writable(&cur, name));
+            }
             return Some(cur);
         }
         if cur.is_nil() || sym.with_str(|name| self.type_constrained_unboxable(name)) {
             return None;
         }
-        let visible = self
-            .env()
-            .get_sym(sym)
-            .is_some_and(|v| v.same_binding(&cur));
         let boxed = cur.into_container_ref();
         self.locals[slot] = boxed.clone();
         if visible {
+            sym.with_str(|name| self.decide_captured_local_writable(&boxed, name));
             self.env_mut().insert_sym(sym, boxed.clone());
         }
         Some(boxed)
