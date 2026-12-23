@@ -1,0 +1,3 @@
+# Keyless subscripts, repeated traits and computed names answer as in Rakudo
+
+A key subscript of a value that is not `Associative` (`(1..3)<a>`, `5{"a";"b"}`, `(sub { 1 })<a b>`) now always answers the failure "Type Range does not support associative indexing.", `:exists` answers `False` for each key, and `:delete` refuses. A trait written twice (`my $x is default(1) is default(2)`, `has $.x is rw is rw`) is reported as a potential difficulty. The name of an extended routine may compute its value anywhere, also inside `EVAL`: `sub a:x(1+2) { }` is `a:x<3>`, and `constant $n = 3; sub a:x($n) { }` works too. A non-ASCII symbol right after a term is a "Bogus postfix", and `.AST` keeps the value of a call `a:x(3)` as written.

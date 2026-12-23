@@ -317,6 +317,25 @@ impl Interpreter {
                 keys.push(key_syms::literal_native());
                 keys.push(native);
             }
+            // A captured native variable arrives as its bare value, and only
+            // its name tells the matcher it is a `uint` or an `int`
+            // (`native_source_type`), which pick different candidates.
+            if unwrapped.is_none()
+                && contents.is_none()
+                && matches!(
+                    a.view(),
+                    ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
+                )
+                && self
+                    .dispatch
+                    .call_arg_sources
+                    .as_ref()
+                    .is_some_and(|sources| sources.get(pos_idx).is_some_and(Option::is_some))
+                && let Some(source) = self.native_source_type(args, Some(pos_idx))
+            {
+                keys.push(key_syms::declared_type());
+                keys.push(crate::symbol::Symbol::intern(&source));
+            }
             // A native `array[T]` is held in the `Array` representation but is
             // a different type (`array` is not a `List`), so it keys by its own
             // declared type: `(List:D $a)` and `(array:D $a)` must not share a

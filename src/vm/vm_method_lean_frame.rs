@@ -154,24 +154,28 @@ pub(crate) fn lean_frame_eligible_with(
         && (shapes != LeanShapes::PhaseStep
             || interp.types.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().enumerate().all(|(idx, pd)| {
-            (lean_param_ok_where(pd, shapes == LeanShapes::GuardedMethod)
+            (lean_param_ok_where(
+                pd,
+                shapes == LeanShapes::GuardedMethod,
+                shapes != LeanShapes::PhaseStep,
+            )
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
                 || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
                     // that nothing in scope renames, with or without `:D`. A
-                    // guarded plan, which no kernel or specialized body runs
-                    // without its guard, also takes a subset that is one
-                    // integer comparison (`UInt`): `lean_args_ok` answers it
-                    // for a plain `Int` argument.
+                    // method call also takes a subset that is one integer
+                    // comparison (`UInt`): `lean_args_ok` answers it for a
+                    // plain `Int` argument on every call
+                    // (`MethodCallPlan::per_call_args`).
                     let class = tc.strip_suffix(":D").unwrap_or(tc);
                     matches!(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
                     ) && (lean_type_ok(tc)
                         || interp.types.is_lean_nominal_class(class)
-                        || (shapes == LeanShapes::GuardedMethod
+                        || (shapes != LeanShapes::PhaseStep
                             && interp.int_compare_subset(class).is_some()))
                 })
         })

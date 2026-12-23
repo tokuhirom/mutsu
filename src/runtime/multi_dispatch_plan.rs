@@ -581,11 +581,9 @@ impl Interpreter {
         let rows: Vec<(String, Arc<FunctionDef>)> = candidates
             .iter()
             .filter(|code| match code.view() {
-                ValueView::Sub(data) => seen.insert(crate::ast::function_body_fingerprint(
-                    &data.params,
-                    &data.param_defs,
-                    &data.body,
-                )),
+                ValueView::Sub(data) => seen.insert(
+                    crate::runtime::dispatch_proto_dispatchee::captured_declaration_key(&data),
+                ),
                 _ => false,
             })
             .filter_map(|code| {

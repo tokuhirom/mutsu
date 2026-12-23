@@ -4075,8 +4075,10 @@ impl Interpreter {
                     jv.as_ref().clone()
                 }
                 (ValueView::Junction { .. }, _) => vec![val.clone(); outer_keys.len()],
-                _ => self.assignment_rhs_values(&val)?,
+                _ => self.assignment_rhs_values_bounded(&val, outer_keys.len().max(1))?,
             };
+            let slice = matches!(outer_idx.view(), ValueView::Array(..));
+            let mut stored = Vec::with_capacity(if slice { outer_keys.len() } else { 0 });
             for (i, ok) in outer_keys.into_iter().enumerate() {
                 let v = vals.get(i).cloned().unwrap_or(Value::NIL);
                 // Re-dispatch with a single scalar outer key. Stack order
@@ -4091,9 +4093,15 @@ impl Interpreter {
                     inner_positional,
                     target_slot,
                 )?;
-                self.stack.pop();
+                let result = self.stack.pop();
+                if slice {
+                    stored.extend(result);
+                }
             }
-            self.stack.push(val);
+            // A slice store answers the elements it filled, not its source,
+            // which may be endless.
+            self.stack
+                .push(if slice { Value::array(stored) } else { val });
             return Ok(());
         }
 

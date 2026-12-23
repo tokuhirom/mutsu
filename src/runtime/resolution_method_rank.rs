@@ -73,7 +73,7 @@ impl Interpreter {
         // $u)` for `m(0.1, 'khz')` although its first parameter is untyped
         // (CSS::Writer's unit conversion).
         let (literals, typed, ..) = self.params_specificity_rank(&params, args);
-        let (distance, profile) = self.method_candidate_type_distance_profile(args, def);
+        let (distance, profile) = self.method_candidate_type_distance_profile(args, def, owner);
         let n = self.method_candidate_narrowness(def, shared_positions);
         MultiRank {
             nominal: (literals, typed),

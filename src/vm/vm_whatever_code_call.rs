@@ -36,22 +36,32 @@ impl Interpreter {
         data: &crate::gc::Gc<crate::value::SubData>,
         len: i64,
     ) -> Result<Value, RuntimeError> {
-        let args = vec![Value::int(len); data.params.len()];
+        // A bare block without parameters takes the count as its topic
+        // (`@a[{ $_ - 1 }]`); a pointy block or a routine without any is
+        // called with nothing.
+        let arity = match data.params.len() {
+            0 if data.is_bare_block && !data.empty_sig => 1,
+            n => n,
+        };
+        let args = vec![Value::int(len); arity];
         let empty_fns = CompiledFns::default();
-        if let Some(cc) = data.compiled_code.clone() {
+        let position = if let Some(cc) = data.compiled_code.clone() {
             let fns = data.compiled_fns.as_deref().unwrap_or(&empty_fns);
-            return self.call_compiled_closure(data, &cc, args, fns);
-        }
-        // A code object built from a registry routine carries that routine's
-        // own bytecode (ADR-0019 C6c), the same way `vm_call_map_block` runs it.
-        if let Some(cf) = data.compiled_routine.clone() {
+            self.call_compiled_closure(data, &cc, args, fns)?
+        } else if let Some(cf) = data.compiled_routine.clone() {
+            // A code object built from a registry routine carries that routine's
+            // own bytecode (ADR-0019 C6c), the same way `vm_call_map_block` runs it.
             let fns = cf.compiled_fns.as_deref().unwrap_or(&empty_fns);
-            return self.call_compiled_closure(data, &cf.code, args, fns);
-        }
-        // Runtime-created routine objects can carry only an AST body. Share
-        // the cached compilation used by ordinary value calls to those objects.
-        let (code, fns) = self.caches.value_call_compiled_body(data);
-        self.call_compiled_closure(data, &code, args, &fns)
+            self.call_compiled_closure(data, &cf.code, args, fns)?
+        } else {
+            // Runtime-created routine objects can carry only an AST body. Share
+            // the cached compilation used by ordinary value calls to those objects.
+            let (code, fns) = self.caches.value_call_compiled_body(data);
+            self.call_compiled_closure(data, &code, args, &fns)?
+        };
+        // A block that ends in a variable answers its container
+        // (`@a[{ $i }]`).
+        Ok(position.deref_container())
     }
 
     /// `$buf.subbuf($from, $len)` / `.subbuf-rw(...)` with a `Callable` offset

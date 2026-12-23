@@ -63,8 +63,15 @@ pub fn declared_paren_name<'a>(
 /// The name text of a colon-pair value, when it is known at parse time.
 // Cost: O(n) besides a compile-time run, n = size of `expr`.
 fn colonpair_value_text(expr: Expr) -> Option<String> {
+    if let Some(value) = known_int(&expr) {
+        return Some(value.to_string());
+    }
     match &expr {
         Expr::Literal(value) => return written_text(value),
+        // `constant $n = "q"; sub a:x($n) { }`.
+        Expr::Var(name) => {
+            return crate::parser::stmt::simple::lookup_compile_time_constant(name);
+        }
         // `:sym("a" ~ "b")`: a concatenation of literals.
         Expr::Binary {
             op: crate::token_kind::TokenKind::Tilde,
@@ -101,6 +108,65 @@ fn colonpair_value_text(expr: Expr) -> Option<String> {
         Expr::BareWord(name) if is_term_name(name) => Some(format!("{DEFERRED_NAME_MARK}{name}")),
         _ => None,
     }
+}
+
+/// The value of integer arithmetic over literals and integer constants
+/// (`a:x(1+2)`, `a:x($n * 2)`), which needs no parse-time run: a source with no
+/// loader to run it (`EVAL`, `.AST`) names the routine all the same. `None` for
+/// anything else, an overflow included.
+// Cost: O(n), n = size of `expr`.
+fn known_int(expr: &Expr) -> Option<i64> {
+    use crate::token_kind::TokenKind;
+    enum Step<'a> {
+        Read(&'a Expr),
+        Negate,
+        Apply(fn(i64, i64) -> Option<i64>),
+    }
+    let mut steps = vec![Step::Read(expr)];
+    let mut values: Vec<i64> = Vec::new();
+    while let Some(step) = steps.pop() {
+        let value = match step {
+            Step::Read(Expr::Grouped(inner)) => {
+                steps.push(Step::Read(inner));
+                continue;
+            }
+            Step::Read(Expr::Literal(value)) => match value.view() {
+                crate::ast::LitView::Int(i) => i,
+                _ => return None,
+            },
+            Step::Read(Expr::Var(name) | Expr::BareWord(name)) => {
+                crate::parser::stmt::simple::lookup_int_constant(name)?
+            }
+            Step::Read(Expr::Unary {
+                op: TokenKind::Minus,
+                expr,
+                ..
+            }) => {
+                steps.extend([Step::Negate, Step::Read(expr)]);
+                continue;
+            }
+            Step::Read(Expr::Binary {
+                left, op, right, ..
+            }) => {
+                let apply = match op {
+                    TokenKind::Plus => i64::checked_add,
+                    TokenKind::Minus => i64::checked_sub,
+                    TokenKind::Star => i64::checked_mul,
+                    _ => return None,
+                };
+                steps.extend([Step::Apply(apply), Step::Read(right), Step::Read(left)]);
+                continue;
+            }
+            Step::Read(_) => return None,
+            Step::Negate => values.pop()?.checked_neg()?,
+            Step::Apply(apply) => {
+                let right = values.pop()?;
+                apply(values.pop()?, right)?
+            }
+        };
+        values.push(value);
+    }
+    values.pop()
 }
 
 /// Marks a colon-pair value in a declaration name (`d:sym<\u{E000}NAWS>`)

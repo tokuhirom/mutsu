@@ -83,9 +83,17 @@ impl Interpreter {
         // from the code asking (#23058).
         if self.module.operator_has_import_scope(name) {
             let name_sym = Symbol::intern(name);
+            // The importers' `GLOBAL` aliases put candidates of other modules
+            // into the list, so `package`'s own come first.
+            let package_sym = Symbol::intern(package);
             let home = candidates
                 .iter()
-                .find(|(def, _)| !crate::qualified::is_global_package(def.package))
+                .find(|(def, _)| def.package == package_sym)
+                .or_else(|| {
+                    candidates
+                        .iter()
+                        .find(|(def, _)| !crate::qualified::is_global_package(def.package))
+                })
                 .filter(|_| !crate::qualified::is_global_name(package))
                 .map(|(def, _)| self.io.unit_of_source(def.source_file.as_deref()));
             candidates.retain(|(def, _)| match home {

@@ -234,6 +234,10 @@ pub enum Spelling {
     /// the parser runs as `$<a>.list` / `$<a>.hash`; RakuAST keeps the
     /// `Var::NamedCapture` with that `sigil`.
     CaptureSigil(char),
+    /// `a:x(3)`: a call of an extended name whose colonpair value is not spelled
+    /// as the canonical name spells it (`a:x<3>`, which the parser calls); the
+    /// name as written. RakuAST keeps the written value.
+    CallName(Box<str>),
     /// the byte range its RakuAST node's `origin` answers.
     Origin(crate::ast::SrcSpan),
 }
