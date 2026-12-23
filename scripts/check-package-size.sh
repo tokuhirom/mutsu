@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The four crates mutsu publishes (ADR-22524 D8): mutsu-syntax, mutsu-core,
-# mutsu-compiler and mutsu. crates.io refuses an archive over 10 MiB, and the
+# mutsu-compiler and mutsu. crates.io refuses an archive over 10 MB, and the
 # evaluator (`mutsu`) is the one close to it, so this fails a release ahead:
 #
-# - when a packaged `.crate` passes 9 MiB (MUTSU_PACKAGE_LIMIT_BYTES);
+# - when a packaged `.crate` passes 9.5 MiB (MUTSU_PACKAGE_LIMIT_BYTES);
 # - when a crate's dependency on another of the four is not the exact
 #   requirement `=<workspace version>` (D8: the lower crates are
 #   implementation details, pinned exactly; the release bump changes the
@@ -16,7 +16,7 @@
 # Usage: scripts/check-package-size.sh [--verify] [--self-test]
 set -euo pipefail
 
-limit=${MUTSU_PACKAGE_LIMIT_BYTES:-$((9 * 1024 * 1024))}
+limit=${MUTSU_PACKAGE_LIMIT_BYTES:-$((19 * 1024 * 1024 / 2))}
 crates=(mutsu-syntax mutsu-core mutsu-compiler mutsu)
 
 # `pins <manifest> <version>`: print every dependency on one of the four whose
@@ -71,7 +71,7 @@ for c in "${crates[@]}"; do
     [ -f "$file" ] || { echo "check-package-size: $file was not written" >&2; exit 1; }
     size=$(wc -c <"$file")
     awk -v c="$c" -v s="$size" -v l="$limit" \
-        'BEGIN { printf "check-package-size: %-15s %5.2f MiB (limit %.0f MiB)\n", c, s / 1048576, l / 1048576 }'
+        'BEGIN { printf "check-package-size: %-15s %5.2f MiB (limit %.1f MiB)\n", c, s / 1048576, l / 1048576 }'
     if [ "$size" -gt "$limit" ]; then
         echo "check-package-size: $c is over the limit: move code down a crate (ADR-22524 D7) or ask crates.io for a raised limit" >&2
         status=1

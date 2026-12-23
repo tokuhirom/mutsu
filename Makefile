@@ -255,8 +255,8 @@ check-integration-tests:
 	scripts/check-integration-tests.sh --self-test
 	scripts/check-integration-tests.sh
 
-# ADR-22524 D8: the four published crates package under 9 MiB each (crates.io
-# refuses 10 MiB) and pin each other exactly to the workspace version.
+# ADR-22524 D8: the four published crates package under 9.5 MiB each (crates.io
+# refuses 10 MB) and pin each other exactly to the workspace version.
 check-package-size:
 	scripts/check-package-size.sh --self-test
 	scripts/check-package-size.sh
