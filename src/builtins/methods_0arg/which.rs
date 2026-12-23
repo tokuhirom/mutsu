@@ -26,9 +26,10 @@ use crate::value::{Value, ValueView};
 /// `ObjAt`.
 pub(crate) fn has_value_identity(v: &Value) -> bool {
     match v.view() {
-        // A `Pair`'s Str key is always value-identified; only the value decides.
+        // Only the value decides, whatever the key is: rakudo's
+        // `([1] => 1).WHICH` is a `ValueObjAt` too.
         ValueView::Pair(_, val) => has_value_identity(val),
-        ValueView::ValuePair(k, val) => has_value_identity(k) && has_value_identity(val),
+        ValueView::ValuePair(_, val) => has_value_identity(val),
         _ => matches!(
             v.view(),
             ValueView::Int(_)
@@ -40,9 +41,9 @@ pub(crate) fn has_value_identity(v: &Value) -> bool {
                 | ValueView::BigRat(_, _)
                 | ValueView::FatRat(_, _)
                 | ValueView::Complex(_, _)
-                | ValueView::Set(_, _)
-                | ValueView::Bag(_, _)
-                | ValueView::Mix(_, _)
+                | ValueView::Set(_, false)
+                | ValueView::Bag(_, false)
+                | ValueView::Mix(_, false)
                 | ValueView::Junction { .. }
                 | ValueView::Capture { .. }
                 | ValueView::Nil
@@ -191,6 +192,10 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // `v1.02.3.WHICH` is `Version|1.02.3`), so two versions
         // spelled differently are NOT `===` even when they `==`.
         ValueView::Version { .. } => format!("Version|{}", target.to_string_value()),
+        // `SetHash|<id>`: a mutable QuantHash is identified as an object.
+        ValueView::Set(_, true) | ValueView::Bag(_, true) | ValueView::Mix(_, true) => {
+            crate::value::which_key::value_which_key(target)
+        }
         ValueView::Set(set, _) => {
             let mut keys: Vec<&String> = set.iter().collect();
             keys.sort();
