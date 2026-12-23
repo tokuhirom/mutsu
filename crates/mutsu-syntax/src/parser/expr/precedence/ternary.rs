@@ -311,6 +311,40 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
         }
     }
 
+    // `say $c ⚛+= 1`: the atomic update is an item assignment too (#23182).
+    if let Some((after_op, negate)) = crate::parser::stmt::assign::strip_atomic_compound_assign(r) {
+        let (after_ws, _) = ws(after_op)?;
+        if let Ok((r2, rhs)) = call_arg_ternary_expr(after_ws) {
+            return Ok((
+                r2,
+                crate::parser::stmt::assign::atomic_compound_call(expr, rhs, negate),
+            ));
+        }
+    }
+
+    // `f $a := 1, 2`: a bind is looser than the comma, so its value is the
+    // rest of the list.
+    if let Some(source) = r.strip_prefix(":=") {
+        let name = match &expr {
+            Expr::Var(name) => Some(name.clone()),
+            Expr::ArrayVar(name) => Some(format!("@{name}")),
+            Expr::HashVar(name) => Some(format!("%{name}")),
+            _ => None,
+        };
+        let (after_ws, _) = ws(source)?;
+        if let Some(name) = name
+            && let Ok((r2, rhs)) =
+                crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after_ws)
+        {
+            let bind = Expr::AssignExpr {
+                name,
+                expr: Box::new(rhs),
+                is_bind: true,
+            };
+            return Ok((r2, bind));
+        }
+    }
+
     // Handle simple assignment (=) in call-arg context.
     if r.starts_with('=') && !r.starts_with("==") && !r.starts_with("=>") {
         let r_eq = &r[1..];
@@ -446,6 +480,30 @@ pub fn ternary_trailing_assignment<'a>(
     Ok(None)
 }
 
+/// Whether the bareword `name` is a term of its own, not the head of a listop
+/// call: `self`, a type (`Int`, `Int:D`), an enum value, a constant or a
+/// sigilless term, declared here or imported.
+// Cost: O(1) lookups, plus O(n), n = bytes of `name`.
+pub(super) fn is_complete_term_name(name: &str) -> bool {
+    use crate::parser::stmt::simple;
+    let name = [":D", ":U", ":_"]
+        .iter()
+        .find_map(|smiley| name.strip_suffix(smiley))
+        .unwrap_or(name);
+    name == "self"
+        || name.contains("::")
+        || crate::known_types::is_known_type_constraint(name)
+        || crate::builtin_enum_consts::is_variant(name)
+        || crate::known_types::is_builtin_constant_term(name)
+        || simple::is_user_declared_type(name)
+        || simple::is_user_declared_value_term(name)
+        || simple::is_user_declared_enum_value(name)
+        // A `constant` a `use`d module exports is filed under
+        // `imported_value_terms`, a different registry from the local
+        // `my \foo` one, so both have to be asked.
+        || simple::is_imported_value_term(name)
+}
+
 pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, cond) = or_expr_no_assign_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
@@ -465,19 +523,7 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         };
         if mode == ExprMode::Full
             && let Expr::BareWord(name) = &then_expr
-            && name != "self"
-            && !name.contains("::")
-            && !crate::known_types::is_known_type_constraint(name)
-            && !crate::builtin_enum_consts::is_variant(name)
-            && !crate::known_types::is_builtin_constant_term(name)
-            && !crate::parser::stmt::simple::is_user_declared_type(name)
-            && !crate::parser::stmt::simple::is_user_declared_value_term(name)
-            && !crate::parser::stmt::simple::is_user_declared_enum_value(name)
-            // A `constant` a `use`d module exports is just as complete a nullary
-            // term as a locally declared one; the module scan files those under
-            // `imported_value_terms`, a different registry from the local
-            // `my \foo` one, so both have to be asked. (`when` already asks both.)
-            && !crate::parser::stmt::simple::is_imported_value_term(name)
+            && !is_complete_term_name(name)
         {
             // A bare identifier in then-position is usually the head of a listop
             // call (`?? is-deeply $x, $y !! ...`) whose comma args were not yet

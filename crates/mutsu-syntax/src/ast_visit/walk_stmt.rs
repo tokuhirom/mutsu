@@ -241,9 +241,12 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
         }
         Stmt::LanguageVersion { version: _ } => {}
         Stmt::Need { module } => v.visit_name(module, NameKind::Module),
-        Stmt::Import { module, tags } => {
+        Stmt::Import { module, tags, arg } => {
             v.visit_name(module, NameKind::Module);
             names(v, tags, NameKind::Module);
+            if let Some(e) = arg {
+                v.visit_expr(e);
+            }
         }
         // The variable it names was reported by its declaration.
         Stmt::VarTrait { name: _, op } => {

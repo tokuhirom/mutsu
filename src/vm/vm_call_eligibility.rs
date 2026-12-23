@@ -839,7 +839,14 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
             !pd.named
                 && (pd.where_constraint.is_none()
                     || (where_verified && !pd.where_is_regex_match()))
-                && !pd.slurpy
+                // A plain trailing `*@r`/`*%o` is packed into its aggregate
+                // before the bind (`pack_light_slurpies`).
+                && (!pd.slurpy
+                    || (i < 64
+                        && cf.aggregate_positional_params & (1u64 << i) != 0
+                        && cf.param_local_slots.as_ref().is_some_and(|slots| {
+                            slots.len() == cf.param_defs.len()
+                        })))
                 && !pd.double_slurpy
                 && pd.code_signature.is_none()
                 // A sigilless `\x` binds through

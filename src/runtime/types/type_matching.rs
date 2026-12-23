@@ -543,6 +543,11 @@ impl Interpreter {
         } else {
             false
         };
+        // An `is Array[Int]` instance or type object: its parent's element type
+        // decides.
+        if let Some(container) = self.typed_container_behind(value) {
+            return self.typed_container_param_matches(name, constraint, &container, None, None);
+        }
         if container_kind_matches && let Some(source) = source_constraint {
             // Like the metadata path below, compare declared element types with
             // any :D/:U smiley stripped — the smiley constrains the elements'
@@ -1768,11 +1773,11 @@ impl Interpreter {
             );
         }
         if let ValueView::Package(package_name) = value.view()
-            && let Some((pkg_target, pkg_source)) = parse_coercion_type(package_name.as_str())
-            && (Self::type_matches(constraint, pkg_target)
-                || pkg_source.is_some_and(|src| Self::type_matches(constraint, src)))
+            && let Some((target, _)) = parse_coercion_type(package_name.as_str())
         {
-            return true;
+            // A coercion type is its target: `Str(Int)` is a `Str`, and no
+            // `Int` for the source it accepts.
+            return self.type_matches_value(constraint, &Value::package(Symbol::intern(target)));
         }
         if let ValueView::Package(package_name) = value.view()
             && let Some((target, source)) = parse_coercion_type(constraint)
@@ -1860,6 +1865,12 @@ impl Interpreter {
             return false;
         }
         if let Some((base, inner)) = crate::runtime::types::parse_generic_constraint(constraint) {
+            if matches!(base, "Array" | "Positional" | "Hash" | "Associative")
+                && let Some(container) = self.typed_container_behind(value)
+                && self.type_matches_value(constraint, &container)
+            {
+                return true;
+            }
             match base {
                 "array" => {
                     if let ValueView::Array(..) = value.view()
@@ -2840,7 +2851,7 @@ fn core_scalar_classes_are_disjoint(value: &Value, constraint: &str) -> bool {
     own != constraint && matches!(constraint, "Int" | "Num" | "Str" | "Rat")
 }
 
-pub(super) fn split_generic_args(inner: &str) -> Vec<&str> {
+pub(crate) fn split_generic_args(inner: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let mut start = 0;
     let mut depth: usize = 0;

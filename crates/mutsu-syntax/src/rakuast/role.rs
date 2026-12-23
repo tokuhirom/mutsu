@@ -380,18 +380,20 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
 }
 
 /// The class parents a lowered body spells as `also is Parent;`, taken out of
-/// `body` in source order.
+/// `body` in source order, with the arguments of a parameterized one.
 // Cost: O(n), n = number of statements in the body.
-pub(super) fn take_also_is_parents(body: &mut Vec<Stmt>) -> Vec<String> {
+pub(super) fn take_also_is_parents(
+    body: &mut Vec<Stmt>,
+) -> Vec<(String, Option<Vec<crate::ast::Expr>>)> {
     let mut parents = Vec::new();
-    body.retain(|stmt| match stmt {
+    body.retain_mut(|stmt| match stmt {
         Stmt::DoesDecl {
             name,
+            args,
             from_is: true,
             also: true,
-            ..
         } => {
-            parents.push(name.resolve());
+            parents.push((name.resolve(), args.take()));
             false
         }
         _ => true,

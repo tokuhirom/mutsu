@@ -373,7 +373,8 @@ pub(super) fn operator_or_identifier(name: &str) -> RakuAstNode {
 // Cost: O(n), n = length of the name.
 pub(super) fn is_qualified_term(name: &str) -> bool {
     is_qualified_identifier(name)
-        || (crate::qualified::is_qualified_str(name) && operator_name(name).is_some())
+        || (crate::qualified::is_qualified_str(name)
+            && (operator_name(name).is_some() || super::extended_name::view(name).is_some()))
 }
 
 /// The `Name` of an operator routine written with a quote form the canonical

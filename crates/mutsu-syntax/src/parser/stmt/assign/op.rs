@@ -57,6 +57,15 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     {
         return Some((rest, "%%".to_string()));
     }
+    // `$a ...= 3`: the assignment metaoperator over the sequence infix.
+    for sequence in ["...^", "...", "\u{2026}^", "\u{2026}"] {
+        if let Some(rest) = input.strip_prefix(sequence)
+            && let Some(rest) = rest.strip_prefix('=')
+            && !rest.starts_with(['=', '>'])
+        {
+            return Some((rest, sequence.to_string()));
+        }
+    }
     // `&f ∘= &g`: the assignment metaoperator over composition (#22962).
     if let Some(rest) = input.strip_prefix("\u{2218}=")
         && !rest.starts_with(['=', '>'])
@@ -87,9 +96,19 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
                 | "with"
                 | "without"
                 | "not"
+                // `Z=` / `X=` are metaoperators over `=`, not an `OP=`.
+                | "Z"
+                | "X"
         ) {
             let rest = &input[end..];
             if let Some(rest) = rest.strip_prefix('=') {
+                // `@a.values Zmax= 9`, `Xdiv=`: a metaoperator over an
+                // assignment, unless the whole word is a declared infix.
+                if !crate::parser::stmt::simple::is_user_defined_infix(name)
+                    && parse_meta_compound_assign_op(input).is_some()
+                {
+                    return None;
+                }
                 return Some((rest, name.to_string()));
             }
         }
@@ -134,6 +153,10 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
         && !rest.starts_with(['=', '>'])
     {
         return Some((rest, meta.to_string(), symbol));
+    }
+    // `@a X∪= 1`, `$a R(+)= 1`: a set operator under the meta (#23182).
+    if let Some((rest, spelling)) = super::parse_set_compound_assign_op(after_meta) {
+        return Some((rest, meta.to_string(), spelling.to_string()));
     }
     let (rest, op) = parse_compound_assign_op(after_meta)?;
     let op_name = op

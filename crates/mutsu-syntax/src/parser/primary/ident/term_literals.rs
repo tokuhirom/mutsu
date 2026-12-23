@@ -740,7 +740,7 @@ pub fn keyword_literal(input: &str) -> PResult<'_, Expr> {
             && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '(')
             && !after.trim_start().starts_with("=>")
         {
-            let (r, stmt) = crate::parser::stmt::simple::phaser_stmt(input)?;
+            let (r, stmt) = crate::parser::stmt::simple::phaser_term(input)?;
             let r = super::statement_terminator::restore_statement_terminator(input, r);
             return Ok((
                 r,

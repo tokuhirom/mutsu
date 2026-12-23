@@ -83,6 +83,14 @@ pub fn dq_atom_close(chars: &[char], open: usize) -> Option<usize> {
                 i += 2;
                 continue;
             }
+            // A block's own quotes may hold a brace (`"{ '}' }"`).
+            '{' if brace_depth == 0
+                && let Some(len) =
+                    crate::regex_code_nested::code_block_body_len(&chars[i + 1..]) =>
+            {
+                i += len + 2;
+                continue;
+            }
             '{' => brace_depth += 1,
             '}' if brace_depth > 0 => brace_depth -= 1,
             '(' if call_depth > 0 || is_method_call_paren(chars, open, i) => call_depth += 1,

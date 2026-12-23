@@ -440,6 +440,7 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        self.vivify_typed_scalar_at_top(code, name_idx, slot, is_positional)?;
         // A private aggregate attribute's slot is refreshed from the cell
         // before anything reads it, the step then works on the slot, and the
         // cell is written only when the step rebound it (ADR-18356 D2).

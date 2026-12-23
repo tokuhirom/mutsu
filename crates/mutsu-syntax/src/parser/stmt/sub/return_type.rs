@@ -240,7 +240,8 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
 /// Parse parameter list with return type annotation.
 /// Returns (remaining input, params, optional return type).
 pub fn parse_param_list_with_return(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<String>)> {
-    let (rest, (params, return_type)) = parse_param_list_with_return_inner(input)?;
+    let (rest, (params, return_type)) =
+        super::param_list::in_signature_scope(|| parse_param_list_with_return_inner(input))?;
     check_duplicate_params(&params)?;
     // The body scope opened next binds these (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());
