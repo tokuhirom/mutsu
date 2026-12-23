@@ -4989,6 +4989,28 @@ impl Compiler {
         }
     }
 
+    /// The source descriptor of the variable a `|%h` or `|$h` argument slips.
+    // Cost: O(1).
+    fn slip_source_variable(&mut self, arg: &Expr) -> Option<Value> {
+        let Expr::Unary { expr, .. } = arg else {
+            return None;
+        };
+        let name = match expr.as_ref() {
+            Expr::HashVar(name) => format!("%{name}"),
+            Expr::Var(name) => name.clone(),
+            _ => return None,
+        };
+        let plain = name.strip_prefix('%').unwrap_or(&name);
+        if !plain.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            return None;
+        }
+        let name = self.hidden_slot_source_name(name);
+        Some(match self.local_map.get(&name) {
+            Some(&slot) => Value::pair(name, Value::int(i64::from(slot))),
+            None => Value::str(name),
+        })
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         for arg in args {
@@ -5000,7 +5022,12 @@ impl Compiler {
                 // `Pair(name, Int(slot))`. `decode_arg_sources` returns these
                 // positions so a call op can spread by call-site syntax
                 // instead of the argument's runtime Slip-shape.
-                entries.push(Value::TRUE);
+                // `|%h` and `|$h` also name their variable, `[TRUE, source]`:
+                // the elements of a hash are the named arguments' containers.
+                entries.push(match self.slip_source_variable(arg) {
+                    Some(source) => Value::array(vec![Value::TRUE, source]),
+                    None => Value::TRUE,
+                });
                 continue;
             }
             if let Expr::DoStmt(stmt) = arg
@@ -5019,7 +5046,10 @@ impl Compiler {
                     self.declare_local(name);
                 }
             }
-            let source = if !self.is_readonly_param_operand(arg)
+            let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
+                if self.reads_bare_binding(right));
+            let source = if !bare_named
+                && !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
                 let name = self.hidden_slot_source_name(name);

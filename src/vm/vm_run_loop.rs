@@ -553,6 +553,7 @@ impl Interpreter {
         let saved_topic_save_stack = std::mem::take(&mut self.topic_state.topic_save_stack);
         let saved_topic_source_var = self.topic_state.take_topic_source();
         let saved_element_source = self.topic_state.element_source.take();
+        let saved_element_topic_cell = self.topic_state.element_topic_cell.take();
         let saved_container_ref_var = self.topic_state.container_ref_var.take();
         let saved_container_ref_reversed = self.topic_state.container_ref_reversed;
         let saved_quanthash_bind_params =
@@ -664,6 +665,7 @@ impl Interpreter {
         self.topic_state
             .restore_topic_source(saved_topic_source_var);
         self.topic_state.element_source = saved_element_source;
+        self.topic_state.element_topic_cell = saved_element_topic_cell;
         self.topic_state.container_ref_var = saved_container_ref_var;
         self.topic_state.container_ref_reversed = saved_container_ref_reversed;
         self.topic_state.quanthash_bind_params = saved_quanthash_bind_params;

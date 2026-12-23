@@ -1312,9 +1312,12 @@ impl Interpreter {
             && let ValueView::Package(pkg) = target.view()
             && qualifier != pkg.as_str()
             && !self.types.has_class(qualifier)
-            // TODO: other core owners (`List`) once their subclasses
-            // have a representation; `Date`/`DateTime` keep their own path.
-            && matches!(qualifier, "Map" | "Hash" | "Pair")
+            // `Date`/`DateTime` and the other owners keep their own path.
+            && matches!(
+                qualifier,
+                "Map" | "Hash" | "Pair" | "Array" | "List" | "Set" | "SetHash" | "Bag"
+                    | "BagHash" | "Mix" | "MixHash"
+            )
             && self.types.class_mro(pkg.as_str()).iter().any(|c| c.as_str() == qualifier)
         {
             return Some(self.dispatch_native_new(target.clone(), args));

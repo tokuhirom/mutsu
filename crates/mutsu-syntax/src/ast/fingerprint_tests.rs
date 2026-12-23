@@ -19,6 +19,7 @@ fn param(name: &str) -> ParamDef {
     ParamDef {
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         implicit_invocant: Default::default(),
         target: Default::default(),
         spans: Default::default(),

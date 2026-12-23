@@ -1,0 +1,130 @@
+# ADR-23291: A name-free expression EVAL runs without unit preparation
+
+- **Status**: Accepted (maintainer decision 2026-12-23)
+- **Deciders**: tokuhirom, Claude
+- **Issue**: [#23291](https://github.com/tokuhirom/mutsu/issues/23291)
+- **Related**:
+  - [ADR-22586](22586-eval-pays-for-what-the-snippet-touches.md). This ADR replaces the goal of
+    its amendment 1 ("D5 revised": the remaining Raku++ gap is not a goal). D1-D4, D6 and D7 stay,
+    and so do the alternatives it rejected.
+  - [ADR-10723](10723-rakuast-is-the-frontend-ir.md): every unit goes through RakuAST. This ADR makes one
+    exception, under the condition in D2.
+
+## 1. Context
+
+Amendment 1 of ADR-22586 ended the work on small `EVAL`s at 330k Ir, because closing the gap to
+Raku++ seemed to need a second parser for arithmetic. Two things changed:
+
+- The maintainer's goal is now that mutsu is faster than Raku++ on **every** benchmark of Anton's
+  suite (#21074). Brute-force, about 10,000 `EVAL`s of strings such as `3e0-4e0/5e0**6!`, is the
+  one where mutsu is furthest behind.
+- A profile of a trivial `EVAL "3"` shows that the cost is not the grammar. mutsu spends 53k
+  cycles on it and Raku++ 12k, and about half of mutsu's is preparation, checks and cleanup around
+  the parse, compile and run. Per term of the expression mutsu is already as fast as Raku++.
+
+A prototype prices each part (cycles per `EVAL`, 9,856 fixed expressions, PGO build, one core):
+
+| cumulative stage | cycles |
+|---|---:|
+| today | 151k |
+| no unit preparation, snapshots or declaration checks (D1) | 98k |
+| no RakuAST finalize (D2) | 82k |
+| reused `Compiler` (D4) | 73k |
+| a statement starting with a digit skips the declarator parsers (D5) | 70k |
+| Raku++ 5.12 | 74k |
+
+It uses the same parser, compiler and VM as every other unit. On about 1,200 expressions,
+including malformed ones, it gave the same values, exception types and first message lines as the
+full path.
+
+## 2. Decision
+
+### D1. The expression lane
+
+A string `EVAL` takes the lane when both hold:
+
+- **Before the parse**, the source names nothing (`source_names_nothing`): no identifier, sigil,
+  quote, block, comment or pod. It can only hold numbers, operators, parentheses and spaces.
+- **After the parse**, the unit is a pure expression that calls only operators
+  (`is_pure_expression_unit`, `calls_only_operators`).
+
+Such a unit cannot declare, import, or refer to anything but operators. The lane therefore skips
+the type and routine snapshots and their restore, the pod and documentation tables, the preludes,
+phaser reordering, the declaration and name checks, and the lexical cleanup. The check that
+judges operator arguments (`check_eval_static_refutations`) still runs.
+
+When the source does not qualify, when its parse fails, or when the `EVAL` has a `:context`,
+`:check`, `:filename` or `:lang` argument or runs in a REPL session, the full path runs from the
+start, and it makes the diagnosis. Nothing has been executed at that point.
+
+### D2. RakuAST: skipped only when nobody can see it
+
+The lane compiles the parser's statements directly instead of first finalizing them through
+RakuAST. The condition for this, set by the maintainer, is: **whenever a RakuAST is needed, it is
+always produced, in the same form as rakudo's.**
+
+- **Everything that hands out a tree keeps its own path**: `Str.AST`, `EVAL` of a RakuAST node,
+  `.DEPARSE`, slangs, and `$*CU` while a unit compiles. None of them enters the lane, so their
+  trees cannot depend on it.
+- **An `EVAL` that could expose its own tree does not qualify.** The unit's tree is visible only to
+  code that runs while the unit compiles, and a name-free source can spell none. If a new way to
+  observe the tree of a running `EVAL` is added, the lane must decline for it.
+- **Debug builds always build the tree.** They finalize the unit through RakuAST too and assert
+  that the lowered statements equal the ones the lane compiled. Every lane `EVAL` in `cargo test`,
+  `t/` and roast checks this.
+- **Tests pin the form.** A test compares `.AST.raku` and `.DEPARSE` of the lane's expression
+  shapes with output recorded from rakudo, and checks that `$s.AST.EVAL` and `$s.EVAL` agree.
+
+Known differences of `Str.AST` from rakudo exist outside the lane (#23294) and are fixed there.
+
+### D3. The EVAL's frames stay visible
+
+The prototype drops the frames an `EVAL` puts around its unit. The real lane keeps what a
+program can observe:
+
+- A unit that can run user code (it calls a user operator, or the program overrides a built-in
+  operator) gets the same `CALLER::` frames, unit name (`EVAL_<N>`), `callframe` entries and
+  backtrace frame as today.
+- A unit that cannot run user code has no observer while it runs. If it throws, it has had no
+  side effect, so the full path runs it again and produces the exception with its frames.
+- The `EVAL_<N>` counter advances for every `EVAL`, as today.
+
+### D4. The compiler is reused
+
+The lane keeps one `Compiler` per thread for its units. A pure-expression unit leaves no state in
+it except the emitted chunk, which it hands out. Debug builds compile with a fresh `Compiler` too
+and assert that the ops and constants are equal.
+
+### D5. A statement that starts with a digit is an expression
+
+The statement parser tries the expression first when the statement starts with an ASCII digit,
+because no declarator or control statement can. If the expression fails, the statement table runs
+as today and makes the error message. This applies to every program, not only to `EVAL`.
+
+### Goal
+
+#23291 closes when Brute-force is faster on mutsu than on Raku++, measured as the median of
+interleaved runs on PGO builds. The expression-building half of the benchmark (#23292, #23293) is
+part of reaching it.
+
+## 3. Consequences
+
+- `EVAL` of short arithmetic gets about twice as fast. Other `EVAL`s only gain D5.
+- There is a second, short route through `EVAL`. It shares the parser, compiler and VM, so it adds
+  no second meaning for any operator. What it can get wrong is skipping a step that mattered,
+  which the debug-build comparisons in D2 and D4 look for.
+- D3 costs something the prototype did not pay, and every Brute-force `EVAL` with a `!` pays it.
+  The margin over Raku++ on the `EVAL` part is only about 5%, so D3 is measured first when this
+  is implemented.
+- A step added later to the full `EVAL` path must state whether a name-free expression needs it.
+
+## 4. Alternatives considered
+
+- **Keep the RakuAST finalize in the lane.** It costs about 16k cycles per `EVAL`, which puts the
+  `EVAL` part back behind Raku++. Making the finalize itself that much cheaper would also work and
+  would help every unit; nothing here prevents it, and the lane can then drop D2.
+- **A dedicated arithmetic parser, a cache keyed on the source, evaluation without compiling**:
+  rejected for the reasons in ADR-22586 amendment 1. The measurements show they are not needed.
+- **Make the full path cheap enough instead.** The preparation is many small steps that each exist
+  for a declaration, name or import. Removing them one at a time bought 1-6% each in ADR-22586;
+  deciding once that none applies removes a third of the cost.
