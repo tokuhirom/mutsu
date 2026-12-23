@@ -543,7 +543,11 @@ impl Interpreter {
         if !self.type_matches_value(&builtin_parent, &coerced) {
             return None;
         }
-        Some(self.compose_role_on_value(coerced, role_name, &[], false))
+        let role = Value::package(Symbol::intern(role_name));
+        Some(
+            self.check_role_alone(&coerced, &role)
+                .and_then(|()| self.compose_role_on_value(coerced, role_name, &[], false)),
+        )
     }
 
     pub(crate) fn coerce_value_for_constraint(&mut self, constraint: &str, value: Value) -> Value {

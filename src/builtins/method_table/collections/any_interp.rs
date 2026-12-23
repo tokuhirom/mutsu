@@ -152,9 +152,25 @@ pub(super) static ROWS: &[MethodRow] = &[
     any_row!(
         "Any",
         "classify",
+        0,
+        ARGS_TYPE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
+        classify,
+        &["as", "into"]
+    ),
+    any_row!(
+        "Any",
+        "classify",
         1,
         ARGS_TYPE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
         classify,
+        &["as", "into"]
+    ),
+    any_row!(
+        "Any",
+        "categorize",
+        0,
+        ARGS_TYPE.or(RowFlags::CONSUMES),
+        categorize,
         &["as", "into"]
     ),
     any_row!(

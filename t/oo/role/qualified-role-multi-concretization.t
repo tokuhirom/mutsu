@@ -17,6 +17,7 @@ my sub ts(Mu \a, Mu $b = Nil) { a.^name ~ ($b ~~ Nil ?? "" !! "[" ~ $b.^name ~ "
     my role P1[::T] { method of-type { ts($?ROLE, T) } }
     my role P2[::T] does P1[::T] { method p2 { "P2" } }
     my class CP does P1[Int] does P2[Num] {
+        method of-type { 'own' }   # both roles supply one
         method via-p1 { self.P1::of-type }
     }
     is CP.new.via-p1, "P1[Int]",
@@ -44,6 +45,7 @@ my sub ts(Mu \a, Mu $b = Nil) { a.^name ~ ($b ~~ Nil ?? "" !! "[" ~ $b.^name ~ "
     my role S1[::T] { method of-type { ts($?ROLE, T) } }
     my role S2[::T] does S1[::T] { }
     my class CS does S1[Str] does S2[Int] {
+        method of-type { 'own' }   # both roles supply one
         method via-s1 { self.S1::of-type }
     }
     is CS.new.via-s1, "S1[Str]", 'direct concretization resolves with its own type';
@@ -56,6 +58,7 @@ my sub ts(Mu \a, Mu $b = Nil) { a.^name ~ ($b ~~ Nil ?? "" !! "[" ~ $b.^name ~ "
     my role W1[::T] { method of-type { ts($?ROLE, T) } }
     my role W2[::T] does W1[::T] { method from-r2 { self.W1::of-type } }
     my class CW does W1[Int] does W2[Num] {
+        method of-type { 'own' }   # both roles supply one
         method outer { (self.W1::of-type, self.W2::from-r2) }
     }
     is-deeply CW.new.outer, ("W1[Int]", "W1[Num]"),

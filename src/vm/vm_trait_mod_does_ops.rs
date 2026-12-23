@@ -138,7 +138,7 @@ impl Interpreter {
             // would store a Mixin around that same cell back into it, a cycle
             // every later read deadlocks on.
             let current = current.deref_container();
-            let mixed = self.vm_does_values(current, role)?;
+            let mixed = self.vm_does_values(current, role, false)?;
             self.set_env_with_main_alias(&var_name, mixed.clone());
             if self.types.trait_capture.key.is_some() {
                 self.types.trait_capture.value = Some(mixed.clone());
@@ -149,7 +149,7 @@ impl Interpreter {
             }
             return Ok(mixed);
         }
-        let mixed = self.vm_does_values(doee, role)?;
+        let mixed = self.vm_does_values(doee, role, false)?;
         if let Some((owner, attr_name)) = attribute_target
             && crate::value::attribute_class::is_composed_meta_object(&mixed)
         {

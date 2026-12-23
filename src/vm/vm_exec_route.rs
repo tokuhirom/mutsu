@@ -48,6 +48,7 @@ impl Interpreter {
             | OpCode::SetUpvalue { .. }
             | OpCode::VarHasContainer(..) => self.exec_ops_group_02(code, ip, compiled_fns),
             OpCode::Add
+            | OpCode::ArrayElementCells(..)
             | OpCode::BoolBitNeg
             | OpCode::DeSlip
             | OpCode::Decont
@@ -125,16 +126,15 @@ impl Interpreter {
             | OpCode::WrapVarRef { .. } => self.exec_ops_group_04(code, ip, compiled_fns),
             OpCode::After
             | OpCode::Before
-            | OpCode::ButMixin
-            | OpCode::ButMixinTupleElem { .. }
+            | OpCode::ButMixin { .. }
             | OpCode::Cmp
             | OpCode::Coll
             | OpCode::ContainerEqRaw
             | OpCode::ContainerEqRawAggregate
             | OpCode::ContainerizePair
             | OpCode::DivisibleBy
-            | OpCode::Does
-            | OpCode::DoesVar(..)
+            | OpCode::Does { .. }
+            | OpCode::DoesVar { .. }
             | OpCode::Eqv
             | OpCode::FunctionCompose
             | OpCode::Gcd
@@ -288,7 +288,7 @@ impl Interpreter {
             | OpCode::TagContainerRefReversed(..)
             | OpCode::TagElementSource { .. }
             | OpCode::TagElementSourcePath { .. }
-            | OpCode::WrapGroupedRoleArg => self.exec_ops_group_09(code, ip, compiled_fns),
+            | OpCode::TypeNameSubscript { .. } => self.exec_ops_group_09(code, ip, compiled_fns),
             OpCode::IndexAssignDeepNested { .. }
             | OpCode::IndexAssignExprNamed { .. }
             | OpCode::IndexAssignExprNested { .. }

@@ -2,6 +2,7 @@ pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
 mod capture_free_closure;
+mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
@@ -1076,6 +1077,9 @@ pub struct WheneverPhaser {
 pub enum VarDeclScope {
     My,
     Our,
+    /// `our $x` with no initializer: the declaration read whatever the
+    /// package variable held, so an `Any` there was never assigned.
+    OurBare,
     State,
 }
 
@@ -1097,7 +1101,7 @@ impl VarDeclScope {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::My => "my",
-            Self::Our => "our",
+            Self::Our | Self::OurBare => "our",
             Self::State => "state",
         }
     }
@@ -1988,6 +1992,12 @@ pub enum OpCode {
     /// a `|EXPR` argument flattened once the arguments after it are on the
     /// stack, as rakudo builds the capture (#19135).
     MakeSlipAt(u32),
+    /// Replace the value `depth` entries below the stack top, when it is an
+    /// Array, with a List of its elements' own containers; any other value
+    /// stays. Emitted before the `MakeSlip`/`MakeSlipAt` of a `|@a` whose
+    /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
+    /// the containers (#23155).
+    ArrayElementCells(u32),
     /// Demote a top-level `Slip` VALUE to a `Seq`, so a `**@`-slurpy
     /// consumer (`say`, `put`, `print`, `note`) does not flatten it. Stack:
     /// `[v] → [v']`; anything that is not a `Slip` passes through.
@@ -2677,19 +2687,13 @@ pub enum OpCode {
     /// and a write they make to a caller's lexical is drained back. A class
     /// type object on the left gives a mixin type object (`Int but R` is
     /// `Int+{R}`); mixing a role into a role type object, or a role into a
-    /// built-in type object, is an error. `but (R1, R2)` compiles to
-    /// [`Self::ButMixinTupleElem`] per element instead.
-    ButMixin,
-    /// Like ButMixin but checks for duplicate type conflicts (used for
-    /// per-element tuple expansion: `True but (1, "x")`).
+    /// built-in type object, is an error.
     ///
-    /// `first` marks the leading element of one tuple. All the elements of a
-    /// single `but (R1, R2)` are ONE composition in raku -- it names the result
-    /// `Int+{R1,R2}`, distinct from the `Int+{R1}+{R2}` two sequential `but`s
-    /// give, and the two are different types. The compiler splits the tuple
-    /// into one op per element, so the flag is what lets the runtime stamp them
-    /// all with a single application group.
-    ButMixinTupleElem { first: bool },
+    /// `tuple` marks a right operand written as a literal list: `but (R1, R2,
+    /// "x")` composes each element, all in ONE application (`Int+{R1,R2,<anon|1>}`,
+    /// a different type from the `Int+{R1}+{R2}` of two `but`s). A list held
+    /// in a variable is a value like any other and mixes in a `List` method.
+    ButMixin { tuple: bool },
     // -- Type check --
     /// Infix `isa`: whether the left operand's class has the right operand
     /// in its nominal hierarchy. Stack: `[left, right] → [Bool]` (right on top).
@@ -2711,16 +2715,23 @@ pub enum OpCode {
     /// container itself is pushed. Mixing into a built-in type object is
     /// `X::Does::TypeObject`. Writes a `submethod BUILD`/`TWEAK` makes to a
     /// caller's lexical are drained back. A `does` whose target is a
-    /// variable compiles to [`Self::DoesVar`] instead.
-    Does,
-    /// `$x does R` in-place mixin. `.0` = constant index of the target variable
-    /// name; `.1` = compiler-baked local slot for that name (§1.5), `None` when the
-    /// target is not a resolvable local (falls back to the by-name writeback);
-    /// `.2` = the target was written as a BAREWORD (`Apple does R`), so the
-    /// in-place store may have to land in the enum-key namespace rather than under
-    /// the plain (sigil-less, hence `$`-scalar-owned) env key — see
-    /// `runtime::enum_bare_names` and #7914.
-    DoesVar(u32, Option<u32>, bool),
+    /// variable compiles to [`Self::DoesVar`] instead. `tuple` is as for
+    /// [`Self::ButMixin`].
+    Does { tuple: bool },
+    /// `$x does R` in-place mixin. `name_idx` = constant index of the target
+    /// variable name; `slot` = compiler-baked local slot for that name (§1.5),
+    /// `None` when the target is not a resolvable local (falls back to the
+    /// by-name writeback); `is_bareword` = the target was written as a BAREWORD
+    /// (`Apple does R`), so the in-place store may have to land in the enum-key
+    /// namespace rather than under the plain (sigil-less, hence `$`-scalar-owned)
+    /// env key — see `runtime::enum_bare_names` and #7914. `tuple` is as for
+    /// [`Self::ButMixin`].
+    DoesVar {
+        name_idx: u32,
+        slot: Option<u32>,
+        is_bareword: bool,
+        tuple: bool,
+    },
     /// The role-initializer test of a `does`/`but` right-hand side `R(v)`:
     /// when the constant at `.0` names a role (a lexical `my role R` through
     /// its binding), push that role's type object; otherwise jump to `.1` (an
@@ -3680,15 +3691,17 @@ pub enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
-    /// Emitted between a bareword target and a subscript that is one item: a
-    /// parenthesized list (`R[(1, 2)]`) or a scalar variable (`R[$list]`),
-    /// before the subscript op. Stack: `[target, index]`. When the target is
-    /// a role type object the index is ONE type argument, as a call's
-    /// `f((1, 2))` or `f($list)` is one argument, so it is wrapped in a
-    /// one-element list for the role arm to spread. Any other target (a
-    /// sigilless list, a constant, a sub's result) slices with the index
-    /// unchanged.
-    WrapGroupedRoleArg,
+    /// Emitted between a bareword target and its positional subscript op.
+    /// Stack: `[target, index]`. When the target is a type object the
+    /// subscript parameterizes it (`Array[Int]`), which a subscript of any
+    /// other expression never does: the operands become `[(type,), 0]`, so
+    /// the op that follows reads the type. Any other target (a sigilless
+    /// list, a constant, a sub's result) keeps its operands.
+    ///
+    /// `grouped`: the bracket holds one item, a parenthesized list
+    /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
+    /// argument of a role, as a call's `f((1, 2))` is one argument.
+    TypeNameSubscript { grouped: bool },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -8251,6 +8264,9 @@ pub struct CompiledCode {
     /// positional arguments that are results of owed-argument call sites,
     /// sorted by the site's op index.
     pub owed_arg_masks: Vec<(u32, u32)>,
+    /// The ops that store a modified element back, sorted (see
+    /// `opcode/compound_store_sites.rs`).
+    pub compound_store_sites: Vec<u32>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -8903,6 +8919,12 @@ pub struct CompiledCode {
     /// (a per-call `free_at_entry` cost), so only names matching a declared
     /// `&`-lexical count.
     pub outer_code_var_names: std::collections::HashSet<String>,
+    /// The sigilless names this closure reads from an enclosing scope that
+    /// name a type there: a `use` bound them (NativeCall's `Pointer`), or a
+    /// `constant` of a type did. A recompile of the body reads them as names,
+    /// not as terms holding a value: `Pointer[$_]` parameterizes the type
+    /// (#23159).
+    pub type_term_names: std::collections::HashSet<String>,
     /// The lexicals the static scopes around this chunk's `EVAL` calls
     /// declare, including those declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
@@ -10181,6 +10203,7 @@ impl CompiledCode {
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
+            compound_store_sites: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,
@@ -10255,6 +10278,7 @@ impl CompiledCode {
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
+            type_term_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
@@ -12971,7 +12995,7 @@ impl CompiledCode {
             | OpCode::PostDecrementIndex(idx, ..)
             | OpCode::PreIncrementIndex(idx, ..)
             | OpCode::PreDecrementIndex(idx, ..)
-            | OpCode::DoesVar(idx, _, false) => Some(*idx),
+            | OpCode::DoesVar { name_idx: idx, is_bareword: false, .. } => Some(*idx),
             _ => None,
         }
     }
@@ -13068,7 +13092,11 @@ impl CompiledCode {
             // closure that does it to a captured variable writes that
             // variable, which must therefore be a shared cell (ADR-0018). A
             // bareword target (`Apple does R`) names an enum key or a type.
-            OpCode::DoesVar(idx, _, false) => Some(*idx),
+            OpCode::DoesVar {
+                name_idx: idx,
+                is_bareword: false,
+                ..
+            } => Some(*idx),
             // A `for` over a `$`-held container's `.values`/`.kv`/`.pairs`
             // (`$_ = 7 for $b.values` on a BagHash) may write the updated
             // container back to `$b` by name (`vm_for_loop_body`), so a

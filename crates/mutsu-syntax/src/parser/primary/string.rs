@@ -12,6 +12,7 @@ mod heredoc;
 mod interp_code_call;
 mod interp_content;
 mod interp_contextualizer;
+mod interp_error;
 mod interp_helpers;
 mod interp_hyper_subscript;
 mod interp_var;
@@ -29,7 +30,7 @@ pub(super) use helpers::{
 };
 pub(in crate::parser::primary) use interp_content::parse_interpolation_block;
 pub(super) use interp_content::{finalize_interpolation, parse_closure_part};
-pub(super) use interp_var::try_interpolate_var;
+pub(super) use interp_error::interpolate_var;
 pub use q_string::normalized_quote;
 pub(super) use q_string::{big_q_string, q_string};
 pub(super) use quoted::{corner_bracket_string, parse_backslash_c_bracket};

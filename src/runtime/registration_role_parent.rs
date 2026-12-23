@@ -383,8 +383,29 @@ impl Interpreter {
                 let current_owns = cx.role_def.own_attribute_names.contains(&attr.name);
                 if parent_owns && current_owns {
                     cx.role_def.attribute_conflicts.push((
-                        attr.name.clone(),
+                        crate::runtime::types::attribute_spelling(attr),
                         name.to_string(),
+                        base_role_name.to_string(),
+                    ));
+                } else if !current_owns
+                    && let Some(earlier) = self.types.other_role_declaring_attribute(
+                        &self
+                            .types
+                            .registry()
+                            .role_parents
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_default(),
+                        base_role_name,
+                        &role,
+                        attr,
+                    )
+                {
+                    // `role C does A does B` where both declare it: an error
+                    // once `C` is composed, not here.
+                    cx.role_def.attribute_conflicts.push((
+                        crate::runtime::types::attribute_spelling(attr),
+                        earlier,
                         base_role_name.to_string(),
                     ));
                 }

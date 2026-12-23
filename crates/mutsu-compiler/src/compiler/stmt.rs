@@ -1310,6 +1310,7 @@ impl Compiler {
                     self.trir_forward_declare(crate::symbol::Symbol::intern(routine), None);
                 }
                 self.note_nqp_fresh_hash_decl(name, bind.is_some(), expr);
+                self.note_copied_list(name, bind.is_some(), expr);
                 self.next_try_decays_failure =
                     !name.starts_with(['@', '%', '&']) && matches!(expr, Expr::Try { .. });
                 // `use variables :D/:U` adds its implicit smiley to the
@@ -2633,7 +2634,11 @@ impl Compiler {
                         has_arg: trait_arg.is_some(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         raw_init,
-                        scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
+                        scope: if is_our_bare_decl {
+                            crate::opcode::VarDeclScope::OurBare
+                        } else {
+                            crate::opcode::VarDeclScope::of(*is_our, *is_state)
+                        },
                     });
                 }
                 // Deferred type constraint registration after traits are applied
@@ -2672,6 +2677,7 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
+                self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 // `$OUTER::x := $y` / `$OUTER::x = v` stores to the binding
                 // `OUTER::` names (#10676, #10827): the plain `$x` when no
                 // scope in between shadows it, else the key that binding's

@@ -17,6 +17,7 @@
 //! after it, is the general op's own code.
 
 use super::*;
+use crate::value::JunctionKind;
 
 impl Interpreter {
     /// The type object the right side of the `SmartMatchExpr` whose range is
@@ -174,7 +175,12 @@ impl Interpreter {
         let rhs_start = *ip + 1;
         let rhs_end = rhs_end as usize;
         let Some(right) = self.smartmatch_rhs_type(code, rhs_start, rhs_end) else {
-            return Ok(false);
+            return self.try_smart_match_type_junction_lane(
+                code,
+                ip,
+                rhs_end,
+                (negate, rhs_is_match_regex),
+            );
         };
         let (lhs_var, boxed_native, native_declared) = match lhs {
             Some(crate::opcode::SmartMatchLhs::Var {
@@ -196,9 +202,127 @@ impl Interpreter {
             self.auto_fetch_proxy(&left)?
         };
         self.coherence.pending_local_updates.clear();
-        // A native type or a remembered built-in scalar answer runs no code,
-        // so, unless a FETCH ran, it leaves no caller state for the epilogue
-        // below to write back.
+        let lhs = (lhs_var, boxed_native, native_declared);
+        let (out, ran_no_code) =
+            self.type_lane_answer(left, right, lhs, (negate, rhs_is_match_regex))?;
+        self.stack.push(out);
+        *ip = rhs_end;
+        if !ran_no_code || may_fetch {
+            self.type_lane_write_back(code);
+        }
+        Ok(true)
+    }
+
+    /// `$x ~~ (A | B | C)` whose alternatives are all bare type names: the
+    /// type tests in order, up to the one that decides, with no junction
+    /// built. Reading the names runs no code, and neither does joining them
+    /// while no routine of the operator's name is declared.
+    // Cost: O(k) expected, k = alternatives tested, plus each full match.
+    fn try_smart_match_type_junction_lane(
+        &mut self,
+        code: &CompiledCode,
+        ip: &mut usize,
+        rhs_end: usize,
+        (negate, rhs_is_match_regex): (bool, bool),
+    ) -> Result<bool, RuntimeError> {
+        let Some((op, mut words)) = code
+            .ops
+            .get(*ip + 1..rhs_end)
+            .and_then(|ops| ops.split_last())
+        else {
+            return Ok(false);
+        };
+        let (kind, count, operator) = match op {
+            OpCode::JunctionAnyN(n) => (JunctionKind::Any, *n as usize, crate::sym!("infix:<|>")),
+            OpCode::JunctionAllN(n) => (JunctionKind::All, *n as usize, crate::sym!("infix:<&>")),
+            _ => return Ok(false),
+        };
+        // A junction on the left may thread first; a container is read by the
+        // general op.
+        if self.stack.last().is_none_or(|left| {
+            left.is_proxy_value()
+                || left.is_container_ref()
+                || matches!(left.view(), ValueView::Junction { .. })
+        }) || self.has_declared_function_cached_sym(operator.as_str(), operator)
+            || self.has_multi_candidates_cached_sym(operator)
+        {
+            return Ok(false);
+        }
+        let mut types = Vec::with_capacity(count);
+        while !words.is_empty() {
+            let Some(((name, chain), rest)) = bare_word_prefix(words) else {
+                return Ok(false);
+            };
+            let Some(ty) = self.smartmatch_rhs_word_type(code, name, chain) else {
+                return Ok(false);
+            };
+            types.push(ty);
+            words = rest;
+        }
+        if types.len() != count {
+            return Ok(false);
+        }
+        let left = self.stack.pop().unwrap_or(Value::NIL);
+        self.coherence.pending_local_updates.clear();
+        let decides = matches!(kind, JunctionKind::Any);
+        let mut matched = !decides;
+        let mut ran_no_code = true;
+        for ty in types {
+            let (answer, quiet) = self.type_lane_answer(
+                left.clone(),
+                ty,
+                (None, false, None),
+                (false, rhs_is_match_regex),
+            )?;
+            ran_no_code &= quiet;
+            if answer.truthy() == decides {
+                matched = decides;
+                break;
+            }
+        }
+        self.stack.push(Value::truth(matched != negate));
+        *ip = rhs_end;
+        if !ran_no_code {
+            self.type_lane_write_back(code);
+        }
+        Ok(true)
+    }
+
+    /// The smartmatch of `left` against the type object `right`, and whether
+    /// it was answered without running code. A native type or a remembered
+    /// answer runs none, so it leaves no caller state to write back.
+    // Cost: O(1) expected for a remembered answer, times the eigenstates of a
+    // junction `left`; otherwise `eval_smartmatch_with_junctions_ex`'s.
+    fn type_lane_answer(
+        &mut self,
+        left: Value,
+        right: Value,
+        (lhs_var, boxed_native, native_declared): (Option<&String>, bool, Option<&str>),
+        (negate, rhs_is_match_regex): (bool, bool),
+    ) -> Result<(Value, bool), RuntimeError> {
+        // The match threads over a junction, unless the type takes one.
+        if let ValueView::Junction { kind, values } = left.view()
+            && !matches!(right.view(), ValueView::Package(name) if crate::sym_in!(name, "Junction" | "Mu"))
+        {
+            let (mut held, mut ran_no_code) = (0, true);
+            for eigenstate in values.iter() {
+                let (answer, quiet) = self.type_lane_answer(
+                    eigenstate.clone(),
+                    right.clone(),
+                    (None, false, None),
+                    (false, rhs_is_match_regex),
+                )?;
+                held += usize::from(answer.truthy());
+                ran_no_code &= quiet;
+            }
+            let matched = match kind {
+                JunctionKind::Any => held > 0,
+                JunctionKind::All => held == values.len(),
+                JunctionKind::One => held == 1,
+                JunctionKind::None => held == 0,
+            };
+            return Ok((Value::truth(matched != negate), ran_no_code));
+        }
         let answered = self
             .direct_native_lhs_match(lhs_var, boxed_native, native_declared, &left, &right)
             .or_else(|| self.instance_of_own_mixin_type(&left, &right))
@@ -211,44 +335,31 @@ impl Interpreter {
             Some(answer) => Some(answer),
             None => self.builtin_list_against_user_class(&left, &right),
         };
-        let out = match answered {
-            Some(matched) if !may_fetch => {
-                self.stack.push(Value::truth(matched != negate));
-                *ip = rhs_end;
-                return Ok(true);
+        if let Some(matched) = answered {
+            return Ok((Value::truth(matched != negate), true));
+        }
+        let type_name = right.package_symbol();
+        let left_for_memo = type_name.is_some().then(|| left.clone());
+        let right_for_memo = right.clone();
+        self.arm_type_lane_witness();
+        let out =
+            self.eval_smartmatch_with_junctions_ex(left, right, negate, rhs_is_match_regex)?;
+        if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
+            if left.is_builtin_scalar() {
+                self.remember_scalar_type_match(&left, type_name);
+            } else {
+                // `!~~` negated the protocol's answer.
+                let matched = out.truthy() != negate;
+                self.remember_instance_type_match(&left, &right_for_memo, type_name, matched);
             }
-            Some(matched) => Value::truth(matched != negate),
-            None => {
-                let type_name = right.package_symbol();
-                let left_for_memo = type_name.is_some().then(|| left.clone());
-                let right_for_memo = right.clone();
-                self.arm_type_lane_witness();
-                let out = self.eval_smartmatch_with_junctions_ex(
-                    left,
-                    right,
-                    negate,
-                    rhs_is_match_regex,
-                )?;
-                if let (Some(type_name), Some(left)) = (type_name, left_for_memo) {
-                    if left.is_builtin_scalar() {
-                        self.remember_scalar_type_match(&left, type_name);
-                    } else {
-                        // `!~~` negated the protocol's answer.
-                        let matched = out.truthy() != negate;
-                        self.remember_instance_type_match(
-                            &left,
-                            &right_for_memo,
-                            type_name,
-                            matched,
-                        );
-                    }
-                }
-                out
-            }
-        };
-        self.stack.push(out);
-        // The general op's epilogue for a match that is not a pure regex: a
-        // custom `ACCEPTS` / HOW `type_check` may have written caller state.
+        }
+        Ok((out, false))
+    }
+
+    /// The general op's epilogue for a match that is not a pure regex: a
+    /// custom `ACCEPTS` / HOW `type_check` may have written caller state.
+    // Cost: O(w + m), w = written names, m = the frame's match-name slots.
+    fn type_lane_write_back(&mut self, code: &CompiledCode) {
         if !code.match_name_local_slots().is_empty()
             || !self.coherence.pending_local_updates.is_empty()
         {
@@ -270,8 +381,6 @@ impl Interpreter {
         }
         self.coherence.pending_local_updates.clear();
         self.apply_pending_caller_var_writeback(code);
-        *ip = rhs_end;
-        Ok(true)
     }
 }
 

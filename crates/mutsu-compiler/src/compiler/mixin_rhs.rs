@@ -21,7 +21,16 @@ impl Compiler {
     /// ```
     ///
     /// Any other operand compiles as an ordinary expression.
-    pub(super) fn compile_mixin_rhs(&mut self, rhs: &Expr) {
+    ///
+    /// Returns whether the operand is a parenthesized list, whose elements are
+    /// composed one by one (the `tuple` flag of the mixin ops): `(A, B)`, but
+    /// not `<a b>`, `((A, B))` or a variable holding a list.
+    pub(super) fn compile_mixin_rhs(&mut self, rhs: &Expr) -> bool {
+        self.compile_mixin_operand(rhs);
+        matches!(rhs, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)))
+    }
+
+    fn compile_mixin_operand(&mut self, rhs: &Expr) {
         // `X does R :value(V)`: the role (any expression yielding one) and
         // its initial value (#20550).
         if let Expr::Binary {

@@ -368,7 +368,18 @@ fn expr_captures(expr: &Expr) -> Vec<String> {
     }
 }
 
-/// Rejects `class C is T {}` where `T` is a type capture in scope.
+/// The refusal of a `+` parameter that cannot take a list.
+// Cost: O(1).
+fn onearg_sigil_error(param: &ParamDef) -> Option<RuntimeError> {
+    crate::ast::param_display::refused_onearg_sigil(param).map(|sigil| {
+        RuntimeError::new(format!(
+            "Parameter + quantifier not applicable to sigil '{sigil}'"
+        ))
+    })
+}
+
+/// Rejects `class C is T {}` where `T` is a type capture in scope, and a `+`
+/// parameter whose sigil cannot take a list.
 #[derive(Default)]
 pub(super) struct CaptureInheritance {
     captures: Captures,
@@ -424,6 +435,13 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
         }
         let added = expr_captures(expr);
         Captures::scoped(self, |v| &mut v.captures, added, |v| walk_expr(v, expr));
+    }
+
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        if self.error.is_none() {
+            self.error = onearg_sigil_error(param);
+        }
+        walk_param(self, param);
     }
 }
 

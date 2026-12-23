@@ -35,6 +35,11 @@ mod callable_mixin_match;
 mod minted_type_publication;
 mod mixin_compose_lock;
 mod role_mixin_class;
+mod role_set;
+pub(in crate::runtime) use role_set::{
+    anonymous_role_display, attribute_conflict_error, attribute_spelling, only_and_multi_message,
+    unresolved_method_error, unresolved_multi_error,
+};
 mod roles;
 pub(crate) mod running_package;
 mod signature;

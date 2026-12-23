@@ -690,6 +690,9 @@ impl Interpreter {
         } else {
             Symbol::intern(&method)
         };
+        // `>>++` / `>>--` steps each element's container (#23155).
+        let steps_container = matches!(method.as_str(), "postfix:<++>" | "postfix:<-->");
+        let bare_elements = steps_container && hash_keys.is_none() && holds_bare_elements(&target);
         for (idx, item) in items.iter_mut().enumerate() {
             // ADR-0058: an element that is itself a `.map` / `.grep` Seq
             // (`(<a b>, <c>).map({ $_.grep(...) })».join`) has not run its
@@ -1006,6 +1009,17 @@ impl Interpreter {
                             skip_native,
                         )?;
                         results.push(itemize_if_descended(&list, sub_result));
+                    } else if steps_container && steps_in_place(item) {
+                        let result =
+                            self.hyper_step_nested(item, &method, method_sym, skip_native)?;
+                        results.push(itemize_if_descended(item, result));
+                    } else if bare_elements && !is_iterable_item {
+                        return Err(
+                            crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                                &method,
+                                Some(item),
+                            ),
+                        );
                     } else if is_iterable_item && !is_list_native_method {
                         crate::vm::vm_stats::record_dispatch_entry_intercept(
                             "hypermethodcall",
@@ -1460,6 +1474,67 @@ impl Interpreter {
         }
     }
 
+    /// `>>++` / `>>--` below the top level: step the containers `item`'s
+    /// elements live in and answer the old values. An element with no
+    /// container is refused, as rakudo's `rw` candidates refuse it.
+    // Cost: O(e), e = leaves below `item`.
+    fn hyper_step_nested(
+        &mut self,
+        item: &Value,
+        method: &str,
+        method_sym: Symbol,
+        skip_native: bool,
+    ) -> Result<Value, RuntimeError> {
+        // As in `hyper_method_apply_recursive`: a list that contains itself.
+        if crate::native_stack::headroom_exhausted() {
+            return Err(RuntimeError::new(
+                crate::native_stack::DEEP_RECURSION_MESSAGE,
+            ));
+        }
+        if item.is_container_ref()
+            && let ValueView::ContainerRef(cell) = item.view()
+        {
+            let inner = cell.load();
+            if steps_in_place(&inner) {
+                return self.hyper_step_nested(&inner, method, method_sym, skip_native);
+            }
+            let (old, updated) =
+                self.hyper_method_apply_recursive(item, method, method_sym, &[], skip_native)?;
+            drop(updated);
+            return Ok(old);
+        }
+        let (elements, kind) = match item.view() {
+            ValueView::Array(elements, kind) => match Self::array_element_cells(item) {
+                Some(cells) => (cells, kind),
+                None => (elements.to_vec(), kind),
+            },
+            ValueView::Seq(elements) => (elements.to_vec(), ArrayKind::List),
+            ValueView::Slip(elements) => (elements.to_vec(), ArrayKind::List),
+            ValueView::Hash(_) => {
+                return Ok(self
+                    .hyper_method_apply_recursive(item, method, method_sym, &[], skip_native)?
+                    .0);
+            }
+            _ => {
+                return Err(
+                    crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                        method,
+                        Some(item),
+                    ),
+                );
+            }
+        };
+        let mut results = Vec::with_capacity(elements.len());
+        for element in &elements {
+            let old = self.hyper_step_nested(element, method, method_sym, skip_native)?;
+            push_hyper_result(&mut results, itemize_if_descended(element, old));
+        }
+        Ok(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
+            kind,
+        ))
+    }
+
     /// Recursively apply a *callable* (`>>.&sub` / `>>.&{block}`) to a value,
     /// descending into nested Iterables and Hash values down to the leaves. A
     /// callable hyper is never nodal, so — unlike a method hyper — it always
@@ -1830,5 +1905,30 @@ impl crate::runtime::type_state::TypeState {
             self.class_has_method(&class_name, "CALL-ME")
                 .then(String::new)
         })
+    }
+}
+
+/// Whether an element of `target` that is not a cell has no container: a List,
+/// a Range or a Seq holds bare values, an Array does not.
+// Cost: O(1).
+fn holds_bare_elements(target: &Value) -> bool {
+    match target.view() {
+        ValueView::Array(_, kind) => matches!(kind, ArrayKind::List | ArrayKind::ItemList),
+        ValueView::Seq(_) | ValueView::Slip(_) => true,
+        _ => target.is_range(),
+    }
+}
+
+/// Whether `>>++` descends into `item` through its elements' own containers: a
+/// nested List, Seq or Array, but not one with native or multi-dimensional
+/// storage, whose elements have no cells to hand out.
+// Cost: O(1).
+fn steps_in_place(item: &Value) -> bool {
+    match item.view() {
+        ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList)
+        | ValueView::Seq(_)
+        | ValueView::Slip(_) => true,
+        ValueView::Array(..) => Interpreter::promotable_array_len(item).is_some(),
+        _ => false,
     }
 }
