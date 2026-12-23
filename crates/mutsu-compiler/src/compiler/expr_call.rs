@@ -1046,7 +1046,16 @@ impl Compiler {
                             });
                         }
                         if matches!(target, Expr::CodeVar(_)) {
-                            self.emit_assign_local_or_name(&format!("&{var_name}"));
+                            let name = format!("&{var_name}");
+                            // The value is an element of the list, so nothing
+                            // is known of it here.
+                            let item = Expr::Var(snap_name.clone());
+                            self.emit_code_var_check(
+                                &name,
+                                &item,
+                                crate::opcode::CodeVarStore::Assign,
+                            );
+                            self.emit_assign_local_or_name(&name);
                         } else {
                             self.emit_assign_local_or_name(var_name);
                         }
