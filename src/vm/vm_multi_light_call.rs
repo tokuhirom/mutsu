@@ -40,7 +40,7 @@ impl Interpreter {
         })
     }
 
-    /// The cached multi call at a `CallFunc` site, or `false` (stack untouched)
+    /// The cached multi call of `name_sym` at a `CallFunc` site, or `false` (stack untouched)
     /// when the call is not one: not a multi name, a `|` argument, a
     /// junction or proxy argument, a key the cache does not hold, or a winner
     /// the light bind does not admit for these arguments.
@@ -49,13 +49,12 @@ impl Interpreter {
     pub(super) fn try_multi_light_call(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
+        name_sym: Symbol,
         arity: u32,
         compiled_fns: &CompiledFns,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<bool, RuntimeError> {
         let call_has_named = site.arg_kinds.named;
-        let name_sym = code.const_sym(name_idx);
         // The empty test first: a program that never took a multi's light
         // path pays one load per call here, not the multi-name probe.
         if (self.caches.multi_light_cache.is_empty()
@@ -105,7 +104,7 @@ impl Interpreter {
             return Ok(false);
         };
         let key = (self.current_package_sym(), name_sym, keys);
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let name = name_sym.as_str();
         let typed = self
             .caches
             .multi_light_cache

@@ -1087,6 +1087,15 @@ impl Value {
                 .is_some_and(|items| items.iter().any(Self::holds_unread_list))
     }
 
+    /// Whether this is a read-only cell: an element bound to a bare value
+    /// ([`Self::bound_element`]), a read-only binding, or a cell bound to one.
+    // Cost: O(d), d = cells bound to one another, 0 for any other value.
+    pub fn is_readonly_cell(&self) -> bool {
+        self.is_container_ref()
+            && matches!(self.view(), ValueView::ContainerRef(cell)
+                if cell.is_readonly() || cell.load().is_readonly_cell())
+    }
+
     /// Whether this is a `$`-held (item-view) `Seq` handle (ADR-21448 D1).
     // Cost: O(1).
     pub fn is_item_seq(&self) -> bool {

@@ -2178,13 +2178,22 @@ pub struct Compiler {
     /// compilers, not copied (`enclosing_names`).
     enclosing_local_names: enclosing_names::EnclosingNames,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
-    /// block that reads it (a `block_param`), not a declared one.
+    /// block that reads it, not a declared one, and no read of it has been
+    /// compiled yet. rakudo declares the implicit `@_` where it first reads
+    /// one: a nested block before that point gets its own, a later one reads
+    /// this code's.
     implicit_underscore: bool,
-    /// The nearest enclosing code that declares `@_` got it implicitly
-    /// ([`Self::implicit_underscore`]): a nested block's own `@_` read is then
-    /// not that code's (#13990), as rakudo gives the implicit `@_` to the
-    /// innermost block that reads it.
+    /// [`Self::implicit_underscore`] for `%_`.
+    implicit_named_underscore: bool,
+    /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
+    /// written out: taken by `compile_closure_body_of_kind`.
+    next_body_is_pointy: bool,
+    /// [`Self::implicit_underscore`] of the nearest enclosing code that
+    /// declares `@_`: a nested block's own `@_` read is then not that code's
+    /// (#13990).
     enclosing_underscore_implicit: bool,
+    /// [`Self::enclosing_underscore_implicit`] for `%_`.
+    enclosing_named_underscore_implicit: bool,
     /// Parameters of the `for` loops whose bodies are being compiled, innermost
     /// last. A loop parameter without a local slot lives in `env` under its bare
     /// name, so [`Compiler::qualify_variable_name`] must not package-qualify it
@@ -2634,7 +2643,10 @@ impl Compiler {
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             implicit_underscore: false,
+            implicit_named_underscore: false,
+            next_body_is_pointy: false,
             enclosing_underscore_implicit: false,
+            enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
             prebound_amp_params: Vec::new(),
             lexical_infix_ops: Vec::new(),
@@ -3708,6 +3720,11 @@ impl Compiler {
             self.implicit_underscore
         } else {
             self.enclosing_underscore_implicit
+        };
+        sub.enclosing_named_underscore_implicit = if self.local_map.contains_key("%_") {
+            self.implicit_named_underscore
+        } else {
+            self.enclosing_named_underscore_implicit
         };
         // A routine around the nested code shadows a same-named class/package
         // `my`; see `CompiledCode::routine_scoped_free`. A unit's mainline
