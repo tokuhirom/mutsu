@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -1401,6 +1402,7 @@ impl Compiler {
                     element_share: false,
                 },
             );
+            self.code.mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
@@ -1447,10 +1449,12 @@ impl Compiler {
             });
             self.code.emit(OpCode::SetGlobal(tmp_result_idx));
 
+            let start = self.code.ops.len();
             self.compile_expr(&crate::parser::assign_to_target_expr(
                 args[0].clone(),
                 Expr::Var(tmp_target_name),
             ));
+            self.code.mark_store(start, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;

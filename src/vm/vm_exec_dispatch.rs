@@ -5867,6 +5867,12 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
+                    // `[value, index]` → `[value]`.
+                    self.stack.pop();
+                    *ip += 1;
+                    return Ok(());
+                }
                 let stored = self.exec_index_assign_store(
                     code,
                     *name_idx,
@@ -5900,6 +5906,12 @@ impl Interpreter {
                         *index_first,
                     )
                 {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if self.write_back_is_settled(code, *ip, *name_idx, Some(*slot), *is_positional) {
+                    // `[value, index]` → `[value]`.
+                    self.stack.pop();
                     *ip += 1;
                     return Ok(());
                 }

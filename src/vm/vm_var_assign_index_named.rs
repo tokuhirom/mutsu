@@ -568,7 +568,9 @@ impl Interpreter {
                     .resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
                     // A `handles <AT-KEY>` forwarder owns the element container
                     // its delegate hands back, so it is lvalue-capable too.
-                    .is_some_and(|(_, def)| def.is_rw || def.is_raw || def.delegation.is_some())
+                    .is_some_and(|(_, def)| {
+                        Self::method_is_rw_capable(&def) || def.delegation.is_some()
+                    })
             {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
@@ -599,6 +601,39 @@ impl Interpreter {
                     val,
                     false,
                 )?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
+            // An accessor that is not rw answers a value: the assignment is
+            // that value's (#23408).
+            if !has_native_assign
+                && self.has_user_method_including_role_of(
+                    cls_sym,
+                    if is_positional {
+                        crate::sym!("AT-POS")
+                    } else {
+                        crate::sym!("AT-KEY")
+                    },
+                )
+                && !self.has_user_method_including_role_of(cls_sym, assign_method_sym)
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
+                && self.types.instance_is_plain_user_object(&cls)
+            {
+                let val = self.stack.last().cloned().unwrap_or(Value::NIL);
+                if let Some(result) =
+                    self.try_user_assign_form_postcircumfix(&target, &idx, &val, is_positional)
+                {
+                    let result = result?;
+                    self.stack.pop();
+                    self.stack.push(result);
+                    return Ok(());
+                }
+                self.stack.pop();
+                let slice = slice_keys.is_some();
+                let keys = slice_keys.unwrap_or_else(|| vec![idx_arg]);
+                let assigned =
+                    self.assign_through_value_accessor(&target, at_method, &keys, val, slice)?;
+                self.apply_pending_rw_writeback(code);
                 self.stack.push(assigned);
                 return Ok(());
             }
@@ -798,50 +833,8 @@ impl Interpreter {
             // `$obj[0] = v` here with "Cannot modify an immutable ..."; that is
             // a separate gap — this path cannot tell the two apart.)
             if self.types.instance_is_plain_user_object(&cls) {
-                // Real Raku's default Positional/Associative behavior: absent an
-                // explicit ASSIGN-POS/ASSIGN-KEY, an AT-POS/AT-KEY whose body
-                // returns an indexed attribute element (`@!attr[$i]` /
-                // `return-rw @!attr[$i]`, or the %-sigil equivalent) still
-                // exposes a writable container — `is rw` is irrelevant for an
-                // @/%-sigil attribute element, same as the bare-attribute case
-                // (see `rw_method_attribute_target`'s doc comment). Route the
-                // write through that container the same way an explicit
-                // `.AT-POS(i) = v` call already does
-                // (`methods_mut_method_lvalue.rs`), instead of silently
-                // dropping it.
-                let at_method = if is_positional { "AT-POS" } else { "AT-KEY" };
-                let idx_arg = match idx.view() {
-                    ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-                    _ => idx.clone(),
-                };
-                let rw_indexed = if self.has_user_method(&cls, at_method) {
-                    self.resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
-                        .and_then(|(_, def)| Self::rw_method_indexed_attr_target(&def.body))
-                } else {
-                    None
-                };
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
-                if let Some((attr, _param, method_is_pos)) = rw_indexed
-                    && let ValueView::Instance {
-                        class_name,
-                        attributes,
-                        id: target_id,
-                    } = target.view()
-                {
-                    let result = self.assign_rw_indexed_attr(
-                        &attributes,
-                        class_name,
-                        target_id,
-                        Some(&var_name),
-                        &attr,
-                        idx_arg,
-                        method_is_pos,
-                        val,
-                    )?;
-                    self.stack.push(result);
-                    return Ok(());
-                }
                 self.stack.push(val);
                 return Ok(());
             }
@@ -2335,7 +2328,7 @@ impl Interpreter {
                                 {
                                     container.with_bag_mut(|bag, _| {
                                         let b = crate::value::gc_data_mut(bag);
-                                        if count == num_bigint::BigInt::from(0) {
+                                        if !num_traits::Signed::is_positive(&count) {
                                             b.remove(&str_key);
                                             forget_quanthash_object_key(
                                                 &mut b.original_keys,
@@ -3353,7 +3346,7 @@ impl Interpreter {
                             }
                             let b = crate::value::gc_data_mut(bag);
                             let count = Self::bag_assignment_count(&val)?;
-                            if count == num_bigint::BigInt::from(0) {
+                            if !num_traits::Signed::is_positive(&count) {
                                 b.remove(&key);
                                 forget_quanthash_object_key(&mut b.original_keys, &key);
                             } else {
@@ -4266,7 +4259,6 @@ impl Interpreter {
                     // Fusing the two levels (`$obj[i][j] = v`) used to drop the
                     // write: nothing here descended past the inner collection.
                     if let Some(at_outer) = self.object_subscript_accessor(&inner, outer_positional)
-                        && (mixed || self.class_method_is_rw_capable(&icn, at_outer))
                     {
                         let location = self.try_compiled_method_or_interpret(
                             inner.clone(),
@@ -4276,6 +4268,11 @@ impl Interpreter {
                         if let Some(assigned) = self.assign_lvalue_container(&location, val.clone())
                         {
                             assigned?;
+                            self.stack.push(val);
+                            return Ok(());
+                        }
+                        if !mixed && self.types.instance_is_plain_user_object(&icn) {
+                            self.assign_to_accessor_value(location, val.clone())?;
                             self.stack.push(val);
                             return Ok(());
                         }
@@ -7969,7 +7966,7 @@ impl crate::runtime::type_state::TypeState {
     /// with a freshly built Array/Hash. Asking the class registry avoids
     /// enumerating built-in names, which is what a first attempt got wrong:
     /// `"hi".encode` is a `utf8`, a name no container list mentions.
-    fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
+    pub(crate) fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
         if !self.user_declared_classes.contains(class_name) {
             return false;
         }

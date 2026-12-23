@@ -589,6 +589,7 @@ mod vm_optional_miss;
 mod vm_outer_frame_vars;
 mod vm_pair_accessor_lane;
 mod vm_positional_subclass_producers;
+mod vm_accessor_element_store;
 mod vm_refused_element;
 mod vm_topic_read_gate;
 mod vm_var_delete_lean;

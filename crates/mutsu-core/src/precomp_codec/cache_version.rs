@@ -172,7 +172,8 @@ pub fn interpreter_version() -> String {
     // 150: `OpCode::FatalizeSlice`, `NoteSliceIndex`, `ForLoopSpec::fatal_items`
     // (#23331), `GetUpvalueDeferred`, `GetLexFreeDeferred` (#23307).
     // 151: `OpCode::MetaOpAssign` gained `right_outer` (#23320).
-    const CACHE_FORMAT_VERSION: u32 = 151;
+    // 152: `CompoundStore::WriteBack` marks a store the compiler added (#23408).
+    const CACHE_FORMAT_VERSION: u32 = 152;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
