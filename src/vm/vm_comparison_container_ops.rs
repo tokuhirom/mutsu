@@ -31,12 +31,21 @@ impl Interpreter {
         // Bit 4: an operand is a call that may hand back a container (a Block
         // returns its tail's cell) and the other a variable's captured cell:
         // two cells are identical only if they are the same cell, a cell and
-        // a plain value never are.
+        // a plain scalar value never are.
         if flags & 4 != 0
             && (matches!(left.view(), ValueView::ContainerRef(_))
                 || matches!(right.view(), ValueView::ContainerRef(_)))
         {
-            let result = containers_same_slot(&left, &right) || containers_same_slot(&right, &left);
+            // A callee that hands its sigilless parameter back answers the
+            // object read out of the variable's cell, so there the object
+            // decides.
+            let one_cell = left.is_container_ref() != right.is_container_ref();
+            let (held, other) = (left.deref_container(), right.deref_container());
+            let result = containers_same_slot(&left, &right)
+                || containers_same_slot(&right, &left)
+                || (one_cell
+                    && !is_value_non_reference(&held, &other)
+                    && crate::runtime::utils::values_same_object(&held, &other));
             self.stack.push(Value::truth(result));
             return;
         }

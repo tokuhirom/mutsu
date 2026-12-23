@@ -516,6 +516,11 @@ impl Interpreter {
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
+        // A lazy sequence (`1, *+1 ... 4`) is cached as its List view, which
+        // pulls what the callee reads.
+        if let ValueView::LazyList(list) = value.view() {
+            return Ok(Value::lazy_list(crate::gc::Gc::new(list.with_list_context())));
+        }
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
             ValueView::Instance { class_name, .. } => {
@@ -649,7 +654,9 @@ impl Interpreter {
         let mut bound_from_seq: Option<Value> = None;
         let seq_list_array_context = if pd.name.starts_with('@') {
             if let ValueView::LazyList(list) = value.view()
-                && (list.is_genuinely_lazy() || list.is_from_gather())
+                && (list.is_genuinely_lazy()
+                    || list.is_from_gather()
+                    || value_type_name(&value) == "Seq")
             {
                 let list = list.with_list_context();
                 bound_from_seq = Some(value.clone());
@@ -705,6 +712,15 @@ impl Interpreter {
         // `Option<String>`.
         if let Some(captured_name) = pd.captured_type_name() {
             self.bind_type_capture(captured_name, &value);
+        }
+        // A value parameter given a `Buf` element or a QuantHash weight by
+        // reference (a multi call keeps it for the candidate that writes it)
+        // binds what it reads (#23213).
+        if !pd.binds_caller_container()
+            && !pd.is_variadic()
+            && let Some(read) = crate::vm::vm_element_reference::fetch_element_ref(&value)
+        {
+            value = read;
         }
         // A `Proxy` argument is type-checked by what its FETCH answers
         // (`sub f(Str $s is raw)` accepts a Proxy over a Str). An `is rw` /
@@ -1845,7 +1861,15 @@ impl Interpreter {
                                 Some(Value::lazy_list(crate::gc::Gc::new(ll.with_list_context())))
                             }
                         }
-                        _ => None,
+                        // An `Array` with a lazy tail or an unbounded Range is
+                        // an Array to `+@a` and a List to `+a` (#23268).
+                        _ => super::slurpy_lazy::lazy_slurpy_part(&single).map(|part| {
+                            if pd.sigilless {
+                                Self::lazy_list_context(part)
+                            } else {
+                                Value::lazy_tailed_array(part)
+                            }
+                        }),
                     }
                 } else {
                     None
@@ -1909,9 +1933,9 @@ impl Interpreter {
                     // `sub f(+@a) { @a }; f((1,2,3).map({$_}))` collected the
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
-                    self.reify_map_grep_seq(&single)?;
+                    self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
                     // A plain gather is read whole here too (ADR-11678).
-                    self.reify_gather_seq(&single)?;
+                    self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
                     // reification above: a finite LazyList is an iterable single
                     // argument, so it becomes the argument LIST rather than one
@@ -1919,7 +1943,7 @@ impl Interpreter {
                     // `single_lazy` branch above binds it whole and `continue`s.
                     let forced = match single.view() {
                         ValueView::LazyList(ll) if !ll.is_genuinely_lazy() => {
-                            Some(self.force_lazy_list_vm(&ll)?)
+                            Some(self.pulling_for_binding(|vm| vm.force_lazy_list_vm(&ll))?)
                         }
                         _ => None,
                     };
@@ -2428,7 +2452,11 @@ impl Interpreter {
                     // prefix. Matches Rakudo's `sub f(*@x){}; f(1..Inf)` → @x lazy.
                     // Only for the plain (non-alias) `*@` case with exactly one
                     // remaining positional argument. (lazy-arrays.md L4)
-                    let single_lazy_value: Option<Value> = if !is_alias_slurpy {
+                    let single_lazy_value: Option<Value> = if !is_alias_slurpy
+                        && !args[positional_idx..]
+                            .iter()
+                            .any(super::slurpy_lazy::is_scalar_held_lazy)
+                    {
                         let rest: Vec<Value> = args[positional_idx..]
                             .iter()
                             .map(|a| unwrap_varref_value(a.clone()))
@@ -2446,9 +2474,11 @@ impl Interpreter {
                                     ))
                                 } else {
                                     // A bare infinite range (`f(1..Inf)` / `f(1..*)`)
-                                    // also stays lazy: convert it to the same
-                                    // reify-on-index lazy array `my @a = 1..*` produces.
-                                    crate::runtime::utils::infinite_range_to_lazy_array(only)
+                                    // also stays lazy, as the reify-on-index array
+                                    // `my @a = 1..*` produces, and so does an
+                                    // `Array` with a lazy tail (#23268).
+                                    super::slurpy_lazy::lazy_slurpy_part(only)
+                                        .map(Value::lazy_tailed_array)
                                 }
                             }
                             _ => None,
@@ -2482,8 +2512,11 @@ impl Interpreter {
                     // lazy source never reaches here -- the `single_lazy_value`
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
-                        self.reify_map_grep_seq(arg)?;
-                        self.reify_gather_seq(arg)?;
+                        self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
+                        self.pulling_for_binding(|vm| {
+ vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
+ })?;
                     }
                     while positional_idx < args.len() {
                         let raw_arg = args[positional_idx].clone();
@@ -2510,6 +2543,12 @@ impl Interpreter {
                             };
                             let source_index = varref.as_ref().and_then(|(_, _, i)| *i);
                             if !pd.double_slurpy
+                                && let Some(part) =
+                                    super::slurpy_lazy::lazy_slurpy_part(&source_value)
+                            {
+                                lazy_slots.push(items.len());
+                                items.push(part);
+                            } else if !pd.double_slurpy
                                 && let ValueView::Array(arr, kind) = source_value.view()
                                 && !kind.is_itemized()
                             {
@@ -2581,20 +2620,21 @@ impl Interpreter {
                         if !is_alias_slurpy
                             && varref
                                 .as_ref()
-                                .is_some_and(|(name, _, _)| !name.starts_with(['@', '%', '&']))
-                            && match arg.view() {
+                                .is_some_and(|(name, _, _)| super::slurpy_lazy::names_a_scalar(name))
+                            && matches!(
+                                arg.view(),
                                 ValueView::Seq(..)
-                                | ValueView::Range(..)
-                                | ValueView::RangeExcl(..)
-                                | ValueView::RangeExclStart(..)
-                                | ValueView::RangeExclBoth(..)
-                                | ValueView::GenericRange { .. } => true,
-                                ValueView::LazyList(ll) => !ll.is_genuinely_lazy(),
-                                _ => false,
-                            }
+                                    | ValueView::Range(..)
+                                    | ValueView::RangeExcl(..)
+                                    | ValueView::RangeExclStart(..)
+                                    | ValueView::RangeExclBoth(..)
+                                    | ValueView::GenericRange { .. }
+                                    | ValueView::LazyList(_)
+                                    | ValueView::Array(_, crate::value::ArrayKind::Lazy)
+                            )
                         {
-                            self.reify_map_grep_seq(&arg)?;
-                            self.reify_gather_seq(&arg)?;
+                            self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&arg))?;
+                            self.pulling_for_binding(|vm| vm.reify_gather_seq(&arg))?;
                             items.push(arg);
                             positional_idx += 1;
                             continue;
@@ -2612,7 +2652,7 @@ impl Interpreter {
                         // function, cannot do it itself.
                         let forced = match arg.view() {
                             ValueView::LazyList(ll) if !ll.is_genuinely_lazy() => {
-                                Some(self.force_lazy_list_vm(&ll)?)
+                                Some(self.pulling_for_binding(|vm| vm.force_lazy_list_vm(&ll))?)
                             }
                             _ => None,
                         };
@@ -2621,8 +2661,7 @@ impl Interpreter {
                             positional_idx += 1;
                             continue;
                         }
-                        if !is_alias_slurpy
-                            && crate::runtime::types::signature::collect_lazy_slurpy_arg(
+                        if super::slurpy_lazy::collect_lazy_slurpy_arg(
                                 &arg,
                                 &mut items,
                                 &mut lazy_slots,
@@ -2680,7 +2719,13 @@ impl Interpreter {
                     // elements are never container-identical to the caller's.
                     // `*@a is raw` / `is rw` deliberately DO alias, and record
                     // that through `rw_bindings` — leave those items alone.
-                    let slurpy_value = if is_alias_slurpy {
+                    let slurpy_value = if is_alias_slurpy && !lazy_slots.is_empty() {
+                        Self::lazy_list_context(Self::lazy_literal_with_slipped_tail(
+                            items,
+                            &lazy_slots,
+                            false,
+                        ))
+                    } else if is_alias_slurpy {
                         // Rakudo binds a `List` (not an `Array`) for `*@a is raw`.
                         Value::array(items)
                     } else if !lazy_slots.is_empty() {
@@ -3536,6 +3581,7 @@ impl Interpreter {
                         && !pd.traits.iter().any(|t| t == "raw")
                         && ((!arg_is_container_ref
                             && !arg_is_multidim_slice
+                            && !args[positional_idx].is_proxy_value()
                             && arg_source_name.is_none())
                             || arg_is_source_type_object
                             || pd.type_constraint.as_deref().is_some_and(is_coercion_constraint));
@@ -4190,7 +4236,7 @@ impl Interpreter {
                             && !body.is_lazy()
                         {
                             let body = std::sync::Arc::clone(&body);
-                            value = Value::real_array(self.reify_seq_body(&body)?);
+                            value = Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?);
                         }
                     }
                     // A sigiled parameter (`$obj`) is a fresh binding of the
@@ -4224,7 +4270,11 @@ impl Interpreter {
                             self.env.insert_sym_noting(readonly_key, Value::TRUE);
                         } else if matches!(
                             value.view(),
-                            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+                            // A Proxy (a `Buf` element or a QuantHash weight,
+                            // #23213) is a container too.
+                            ValueView::ContainerRef(_)
+                                | ValueView::HashEntryRef { .. }
+                                | ValueView::Proxy { .. }
                         ) || is_multidim_slice_cells(&value)
                         {
                             // A multi-dimensional subscript lvalue (`@a[0;1;2]`)

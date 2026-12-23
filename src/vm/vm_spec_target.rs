@@ -19,6 +19,9 @@ pub(super) struct SpecTarget<'a> {
     pub(super) owner: Symbol,
     /// The routine has an invocant.
     pub(super) receiver: bool,
+    /// The code is a closure's: it reads captured variables by index, and
+    /// its arguments reach the body bound.
+    pub(super) closure: bool,
 }
 
 impl<'a> SpecTarget<'a> {
@@ -29,6 +32,7 @@ impl<'a> SpecTarget<'a> {
             def: plan.def.as_ref(),
             owner: plan.owner,
             receiver: true,
+            closure: false,
         }
     }
 }

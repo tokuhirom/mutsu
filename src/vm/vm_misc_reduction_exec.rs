@@ -112,7 +112,7 @@ impl Interpreter {
         // (a Proxy). A reduction folds element VALUES, and the numeric
         // operators read a Proxy as 0 (`[*] @dims[0..*-2]` was `0`, #17010).
         for item in &mut list {
-            if let Some(value) = crate::runtime::native_pos_ref::fetch_native_pos_ref(item) {
+            if let Some(value) = crate::vm::vm_element_reference::fetch_element_ref(item) {
                 *item = value;
             }
         }
