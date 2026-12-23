@@ -1368,10 +1368,6 @@ impl Interpreter {
                             for cb in &own_close_cbs {
                                 register_supplier_close_callback(emitter_supplier_id, cb.clone());
                             }
-                            register_supplier_done_callback(
-                                emitter_supplier_id,
-                                crate::runtime::native_supply_methods::make_supply_close_marker(emitter_supplier_id),
-                            );
                             if !outer_tap_registered && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb) {
                                 crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
                                     &attrs,
@@ -1380,6 +1376,10 @@ impl Interpreter {
                                     delay_seconds,
                                 );
                             }
+                            self.register_or_run_done_callback(
+                                emitter_supplier_id,
+                                crate::runtime::native_supply_methods::make_supply_close_marker(emitter_supplier_id),
+                            )?;
                         }
                     }
                     plain_values
@@ -1593,7 +1593,7 @@ impl Interpreter {
                 // Call done callback after all values emitted
                 if let Some(done_fn) = done_cb {
                     if let Some(sid) = producer_done_supplier {
-                        register_supplier_done_callback(sid, done_fn);
+                        self.register_or_run_done_callback(sid, done_fn)?;
                     } else if let Some(ValueView::Int(supplier_id)) =
                         attrs.get("supplier_id").map(Value::view)
                     {
@@ -1619,7 +1619,7 @@ impl Interpreter {
                                 self.invoke_done_callback(done_fn)?;
                             }
                         } else if !(shared_on_demand && done_group_marker.is_some()) {
-                            register_supplier_done_callback(supplier_id as u64, done_fn);
+                            self.register_or_run_done_callback(supplier_id as u64, done_fn)?;
                         }
                     } else if done_group_marker.is_none() {
                         // Only call done immediately when there are no
