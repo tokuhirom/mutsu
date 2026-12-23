@@ -599,7 +599,6 @@ impl Interpreter {
     /// Whether a call at `code` by constant `name_idx` reaches the name-keyed
     /// light-call caches: no probe ahead of them can claim it.
     // Cost: O(1), the probes.
-    #[cfg(feature = "jit")]
     pub(super) fn name_reaches_light_caches(&self, code: &CompiledCode, name_idx: u32) -> bool {
         let name_sym = code.const_sym(name_idx);
         let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
