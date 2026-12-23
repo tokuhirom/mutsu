@@ -174,6 +174,22 @@ pub(crate) fn native_function_variadic(
             Some(Ok(Value::seq(result)))
         }
         "sum" => {
+            // `sum(+values)`: a lone list is summed; among several arguments
+            // each is one addend, a list counting as its number of elements.
+            if args.len() > 1
+                && args
+                    .iter()
+                    .any(|a| !matches!(a.view(), ValueView::Int(_) | ValueView::Num(_)))
+            {
+                return Some(
+                    crate::runtime::builtins_collection_listops::slurped_elements(args)
+                        .into_iter()
+                        .try_fold(
+                            Value::int(0),
+                            crate::builtins::methods_0arg::collection::add_with_junction_threading,
+                        ),
+                );
+            }
             // If any argument (or element inside an array arg) is a Junction,
             // fold with junction-aware addition
             let has_junction = args.iter().any(|a| match a.view() {

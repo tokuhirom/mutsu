@@ -17,6 +17,15 @@ impl Compiler {
         self.pure_expression_unit = true;
     }
 
+    /// Start another pure-expression unit on a compiler that has compiled one
+    /// (ADR-23291 D4). Such a unit leaves nothing behind but the chunk it
+    /// emitted, which `compile` handed out; the next one gets its own, stamped
+    /// with its unit's file and revision.
+    // Cost: O(1).
+    pub fn begin_reused_unit(&mut self) {
+        self.code = Self::new_chunk();
+    }
+
     /// [`Compiler::compile`] for a pure-expression unit: no declaration
     /// pre-scans, no retry pass.
     // Cost: O(n), n = size of `stmts`.

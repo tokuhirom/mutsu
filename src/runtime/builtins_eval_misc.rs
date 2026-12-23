@@ -353,7 +353,10 @@ impl Interpreter {
         self.builtin_eval_in(std::slice::from_ref(node), None, prologue)
     }
 
-    pub(super) fn builtin_eval(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(crate) fn builtin_eval(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.eval_expression_lane(args) {
+            return result;
+        }
         self.builtin_eval_in(args, None, &[])
     }
 

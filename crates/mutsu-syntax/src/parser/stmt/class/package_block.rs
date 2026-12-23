@@ -10,6 +10,28 @@ pub fn package_decl(input: &str) -> PResult<'_, Stmt> {
     package_decl_with_scope(input, false)
 }
 
+/// A `package P { ... }` statement, with the modifiers on its last line.
+pub fn package_stmt(input: &str) -> PResult<'_, Stmt> {
+    with_modifiers(package_decl(input)?)
+}
+
+/// A `module M { ... }` statement, with the modifiers on its last line.
+pub fn module_stmt(input: &str) -> PResult<'_, Stmt> {
+    with_modifiers(super::grammar_module::module_decl(input)?)
+}
+
+/// `module M { ... } if $x`: a modifier on the line of the closing brace; a
+/// keyword on a later line starts a statement of its own.
+// Cost: O(w) without a modifier, w = the whitespace after the body.
+fn with_modifiers((rest, stmt): (&str, Stmt)) -> PResult<'_, Stmt> {
+    let (next, _) = ws(rest)?;
+    let same_line = !rest[..rest.len() - next.len()].contains(['\n', '\r']);
+    if same_line && crate::parser::stmt::modifier::is_stmt_modifier_keyword(next) {
+        return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
+    }
+    Ok((rest, stmt))
+}
+
 /// Parse `my package` declaration (lexically scoped).
 pub fn package_decl_my(input: &str) -> PResult<'_, Stmt> {
     package_decl_with_scope(input, true)

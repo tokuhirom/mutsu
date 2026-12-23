@@ -631,6 +631,14 @@ impl Interpreter {
                     .push(role);
                 continue;
             }
+            if kind == "will"
+                && trait_name == crate::ast::will_complain::COMPLAIN
+                && let Some(block) = trait_arg
+            {
+                let block = self.eval_decl_trait_arg(block)?;
+                self.declare_attribute_complaint(owner, attr_name_str, block);
+                continue;
+            }
             // `is box_target` is CORE's own attribute trait. The declaration
             // site already recorded it (`runtime::box_target`); no handler runs.
             if kind == "is" && trait_name == "box_target" {

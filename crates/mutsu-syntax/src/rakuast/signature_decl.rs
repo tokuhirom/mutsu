@@ -228,10 +228,18 @@ fn parameter(
         }
     };
     // `$a is default(1)`: rakudo's `.raku` leaves the trait out here too.
+    let mut traits = Vec::new();
     if let Some(default) = &var.container_default {
-        let default = super::signature_decl_traits::default_trait(names, default)?;
-        super::signature_decl_traits::with_declaration(&mut target, &[default]);
+        traits.push(super::signature_decl_traits::default_trait(names, default)?);
     }
+    if let Some(block) = &var.complaint {
+        traits.push(super::will_trait::will_node(
+            names,
+            crate::ast::will_complain::COMPLAIN,
+            Some(block),
+        )?);
+    }
+    super::signature_decl_traits::with_declaration(&mut target, &traits);
     let mut fields = Vec::new();
     if let Some(type_name) = &var.per_var_type_constraint {
         fields.push(node_field(
@@ -519,6 +527,7 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
         && let Ok(declaration) = named_child(target, "declaration")
     {
         var.container_default = super::signature_decl_traits::group_default(names, declaration)?;
+        var.complaint = super::will_trait::take_complain(names, declaration)?.1;
     }
     Ok(var)
 }

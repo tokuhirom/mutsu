@@ -41,7 +41,12 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         match self.user_shadows_builtin(target, method_sym, &[]) {
             Ok(true) => None,
-            Ok(false) => Some(self.call_function("EVAL", vec![target.clone()])),
+            Ok(false) => {
+                // `call_function` without its argument passes: a plain string
+                // is no lazy, shaped or call-site-tagged argument.
+                self.test_pending_callsite_line = None;
+                Some(self.builtin_eval(std::slice::from_ref(target)))
+            }
             Err(e) => Some(Err(e)),
         }
     }

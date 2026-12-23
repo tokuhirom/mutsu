@@ -91,7 +91,7 @@ impl Interpreter {
             }
         }
 
-        Ok(best_pair.unwrap_or(Value::NIL))
+        Ok(best_pair.unwrap_or_else(|| no_extremum(want_max)))
     }
 
 
@@ -166,6 +166,9 @@ impl Interpreter {
             let method_args = by.map_or_else(Vec::new, |v| vec![v]);
             return self.call_method_with_values(positional[0].clone(), "min", method_args);
         }
+        if positional.is_empty() {
+            return Ok(no_extremum(false));
+        }
         self.extrema_from_values_by(&positional, false, by.as_ref())
     }
 
@@ -211,8 +214,21 @@ impl Interpreter {
             let method_args = by.map_or_else(Vec::new, |v| vec![v]);
             return self.call_method_with_values(positional[0].clone(), "max", method_args);
         }
+        if positional.is_empty() {
+            return Ok(no_extremum(true));
+        }
         self.extrema_from_values_by(&positional, true, by.as_ref())
     }
+}
+
+/// What `min` / `max` answers for nothing to compare: `Inf` / `-Inf`.
+// Cost: O(1).
+fn no_extremum(want_max: bool) -> Value {
+    Value::num(if want_max {
+        f64::NEG_INFINITY
+    } else {
+        f64::INFINITY
+    })
 }
 
 pub(in crate::runtime) fn failure_exception_from_value(value: &Value) -> Option<Value> {
