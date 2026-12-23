@@ -640,6 +640,18 @@ pub fn is_infix_word_op(name: &str) -> bool {
     )
 }
 
+/// Whether `input` opens with `min`, `max` or `minmax` as a whole word that is
+/// not a pair key: the infixes that are routine names as well.
+// Cost: O(1).
+pub fn starts_with_extrema_infix(input: &str) -> bool {
+    ["minmax", "min", "max"].iter().any(|word| {
+        input.strip_prefix(word).is_some_and(|rest| {
+            !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | '('))
+                && !rest.trim_start().starts_with("=>")
+        })
+    })
+}
+
 /// Check if input starts with a statement modifier keyword.
 pub fn is_stmt_modifier_ahead(input: &str) -> bool {
     // `ws`, not `trim_start`: a comment is whitespace too, and an *embedded*

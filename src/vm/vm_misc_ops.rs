@@ -114,8 +114,7 @@ pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
             if items.is_empty() {
                 (Value::NIL, Value::NIL)
             } else {
-                let mut lo = items[0].clone();
-                let mut hi = items[0].clone();
+                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
                 for item in items.iter().skip(1) {
                     let (item_lo, item_hi) = minmax_bounds_of_value(item);
                     if crate::runtime::compare_values(&item_lo, &lo) < 0 {
@@ -132,8 +131,7 @@ pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
             if items.is_empty() {
                 (Value::NIL, Value::NIL)
             } else {
-                let mut lo = items[0].clone();
-                let mut hi = items[0].clone();
+                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
                 for item in items.iter().skip(1) {
                     let (item_lo, item_hi) = minmax_bounds_of_value(item);
                     if crate::runtime::compare_values(&item_lo, &lo) < 0 {
@@ -145,6 +143,10 @@ pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
                 }
                 (lo, hi)
             }
+        }
+        // An undefined value takes no part: the bounds of an empty list.
+        _ if super::vm_undefined_operands::is_undefined_operand(v) => {
+            (Value::num(f64::INFINITY), Value::num(f64::NEG_INFINITY))
         }
         _ => (v.clone(), v.clone()),
     }

@@ -3,6 +3,7 @@
 //! operator's own body. Split out of `call_infix_routine_in` so the common
 //! two-operand call of a plain operator reaches it without the prologue that
 //! only list-associative, meta and set operators need (#15847).
+use crate::vm::vm_undefined_operands::{is_undefined_operand, numifies_operands};
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
@@ -283,6 +284,9 @@ impl Interpreter {
             }
             let mut lhs = acc.clone();
             let mut rhs = rhs.clone();
+            if numifies_operands(op) && (is_undefined_operand(&lhs) || is_undefined_operand(&rhs)) {
+                (lhs, rhs) = self.numify_undefined_operands(op, lhs, rhs, [None, None])?;
+            }
             // `cmp` is value-oriented, but an argument that came from a
             // scalar variable or positional access can still carry the
             // transient VarRef/ContainerRef wrappers here. Strip those

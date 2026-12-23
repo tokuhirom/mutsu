@@ -312,7 +312,12 @@ where
         .cloned()
         .collect();
     if filtered.is_empty() {
-        return Ok(args[0].clone());
+        // Nothing but undefined values is an empty list to the fold.
+        return Ok(Value::num(if want_max {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }));
     }
 
     let mut best = filtered.remove(0);

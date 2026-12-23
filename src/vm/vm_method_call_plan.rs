@@ -144,6 +144,15 @@ pub(crate) struct MethodCallPlan {
     /// `where` outcomes the plan holds under, and the plan recorded before it
     /// for the same key, tried next when these do not hold.
     pub(crate) where_guard: Option<super::vm_method_call_plan_where::GuardedLink>,
+    /// What the omitted optional positional parameters bind, appended to the
+    /// arguments before a kernel, a lean or a slot frame reads them. Empty for
+    /// a plan that is not lean.
+    pub(crate) fills: Box<[Value]>,
+    /// The plan has work on every call: it has `fills` to append, or a
+    /// parameter is a subset, whose check reads each argument's value. A lane
+    /// that decides once for every argument of a kind (a loop or JIT arm, a
+    /// specialized body) refuses it, as it does a guarded plan.
+    pub(crate) per_call_args: bool,
     /// The specializing tier's compiled body (ADR-22739 S2,
     /// `vm_spec_body`), compiled once the method's feedback has settled.
     pub(crate) spec: super::vm_spec_body::SpecCell,
@@ -446,6 +455,18 @@ impl Interpreter {
             gate.can_skip_merge || gate.merge_is_name_carry_only,
             where_guard.is_some(),
         );
+        let fills = lean
+            .then(|| super::vm_method_lean_shapes::omitted_positional_fills(def, args))
+            .flatten();
+        let lean = fills.is_some();
+        let fills = fills.unwrap_or_default();
+        let per_call_args = !fills.is_empty()
+            || def.param_defs.iter().any(|pd| {
+                pd.type_constraint.as_deref().is_some_and(|tc| {
+                    let (base, _) = crate::runtime::types::strip_type_smiley(tc);
+                    self.types.constraint_is_subset(base)
+                })
+            });
         // A slot frame has no overlay to carry anything out of. A merge the
         // gate keeps only for the runtime-name carry (`merge_is_name_carry_only`:
         // the body calls something) is no reason to refuse one: a callee's
@@ -575,8 +596,22 @@ impl Interpreter {
             facts,
             where_guard: where_guard
                 .map(|guard| super::vm_method_call_plan_where::GuardedLink { guard, next: None }),
+            fills,
+            per_call_args,
             spec: Default::default(),
         }))
+    }
+}
+
+impl MethodCallPlan {
+    /// `args` with the omitted optional parameters' values after them.
+    // Cost: O(1) for a plan with no fills; O(a) otherwise, a = arguments.
+    #[inline]
+    pub(super) fn filled_args<'a>(&self, args: &'a [Value]) -> std::borrow::Cow<'a, [Value]> {
+        if self.fills.is_empty() {
+            return args.into();
+        }
+        args.iter().chain(self.fills.iter()).cloned().collect()
     }
 }
 

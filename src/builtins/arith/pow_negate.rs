@@ -399,10 +399,9 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
             }
         }
         ValueView::Complex(r, i) => {
-            // Canonicalize -0.0 to 0.0 so that e.g. (-i).reals gives (0e0, -1e0)
-            let nr = if r == 0.0 { 0.0 } else { -r };
-            let ni = if i == 0.0 { 0.0 } else { -i };
-            Ok(Value::complex(nr, ni))
+            // Rakudo's `-<0+1i>` has a plain `0e0` real part, and `-<1+0i>` a
+            // `-0e0` imaginary one.
+            Ok(Value::complex(if r == 0.0 { 0.0 } else { -r }, -i))
         }
         ValueView::Str(s) => {
             if let Ok(i) = s.trim().parse::<i64>() {

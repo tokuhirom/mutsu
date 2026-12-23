@@ -305,6 +305,15 @@ fn call_arg_to_expr(arg: &crate::ast::CallArg) -> crate::ast::Expr {
     }
 }
 
+/// What a `.first` scan takes its items from.
+#[derive(Default)]
+pub(crate) struct FirstSource {
+    /// The items are the values of a collection with no element containers.
+    pub(crate) bare_values: bool,
+    /// The name of the array they are elements of (`array_topic_owner`).
+    pub(crate) owner: Option<std::sync::Arc<str>>,
+}
+
 /// Append one map-block result to `result`, flattening a `Slip`. A lazy-tail
 /// Slip stays whole, one Slip element for `settle_map_slip_markers` to read
 /// as its lazy tail (#14295).
@@ -479,7 +488,10 @@ impl Interpreter {
         let mut compiler = crate::compiler::Compiler::new();
         compiler.lexically_in_routine = lexically_in_routine;
         compiler.seed_prebound_placeholders(&data.params);
-        compiler.seed_inline_callback_params(&data.params);
+        compiler.seed_inline_callback_params(
+            &data.params,
+            data.params.is_empty() || sub_is_whatever_code(data),
+        );
         compiler.seed_prebound_amp_params(&data.params);
         compiler.compile_as_block_body();
         // Inline map/grep/first loops consume the callback result from the
@@ -889,6 +901,7 @@ impl Interpreter {
                 vm.upvalues = data.upvalues.clone();
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
+                vm.topic_state.topic_owner = slot.topic_owner.clone();
                 slot.take_first_phaser(src.has(1));
                 // A `NEXT` phaser fires after every iteration, including one
                 // ended by `next` (not by `last`).
@@ -1231,11 +1244,11 @@ impl Interpreter {
         list_items: &[Value],
         from_end: bool,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
-        self.find_first_match_over_items_in(func, list_items, from_end, false)
+        self.find_first_match_over_items_in(func, list_items, from_end, &FirstSource::default())
     }
 
     /// [`Self::find_first_match_over_items`] for items that are the values
-    /// of a collection with no element containers (`values_source`: a `Map`'s
+    /// of a collection with no element containers (`source.bare_values`: a `Map`'s
     /// or a bare-valued hash's `.values`), whose matcher topic is decided per
     /// element, as for an immutable `List` (#19839).
     // Cost: as `find_first_match_over_items`.
@@ -1244,14 +1257,14 @@ impl Interpreter {
         func: Option<Value>,
         list_items: &[Value],
         from_end: bool,
-        values_source: bool,
+        source: &FirstSource,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
         // Look through a role-mixed callable the same way `.map`/`.grep` do
         // -- see `todo/tickets/map-rejects-role-mixed-sub-as-callable.md`.
         let func = func.map(Self::unwrap_callable_mixin);
         if let Some(func_ref) = func.as_ref()
             && let Some(res) =
-                self.try_first_match_batched_in(func_ref, list_items, from_end, values_source)
+                self.try_first_match_batched_in(func_ref, list_items, from_end, source)
         {
             return res;
         }
@@ -1271,14 +1284,14 @@ impl Interpreter {
     /// Returns `None` when the matcher needs the full per-element machinery
     /// (destructuring sub-signature, composed callable, `.assuming` partials,
     /// multi-param blocks), so the caller falls back unchanged.
-    /// `values_source`: the items are the values of a collection with no
+    /// `source.bare_values`: the items are the values of a collection with no
     /// element containers (see `find_first_match_over_items_in`).
     pub(crate) fn try_first_match_batched_in(
         &mut self,
         func: &Value,
         list_items: &[Value],
         from_end: bool,
-        values_source: bool,
+        source: &FirstSource,
     ) -> Option<Result<Option<(usize, Value)>, RuntimeError>> {
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
@@ -1329,7 +1342,7 @@ impl Interpreter {
         let plan = self.inline_loop_plan(
             &data,
             InlineLoopKind::First,
-            &mut MapGrepPlanSlot::for_source(values_source),
+            &mut MapGrepPlanSlot::for_source(source.bare_values),
         );
         let (code, compiled_fns) = (&plan.code, &plan.fns);
         let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);
@@ -1357,6 +1370,7 @@ impl Interpreter {
             // `eval_map_over_items`).
             vm.lexicals.state_scope_id.set(Some(vm.callable_state_scope(&data)));
             vm.topic_state.set_topic_source_var(None);
+            vm.topic_state.topic_owner = source.owner.clone();
             let len = list_items.len();
             for scan in 0..len {
                 let idx = if from_end { len - 1 - scan } else { scan };

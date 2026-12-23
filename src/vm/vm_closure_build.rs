@@ -263,6 +263,33 @@ impl Interpreter {
         Value::sub_value(sub)
     }
 
+    /// Put the creating frame's `$_` in a cell the closure shares. A frame that
+    /// keeps `$_` in a slot (a `-> $_ {}` or `sub f($_)` parameter) gets the
+    /// same cell there, so its own reads and writes go through it too.
+    // Cost: O(l), l = locals of the creating chunk.
+    fn share_topic_with_closure(&mut self, code: &CompiledCode) {
+        let topic = crate::symbol::wk::topic();
+        let slot = (!code.has_dup_named_locals)
+            .then(|| code.locals_sym.iter().position(|sym| *sym == topic))
+            .flatten()
+            .filter(|slot| *slot < self.locals.len() && !code.slot_frame_body);
+        let Some(slot) = slot else {
+            self.topic_container_cell();
+            return;
+        };
+        if self.locals[slot].is_proxy_value() {
+            return;
+        }
+        let in_env = self.env().get_sym(topic).filter(|v| v.is_container_ref());
+        let cell = match in_env {
+            _ if self.locals[slot].is_container_ref() => self.locals[slot].clone(),
+            Some(cell) => cell.clone(),
+            None => self.locals[slot].clone().into_container_ref(),
+        };
+        self.locals[slot] = cell.clone();
+        self.env_mut().insert_sym(topic, cell);
+    }
+
     /// The creator-dependent parts of a closure: its owned and authoritative
     /// captures, its upvalues and its captured env.
     // Cost: O(c + t), c = captured names, t = the creating frame's narrow tiers.
@@ -278,7 +305,7 @@ impl Interpreter {
         if compiled_code.as_ref().is_some_and(|cc| {
             !cc.is_routine && cc.reads_topic && !cc.locals_sym.contains(&crate::symbol::wk::topic())
         }) {
-            self.topic_container_cell();
+            self.share_topic_with_closure(code);
         }
         if capture_match_var {
             self.capture_block_match_var(code, compiled_code);

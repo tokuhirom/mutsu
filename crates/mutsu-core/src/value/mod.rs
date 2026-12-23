@@ -755,7 +755,7 @@ pub mod types;
 pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
-pub use inline_given::InlineGivenScope;
+pub use inline_given::{InlineGivenScope, TopicSource};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;

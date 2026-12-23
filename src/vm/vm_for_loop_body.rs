@@ -393,7 +393,7 @@ impl Interpreter {
         // `save_loop_topic_local`): the loop must mirror each item into it.
         let saved_topic_local = self.save_loop_topic_local(spec);
         let topic_local = saved_topic_local.as_ref().map(|(s, _)| *s);
-        let saved_topic_source = self.topic_state.topic_source_var.take();
+        let saved_topic_source = self.topic_state.take_topic_source();
         let saved_quanthash_bind = std::mem::take(&mut self.topic_state.quanthash_bind_params);
         // The tagged source name plus its compile-time-baked local slot (§1.5):
         // the slot lets the topic writeback target the exact `locals` slot when
@@ -1849,7 +1849,7 @@ impl Interpreter {
                             if let Some(ref name) = param_name {
                                 self.lexicals.restore_readonly(name, saved_param_readonly);
                             }
-                            self.topic_state.topic_source_var = saved_topic_source;
+                            self.topic_state.restore_topic_source(saved_topic_source);
                             self.topic_state.quanthash_bind_params = saved_quanthash_bind;
                             self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
                             self.suspend_loop_local_scope(code);
@@ -1991,7 +1991,7 @@ impl Interpreter {
         {
             self.locals[slot] = val;
         }
-        self.topic_state.topic_source_var = saved_topic_source;
+        self.topic_state.restore_topic_source(saved_topic_source);
         self.topic_state.quanthash_bind_params = saved_quanthash_bind;
         self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
         if let Some(e) = pull_error {

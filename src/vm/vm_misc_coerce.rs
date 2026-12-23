@@ -43,6 +43,11 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        if val.is_nil() {
+            let zero = self.numify_undefined_operand(val, "Numeric", None)?;
+            self.stack.push(zero);
+            return Ok(());
+        }
         // Type objects: `Mu` has no `Numeric` candidate at all (hard error). A
         // class with a user `Numeric` method dispatches even on the bare type
         // object (`class Foo { method Numeric { 42 } }; +Foo` is 42). Every other
@@ -52,10 +57,12 @@ impl Interpreter {
         if let ValueView::Package(name) = val.view() {
             let n = name.resolve();
             if n == "Mu" {
-                return Err(RuntimeError::new(format!(
-                    "Cannot resolve caller prefix:<+>({}:U); none of these signatures matches:\n    (\\a)",
-                    n
-                )));
+                return Err(RuntimeError::typed_msg(
+                    "X::Multi::NoMatch",
+                    format!(
+                        "Cannot resolve caller prefix:<+>({n}:U); none of these signatures matches:\n    (\\a)"
+                    ),
+                ));
             }
             let cn = n;
             if let Some(err) =
@@ -73,7 +80,7 @@ impl Interpreter {
                 }
             }
             let zero = Interpreter::type_object_numeric_zero(&cn);
-            let resumed = self.warn_type_object_numeric_context_resume(&cn, zero)?;
+            let resumed = self.numify_type_object(&cn, "Numeric", zero)?;
             self.stack.push(resumed);
             return Ok(());
         }

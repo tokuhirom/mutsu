@@ -1,0 +1,405 @@
+//! The numeric methods and routines on an undefined receiver (`Int.sin`,
+//! `floor(Int)`, `my Str $s; $s.abs`).
+//!
+//! Rakudo has no single rule here: each method's own signature decides. A
+//! numeric type object is refused, by the invocant's `:D`, by a `multi` with no
+//! candidate, or by `X::Numeric::Uninitialized` out of `Real.Bridge`. A `Cool`
+//! one is `self.Numeric.METHOD`: a warning, then the method's answer for `0`.
+//! [`refusal`] is that table for the numeric types; the two entry points are
+//! the method form ([`Interpreter::undefined_numeric_method`]) and the routine
+//! form ([`Interpreter::undefined_numeric_sub_gate`]), which has rules of its
+//! own (`abs(Int)` warns although `Int.abs` dies). Measured against rakudo
+//! v2026.11 (2026-12-22, #23106). `Nil`, the other undefined `Cool` receiver,
+//! gets the same answers from `vm_protocol_verdicts::nil_predispatch_verdict`.
+
+use crate::runtime::Interpreter;
+use crate::runtime::methods_signature_errors::{
+    make_method_not_found_error, make_multi_no_match_error_detailed,
+};
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// Which declarations a type object's numeric methods come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Int,
+    Num,
+    /// `Rat`, `FatRat`: the `Rational` role.
+    Rational,
+    Complex,
+    /// `Real` itself and the types that only compose it (`Duration`).
+    Real,
+    Numeric,
+    /// `Cool` and its subclasses that are not numbers.
+    Cool,
+}
+
+/// The unary methods `Real` answers through `self.Bridge`.
+const BRIDGED: &[&str] = &[
+    "sin", "cos", "tan", "sec", "cosec", "cotan", "sinh", "cosh", "tanh", "sech", "cosech",
+    "cotanh", "asin", "acos", "atan", "asec", "acosec", "acotan", "asinh", "acosh", "atanh",
+    "asech", "acosech", "acotanh", "cis",
+];
+
+/// The [`BRIDGED`] methods `Num` declares as an `only` method.
+const NUM_ONLY_METHODS: &[&str] = &["cosec", "cotan", "acosec", "acotan"];
+
+impl Kind {
+    /// The kind of the built-in type `name`, when it is one of the numeric
+    /// ones.
+    // Cost: O(|name|).
+    fn of_numeric_type(name: &str) -> Option<Kind> {
+        Some(match name {
+            "Int" | "UInt" | "Bool" | "IntStr" => Kind::Int,
+            "Num" | "NumStr" => Kind::Num,
+            "Rat" | "FatRat" | "RatStr" | "Rational" => Kind::Rational,
+            "Complex" | "ComplexStr" => Kind::Complex,
+            "Real" | "Duration" | "Instant" => Kind::Real,
+            "Numeric" => Kind::Numeric,
+            _ => return None,
+        })
+    }
+
+    /// The type whose method a refusal names.
+    fn owner(self) -> &'static str {
+        match self {
+            Kind::Int => "Int",
+            Kind::Num => "Num",
+            Kind::Rational => "Rational",
+            Kind::Complex => "Complex",
+            Kind::Real => "Real",
+            Kind::Numeric => "Numeric",
+            Kind::Cool => "Cool",
+        }
+    }
+}
+
+/// Whether `method` is in the family this module answers for.
+// Cost: O(1), a scan of a constant list.
+pub(crate) fn is_numeric_family(method: &str) -> bool {
+    matches!(
+        method,
+        "abs"
+            | "sign"
+            | "floor"
+            | "ceiling"
+            | "round"
+            | "truncate"
+            | "sqrt"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "atan2"
+            | "conj"
+            | "is-prime"
+    ) || BRIDGED.contains(&method)
+}
+
+fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
+    RuntimeError::parameter_invalid_concreteness(owner, type_name, method, "self", true, true)
+}
+
+fn no_match(method: &str, type_name: &str, profile: &str) -> RuntimeError {
+    make_multi_no_match_error_detailed(method, type_name, false, profile, &[])
+}
+
+/// `NAME(T)` when no candidate of the routine takes a `T`.
+// Cost: O(|name| + |type_name|).
+pub(crate) fn routine_no_match(name: &str, args: &[Value]) -> RuntimeError {
+    let types = args
+        .iter()
+        .map(|arg| {
+            let smiley = if arg.is_package_value() || arg.is_nil() { "U" } else { "D" };
+            format!("{}:{smiley}", crate::value::types::what_type_name(arg))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        format!("Cannot resolve caller {name}({types}); none of these signatures matches:"),
+    )
+}
+
+/// What the numeric type object `type_name` of `kind` answers `method` with;
+/// `None` when the method numifies it with a warning, or has no answer here.
+/// `profile` lists the types of the call's arguments.
+// Cost: O(1) plus the message's length.
+fn refusal(kind: Kind, type_name: &str, method: &str, profile: &str) -> Option<RuntimeError> {
+    if kind == Kind::Cool {
+        // `Cool` declares these for a defined invocant only.
+        return matches!(method, "sqrt" | "exp" | "log")
+            .then(|| no_match(method, type_name, profile));
+    }
+    let uninitialized = || RuntimeError::numeric_uninitialized(type_name);
+    let owner = kind.owner();
+    if kind == Kind::Numeric {
+        return Some(match method {
+            "exp" | "log" => no_match(method, type_name, profile),
+            "log2" | "log10" => no_match("log", type_name, ""),
+            _ => make_method_not_found_error(method, type_name, false),
+        });
+    }
+    Some(match method {
+        "abs" => match kind {
+            Kind::Int | Kind::Num => wants_defined(owner, type_name, method),
+            Kind::Complex => no_attributes(type_name),
+            _ => uninitialized(),
+        },
+        "sign" => match kind {
+            Kind::Complex => return None,
+            Kind::Int | Kind::Num => wants_defined(owner, type_name, method),
+            _ => wants_defined("Real", type_name, method),
+        },
+        "floor" | "ceiling" => match kind {
+            Kind::Real => uninitialized(),
+            _ => wants_defined(owner, type_name, method),
+        },
+        "truncate" | "conj" => match kind {
+            Kind::Complex => wants_defined(owner, type_name, method),
+            _ => wants_defined("Real", type_name, method),
+        },
+        "round" | "sqrt" | "exp" | "log" => no_match(method, type_name, profile),
+        "log2" | "log10" => no_match("log", type_name, ""),
+        "is-prime" => match kind {
+            Kind::Int => RuntimeError::new(
+                "Can only perform big integer operations on concrete objects".to_string(),
+            ),
+            Kind::Num => {
+                RuntimeError::new(format!("Cannot unbox a type object ({type_name}) to a num."))
+            }
+            Kind::Rational => no_attributes(type_name),
+            Kind::Complex => return None,
+            _ => make_method_not_found_error(method, type_name, false),
+        },
+        "atan2" => uninitialized(),
+        _ if BRIDGED.contains(&method) => match kind {
+            Kind::Complex => wants_defined(owner, type_name, method),
+            Kind::Num if NUM_ONLY_METHODS.contains(&method) => {
+                wants_defined(owner, type_name, method)
+            }
+            // `Num.cis` is `Complex.new(self.cos, self.sin)`.
+            Kind::Num if method == "cis" => no_match("cos", type_name, ""),
+            Kind::Num => no_match(method, type_name, profile),
+            _ => uninitialized(),
+        },
+        _ => return None,
+    })
+}
+
+fn no_attributes(type_name: &str) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
+    ))
+}
+
+/// Whether `method` is one of the conversions [`conversion_refusal`] judges.
+// Cost: O(1).
+fn is_conversion(method: &str) -> bool {
+    matches!(
+        method,
+        "Int" | "UInt" | "Num" | "Rat" | "FatRat" | "Complex" | "Bridge" | "Numeric"
+    )
+}
+
+/// What a conversion of a type object answers: an error, a warning and the
+/// zero's conversion, or `None` for the types whose own rows answer it.
+// Cost: O(1) plus the message's length.
+fn conversion_refusal(kind: Kind, type_name: &str, method: &str) -> Option<Option<RuntimeError>> {
+    let refused = |err| Some(Some(err));
+    match (method, kind) {
+        ("Bridge", Kind::Int | Kind::Num | Kind::Rational | Kind::Real) | ("UInt", Kind::Int)
+            if type_name != "Bool" || method == "Bridge" =>
+        {
+            refused(RuntimeError::numeric_uninitialized(type_name))
+        }
+        ("UInt", Kind::Int) => refused(make_multi_no_match_error_detailed(
+            "Int",
+            type_name,
+            false,
+            "",
+            &["(Bool:D $:: *%_)".to_string()],
+        )),
+        ("Int" | "UInt", Kind::Rational | Kind::Real) | ("UInt", Kind::Num | Kind::Complex) => {
+            refused(wants_defined(kind.owner(), type_name, "Int"))
+        }
+        ("UInt", Kind::Cool) if type_name == "Str" => {
+            refused(wants_defined("Str", type_name, "Int"))
+        }
+        ("Num" | "Rat" | "FatRat", Kind::Real) => refused(wants_defined("Real", type_name, method)),
+        ("Num", Kind::Int) if type_name == "Bool" => {
+            refused(wants_defined("Int", type_name, method))
+        }
+        ("UInt" | "Rat" | "FatRat" | "Complex", Kind::Cool) => Some(None),
+        // The two roles have no zero of their own.
+        ("Numeric", _) if matches!(type_name, "Real" | "Numeric") => Some(None),
+        _ => None,
+    }
+}
+
+/// [`refusal`] for a built-in numeric type object, asked by the method table
+/// before a row of the type's instances refuses the call in the row's name.
+// Cost: O(1), a scan of constant lists.
+pub(crate) fn builtin_type_object_refusal(type_name: &str, method: &str) -> Option<RuntimeError> {
+    if !is_numeric_family(method) {
+        return None;
+    }
+    refusal(Kind::of_numeric_type(type_name)?, type_name, method, "")
+}
+
+/// What `method` answers for the `0` an undefined receiver numified to.
+// Cost: O(1).
+pub(crate) fn answer_for_zero(
+    zero: &Value,
+    method: &str,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    if args.is_empty() {
+        return crate::builtins::methods_0arg::native_method_0arg(zero, Symbol::intern(method));
+    }
+    None
+}
+
+impl Interpreter {
+    /// The kind of the type object `target` and the name its messages use.
+    /// `None` for any other value and for a type that is not even `Cool`.
+    // Cost: O(1) for a built-in type, else O(d), d = the class's MRO depth.
+    fn undefined_numeric_kind(&mut self, target: &Value) -> Option<(Kind, String)> {
+        if !target.is_package_value() {
+            return None;
+        }
+        let ValueView::Package(name) = target.view() else {
+            return None;
+        };
+        let name = name.resolve();
+        let shown = crate::value::user_facing_type_name(&name).to_string();
+        if let Some(kind) = Kind::of_numeric_type(&name) {
+            return Some((kind, shown));
+        }
+        if let Some(values) = self.types.registry().enum_types.get(name.as_str()) {
+            let of_numbers = values
+                .first()
+                .is_some_and(|(_, v)| matches!(v, crate::value::EnumValue::Int(_)));
+            return of_numbers.then_some((Kind::Int, shown));
+        }
+        if Self::is_builtin_type(&name) {
+            return Self::type_matches("Cool", &name).then_some((Kind::Cool, shown));
+        }
+        if !self.types.registry().classes.contains_key(name.as_str()) {
+            return None;
+        }
+        let mro = self.types.class_mro(&name);
+        mro.iter()
+            .find_map(|class| match class.as_str() {
+                "Cool" => Some(Kind::Cool),
+                class => Kind::of_numeric_type(class),
+            })
+            .map(|kind| (kind, shown))
+    }
+
+    /// `METHOD` on the number the undefined `target` coerces to: the warning
+    /// (or the class's own `Numeric`), then the method.
+    // Cost: one `.Numeric` call plus the method's.
+    fn numify_then_call(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let number = self.numify_undefined_operand(target.clone(), "Numeric", None)?;
+        self.call_method_with_values(number, method, args.to_vec())
+    }
+
+    /// Answer a numeric method called on a type object, or `None` when the
+    /// call is not this module's (see the module docs).
+    // Cost: O(1) name test; then O(d) for a user class, d = its MRO depth.
+    pub(crate) fn undefined_numeric_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !target.is_package_value() {
+            return None;
+        }
+        if is_conversion(method) && args.is_empty() {
+            let (kind, type_name) = self.undefined_numeric_kind(target)?;
+            return Some(match conversion_refusal(kind, &type_name, method)? {
+                Some(err) => Err(err),
+                None => self.numify_then_call(target, method, args),
+            });
+        }
+        if !is_numeric_family(method) {
+            return None;
+        }
+        let (kind, type_name) = self.undefined_numeric_kind(target)?;
+        let profile = self.format_call_arg_profile(args);
+        if let Some(err) = refusal(kind, &type_name, method, &profile) {
+            return Some(Err(err));
+        }
+        Some(self.numify_then_call(target, method, args))
+    }
+
+    /// The routine form: `NAME(T)` for an undefined first argument. `None`
+    /// when the first argument is defined or the routine is not numeric.
+    // Cost: O(1) for a defined first argument, else as
+    // `undefined_numeric_method`.
+    pub(crate) fn undefined_numeric_sub_gate(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let first = args.first()?;
+        let is_nil = first.is_nil();
+        if name == "chr" && args.len() == 1 && (is_nil || first.is_package_value()) {
+            let type_name = crate::value::types::what_type_name(first);
+            return Some(Err(if type_name == "Mu" {
+                routine_no_match(name, args)
+            } else if is_nil || self.undefined_numeric_kind(first).is_some() {
+                no_match(name, if is_nil { "Nil" } else { &type_name }, "")
+            } else {
+                make_method_not_found_error(name, &type_name, false)
+            }));
+        }
+        if !(is_nil || first.is_package_value()) || !is_numeric_family(name) {
+            return None;
+        }
+        if matches!(name, "conj") {
+            return None;
+        }
+        // A `Nil` argument is a `Cool` type object to every one of these.
+        let (kind, type_name) = if is_nil {
+            (Some(Kind::Cool), "Nil".to_string())
+        } else {
+            match self.undefined_numeric_kind(first) {
+                Some((kind, type_name)) => (Some(kind), type_name),
+                None => (None, crate::value::types::what_type_name(first)),
+            }
+        };
+        let rest = &args[1..];
+        let is_number = kind.is_some_and(|kind| kind != Kind::Cool);
+        let numifies = match name {
+            // `abs(\a)` is `abs(a.Numeric)`.
+            "abs" | "atan2" => type_name != "Mu",
+            "truncate" => false,
+            "exp" | "cis" if !is_number => false,
+            "cis" if matches!(kind, Some(Kind::Complex | Kind::Numeric)) => false,
+            // Their catch-all candidate coerces any object.
+            "floor" | "ceiling" | "round" if !is_number => type_name != "Mu",
+            "log2" | "log10" if is_number => {
+                return Some(Err(no_match("log", &type_name, "Num:D")));
+            }
+            "is-prime" if kind.is_none() => {
+                return Some(Err(make_method_not_found_error(name, &type_name, false)));
+            }
+            _ if is_number => {
+                return Some(self.call_method_with_values(first.clone(), name, rest.to_vec()));
+            }
+            _ => kind.is_some(),
+        };
+        if !numifies {
+            return Some(Err(routine_no_match(name, args)));
+        }
+        Some(self.numify_then_call(first, name, rest))
+    }
+}
