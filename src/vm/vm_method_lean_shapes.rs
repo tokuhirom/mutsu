@@ -94,6 +94,10 @@ pub(super) fn lean_param_ok_where(
     if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some() {
         return true;
     }
+    // `@x is copy`: an Array of the frame's own (`copied_array_value`).
+    if fills && crate::opcode::FastParamCheck::is_copied_array(pd) {
+        return true;
+    }
     !pd.name.is_empty()
         && !pd
             .name
@@ -210,7 +214,11 @@ pub(super) fn lean_plain_named_ok(
         && pd.shape_constraints.is_none()
         && crate::vm::vm_call_eligibility::named_traits_fast_ok(pd)
         && match def.named_fast(idx) {
-            Some(plan) => pd.default.is_none() || plan.fill.is_some(),
+            Some(plan) => {
+                pd.default.is_none()
+                    || plan.fill.is_some()
+                    || super::vm_type_default_param::type_default_site(def, idx).is_some()
+            }
             None => pd.default.is_none() && pd.type_constraint.is_none(),
         }
 }

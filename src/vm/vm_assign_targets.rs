@@ -9,6 +9,7 @@
 //! Rakudo.
 
 use super::*;
+use crate::ast::ReadonlyKind;
 use crate::value::ValueView;
 
 impl Interpreter {
@@ -123,6 +124,13 @@ impl Interpreter {
                 let held = cell.load();
                 if descends_together(&held, result) {
                     return self.store_through_targets(&held, result);
+                }
+                // An element that holds a bare value is named by the refusal.
+                if matches!(
+                    cell.readonly_kind(),
+                    Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep)
+                ) {
+                    return Err(self.assignment_ro_error_for(held));
                 }
             }
             ValueView::Array(_, kind) => {

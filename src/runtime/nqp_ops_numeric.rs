@@ -99,7 +99,7 @@ pub(super) fn call_nqp_numeric_op(op: &str, args: &[Value]) -> Option<Result<Val
         // zero divisor gives ±Inf (NaN for 0/0), and a quotient past the Num
         // range is Inf, as in MoarVM.
         // Cost: O(d^2), d = digits of the larger operand.
-        "div_In" => num(builtins::arith::bigint_ratio_to_f64(
+        "div_In" => num(crate::value::bigrat_to_f64(
             &big(args, 0),
             &big(args, 1),
         )),

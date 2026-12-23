@@ -9,6 +9,8 @@ impl Interpreter {
     /// each step, so the unshared accumulated `Str` grows in place and `[~] @a` is
     /// O(t) amortized in the result's chars t; `[\~]` keeps every prefix alive,
     /// so its steps join strands instead (ADR-0120), O(1) amortized per step.
+    /// `[*]` of plain Ints is a balanced product (`int_product`), subquadratic
+    /// in the result's length.
     ///
     /// `op_callable` is the routine an enclosing block's `use` bound the
     /// operator to (ADR-8751, `OpCode::LexImportMeta`), used instead of
@@ -762,6 +764,15 @@ impl Interpreter {
                             right_edge = start;
                         }
                         acc
+                    }
+                    // `[*]` of plain Ints with the built-in `*`.
+                    _ if base_op == "*"
+                        && callable.is_none()
+                        && !negate
+                        && !self.user_infix_override("infix:<*>")
+                        && let Some(product) = crate::builtins::arith::int_product(&list) =>
+                    {
+                        product
                     }
                     _ => {
                         let mut acc = list[0].clone();
