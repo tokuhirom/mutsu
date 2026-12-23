@@ -50,6 +50,9 @@ struct Hoist {
     depth: usize,
     /// Whether the walk is in the head of a conditional, loop or topicalizer.
     in_head: bool,
+    /// Whether the next statement list the walk enters is a desugaring's, which
+    /// is part of the scope around it.
+    no_scope: bool,
     around: Around,
 }
 
@@ -185,7 +188,7 @@ fn mentions(stmt: &Stmt, name: &str) -> bool {
 
 /// Whether the variable `decl` declares is dynamic.
 // Cost: O(1).
-fn is_dynamic(decl: &Stmt) -> bool {
+fn declares_dynamic(decl: &Stmt) -> bool {
     matches!(
         decl,
         Stmt::VarDecl {
@@ -331,7 +334,7 @@ impl Hoist {
             };
             self.around
                 .before
-                .push(bind_static(name, is_dynamic(own), &holder, index));
+                .push(bind_static(name, declares_dynamic(own), &holder, index));
             let clone = own_copy(name, own);
             if self.in_head && !name.starts_with(['@', '%']) {
                 self.around.before.extend(clone);
@@ -351,6 +354,12 @@ impl VisitMut for Hoist {
     /// A statement list with a scope of its own: what a phaser in one of its
     /// statements declares is declared around that statement.
     fn visit_stmts_mut(&mut self, stmts: &mut Vec<Stmt>) {
+        if std::mem::take(&mut self.no_scope) {
+            for stmt in stmts {
+                self.visit_stmt_mut(stmt);
+            }
+            return;
+        }
         self.depth += 1;
         let outer = std::mem::take(&mut self.around);
         let in_head = std::mem::take(&mut self.in_head);
@@ -380,10 +389,9 @@ impl VisitMut for Hoist {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
             // No scope of its own: what its statements declare goes around it.
-            crate::ast::sequence!(stmts) => {
-                for stmt in stmts {
-                    self.visit_stmt_mut(stmt);
-                }
+            crate::ast::sequence!(_) => {
+                self.no_scope = true;
+                walk_stmt_mut(self, stmt);
             }
             // `INIT my $x = 5;`: as in an expression, but a scope entry has its
             // own variable from the start. A `BEGIN` statement's declaration
@@ -439,13 +447,11 @@ impl VisitMut for Hoist {
                 *expr = self.take(kind, decl, vars);
             }
             Expr::DoBlock {
-                body,
                 origin: DoBlockOrigin::Desugar,
                 ..
             } => {
-                for stmt in body {
-                    self.visit_stmt_mut(stmt);
-                }
+                self.no_scope = true;
+                walk_expr_mut(self, expr);
             }
             _ => walk_expr_mut(self, expr),
         }
