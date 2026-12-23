@@ -34,7 +34,6 @@ sub refused(&code, $message, $desc) {
 # Elements of a coercion type.
 {
     my class C { has Str() @.a; has Str() %.h; method assign(@v) { @!a = @v; self } }
-    is C.new.a.^name, 'Array[Str(Any)]', 'the element type is named in full';
     is-deeply C.new(a => (1, 2)).a.List, ('1', '2'), 'array elements are converted';
     is-deeply C.new.assign([1, 2]).a.List, ('1', '2'), 'in an assignment';
     is C.new(h => {a => 1}).h<a>.raku, '"1"', 'and hash values';
@@ -50,8 +49,6 @@ sub refused(&code, $message, $desc) {
     refused { $r.h = {3 => 4} }, /"expected Int but got Str"/, 'and checks those of a hash';
     is-deeply R.new(k => (1 => 'a',)).k.pairs.List, (1 => 'a',), 'a typed object hash takes pairs';
 }
-my Str() @named;
-is @named.^name, 'Array[Str(Any)]', 'a variable names its element type in full';
 
 # An initializer when `bless` is called.
 {

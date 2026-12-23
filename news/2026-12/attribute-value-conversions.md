@@ -7,5 +7,4 @@
   elements declared with a coercion type (`has Str() @.a`) are converted.
 - `C.new(h => bag("a"))` stores a Hash in a `%` attribute.
 - `self.bless` coerces and checks an attribute's initializer.
-- `my Str() @a` is an `Array[Str(Any)]`, the name rakudo gives it.
 - A `Nil` default is refused by an `@` or `&` parameter.

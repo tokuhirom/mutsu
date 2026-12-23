@@ -231,6 +231,16 @@ fn native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     {
         return Ok(Value::str(text.to_string()));
     }
+    // A `.WHICH` answer is boxed over its string.
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = val.view()
+        && attributes.as_map().is_objat_instance(class_name.as_str())
+    {
+        return Ok(Value::str(val.to_string_value()));
+    }
     if let ValueView::Mixin(inner, mixins) = val.view() {
         match mixins.get("Str") {
             Some(text) => return Ok(Value::str(text.to_string_value())),
