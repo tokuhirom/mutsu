@@ -1,54 +1,17 @@
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::value_buf::{buf_elems_or_empty, make_buf};
+use crate::value::value_buf::make_buf;
 
 
 pub(crate) fn is_native_buf_constructible(cn: &str) -> bool {
     cn != "utf8" && cn != "utf16" && crate::runtime::utils::is_buf_or_blob_class(cn)
 }
 
-/// Build a `Buf`/`Blob` instance from `.new` arguments as pure data: flatten
-/// each argument into a byte sequence, mask every value to the element width
-/// inferred from the type name (`uint8`/`16`/`32`/`64`), and tag the
-/// canonical parametric class name (`buf8` -> `Buf[uint8]`, …). Touches no
-/// env / registry, so the VM constructs these directly (see
-/// `is_native_buf_constructible`) without entering generic dispatch, while
-/// `dispatch_new`'s Buf/Blob arm calls the same helper — keeping the two
-/// byte-identical. `utf8`/`utf16` are intentionally NOT handled here.
-/// Cost: O(n), n = flattened input values.
-pub(crate) fn build_native_buf_value(class_name: Symbol, args: &[Value]) -> Value {
-    let cn = class_name.resolve();
-    let mut raw_vals = Vec::new();
-    for arg in args {
-        // Buf/Blob.new has an implicit *%_: call-site nameds are not bytes.
-        if arg.is_string_pair_value() {
-            continue;
-        }
-        flatten_native_buf_arg(arg, &mut raw_vals);
-    }
-    // Mask values to unsigned range based on element size. For uint64, use
-    // BigInt-aware conversion to preserve values > i64::MAX.
-    let width = crate::value::value_buf::buf_elem_width(&cn);
-    let byte_vals: Vec<Value> = raw_vals
-        .into_iter()
-        .map(|v| match width {
-            8 => {
-                let u = match v.view() {
-                    ValueView::BigInt(n) => {
-                        use num_traits::ToPrimitive;
-                        n.as_ref().to_u64().unwrap_or(to_int(&v) as u64)
-                    }
-                    _ => to_int(&v) as u64,
-                };
-                Value::int(u as i64)
-            }
-            4 => Value::int(to_int(&v) as u32 as i64),
-            2 => Value::int(to_int(&v) as u16 as i64),
-            _ => Value::int(to_int(&v) as u8 as i64),
-        })
-        .collect();
-    // Normalize short buf/blob names to canonical forms.
-    let canonical_name = match cn.as_str() {
+/// The class a `Buf`/`Blob` name constructs: the short sized names are the
+/// parametric classes (`buf8` is `Buf[uint8]`).
+// Cost: O(|class_name|).
+pub(crate) fn canonical_buf_class(class_name: Symbol) -> Symbol {
+    match class_name.as_str() {
         "buf8" => crate::sym!("Buf[uint8]"),
         "buf16" => crate::sym!("Buf[uint16]"),
         "buf32" => crate::sym!("Buf[uint32]"),
@@ -58,85 +21,22 @@ pub(crate) fn build_native_buf_value(class_name: Symbol, args: &[Value]) -> Valu
         "blob32" => crate::sym!("Blob[uint32]"),
         "blob64" => crate::sym!("Blob[uint64]"),
         _ => class_name,
-    };
-    make_buf(canonical_name, byte_vals)
-}
-
-/// Flatten positional buffer constructor arguments recursively.  Raku's
-/// `Blob.new`/`Buf.new` accepts nested positional iterables produced by
-/// code such as `@pairs.map(*.list)`, which is how Data::MessagePack builds
-/// map payloads.  The old one-level flattening converted an inner list to
-/// its numeric element count instead of appending its bytes.
-fn flatten_native_buf_arg(value: &Value, out: &mut Vec<Value>) {
-    // An element of a `CArray[uint8]` slice is a slot reference
-    // (`Blob.new($carray[^4])`); the byte is the value it addresses.
-    if let Some(fetched) = crate::vm::vm_element_reference::fetch_element_ref(value) {
-        return flatten_native_buf_arg(&fetched, out);
-    }
-    match value.view() {
-        ValueView::Int(i) => out.push(Value::int(i)),
-        ValueView::Array(items, ..) => {
-            for item in items.iter() {
-                flatten_native_buf_arg(item, out);
-            }
-        }
-        ValueView::Seq(items) => {
-            for item in items.iter() {
-                flatten_native_buf_arg(item, out);
-            }
-        }
-        ValueView::Slip(items) => {
-            for item in items.iter() {
-                flatten_native_buf_arg(item, out);
-            }
-        }
-        ValueView::Range(start, end) => {
-            out.extend((start..=end).map(Value::int));
-        }
-        ValueView::RangeExcl(start, end) => {
-            out.extend((start..end).map(Value::int));
-        }
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
-            for item in buf_elems_or_empty(&attributes) {
-                flatten_native_buf_arg(&item, out);
-            }
-        }
-        ValueView::BigInt(_) => out.push(value.clone()),
-        _ => out.push(Value::int(to_int(value))),
     }
 }
 
-/// Build a `utf8`/`utf16` instance from `.new` arguments as pure data:
-/// flatten each argument into a code-unit sequence (no masking) and store it
-/// as the `bytes` attribute. Unlike `build_native_buf_value` this keeps the
-/// literal class name and drops arguments it cannot turn into code units
-/// (the interpreter's `utf8`/`utf16` arm did the same), so the two stay
-/// byte-identical.
-pub(crate) fn build_native_utf_value(class_name: Symbol, args: &[Value]) -> Value {
-    let elems: Vec<Value> = args
-        .iter()
-        .flat_map(|a| match a.view() {
-            ValueView::Int(i) => vec![Value::int(i)],
-            ValueView::Array(items, ..) => items.to_vec(),
-            ValueView::Seq(items) => items.to_vec(),
-            ValueView::Slip(items) => items.to_vec(),
-            ValueView::Range(start, end) => (start..=end).map(Value::int).collect(),
-            ValueView::RangeExcl(start, end) => (start..end).map(Value::int).collect(),
-            ValueView::Instance {
-                class_name: cn,
-                attributes: ia,
-                ..
-            } if crate::runtime::utils::is_buf_or_blob_class(cn.as_str()) => {
-                buf_elems_or_empty(&ia)
-            }
-            _ => vec![],
-        })
-        .collect();
-    make_buf(class_name, elems)
+impl Interpreter {
+    /// `Blob.new` (`Buf`, `utf8` and the sized names included): the elements
+    /// `args` give, encoded at the element type's width.
+    // Cost: O(n), n = elements.
+    pub(crate) fn build_native_buf_value(
+        &mut self,
+        class_name: Symbol,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let class = canonical_buf_class(class_name);
+        let elements = self.buf_new_elements(class.as_str(), args)?;
+        Ok(make_buf(class, elements))
+    }
 }
 
 /// Build a `Uni` value from `.new` arguments as pure data: flatten each

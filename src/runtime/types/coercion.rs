@@ -384,10 +384,10 @@ impl Interpreter {
         // integers (e.g. Crypt::RC4's `submethod TWEAK(Blob() :$key!)`)
         // needs the same construction `.new(@list)` already uses.
         if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(base_target) {
-            let coerced = crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(
+            let coerced = self.build_native_buf_value(
                 Symbol::intern(base_target),
                 std::slice::from_ref(&value),
-            );
+            )?;
             if self.type_matches_value(base_target, &coerced) {
                 return Ok(coerced);
             }

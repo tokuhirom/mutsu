@@ -58,7 +58,7 @@ impl NativeRefKind {
     /// The error rakudo raises for storing `v` where this kind of native
     /// integer is wanted, `None` for a value that is one (or for a `num`).
     // Cost: O(1); O(d) for a BigInt, d = its digits.
-    fn unbox_error(self, v: &Value) -> Option<RuntimeError> {
+    pub(crate) fn unbox_error(self, v: &Value) -> Option<RuntimeError> {
         let (what, of) = match self {
             Self::Int => ("integer", "a native int"),
             Self::UInt => ("unsigned integer", "an unsigned int"),
@@ -66,6 +66,12 @@ impl NativeRefKind {
         };
         if v.as_int().is_some() {
             return None;
+        }
+        // An allomorph (`<7>`) or an `Int` with a role mixed in.
+        if let ValueView::Mixin(inner, _) = v.view()
+            && super::buf_elements::is_int(&inner)
+        {
+            return self.unbox_error(&inner);
         }
         if let Some(error) = super::box_native::unbox_type_object_error(v, of) {
             return Some(error);
@@ -151,7 +157,7 @@ impl NativeRefKind {
 
     /// `v` as this kind's native value.
     // Cost: O(1) for a machine-word value; O(d), d = digits of a BigInt.
-    fn native(self, v: &Value) -> Value {
+    pub(crate) fn native(self, v: &Value) -> Value {
         match self {
             Self::Int => Value::int(crate::runtime::to_int(v)),
             Self::UInt => super::nqp_ops_native::uint64_value(v),

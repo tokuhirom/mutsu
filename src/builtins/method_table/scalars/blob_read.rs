@@ -295,7 +295,7 @@ fn subbuf_in(
 /// An `X::OutOfRange` naming the `subbuf` argument `what` (Rakudo's wording,
 /// its stray quote included).
 // Cost: O(1).
-fn subbuf_out_of_range(what: &str, got: i64, len: usize) -> RuntimeError {
+pub(crate) fn subbuf_out_of_range(what: &str, got: i64, len: usize) -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
     let range = format!("0..{len}");
     let msg = format!("{what} out of range. Is: {got}, should be in {range}");

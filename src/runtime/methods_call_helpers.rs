@@ -390,6 +390,7 @@ impl Interpreter {
 
     // Cost: O(n), n = the elements allocated.
     pub(crate) fn buf_allocate(
+        &mut self,
         class_name: Symbol,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
@@ -409,73 +410,17 @@ impl Interpreter {
                 ))
             })?;
         }
-        let fill_arg = args.get(1);
-        let byte_vals: Vec<Value> = if let Some(fill) = fill_arg {
-            match fill.view() {
-                ValueView::Int(n) => vec![Value::int(n); size],
-                ValueView::Array(items, ..) => {
-                    let pattern: Vec<Value> = items.to_vec();
-                    if pattern.is_empty() {
-                        vec![Value::int(0); size]
-                    } else {
-                        (0..size)
-                            .map(|i| pattern[i % pattern.len()].clone())
-                            .collect()
-                    }
+        let byte_vals = match args.get(1) {
+            Some(fill) => {
+                let class = super::methods_object_native_ctors_buf_num::canonical_buf_class(class_name);
+                let pattern = self.buf_fill_pattern(class.as_str(), fill)?;
+                if pattern.is_empty() {
+                    vec![Value::int(0); size]
+                } else {
+                    pattern.iter().cycle().take(size).cloned().collect()
                 }
-                ValueView::Seq(items) => {
-                    let pattern: Vec<Value> = items.to_vec();
-                    if pattern.is_empty() {
-                        vec![Value::int(0); size]
-                    } else {
-                        (0..size)
-                            .map(|i| pattern[i % pattern.len()].clone())
-                            .collect()
-                    }
-                }
-                ValueView::Slip(items) => {
-                    let pattern: Vec<Value> = items.to_vec();
-                    if pattern.is_empty() {
-                        vec![Value::int(0); size]
-                    } else {
-                        (0..size)
-                            .map(|i| pattern[i % pattern.len()].clone())
-                            .collect()
-                    }
-                }
-                ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
-                    // Extract bytes from Buf/Blob instance and cycle them
-                    let pattern: Vec<Value> =
-                        crate::value::value_buf::buf_elems_or_empty(&attributes);
-                    if pattern.is_empty() {
-                        vec![Value::int(0); size]
-                    } else {
-                        (0..size)
-                            .map(|i| pattern[i % pattern.len()].clone())
-                            .collect()
-                    }
-                }
-                ValueView::Str(_) => {
-                    // String arguments are not valid for Blob.allocate
-                    let msg =
-                        "Type check failed in assignment; expected Int but got Str".to_string();
-                    let mut ex_attrs = std::collections::HashMap::new();
-                    ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    ex_attrs.insert("got".to_string(), fill.clone());
-                    ex_attrs.insert("expected".to_string(), Value::str("Int".to_string()));
-                    let exception = Value::make_instance(crate::sym!("X::TypeCheck"), ex_attrs);
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(exception));
-                    return Err(err);
-                }
-                _ => vec![fill.clone(); size],
             }
-        } else {
-            vec![Value::int(0); size]
+            None => vec![Value::int(0); size],
         };
         Ok(crate::value::value_buf::make_buf(class_name, byte_vals))
     }
