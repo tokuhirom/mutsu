@@ -222,6 +222,13 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
+        if target.is_seq_value() {
+            return if end_read {
+                None
+            } else {
+                self.list_view_count(method, method_sym)
+            };
+        }
         let plain_array = matches!(
             target.view(),
             ValueView::Array(_, kind) if !kind.is_lazy()
@@ -249,6 +256,45 @@ impl Interpreter {
         self.dispatch.method_dispatch_pure = true;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "native");
         Some(native_result)
+    }
+
+    /// [`Self::try_array_count_lane`]'s `.elems` / `.end` on a List that still
+    /// reads its elements from a Seq's core (`@a.map(...).List`): pull what is
+    /// left, as the full path does (`consume_seq_for_call`), and run the
+    /// native row. That path cost ~18k instructions per call, the receiver
+    /// probes in between knowing only a stored List (#23156).
+    // Cost: O(1) to decline or once the elements are read; else their pull.
+    #[inline(never)]
+    fn list_view_count(
+        &mut self,
+        method: &str,
+        method_sym: crate::symbol::Symbol,
+    ) -> Option<Result<Value, RuntimeError>> {
+        use crate::value::SeqView;
+        let target = self.stack.last()?;
+        let ValueView::Seq(body) = target.view() else {
+            return None;
+        };
+        if !matches!(body.view(), SeqView::List | SeqView::ItemList)
+            || body.is_lazy()
+            || self.types.wrap_chains_may_reach(target)
+        {
+            return None;
+        }
+        let target = target.clone();
+        if self.native_lever_a_user_override_sym(&target, method_sym) {
+            return None;
+        }
+        self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.set_pending_call_arg_sources(None);
+        let target = match self.consume_seq_for_call(target, method, &mut [], false) {
+            Ok(target) => target,
+            Err(e) => return Some(Err(e)),
+        };
+        let answer = self.try_native_method(&target, method_sym, &[])?;
+        self.dispatch.method_dispatch_pure = true;
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "list-view-count");
+        Some(answer)
     }
 
     /// `Type.HOW` / `Type.WHAT` (unquoted, no arguments) on a type object or an
