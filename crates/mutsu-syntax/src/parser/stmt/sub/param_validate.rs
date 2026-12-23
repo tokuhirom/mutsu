@@ -628,6 +628,17 @@ pub fn placeholder_signature_exception(
         .map(|exception| *exception)
 }
 
+/// [`placeholder_overrides_signature_error`] for a pointy block. Its `@_` and
+/// `%_` can be those of the code around it, which is known once the unit is
+/// parsed (`crate::ast::stray_placeholders`).
+// Cost: O(n), n = size of the body.
+pub fn placeholder_overrides_pointy_error(
+    body: &[Stmt],
+    param_defs: &[ParamDef],
+) -> Option<PError> {
+    overriding_placeholder_error(body, param_defs, |ph| matches!(ph, "@_" | "%_"))
+}
+
 /// If a routine body uses a placeholder variable (`$^x`, `@_`, `$:named`, ...)
 /// that is not captured by a nested signature-capable block, build the fatal
 /// `X::Signature::Placeholder` error. The placeholder is reported with its
@@ -639,6 +650,19 @@ pub fn placeholder_signature_exception(
 pub fn placeholder_overrides_signature_error(
     body: &[Stmt],
     param_defs: &[ParamDef],
+) -> Option<PError> {
+    overriding_placeholder_error(
+        body,
+        param_defs,
+        super::outer_slurpy::outer_declares_implicit_slurpy,
+    )
+}
+
+// Cost: O(n), n = size of the body.
+fn overriding_placeholder_error(
+    body: &[Stmt],
+    param_defs: &[ParamDef],
+    is_outer: impl Fn(&str) -> bool,
 ) -> Option<PError> {
     // `$^X`, `$^O`, ... (a sigil, a caret, then a single uppercase ASCII letter)
     // are Perl 5 special variables, not Raku placeholders, so they never
@@ -661,9 +685,7 @@ pub fn placeholder_overrides_signature_error(
         if let Some(ph) = crate::ast::collect_unattached_placeholders(std::slice::from_ref(stmt))
             .into_iter()
             .find(|ph| {
-                !declared.contains(ph.as_str())
-                    && !is_perl5_caret_special(ph)
-                    && !super::outer_slurpy::outer_declares_implicit_slurpy(ph)
+                !declared.contains(ph.as_str()) && !is_perl5_caret_special(ph) && !is_outer(ph)
             })
         {
             let message = format!(

@@ -474,9 +474,6 @@ impl Interpreter {
         if params.is_empty() || params.iter().any(|p| unjudged(p) || optional_named(p)) {
             return false;
         }
-        if params.iter().any(|p| p.named && p.required) {
-            return true;
-        }
         let positional: Vec<&ParamDef> = params
             .iter()
             // `*%h` takes named arguments only (`double_slurpy` is `**@a`).
@@ -485,6 +482,11 @@ impl Interpreter {
         // `*@a`, `+@a` and `|c` take any number of positionals.
         let takes_many = |p: &ParamDef| p.slurpy || p.onearg;
         let slurpy = positional.iter().any(|p| takes_many(p));
+        // rakudo leaves a missing required named argument to the binder when
+        // the signature takes any number of positionals (`*@a`, `|c`).
+        if !slurpy && params.iter().any(|p| p.named && p.required) {
+            return true;
+        }
         let fixed: Vec<&ParamDef> = positional
             .iter()
             .copied()

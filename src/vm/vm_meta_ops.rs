@@ -254,6 +254,12 @@ impl Interpreter {
         // Strip the trailing `=` to get the base op (`+=` -> `+`, `min=` -> `min`),
         // and decode its shape once for every pair below.
         let base_op = &op[..op.len() - 1];
+        // `XR-=`: the compiler swapped the operands, and `right`, written
+        // first, varies slowest.
+        let (base_op, swapped) = match base_op.strip_prefix('R') {
+            Some(base) => (base, true),
+            None => (base_op, false),
+        };
         let op_shape = crate::compiled_operator::InfixShape::lower_assigning(base_op);
         // `X=` / `Z=`: each pair stores the right value itself.
         let plain = base_op.is_empty();
@@ -277,7 +283,19 @@ impl Interpreter {
 
         // Per-op assignment results, in evaluation order.
         let mut results: Vec<Value> = Vec::new();
-        if meta == MetaKind::Cross {
+        if meta == MetaKind::Cross && swapped {
+            for r in &right_list {
+                for cell in left_cells.iter_mut() {
+                    let v = if plain {
+                        r.clone()
+                    } else {
+                        self.eval_infix_shape(op_shape.as_ref(), cell, r)?
+                    };
+                    *cell = v.clone();
+                    results.push(v);
+                }
+            }
+        } else if meta == MetaKind::Cross {
             // Cross: left index slowest, so all right values accumulate into the
             // first left cell before advancing to the next.
             for cell in left_cells.iter_mut() {
