@@ -1377,6 +1377,20 @@ impl Interpreter {
             self.stack.push(slot_val.clone());
             return;
         }
+        // A `$` variable of this frame is a Scalar whatever it holds
+        // (`-> $a { my $x = $a; $x }` called with a List or an object,
+        // #23246). A sigilless name lives under its term key, and a `$` bound
+        // to a bare aggregate (`my $x := [1, 2]`) has no Scalar of its own.
+        if source_name != "_"
+            && Self::is_dollar_variable_name(&source_name)
+            && slot_hint.is_some_and(|hint| code.locals.get(hint as usize) == Some(&source_name))
+            && crate::vm::vm_run_loop::topic_holds_scalar(&inner)
+        {
+            let cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
+            self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
+            self.stack.push(cell);
+            return;
+        }
         if matches!(inner.view(), ValueView::Hash(..))
             || matches!(inner.view(), ValueView::Array(_, kind) if kind.is_real_array())
         {
@@ -1415,6 +1429,13 @@ impl Interpreter {
         let cell = current.into_descalarized().into_container_ref();
         self.set_env_with_main_alias_sym(&source_name, Some(name), cell.clone());
         self.stack.push(cell);
+    }
+
+    /// Whether the storage name `name` is a plain `$` variable's: the `$` is
+    /// not part of it, and every other kind of variable keeps a mark.
+    // Cost: O(1).
+    fn is_dollar_variable_name(name: &str) -> bool {
+        name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.starts_with("__")
     }
 
     /// Validate and coerce a value for native integer type assignment.
