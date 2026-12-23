@@ -4251,7 +4251,9 @@ impl Interpreter {
                         )
                     })
                 {
-                    return Err(RuntimeError::assignment_ro_value(inner.descalarize().clone()));
+                    return Err(RuntimeError::assignment_ro_value(
+                        inner.descalarize().clone(),
+                    ));
                 }
                 // ADR-0067 slice 4: an `is rw` accessor handed back the element's
                 // LOCATION. Descend into it and store there, instead of falling

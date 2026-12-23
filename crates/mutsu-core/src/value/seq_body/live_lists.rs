@@ -143,7 +143,8 @@ pub fn hand_over_copy(node: &Gc<ArrayData>) {
     }
     let addr = Gc::as_ptr(node) as usize;
     if LISTS.with(|lists| lists.borrow().iter().any(|(at, _)| *at == addr)) {
-        let copy = Value::array_with_kind(Gc::new((**node).clone()), crate::value::ArrayKind::Array);
+        let copy =
+            Value::array_with_kind(Gc::new((**node).clone()), crate::value::ArrayKind::Array);
         hand_over(node, &copy);
     }
 }
