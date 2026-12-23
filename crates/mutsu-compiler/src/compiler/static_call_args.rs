@@ -54,9 +54,11 @@ impl Compiler {
     /// string interpolation, or the result of an arithmetic, string or
     /// comparison operator. `false` only means that it is not certain.
     // Cost: O(d), d = parentheses around the argument.
-    fn is_bare_value_arg(arg: &Expr) -> bool {
+    fn is_bare_value_arg(mut arg: &Expr) -> bool {
+        while let Expr::Grouped(inner) = arg {
+            arg = inner;
+        }
         match arg {
-            Expr::Grouped(inner) => Self::is_bare_value_arg(inner),
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => matches!(
                 v.view(),
                 crate::ast::LitView::Int(_)

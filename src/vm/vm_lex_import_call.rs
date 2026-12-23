@@ -115,7 +115,7 @@ impl Interpreter {
             static_arg_types, ..
         }) = code.ops.get(call_ip)
         {
-            self.call_site_bare_args = static_arg_types.bare_args();
+            self.dispatch.call_site_bare_args = static_arg_types.bare_args();
         }
         let binding = match target {
             crate::runtime::lexical_imports::LexicalImport::Code(value) => {

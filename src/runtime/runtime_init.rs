@@ -106,7 +106,6 @@ impl Interpreter {
             test_pending_callsite_line: None,
             nqp_arg_scratch: Vec::new(),
             cur_source_line: 1,
-            call_site_bare_args: false,
             thread_spawn_origin: None,
             args_scratch_pool: Vec::new(),
             block_stack: Vec::new(),

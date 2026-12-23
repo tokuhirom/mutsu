@@ -1996,7 +1996,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_function_dispatch();
         // Read before anything below can make another call.
-        let bare_slurpy = self.call_site_bare_args;
+        let bare_slurpy = self.dispatch.call_site_bare_args;
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
             return Err(RuntimeError::new(
@@ -2112,7 +2112,7 @@ impl Interpreter {
         if let CodeVarBinding::Upvalue(index) = binding
             && self.family_dispatcher_is_current(code, name_idx, index)
         {
-            let static_arg_types = if self.call_site_bare_args {
+            let static_arg_types = if self.dispatch.call_site_bare_args {
                 StaticArgTypes::NONE.with_bare_args()
             } else {
                 StaticArgTypes::NONE
@@ -2129,7 +2129,7 @@ impl Interpreter {
         }
         crate::vm::vm_stats::record_function_dispatch();
         // Read before anything below can make another call.
-        let bare_slurpy = self.call_site_bare_args;
+        let bare_slurpy = self.dispatch.call_site_bare_args;
         if let CodeVarBinding::Local(slot) = binding
             && arity == 2
             && arg_sources_idx.is_none()

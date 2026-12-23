@@ -1113,7 +1113,7 @@ impl Interpreter {
         (skip_constraint_recheck, caller_topic_readonly): (bool, bool),
     ) -> Result<Vec<(String, String)>, RuntimeError> {
         // Read before anything the bind runs can make another call.
-        let bare_args = self.call_site_bare_args;
+        let bare_args = self.dispatch.call_site_bare_args;
         self.bind_function_args_values_inner(
             param_defs,
             params,

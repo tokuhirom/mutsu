@@ -8325,7 +8325,7 @@ impl Interpreter {
     #[inline]
     pub(crate) fn sync_source_line(&mut self, code: &CompiledCode, ip: usize) {
         let (line, bare_args) = code.line_and_bare_args_at(ip);
-        self.call_site_bare_args = bare_args;
+        self.dispatch.call_site_bare_args = bare_args;
         if let Some(line) = line {
             self.cur_source_line = line;
         }
