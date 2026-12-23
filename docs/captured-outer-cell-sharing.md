@@ -306,12 +306,12 @@ and the smartmatch's slot-restore keeps the same cell.
 ### 7.1e ✅ Slice 1.9 (DONE, session 43) = captured-outer scalar write in `X`-cross metaop thunks (`cross-metaops` subtest 2)
 
 `Nil Xorelse ($t = $_,)` (`X` cross meta over a short-circuit op) compiles the RHS into an **immediately-invoked thunk**
-`__mutsu_cross_shortcircuit("orelse", Nil, AnonSub{$t=$_})`. A closure passed as a call arg is treated as non-escaping by
+`__mutsu_metaop_shortcircuit("orelse", Nil, AnonSub{$t=$_})`. A closure passed as a call arg is treated as non-escaping by
 the escape analysis → `box_captured_lexicals` does not box it → the thunk's captured-outer write (`$t`) does not reach the
 caller slot when OFF. **Solved by precise-writeback, not cell-ification** (same shape as slice 1.6's lazy-map/gather/subst):
 `builtin_cross_shortcircuit` pushes the thunk's `compiled_code.free_var_writes` onto `pending_rw_writeback_sources` via
 `record_eager_block_free_var_writeback` after thunk execution (only when `thunk_ran`) → the call-site of
-`__mutsu_cross_shortcircuit` drains with the existing `apply_pending_rw_writeback`.
+`__mutsu_metaop_shortcircuit` drains with the existing `apply_pending_rw_writeback`.
 **Ungated (works both ON/OFF, idempotent with reconcile)**. pin=`t/cross-metaop-thunk-captured-writeback-coherence.t`
 (6; Xorelse/Xandthen/Xor; PASSES both ON/OFF). make test, no regressions. OFF survey 17→16.
 **Note (separate out-of-scope bugs)**: (1) the list-iteration count of `(1,2,3) Xandthen (...)` (raku=3, mutsu=2) is a separate
@@ -407,7 +407,7 @@ evaluate the thunk via `builtin_zip_shortcircuit_topic` (builtins_feed.rs:299) /
 `builtin_cross_shortcircuit` (slice 1.9, X-cross) **they did not record captured-outer writes** = an immediately-invoked
 closure the escape analysis does not box → only blanket reconcile was carrying it. Fix = both functions call
 `record_eager_block_free_var_writeback(&code, &params)` after thunk execution, pushing to pending → the
-`apply_pending_rw_writeback` at the `__mutsu_zip_shortcircuit*` call site drains (same shape as X-cross). ON is an idempotent
+`apply_pending_rw_writeback` at the `__mutsu_metaop_shortcircuit` call site drains (same shape as X-cross). ON is an idempotent
 superset = byte-identical.
 pin=`t/zip-shortcircuit-topic-writeback-coherence.t` (5; Zandthen/Zorelse topicalize + increment; PASSES both ON/OFF).
 make test 9769. `S03-metaops/zip.t` PASSES ON/OFF (**1 file** cleared from the OFF survey).
