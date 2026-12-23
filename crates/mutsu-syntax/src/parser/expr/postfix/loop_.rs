@@ -13,8 +13,8 @@ use super::dot_assign::{
 };
 use super::helpers::{
     colonpair_adverb_follows, extract_negative_literal, extract_range_negative_end,
-    is_angle_subscript_key_char, make_negative_subscript_error, reject_modified_non_identifier,
-    reject_mop_macro_misuse,
+    is_angle_subscript_key_char, make_negative_subscript_error, postfix_may_be_declared,
+    reject_modified_non_identifier, reject_mop_macro_misuse, reject_undeclared_postfix,
 };
 use crate::ast::{Expr, HyperSliceAdverb, Stmt};
 use crate::parser::expr::operators::{
@@ -78,11 +78,12 @@ pub fn without_pending_prefix<T>(f: impl FnOnce() -> T) -> T {
     with_pending_prefix_level(None, f)
 }
 
-/// `race(5)` where the program declares its own `sub race`: a call of that routine,
-/// not the statement prefix (`lazy`, `hyper`, `race` and `eager` are not core routines).
-// Cost: O(1) registry lookup.
-fn user_sub_called_with_parens(input: &str, name: &str) -> bool {
-    input[name.len()..].starts_with('(') && crate::parser::stmt::simple::is_user_declared_sub(name)
+/// `lazy(...)`: a parenthesis right after a prefix word makes it a call of a
+/// routine of that name, which only a declaration of the user's provides
+/// (#23324).
+// Cost: O(1).
+fn called_with_parens(input: &str, name: &str) -> bool {
+    input[name.len()..].starts_with('(')
 }
 
 /// Parse the operand of a `lazy`/`eager`/`hyper` statement prefix: like
@@ -545,7 +546,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         && input.starts_with("lazy")
         && !is_ident_char(input.as_bytes().get(4).copied())
         && !crate::parser::helpers::continues_with_apostrophe_ident(&input[4..])
-        && !user_sub_called_with_parens(input, "lazy")
+        && !called_with_parens(input, "lazy")
         && !crate::parser::primary::ident::predicates::declared_term_shadows_prefix(
             "lazy",
             &input[4..],
@@ -598,7 +599,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     if !names_a_pair_key
         && input.starts_with("hyper")
         && !is_ident_char(input.as_bytes().get(5).copied())
-        && !user_sub_called_with_parens(input, "hyper")
+        && !called_with_parens(input, "hyper")
         && !crate::parser::primary::ident::predicates::declared_term_shadows_prefix(
             "hyper",
             &input[5..],
@@ -629,7 +630,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     if !names_a_pair_key
         && input.starts_with("race")
         && !is_ident_char(input.as_bytes().get(4).copied())
-        && !user_sub_called_with_parens(input, "race")
+        && !called_with_parens(input, "race")
         && !crate::parser::primary::ident::predicates::declared_term_shadows_prefix(
             "race",
             &input[4..],
@@ -659,7 +660,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     if !names_a_pair_key
         && input.starts_with("eager")
         && !is_ident_char(input.as_bytes().get(5).copied())
-        && !user_sub_called_with_parens(input, "eager")
+        && !called_with_parens(input, "eager")
         && !crate::parser::primary::ident::predicates::declared_term_shadows_prefix(
             "eager",
             &input[5..],
@@ -1907,6 +1908,9 @@ fn postfix_expr_loop_from<'a>(
             if let Some((op, len)) = parse_custom_postfix_operator(r) {
                 let after = &r[len..];
                 if is_postfix_operator_boundary(after) {
+                    if !postfix_may_be_declared(&op) {
+                        return Err(PError::malformed("postfix call"));
+                    }
                     expr = Expr::Call {
                         name: Symbol::intern(&format!("postfix:<{op}>")),
                         args: vec![expr],
@@ -3381,9 +3385,12 @@ fn postfix_expr_loop_from<'a>(
         {
             let after = &rest[len..];
             if is_postfix_operator_boundary(after) {
-                expr = user_postfix_call(&format!("postfix:<{op}>"), expr);
-                rest = after;
-                continue;
+                if postfix_may_be_declared(&op) {
+                    expr = user_postfix_call(&format!("postfix:<{op}>"), expr);
+                    rest = after;
+                    continue;
+                }
+                reject_undeclared_postfix(rest)?;
             }
         }
 

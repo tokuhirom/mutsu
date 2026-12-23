@@ -2235,12 +2235,7 @@ fn is_forced_outer_scalar_param(cc: &CompiledCode, sym: crate::symbol::Symbol) -
 
 /// Extract nominal type from a coercion-type string (e.g. `"Bool(Mu)"` → `"Mu"`).
 fn nominal_type_for_closure(tc: &str) -> &str {
-    if let Some(inner_start) = tc.find('(')
-        && tc.ends_with(')')
-    {
-        return &tc[inner_start + 1..tc.len() - 1];
-    }
-    tc
+    crate::type_smiley::split_coercion(tc).map_or(tc, |(_, source)| source)
 }
 
 /// Whether a captured free variable's binding CHANGED across a closure call,

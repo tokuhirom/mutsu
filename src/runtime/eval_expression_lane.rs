@@ -168,9 +168,10 @@ impl Interpreter {
         let frame = self.enter_lane_unit();
         let compiled = self.compile_lane_unit(stmts);
         let ran = compiled.map(|(code, fns)| {
-            self.push_eval_caller_frames();
+            let through_caller = std::mem::take(&mut self.module.eval_through_caller);
+            self.push_eval_caller_frames(through_caller);
             let ran = self.run_lane_code(&code, &fns);
-            self.pop_eval_caller_frames();
+            self.pop_eval_caller_frames(through_caller);
             ran
         });
         self.leave_lane_unit(frame);

@@ -10,11 +10,11 @@ use Test;
 plan 10;
 
 # Value coercion (warnings quieted; the warning itself is checked below).
-is quietly(sprintf("%d", Int)),      "0",        '%d on Int -> 0';
-is quietly(sprintf("%f", Int)),      "0.000000", '%f on Int -> 0.000000';
-is quietly(sprintf("%x", Str)),      "0",        '%x on Str -> 0';
-is quietly(sprintf("%e", Int)),      "0.000000e+00", '%e on Int -> exponent form';
-is quietly(sprintf("%d|%d", Int, 5)),"0|5",      'mixed type-object / value';
+is (quietly sprintf("%d", Int)),      "0",        '%d on Int -> 0';
+is (quietly sprintf("%f", Int)),      "0.000000", '%f on Int -> 0.000000';
+is (quietly sprintf("%x", Str)),      "0",        '%x on Str -> 0';
+is (quietly sprintf("%e", Int)),      "0.000000e+00", '%e on Int -> exponent form';
+is (quietly sprintf("%d|%d", Int, 5)),"0|5",      'mixed type-object / value';
 
 # Concrete values are unaffected (and do NOT warn).
 is sprintf("%d", 42),   "42", 'concrete Int still renders';

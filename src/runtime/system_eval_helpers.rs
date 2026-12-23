@@ -131,13 +131,16 @@ impl Interpreter {
             if key.with_str(is_operator_routine_name) {
                 seen.insert(key.resolve());
             }
-            // `my &term:<•> = { ... }`.
-            if let Some(term) = key.with_str(|k| {
-                k.strip_prefix('&').filter(|k| k.starts_with("term:<")).map(str::to_string)
-            }) {
-                seen.insert(term);
-            }
         }
+        // `my &postfix:<§> = { ... }`, in this frame or one around it.
+        seen.extend(
+            self.env
+                .visible_user_keys_where(|key| {
+                    key.strip_prefix('&').is_some_and(is_operator_routine_name)
+                })
+                .iter()
+                .map(|key| key[1..].to_string()),
+        );
         // Also include operators imported via `use Module` at runtime. This
         // captures prefix/infix/postfix operators declared with `is export`
         // in loaded modules, without exposing non-exported subs.

@@ -2,39 +2,38 @@ use Test;
 
 plan 10;
 
-# EVAL runs the compiled unit behind two intermediate caller frames (rakudo:
-# the EVAL multi candidate and its proto), so from EVAL'd mainline code the
-# scope that invoked EVAL is reached at CALLER::CALLER::CALLER::, and the
-# first two hops see frames with no user lexicals. A CALLER:: lookup that
+# EVAL runs the compiled unit behind its own frame, so from EVAL'd mainline
+# code the scope that invoked EVAL is reached at CALLER::CALLER::, and the
+# first hop sees a frame with no user lexicals. A CALLER:: lookup that
 # misses (unknown name, or walking past the top of the stack) yields Nil
 # quietly; only a symbol that is present but not dynamic throws
-# X::Caller::NotDynamic. All pinned against rakudo (tmp/otf-eval probes,
-# 2026-07-12).
+# X::Caller::NotDynamic. All pinned against rakudo 2026.11, where `EVAL $s`
+# has one frame fewer than `$s.EVAL` (#23341).
 
 # depth 1 = EVAL's own frame: the invoking sub's lexicals are invisible.
 sub d1() { my $z = 11; EVAL '(CALLER::<$z>).raku' }
 is d1(), 'Nil', 'EVAL CALLER:: does not see the invoking scope at depth 1';
 
-sub d2() { my $z = 11; EVAL '(CALLER::CALLER::<$z>).raku' }
-is d2(), 'Nil', 'EVAL CALLER::CALLER:: is still inside the EVAL frames';
+sub d2() { my $z = 11; '(CALLER::CALLER::<$z>).raku'.EVAL }
+is d2(), 'Nil', '.EVAL CALLER::CALLER:: is still inside the EVAL frames';
 
-# depth 3 reaches the sub that invoked EVAL.
-sub d3-dyn() { my $*dz = 17; EVAL 'CALLER::CALLER::CALLER::<$*dz>' }
-is d3-dyn(), 17, 'EVAL depth 3 reaches the invoking sub (dynamic var)';
+# depth 2 reaches the sub that invoked EVAL.
+sub d2-dyn() { my $*dz = 17; EVAL 'CALLER::CALLER::<$*dz>' }
+is d2-dyn(), 17, 'EVAL depth 2 reaches the invoking sub (dynamic var)';
 
-throws-like { my $z = 11; $z++; EVAL 'CALLER::CALLER::CALLER::<$z>' },
+throws-like { my $z = 11; $z++; EVAL 'CALLER::CALLER::<$z>' },
     X::Caller::NotDynamic, symbol => '$z',
-    'EVAL depth 3 non-dynamic lexical of the invoking scope throws';
+    'EVAL depth 2 non-dynamic lexical of the invoking scope throws';
 
-sub d4() { my $*dz = 17; EVAL '(CALLER::CALLER::CALLER::CALLER::<$*dz>).raku' }
-is d4(), 'Nil', 'EVAL depth 4 walks past the invoking sub';
+sub d3() { my $*dz = 17; EVAL '(CALLER::CALLER::CALLER::<$*dz>).raku' }
+is d3(), 'Nil', 'EVAL depth 3 walks past the invoking sub';
 
 # EVAL invoked from mainline: same frame layout.
 my $*md = 42;
-is EVAL('CALLER::CALLER::CALLER::<$*md>'), 42,
-    'EVAL from mainline reaches mainline dynamics at depth 3';
-is EVAL('(CALLER::CALLER::CALLER::CALLER::<$*md>).raku'), 'Nil',
-    'EVAL from mainline: depth 4 walks past the top quietly';
+is EVAL('CALLER::CALLER::<$*md>'), 42,
+    'EVAL from mainline reaches mainline dynamics at depth 2';
+is EVAL('(CALLER::CALLER::CALLER::<$*md>).raku'), 'Nil',
+    'EVAL from mainline: depth 3 walks past the top quietly';
 
 # Non-EVAL CALLER:: misses are quiet Nil, not errors.
 sub nf-angle() { (CALLER::<$nosuchvar>).raku }

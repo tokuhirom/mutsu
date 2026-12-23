@@ -1131,6 +1131,8 @@ impl Compiler {
                     .and_then(|tc| self.shadowed_core_type_constraint(tc))
                     .map(Some);
                 let type_constraint = shadowed_core_constraint.as_ref().unwrap_or(type_constraint);
+                let named_coercion = Self::named_coercion_constraint(type_constraint);
+                let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                 // ADR-0061: `my $self` declares the reserved lexical key, unless
                 // this routine's signature already declares a `$self` parameter
                 // (a redeclaration, which then shares that parameter's binding).
@@ -3574,6 +3576,7 @@ impl Compiler {
                             positionals,
                         });
                     }
+                    self.fatalize_element_topic(topic);
                     topic_readonly = false;
                     tagged_source = false;
                 } else {
@@ -3874,11 +3877,12 @@ impl Compiler {
                     // `Push`, not `ReturnViaTopic`: routing the trailing value
                     // through `SetTopic` would clobber the topic a LEAVE
                     // phaser reads (`given open $path { LEAVE .close; ... }`).
-                    self.compile_phaser_block_scope(body, PhaserBlockResult::Push);
+                    self.compile_unhoisted_phaser_block(body, PhaserBlockResult::Push);
                 } else if Self::has_catch_or_control(body) {
                     // Like every other `given` body, the implicit try nets the
                     // body's value (`stmt_nets_a_stack_value`): a non-final
                     // statement pops it, a final one is the routine's value.
+                    self.next_try_is_block = true;
                     self.compile_implicit_try(body);
                 } else {
                     // A `my $*x` of a `given`/`with` body shadows the enclosing
@@ -3902,10 +3906,9 @@ impl Compiler {
                         &scoped_body
                     } else {
                         // ADR-20766: the body's own routines may be frame
-                        // lexicals of this block. It hoists nothing, so its
-                        // routines are noted here.
+                        // lexicals of this block, and the whole body sees them.
                         if !*is_statement_modifier {
-                            self.begin_block_lexical_routines(body);
+                            self.hoist_sub_decls(body, true);
                         }
                         body
                     };
@@ -3966,6 +3969,9 @@ impl Compiler {
                 // execution, so its own `state` restarts each time -- see
                 // `OpCode::ResetStateLocals`. A statement-modifier `when` has no
                 // block of its own.
+                if !*is_statement_modifier {
+                    self.hoist_sub_decls(body, true);
+                }
                 let state_reset = self.emit_branch_state_reset(body, *is_statement_modifier);
                 // ADR-0048 D3: a `when` body is a Block raku invokes with ZERO
                 // arguments (`{ when 5 { $^c } }.arity` is 0), so any placeholder
@@ -4017,9 +4023,13 @@ impl Compiler {
                     })
                 });
                 let saved_scope = self.push_dynamic_scope_lexical();
+                if !Self::has_catch_or_control(body) {
+                    self.hoist_sub_decls(body, true);
+                }
                 // Like a `when` body: a re-cloned block, so its `state` restarts.
                 let state_reset = self.emit_nested_block_state_reset(body);
                 if Self::has_catch_or_control(body) {
+                    self.next_try_is_block = true;
                     self.compile_implicit_try(body);
                     self.code.emit(OpCode::Pop);
                 } else if Self::has_inline_scope_phasers(body) {

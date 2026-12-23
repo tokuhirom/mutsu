@@ -270,18 +270,26 @@ fn empty_what(interp: &Interpreter, name: Option<&str>) -> String {
 
 /// Check `values` against the array's element type: the container's own
 /// metadata first, then (for an `@` variable only, since a scalar's constraint
-/// is the variable's, not the elements') the variable's declaration.
+/// is the variable's, not the elements') the variable's declaration. Answers
+/// the values to store, which a coercion type converts.
 // Cost: O(v) type checks, v = values.
-pub(super) fn check_element_types(
+pub(super) fn checked_elements(
     interp: &mut Interpreter,
     name: Option<&str>,
     target: &Value,
-    values: &[Value],
-) -> Result<(), RuntimeError> {
+    values: Vec<Value>,
+) -> Result<Vec<Value>, RuntimeError> {
     match name {
         Some(name) if name.starts_with('@') => {
-            interp.check_container_element_types(name, target, values)
+            interp.check_container_element_types(name, target, &values)?
         }
-        _ => interp.check_array_value_element_types(target, values),
+        _ => interp.check_array_value_element_types(target, &values)?,
+    }
+    match target.view() {
+        ValueView::Array(items, _) => match items.value_type.as_deref() {
+            Some(ty) => interp.coerced_elements(ty, values),
+            None => Ok(values),
+        },
+        _ => Ok(values),
     }
 }

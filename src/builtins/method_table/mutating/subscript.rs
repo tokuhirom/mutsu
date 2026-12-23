@@ -134,13 +134,14 @@ fn assigned_hash_value(
             },
         );
     }
-    if let Some(value_type) = data.value_type.as_deref()
-        && !interp.declared_type_accepts(value_type, &value)?
-    {
+    let Some(value_type) = data.value_type.as_deref() else {
+        return Ok(value);
+    };
+    if !interp.declared_type_accepts(value_type, &value)? {
         let name = interp.hash_binding_name(&data);
         return Err(interp.type_check_element_failure(&name, value_type, &value));
     }
-    Ok(value)
+    interp.coerced_element(value_type, value)
 }
 
 /// `Hash.DELETE-KEY($key)`: remove the pair and answer what it held (the hash's

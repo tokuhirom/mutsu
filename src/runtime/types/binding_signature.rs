@@ -810,7 +810,9 @@ impl Interpreter {
                 // `::?CLASS` / `::?ROLE` / `::(expr)`: reported as a capture by
                 // `captured_type_name` and already bound above. They are no
                 // nominal check, so skip the arms below as they always have.
-            } else if let Some((target, source)) = parse_coercion_type(&resolved_constraint) {
+            } else if !pd.name.starts_with(['@', '%'])
+                && let Some((target, source)) = parse_coercion_type(&resolved_constraint)
+            {
                 // Coercion type: check source type if specified, then coerce.
                 let display = param_display_name(pd);
                 value = self

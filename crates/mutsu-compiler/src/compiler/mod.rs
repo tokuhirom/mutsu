@@ -1277,6 +1277,11 @@ pub struct Compiler {
     /// fatal scope, by the expression or statement that consumes the operand,
     /// and drained when the operand is compiled.
     fatalize_exempt: Vec<usize>,
+    /// The indices (by address) of the positional subscripts being compiled
+    /// in a fatal scope whose spelling does not tell a slice from one element,
+    /// each with the local that records which it is
+    /// (`OpCode::NoteSliceIndex`).
+    fatal_slice_indices: Vec<(usize, u32)>,
     /// ADR-8751 stage 1: the lexical import set ids of the `use`-blocks
     /// enclosing the code being compiled, outermost first. A bareword call
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
@@ -2309,6 +2314,13 @@ pub struct Compiler {
     /// consumes it so the emitted `TryCatch` is marked as a bare-block
     /// callframe. Other `compile_try` callers (e.g. `try { }`) leave it false.
     next_try_is_bare_block: bool,
+    /// Set before an implicit try region that is the whole body of a block (a
+    /// bare block, a branch), which then owns the routines and lexical types
+    /// the body declares. A routine's or unit's body has a scope already.
+    next_try_is_block: bool,
+    /// Set before a phaser block scope that hoists its own routines
+    /// ([`Self::compile_unhoisted_phaser_block`]).
+    next_phaser_scope_hoists: bool,
     /// The next `try` region is the initializer of a scalar declaration
     /// (`my $x = try %*DYN`): a bare container read in its tail whose Failure it
     /// caught yields an undefined `Any`, not the Failure (rakudo; Red).
@@ -2514,6 +2526,7 @@ impl Compiler {
             fatal_pragma_active: false,
             fatalize_calls: false,
             fatalize_exempt: Vec::new(),
+            fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),
@@ -2727,6 +2740,8 @@ impl Compiler {
             next_dynamic_scope_inline_transparent: false,
             suppress_loop_block_state_reset: false,
             next_try_is_bare_block: false,
+            next_try_is_block: false,
+            next_phaser_scope_hoists: false,
             next_try_decays_failure: false,
             fold_ctx: std::sync::Arc::new(const_fold::FoldCtx::enabled()),
             fold_root: true,
@@ -3408,8 +3423,11 @@ impl Compiler {
                 {
                     self.code.needs_cell_ref_capture_slots.push(parent_slot);
                 }
-            } else if !self.code.container_ref_capture_syms.contains(sym) {
-                self.code.container_ref_capture_syms.push(*sym);
+            } else {
+                if !self.code.container_ref_capture_syms.contains(sym) {
+                    self.code.container_ref_capture_syms.push(*sym);
+                }
+                self.code.deferred_root_syms.retain(|s| s != sym);
             }
         }
     }
@@ -6505,7 +6523,7 @@ impl Compiler {
                             // block value via the topic (matching the SetTopic the
                             // inline path emits).
                             if Self::needs_phaser_block_scope(body) {
-                                self.compile_phaser_block_scope(
+                                self.compile_unhoisted_phaser_block(
                                     body,
                                     PhaserBlockResult::ReturnViaTopic,
                                 );
@@ -6712,6 +6730,19 @@ impl Compiler {
         self.compile_phaser_block_scope_inner(stmts, mode, None);
     }
 
+    /// [`Self::compile_phaser_block_scope`] for a block whose routines no
+    /// enclosing step hoisted: the scope declares them at its entry, so the
+    /// whole block and its phasers see them.
+    // Cost: O(n), n = size of the block.
+    pub(super) fn compile_unhoisted_phaser_block(
+        &mut self,
+        stmts: &[Stmt],
+        mode: PhaserBlockResult,
+    ) {
+        self.next_phaser_scope_hoists = true;
+        self.compile_phaser_block_scope(stmts, mode);
+    }
+
     /// [`Self::compile_phaser_block_scope`], optionally compiling the body
     /// section as a `CATCH`/`CONTROL` region (see
     /// [`helpers_phaser_try::PhaserTryRegion`]).
@@ -6725,6 +6756,7 @@ impl Compiler {
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
+        let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -6767,6 +6799,9 @@ impl Compiler {
             for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
+        }
+        if hoists {
+            self.hoist_sub_decls(stmts, true);
         }
         self.emit_first_phasers(stmts, false);
         for (i, s) in stmts.iter().enumerate() {

@@ -117,7 +117,8 @@ impl Interpreter {
             );
             return calls;
         }
-        self.check_eval_all(stmts, imports_unseen)
+        self.check_eval_all(stmts, imports_unseen)?;
+        self.check_type_capture_inheritance(stmts)
     }
 
     /// The checks of [`Self::validate_eval_source_with`] that judge calls,
@@ -131,8 +132,9 @@ impl Interpreter {
         self.check_eval_param_type_constraints(stmts)
     }
 
-    /// Every CHECK-time check of [`Self::validate_eval_source_with`], in order.
-    fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
+    /// The CHECK-time checks of [`Self::validate_eval_source_with`] that
+    /// `Str.AST` makes too, in order.
+    pub(super) fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
         self.check_eval_class_redeclarations(stmts)?;
         self.check_eval_undeclared_trusts(stmts)?;
@@ -146,8 +148,7 @@ impl Interpreter {
         }
         crate::runtime::eval_routine_magicals::check_eval_routine_magicals(stmts)?;
         crate::rakuast::post_declared::check(stmts, &crate::scope::NameScope::default())?;
-        self.check_eval_param_type_constraints(stmts)?;
-        self.check_type_capture_inheritance(stmts)
+        self.check_eval_param_type_constraints(stmts)
     }
 
     /// Run the unit's top-level `use`s and `import`s before the CHECK-time

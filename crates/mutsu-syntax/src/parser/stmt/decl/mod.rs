@@ -249,7 +249,15 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
     let mut stmts = vec![first];
     let mut r_inner = after_ws;
     if r_inner.starts_with(';') || r_inner.is_empty() || r_inner.starts_with('}') {
-        // Trailing comma only, no expressions
+        // Trailing comma only, no expressions: the value is still a List, of
+        // the declared scalar alone (`sub f { my $x = 5, }` answers `(5,)`).
+        if let Some(name) = decl_name
+            && !matches!(stmts.as_slice(), [Stmt::Ast(_)])
+            && let Some(head) = stmts.pop()
+        {
+            let list = Expr::ArrayLiteral(vec![Expr::Var(name)]);
+            return Ok((r_inner, super::word_logical_split::tail_stmt(head, list)));
+        }
         return Ok((r_inner, comma_list(stmts)));
     }
     let (r2, sink_expr) = expression(r_inner)?;

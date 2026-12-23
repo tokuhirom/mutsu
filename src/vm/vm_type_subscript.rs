@@ -176,8 +176,14 @@ impl Interpreter {
         } else {
             TypeObjectSource::Container
         };
+        if matches!(target.view(), ValueView::Package(name) if name == crate::sym!("Mu")) {
+            return Err(crate::vm::vm_typed_scalar_vivify::mu_subscript_refusal(
+                true,
+                Some(index),
+            ));
+        }
         if let ValueView::Package(name) = target.view()
-            && matches!(name.as_str(), "Mu" | "Junction")
+            && name == crate::sym!("Junction")
         {
             return Err(RuntimeError::typed(
                 "X::Multi::NoMatch",

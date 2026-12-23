@@ -550,6 +550,9 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         match kind {
+            // The compiler's form of the statement prefix; a call `sink(...)`
+            // names `&sink`.
+            NameKind::Call if super::is_prefix_call_word(name) => {}
             NameKind::Call | NameKind::UserRoutineCall => self.record_call(name),
             NameKind::SubDecl => self.declare_routine(name),
             // A `proto`'s own name, already declared in the enclosing scope.

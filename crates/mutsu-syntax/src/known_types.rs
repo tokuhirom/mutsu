@@ -28,6 +28,8 @@ const KNOWN_TYPE_NAMES: &[&str] = &[
     "Any",
     "Cool",
     "Enumeration",
+    "NumericEnumeration",
+    "StringyEnumeration",
     "Nil",
     "Pair",
     "Map",

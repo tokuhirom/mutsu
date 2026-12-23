@@ -24,8 +24,7 @@ impl Interpreter {
             // element type's type object, so holes gist as `(Int)` and roundtrip
             // through `.raku`. Strip any smiley/coercion suffix first.
             Some(c) => {
-                let base = c
-                    .split_once('(')
+                let base = crate::type_smiley::split_coercion(c)
                     .map_or(c, |(b, _)| b)
                     .trim_end_matches(":D")
                     .trim_end_matches(":U");

@@ -6462,6 +6462,25 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::NoteSliceIndex(slot) => {
+                let selects_many = self
+                    .stack
+                    .last()
+                    .is_some_and(super::vm_hyper_method_ops::hyper_subscript_index_is_slice);
+                self.locals[*slot as usize] = Value::truth(selects_many);
+                *ip += 1;
+            }
+            // Cost: O(k), k = the elements of the slice; O(1) for one element.
+            OpCode::FatalizeSlice(slot) => {
+                let selects_many = slot.is_none_or(|slot| self.locals[slot as usize].truthy());
+                if selects_many && let Some(mut err) = self.slice_failure_error() {
+                    self.sync_source_line(code, *ip);
+                    self.attach_backtrace_to_error(&mut err);
+                    return Err(err);
+                }
+                *ip += 1;
+            }
             // Cost: O(1) amortized at the throw: the backtrace string and structured Backtrace
             // are captured as a shared stack snapshot and rendered only when read
             // (attach_lazy_backtrace_to_error).

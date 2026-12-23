@@ -117,6 +117,12 @@ const CORE_CLASSES_REGISTERED_ON_USE: &[&str] = &[
     "Perl6::Compiler",
 ];
 
+/// Whether `name` is one of [`CORE_CLASSES_REGISTERED_ON_USE`].
+// Cost: O(k), k = length of the list.
+pub(super) fn is_core_class_registered_on_use(name: &str) -> bool {
+    CORE_CLASSES_REGISTERED_ON_USE.contains(&name)
+}
+
 /// A keyword or core term the parser can leave where a symbol would be.
 // Cost: O(k), k = length of the keyword list.
 pub(super) fn is_core_term(name: &str) -> bool {
@@ -318,7 +324,7 @@ impl UndeclaredName<'_> {
             || Interpreter::is_pseudo_package_name(name)
             // The `RakuAST` namespace root.
             || crate::rakuast::is_registered_type_object(name)
-            || CORE_CLASSES_REGISTERED_ON_USE.contains(&name)
+            || is_core_class_registered_on_use(name)
             || Interpreter::is_implicit_zero_arg_builtin(name)
             || Interpreter::is_builtin_function(name)
             || super::system_eval_names::EVAL_KNOWN_ROUTINE_NAMES.contains(&name)

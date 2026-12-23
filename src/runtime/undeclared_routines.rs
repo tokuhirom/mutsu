@@ -105,6 +105,9 @@ fn known_from_the_unit_alone(name: &str, declared: &HashSet<String>, mode: ScanM
     if mode == ScanMode::Mainline && matches!(name, "pack" | "unpack") {
         return declared.contains(name);
     }
+    if is_prefix_call_word(name) {
+        return declared.contains(name);
+    }
     declared.contains(name)
         || Interpreter::is_builtin_function(name)
         || Interpreter::is_test_function_name(name)
@@ -112,6 +115,15 @@ fn known_from_the_unit_alone(name: &str, declared: &HashSet<String>, mode: ScanM
         || NATIVE_TYPE_NAMES.contains(&name)
         || COMPILER_SPECIAL_CALL_NAMES.contains(&name)
         || is_revision_routine(name)
+}
+
+/// A statement prefix the compiler gets as a call of its name (`quietly EXPR`).
+/// No core routine has the name, so `&quietly`, which a call written
+/// `quietly(...)` goes through, is undeclared unless the program declares it
+/// (#23324).
+// Cost: O(1).
+fn is_prefix_call_word(name: &str) -> bool {
+    matches!(name, "quietly" | "sink" | "start")
 }
 
 /// A core routine of the language revision in force: `nano` is a 6.e term
@@ -742,6 +754,8 @@ impl Interpreter {
                 && (self.has_type(name)
                     || self.types.has_class(name)
                     || Self::is_builtin_type(name)
+                    || Self::is_pseudo_package_name(name)
+                    || super::eval_name_scans::is_core_class_registered_on_use(name)
                     || super::eval_name_scans::is_core_term(name)))
         {
             return true;

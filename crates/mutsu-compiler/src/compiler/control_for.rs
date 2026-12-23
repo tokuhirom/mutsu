@@ -493,6 +493,7 @@ impl Compiler {
                 is_positional: true,
                 raw_list_elem: false,
             });
+            self.emit_slice_fatalize(None);
         } else if let Some((target, index, is_positional)) =
             self.loop_slice_through_expression(&normalized_iterable)
             && (param.is_none()
@@ -512,6 +513,7 @@ impl Compiler {
                 is_positional,
                 raw_list_elem: true,
             });
+            self.emit_slice_fatalize(None);
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
@@ -974,6 +976,11 @@ impl Compiler {
                 source_var_names,
                 source_var_locals,
                 autothread_junctions,
+                fatal_items: !collect
+                    && self.loop_fatalizes_items(body)
+                    && params.is_empty()
+                    && !param_def.as_ref().is_some_and(|d| d.is_variadic())
+                    && !explicit_zero_params,
                 zero_positional_params: Self::for_zero_positional_params(
                     explicit_zero_params,
                     param,
