@@ -23,7 +23,7 @@
 //!   binding (a sigilless `\T` bound to `Int`, an imported routine, a nested
 //!   class's qualified name) is re-resolved on every execution, as before.
 
-pub(crate) use crate::opcode_sites::ClassOperandSite;
+pub(crate) use crate::opcode_sites::{ClassOperandScope, ClassOperandSite};
 
 impl crate::runtime::Interpreter {
     /// Execute a [`ClassOperandSite`]: the bareword's value, from the site's
@@ -41,8 +41,7 @@ impl crate::runtime::Interpreter {
         {
             return Ok(Value::package(sym));
         }
-        self.push_bare_word_value(site.name, compiled_fns)?;
-        let v = self.stack.pop().unwrap_or(Value::NIL);
+        let v = self.resolve_class_operand(site, compiled_fns)?;
         if let ValueView::Package(sym) = v.view()
             && site.rememberable(sym)
             && self.class_operand_unbound(site)
@@ -50,6 +49,40 @@ impl crate::runtime::Interpreter {
             site.remember(generation, sym);
         }
         Ok(v)
+    }
+
+    /// Resolve `site`'s name from the scope it is read in
+    /// ([`ClassOperandScope`]).
+    ///
+    /// A TRIR routine runs over its caller's `env` frame, whose own terms
+    /// (`constant K`) the resolution would take for the routine's. So the
+    /// name is looked up from an empty frame of the routine's own, linked to
+    /// the unit when the routine is declared at its top level, as a bytecode
+    /// body's frame is. A name no `env` ever bound as a term needs none.
+    // Cost: one bareword resolution, plus O(1) for the frame.
+    fn resolve_class_operand(
+        &mut self,
+        site: &ClassOperandSite,
+        compiled_fns: &crate::opcode::CompiledFns,
+    ) -> Result<crate::value::Value, crate::value::RuntimeError> {
+        let caller = (site.scope != ClassOperandScope::Frame
+            && crate::symbol::maybe_env_key(site.term_key))
+        .then(|| {
+            let frame = crate::env::Env::scoped_child(self.env().clone());
+            let caller = std::mem::replace(self.env_mut(), frame);
+            if site.scope == ClassOperandScope::UnitRoutine {
+                self.env_mut().mark_outer_is_unit();
+            }
+            caller
+        });
+        let foreign_unit = site.scope != ClassOperandScope::Frame
+            && self.module.unit_is_settled_loaded_module(self.current_unit);
+        let resolved = self.push_bare_word_value_in(site.name, compiled_fns, false, foreign_unit);
+        if let Some(caller) = caller {
+            *self.env_mut() = caller;
+        }
+        resolved?;
+        Ok(self.stack.pop().unwrap_or(crate::value::Value::NIL))
     }
 
     /// Whether a remembered answer may stand for `site` right now. A term's

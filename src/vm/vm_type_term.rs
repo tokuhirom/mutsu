@@ -9,7 +9,7 @@ impl Interpreter {
     /// `sub f(--> size_t)` under `use NativeCall` is NativeCall's `size_t`
     /// (whose `.REPR` is `P6int`), not the same-spelled core alias, and for
     /// `--> PwAlias` with `my constant PwAlias = PwLinux` it is `PwLinux`. The
-    /// bare term resolves the same way (`push_bare_word_value`'s `term_value`
+    /// bare term resolves the same way (`push_bare_word_value_in`'s `term_value`
     /// branch outranks the type branch). `None` when no term of that spelling
     /// holds a type object.
     // Cost: O(1) expected: one env probe.
