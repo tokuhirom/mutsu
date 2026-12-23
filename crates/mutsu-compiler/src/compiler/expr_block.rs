@@ -1574,22 +1574,7 @@ impl Compiler {
             // It is scopeless: the declarations remain visible in the
             // surrounding lexical scope.
             stmt if let Some(inner) = crate::ast::signature_decl::declared_one_by_one(stmt) => {
-                let mut values = Vec::with_capacity(inner.len());
-                for stmt in inner {
-                    let Stmt::VarDecl { name, .. } = stmt else {
-                        // The expansion's source-form record emits nothing.
-                        continue;
-                    };
-                    self.compile_stmt(stmt);
-                    values.push(if let Some(name) = name.strip_prefix('@') {
-                        Expr::ArrayVar(name.to_string())
-                    } else if let Some(name) = name.strip_prefix('%') {
-                        Expr::HashVar(name.to_string())
-                    } else {
-                        Expr::Var(name.clone())
-                    });
-                }
-                self.compile_expr(&Expr::ArrayLiteral(values));
+                self.compile_declared_list(inner);
             }
             // The other sequences: the typed bind groups took their arms above.
             Stmt::SyntheticBlock(inner)

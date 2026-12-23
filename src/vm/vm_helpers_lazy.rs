@@ -443,7 +443,10 @@ impl Interpreter {
         index: Value,
         is_positional: bool,
     ) -> Result<Value, RuntimeError> {
-        let index = self.itemized_seq_subscript(index)?;
+        let mut index = self.itemized_seq_subscript(index)?;
+        if is_positional {
+            index = crate::vm::vm_positional_index_key::positional_store_index(index)?;
+        }
         Ok(match index.view() {
             ValueView::Array(items, kind) if kind.is_itemized() => {
                 if is_positional {

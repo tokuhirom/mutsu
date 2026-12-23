@@ -5786,7 +5786,7 @@ impl Compiler {
                 self.compile_block_inline(body);
             }
             s if self.compile_type_decl_value(s) => {}
-            crate::ast::sequence!(body) => {
+            crate::ast::sequence!(_) => {
                 // A parser wrapper (e.g. a tail `my $*x := ...` bind used as
                 // the last statement of a phaser-carrying block or a `let`
                 // block), not a real lexical scope -- see
@@ -5795,13 +5795,27 @@ impl Compiler {
                 // `Stmt::Block`'s own compile arm) do not push their own
                 // dynamic-var scope, so this statement shares the enclosing
                 // block's scope and must stay transparent to it.
-                self.compile_synthetic_block_inline(body);
+                self.compile_sequence_value(stmt);
+            }
+            // A sigilless term or a constant is read back by its term name.
+            Stmt::VarDecl { name, marks, .. } if marks.term != TermMark::No => {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::BareWord(name.clone()));
             }
             Stmt::VarDecl { name, .. } => {
                 let var_name = name.clone();
                 self.compile_stmt(stmt);
                 let slot = self.alloc_local(&var_name);
                 self.code.emit(OpCode::GetLocal(slot));
+            }
+            Stmt::SubDecl { name, .. }
+            | Stmt::ProtoDecl {
+                name,
+                is_method: false,
+                ..
+            } => {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::CodeVar(name.resolve()));
             }
             // `sub f { let $x = 42 }` yields 42, exactly like the bare
             // assignment arm below: the save is bookkeeping, the value is the

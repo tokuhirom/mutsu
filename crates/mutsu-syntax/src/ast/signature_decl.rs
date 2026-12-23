@@ -144,6 +144,87 @@ pub fn group_declaration(decls: Vec<Stmt>) -> Stmt {
     }
 }
 
+/// The expression that reads the variable declared as `name` (`x` for `$x`,
+/// `@a`, `%h`, `&f`).
+// Cost: O(n), n = the length of `name`.
+pub fn declared_var_read(name: &str) -> Expr {
+    if let Some(n) = name.strip_prefix('@') {
+        Expr::ArrayVar(n.to_string())
+    } else if let Some(n) = name.strip_prefix('%') {
+        Expr::HashVar(n.to_string())
+    } else if let Some(n) = name.strip_prefix('&') {
+        Expr::CodeVar(n.to_string())
+    } else {
+        Expr::Var(name.trim_start_matches('$').to_string())
+    }
+}
+
+/// Whether `expr` is [`declared_var_read`] of `name`.
+// Cost: O(n), n = the length of `name`.
+pub fn reads_declared(expr: &Expr, name: &str) -> bool {
+    match (expr, declared_var_read(name)) {
+        (Expr::Var(a), Expr::Var(b))
+        | (Expr::ArrayVar(a), Expr::ArrayVar(b))
+        | (Expr::HashVar(a), Expr::HashVar(b))
+        | (Expr::CodeVar(a), Expr::CodeVar(b)) => *a == b,
+        _ => false,
+    }
+}
+
+/// The value the lowered declaration `stmt` has as an item of a comma list
+/// (`my ($x, $y), 5` is `(($x, $y), 5)`): a read of its variable, or the list
+/// of its variables for a group. `None` for a statement that declares no
+/// variable.
+// Cost: O(n), n = size of the result.
+fn declaration_value(stmt: &Stmt) -> Option<Expr> {
+    let read = |stmt: &Stmt| match stmt {
+        Stmt::VarDecl { name, .. } => Some(declared_var_read(name)),
+        _ => None,
+    };
+    match stmt {
+        // A group holds plain declarations only.
+        Stmt::GroupDecl(decls) => decls
+            .iter()
+            .map(read)
+            .collect::<Option<Vec<_>>>()
+            .map(Expr::ArrayLiteral),
+        // The expansion ends in the list of its targets.
+        Stmt::DestructureGroup(parts) => match parts.last() {
+            Some(Stmt::Expr(list)) => Some(list.clone()),
+            _ => None,
+        },
+        crate::ast::sequence!(parts) => parts.iter().find_map(read),
+        other => read(other),
+    }
+}
+
+/// The comma list `items`: lowered declarations, then the expressions after
+/// them (`my $x = 1, my @y, 5`). The declarations run in the enclosing scope
+/// and the sequence ends in the list of all items, which is its value.
+// Cost: O(n), n = size of `items`.
+pub fn comma_list(items: Vec<Stmt>) -> Stmt {
+    if items.iter().all(|s| matches!(s, Stmt::VarDecl { .. })) {
+        return group_declaration(items);
+    }
+    let leading = items
+        .iter()
+        .take_while(|s| !matches!(s, Stmt::Expr(_)))
+        .count();
+    let values: Option<Vec<Expr>> = items[..leading].iter().map(declaration_value).collect();
+    let only_values_follow = items[leading..].iter().all(|s| matches!(s, Stmt::Expr(_)));
+    let mut expanded = Vec::with_capacity(items.len() + 1);
+    let mut list = values.filter(|_| only_values_follow);
+    for item in items {
+        match (item, &mut list) {
+            (Stmt::Expr(value), Some(list)) => list.push(value),
+            (crate::ast::sequence!(parts), _) => expanded.extend(parts),
+            (other, _) => expanded.push(other),
+        }
+    }
+    expanded.extend(list.map(|list| Stmt::Expr(Expr::ArrayLiteral(list))));
+    Stmt::SyntheticBlock(expanded)
+}
+
 /// The plain declarations `stmt` makes one by one in the enclosing scope, as
 /// a pass that splits a declaration's static half from its run-time half, or
 /// lists the declared variables, reads them: a [`Stmt::GroupDecl`]'s members,

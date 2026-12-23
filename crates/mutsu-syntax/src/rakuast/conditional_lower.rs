@@ -119,17 +119,10 @@ pub fn lower_parsed(
             let mut parts = Vec::with_capacity(items.len() + 1);
             parts.push(*head);
             parts.extend(items.into_iter().map(Stmt::Expr));
-            Ok(Stmt::SyntheticBlock(parts))
+            Ok(crate::ast::signature_decl::comma_list(parts))
         }
         ParsedStmt::CommaDecls(declarations) => {
-            let mut expanded = Vec::with_capacity(declarations.len());
-            for declaration in declarations {
-                match declaration {
-                    crate::ast::sequence!(parts) => expanded.extend(parts),
-                    other => expanded.push(other),
-                }
-            }
-            Ok(crate::ast::signature_decl::group_declaration(expanded))
+            Ok(crate::ast::signature_decl::comma_list(declarations))
         }
         ParsedStmt::ImmediateCall { decl, args } => {
             if !matches!(decl.as_ref(), Stmt::SubDecl { .. }) {

@@ -47,7 +47,9 @@ pub fn split(stmt: Stmt) -> (Option<Stmt>, Stmt) {
             .into_iter()
             .flat_map(|s| match s {
                 Stmt::Expr(Expr::ArrayLiteral(items))
-                    if matches!(items.first(), Some(Expr::Var(head)) if head == name) =>
+                    if items
+                        .first()
+                        .is_some_and(|item| super::signature_decl::reads_declared(item, name)) =>
                 {
                     items.into_iter().skip(1).map(Stmt::Expr).collect()
                 }
