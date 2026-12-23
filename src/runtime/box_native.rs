@@ -205,7 +205,7 @@ impl Interpreter {
 /// The payload `box_into_scalar_subclass` (or the class's `.new`) put in
 /// an instance of a user subclass of `Int`/`Num`/`Str`.
 // Cost: O(1), at most four attribute-map probes.
-fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
+pub(super) fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = obj.view() else {
         return None;
     };

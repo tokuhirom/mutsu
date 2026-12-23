@@ -11,17 +11,20 @@
 //! result depends only on it and the statements before it.
 
 use std::cell::Cell;
-use std::collections::HashSet;
 
 use crate::ast::Stmt;
 use crate::ast_visit::Visit;
 
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
+use super::sink_bodies;
 use super::sink_warn;
 use super::whenever_scope::WheneverScope;
 
 /// A parse warning as `PARSE_WARNINGS` holds it.
 type Warning = (Option<String>, String);
+
+/// A sink warning with the place it points at, by which a unit's are sorted.
+type Placed = (sink_bodies::Position, Warning);
 
 /// The per-unit passes of one parse, fed its top-level statements in order.
 pub(super) struct UnitPasses {
@@ -119,24 +122,25 @@ impl UnitPasses {
 
 /// The "Useless use of ... in sink context" analysis of the unit's mainline
 /// statement list (`sink_warn`), statement by statement. Its warnings are
-/// held until the unit is settled, then published in the order the whole-unit
-/// walks gave them: the mainline walk's, then the `gather` bodies', then the
-/// source `do` blocks'.
+/// held until the unit is settled, then published in source order together
+/// with those of the bodies nested in it (`sink_bodies`).
 struct UnitSink {
     /// An `EVAL` unit: its last real statement is its value, not sunk.
     value_tail: bool,
+    /// The value statement was named when it was committed, so what is
+    /// pending at the end came from inside its blocks.
+    value_known: bool,
     line: Cell<i64>,
-    do_scan: sink_warn::SourceDoScan,
-    /// The scalars the top-level list declared so far (see
+    bodies: sink_bodies::BodyScan,
+    /// The scalar the statement before this one declared (see
     /// `sink_warn::is_decl_value_head`).
-    declared: HashSet<String>,
-    walked: Vec<Warning>,
+    declared: Option<String>,
+    walked: Vec<Placed>,
     /// For a value-tail unit: the mainline warnings of the last real
     /// statement so far, and of the markers after it.
-    pending: Vec<Warning>,
-    after_pending: Vec<Warning>,
-    gathers: Vec<Warning>,
-    dos: Vec<Warning>,
+    pending: Vec<Placed>,
+    after_pending: Vec<Placed>,
+    nested: Vec<Placed>,
 }
 
 impl UnitSink {
@@ -144,31 +148,34 @@ impl UnitSink {
     fn new(value_tail: bool) -> Self {
         UnitSink {
             value_tail,
+            value_known: false,
             line: Cell::new(1),
-            do_scan: sink_warn::SourceDoScan::new(),
-            declared: HashSet::new(),
+            bodies: sink_bodies::BodyScan::new(),
+            declared: None,
             walked: Vec::new(),
             pending: Vec::new(),
             after_pending: Vec::new(),
-            gathers: Vec::new(),
-            dos: Vec::new(),
+            nested: Vec::new(),
         }
     }
 
     // Cost: O(s), s = size of the statement (plus the sink walk of each gather
     // and do-block body in it).
     fn statement(&mut self, stmt: &Stmt, value_tail: bool) {
-        let mainline = super::capture_parse_warnings(|| {
+        sink_bodies::forget_sunk_values();
+        let mainline = sink_bodies::capture(|| {
             if value_tail {
-                // The value statement is not sunk: whatever its walk found
-                // would be dropped below as the last pending list.
+                // The value statement is not sunk, what precedes the value in
+                // its blocks is.
                 sink_warn::skip_statement();
+                sink_bodies::walk_value_stmt(stmt, &self.line);
             } else if self.value_tail {
                 sink_warn::walk_stmt(stmt, false, &self.line);
             } else {
                 self.walk_listed(stmt);
             }
         });
+        self.value_known |= value_tail;
         if !self.value_tail {
             self.walked.extend(mainline);
         } else if crate::ast::TailSkip::Markers.skips(stmt) {
@@ -178,15 +185,13 @@ impl UnitSink {
             self.walked.append(&mut self.after_pending);
             self.pending = mainline;
         }
-        if let Some(name) = sink_warn::declared_scalar(stmt) {
-            self.declared.insert(name.to_owned());
-        }
-        self.gathers.extend(super::capture_parse_warnings(|| {
-            sink_warn::GatherScan.visit_stmt(stmt)
-        }));
-        let do_scan = &mut self.do_scan;
-        self.dos
-            .extend(super::capture_parse_warnings(|| do_scan.visit_stmt(stmt)));
+        self.declared = sink_warn::declared_scalar(stmt).map(str::to_owned);
+        // The rest of the file is the body of a `unit` package, whose last
+        // statement is its value.
+        self.value_tail |= is_unit_package(stmt);
+        let bodies = &mut self.bodies;
+        self.nested
+            .extend(sink_bodies::capture(|| bodies.visit_stmt(stmt)));
     }
 
     /// One statement of the mainline list (`sink_warn`'s list walk): a
@@ -194,7 +199,8 @@ impl UnitSink {
     // Cost: O(s), s = size of the statement.
     fn walk_listed(&self, stmt: &Stmt) {
         if let Stmt::Expr(crate::ast::Expr::ArrayLiteral(elems)) = stmt
-            && sink_warn::decl_value_head(elems).is_some_and(|head| self.declared.contains(head))
+            && sink_warn::decl_value_head(elems)
+                .is_some_and(|head| self.declared.as_deref() == Some(head))
         {
             for e in &elems[1..] {
                 sink_warn::warn_expr_sink(e, false, self.line.get());
@@ -204,13 +210,24 @@ impl UnitSink {
         sink_warn::walk_stmt(stmt, false, &self.line);
     }
 
-    // Cost: O(w), w = warnings held.
+    // Cost: O(w log w), w = warnings held.
     fn publish(mut self) {
-        if !self.value_tail {
+        if !self.value_tail || self.value_known {
             self.walked.append(&mut self.pending);
         }
         self.walked.append(&mut self.after_pending);
-        let warnings = self.walked.into_iter().chain(self.gathers).chain(self.dos);
+        self.walked.append(&mut self.nested);
+        self.walked.sort_by_key(|(position, _)| *position);
+        let warnings = self.walked.into_iter().map(|(_, warning)| warning);
         super::PARSE_WARNINGS.with(|w| w.borrow_mut().extend(warnings));
     }
+}
+
+/// Whether `stmt` is a `unit module M;` / `unit class C;` header.
+// Cost: O(1).
+fn is_unit_package(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::Package { is_unit: true, .. } | Stmt::ClassDecl { is_unit: true, .. }
+    )
 }

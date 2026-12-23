@@ -137,6 +137,7 @@ mod primary;
 mod quote_shadow;
 mod quoted_char;
 pub mod scope_pragma;
+mod sink_bodies;
 mod sink_describe;
 pub mod sink_warn;
 pub mod soft_sorry;

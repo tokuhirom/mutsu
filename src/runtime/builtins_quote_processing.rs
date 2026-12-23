@@ -51,9 +51,8 @@ impl Interpreter {
     /// The pure formatter (`format_sprintf`/`format_sprintf_args`) only knows
     /// `to_string_value`/`.gist`/numeric unbox, so a directive whose arg is a
     /// user object must first dispatch the user's coercion method matching the
-    /// directive: `%s` → `.Str` (Raku uses `.Str` only, not `.Stringy`);
-    /// integer directives (`%d %i %u %b %o %x %X %c`) → `.Int`; float
-    /// directives (`%e %f %g`) → `.Numeric`. The coerced value replaces the arg
+    /// directive: `%s` → `.Str` (Raku uses `.Str` only, not `.Stringy`), a
+    /// numeric one per [`Interpreter::sprintf_number`]. The coerced value replaces the arg
     /// in place (a string for `%s`, the numeric value otherwise). Any
     /// captured-outer write the method makes is recorded for the surrounding
     /// call op's `apply_pending_rw_writeback` to drain into the caller's slot
@@ -77,12 +76,13 @@ impl Interpreter {
                 ValueView::Package(name) => (Some(name.resolve().to_string()), true),
                 _ => (None, false),
             };
-            let method = match spec.to_ascii_lowercase() {
-                's' => "Str",
-                'd' | 'i' | 'u' | 'b' | 'o' | 'x' | 'c' => "Int",
-                'a' | 'e' | 'f' | 'g' => "Numeric",
-                _ => continue,
-            };
+            if !spec.eq_ignore_ascii_case(&'s') {
+                let arg = arg.clone();
+                if let Some(number) = self.sprintf_number(&arg, spec)? {
+                    actual_args[idx] = number;
+                }
+                continue;
+            }
             // A role-mixed value is neither an `Instance` nor a `Package` view,
             // so it used to skip this coercion entirely and the pure formatter
             // rendered its base value (`sprintf("%s", @a but R)` printed the
@@ -91,19 +91,8 @@ impl Interpreter {
                 // `%s` is an explicit `.Str` operation. Do not use the
                 // Stringy-first helper here: a mixin whose wrapped class only
                 // defines Stringy must retain its default `.Str` result.
-                let coerced = if method == "Str" {
-                    self.mixin_user_str(arg)
-                } else {
-                    let arg = arg.clone();
-                    self.dispatch_mixin_method_call(&arg, method, vec![])
-                };
-                if let Some(v) = coerced {
-                    let v = v?;
-                    actual_args[idx] = if method == "Str" {
-                        Value::str(v.to_string_value())
-                    } else {
-                        v
-                    };
+                if let Some(v) = self.mixin_user_str(arg) {
+                    actual_args[idx] = Value::str(v?.to_string_value());
                 }
                 continue;
             }
@@ -114,59 +103,22 @@ impl Interpreter {
             // inherited one as the raw object — an Exception subclass, whose
             // `Str` comes from `message` up the MRO, printed
             // `My::X::Thing()` instead of its message.
-            if method == "Str" && !is_type_object {
+            if !is_type_object {
                 let arg_clone = actual_args[idx].clone();
                 actual_args[idx] = Value::str(self.stringify_value(arg_clone)?);
                 continue;
             }
-            if is_type_object {
-                if !self.has_user_method(&cn, method) {
-                    // A bare type object stringifies (`%s`) to "" with rakudo's
-                    // "uninitialized value of type X in string context" warning
-                    // (matching `~Int` / `Int.Str`), rather than the `(Int)` gist; a
-                    // numeric directive coerces it to 0 with the "... in numeric
-                    // context" warning (matching `+Int`). The pure formatter already
-                    // renders the numeric 0, so the numeric arm only emits the
-                    // warning.
-                    if method == "Str" {
-                        let coerced = self.warn_type_object_string_context(&cn, false)?;
-                        actual_args[idx] = Value::str(coerced.to_string_value());
-                    } else {
-                        self.warn_type_object_numeric_context(&cn)?;
-                    }
-                    continue;
-                }
-                let arg_clone = actual_args[idx].clone();
-                if let Ok(v) = self.call_method_with_values(arg_clone, method, vec![]) {
-                    actual_args[idx] = if method == "Str" {
-                        Value::str(v.to_string_value())
-                    } else {
-                        v
-                    };
-                }
+            if !self.has_user_method(&cn, "Str") {
+                // A bare type object stringifies to "" with rakudo's
+                // "uninitialized value of type X in string context" warning
+                // (matching `~Int` / `Int.Str`), rather than the `(Int)` gist.
+                let coerced = self.warn_type_object_string_context(&cn, false)?;
+                actual_args[idx] = Value::str(coerced.to_string_value());
                 continue;
             }
-            // A real instance's numeric coercion (`.Int`/`.Numeric`) is
-            // dispatched unconditionally, whether it resolves to a
-            // user-defined method or one of mutsu's own native-Rust methods
-            // (e.g. `Match.Int`/`Match.Numeric`): a `has_user_method` gate
-            // here would (and used to) skip exactly the native case, since a
-            // builtin method is not a "user method" in the class registry's
-            // sense — the root cause of a `Match` arg silently formatting as
-            // 0 under a numeric directive (issue #8584). A method genuinely
-            // missing on both fronts just errors, and that error is
-            // swallowed here the same way it always was.
             let arg_clone = actual_args[idx].clone();
-            if let Ok(v) = self.call_method_with_values(arg_clone, method, vec![]) {
-                // `Real`'s `Numeric` is the object itself (`Duration`,
-                // `Instant`): the directive formats its `Bridge`, the number.
-                let v = if method == "Numeric" && matches!(v.view(), ValueView::Instance { .. }) {
-                    self.call_method_with_values(v.clone(), "Bridge", vec![])
-                        .unwrap_or(v)
-                } else {
-                    v
-                };
-                actual_args[idx] = v;
+            if let Ok(v) = self.call_method_with_values(arg_clone, "Str", vec![]) {
+                actual_args[idx] = Value::str(v.to_string_value());
             }
         }
         Ok(())
