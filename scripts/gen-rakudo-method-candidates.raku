@@ -1,7 +1,7 @@
 #!/usr/bin/env raku
 # Prints the candidates of every multi method in Rakudo's per-class method
 # tables for the built-in owners the committed method-table snapshot lists
-# (src/builtins/rakudo_method_tables.txt): one tab-separated line per
+# (crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt): one tab-separated line per
 # (owner, method) naming each candidate's parameters, in declaration order.
 #
 #   Owner<TAB>name<TAB>candidate<TAB>candidate...
@@ -19,11 +19,11 @@
 # dispatcher (src/runtime/builtin_candidates.rs, #12751). Regenerate with
 #
 #   raku scripts/gen-rakudo-method-candidates.raku > tmp/candidates.txt
-#   mv tmp/candidates.txt src/builtins/rakudo_method_candidates.txt
+#   mv tmp/candidates.txt crates/mutsu-core/src/rakudo_data/rakudo_method_candidates.txt
 #
 # whenever the method-table snapshot or the vendored Rakudo moves.
 
-my $snapshot = $*PROGRAM.parent.parent.add('src/builtins/rakudo_method_tables.txt');
+my $snapshot = $*PROGRAM.parent.parent.add('crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt');
 my @owners = $snapshot.lines.grep(!*.starts-with('#')).map({ .split("\t")[1] })
     .grep(*.defined).grep(!*.starts-with('RakuAST::')).unique.sort;
 
