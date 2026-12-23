@@ -203,6 +203,8 @@ OVERRIDES: dict[str, str] = {
     # ahead of "dispatch"'s `multi`, so even a bare "routines" override would
     # still land one level short.
     "multi-where-slurpy-hash": "routines/dispatch",
+    # Same `slurp` substring: this is about what a `*@x` parameter binds.
+    "slurpy-param-of-bare-values": "routines/signature",
     "star-array-flattens-hash": "routines/signature",
     # The `(receiver kind, method)` table that lets a plain aggregate/Str skip
     # the native-dispatch probe gauntlet (#8888) is interpreter dispatch
