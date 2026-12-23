@@ -16,6 +16,7 @@ mod checked_param_copy;
 mod caller_slot_promote;
 mod capture_param_containers;
 pub(in crate::runtime) use capture_param_containers::CaptureSource;
+pub(crate) use capture_param_containers::BARE_NAMED_SOURCE;
 mod coercion;
 mod coercion_bind;
 pub(crate) mod compound_suffix_index;
@@ -58,7 +59,7 @@ mod type_registry;
 pub(crate) use binding_signature::is_multidim_slice_cells;
 pub(crate) use binding_signature::missing_required_named_message;
 pub(crate) use binding_signature::param_display_name;
-pub(crate) use binding_signature::bare_named_values;
+pub(crate) use binding_signature::bare_named_entries;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
     coerce_impossible_error, diagnostic_type_name, is_coercion_constraint, parse_coercion_type,
@@ -1048,14 +1049,14 @@ pub(crate) fn attributive_array_param_value(value: Value) -> Value {
 /// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
 /// writes to its attribute: like [`attributive_array_param_value`],
 /// the attribute's own copy of a Hash another holder shares (#19399).
-// Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
+// Cost: O(n), n = entries of the Hash (copied when another holder shares it).
 pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
     match value.view() {
         // A `Map` is copied into a `Hash`.
         ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map") => {
-            Value::hash_with_data(Value::hash_arc(h.map.clone()))
+            Value::hash_with_data(Value::hash_arc(h.map.clone())).own_element_containers()
         }
-        ValueView::Hash(_) => value.detach_shared_container(),
+        ValueView::Hash(_) => value.copy_for_list_assignment(),
         _ => value,
     }
 }

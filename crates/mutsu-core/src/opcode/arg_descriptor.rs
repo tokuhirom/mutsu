@@ -38,7 +38,7 @@ pub fn stack_arg_kinds(code: &CompiledCode, arg_sources_idx: Option<u32>) -> Cal
     };
     for item in items.iter() {
         kinds.named |= arg_source_entry_is_named(item);
-        kinds.slip |= item.as_bool() == Some(true);
+        kinds.slip |= arg_source_entry_is_slip(item);
     }
     kinds
 }
@@ -50,6 +50,25 @@ fn arg_source_entry_is_named(item: &Value) -> bool {
             .as_array_data()
             .and_then(|items| items.first())
             .is_some_and(|marker| marker.as_bool() == Some(false))
+}
+
+/// Whether the entry marks a `|EXPR` argument: `TRUE`, or `[TRUE, source]`
+/// when it slips a variable.
+// Cost: O(1).
+#[inline]
+pub fn arg_source_entry_is_slip(item: &Value) -> bool {
+    item.as_bool() == Some(true)
+        || item
+            .as_array_data()
+            .and_then(|items| items.first())
+            .is_some_and(|marker| marker.as_bool() == Some(true))
+}
+
+/// The variable a slip entry names, `[TRUE, source]`.
+// Cost: O(1).
+pub fn arg_source_entry_slip_source(item: &Value) -> Option<&Value> {
+    let items = item.as_array_data()?;
+    (items.first()?.as_bool() == Some(true)).then(|| items.get(1))?
 }
 
 /// Whether any argument of the call site names a source variable, which is

@@ -83,6 +83,15 @@ impl Interpreter {
         (admission, Symbol::intern(base))
     }
 
+    /// Whether `ty` means the core type of that name in the running scope: no
+    /// class, role, subset or enum was declared under it, and nothing in
+    /// scope rebinds it.
+    // Cost: O(1) expected: one admission-table probe and one scope lookup.
+    pub(crate) fn core_type_names_itself(&mut self, ty: Symbol) -> bool {
+        self.nominal_type_admission(ty, false).0 == NominalAdmission::Core
+            && self.admitted_type_names_itself(ty.as_str(), ty, false)
+    }
+
     /// Whether the admitted type name `base` means that very type here: no
     /// type capture or package alias resolves it, and the name is bound in
     /// scope to nothing but its own type object (a lexical type declaration

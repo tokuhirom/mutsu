@@ -3524,7 +3524,7 @@ impl Compiler {
                     let container_idx = self.code.add_constant(Value::str(container));
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];
-                        self.compile_expr(root);
+                        self.compile_element_topic_root(root);
                         self.compile_expr(index);
                         self.code.emit(OpCode::TagElementSource {
                             container_idx,
@@ -3532,7 +3532,7 @@ impl Compiler {
                         });
                     } else {
                         let positionals = path.iter().map(|(_, positional)| *positional).collect();
-                        self.compile_expr(root);
+                        self.compile_element_topic_root(root);
                         for (index, _) in &path {
                             self.compile_expr(index);
                         }
@@ -3760,7 +3760,9 @@ impl Compiler {
                 } else if ladder {
                     Some(self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
                 } else {
-                    self.alloc_topic_slot(body, topic_readonly)
+                    // An element's topic is written back by name, which a bare
+                    // `$_` argument in a slot of its own would miss.
+                    self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
                     && (*is_statement_modifier || !Self::branch_declares_block_local(body))

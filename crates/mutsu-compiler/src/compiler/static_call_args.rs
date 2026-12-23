@@ -29,14 +29,14 @@ impl Compiler {
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
         self.static_types_of_args(args)
-            .with_bare_args(Self::bare_args(args))
+            .with_bare_args(self.bare_args(args))
     }
 
     /// Which arguments of the call are [`Self::is_bare_value_arg`]. A
     /// flattened argument may be positional or named, so one that is not
     /// certainly bare speaks against both.
     // Cost: O(n), n = size of the arguments.
-    fn bare_args(args: &[Expr]) -> crate::opcode::BareArgs {
+    fn bare_args(&self, args: &[Expr]) -> crate::opcode::BareArgs {
         let (mut positionals, mut nameds) = (0usize, 0usize);
         let mut bare = crate::opcode::BareArgs {
             positional: true,
@@ -53,7 +53,7 @@ impl Compiler {
                     ..
                 } => {
                     nameds += 1;
-                    bare.named &= Self::is_bare_value_arg(right);
+                    bare.named &= Self::is_bare_value_arg(right) || self.reads_bare_binding(right);
                 }
                 Expr::Unary {
                     op: TokenKind::Pipe,
@@ -81,6 +81,22 @@ impl Compiler {
         bare
     }
 
+    /// Whether `expr` reads a scalar that is bound to a value rather than held
+    /// in a container: a readonly parameter, the topic of a loop over values,
+    /// `my $v := 5`; or names a constant. Such a value may still be `Iterable`, which decides
+    /// nothing for a named argument.
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    pub(super) fn reads_bare_binding(&self, mut expr: &Expr) -> bool {
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        match expr {
+            Expr::Var(name) => self.is_readonly_scalar_param(name),
+            Expr::BareWord(name) => self.compile_time_constant(name).is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether `expr` is a parenthesized list of [`Self::is_bare_value_arg`]s
     /// (`|(1, 2)`).
     // Cost: O(n), n = size of the list.
@@ -96,7 +112,8 @@ impl Compiler {
     /// its arguments' containers (`CompiledCode::mark_last_op_bare_args_site`).
     // Cost: O(n), n = size of the arguments.
     pub(super) fn mark_bare_args_site(&mut self, args: &[Expr]) {
-        self.code.mark_last_op_bare_args_site(Self::bare_args(args));
+        let bare = self.bare_args(args);
+        self.code.mark_last_op_bare_args_site(bare);
     }
 
     /// Whether `arg` certainly evaluates to a value that is in no container

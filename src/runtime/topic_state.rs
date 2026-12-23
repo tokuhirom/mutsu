@@ -116,6 +116,10 @@ pub(crate) struct TopicState {
     /// is a single element (handled by the per-element writeback, not this).
     pub(crate) topic_container_source: Option<String>,
     pub(crate) element_source: Option<(String, Vec<(Value, bool)>)>,
+    /// The element's own container, set beside `element_source` when the
+    /// element has a declared type or does not exist yet: the topicalizer binds
+    /// `$_` to it and needs no writeback.
+    pub(crate) element_topic_cell: Option<Value>,
     pub(crate) quanthash_bind_params: Vec<String>,
     /// Deferred restore of a single named for-loop param's prior binding, applied
     /// by `RestoreForParam` after the loop's LAST/post phasers.

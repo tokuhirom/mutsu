@@ -164,7 +164,8 @@ pub fn interpreter_version() -> String {
     // 143: `OpCode::AssignTargets` and `AssignThroughTargets` (#23204).
     // 144: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
     // `names_only`, a regex interpolation gained `bare` (#23182).
-    const CACHE_FORMAT_VERSION: u32 = 144;
+    // 145: `NamedParamBind` gained `coerces` (#23196).
+    const CACHE_FORMAT_VERSION: u32 = 145;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

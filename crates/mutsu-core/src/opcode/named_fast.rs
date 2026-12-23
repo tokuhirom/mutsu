@@ -27,12 +27,20 @@ pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value:
         if pd.default.is_some() {
             return None;
         }
-        NamedFast::of_param_in(pd, true, true)?;
+        NamedFast::of_param_in(pd, true, true, true)?;
         return Some(None);
     }
     // `is copy` is the light plan's to bind (its own container), so it does
     // not keep a parameter off it here.
-    let plan = NamedFast::of_param_in(pd, false, true)?;
+    let plan = NamedFast::of_param_in(pd, false, true, true)?;
+    // A coercion binds only a value that needs none. An omitted one is served
+    // by its default: a constant, an earlier parameter's value, or what the
+    // prologue evaluates and coerces.
+    if pd.type_constraint.as_deref().is_some_and(|tc| {
+        crate::opcode::inline_param_admission::identity_coercion_base(tc).is_some()
+    }) {
+        return pd.default.is_some().then_some(plan.fill);
+    }
     // The light named-call plan checks a supplied value against the whole
     // spelling, smiley included (`light_type_check_by_name`), but binds an
     // omitted one without a check: a `:D` parameter is served only with a
@@ -93,15 +101,21 @@ impl NamedFast {
     /// a constant default is a value no store can reach through it.
     // Cost: O(t), t = traits.
     pub fn of_method_param(pd: &crate::ast::ParamDef) -> Option<Self> {
-        Self::of_param_in(pd, false, true)
+        Self::of_param_in(pd, false, true, false)
     }
 
     /// The plan for a plain named scalar, also admitting a named alias's outer
     /// parameter (`:degree(:$d)`) when `rename_ok`: its sub-signature is a
     /// rename the light named-call plan binds itself; and an `is copy`
-    /// parameter when `copy_ok`.
+    /// parameter when `copy_ok`, and a coercion to a core scalar type when
+    /// `coerce_ok` (the caller then admits only values of the target type).
     // Cost: O(t), t = traits.
-    fn of_param_in(pd: &crate::ast::ParamDef, rename_ok: bool, copy_ok: bool) -> Option<Self> {
+    fn of_param_in(
+        pd: &crate::ast::ParamDef,
+        rename_ok: bool,
+        copy_ok: bool,
+        coerce_ok: bool,
+    ) -> Option<Self> {
         use crate::opcode::{CompiledFunction, FastParamCheck};
         if !pd.named
             || (pd.has_traits()
@@ -142,7 +156,15 @@ impl NamedFast {
         {
             return None;
         }
-        let check = FastParamCheck::of_param(pd)?;
+        let coercion = pd
+            .type_constraint
+            .as_deref()
+            .filter(|_| coerce_ok)
+            .and_then(FastParamCheck::of_identity_coercion);
+        let check = match coercion {
+            Some(check) => check,
+            None => FastParamCheck::of_param(pd)?,
+        };
         if matches!(check, FastParamCheck::ImplicitCallable) {
             return None;
         }
