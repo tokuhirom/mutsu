@@ -289,6 +289,38 @@ fn is_callable_reduction_name(name: &str) -> bool {
     false
 }
 
+/// The routine name `infix:<&&>` when `op` is one of the short-circuiting
+/// infixes and a user sub in scope declares it. A metaoperator takes that
+/// routine, although the plain infix `1 && 2` never does.
+// Cost: O(s), s = enclosing scopes, for a short-circuiting operator; else O(1).
+pub fn user_short_circuit_infix(op: &str) -> Option<String> {
+    let thunky = matches!(
+        op,
+        "&&" | "||" | "and" | "or" | "//" | "^^" | "xor" | "andthen" | "orelse" | "notandthen"
+    );
+    let name = thunky.then(|| format!("infix:<{op}>"))?;
+    crate::parser::stmt::simple::is_user_declared_sub(&name).then_some(name)
+}
+
+/// The operator between a reduction's brackets: nested brackets are flattened
+/// (`[+]` is `+`, `R[+]` is `R+`), and a user's own short-circuiting infix is
+/// named as the callable it is (`&infix:<&&>`).
+// Cost: O(m), m = bytes of `inner`.
+fn reduction_op_spelling(inner: &str) -> String {
+    let op = flatten_bracket_op(inner);
+    if op == "∘" {
+        return "o".to_string();
+    }
+    let (scan, base) = match op.strip_prefix('\\') {
+        Some(base) => ("\\", base),
+        None => ("", op.as_str()),
+    };
+    match user_short_circuit_infix(base) {
+        Some(name) => format!("{scan}&{name}"),
+        None => op,
+    }
+}
+
 /// Parse a reduction operator: `[+]`, `[*]`, `[~]`, `[min]`, `[[+]]`, `[R[+]]`, etc.
 pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     if !input.starts_with('[') {
@@ -301,11 +333,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    // Flatten nested bracket notation: [[+]] → "+", [R[+]] → "R+"
-    let op = match flatten_bracket_op(inner).as_str() {
-        "∘" => "o".to_string(),
-        other => other.to_string(),
-    };
+    let op = reduction_op_spelling(inner);
     // A `&callable` reduction operator requires the double-bracket form
     // `[[&foo]]` (the inner `[&foo]` is itself the bracketed infix). A single
     // `[&foo]` is an array literal containing the sub, NOT a reduction — in
@@ -319,7 +347,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
             .is_some_and(|c| c.is_alphabetic() || c == '_')
     };
     if is_callable_amp(op.trim_start_matches(meta))
-        && !inner.trim_start().trim_start_matches(meta).starts_with('[')
+        && is_callable_amp(inner.trim_start().trim_start_matches(meta))
     {
         return Err(PError::expected(
             "callable reduction requires double-bracket form [[&op]]",
@@ -550,10 +578,7 @@ pub fn reduction_call_style_expr(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    let op = match flatten_bracket_op(inner).as_str() {
-        "∘" => "o".to_string(),
-        other => other.to_string(),
-    };
+    let op = reduction_op_spelling(inner);
     if !is_valid_reduction_op(&op) {
         return Err(PError::expected("known reduction operator"));
     }

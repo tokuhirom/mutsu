@@ -258,12 +258,13 @@ fn autoviv_compound_lhs(lhs: Expr, op: CompoundAssignOp) -> Expr {
 }
 
 /// [`autoviv_compound_lhs`] for an infix called by name (`mod=`, `%%=`):
-/// neither has a zero-argument candidate.
+/// neither has a zero-argument candidate. `minmax=` starts at `Inf..-Inf`.
 // Cost: O(1).
 pub fn autoviv_routine_compound_lhs(lhs: Expr, op: &str) -> Expr {
     let identity = match op {
         "mod" => MetaAssignIdentity::TooFewPositionals,
         "%%" => MetaAssignIdentity::NoZeroArgDivisible,
+        "minmax" => MetaAssignIdentity::EmptyMinmax,
         _ => return lhs,
     };
     if matches!(lhs, Expr::ArrayVar(_) | Expr::HashVar(_)) {

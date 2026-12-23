@@ -38,7 +38,8 @@ pub fn is_user_trait(name: &str) -> bool {
     name.starts_with(crate::ast::USER_TRAIT_ESCAPE)
         || (!name.starts_with("__")
             && name.starts_with(|c: char| c.is_ascii_lowercase())
-            && !BUILTIN_VARIABLE_TRAITS.contains(&name))
+            && !BUILTIN_VARIABLE_TRAITS.contains(&name)
+            && !crate::ast::will_complain::is_entry(name))
 }
 
 /// Whether a declaration with these traits applies a user trait, which the

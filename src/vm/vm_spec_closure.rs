@@ -73,10 +73,12 @@ impl Interpreter {
         if !settled || !super::vm_spec_tier::spec_tier_enabled() {
             return ClosureSpec::Declined;
         }
-        let Some(cc) = data
-            .compiled_code
-            .as_ref()
-            .filter(|own| std::ptr::eq(own.as_ref(), cc))
+        let own = data.compiled_code.as_ref();
+        let twin = own.and_then(|own| own.topic_param_code.get()?.as_ref());
+        let Some(cc) = own
+            .into_iter()
+            .chain(twin)
+            .find(|code| std::ptr::eq(code.as_ref(), cc))
         else {
             return ClosureSpec::Declined;
         };

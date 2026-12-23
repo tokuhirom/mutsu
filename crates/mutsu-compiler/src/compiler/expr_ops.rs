@@ -295,22 +295,6 @@ impl Compiler {
         } else {
             &op[..op.len() - 1]
         };
-        // Hyper meta-assignment over a literal list of lvalues, e.g.
-        // `($a, $b, $c) »~=» <pie tart>`: compute the element-wise result with
-        // the base op, then distribute it back to each lvalue via the regular
-        // list-assignment machinery so each scalar is mutated.
-        if is_assign_op && matches!(left, Expr::ArrayLiteral(_)) {
-            let value_expr = Expr::HyperOp {
-                op: base_op.to_string(),
-                left: Box::new(left.clone()),
-                right: Box::new(right.clone()),
-                dwim_left,
-                dwim_right,
-            };
-            let assign_call = crate::lvalue_call::assign_callable(left.clone(), vec![], value_expr);
-            self.compile_expr(&assign_call);
-            return;
-        }
         if is_assign_op && !Self::is_named_assign_target(left) {
             self.compile_hyper_assign_through(base_op, left, right, dwim_left, dwim_right);
             return;

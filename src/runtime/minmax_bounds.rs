@@ -1,0 +1,155 @@
+//! The fold behind `minmax`: `infix:<minmax>`, `[minmax]`, `&minmax` and
+//! `.minmax` (rakudo's `Any.minmax`).
+
+use crate::value::{RuntimeError, Value, ValueView};
+use crate::vm::vm_undefined_operands::is_undefined_operand;
+
+/// The range that covers the values folded so far.
+struct Bounds {
+    lo: Value,
+    hi: Value,
+    excludes_lo: bool,
+    excludes_hi: bool,
+}
+
+/// The endpoints and exclusions of a Range.
+// Cost: O(1).
+fn range_bounds(value: &Value) -> Option<Bounds> {
+    let ints = |a, b, excludes_lo, excludes_hi| Bounds {
+        lo: Value::int(a),
+        hi: Value::int(b),
+        excludes_lo,
+        excludes_hi,
+    };
+    Some(match value.view() {
+        ValueView::Range(a, b) => ints(a, b, false, false),
+        ValueView::RangeExcl(a, b) => ints(a, b, false, true),
+        ValueView::RangeExclStart(a, b) => ints(a, b, true, false),
+        ValueView::RangeExclBoth(a, b) => ints(a, b, true, true),
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => Bounds {
+            lo: (**start).clone(),
+            hi: (**end).clone(),
+            excludes_lo: excl_start,
+            excludes_hi: excl_end,
+        },
+        _ => return None,
+    })
+}
+
+/// `left cmp right` as a sign, or the ambiguity of a `Real` and a `Code`.
+// Cost: that of the comparison.
+fn order(left: &Value, right: &Value) -> Result<i32, RuntimeError> {
+    match crate::runtime::cmp_candidate_tie::cmp_candidate_tie(left, right) {
+        Some(err) => Err(err),
+        None => Ok(crate::runtime::compare_values(left, right)),
+    }
+}
+
+/// What nothing folds to.
+// Cost: O(1).
+fn no_bounds() -> Bounds {
+    Bounds {
+        lo: Value::num(f64::INFINITY),
+        hi: Value::num(f64::NEG_INFINITY),
+        excludes_lo: false,
+        excludes_hi: false,
+    }
+}
+
+/// Widen `bounds` by `value`: a Range by its endpoints, a list by the range
+/// of its elements, any other value by itself. An undefined value takes no
+/// part.
+// Cost: O(e) comparisons, e = elements of `value`, nested lists included.
+fn widen(bounds: &mut Option<Bounds>, value: &Value) -> Result<(), RuntimeError> {
+    let value = value.deref_container();
+    let value = value.descalarize();
+    let range = match range_bounds(value) {
+        Some(range) => Some(range),
+        None => match value.as_list_items() {
+            Some(items) => Some(bounds_of(items.iter())?.unwrap_or_else(no_bounds)),
+            None => None,
+        },
+    };
+    let Some(range) = range else {
+        if is_undefined_operand(value) {
+            return Ok(());
+        }
+        let Some(so_far) = bounds else {
+            *bounds = Some(Bounds {
+                lo: value.clone(),
+                hi: value.clone(),
+                excludes_lo: false,
+                excludes_hi: false,
+            });
+            return Ok(());
+        };
+        // One value moves one end, as in rakudo: `my $y; $y minmax= 4` folds 4
+        // into `Inf..-Inf` and answers `4..-Inf`.
+        if order(value, &so_far.lo)? < 0 {
+            so_far.lo = value.clone();
+        } else if order(value, &so_far.hi)? > 0 {
+            so_far.hi = value.clone();
+        }
+        return Ok(());
+    };
+    let Some(so_far) = bounds else {
+        *bounds = Some(range);
+        return Ok(());
+    };
+    if order(&range.lo, &so_far.lo)? < 0 {
+        so_far.lo = range.lo;
+        so_far.excludes_lo = range.excludes_lo;
+    }
+    if order(&range.hi, &so_far.hi)? > 0 {
+        so_far.hi = range.hi;
+        so_far.excludes_hi = range.excludes_hi;
+    }
+    Ok(())
+}
+
+// Cost: O(e) comparisons, e = elements, nested lists included.
+fn bounds_of<'a>(values: impl Iterator<Item = &'a Value>) -> Result<Option<Bounds>, RuntimeError> {
+    let mut bounds = None;
+    for value in values {
+        widen(&mut bounds, value)?;
+    }
+    Ok(bounds)
+}
+
+/// The Range `minmax` answers for `values`; `Inf..-Inf` for none.
+// Cost: O(e) comparisons, e = elements, nested lists included.
+pub(crate) fn minmax_of<'a>(
+    values: impl Iterator<Item = &'a Value>,
+) -> Result<Value, RuntimeError> {
+    let Bounds {
+        lo,
+        hi,
+        excludes_lo,
+        excludes_hi,
+    } = bounds_of(values)?.unwrap_or_else(no_bounds);
+    crate::vm::vm_misc_typed_range::range_of_endpoints(
+        endpoint(lo)?,
+        endpoint(hi)?,
+        excludes_lo,
+        excludes_hi,
+    )
+}
+
+/// An endpoint as the Range holds it. The endpoints are `Real`s: a `Match` is
+/// compared as the `Cool` it is, then numifies through its text (a
+/// non-numeric one is a `Failure`).
+// Cost: O(s), s = length of a Match's text.
+fn endpoint(value: Value) -> Result<Value, RuntimeError> {
+    if value.match_str_value().is_none() {
+        return Ok(value);
+    }
+    match crate::runtime::utils::str_numeric_operand_failure(&value) {
+        Some(failure) => Ok(failure),
+        None => crate::builtins::arith_add(Value::int(0), value),
+    }
+}

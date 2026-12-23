@@ -1025,6 +1025,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_my,
             base_type,
             roles,
+            complaint,
             spans,
             ..
         } => {
@@ -1055,7 +1056,11 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 *is_export || !export_tags.is_empty(),
                 export_tags,
             );
-            let traits = super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
+            let mut traits =
+                super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
+            if let Some(block) = complaint {
+                traits.push(super::will_trait::complain_node(names, block)?);
+            }
             if !traits.is_empty() {
                 fields.push(RakuAstField {
                     name: Some("traits"),
@@ -4419,11 +4424,12 @@ pub(super) fn parameter(
     // `implicit-invocant` trait as well; RakuAST has the one `invocant` flag.
     let implicit_invocant = pd.implicit_invocant;
     let user_traits: Vec<&str> = pd.traits.iter().map(String::as_str).collect();
-    let refusal = if pd.literal_value.is_some()
-        && (pd.named || pd.slurpy || pd.onearg || !user_traits.is_empty())
-    {
+    let refusal = if pd.literal_value.is_some() && (pd.named || pd.slurpy || pd.onearg) {
         Some("literal-value parameter with more than a value")
-    } else if user_traits.iter().any(|t| !is_parameter_trait_name(t)) {
+    } else if user_traits
+        .iter()
+        .any(|t| !super::parameter_traits::is_parameter_trait_name(t))
+    {
         Some("parameter with a trait the view does not render")
     } else if implicit_invocant && !pd.is_invocant {
         Some("invocant marker without an invocant")
@@ -4479,7 +4485,7 @@ pub(super) fn parameter(
         if let Some(w) = pd.where_constraint.as_deref() {
             fields.push(node_field(Some("where"), view_expr(names, w)?));
         }
-        fields.extend(parameter_traits(names, pd)?);
+        fields.extend(super::parameter_traits::parameter_traits(names, pd)?);
         return Ok(RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::Parameter,
@@ -4671,43 +4677,10 @@ pub(super) fn parameter(
     }
     // `$x is copy` -> `traits => (Trait::Is(name => Name.from-identifier("copy")),)`,
     // after every other field (measured on 2026.09).
-    if let Some(traits) = parameter_traits(names, pd)? {
+    if let Some(traits) = super::parameter_traits::parameter_traits(names, pd)? {
         node.fields.push(traits);
     }
     Ok(node)
-}
-
-/// Render the `traits` field shared by ordinary and anonymous destructuring
-/// parameters.
-pub(super) fn parameter_traits(
-    names: &NameScope,
-    pd: &ParamDef,
-) -> Result<Option<RakuAstField>, ParseFailure> {
-    let traits: Vec<&str> = pd.traits.iter().map(String::as_str).collect();
-    if traits.is_empty() {
-        return Ok(None);
-    }
-    let values = traits
-        .iter()
-        .map(|t| {
-            let mut fields = vec![node_field(Some("name"), name_from_identifier(t))];
-            if let Some((_, argument)) = pd.trait_args.iter().find(|(name, _)| name == t) {
-                fields.push(node_field(
-                    Some("argument"),
-                    parameter_trait_argument(names, argument)?,
-                ));
-            }
-            Ok(Item::rakuast(Box::new(RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::TraitIs,
-                fields,
-            })))
-        })
-        .collect::<Result<Vec<_>, ParseFailure>>()?;
-    Ok(Some(RakuAstField {
-        name: Some("traits"),
-        value: RakuAstFieldValue::List(values),
-    }))
 }
 
 /// The parser's names for an anonymous `$` / `@` / `%` parameter.
@@ -4725,36 +4698,6 @@ pub(super) fn type_capture_name(pd: &ParamDef) -> Option<&str> {
             is_pseudo_type(t.strip_suffix("()").unwrap_or(t))
         }) || pd.type_capture.is_some()
     })
-}
-
-/// The built-in parameter traits that take no argument.
-fn is_parameter_is_trait(name: &str) -> bool {
-    matches!(name, "copy" | "rw" | "raw" | "readonly")
-}
-
-/// Whether `name` is a trait the view renders on a parameter: a builtin
-/// one, or a plain user-level name (`is marked`, `is option<!>`); the parser's
-/// internal markers (`__...`) and qualified names are not.
-fn is_parameter_trait_name(name: &str) -> bool {
-    is_parameter_is_trait(name)
-        || (!name.starts_with("__")
-            && !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '-'))
-}
-
-/// The `(ARGS)` argument of a custom parameter trait, a list as one comma list.
-fn parameter_trait_argument(
-    names: &NameScope,
-    argument: &Expr,
-) -> Result<RakuAstNode, ParseFailure> {
-    match argument {
-        Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)) => {
-            super::attribute::paren_argument(names, inner)
-        }
-        other => super::attribute::paren_argument(names, other),
-    }
 }
 
 /// A basic `::T` capture is represented by `Parameter.type-captures` rather

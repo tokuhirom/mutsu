@@ -626,7 +626,8 @@ impl Interpreter {
             "item" => Ok(crate::runtime::builtins_collection::builtin_item(&args)),
             // See `make_list_expr`: the word-quoting literal's reserved
             // spelling, so a user's own `sub list` cannot capture it.
-            "list" | "__mutsu_word_list" => self.builtin_list(&args),
+            "list" => self.builtin_list(&args),
+            "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
             "cache" => self.builtin_cache(&args),
             "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
             "lol" => Ok(Value::array(args.clone())),
@@ -706,87 +707,15 @@ impl Interpreter {
             "grep" => self.builtin_grep(&args),
             "snip" => self.builtin_snip(&args),
             "first" => self.builtin_first(&args),
-            "tail" => {
+            // `head($n, +values)` / `tail($n, +values)`.
+            "head" | "tail" => {
                 if args.len() < 2 {
-                    return Err(RuntimeError::new("Too few positionals passed to 'tail'"));
+                    return Err(RuntimeError::new(format!(
+                        "Too few positionals passed to '{name}'"
+                    )));
                 }
-                let tail_spec = args[0].clone();
-                let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
-                let mut values = Vec::new();
-                for (offset, value) in args[1..].iter().enumerate() {
-                    let source_name = arg_sources
-                        .get(offset + 1)
-                        .and_then(|entry| entry.as_ref())
-                        .map(String::as_str);
-                    if source_name.is_some_and(|name| {
-                        !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
-                    }) {
-                        values.push(value.clone());
-                        continue;
-                    }
-                    match value.view() {
-                        ValueView::Array(items, ..) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Seq(items) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Slip(items) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Range(..)
-                        | ValueView::RangeExcl(..)
-                        | ValueView::RangeExclStart(..)
-                        | ValueView::RangeExclBoth(..)
-                        | ValueView::GenericRange { .. } => {
-                            values.extend(crate::runtime::value_to_list(value));
-                        }
-                        _ => values.push(value.clone()),
-                    }
-                }
-                let list = Value::array(values);
-                self.call_method_with_values(list, "tail", vec![tail_spec])
-            }
-            "head" => {
-                if args.len() < 2 {
-                    return Err(RuntimeError::new("Too few positionals passed to 'head'"));
-                }
-                let head_spec = args[0].clone();
-                let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
-                let mut values = Vec::new();
-                for (offset, value) in args[1..].iter().enumerate() {
-                    let source_name = arg_sources
-                        .get(offset + 1)
-                        .and_then(|entry| entry.as_ref())
-                        .map(String::as_str);
-                    if source_name.is_some_and(|name| {
-                        !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
-                    }) {
-                        values.push(value.clone());
-                        continue;
-                    }
-                    match value.view() {
-                        ValueView::Array(items, ..) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Seq(items) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Slip(items) => {
-                            values.extend(items.iter().cloned());
-                        }
-                        ValueView::Range(..)
-                        | ValueView::RangeExcl(..)
-                        | ValueView::RangeExclStart(..)
-                        | ValueView::RangeExclBoth(..)
-                        | ValueView::GenericRange { .. } => {
-                            values.extend(crate::runtime::value_to_list(value));
-                        }
-                        _ => values.push(value.clone()),
-                    }
-                }
-                let list = Value::array(values);
-                self.call_method_with_values(list, "head", vec![head_spec])
+                let list = self.one_arg_rule_list(&args[1..])?;
+                self.call_method_with_values(list, name, vec![args[0].clone()])
             }
             // The core list routine. `Test`'s `skip($reason?, $count = 1)` is an
             // ordinary imported sub from the vendored `Test.rakumod` and is

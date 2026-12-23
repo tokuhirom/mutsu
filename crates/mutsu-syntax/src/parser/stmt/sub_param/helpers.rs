@@ -142,22 +142,9 @@ impl SubsigTail {
 /// the closing paren. Sharing one tail parser keeps the four branches (bare
 /// `(...)`, `$x (...)`, `&cb (...)`, `@a [...]`) in step.
 pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
-    use crate::parser::helpers::{ws, ws1};
+    use crate::parser::helpers::ws;
 
-    let (mut rest, _) = ws(input)?;
-    let mut traits = Vec::new();
-    let mut trait_args = Vec::new();
-    while let Some(r) = super::super::keyword("is", rest) {
-        let (r, _) = ws1(r)?;
-        let (r, trait_name) = super::super::ident(r)?;
-        let (r, trait_arg) = super::super::sub::validate_param_trait(&trait_name, &traits, r)?;
-        if let Some(trait_arg) = trait_arg {
-            trait_args.push((trait_name.clone(), trait_arg));
-        }
-        traits.push(trait_name);
-        let (r, _) = ws(r)?;
-        rest = r;
-    }
+    let (rest, (traits, trait_args)) = param_traits(input)?;
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
         let (r, _) = ws(r)?;
         let (r, constraint) = super::where_constraint::parse_where_constraint_expr(r)?;
@@ -184,6 +171,38 @@ pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
     ))
 }
 
+/// A parameter's trait names and the arguments of the traits that take one.
+pub type ParamTraits = (Vec<String>, Vec<(String, crate::ast::Expr)>);
+
+/// The traits of a parameter (`is copy is mine(5)`, `will complain { … }`),
+/// with the arguments of the ones that take one, and the space around them.
+// Cost: O(n), n = length of the traits.
+pub fn param_traits(input: &str) -> PResult<'_, ParamTraits> {
+    use crate::parser::helpers::{ws, ws1};
+    let (mut rest, _) = ws(input)?;
+    let mut traits = Vec::new();
+    let mut args = Vec::new();
+    loop {
+        if let Some(r) = super::super::keyword("is", rest) {
+            let (r, _) = ws1(r)?;
+            let (r, name) = super::super::ident(r)?;
+            let (r, arg) = super::super::sub::validate_param_trait(&name, &traits, r)?;
+            if let Some(arg) = arg {
+                args.push((name.clone(), arg));
+            }
+            traits.push(name);
+            rest = ws(r)?.0;
+        } else if let Some((r, block)) = super::super::will_complain::clause(rest, "a parameter")? {
+            let (name, block) = crate::ast::will_complain::entry(block);
+            traits.push(name.clone());
+            args.push((name, block));
+            rest = r;
+        } else {
+            return Ok((rest, (traits, args)));
+        }
+    }
+}
+
 /// The `is` traits and `where` clause that may come BETWEEN a parameter's
 /// variable and its destructuring sub-signature. Rakudo's parameter grammar is
 /// `param_var trait* post_constraint*`, where a post-constraint is either a
@@ -193,25 +212,12 @@ pub fn parse_subsig_tail(input: &str) -> PResult<'_, SubsigTail> {
 /// argument. Returns `None` -- consuming nothing -- unless a sub-signature
 /// actually follows; the ordinary trait/where/default parse then runs as before.
 pub fn parse_pre_subsig_constraints(input: &str) -> PResult<'_, Option<SubsigTail>> {
-    use crate::parser::helpers::{ws, ws1};
-    let (mut rest, _) = ws(input)?;
-    let mut traits = Vec::new();
-    let mut trait_args = Vec::new();
-    while let Some(r) = super::super::keyword("is", rest) {
-        let Ok((r, _)) = ws1(r) else {
-            return Ok((input, None));
-        };
-        let Ok((r, trait_name)) = super::super::ident(r) else {
-            return Ok((input, None));
-        };
-        let (r, trait_arg) = super::super::sub::validate_param_trait(&trait_name, &traits, r)?;
-        if let Some(trait_arg) = trait_arg {
-            trait_args.push((trait_name.clone(), trait_arg));
-        }
-        traits.push(trait_name);
-        let (r, _) = ws(r)?;
-        rest = r;
-    }
+    use crate::parser::helpers::ws;
+    let (rest, (traits, trait_args)) = match param_traits(input) {
+        Ok(read) => read,
+        Err(e) if e.is_fatal() => return Err(e),
+        Err(_) => return Ok((input, None)),
+    };
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
         let Ok((r, _)) = ws(r) else {
             return Ok((input, None));
@@ -265,26 +271,12 @@ pub fn type_only_param(
     named: bool,
     slurpy: bool,
 ) -> PResult<'_, ParamDef> {
-    use crate::parser::helpers::{ws, ws1};
+    use crate::parser::helpers::ws;
     let mut p = ParamDef::type_only();
     p.type_constraint = Some(type_constraint);
     p.named = named;
     p.slurpy = slurpy;
-    let mut param_traits = Vec::new();
-    let mut param_trait_args = Vec::new();
-    let (mut r, _) = ws(input)?;
-    while let Some(r2) = crate::parser::stmt::keyword("is", r) {
-        let (r2, _) = ws1(r2)?;
-        let (r2, trait_name) = crate::parser::stmt::ident(r2)?;
-        let (r2, trait_arg) =
-            crate::parser::stmt::sub::validate_param_trait(&trait_name, &param_traits, r2)?;
-        if let Some(trait_arg) = trait_arg {
-            param_trait_args.push((trait_name.clone(), trait_arg));
-        }
-        param_traits.push(trait_name);
-        let (r2, _) = ws(r2)?;
-        r = r2;
-    }
+    let (mut r, (param_traits, param_trait_args)) = param_traits(input)?;
     p.traits = param_traits;
     p.trait_args = param_trait_args;
     if let Some(r2) = crate::parser::stmt::keyword("where", r) {
@@ -324,6 +316,38 @@ pub fn literal_constrains_param(rest: &str) -> bool {
         && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
 
+/// The kind of parameter a slurpy marker with an `@` or `%` sigil at `input`
+/// makes, as `X::Parameter::TypedSlurpy` names it.
+// Cost: O(1).
+pub fn array_or_hash_slurpy(input: &str) -> Option<&'static str> {
+    let r = input
+        .strip_prefix("**")
+        .or_else(|| input.strip_prefix(['*', '+']))?;
+    match r.chars().next()? {
+        '@' => Some("positional"),
+        '%' => Some("named"),
+        _ => None,
+    }
+}
+
+/// Read what may follow a literal parameter's value into `p`: traits, a `where`
+/// clause and a default (`1 is copy where 2 = 1`).
+// Cost: O(n), n = length of the clauses.
+pub fn literal_param_tail<'a>(input: &'a str, p: &mut ParamDef) -> Result<&'a str, PError> {
+    let (rest, (traits, args)) = param_traits(input)?;
+    p.traits = traits;
+    p.trait_args = args;
+    let (rest, constraint) = super::where_constraint::parse_optional_where(rest)?;
+    p.where_constraint = constraint;
+    if starts_param_default(rest) {
+        let (rest, _) = crate::parser::helpers::ws(&rest[1..])?;
+        let (rest, default) = parse_param_default_expr(rest)?;
+        p.default = Some(default);
+        return Ok(rest);
+    }
+    Ok(rest)
+}
+
 /// Whether `rest` starts a parameter's default value.
 // Cost: O(1).
 pub fn starts_param_default(rest: &str) -> bool {
@@ -340,6 +364,8 @@ pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Liter
             // `1 where 1`, `1 = 1` (#23182).
             || crate::parser::stmt::keyword("where", after_lit).is_some()
             || starts_param_default(after_lit)
+            // `1 is copy` (#23261).
+            || crate::parser::stmt::keyword("is", after_lit).is_some()
             // The literal constrains the parameter that follows it
             // (`'multi' :$multiness!`, #20466).
             || (after_lit.len() < lit_rest.len() && literal_constrains_param(after_lit));

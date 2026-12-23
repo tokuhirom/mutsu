@@ -210,6 +210,7 @@ impl Interpreter {
         op: Symbol,
         dwim_left: bool,
         dwim_right: bool,
+        assigning: bool,
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
@@ -267,7 +268,11 @@ impl Interpreter {
         // is decoded ONCE here: `hyper_op_pair` recurses per element (and per
         // nested Hash/Pair/list level), and each of those used to re-derive it.
         let op = op.as_str();
-        let op_shape = crate::compiled_operator::InfixShape::lower(op);
+        let op_shape = if assigning {
+            crate::compiled_operator::InfixShape::lower_assigning(op)
+        } else {
+            crate::compiled_operator::InfixShape::lower(op)
+        };
         // X::HyperOp::Infinite: when the result length is determined by an
         // infinite/lazy operand, the hyper op cannot produce a finite result.
         // Checked once at the top level (nested elements are already realized).
@@ -513,6 +518,14 @@ impl Interpreter {
             return Ok(self.hyper_list_result(left, right, results));
         }
         // Base case: both operands are scalars.
+        let start;
+        let (op, left) = match op.split_first() {
+            Some((crate::compiled_operator::MetaLayer::Assign, inner)) => {
+                start = self.assign_start(inner, left)?;
+                (inner, &start)
+            }
+            _ => (op, left),
+        };
         // A hyper assignment's leaf op yields its right operand: `@a »=» 7`
         // distributes 7 across @a's shape, and the old left value is simply
         // replaced. The distribution and the dwim rules are the ordinary hyper

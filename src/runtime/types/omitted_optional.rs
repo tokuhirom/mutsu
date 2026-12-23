@@ -182,7 +182,7 @@ impl Interpreter {
     /// spelled as `.raku` does (`Str ("a")`, `Str (Str)`), like the `where`
     /// failure (`typecheck_binding_parameter_where`).
     pub(crate) fn subset_constraint_binding_error(
-        &self,
+        &mut self,
         pd: &ParamDef,
         display_name: &str,
         constraint: &str,
@@ -190,7 +190,7 @@ impl Interpreter {
         value: &Value,
     ) -> RuntimeError {
         let got = crate::runtime::utils::got_type_name(value);
-        RuntimeError::typecheck_binding_parameter(
+        let err = RuntimeError::typecheck_binding_parameter(
             display_name,
             constraint,
             &got,
@@ -208,6 +208,13 @@ impl Interpreter {
                 ),
             )),
         )
-        .with_parameter_object(pd, Some(self))
+        .with_parameter_object(pd, Some(self));
+        // `.got` is the value itself, as in rakudo.
+        if let Some(ValueView::Instance { attributes, .. }) =
+            err.exception.as_deref().map(Value::view)
+        {
+            attributes.insert("got", value.clone());
+        }
+        self.with_complaint(err)
     }
 }
