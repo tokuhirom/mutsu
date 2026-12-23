@@ -4413,7 +4413,13 @@ impl Interpreter {
         let prev_env_value = if self.topic_state.loop_cond_active || already_loop_local {
             None
         } else {
-            self.env().get_sym(name_sym).cloned()
+            // A hoisted sub of this scope may have put this variable's own
+            // cell there already (`vm_hoist_capture_cells.rs`).
+            let current = self.env().get_sym(name_sym);
+            match self.shadowed_by_hoist_cell(current) {
+                Some(before) => before,
+                None => current.cloned(),
+            }
         };
         if !self.topic_state.loop_cond_active && !already_loop_local && prev_env_value.is_none() {
             // The name did not exist before this body-local declaration, so there

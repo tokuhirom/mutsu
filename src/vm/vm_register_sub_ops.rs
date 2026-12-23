@@ -966,7 +966,11 @@ impl Interpreter {
                 && !self.module.module_load_active()
                 && !self.io.is_thread_clone()
             {
-                if self.block_scope_depth() == 0 && self.routine_stack().is_empty() {
+                let at_mainline = self.block_scope_depth() == 0 && self.routine_stack().is_empty();
+                // A loop's or a condition's body pushes no frame of its own,
+                // but its variables are not the mainline's.
+                let in_frameless_block = at_mainline && *mainline_block && scope.is_lexical();
+                if at_mainline && !in_frameless_block {
                     Some(crate::runtime::MAINLINE_UNIT_KEY.to_string())
                 } else if *scope == crate::ast::SubScope::Our {
                     // An `our sub` declared in a block is NOT lexical to it: it
@@ -981,7 +985,9 @@ impl Interpreter {
                     // (`roast/S02-names-vars/variables-and-packages.t`,
                     // "initilization from BEGIN block").
                     None
-                } else if (!self.routine_stack().is_empty() || self.in_block_of_eval_unit())
+                } else if (in_frameless_block
+                    || !self.routine_stack().is_empty()
+                    || self.in_block_of_eval_unit())
                     // A sub registered while another ROUTINE is running is not
                     // lexical to a block of the compunit body — same exclusion
                     // the mainline arm makes with `routine_stack().is_empty()`.
@@ -995,13 +1001,21 @@ impl Interpreter {
                 {
                     // The site tells a nested block's same-named sub from
                     // this one: with the name alone, the inner declaration
-                    // replaced the cells the outer one had captured.
+                    // replaced the cells the outer one had captured. Not the
+                    // fingerprint beside it: a sub with a user trait is
+                    // registered from a BEGIN copy that carries the trait and
+                    // from its block, which differ only in that. The routine
+                    // the trait handler was given has to follow the block's
+                    // variables (#23430).
+                    let declaration = match site.0 {
+                        0 => site_fp.unwrap_or_default(),
+                        declared_at => declared_at,
+                    };
                     Some(format!(
-                        "{}{} {} {}>",
+                        "{}{} {}>",
                         crate::runtime::BLOCK_LEXICAL_UNIT_PREFIX,
                         resolved_name,
-                        site_fp.unwrap_or_default(),
-                        site.0
+                        declaration
                     ))
                 } else {
                     None

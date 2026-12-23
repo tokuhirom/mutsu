@@ -228,12 +228,11 @@ impl Interpreter {
                 // the pun, as rakudo does: the pun and `C` each own their
                 // attributes (`has $.x` in both is no duplicate), and `C`'s
                 // methods override the pun's, reaching them via `callsame`
-                // (#20633). A parameterized `is R[...]` still composes.
+                // (#20633, and #23425 for a role with parameters).
                 if is_punned
-                    && resolved.1.is_empty()
-                    && !resolved_parent_name.contains('[')
                     && crate::runtime::role_plain_pun::plain_role_pun_source(cx.name).is_none()
-                    && let Some(pun_name) = self.ensure_plain_role_pun_class(base_role_name)?
+                    && let Some(pun_name) =
+                        self.inherited_role_pun(&resolved_parent_name, base_role_name, pre_args, &resolved)?
                 {
                     self.inherit_role_pun(cx, parent, &resolved_parent_name, &pun_name);
                     continue;

@@ -603,7 +603,16 @@ impl Walker<'_> {
         );
         let aggregate_user_traits =
             !untyped && user_traits_only && matches!(sigil_of(&name), "@" | "%");
+        // A native variable holds its value, not a container to bind: the body
+        // copies the cell's value in and back out.
+        let native = matches!(
+            &self.frames[frame].bindings[binding].kind,
+            BindingKind::Local { static_decl, .. }
+                if matches!(&**static_decl, Stmt::VarDecl { type_constraint: Some(tc), .. }
+                    if crate::native_types::is_native_type_name(tc))
+        );
         let body_bind = !untyped
+            && !native
             && match sigil_of(&name) {
                 "@" | "%" => !has_trait,
                 "" => !has_trait || user_traits_only || default_only,

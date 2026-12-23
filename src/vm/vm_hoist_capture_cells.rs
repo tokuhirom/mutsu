@@ -38,6 +38,9 @@ pub(crate) struct HoistPendingCell {
     unit_key: String,
     /// The variable name (a scalar's without its sigil), the bucket's key.
     name: String,
+    /// What the env held under the name before the cell: the enclosing
+    /// variable a loop's or branch's exit puts back.
+    shadowed: Option<Value>,
 }
 
 impl Interpreter {
@@ -68,6 +71,12 @@ impl Interpreter {
         let ValueView::ContainerRef(cell) = boxed.view() else {
             return None;
         };
+        // A second hoisted sub of the scope finds the first one's cell there.
+        let current = self.env().get(name).cloned();
+        let shadowed = match self.shadowed_by_hoist_cell(current.as_ref()) {
+            Some(before) => before,
+            None => current,
+        };
         self.locals[slot] = boxed.clone();
         self.env_mut().insert(name.to_string(), boxed.clone());
         // A re-entered scope (a loop body) seeds again before an earlier
@@ -81,8 +90,24 @@ impl Interpreter {
             cell: (*cell).clone(),
             unit_key: unit_key.to_string(),
             name: name.to_string(),
+            shadowed,
         });
         Some(boxed)
+    }
+
+    /// When `current`, an env value, is a pending hoist cell: what the env held
+    /// under that name before the hoisted registration put the cell there.
+    // Cost: O(1) while nothing is pending, else O(p), p = pending hoist cells.
+    pub(super) fn shadowed_by_hoist_cell(&self, current: Option<&Value>) -> Option<Option<Value>> {
+        if self.lexicals.hoist_pending_cells.is_empty() {
+            return None;
+        }
+        let cell = current?.as_container_ref()?;
+        self.lexicals
+            .hoist_pending_cells
+            .iter()
+            .find(|p| Gc::ptr_eq(&p.cell, &cell))
+            .map(|p| p.shadowed.clone())
     }
 
     /// The pending hoist cell `slot` already holds, if any: a second hoisted
@@ -177,17 +202,22 @@ impl Interpreter {
         // the seeded entry so the in-sequence registration captures that
         // binding as it did before (#9911 covers assignment declarations).
         if is_bind {
-            self.lexicals.set_hoist_store_entry(&pending, None);
+            self.lexicals.drop_hoist_store_entry(&pending);
             return;
         }
         let new = self.locals[slot].clone();
         if let ValueView::ContainerRef(c) = new.view() {
-            // A cell seeded for a routine-nested sub's alias (no store bucket,
-            // #13890): the alias holds the seeded cell, so the declaration's
-            // own cell gives its value to it and the slot goes back to it.
-            if pending.unit_key.is_empty() && !Gc::ptr_eq(&c, &pending.cell) {
+            // The store boxed the variable in a cell of its own. Whoever took
+            // the sub before the declaration ran (a routine-nested sub's
+            // alias, #13890; a `&f` value) holds the seeded cell, so that cell
+            // takes the value and what the store decided about writing it, and
+            // goes back to the slot.
+            if !Gc::ptr_eq(&c, &pending.cell) {
                 let value = c.lock().unwrap().clone();
                 Value::store_through_cell(&pending.cell, &value);
+                if let Some(decision) = c.binding_decision() {
+                    pending.cell.set_binding_decision(decision);
+                }
                 let boxed = Value::container_ref(pending.cell.clone());
                 self.register_held_slot_cell_constraint(code, slot, &boxed, &pending.name);
                 self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, &pending.name);
@@ -195,22 +225,16 @@ impl Interpreter {
                 self.env_mut().insert(pending.name, boxed);
                 return;
             }
-            if Gc::ptr_eq(&c, &pending.cell) {
-                // The store went through the seeded cell: it is the
-                // declaration's container, and says what that would (#13900).
-                self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &new, &pending.name);
-            } else {
-                // The store already boxed the variable itself: the store entry
-                // follows that cell.
-                self.lexicals.set_hoist_store_entry(&pending, Some(new));
-            }
+            // The store went through the seeded cell: it is the declaration's
+            // container, and says what that would (#13900).
+            self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &new, &pending.name);
             return;
         }
         // A variable with a non-boxable type constraint must stay unboxed (see
         // `type_constrained_unboxable`); drop the seeded entry so the sub keeps
         // the in-sequence capture's (skip) behavior rather than a stale `Any`.
         if self.type_constrained_unboxable_at(code, slot, &pending.name) {
-            self.lexicals.set_hoist_store_entry(&pending, None);
+            self.lexicals.drop_hoist_store_entry(&pending);
             return;
         }
         Value::store_through_cell(&pending.cell, &new);
@@ -343,6 +367,7 @@ impl crate::runtime::lexical_state::LexicalState {
             cell: (*cell).clone(),
             unit_key: String::new(),
             name: name.to_string(),
+            shadowed: None,
         });
     }
 
@@ -370,17 +395,13 @@ impl crate::runtime::lexical_state::LexicalState {
 }
 
 impl crate::runtime::lexical_state::LexicalState {
-    fn set_hoist_store_entry(&mut self, pending: &HoistPendingCell, value: Option<Value>) {
+    /// Take a seeded cell out of the unit store: its declaration did not
+    /// adopt it.
+    // Cost: O(1).
+    fn drop_hoist_store_entry(&mut self, pending: &HoistPendingCell) {
         self.unit_lexicals_write(|table| {
             if let Some(bucket) = table.get_mut(&pending.unit_key) {
-                match value {
-                    Some(v) => {
-                        bucket.insert(pending.name.clone(), v);
-                    }
-                    None => {
-                        bucket.remove(&pending.name);
-                    }
-                }
+                bucket.remove(&pending.name);
             }
         });
     }

@@ -4455,6 +4455,9 @@ impl Interpreter {
                 let entry = self.stack.iter_mut().nth_back(*n as usize - 1);
                 if let (Some(value), Some(entry)) = (value, entry)
                     && !entry.is_container_ref()
+                    // An element its first write creates is a container too.
+                    && !entry.is_hash_entry_ref_value()
+                    && !entry.is_proxy_value()
                 {
                     *entry = value;
                 }
