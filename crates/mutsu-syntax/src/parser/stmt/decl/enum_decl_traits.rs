@@ -28,6 +28,7 @@ pub(super) fn parse_enum_trait_clauses<'a>(
     is_export: &mut bool,
     export_tags: &mut Vec<String>,
     roles: &mut Vec<String>,
+    complaint: &mut Option<Box<crate::ast::Expr>>,
     order: &mut crate::ast::parsed::TraitOrder,
 ) -> Result<&'a str, PError> {
     let mut rest = input;
@@ -62,6 +63,11 @@ pub(super) fn parse_enum_trait_clauses<'a>(
             // Consume an optional parenthesized argument for other traits.
             let r = skip_balanced_parens(r);
             let (r, _) = ws(r)?;
+            rest = r;
+            continue;
+        }
+        if let Some((r, block)) = super::super::will_complain::clause(rest, "an enum")? {
+            *complaint = Some(Box::new(block));
             rest = r;
             continue;
         }

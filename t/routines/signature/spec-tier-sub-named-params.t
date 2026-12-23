@@ -100,4 +100,9 @@ check many({ later(3) }), 12, 'omitted';
 check many({ later(3, w => 2) }), 14, 'one of two omitted';
 { my @r; for ^300 { @r.push: $_ %% 2 ?? later(2) !! later(2, k => 1, w => 0) }; check @r.sum, 150 * 6 + 150 * 2, 'both in turn'; }
 
+# A slurpy beside a named parameter, called by name from a warm sub.
+sub rest($a, *@r, :$k = 1) { $a * $k + @r.elems }
+sub rest-from($x) { rest($x, 7, 8, k => 3) + rest($x, k => 2) }
+check many({ rest-from(2) }), 12, 'a sub with a *@r called from a compiled body';
+
 say "1..$n";

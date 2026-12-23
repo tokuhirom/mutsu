@@ -101,6 +101,15 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
                 return Err(e);
             }
+            if let Some(r2) = crate::parser::stmt::will_complain::header_clause(
+                r,
+                "a class",
+                &mut written,
+                Some(&mut custom_traits),
+            )? {
+                r = r2;
+                continue;
+            }
             if let Some(r2) = keyword("is", r) {
                 let (r2, _) = ws1(r2)?;
                 let (r2, parent) = if let Some(stripped) = r2.strip_prefix("::") {
@@ -352,6 +361,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
             if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
                 return Err(e);
             }
+            crate::parser::stmt::will_complain::refuse(r, "role", &name)?;
             if let Some(r2) = keyword("does", r) {
                 let (r2, _) = ws1(r2)?;
                 let (r2, role_name) = qualified_ident(r2)?;
@@ -524,11 +534,21 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
         let mut does_parents = Vec::new();
         let mut is_parent_count = 0usize;
         let mut written: Vec<crate::ast::routine_trait::RoutineTrait> = Vec::new();
+        let mut custom_traits: Vec<(String, Option<crate::ast::Expr>)> = Vec::new();
         let parent_args: Vec<(String, Vec<crate::ast::Expr>)> = Vec::new();
         loop {
             // A slang's own trait (`trait_mod:sym<for>`) is tried first (#13370).
             if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
                 return Err(e);
+            }
+            if let Some(r2) = crate::parser::stmt::will_complain::header_clause(
+                r,
+                "a grammar",
+                &mut written,
+                Some(&mut custom_traits),
+            )? {
+                r = r2;
+                continue;
             }
             if let Some(r2) = keyword("is", r) {
                 let (r2, _) = ws1(r2)?;
@@ -603,7 +623,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                     repr: None,
                     body,
                     language_version: super::super::simple::current_language_version(),
-                    custom_traits: Vec::new(),
+                    custom_traits,
                     is_unit: true,
                     is_native: false,
                     export_tags: None,
@@ -671,7 +691,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     ))
 }
 
-pub use super::package_block::{package_decl, package_decl_my};
+pub use super::package_block::{module_stmt, package_decl, package_decl_my, package_stmt};
 pub use super::package_traits::parse_package_is_traits;
 
 #[cfg(test)]

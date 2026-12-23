@@ -53,10 +53,12 @@ pub(super) fn numeric_pair_through_cells(left: Value, right: Value) -> (Value, V
 /// zero-argument value. Mirrors rakudo's `nqp::isconcrete` test: type objects
 /// (and `Nil`, which resets a container to its type object) are seeded; every
 /// concrete value — including a `Failure` — is left alone.
-fn is_meta_assign_undefined(v: &Value) -> bool {
+pub(super) fn is_meta_assign_undefined(v: &Value) -> bool {
     match v.view() {
         ValueView::Package(_) | ValueView::Nil => true,
         ValueView::ContainerRef(cell) => is_meta_assign_undefined(&cell.lock().unwrap()),
+        // An element a slice names before it exists (`%h<a b> X*= 5`).
+        ValueView::HashEntryRef { .. } => is_meta_assign_undefined(&v.hash_entry_read()),
         _ => false,
     }
 }
@@ -98,6 +100,9 @@ pub(super) fn seed_meta_assign_identity(
             Err(RuntimeError::no_zero_arg_meaning("infix:<%%>"))
         }
         MetaAssignIdentity::NoZeroArgRepeat => Err(RuntimeError::no_zero_arg_meaning("infix:<x>")),
+        MetaAssignIdentity::EmptyMinmax => {
+            crate::runtime::minmax_bounds::minmax_of(std::iter::empty())
+        }
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
     }

@@ -1817,11 +1817,12 @@ impl Interpreter {
                                 nominal_type_object_name_for_constraint(&constraint)
                             );
                             let reset_value = Value::package(Symbol::intern(&nominal));
-                            return Err(runtime::utils::definite_type_check_assignment_error(
+                            let err = runtime::utils::definite_type_check_assignment_error(
                                 &name,
                                 &constraint,
                                 &reset_value,
-                            ));
+                            );
+                            return Err(self.with_complaint(err));
                         }
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(
@@ -3790,13 +3791,13 @@ impl Interpreter {
             // Cost: O(p), p = common prefix; O(1) when the lengths differ (see
             // exec_str_eq_op).
             OpCode::StrEq => {
-                self.exec_str_eq_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_eq_op())?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) when the lengths differ (see
             // exec_str_ne_op).
             OpCode::StrNe => {
-                self.exec_str_ne_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_ne_op())?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) when the lengths differ, as
@@ -3806,33 +3807,33 @@ impl Interpreter {
                 const_idx,
                 negate,
             } => {
-                self.exec_str_eq_local_const_op(code, *slot, *const_idx, *negate)?;
+                self.exec_str_eq_local_const_op(code, *slot, *const_idx, *negate, *ip)?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) for `eq`/`ne` when the
             // lengths differ (see exec_str_cmp_locals_op).
             OpCode::StrCmpLocals { left, right, kind } => {
-                self.exec_str_cmp_locals_op(code, *left, *right, *kind)?;
+                self.exec_str_cmp_locals_op(code, *left, *right, *kind, *ip)?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrLt => {
-                self.exec_str_cmp_op(StrCmp::Lt)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Lt))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrGt => {
-                self.exec_str_cmp_op(StrCmp::Gt)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Gt))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrLe => {
-                self.exec_str_cmp_op(StrCmp::Le)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Le))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrGe => {
-                self.exec_str_cmp_op(StrCmp::Ge)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Ge))?;
                 *ip += 1;
             }
 
@@ -3857,7 +3858,7 @@ impl Interpreter {
             // compared with a list is expanded, O(r)); O(p) for Str operands,
             // p = common prefix (borrowed in spaceship_ordering).
             OpCode::Cmp => {
-                self.exec_cmp_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_cmp_op())?;
                 *ip += 1;
             }
             // Cost: O(n1 + n2), n = chars of each operand (stringified, then
@@ -3874,7 +3875,7 @@ impl Interpreter {
             }
             // Cost: O(p), p = common prefix (see exec_leg_op).
             OpCode::Leg => {
-                self.exec_leg_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_leg_op())?;
                 *ip += 1;
             }
 
@@ -4018,7 +4019,7 @@ impl Interpreter {
             // Cost: O(n), n = chars of the left operand (one repeat strand,
             // ADR-0120; see exec_string_repeat_op).
             OpCode::StringRepeat => {
-                self.exec_string_repeat_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_string_repeat_op())?;
                 *ip += 1;
             }
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width
@@ -7079,7 +7080,8 @@ impl Interpreter {
                 {
                     return Err(self.assignment_ro_error_for(held));
                 }
-                self.exec_hyper_op(*op, *dwim_left, *dwim_right)?;
+                let assigning = code.compound_store_at(*ip).is_some();
+                self.exec_hyper_op(*op, *dwim_left, *dwim_right, assigning)?;
                 *ip += 1;
             }
 

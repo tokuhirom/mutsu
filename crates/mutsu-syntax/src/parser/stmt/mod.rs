@@ -4,6 +4,7 @@ pub(super) mod class;
 pub mod control;
 pub mod decl;
 mod idents;
+mod lead;
 pub(super) mod modifier;
 mod modifier_tail;
 mod pub_shims;
@@ -16,6 +17,7 @@ pub mod sub;
 pub mod sub_param;
 pub(in crate::parser) mod trace;
 mod unit_use_hoist;
+pub(super) mod will_complain;
 pub mod word_logical_split;
 
 use super::memo::{MemoEntry, MemoKey, MemoStats, ParseMemo};
@@ -39,6 +41,7 @@ use assign::{
     try_parse_assign_expr,
 };
 use class::class_decl_body;
+use lead::{digit_led_expression, statement_lead_word};
 use modifier::{is_stmt_modifier_keyword, parse_statement_modifier};
 pub(in crate::parser) use sub::declared_paren_name;
 use sub::{
@@ -199,7 +202,7 @@ const STMT_PARSERS: &[GatedParser] = &[
     (class::declare_decl, ANY),
     (class::role_decl, &["role"]),
     (class::grammar_decl, ANY),
-    (class::module_decl, &["module"]),
+    (class::module_stmt, &["module"]),
     (decl::subset_decl, &["subset"]),
     (decl::anon_enum_decl, &["anon"]),
     (decl::enum_decl, &["enum"]),
@@ -243,7 +246,7 @@ const STMT_PARSERS: &[GatedParser] = &[
     (simple::phaser_stmt, ANY),
     (control::react_stmt, &["react"]),
     (control::whenever_stmt, &["whenever"]),
-    (class::package_decl, ANY),
+    (class::package_stmt, ANY),
     (class::also_trait_stmt, &["also"]),
     (simple::let_stmt, &["let"]),
     (simple::temp_stmt, &["temp"]),
@@ -332,7 +335,6 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
     }
     let input_len = input.len();
     let mut best_error = BestError::default();
-    let mut early_success: Option<(&str, Stmt)> = None;
 
     // Try each statement parser in order, skipping the keyword-led ones
     // whose keyword the statement does not start with (see `GatedParser`).
@@ -341,7 +343,11 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
     // every parser would have reported.
     let lead = statement_lead_word(input);
     let mut failed: Vec<(usize, PError)> = Vec::new();
+    let mut early_success = digit_led_expression(input, lead);
     for (i, &(parser, leads)) in STMT_PARSERS.iter().enumerate() {
+        if early_success.is_some() {
+            break;
+        }
         if let Some(lead) = lead
             && !leads.is_empty()
             && !leads.contains(&lead)
@@ -401,21 +407,6 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
         STMT_ANON_STATES_TLS.with(|m| m.borrow_mut().insert(key, minted));
     }
     result
-}
-
-/// The word a statement starts with, as `keyword` delimits one (the longest
-/// run of identifier bytes), or `None` while an `L10N` vocabulary may let
-/// `keyword` match another spelling, which turns the gating off.
-// Cost: O(w), w = length of the leading word.
-fn statement_lead_word(input: &str) -> Option<&str> {
-    if simple::l10n_active() {
-        return None;
-    }
-    let len = input
-        .bytes()
-        .take_while(|&b| super::helpers::is_ident_char(Some(b)))
-        .count();
-    Some(&input[..len])
 }
 
 /// Offer the errors of a statement no parser matched, in the table's order:

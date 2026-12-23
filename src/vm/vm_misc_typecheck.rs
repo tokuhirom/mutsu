@@ -408,11 +408,12 @@ impl Interpreter {
                 // same error a later `$i = Nil` reassignment gets.
                 let nominal = loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                 let reset_value = Value::package(Symbol::intern(&nominal));
-                return Err(runtime::utils::definite_type_check_assignment_error(
+                let err = runtime::utils::definite_type_check_assignment_error(
                     var_name.unwrap_or("variable"),
                     constraint,
                     &reset_value,
-                ));
+                );
+                return Err(self.with_complaint(err));
             }
             // A subset (named or anon-from-`where`) whose base is `:D` does not
             // require an initializer — only an explicit `:D` smiley on the declared

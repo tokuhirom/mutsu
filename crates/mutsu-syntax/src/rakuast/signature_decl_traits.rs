@@ -107,16 +107,44 @@ pub(super) fn with_declaration(target: &mut RakuAstNode, traits: &[RakuAstNode])
     if target.class != RakuAstClass::ParameterTargetVar || traits.is_empty() {
         return;
     }
+    // The group's `is default` takes the place of the element's own; the
+    // element's `will complain` stays.
+    let mut traits = traits.to_vec();
+    if let Ok(own) = named_child(target, "declaration") {
+        traits.extend(complaints(own).iter().filter_map(|t| match t.view() {
+            ItemView::RakuAst(t) => Some(t.clone()),
+            _ => None,
+        }));
+    }
     let declaration = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::VarDeclarationSimple,
-        fields: vec![traits_field(traits)],
+        fields: vec![traits_field(&traits)],
     };
-    // The group's trait takes the place of the element's own.
     target.fields.retain(|f| f.name != Some("declaration"));
     target
         .fields
         .push(node_field(Some("declaration"), declaration));
+}
+
+/// The `will complain` traits of an element's declaration.
+// Cost: O(t), t = traits.
+fn complaints(declaration: &RakuAstNode) -> Vec<Item> {
+    match declaration
+        .fields
+        .iter()
+        .find(|f| f.name == Some("traits"))
+        .map(|f| &f.value)
+    {
+        Some(RakuAstFieldValue::List(traits)) => traits
+            .iter()
+            .filter(
+                |t| matches!(t.view(), ItemView::RakuAst(t) if super::will_trait::is_complain(t)),
+            )
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The default a `VarDeclaration::Signature`, or the declaration of one of
@@ -206,12 +234,14 @@ pub(super) fn place(
                     .map_or(SrcSpan::NONE, |(from, to)| SrcSpan::new(from, to));
                 super::infix_origins::with_child(target, "declaration", |declaration| {
                     super::origin::set_span(declaration, span);
+                    let own = complaints(declaration);
                     if let Some(field) = declaration
                         .fields
                         .iter_mut()
                         .find(|f| f.name == Some("traits"))
                     {
-                        field.value = RakuAstFieldValue::List(placed.clone());
+                        field.value =
+                            RakuAstFieldValue::List(placed.iter().cloned().chain(own).collect());
                     }
                 });
             });

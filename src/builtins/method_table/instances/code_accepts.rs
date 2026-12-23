@@ -89,7 +89,7 @@ fn whatever_code(
 // Cost: O(1) plus the call.
 fn code(interp: &mut Interpreter, target: &Value, args: &[Value], _named: Named<'_>) -> Answer {
     let call_args = match target.view() {
-        ValueView::Sub(data) if data.empty_sig => Vec::new(),
+        ValueView::Sub(data) if !data.takes_topic() => Vec::new(),
         _ => vec![args[0].clone()],
     };
     Some(interp.call_sub_value(target.clone(), call_args))
@@ -104,7 +104,7 @@ fn signature(
     args: &[Value],
     _named: Named<'_>,
 ) -> Answer {
-    Some(Ok(Value::truth(interp.smart_match(&args[0], target))))
+    Some(interp.try_smart_match(&args[0], target).map(Value::truth))
 }
 
 /// `Mu.ACCEPTS` of a type object: the type check `$topic ~~ Type`. A defined
@@ -132,5 +132,5 @@ fn type_object(
     if let Some(result) = interp.dispatch_enum_role_method(target, "ACCEPTS", args) {
         return Some(result);
     }
-    Some(Ok(Value::truth(interp.smart_match(&args[0], target))))
+    Some(interp.try_smart_match(&args[0], target).map(Value::truth))
 }

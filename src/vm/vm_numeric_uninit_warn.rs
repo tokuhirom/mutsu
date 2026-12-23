@@ -149,6 +149,27 @@ impl Interpreter {
         self.at_operand_site(code, ip, body)
     }
 
+    /// Run the string comparison `body` of the op at `ip` with the op noted as
+    /// the site a warning names, when one of its two operands is a type object.
+    // Cost: O(1) over `body`.
+    #[inline]
+    pub(super) fn with_named_operands_site<T>(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if code.numeric_operand_names.is_empty()
+            || !self.stack.iter().rev().take(2).any(|operand| {
+                operand.is_package_value()
+                    || operand.is_container_ref() && operand.deref_container().is_package_value()
+            })
+        {
+            return body(self);
+        }
+        self.at_operand_site(code, ip, body)
+    }
+
     /// Run `body` with the op at `ip` noted as the site a warning names.
     // Cost: O(1) over `body`.
     pub(super) fn at_operand_site<T>(
@@ -177,6 +198,8 @@ impl Interpreter {
         let Some(operand) = self.stack.iter().rev().nth(below) else {
             return false;
         };
+        // A variable argument of a call carries its name beside the value.
+        let operand = operand.as_varref().map_or(operand, |(_, value, _)| value);
         let is_type_object = if operand.is_container_ref() {
             is_type_object(&operand.deref_container())
         } else {

@@ -39,7 +39,11 @@ pub(super) fn positional_twin_def(
     cf: &CompiledFunction,
     plan: &NamedCallPlan,
 ) -> Option<MethodDef> {
-    if plan.uses_arg_array || plan.named_slurpy || plan.params.len() != cf.param_defs.len() {
+    if plan.uses_arg_array
+        || plan.named_slurpy
+        || plan.array_slurpy
+        || plan.params.len() != cf.param_defs.len()
+    {
         return None;
     }
     let mut param_defs = Vec::with_capacity(plan.params.len());
@@ -68,7 +72,7 @@ pub(super) fn positional_twin_def(
                     ..crate::runtime::implicit_named_slurpy_param()
                 }
             }
-            LightParamBind::NamedSlurpy { .. } => return None,
+            LightParamBind::NamedSlurpy { .. } | LightParamBind::ArraySlurpy { .. } => return None,
         };
         param_defs.push(twin);
     }
@@ -282,7 +286,9 @@ impl Interpreter {
         );
         let only = spec.and_then(|spec| {
             let cf = self.named_light_callee(name, fns)?;
-            (!super::vm_light_named_slurpy::has_light_named_slurpy(cf)
+            (cf.named_call_plan
+                .as_deref()
+                .is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
                 && self.named_light_admits(cf, stack.top(n)?, spec))
             .then_some((cf, spec))
         });
