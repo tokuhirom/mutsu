@@ -489,7 +489,7 @@ impl Interpreter {
                         }
                     });
                 let sources = sources.as_deref().map(|decode| decode.names.as_slice());
-                let mut bare_spec = Some(spec);
+                let mut bare_spec: Option<&crate::opcode::NamedArgsSpec> = Some(spec);
                 if !needs_slow
                     && !self.light_named_slurpy_args_admitted(
                         cf,
