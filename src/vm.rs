@@ -697,6 +697,7 @@ mod vm_role_capture_propagate;
 mod vm_shaped_receiver;
 mod vm_shared_array_lane;
 mod vm_shared_element_store;
+mod vm_slip_hash_sources;
 mod vm_slot_type_constraint;
 pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;

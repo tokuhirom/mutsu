@@ -444,7 +444,8 @@ impl Interpreter {
             let immutable_map = matches!(
                 &source_binding_view,
                 Some(ValueView::Hash(d))
-                    if d.declared_type.as_deref() == Some("Map") || d.bare_values
+                    if d.declared_type.as_deref() == Some("Map")
+                        || (d.bare_values && !d.holds_container())
             );
             // A *mutable* QuantHash (MixHash/BagHash/SetHash) source iterated via
             // `.values`/`.kv`/`.pairs` aliases its weights: `$_ = X for $b.values`,

@@ -6476,6 +6476,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -9538,6 +9539,12 @@ pub struct ArgSourceDecode {
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
+    /// The variables written `|%h` or `|$h`: argument position, name, slot.
+    pub slip_sources: Vec<(usize, String, Option<u32>)>,
+    /// The named arguments read from `$_` or a sigilless term
+    /// (`f(x => $_)`): position and variable. Such a variable may hold no
+    /// container, which is known only when the call runs.
+    pub named_maybe_bare: Vec<(usize, crate::symbol::Symbol)>,
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
@@ -13729,6 +13736,11 @@ impl CompiledCode {
                     self.constants.get(idx as usize).map(Value::view)
             {
                 for item in items.iter() {
+                    // A slipped variable (`[TRUE, source]`) is read, never
+                    // written through its own container.
+                    if arg_descriptor::arg_source_entry_is_slip(item) {
+                        continue;
+                    }
                     // Entries are `Str(name)` or `Pair(name, Int(slot))`; a
                     // named argument wraps its descriptor as
                     // `[FALSE, descriptor]` (`add_arg_sources_constant`), and
