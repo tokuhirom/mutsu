@@ -38,7 +38,13 @@ impl Interpreter {
                     Value::array(vec![left])
                 }
             }
-            ValueView::Array(_, kind) if !hyper && kind.is_real_array() && !kind.is_itemized() => {
+            // `$(@a) X+= 1`: one item, and no container to assign to.
+            ValueView::Array(_, kind) if !hyper && kind.is_real_array() && kind.is_itemized() => {
+                return Err(RuntimeError::new(
+                    "Cannot assign to a readonly variable or a value",
+                ));
+            }
+            ValueView::Array(_, kind) if !hyper && kind.is_real_array() => {
                 match Self::array_element_cells(&left) {
                     Some(cells) => Value::array(cells),
                     None => left,
@@ -78,7 +84,7 @@ impl Interpreter {
             // `[targets, result]`: the hyper operator's result is the value.
             ThroughSource::Hyper => {
                 let targets = self.stack.pop().unwrap_or(Value::NIL);
-                self.store_through_targets(&targets, &top)?;
+                self.store_through_targets(&targets, &top, true)?;
                 top
             }
             // `[targets, results, mutated]`: the per-pair results are the value.
@@ -88,7 +94,7 @@ impl Interpreter {
                 // An empty right side pairs with nothing: no target is
                 // assigned, not even an immutable one.
                 if !crate::runtime::value_to_list(&results).is_empty() {
-                    self.store_through_targets(&targets, &top)?;
+                    self.store_through_targets(&targets, &top, false)?;
                 }
                 results
             }
@@ -105,7 +111,7 @@ impl Interpreter {
                     right,
                     op,
                 ])?;
-                self.store_through_targets(&targets, &merged)?;
+                self.store_through_targets(&targets, &merged, true)?;
                 self.builtin_hyper_assign_view(&[merged, top])?
             }
         };
@@ -118,12 +124,13 @@ impl Interpreter {
         &mut self,
         target: &Value,
         result: &Value,
+        hyper: bool,
     ) -> Result<(), RuntimeError> {
         match target.view() {
             ValueView::ContainerRef(cell) => {
                 let held = cell.load();
                 if descends_together(&held, result) {
-                    return self.store_through_targets(&held, result);
+                    return self.store_through_targets(&held, result, hyper);
                 }
                 // An element that holds a bare value is named by the refusal.
                 if matches!(
@@ -154,7 +161,7 @@ impl Interpreter {
                     // `Z+=` stops at the shorter side: a target it did not
                     // reach is still itself.
                     if !is_same_cell(cell, item) {
-                        self.store_through_targets(cell, item)?;
+                        self.store_through_targets(cell, item, hyper)?;
                     }
                 }
                 return Ok(());
@@ -170,7 +177,7 @@ impl Interpreter {
                     {
                         for (key, cell) in &cells {
                             if let Some(item) = results.get(key) {
-                                self.store_through_targets(cell, item)?;
+                                self.store_through_targets(cell, item, hyper)?;
                             }
                         }
                         return Ok(());
@@ -179,9 +186,37 @@ impl Interpreter {
                 self.store_into_aggregate_lvalue(target, result.clone())?;
                 return Ok(());
             }
+            // `(@a | @b) X+= 1` assigns the result to `@a` and to `@b`; a hyper
+            // operator has a result for each.
+            ValueView::Junction { values, .. } => {
+                let states: Vec<Value> = values.iter().cloned().collect();
+                let results = match (hyper, result.view()) {
+                    (true, ValueView::Junction { values, .. }) if values.len() == states.len() => {
+                        Some(values.iter().cloned().collect::<Vec<_>>())
+                    }
+                    _ => None,
+                };
+                for (i, state) in states.iter().enumerate() {
+                    if !matches!(state.view(), ValueView::Array(_, kind) if kind.is_real_array())
+                        && !matches!(state.view(), ValueView::Hash(_))
+                    {
+                        return Err(RuntimeError::assignment_ro_value(state.clone()));
+                    }
+                    match &results {
+                        Some(results) => self.store_through_targets(state, &results[i], hyper)?,
+                        None => {
+                            let _stored = self.store_into_aggregate_lvalue(
+                                state,
+                                Value::array(vec![result.clone()]),
+                            )?;
+                        }
+                    }
+                }
+                return Ok(());
+            }
             ValueView::Pair(_, held) | ValueView::ValuePair(_, held) => {
                 if let ValueView::Pair(_, item) | ValueView::ValuePair(_, item) = result.view() {
-                    return self.store_through_targets(held, item);
+                    return self.store_through_targets(held, item, hyper);
                 }
             }
             _ => {}

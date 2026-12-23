@@ -90,6 +90,50 @@ where
     Expr::desugar_block(body)
 }
 
+/// Bind each dimension of a multi-dimensional subscript to a temp, so a
+/// side-effecting one (`@a[$i++; f()] += 1`) is evaluated exactly once, shared
+/// by the read-back and the write. Answers the declarations and the dimensions
+/// to use. A dimension that evaluates to the same thing each time stays as
+/// written: a list held in a `$` temp would be one index, not a slice.
+pub(crate) fn hoist_dimensions(dimensions: Vec<Expr>) -> (Vec<Stmt>, Vec<Expr>) {
+    let is_constant = |dim: &Expr| match dim {
+        Expr::Literal(_) | Expr::Whatever => true,
+        Expr::ArrayLiteral(items) => items.iter().all(|item| matches!(item, Expr::Literal(_))),
+        _ => false,
+    };
+    let mut body = Vec::with_capacity(dimensions.len() + 1);
+    let mut hoisted = Vec::with_capacity(dimensions.len());
+    for dim in dimensions {
+        if is_constant(&dim) {
+            hoisted.push(dim);
+            continue;
+        }
+        let tmp = format!(
+            "__mutsu_idx_{}",
+            TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+        body.push(Stmt::VarDecl {
+            marks: Default::default(),
+            anonymous: false,
+            name: tmp.clone(),
+            expr: dim,
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: false,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        });
+        hoisted.push(Expr::Var(tmp));
+    }
+    (body, hoisted)
+}
+
 /// [`compound_index_assign_expr`] for a plain compound-assignment operator,
 /// which additionally knows how to SHORT CIRCUIT (see
 /// [`short_circuit_subscript_assign`]).
@@ -390,35 +434,7 @@ pub fn build_compound_assign_expr(
             dimensions,
             is_positional,
         } => {
-            // Bind each dimension to a temp so a side-effecting subscript
-            // (`@a[$i++; f()] += 1`) is evaluated exactly once, shared by the
-            // read-back and the write — same reason as the single-index arm.
-            let mut body = Vec::with_capacity(dimensions.len() + 1);
-            let mut tmp_dims = Vec::with_capacity(dimensions.len());
-            for dim in dimensions {
-                let tmp = format!(
-                    "__mutsu_idx_{}",
-                    TMP_INDEX_COUNTER.fetch_add(1, Ordering::Relaxed)
-                );
-                body.push(Stmt::VarDecl {
-                    marks: Default::default(),
-                    anonymous: false,
-                    name: tmp.clone(),
-                    expr: dim,
-                    type_constraint: None,
-                    is_state: false,
-                    is_our: false,
-                    is_dynamic: false,
-                    is_export: false,
-                    export_tags: Vec::new(),
-                    custom_traits: Vec::new(),
-                    has_initializer: false,
-                    constant: None,
-                    bind: None,
-                    where_constraint: None,
-                });
-                tmp_dims.push(Expr::Var(tmp));
-            }
+            let (mut body, tmp_dims) = hoist_dimensions(dimensions);
             let read_back = Expr::MultiDimIndex {
                 target: target.clone(),
                 dimensions: tmp_dims.clone(),

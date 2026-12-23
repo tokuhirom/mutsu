@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -1401,6 +1402,8 @@ impl Compiler {
                     element_share: false,
                 },
             );
+            self.code
+                .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
@@ -1447,10 +1450,12 @@ impl Compiler {
             });
             self.code.emit(OpCode::SetGlobal(tmp_result_idx));
 
+            let start = self.code.ops.len();
             self.compile_expr(&crate::parser::assign_to_target_expr(
                 args[0].clone(),
                 Expr::Var(tmp_target_name),
             ));
+            self.code.mark_store(start, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
@@ -2468,6 +2473,7 @@ impl Compiler {
                     self.register_late_import_fallback(*name);
                 }
                 let static_arg_types = self.static_arg_types(args);
+                self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity: args.len() as u32,
@@ -2665,6 +2671,7 @@ impl Compiler {
                 }
                 if named_entries.is_empty() {
                     let static_arg_types = self.static_arg_types(args);
+                    self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,

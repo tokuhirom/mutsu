@@ -59,17 +59,27 @@ impl Interpreter {
     /// mutsu tracks a hash's element type via `container_type_metadata`; a
     /// plain/coerced hash has no metadata, so its value type defaults to `Mu`,
     /// which only conforms to an `Any`/`Mu`-typed target.
+    ///
+    /// `decl` is the slot that declares the variable, when the store holds one:
+    /// the hash in it knows the declared key type.
     pub(crate) fn check_hash_bind_value_type(
         &mut self,
+        decl: StoreDecl<'_>,
         name: &str,
         value: &Value,
     ) -> Result<(), RuntimeError> {
         if !name.starts_with('%') {
             return Ok(());
         }
-        let Some(constraint) = loan_env!(self, var_declared_type_constraint(name)) else {
+        let constraint = loan_env!(self, var_declared_type_constraint(name));
+        let Some(constraint) = constraint else {
             return Ok(());
         };
+        // `my %h{Int}` declares its elements `Any`, so a variable that got its
+        // key type from what it was bound to has no constraint of its own.
+        if let Some(key_type) = self.decl_hash_key_constraint(decl, name) {
+            return self.check_object_hash_bind(name, &constraint, &key_type, value);
+        }
         // Only enforce for a plain value-type constraint (`my Int %h`). Skip
         // container-trait declarations (`is Set`/`is Bag`/`is Map`/...), key-typed
         // forms (`%h{Int}`), and the trivial Any/Mu types.
@@ -102,22 +112,58 @@ impl Interpreter {
         if crate::runtime::Interpreter::type_matches(&constraint, &rhs_value_type) {
             return Ok(());
         }
-        let message = self.container_binding_message(&format!("Associative[{constraint}]"), value);
+        Err(self.hash_bind_failure(name, &format!("Associative[{constraint}]"), value))
+    }
+
+    /// Type-check a `:=` bind to the object-hash variable `name`
+    /// (`my Int %h{Str}`): the value must itself be keyed by `key_type`, and
+    /// its elements fit the `declared` type, which a plain Hash never is.
+    // Cost: O(1) expected, two type matches.
+    fn check_object_hash_bind(
+        &mut self,
+        name: &str,
+        declared: &str,
+        key_type: &str,
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        let (value_type, _) = crate::runtime::types::split_object_hash_constraint(declared);
+        let held = self.types.container_type_metadata(value);
+        let fits = held.is_some_and(|info| {
+            info.key_type
+                .is_some_and(|held| held == key_type || Self::type_matches(key_type, &held))
+                && (info.value_type.is_empty()
+                    || matches!(value_type, "" | "Any" | "Mu")
+                    || Self::type_matches(value_type, &info.value_type))
+        });
+        if fits {
+            return Ok(());
+        }
+        let value_type = if value_type.is_empty() {
+            "Any"
+        } else {
+            value_type
+        };
+        let expected = format!("Associative[{value_type},{key_type}]");
+        Err(self.hash_bind_failure(name, &expected, value))
+    }
+
+    /// The `X::TypeCheck::Binding` of the hash variable `name`, which takes an
+    /// `expected`, bound to `value`.
+    // Cost: O(1) besides the rendering of `value`.
+    fn hash_bind_failure(&mut self, name: &str, expected: &str, value: &Value) -> RuntimeError {
+        let message = self.container_binding_message(expected, value);
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("got".to_string(), value.clone());
         attrs.insert(
             "expected".to_string(),
-            Value::package(crate::symbol::Symbol::intern(&format!(
-                "Associative[{}]",
-                constraint
-            ))),
+            Value::package(crate::symbol::Symbol::intern(expected)),
         );
         attrs.insert("symbol".to_string(), Value::str(name.to_string()));
         attrs.insert("message".to_string(), Value::str(message.clone()));
         let ex = Value::make_instance(crate::sym!("X::TypeCheck::Binding"), attrs);
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(ex));
-        Err(err)
+        err
     }
 
     /// Type-check a `:=` bind to an untyped `%`-sigiled target.
@@ -396,6 +442,17 @@ impl Interpreter {
         // under its stripe once, as ADR-0068 §16's snapshot reads do; the copy
         // then belongs to this assignment alone.
         let value = crate::value::container_read::shared_snapshot(&value).unwrap_or(value);
+        // The keys of a plain Hash are strings, whatever built it: an object
+        // hash checks them as such (`my %h{Int} = {1 => 2}` dies).
+        let value = if matches!(value.view(), ValueView::Hash(map)
+            if map.original_keys.is_some() && !map.has_typed_keys())
+            && (crate::value::attr_twigil_base(name).is_some()
+                || self.decl_hash_key_constraint(decl, name).is_some())
+        {
+            crate::runtime::attr_assignment_source::without_key_objects(value)
+        } else {
+            value
+        };
         // ADR-0042 slice 1: read the target hash's own embedded metadata via
         // `element_constraint_for` instead of the scope-blind name-keyed map.
         // Through the capture cell: a `%h is BagHash` an escaping closure

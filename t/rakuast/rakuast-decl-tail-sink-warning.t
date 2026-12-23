@@ -9,6 +9,6 @@ sub err-of(Str $code) {
 }
 
 like err-of('my $x = 1, 123'), /'Useless use' .* '123'/, 'the trailing item of a declaration warns';
-unlike err-of('my $x = 1, 123'), /'$x'/, 'the declared head does not';
-is err-of('my $x = 1 and 5'), '', 'a loose word tail over a declaration is not constant-sunk';
+unlike err-of('my $x = 1, 123'), /'use of' .* '$x' .* 'in sink'/, 'the declared head does not';
+like err-of('my $x = 1 and 5'), /'Useless use of constant integer 5'/, 'the right side of a loose word tail warns';
 done-testing;

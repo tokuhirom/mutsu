@@ -8,8 +8,8 @@ impl Interpreter {
     /// (a class instance, or one with a role mixed in) that implements the
     /// subscript protocol: its `ASSIGN-KEY`/`ASSIGN-POS` if it has one, else
     /// the location its rw `AT-KEY`/`AT-POS` hands back (an `is rw` accessor
-    /// returning a `Proxy`, Red's JSON items). `None` leaves every other
-    /// target, and an object whose accessors are not rw, to the container paths.
+    /// returning a `Proxy`, Red's JSON items), else what its `AT-KEY`/`AT-POS`
+    /// answered. `None` leaves every other target to the container paths.
     // Cost: O(1) to decline; otherwise one method resolution plus the call(s).
     pub(crate) fn assign_through_object_location(
         &mut self,
@@ -62,7 +62,14 @@ impl Interpreter {
                 Ok(location) => location,
                 Err(e) => return Some(Err(e)),
             };
-        self.assign_lvalue_container(&location, val.clone())
-            .map(|assigned| assigned.map(|_| ()))
+        if let Some(assigned) = self.assign_lvalue_container(&location, val.clone()) {
+            return Some(assigned.map(|_| ()));
+        }
+        // An accessor that is not rw answered a value (#23408).
+        let ValueView::Instance { class_name, .. } = object.view() else {
+            return None;
+        };
+        self.types.instance_is_plain_user_object(class_name.as_str())
+            .then(|| self.assign_to_accessor_value(location, val.clone()).map(|_| ()))
     }
 }

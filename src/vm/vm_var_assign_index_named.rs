@@ -87,13 +87,15 @@ impl Interpreter {
     /// `Proxy`, a `Mixin` or a user container subclass, and every one of those
     /// has its own store path that must keep working.
     pub(crate) fn scalar_subscript_protocol_error(
-        &self,
+        &mut self,
         target: &Value,
         is_positional: bool,
     ) -> Option<RuntimeError> {
+        // Scalar numeric/string values do neither protocol, nor does an object
+        // whose class has no subscript method.
+        let object = !is_bare_scalar(target) && self.object_without_subscripts(target);
         let view = target.view();
-        // Scalar numeric/string values do neither protocol.
-        let bare_scalar = is_bare_scalar(target);
+        let bare_scalar = object || is_bare_scalar(target);
         if is_positional {
             // A `List`/`Array`/`Range`/`Seq` DOES do Positional, so a positional
             // store into one is a store, refused (or not) by the element rules
@@ -129,10 +131,14 @@ impl Interpreter {
         if !bare_scalar && !positional_only {
             return None;
         }
-        Some(RuntimeError::new(format!(
-            "Type {} does not support associative indexing.",
-            crate::runtime::utils::value_type_name(target)
-        )))
+        Some(if object {
+            Self::no_associative_indexing(target)
+        } else {
+            RuntimeError::new(format!(
+                "Type {} does not support associative indexing.",
+                crate::runtime::utils::value_type_name(target)
+            ))
+        })
     }
 
     pub(crate) fn exec_index_assign_expr_named_op_inner(
@@ -568,7 +574,9 @@ impl Interpreter {
                     .resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
                     // A `handles <AT-KEY>` forwarder owns the element container
                     // its delegate hands back, so it is lvalue-capable too.
-                    .is_some_and(|(_, def)| def.is_rw || def.is_raw || def.delegation.is_some())
+                    .is_some_and(|(_, def)| {
+                        Self::method_is_rw_capable(&def) || def.delegation.is_some()
+                    })
             {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
@@ -599,6 +607,39 @@ impl Interpreter {
                     val,
                     false,
                 )?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
+            // An accessor that is not rw answers a value: the assignment is
+            // that value's (#23408).
+            if !has_native_assign
+                && self.has_user_method_including_role_of(
+                    cls_sym,
+                    if is_positional {
+                        crate::sym!("AT-POS")
+                    } else {
+                        crate::sym!("AT-KEY")
+                    },
+                )
+                && !self.has_user_method_including_role_of(cls_sym, assign_method_sym)
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
+                && self.types.instance_is_plain_user_object(&cls)
+            {
+                let val = self.stack.last().cloned().unwrap_or(Value::NIL);
+                if let Some(result) =
+                    self.try_user_assign_form_postcircumfix(&target, &idx, &val, is_positional)
+                {
+                    let result = result?;
+                    self.stack.pop();
+                    self.stack.push(result);
+                    return Ok(());
+                }
+                self.stack.pop();
+                let slice = slice_keys.is_some();
+                let keys = slice_keys.unwrap_or_else(|| vec![idx_arg]);
+                let assigned =
+                    self.assign_through_value_accessor(&target, at_method, &keys, val, slice)?;
+                self.apply_pending_rw_writeback(code);
                 self.stack.push(assigned);
                 return Ok(());
             }
@@ -797,51 +838,31 @@ impl Interpreter {
             // rather than clobber the variable. (Rakudo rejects a *direct*
             // `$obj[0] = v` here with "Cannot modify an immutable ..."; that is
             // a separate gap — this path cannot tell the two apart.)
-            if self.types.instance_is_plain_user_object(&cls) {
-                // Real Raku's default Positional/Associative behavior: absent an
-                // explicit ASSIGN-POS/ASSIGN-KEY, an AT-POS/AT-KEY whose body
-                // returns an indexed attribute element (`@!attr[$i]` /
-                // `return-rw @!attr[$i]`, or the %-sigil equivalent) still
-                // exposes a writable container — `is rw` is irrelevant for an
-                // @/%-sigil attribute element, same as the bare-attribute case
-                // (see `rw_method_attribute_target`'s doc comment). Route the
-                // write through that container the same way an explicit
-                // `.AT-POS(i) = v` call already does
-                // (`methods_mut_method_lvalue.rs`), instead of silently
-                // dropping it.
-                let at_method = if is_positional { "AT-POS" } else { "AT-KEY" };
-                let idx_arg = match idx.view() {
-                    ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-                    _ => idx.clone(),
-                };
-                let rw_indexed = if self.has_user_method(&cls, at_method) {
-                    self.resolve_method_with_owner(&cls, at_method, std::slice::from_ref(&idx_arg))?
-                        .and_then(|(_, def)| Self::rw_method_indexed_attr_target(&def.body))
-                } else {
-                    None
-                };
+            // A Match answers its captures as values.
+            if cls == "Match"
+                && slice_keys.is_none()
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
+            {
+                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let assigned =
+                    self.assign_through_value_accessor(&target, at_method, &[idx_arg], val, false)?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
+            let unsubscripted = self.object_without_subscripts(&target);
+            if unsubscripted && self.stack.last().is_some_and(Self::is_bind_index_value) {
+                return Err(RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str(cls.clone()))]
+                        .into_iter()
+                        .collect(),
+                ));
+            }
+            // An object without any subscript method is a scalar to the
+            // subscript: see `scalar_subscript_protocol_error` below.
+            if !unsubscripted && self.types.instance_is_plain_user_object(&cls) {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
-                if let Some((attr, _param, method_is_pos)) = rw_indexed
-                    && let ValueView::Instance {
-                        class_name,
-                        attributes,
-                        id: target_id,
-                    } = target.view()
-                {
-                    let result = self.assign_rw_indexed_attr(
-                        &attributes,
-                        class_name,
-                        target_id,
-                        Some(&var_name),
-                        &attr,
-                        idx_arg,
-                        method_is_pos,
-                        val,
-                    )?;
-                    self.stack.push(result);
-                    return Ok(());
-                }
                 self.stack.push(val);
                 return Ok(());
             }
@@ -1080,15 +1101,23 @@ impl Interpreter {
         // guard in `exec_index_assign_expr_named_op` does; and look THROUGH the
         // `Scalar`/`ContainerRef` wrapper, or the predicate would see the
         // container rather than the value it holds.
+        // An `@` name is a container of the other protocol for a key.
         if !bind_mode
-            && !var_name.starts_with(['@', '%'])
+            && !var_name.starts_with('%')
+            && !(is_positional && var_name.starts_with('@'))
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
                 .cloned()
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
             && crate::runtime::types::value_is_defined(&target)
-            && let Some(err) = self.scalar_subscript_protocol_error(&target, is_positional)
+            && let Some(err) = if is_positional && is_keyed_container(&target) {
+                // A Hash or a QuantHash is not Positional: index 0 is the
+                // variable that holds it.
+                Some(RuntimeError::assignment_ro_value(target.clone()))
+            } else {
+                self.scalar_subscript_protocol_error(&target, is_positional)
+            }
         {
             // rakudo's `Any.ASSIGN-POS` stores through `AT-POS`, and a defined
             // scalar's `AT-POS(0)` is its own container: `$x[0] = v` assigns
@@ -2350,7 +2379,7 @@ impl Interpreter {
                                 {
                                     container.with_bag_mut(|bag, _| {
                                         let b = crate::value::gc_data_mut(bag);
-                                        if count == num_bigint::BigInt::from(0) {
+                                        if !num_traits::Signed::is_positive(&count) {
                                             b.remove(&str_key);
                                             forget_quanthash_object_key(
                                                 &mut b.original_keys,
@@ -3368,7 +3397,7 @@ impl Interpreter {
                             }
                             let b = crate::value::gc_data_mut(bag);
                             let count = Self::bag_assignment_count(&val)?;
-                            if count == num_bigint::BigInt::from(0) {
+                            if !num_traits::Signed::is_positive(&count) {
                                 b.remove(&key);
                                 forget_quanthash_object_key(&mut b.original_keys, &key);
                             } else {
@@ -4077,7 +4106,7 @@ impl Interpreter {
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         let is_bind_value = Self::is_bind_index_value(&raw_val);
-        let (val, _) = Self::unwrap_bind_index_value(raw_val);
+        let (val, _) = Self::unwrap_bind_index_value(raw_val.clone());
         // ADR-0040's store boundary, Proxy half: a chained subscript still
         // lands in an element `Scalar`, so an assigned `Proxy` FETCHes. A `:=`
         // bind installs the Proxy itself and is exempt.
@@ -4086,6 +4115,18 @@ impl Interpreter {
         } else {
             self.fetch_proxy_for_store(val)?
         };
+
+        if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
+            && let Some(result) = self.store_below_seq(
+                code,
+                root,
+                &[&inner_idx, &outer_idx],
+                &[inner_positional, outer_positional],
+                &raw_val,
+            )
+        {
+            return result;
+        }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
         // `%h<a b>[1] = v`; here `inner_idx` is the subscript next to the
@@ -4281,7 +4322,6 @@ impl Interpreter {
                     // Fusing the two levels (`$obj[i][j] = v`) used to drop the
                     // write: nothing here descended past the inner collection.
                     if let Some(at_outer) = self.object_subscript_accessor(&inner, outer_positional)
-                        && (mixed || self.class_method_is_rw_capable(&icn, at_outer))
                     {
                         let location = self.try_compiled_method_or_interpret(
                             inner.clone(),
@@ -4291,6 +4331,11 @@ impl Interpreter {
                         if let Some(assigned) = self.assign_lvalue_container(&location, val.clone())
                         {
                             assigned?;
+                            self.stack.push(val);
+                            return Ok(());
+                        }
+                        if !mixed && self.types.instance_is_plain_user_object(&icn) {
+                            self.assign_to_accessor_value(location, val.clone())?;
                             self.stack.push(val);
                             return Ok(());
                         }
@@ -4645,6 +4690,66 @@ impl Interpreter {
                 *root = init.clone();
             }
             self.place_env_insert(place, &var_name, init);
+        }
+
+        // An object in the element (`@a[0]<k> = v`, `%h<o>[1] = v`) serves the
+        // outer subscript itself; the walk below would replace it with a fresh
+        // container.
+        let element = if is_bind_value {
+            None
+        } else {
+            self.place_env_get_sym(place, var_sym).and_then(|root| {
+                crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                    root,
+                    &inner_key,
+                    inner_positional,
+                )
+            })
+        };
+        if !outer_positional
+            && let Some(refused) = element
+                .as_ref()
+                .and_then(|element| self.element_key_store_refusal(element))
+        {
+            return Err(refused);
+        }
+        if let Some(object) = element.filter(|element| {
+            matches!(
+                element.deref_container().descalarize().view(),
+                ValueView::Instance { .. }
+                    | ValueView::Mixin(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::Sub(_)
+            )
+        }) {
+            if let Some(stored) =
+                self.assign_through_object_location(&object, &outer_idx, &val, outer_positional)
+            {
+                stored?;
+                self.stack.push(val);
+                return Ok(());
+            }
+            let object = object.deref_container().descalarize().clone();
+            if self.object_without_subscripts(&object) {
+                if !outer_positional {
+                    return Err(Self::no_associative_indexing(&object));
+                }
+                // Index 0 is the element's own container, as for a scalar.
+                if let ValueView::Int(i) = outer_idx.view() {
+                    if i != 0 {
+                        return Err(RuntimeError::out_of_range("Index", Value::int(i), "0..0"));
+                    }
+                    self.stack.push(val);
+                    self.stack.push(inner_idx);
+                    return self.exec_index_assign_expr_named_op_inner(
+                        code,
+                        name_idx,
+                        inner_positional,
+                        target_slot,
+                        false,
+                    );
+                }
+            }
         }
 
         // Handle Array-as-outer-container (e.g. `@array[42][23] = 17`,
@@ -5753,6 +5858,19 @@ impl Interpreter {
         // `Proxy`, so the probe inside skips it.
         let raw_val_for_junction = self.fetch_proxy_for_store(raw_val_for_junction)?;
 
+        if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            let indices: Vec<&Value> = indices_val.iter().collect();
+            if let Some(result) = self.store_below_seq(
+                code,
+                root,
+                &indices,
+                &flags_for_token,
+                &raw_val_for_junction,
+            ) {
+                return result;
+            }
+        }
+
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):
         // autothread per outer key. The rest of this op handles a single scalar
         // outermost key, so re-dispatch for each expanded key (previously the
@@ -6405,6 +6523,11 @@ hash.insert(
                         result?;
                         continue;
                     }
+                    if !is_positional
+                        && let Some(refused) = self.element_key_store_refusal(&cur_val)
+                    {
+                        return Err(refused);
+                    }
                 }
                 let val = if is_bind_value {
                     let container = unsafe { (*current).clone() };
@@ -6664,6 +6787,23 @@ hash.insert(
             )
         {
             return Err(self.refuse_list_store(target.descalarize(), &idx));
+        }
+        // An element of a List that is a container checks what it is given:
+        // `my Int @a = 1, 2; @a.batch(2)[0][0] = "x"`.
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && let ValueView::Array(
+                items,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) = target.descalarize().view()
+            && let Some(slot) =
+                crate::vm::vm_var_multidim_helpers::index_to_usize(&idx).and_then(|i| items.get(i))
+            && slot.is_container_ref()
+            && let Some(stored) =
+                self.assign_lvalue_container(slot, Self::itemize_value(raw_val.clone()))
+        {
+            self.stack.push(stored?);
+            return Ok(());
         }
         // An immutable `Map` reached through an expression (`@rows[0].raw<k> =
         // v`) refuses the store, as a Map held in a variable does.
@@ -7631,6 +7771,15 @@ pub(crate) fn scalar_slot_position(
     }
 }
 
+/// Whether `value` is an Associative container that is not Positional.
+// Cost: O(1).
+fn is_keyed_container(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    )
+}
+
 /// Whether `value` is a scalar numeric or string value, which does neither
 /// subscript protocol.
 // Cost: O(1).
@@ -7989,7 +8138,7 @@ impl crate::runtime::type_state::TypeState {
     /// with a freshly built Array/Hash. Asking the class registry avoids
     /// enumerating built-in names, which is what a first attempt got wrong:
     /// `"hi".encode` is a `utf8`, a name no container list mentions.
-    fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
+    pub(crate) fn instance_is_plain_user_object(&mut self, class_name: &str) -> bool {
         if !self.user_declared_classes.contains(class_name) {
             return false;
         }

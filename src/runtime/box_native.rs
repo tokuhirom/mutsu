@@ -205,11 +205,52 @@ impl Interpreter {
 /// The payload `box_into_scalar_subclass` (or the class's `.new`) put in
 /// an instance of a user subclass of `Int`/`Num`/`Str`.
 // Cost: O(1), at most four attribute-map probes.
-fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
+pub(super) fn scalar_subclass_payload(obj: &Value) -> Option<Value> {
     let ValueView::Instance { attributes, .. } = obj.view() else {
         return None;
     };
     numeric_payload_of(&attributes).or_else(|| attributes.as_map().get(STR_PAYLOAD).cloned())
+}
+
+/// The string a `str` location stores for `val`: a `Str`, an allomorph or an
+/// instance of a `Str` subclass.
+// Cost: O(1), plus the copy of an allomorph's string.
+fn native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
+    if matches!(val.view(), ValueView::Str(_)) {
+        return Ok(val.clone());
+    }
+    if let Some(payload) = scalar_subclass_payload(val)
+        && matches!(payload.view(), ValueView::Str(_))
+    {
+        return Ok(payload);
+    }
+    if let ValueView::Enum {
+        value: crate::value::EnumValue::Str(text),
+        ..
+    } = val.view()
+    {
+        return Ok(Value::str(text.to_string()));
+    }
+    // A `.WHICH` answer is boxed over its string.
+    if let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = val.view()
+        && attributes.as_map().is_objat_instance(class_name.as_str())
+    {
+        return Ok(Value::str(val.to_string_value()));
+    }
+    if let ValueView::Mixin(inner, mixins) = val.view() {
+        match mixins.get("Str") {
+            Some(text) => return Ok(Value::str(text.to_string_value())),
+            None => return native_str_operand(inner),
+        }
+    }
+    Err(RuntimeError::new(format!(
+        "This type cannot unbox to a native string: P6opaque, {}",
+        crate::value::type_name::unbox_debug_name(val)
+    )))
 }
 
 impl crate::runtime::type_state::TypeState {
@@ -232,5 +273,50 @@ impl crate::runtime::type_state::TypeState {
             return None;
         }
         unbox_type_object_error(val, what)
+    }
+
+    /// What a native scalar of type `constraint` holds once `val` is stored:
+    /// the unboxed value, wrapped or truncated to the type's width, or
+    /// rakudo's refusal of a value that does not unbox to it. `None` when
+    /// `constraint` is no native type, or a user subset shadows it.
+    // Cost: O(1), plus one subset probe for a native constraint.
+    pub(crate) fn native_store_value(
+        &mut self,
+        constraint: &str,
+        val: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+        let what = native_unbox_target(base)?;
+        if self.constraint_is_user_subset(base) {
+            return None;
+        }
+        // What a routine returned may still be in its container.
+        let held;
+        let val = match val.view() {
+            ValueView::ContainerRef(_) | ValueView::Scalar(_) | ValueView::VarRef { .. } => {
+                held = val.unwrap_varref().deref_container().into_descalarized();
+                &held
+            }
+            _ => val,
+        };
+        if let Some(refused) = unbox_type_object_error(val, what) {
+            return Some(Err(refused));
+        }
+        // `<3>` and `3 but Role` keep the number inside.
+        if what != "a str"
+            && let ValueView::Mixin(inner, _) = val.view()
+            && (what == "a num") == matches!(inner.view(), ValueView::Num(_))
+        {
+            return self.native_store_value(base, inner);
+        }
+        let unboxed = match what {
+            "a num" => super::nqp_native_operand::nqp_native_num_operand(val),
+            "a str" => native_str_operand(val),
+            // The width decides how much of a big integer fits.
+            _ if matches!(val.view(), ValueView::BigInt(_)) => Ok(val.clone()),
+            "an unsigned int" => super::nqp_native_operand::nqp_native_uint_operand(val),
+            _ => super::nqp_native_operand::nqp_native_int_operand(val),
+        };
+        Some(unboxed.and_then(|v| Interpreter::wrap_native_int_by_constraint(base, v)))
     }
 }

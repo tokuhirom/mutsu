@@ -276,8 +276,13 @@ impl Interpreter {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = expand_pipe_multidim_dims(dims);
         let target = self.stack.pop().unwrap_or(Value::NIL);
+        if !may_hold_slots(&target) {
+            self.stack.push(target);
+            self.stack.extend(dims);
+            return self.exec_multi_dim_index_op(ndims as u32, is_positional);
+        }
+        let dims = expand_pipe_multidim_dims(dims);
         // Call arguments compile to this opcode too, so the user operator
         // must be consulted here as on the rvalue path.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
@@ -1771,8 +1776,13 @@ impl Interpreter {
         // leaf, where the positional `@a[0;1] = [1,2,3]` (and 6.e's
         // single-element associative subscript) stores the whole array.
         if (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi) {
+            // The values are read before the first store: `@a[*;0] = @a[*;0].reverse`
+            // assigns the containers it reads from.
             let values: Vec<Value> = if let ValueView::Array(items, ..) = value.view() {
-                items.iter().cloned().collect()
+                items.iter().map(Value::deref_container).collect()
+            } else if matches!(value.view(), ValueView::Seq(_)) {
+                let values = self.assignment_rhs_values(&value)?;
+                values.iter().map(Value::deref_container).collect()
             } else {
                 vec![value]
             };
@@ -1909,6 +1919,24 @@ impl Interpreter {
             return self.assign_through_cell(target, |slf, inner| {
                 slf.multi_dim_assign_scalar(inner, dims, value, is_positional)
             });
+        }
+        // An object that serves the subscript with its own `AT-POS`/`AT-KEY`:
+        // the step goes through it, into the container it answers.
+        if let Some(read) = self.step_accessor(target, is_positional) {
+            if dims.len() == 1 {
+                if let Some(stored) =
+                    self.assign_through_object_location(target, &dims[0], &value, is_positional)
+                {
+                    return stored;
+                }
+            } else {
+                let mut step = self.try_compiled_method_or_interpret(
+                    target.clone(),
+                    read,
+                    vec![dims[0].clone()],
+                )?;
+                return self.multi_dim_assign_scalar(&mut step, &dims[1..], value, is_positional);
+            }
         }
         let key = self
             .resolve_assign_dim(target, &dims[0])?
@@ -2073,6 +2101,21 @@ impl Interpreter {
         }
         Ok(resolved)
     }
+}
+
+/// Whether a multi-dimensional subscript of `target` may name slots to bind.
+/// Any other value (a Seq, a Match) is read as the rvalue subscript reads it.
+// Cost: O(1).
+fn may_hold_slots(target: &Value) -> bool {
+    target.with_deref(|held| match held.view() {
+        ValueView::Scalar(inner) => may_hold_slots(inner),
+        ValueView::Array(..)
+        | ValueView::Hash(..)
+        | ValueView::Mixin(..)
+        | ValueView::Package(..)
+        | ValueView::Nil => true,
+        _ => false,
+    })
 }
 
 /// Whether an associative multi-dim subscript carries 6.d multislice

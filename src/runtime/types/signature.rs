@@ -1130,35 +1130,20 @@ pub(in crate::runtime) fn bind_named_rename_sub_signature(
         if let Some(tc) = &sub_pd.type_constraint
             && !interpreter.type_matches_value(tc, value)
         {
-            return Err(RuntimeError::typecheck_binding_parameter(
-                bind_name,
-                tc,
-                crate::runtime::value_type_name(value),
-                None,
-            ));
+            return Err(interpreter.typecheck_binding_parameter_failure(bind_name, tc, value));
         }
-        // Sigil-based type check: %param requires Associative, @param requires Positional
-        if bind_name.starts_with('%')
-            && !matches!(value.view(), ValueView::Hash(..))
-            && !interpreter.type_matches_value("Associative", value)
+        // The role a leaf's sigil stands for holds for an argument and for a
+        // default, but not for the type object an omitted `&` one gets.
+        let sigil_role = match bind_name.as_bytes().first() {
+            Some(b'@') => Some("Positional"),
+            Some(b'%') => Some("Associative"),
+            Some(b'&') if !matches!(value.view(), ValueView::Package(_)) => Some("Callable"),
+            _ => None,
+        };
+        if let Some(role) = sigil_role
+            && !interpreter.type_matches_value(role, value)
         {
-            return Err(RuntimeError::typecheck_binding_parameter(
-                bind_name,
-                "Associative",
-                crate::runtime::value_type_name(value),
-                None,
-            ));
-        }
-        if bind_name.starts_with('@')
-            && !matches!(value.view(), ValueView::Array(..) | ValueView::Nil)
-            && !interpreter.type_matches_value("Positional", value)
-        {
-            return Err(RuntimeError::typecheck_binding_parameter(
-                bind_name,
-                "Positional",
-                crate::runtime::value_type_name(value),
-                None,
-            ));
+            return Err(interpreter.typecheck_binding_parameter_failure(bind_name, role, value));
         }
         // A named alias can chain: `:type(:class($kind))` nests a further
         // rename under this alias. Only the LEAF of the chain (`$kind`, the one

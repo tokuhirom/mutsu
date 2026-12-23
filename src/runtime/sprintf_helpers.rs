@@ -48,6 +48,9 @@ fn extract_rational(arg: Option<&Value>) -> Option<(BigInt, BigInt, bool)> {
         Some(ValueView::BigRat(n, d)) if d != &num_bigint::BigInt::from(0) => {
             (n.clone(), d.clone())
         }
+        // An integer a `Num` does not hold exactly is rounded to one, as
+        // rakudo's float directives do.
+        Some(ValueView::Int(i)) if i.unsigned_abs() > 1 << 53 => f64_to_rational(i as f64),
         Some(ValueView::Int(i)) => (BigInt::from(i), BigInt::from(1)),
         Some(ValueView::Num(f)) if f.is_finite() => f64_to_rational(f),
         Some(ValueView::Str(s)) => match s.trim().parse::<f64>() {

@@ -570,7 +570,7 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         // `($x = 1) Z 2`. Parse the RHS at the item level (which still includes
         // the conditional `?? !!`), leaving any trailing `Z`/`X`/`...` for the
         // enclosing list-infix layer.
-        item_expr(r, mode)?
+        super::assign::item_assignment_rhs(r, mode)?
     } else {
         parse_assignment_rhs_mode(r, mode)?
     };

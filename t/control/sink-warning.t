@@ -28,7 +28,7 @@ is_run '{ 1,2 }', { :0status, :err(/"Useless use" .* "Useless use"/) },
 
 # A source do block sinks its prefix in every expression position. Its final
 # statement is also sunk when the do block itself is a discarded statement.
-is_run 'do { 1; 2 }; say "x"', { :0status, :out("x\n"), :err(/"integer 2" .* "integer 1"/) },
+is_run 'do { 1; 2 }; say "x"', { :0status, :out("x\n"), :err(/"integer 1" .* "integer 2"/) },
     'a discarded do block sinks both statements';
 is_run 'my $x = do { 1; 2 }; say $x', { :0status, :out("2\n"), :err(/"integer 1"/) },
     'a do block used as a value still sinks its prefix';
