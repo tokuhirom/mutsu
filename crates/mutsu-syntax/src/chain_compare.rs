@@ -92,11 +92,19 @@ pub fn into_chain(expr: Expr) -> Result<ChainParts, Expr> {
         operands: vec![*left, *right],
         ops: vec![(op, negated)],
     };
+    let (expr, negated) = match expr {
+        Expr::Unary {
+            op: TokenKind::Bang,
+            expr,
+            word: false,
+        } if matches!(&*expr, Expr::Binary { op, .. } if is_chain_op(op)) => (*expr, true),
+        expr => (expr, false),
+    };
     match expr {
         Expr::ChainedCompare { operands, ops } => Ok(ChainParts { operands, ops }),
         Expr::Binary {
             left, op, right, ..
-        } if is_chain_op(&op) => Ok(link(left, op, false, right)),
+        } if is_chain_op(&op) => Ok(link(left, op, negated, right)),
         Expr::MetaOp {
             meta,
             op,
@@ -110,15 +118,6 @@ pub fn into_chain(expr: Expr) -> Result<ChainParts, Expr> {
             right,
         } if meta == "!" && op.starts_with('R') => {
             Ok(link(left, TokenKind::Ident(op), true, right))
-        }
-        Expr::Unary {
-            op: TokenKind::Bang,
-            expr,
-            word: false,
-        } if matches!(&*expr, Expr::Binary { op, .. } if is_chain_op(op)) => {
-            let mut parts = into_chain(*expr)?;
-            parts.ops[0].1 = true;
-            Ok(parts)
         }
         other => Err(other),
     }

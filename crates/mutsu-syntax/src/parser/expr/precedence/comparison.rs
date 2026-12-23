@@ -98,17 +98,20 @@ fn reversed_link(r: &str, mode: ExprMode) -> Result<Option<(&str, Expr)>, PError
     Ok(rest.map(|rest| (rest, link)))
 }
 
-/// The expression of the links in `parts`.
+/// The expression of the links in `parts`: one comparison, or a chain.
 // Cost: O(1).
 fn from_chain(parts: ChainParts) -> Expr {
-    let ChainParts { mut operands, ops } = parts;
-    if ops.len() > 1 {
-        return Expr::ChainedCompare { operands, ops };
+    let ChainParts { operands, ops } = parts;
+    match (<[Expr; 2]>::try_from(operands), ops.as_slice()) {
+        (Ok([left, right]), [(op, negated)]) => {
+            crate::chain_compare::make_chain_cmp(left, op.clone(), right, *negated)
+        }
+        (Ok(operands), _) => Expr::ChainedCompare {
+            operands: operands.into(),
+            ops,
+        },
+        (Err(operands), _) => Expr::ChainedCompare { operands, ops },
     }
-    let right = operands.pop().expect("right operand");
-    let left = operands.pop().expect("left operand");
-    let (op, negated) = ops.into_iter().next().expect("one link");
-    crate::chain_compare::make_chain_cmp(left, op, right, negated)
 }
 
 /// [`comparison_tail`] after a comparison that holds a reversed link: the
@@ -119,7 +122,9 @@ fn comparison_after_reversed(rest: &str, left: Expr, mode: ExprMode) -> PResult<
         Ok(parts) => parts,
         Err(left) => return comparison_tail(rest, left, mode),
     };
-    let last = parts.operands.last().expect("last operand").clone();
+    let Some(last) = parts.operands.last().cloned() else {
+        return comparison_tail(rest, from_chain(parts), mode);
+    };
     let (r, tail) = comparison_tail(rest, last, mode)?;
     if r.len() == rest.len() {
         return Ok((r, from_chain(parts)));

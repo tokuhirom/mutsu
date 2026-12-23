@@ -114,6 +114,20 @@ pub(super) fn spelled_infix(op: &str) -> RakuAstNode {
     }
 }
 
+/// The infix node of a link of a comparison chain: `<`, or the `R<` that
+/// [`crate::chain_compare`] keeps under its spelling.
+// Cost: O(k), k = length of the operator.
+pub(super) fn link_infix(op: &crate::token_kind::TokenKind) -> RakuAstNode {
+    match op {
+        crate::token_kind::TokenKind::Ident(name)
+            if crate::chain_compare::reversed_link(op).is_some() =>
+        {
+            spelled_infix(name)
+        }
+        _ => super::view::operator_node(RakuAstClass::Infix, op),
+    }
+}
+
 /// The operands `expr` chains: the left spine of same-operator metaoperator
 /// applications, then the right operand of each.
 // Cost: O(n), n = operands of the chain.

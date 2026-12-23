@@ -915,18 +915,22 @@ fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
 /// operand of the `R=>` instead (#23355).
 // Cost: O(k), k = `R=>` operators in the value.
 fn key_of_reversed_pair(pair: Expr) -> Expr {
+    fn is_reversed_pair(expr: &Expr) -> bool {
+        matches!(expr, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>")
+    }
     /// The first operand of a chain of `R=>`; `None` when `expr` is none.
     fn first_operand(expr: &mut Expr) -> Option<&mut Expr> {
-        let Expr::MetaOp { meta, op, left, .. } = expr else {
-            return None;
-        };
-        if meta != "R" || op != "=>" {
+        if !is_reversed_pair(expr) {
             return None;
         }
-        if matches!(&**left, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>") {
-            return first_operand(left);
+        let mut at = expr;
+        while is_reversed_pair(at) {
+            let Expr::MetaOp { left, .. } = at else {
+                return None;
+            };
+            at = left;
         }
-        Some(left)
+        Some(at)
     }
     let Expr::Binary {
         left: key,

@@ -184,15 +184,18 @@ impl Shifted {
 /// The right operand of a binary application.
 // Cost: O(1).
 fn right_operand(expr: &mut Expr) -> Option<&mut Expr> {
-    match expr {
-        Expr::Binary { right, .. } | Expr::MetaOp { right, .. } => Some(right),
-        Expr::InfixFunc { right, .. } if right.len() == 1 => right.first_mut(),
-        // `a !|| b`.
+    // `a !|| b`.
+    let applied = match expr {
         Expr::Unary {
             op: crate::token_kind::TokenKind::Bang,
             expr,
             word: false,
-        } if matches!(**expr, Expr::Binary { .. }) => right_operand(expr),
+        } => &mut **expr,
+        expr => expr,
+    };
+    match applied {
+        Expr::Binary { right, .. } | Expr::MetaOp { right, .. } => Some(right),
+        Expr::InfixFunc { right, .. } if right.len() == 1 => right.first_mut(),
         _ => None,
     }
 }
