@@ -773,7 +773,10 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
 
     SigParam {
         name,
-        target: p.target,
+        target: match p.bool_literal_name() {
+            Some(_) => crate::ast::ParamTarget::Literal,
+            None => p.target,
+        },
         type_constraint,
         type_capture: p.type_capture.clone(),
         // The synthetic topic parameter is rendered after the top-level `;;`
@@ -813,9 +816,16 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
             .code_signature
             .as_ref()
             .map(|(params, ret)| Box::new(param_defs_to_sig_info(params, ret.clone()))),
-        where_constraint: p.where_constraint.clone(),
+        // `sub f(True)` shows the value it was written as.
+        where_constraint: match p.bool_literal_name() {
+            Some(_) => None,
+            None => p.where_constraint.clone(),
+        },
         default_expr: p.default.as_ref().map(|e| Box::new(e.clone())),
-        literal_value: p.literal_value.as_ref().map(crate::ast::Literal::to_value),
+        literal_value: match p.bool_literal_name() {
+            Some(name) => Some(Value::truth(name == "True")),
+            None => p.literal_value.as_ref().map(crate::ast::Literal::to_value),
+        },
         resolved_value_constraint: None,
         named_names,
     }

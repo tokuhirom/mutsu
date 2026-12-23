@@ -1026,6 +1026,13 @@ pub(crate) fn attributive_array_param_value(value: Value) -> Value {
         ValueView::Slip(items) => Value::real_array(items.to_vec()),
         ValueView::Array(items, ArrayKind::List) => Value::real_array(items.to_vec()),
         ValueView::Array(_, ArrayKind::Array) => value.copy_for_list_assignment(),
+        ValueView::Seq(_)
+        | ValueView::LazyList(_)
+        | ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => crate::runtime::coerce_to_array(value),
         _ => value,
     }
 }
@@ -1036,6 +1043,10 @@ pub(crate) fn attributive_array_param_value(value: Value) -> Value {
 // Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
 pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
     match value.view() {
+        // A `Map` is copied into a `Hash`.
+        ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map") => {
+            Value::hash_with_data(Value::hash_arc(h.map.clone()))
+        }
         ValueView::Hash(_) => value.detach_shared_container(),
         _ => value,
     }

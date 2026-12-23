@@ -193,6 +193,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MakeArray(_)
             | OpCode::MakeRealArray(_)
             | OpCode::MakeRealArrayNoFlatten(_)
+            | OpCode::MakeRealArrayOfVar { .. }
             | OpCode::MakeHash(_)
             | OpCode::MakePair
             | OpCode::MakeNamedArg { .. }

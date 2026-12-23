@@ -374,14 +374,7 @@ impl Interpreter {
                     slot.unit.source_path.clone(),
                     checksum,
                 );
-                crate::opcode::replay_compile_latches(
-                    latches.reflective_name_access,
-                    latches.non_eval_reflective,
-                    latches.caller_frame_read,
-                    latches.deep_caller_read,
-                    latches.dispatcher,
-                    latches.callframe,
-                );
+                crate::opcode::replay_compile_latches(latches.into());
                 if verify_enabled() {
                     let _session = compile_session::enter_session(session);
                     let stmts = body.stmts()?;
@@ -398,7 +391,8 @@ impl Interpreter {
                 let _session = compile_session::enter_session(session);
                 let recording = compile_inputs::start();
                 compiler.defer_unit_lexical_use_sets(stmts, true);
-                let compiled = compiler.compile(stmts);
+                let (compiled, latches) =
+                    crate::opcode::record_compile_latches(|| compiler.compile(stmts));
                 let recorded = recording.map(compile_inputs::RecordingGuard::finish);
                 let encoded = match &recorded {
                     Some(Recorded::Cacheable(_)) => {
@@ -414,21 +408,13 @@ impl Interpreter {
                 };
                 if let (Some(Recorded::Cacheable(inputs)), Some(payload)) = (recorded, encoded) {
                     trace(slot, "compiled and cached");
-                    let latches = CompileLatches {
-                        reflective_name_access: crate::opcode::reflective_name_access_possible(),
-                        non_eval_reflective: crate::opcode::non_eval_reflective_possible(),
-                        caller_frame_read: crate::opcode::caller_frame_read_possible(),
-                        deep_caller_read: crate::opcode::deep_caller_read_possible(),
-                        dispatcher: crate::opcode::dispatcher_possible(),
-                        callframe: crate::opcode::callframe_possible(),
-                    };
                     let saved = crate::precomp::bytecode::save_code_entry(
                         &unit.source_path,
                         &unit.source,
                         NewCodeEntry {
                             context,
                             inputs,
-                            latches,
+                            latches: latches.into(),
                             effects: &slot.effects,
                             facts: &slot.facts,
                             ast: &slot.ast,

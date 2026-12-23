@@ -55,6 +55,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     // declaration traits `is export` / `is export(:TAGS)` / `is dynamic`,
     // which apply to every declared variable (`our (%a, %b) is export`,
     // #20473).
+    let group_end = rest;
     let mut rest = rest;
     let mut group_default_expr: Option<Expr> = None;
     let mut group_traits = crate::ast::GroupTraits::default();
@@ -72,7 +73,15 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             let inner = inner
                 .strip_prefix(')')
                 .ok_or_else(|| PError::expected("closing paren in is default"))?;
-            group_default_expr = Some(default_expr);
+            // The trait reaches every variable of the group, so each one that
+            // has a default already is worth a worry of its own.
+            let again = group_default_expr.replace(default_expr).is_some();
+            let group = &input[..input.len() - group_end.len()];
+            for var in &vars {
+                if again || var.container_default.is_some() {
+                    super::duplicate_trait::warn_in_group("default", group, &var.name);
+                }
+            }
             rest = ws(inner)?.0;
         } else if let Some(r) = keyword("export", r) {
             if !is_our {
@@ -642,7 +651,8 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, (param_trait, container_default)) = parse_element_traits(r2, &display_name)?;
+            let (r2, (param_trait, container_default)) =
+                parse_element_traits(r2, r, &display_name)?;
 
             // Parse optional where constraint: $a where 2
             let (r2, where_constraint) = if keyword("where", r2).is_some() {

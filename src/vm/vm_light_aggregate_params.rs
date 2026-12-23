@@ -307,11 +307,13 @@ pub(super) fn light_aggregate_arg_admitted(sigil: char, arg: &Value) -> bool {
     // The node is read through the typed peeks (ADR-22594).
     let arg = arg.unwrap_varref();
     match sigil {
+        // An `IterationBuffer` is not `Positional`: the binder refuses it.
         '@' => arg.as_array().is_some_and(|(_, kind)| {
-            matches!(
-                kind,
-                ArrayKind::Array | ArrayKind::List | ArrayKind::ItemArray | ArrayKind::ItemList
-            )
+            !arg.is_iteration_buffer_view()
+                && matches!(
+                    kind,
+                    ArrayKind::Array | ArrayKind::List | ArrayKind::ItemArray | ArrayKind::ItemList
+                )
         }),
         // An object hash (`my %h{Mu}`) keeps the binder: its keyed
         // stores are not in place, so the caller only sees them through

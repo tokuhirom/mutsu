@@ -31,6 +31,31 @@ pub fn register_compile_time_constant(name: &str, value: String) {
     });
 }
 
+/// Register `name`, a constant whose value is the integer `value`, in the
+/// current scope: the colon-pair value of an extended name may compute with it.
+// Cost: O(|name|).
+pub fn register_int_constant(name: &str, value: i64) {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let current = scopes
+            .last_mut()
+            .expect("scope stack should never be empty");
+        current.int_constants.insert(name.to_string(), value);
+    });
+}
+
+/// The integer a constant `name` visible here holds (see
+/// [`register_int_constant`]).
+// Cost: O(s), s = open scopes.
+pub fn lookup_int_constant(name: &str) -> Option<i64> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.int_constants.get(name).copied())
+    })
+}
+
 /// Register `name`, a term constant whose initializer is the operator code
 /// reference `op` (`&infix:<*>`), in the current scope (see
 /// `LexicalScope::operator_constants`).

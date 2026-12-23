@@ -1441,15 +1441,7 @@ impl Interpreter {
                 } else {
                     return false;
                 };
-                if comparable_lhs_args.len() != rhs_args.len() {
-                    return false;
-                }
-                for (l_arg, r_arg) in comparable_lhs_args.iter().zip(rhs_args.iter()) {
-                    if !self.parametric_arg_subtypes(l_arg, r_arg) {
-                        return false;
-                    }
-                }
-                true
+                self.parametric_args_conform(rhs_base.as_str(), &comparable_lhs_args, rhs_args)
             }
             // Parametric role ~~ base role/class: R1[C1] ~~ R1, or R1[T] ~~ ParentClass
             (
@@ -1633,13 +1625,7 @@ impl Interpreter {
                 let Some(lhs_args) = lhs_args else {
                     return false;
                 };
-                if lhs_args.len() != rhs_args.len() {
-                    return false;
-                }
-                lhs_args
-                    .iter()
-                    .zip(rhs_args.iter())
-                    .all(|(lhs, rhs)| self.parametric_arg_subtypes(lhs, rhs))
+                self.parametric_args_conform(rhs_base.as_str(), &lhs_args, rhs_args)
             }
             // `R.^pun` (a role's pun) is a `Mixin`-wrapped Package/Instance
             // carrying an `__mutsu_role__*` marker (see

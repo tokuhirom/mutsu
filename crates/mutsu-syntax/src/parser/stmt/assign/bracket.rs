@@ -92,7 +92,9 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
             ),
             _ => false,
         };
-        if subscript_like {
+        // Written against its operand, any bracket is a subscript
+        // (`@a[(1)]=5`, `@a[{ $_ - 1 }]=5`).
+        if subscript_like || neighbour_before(input).is_some_and(|c| !c.is_whitespace()) {
             return None;
         }
     }
@@ -115,9 +117,15 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
 
 /// Whether the source text right before `input` is whitespace.
 fn preceded_by_space(input: &str) -> bool {
-    crate::parser::primary::unit_text_at(input).is_some_and(|(text, at)| {
-        at > 0 && text.chars().nth(at - 1).is_some_and(char::is_whitespace)
-    })
+    neighbour_before(input).is_some_and(char::is_whitespace)
+}
+
+/// The character of the source text right before `input`, when `input` lies
+/// in the unit being parsed and does not start it.
+// Cost: O(n), n = chars of the unit before `input`.
+fn neighbour_before(input: &str) -> Option<char> {
+    let (text, at) = crate::parser::primary::unit_text_at(input)?;
+    text.chars().nth(at.checked_sub(1)?)
 }
 
 /// Whether `name` is a plain routine name (`g`, `my-op`).

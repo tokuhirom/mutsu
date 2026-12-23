@@ -582,13 +582,17 @@ impl Compiler {
                 ..
             } = op
             {
-                *chunk = Some(self.compile_decl_stmts_chunk_in_package(
-                    std::slice::from_ref(raw),
+                let mut sub_compiler = self.package_chunk_compiler(
                     package_name,
                     &class_body_static_code_vars,
                     &class_body_type_aliases,
                     &body_lexicals,
                     Some((package_name, is_hidden)),
+                );
+                sub_compiler.unit_subs_prehoisted = true;
+                *chunk = Some(Self::compile_decl_chunk(
+                    sub_compiler,
+                    std::slice::from_ref(raw),
                 ));
                 let hoisted_raw = Self::hoisted_class_sub_decl(raw);
                 let mut hoist_compiler = self.package_chunk_compiler(
@@ -598,6 +602,7 @@ impl Compiler {
                     &body_lexicals,
                     Some((package_name, is_hidden)),
                 );
+                hoist_compiler.unit_subs_prehoisted = true;
                 hoist_compiler.next_sub_decl_pass = crate::ast::DeclPass {
                     hoisted: true,
                     ..Default::default()
