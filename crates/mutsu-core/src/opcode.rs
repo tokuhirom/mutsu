@@ -3904,7 +3904,7 @@ pub enum OpCode {
     /// element token or an itemized value is ONE item, a slice or a bare list
     /// stays the list it is. The operand is the constant holding the source's
     /// name for an "uninitialized value" warning, read by the compiler only.
-    /// Stack: [v] → [list]
+    /// Stack: `[v] → [list]`
     ForElementSource(Option<u32>),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
