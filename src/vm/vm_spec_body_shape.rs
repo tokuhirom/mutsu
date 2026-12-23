@@ -29,6 +29,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::ImportWord { .. }
         | SOp::SelfValue
         | SOp::Attr(_)
+        | SOp::Upvalue(_)
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
         | SOp::BareWord(_)

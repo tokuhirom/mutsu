@@ -929,6 +929,7 @@ impl Interpreter {
         // non-panicking path. See
         // `news/2026-08/light-call-state-leak-on-panic-unwind.md`.
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
+        let entry_call_depth = self.call_frames.len();
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -1047,6 +1048,7 @@ impl Interpreter {
         let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
             Ok(triple) => triple,
             Err(panic_payload) => {
+                self.unwind_call_frames_to(entry_call_depth);
                 // Restore every piece of caller-side state this function
                 // manages outside RAII, mirroring the unconditional
                 // restoration below (see this block's doc comment above),

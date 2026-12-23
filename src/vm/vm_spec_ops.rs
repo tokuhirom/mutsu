@@ -207,6 +207,9 @@ pub(super) enum SOp {
     Named(u16),
     /// Push the receiver.
     SelfValue,
+    /// Captured variable `i` of the closure being run (`SpecRun::upvalues`),
+    /// of whatever kind it holds.
+    Upvalue(u16),
     /// Push the receiver's scalar attribute behind local slot `idx`: the
     /// buffered store when the body stored it, else the attribute cell's
     /// value through the body's attribute-site cache.

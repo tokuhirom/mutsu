@@ -190,6 +190,7 @@ impl Interpreter {
         }
         let mut stores = SpecStores::new();
         let run = SpecRun {
+            upvalues: &[],
             spec,
             target: SpecTarget::method(plan),
             cc,
