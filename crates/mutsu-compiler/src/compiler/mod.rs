@@ -5257,6 +5257,13 @@ impl Compiler {
         rw_block: bool,
     ) -> Vec<Stmt> {
         use crate::param_destructure::{bind_stmt, decl_stmt, destructure_binds};
+        // `rw_block` also holds for a block with a parameter that says `is rw`,
+        // which makes the others no more writable than they were.
+        let arrow_rw_block = rw_block
+            && !param_def
+                .iter()
+                .chain(params_def)
+                .any(|def| def.traits.iter().any(|t| t == "rw"));
         let mut bind_stmts = Vec::new();
         if let Some(single_param) = param
             && param_idx.is_none()
@@ -5271,7 +5278,12 @@ impl Compiler {
         if let Some(def) = param_def
             && let Some(sub_params) = &def.sub_signature
         {
-            destructure_binds(param.as_deref().unwrap_or("_"), sub_params, &mut bind_stmts);
+            let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            destructure_binds(
+                param.as_deref().unwrap_or("_"),
+                &sub_params,
+                &mut bind_stmts,
+            );
         }
         // `_.elems` on the per-iteration chunk array — the number of source
         // elements that actually flowed into this batch.
@@ -5538,7 +5550,9 @@ impl Compiler {
             if let Some(sub_params) = &def.sub_signature
                 && let Some(name) = params.get(i)
             {
-                destructure_binds(name, sub_params, &mut bind_stmts);
+                let sub_params =
+                    crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+                destructure_binds(name, &sub_params, &mut bind_stmts);
             }
         }
         // A type capture (`-> ::T $x`, `-> ::T`, `-> $a, ::T`) binds `T` to the

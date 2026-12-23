@@ -8431,10 +8431,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::MarkVarReadonly(name_idx, kind) => {
+            OpCode::MarkVarReadonly(name_idx, kind, slot) => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 self.lexicals.mark_readonly_with(&name, *kind);
-                self.record_readonly_on_own_binding(code, &name, *kind);
+                match slot {
+                    Some(slot) => self.record_readonly_on_slot(*slot as usize, *kind),
+                    None => self.record_readonly_on_own_binding(code, &name, *kind),
+                }
                 *ip += 1;
             }
 

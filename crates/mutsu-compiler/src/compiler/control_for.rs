@@ -362,6 +362,17 @@ impl Compiler {
             // `<->` makes every parameter writable. Per-parameter `is rw`,
             // `is copy`, and sigilless bindings only make their own slot
             // writable; a plain sibling must remain readonly.
+            if !rw_block {
+                for def in param_def.iter().chain(params_def) {
+                    if let Some(sub_params) = &def.sub_signature {
+                        crate::param_destructure::mark_readonly_targets(
+                            sub_params,
+                            body,
+                            &mut bind_prefix,
+                        );
+                    }
+                }
+            }
             if !rw_block && !params.is_empty() {
                 for (i, p) in params.iter().enumerate() {
                     let per_param_writable = params_def.get(i).is_some_and(|d| {
@@ -381,6 +392,13 @@ impl Compiler {
             }
         }
 
+        let readonly_marked_names = bind_prefix
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::MarkReadonly(name, _) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
         let arity = Self::for_chunk_arity(params, params_def);
         let normalized_iterable = self.normalize_for_iterable(iterable);
         // A `for`-loop handles `is rw` write-back through its own
@@ -924,6 +942,7 @@ impl Compiler {
                     params_def,
                 ),
                 multi_param_names: params.to_vec(),
+                readonly_marked_names,
                 multi_param_is_copy: (0..params.len())
                     .map(|i| {
                         params_def
