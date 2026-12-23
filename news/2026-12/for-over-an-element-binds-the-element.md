@@ -13,3 +13,7 @@ topic is now the element's container, as in Rakudo:
 
 An element of an immutable List or Map refuses the write, and `.VAR.name`
 in the body names the array or the variable the topic came from (#23183).
+
+A list held in a scalar is one position, its element count, wherever `@a[$i]`
+names a container: a bind, an `is rw` argument, `++`, `given` and `with` took
+it for a slice, or did nothing.

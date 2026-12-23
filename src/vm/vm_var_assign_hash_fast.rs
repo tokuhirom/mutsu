@@ -436,11 +436,9 @@ impl Interpreter {
         return_new: bool,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
-        if is_positional
-            && let Some(index) = self.stack.last_mut()
-            && let Some(position) = super::vm_positional_index_key::itemized_list_position(index)
-        {
-            *index = position;
+        if is_positional && let Some(index) = self.stack.pop() {
+            let index = self.itemized_as_single_subscript(index, true)?;
+            self.stack.push(index);
         }
         // A private aggregate attribute's slot is refreshed from the cell
         // before anything reads it, the step then works on the slot, and the
