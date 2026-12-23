@@ -1369,7 +1369,8 @@ impl Value {
     /// container, the copy also settles its holes and drops the source's
     /// `is default(...)` ([`ArrayData::settle_for_list_assignment`], #10360).
     /// An unshared array is a value built for this very target and is kept as
-    /// is; a hash or any other value is only detached.
+    /// is. An element another holder reaches through its cell (`my $r :=
+    /// %h<a>`) is copied by value ([`Value::own_element_containers`]).
     // Cost: O(1) for an unshared container; O(e), e = elements, for a copy.
     pub fn copy_for_list_assignment(self) -> Value {
         // A shaped array keeps its holes: it is the fixed-size container a
@@ -1386,7 +1387,47 @@ impl Value {
                 }
             });
         }
-        detached
+        detached.own_element_containers()
+    }
+
+    /// This Array or Hash with a container of its own for each element, as an
+    /// assignment leaves its target: an element that is a cell shared with the
+    /// source (a variable bound to it, or the read-only cell of a bare value)
+    /// becomes the value the cell holds, and a hash that kept its values bare
+    /// (a slurpy `*%h`) becomes an ordinary one. Any other value, a List, and
+    /// a container with no such element pass through. `self` must be the
+    /// target's own copy or a value nobody else holds.
+    // Cost: O(e), e = elements (one tag test each when nothing changes).
+    pub fn own_element_containers(mut self) -> Value {
+        if let ValueView::Hash(data) = self.view() {
+            if !data.bare_values && !data.map.values().any(Value::is_container_ref) {
+                return self;
+            }
+            let itemized = self.0.is_hash_itemized();
+            let mut data = (**data).clone();
+            for value in data.map.values_mut() {
+                *value = std::mem::replace(value, Value::NIL)
+                    .into_deref()
+                    .itemize_for_hash_element();
+            }
+            data.bare_values = false;
+            data.storage_cells = false;
+            return Value::hash_with_data_itemized(Gc::new(data), itemized);
+        }
+        let holds_cells = matches!(
+            self.view(),
+            ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray)
+                if !items.has_native_backing() && items.iter().any(Value::is_container_ref)
+        );
+        if holds_cells {
+            self.with_array_mut(|items, _| {
+                for item in Gc::make_mut(items).live_mut() {
+                    *item = std::mem::replace(item, Value::NIL).into_deref();
+                }
+            });
+            return crate::value::array_coerce::itemize_real_array_elements(self);
+        }
+        self
     }
 
     /// The container an `@` variable's list assignment stores: like

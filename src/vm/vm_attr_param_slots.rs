@@ -272,6 +272,17 @@ fn store_into_attr_hash(
     if bound.hash_is_itemized() {
         return None;
     }
+    // A slurpy hash's bare values, and an element some variable is bound to:
+    // the attribute stores the values, in containers of its own.
+    let owned = match bound.view() {
+        ValueView::Hash(data)
+            if data.bare_values || data.map.values().any(Value::is_container_ref) =>
+        {
+            bound.detached_container_copy()
+        }
+        _ => None,
+    };
+    let bound = owned.as_ref().unwrap_or(bound);
     let ValueView::Hash(new_gc) = bound.view() else {
         return None;
     };

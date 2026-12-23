@@ -299,7 +299,8 @@ impl Interpreter {
     /// Hash), so a bare container name constrains nothing here. A
     /// *parameterised* one does: Rakudo checks each element of a
     /// `my array[uint8] $a` / `my Array[Int] $x` against the parameter. Any
-    /// non-container constraint is returned unchanged — it is the element type.
+    /// other constraint (`my Str $s`, a subset) also describes the variable:
+    /// the container it holds was checked when it was assigned (#23258).
     ///
     /// A multi-parameter spelling (`Hash[Int,Str]`, where the second parameter
     /// is the KEY type) is left unconstrained rather than checked against the
@@ -316,7 +317,7 @@ impl Interpreter {
         // `Associative:D` / `Hash:U` are the same container type.
         let base = crate::type_smiley::strip_type_smiley(base);
         if !CONTAINER_TYPES.contains(&base) && !self.is_container_subclass(base) {
-            return Some(constraint.to_string());
+            return None;
         }
         let param = constraint
             .split_once('[')

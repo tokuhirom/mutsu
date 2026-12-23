@@ -110,7 +110,8 @@ impl Lifter<'_> {
             PhaserKind::Check => &mut *self.check,
             _ => &mut *self.init,
         };
-        push_temp_phaser(bucket, temp_name, phaser_value(body, kind));
+        let own_scalar = ends_with_own_scalar(&body);
+        push_temp_phaser(bucket, temp_name, phaser_value(body, kind), own_scalar);
     }
 }
 
@@ -168,7 +169,14 @@ impl VisitMut for Lifter<'_> {
                 if !self.closure {
                     self.begin_ok = false;
                 }
+                let was_phaser = matches!(
+                    stmt,
+                    Stmt::VarDecl { expr: Expr::PhaserExpr { .. }, .. }
+                );
                 walk_stmt_mut(self, stmt);
+                if was_phaser {
+                    mark_bound_to_slot(stmt);
+                }
             }
         }
     }
@@ -183,7 +191,12 @@ impl VisitMut for Lifter<'_> {
             // The phaser's value is what its body produced, not the temp's
             // Scalar: read decontainerized, so `my @a = CHECK (1,2,3)` flattens
             // the list into the array as rakudo does (#20216).
-            *expr = Expr::ZenSlice(Box::new(Expr::Var(temp_name.clone())));
+            // A scalar the body declares is handed out as its container.
+            *expr = if ends_with_own_scalar(&body) {
+                Expr::Var(temp_name.clone())
+            } else {
+                Expr::ZenSlice(Box::new(Expr::Var(temp_name.clone())))
+            };
             self.push_lifted(temp_name, kind, body);
             return;
         }
@@ -241,8 +254,48 @@ fn phaser_value(body: Vec<Stmt>, kind: PhaserKind) -> Expr {
     }
 }
 
-/// Push `my $temp; $temp = VALUE` for a lifted phaser to `bucket`.
-fn push_temp_phaser(bucket: &mut Vec<Stmt>, temp_name: String, value: Expr) {
+/// Mark `my $x := <phaser>` as bound to a variable once the phaser's site reads
+/// the slot that holds its scalar: the declaration binds the slot's container.
+// Cost: O(1).
+pub(in crate::runtime) fn mark_bound_to_slot(decl: &mut Stmt) {
+    if let Stmt::VarDecl {
+        expr: Expr::Var(_),
+        bind: Some(crate::ast::bind_decl::BindKind::Scalar),
+        marks,
+        ..
+    } = decl
+    {
+        marks.bound = true;
+    }
+}
+
+/// Whether a phaser body's value is a `my` scalar the body itself declares
+/// (`BEGIN { my $q = 5; $q }`): the value is that scalar's container, so
+/// `my $x := BEGIN {...}` binds a writable variable (#23251).
+// Cost: O(s), s = the body's statements.
+pub(in crate::runtime) fn ends_with_own_scalar(body: &[Stmt]) -> bool {
+    let Some(Stmt::Expr(Expr::Var(tail))) = body.last() else {
+        return false;
+    };
+    crate::compiler::Compiler::is_plain_lexical_name(tail)
+        && body.iter().any(|stmt| {
+            matches!(
+                stmt,
+                Stmt::VarDecl {
+                    name,
+                    is_state: false,
+                    is_our: false,
+                    constant: None,
+                    bind: None,
+                    ..
+                } if name == tail
+            )
+        })
+}
+
+/// Push `my $temp; $temp = VALUE` for a lifted phaser to `bucket`; a value that
+/// is a scalar's container (`own_scalar`, [`ends_with_own_scalar`]) is bound.
+fn push_temp_phaser(bucket: &mut Vec<Stmt>, temp_name: String, value: Expr, own_scalar: bool) {
     bucket.push(Stmt::VarDecl { marks: Default::default(),
         anonymous: false,
         name: temp_name.clone(),
@@ -262,7 +315,11 @@ fn push_temp_phaser(bucket: &mut Vec<Stmt>, temp_name: String, value: Expr) {
     bucket.push(Stmt::Assign {
         name: temp_name,
         expr: value,
-        op: AssignOp::Assign,
+        op: if own_scalar {
+            AssignOp::Bind
+        } else {
+            AssignOp::Assign
+        },
         target_is_sigilless: false,
     });
 }
@@ -293,7 +350,8 @@ fn extract_phasers_from_stmts(stmts: &mut [Stmt], check: &mut Vec<Stmt>, init: &
         } else {
             &mut *init
         };
-        push_temp_phaser(bucket, temp_name, phaser_value(body, kind));
+        let own_scalar = ends_with_own_scalar(&body);
+        push_temp_phaser(bucket, temp_name, phaser_value(body, kind), own_scalar);
     }
 }
 
@@ -315,6 +373,7 @@ pub(super) fn extract_begin_from_stmts(stmts: &mut [Stmt], begin: &mut Vec<Stmt>
         let body = std::mem::take(body);
         let temp_name = next_temp_name();
         *stmt = Stmt::Expr(Expr::Var(temp_name.clone()));
-        push_temp_phaser(begin, temp_name, Expr::desugar_block(body));
+        let own_scalar = ends_with_own_scalar(&body);
+        push_temp_phaser(begin, temp_name, Expr::desugar_block(body), own_scalar);
     }
 }

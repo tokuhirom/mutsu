@@ -287,7 +287,11 @@ impl Interpreter {
     /// generation covers (`unit_lexicals`, `package_lexicals`) and the
     /// running code's own scoping are not asked again.
     // Cost: three hash probes.
-    fn env_read_frame_probes_miss(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
+    pub(super) fn env_read_frame_probes_miss(
+        &self,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> bool {
         !self
             .module
             .module_imported_lexical_names

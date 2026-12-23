@@ -43,12 +43,14 @@ pub(in crate::runtime) use role_set::{
 mod roles;
 pub(crate) mod running_package;
 mod signature;
+pub(crate) mod slurpy_lazy;
 mod subset_predicate_call;
 mod topic_compare;
 mod lexical_type_identity;
 mod type_matching;
 mod uni_type_check;
 pub(crate) use type_matching::is_core_scalar_check_name;
+pub(crate) use type_matching::split_generic_args;
 mod type_matching_static;
 mod type_registry;
 
@@ -1046,14 +1048,14 @@ pub(crate) fn attributive_array_param_value(value: Value) -> Value {
 /// The value an attributive `%` parameter (`submethod TWEAK(:%!h)`)
 /// writes to its attribute: like [`attributive_array_param_value`],
 /// the attribute's own copy of a Hash another holder shares (#19399).
-// Cost: O(n), n = entries of a shared Hash argument; O(1) otherwise.
+// Cost: O(n), n = entries of the Hash (copied when another holder shares it).
 pub(crate) fn attributive_hash_param_value(value: Value) -> Value {
     match value.view() {
         // A `Map` is copied into a `Hash`.
         ValueView::Hash(h) if h.declared_type.as_deref() == Some("Map") => {
-            Value::hash_with_data(Value::hash_arc(h.map.clone()))
+            Value::hash_with_data(Value::hash_arc(h.map.clone())).own_element_containers()
         }
-        ValueView::Hash(_) => value.detach_shared_container(),
+        ValueView::Hash(_) => value.copy_for_list_assignment(),
         _ => value,
     }
 }

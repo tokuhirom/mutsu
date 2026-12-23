@@ -959,7 +959,7 @@ impl Interpreter {
                 })
                 .collect();
             if !elems.is_empty() || !attributes.contains_key(crate::symbol::wk::array_storage()) {
-                let storage = self.types.positional_base_storage(cn_resolved, elems);
+                let storage = self.positional_subclass_storage(cn_resolved, elems)?;
                 attributes.insert("__mutsu_array_storage", storage);
             }
         }
@@ -981,7 +981,7 @@ impl Interpreter {
                 .cloned()
                 .collect();
             if !hash_args.is_empty() || !attributes.contains_key(crate::symbol::wk::hash_storage()) {
-                let storage = self.associative_base_storage(cn_resolved, hash_args);
+                let storage = self.associative_subclass_storage(cn_resolved, hash_args)?;
                 attributes.insert("__mutsu_hash_storage", storage);
             }
         }

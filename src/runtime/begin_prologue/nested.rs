@@ -449,6 +449,13 @@ impl Walker<'_> {
         match slot {
             Some(slot) => {
                 self.lifted.decls.push(static_scalar(slot));
+                // A slot that takes a container is bound to it (`slot_value`
+                // reads it back as the container).
+                let op = if crate::runtime::phasers::ends_with_own_scalar(body) {
+                    crate::ast::AssignOp::Bind
+                } else {
+                    crate::ast::AssignOp::Assign
+                };
                 inner.push(Stmt::Assign {
                     name: slot.to_string(),
                     expr: Expr::DoBlock {
@@ -456,7 +463,7 @@ impl Walker<'_> {
                         label: phasers::check_label(kind),
                         origin: crate::ast::DoBlockOrigin::Desugar,
                     },
-                    op: crate::ast::AssignOp::Assign,
+                    op,
                     target_is_sigilless: false,
                 });
             }
