@@ -72,6 +72,8 @@ pub(crate) static TOUCHES: &[SeqTouch] = touches![
     "Seq"."gist" @ Late => gist,
     "Any"."map" @ Early => map_grep,
     "Any"."grep" @ Early => map_grep,
+    "Any"."rotor" @ Early => cut_array_values,
+    "Any"."batch" @ Early => cut_array_values,
     "Any"."first" @ Early => first,
     "Seq"."lazy" @ Early => lazy,
     "Seq"."Bool" @ Early => bool_unpulled_iterator,
@@ -247,6 +249,18 @@ fn map_grep(
     }
     (body.has_map_grep_stream_source() || body.has_io_lines_pipe_source())
         .then(|| Ok(target.clone()))
+}
+
+/// `.rotor` / `.batch` on an unread `.values` of an Array take the Array over
+/// (`SeqBody::take_viewed_array`), so that they read it as they are pulled.
+// Cost: O(1).
+fn cut_array_values(
+    _: &mut Interpreter,
+    target: &Value,
+    body: &Arc<SeqBody>,
+    _: &TouchCtx,
+) -> Option<Result<Value, RuntimeError>> {
+    body.has_array_values_source().then(|| Ok(target.clone()))
 }
 
 /// `.first` streams a gather ([`gather_stream`]).
