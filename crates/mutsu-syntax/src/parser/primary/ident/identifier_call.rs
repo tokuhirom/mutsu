@@ -878,7 +878,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 ),
             ));
         }
-        "try" => {
+        "try" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let (r, body) = parse_tracked_block_body(r)?;
@@ -1592,7 +1592,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Ok((r_body, Expr::Literal(crate::ast::Literal::regex_lit(value))));
             }
         }
-        "gather" => {
+        "gather" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             if r.starts_with('{') {
                 let (r, body) = parse_block_body(r)?;
@@ -1687,7 +1687,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             };
             return Ok((r, call));
         }
-        "quietly" => {
+        "quietly" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             // `quietly EXPR` — pass the raw expression so the compiler can run it
             // INLINE in the current scope under a warning-suppression frame
@@ -1713,7 +1713,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 },
             ));
         }
-        "sink" => {
+        "sink" if !rest.starts_with('(') => {
             let (r, _) = ws(rest)?;
             // sink expr — evaluate expression and discard result. The prefix
             // covers the whole comma list (`sink $i++, $i++` sinks both).
@@ -2209,6 +2209,20 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 rest,
                 Expr::CallOn {
                     target: Box::new(entry),
+                    args,
+                },
+            ));
+        }
+        // A `Call` of one of these names is the statement prefix to the
+        // compiler (`quietly EXPR`), so a call of the user's own routine names
+        // its code object.
+        if matches!(name.as_str(), "start" | "quietly" | "sink")
+            && crate::parser::stmt::simple::is_user_declared_sub(&name)
+        {
+            return Ok((
+                rest,
+                Expr::CallOn {
+                    target: Box::new(Expr::CodeVar(name)),
                     args,
                 },
             ));

@@ -19,6 +19,10 @@ pub fn react_block(input: &str) -> PResult<'_, Stmt> {
 /// Supports both `react { ... }` and `react whenever ... { ... }` (shorthand).
 pub fn react_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("react", input).ok_or_else(|| PError::expected("react block"))?;
+    // `react(1)` calls a routine named `react`.
+    if rest.starts_with('(') {
+        return Err(PError::expected("react block"));
+    }
     let (rest, _) = ws(rest)?;
     // Try `react whenever ...` shorthand first
     if let Ok((rest2, whenever)) = whenever_stmt(rest) {

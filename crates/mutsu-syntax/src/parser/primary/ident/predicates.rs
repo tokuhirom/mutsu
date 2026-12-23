@@ -661,7 +661,8 @@ pub fn is_stmt_modifier_ahead(input: &str) -> bool {
     // more argument.
     let input = crate::parser::helpers::ws(input).map_or(input, |(r, ())| r);
     // `with` / `without` too: `output-w with $w-first;` (Compress::LZString).
-    // A modifier word followed by `=>` is a pair key (`foo with => 1`).
+    // A modifier word followed by `=>` is a pair key (`foo with => 1`), and
+    // one glued to a paren is a sub call (`foo with(1)`).
     for kw in &[
         "if", "unless", "for", "while", "until", "given", "when", "with", "without",
     ] {
@@ -669,7 +670,7 @@ pub fn is_stmt_modifier_ahead(input: &str) -> bool {
             && !input
                 .as_bytes()
                 .get(kw.len())
-                .is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+                .is_some_and(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'('))
             && !input[kw.len()..].trim_start().starts_with("=>")
         {
             return true;

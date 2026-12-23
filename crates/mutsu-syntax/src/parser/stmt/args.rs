@@ -233,7 +233,8 @@ pub(super) fn parse_stmt_call_args_no_paren(input: &str) -> PResult<'_, Vec<Call
 
 /// Check if input starts with a statement modifier keyword followed by whitespace.
 /// Unlike `is_stmt_modifier_keyword`, this also requires a space/tab after the keyword
-/// to avoid false positives with identifiers that start with a keyword (e.g., `if'a`).
+/// to avoid false positives with identifiers that start with a keyword (e.g., `if'a`)
+/// and with calls of a sub so named (`with(1)`).
 fn is_bare_stmt_modifier(input: &str) -> bool {
     for kw in &[
         "if", "unless", "for", "while", "until", "given", "when", "with", "without",
@@ -246,7 +247,6 @@ fn is_bare_stmt_modifier(input: &str) -> bool {
                 || after.starts_with('\t')
                 || after.starts_with('\n')
                 || after.starts_with('\r')
-                || after.starts_with('(')
             {
                 return true;
             }
