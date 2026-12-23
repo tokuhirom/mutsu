@@ -5,44 +5,72 @@
 use crate::ast::Expr;
 use crate::token_kind::TokenKind;
 
-pub(super) fn describe_literal(v: &crate::ast::Literal) -> Option<String> {
+/// How rakudo's worry introduces a sunk literal, before its source text;
+/// `None` for one it never reports.
+// Cost: O(1).
+fn literal_kind(v: &crate::ast::Literal) -> Option<&'static str> {
     use crate::ast::LitView;
     match v.view() {
-        LitView::Int(n) => Some(format!("constant integer {}", n)),
-        LitView::BigInt(n) => Some(format!("constant integer {}", *n)),
-        LitView::Num(_) => Some(format!(
-            "constant floating-point number {}",
-            v.to_string_value()
-        )),
-        LitView::Rat(..) | LitView::FatRat | LitView::BigRat => {
-            Some(format!("constant rational {}", v.to_string_value()))
-        }
-        LitView::Str(s) => Some(format!("constant string \"{}\"", s)),
-        // `<123.456>` etc. are allomorphs: described by the stringified whole.
-        LitView::Complex(..) | LitView::Package(_) | LitView::Allomorph { .. } => {
-            Some(format!("constant value {}", v.to_string_value()))
-        }
+        LitView::Int(_) | LitView::BigInt(_) => Some("constant integer "),
+        LitView::Num(_) => Some("constant floating-point number "),
+        // Rakudo stays silent on an empty string.
+        LitView::Str("") => None,
+        LitView::Str(_) | LitView::Allomorph { .. } => Some("constant string "),
+        LitView::Rat(..) | LitView::FatRat | LitView::BigRat => Some("constant value "),
+        LitView::Package(_) | LitView::Pair(_) => Some(""),
+        LitView::Other if v.is_version() => Some("constant value "),
         _ => None,
     }
 }
 
-/// Like [`describe_literal`], but substitutes the literal's original source text
-/// for the canonical number rendering, keeping the user's radix / scientific /
-/// Unicode format in the warning.
-pub(super) fn describe_literal_with_src(v: &crate::ast::Literal, src: &str) -> Option<String> {
+/// The description of a sunk literal whose source text is not at hand: its
+/// value is spelled the plain way.
+// Cost: O(l), l = length of the literal.
+pub(super) fn describe_literal(v: &crate::ast::Literal) -> Option<String> {
     use crate::ast::LitView;
-    match v.view() {
-        LitView::Int(_) | LitView::BigInt(_) => Some(format!("constant integer {}", src)),
-        LitView::Num(_) => Some(format!("constant floating-point number {}", src)),
-        // A source-preserving colonpair (`:foo(42)`): echo the original syntax
-        // quoted, matching Raku's `Useless use of ":foo(42)" in sink context`.
-        LitView::Pair(_) => Some(format!("\"{}\"", src)),
-        _ => describe_literal(v),
-    }
+    let kind = literal_kind(v)?;
+    let text = match v.view() {
+        LitView::Str(s) => format!("\"{s}\""),
+        LitView::Allomorph { text } => format!("<{text}>"),
+        LitView::Rat(n, d) => format!("{}", n as f64 / d as f64),
+        LitView::Package(name) => name.resolve().to_string(),
+        LitView::Int(n) => n.to_string(),
+        LitView::BigInt(n) => n.to_string(),
+        LitView::Num(_) => v.to_string_value(),
+        _ => return None,
+    };
+    Some(format!("{kind}{text}"))
 }
 
-/// Pure infix operators that produce a value with no side effect. Operators not
+/// [`describe_literal`] with the literal's source text `src`: rakudo quotes
+/// what was written, so the radix, the quotes and the escapes stay.
+// Cost: O(l), l = length of `src`.
+pub(super) fn describe_literal_with_src(v: &crate::ast::Literal, src: &str) -> Option<String> {
+    // A term with a name of its own (`pi`, `$?LINE`) is not a constant the
+    // source wrote: the numbers are never reported, a `$?` variable by name.
+    if src.starts_with("$?") {
+        return Some(src.to_string());
+    }
+    if matches!(
+        src,
+        "pi" | "e" | "tau" | "\u{3c0}" | "\u{3c4}" | "\u{1d452}"
+    ) {
+        return None;
+    }
+    Some(format!("{}{src}", literal_kind(v)?))
+}
+
+/// The pure infix operators spelled with a word or kept by their spelling.
+const PURE_INFIX_NAMES: &[&str] = &[
+    "x", "gcd", "lcm", "div", "mod", "eq", "ne", "lt", "le", "gt", "ge", "leg", "cmp", "unicmp",
+    "eqv", "=:=", "!=:=", "but", "min", "max", "minmax", "before", "after", "~&", "~|", "~^", "~<",
+    "~>", "?&", "?|", "?^", "\u{222a}", "\u{2229}", "\u{2216}", "\u{2296}", "\u{228e}", "\u{228d}",
+    "\u{2284}", "\u{2285}", "\u{2261}", "\u{2262}",
+];
+
+/// The spelling of an infix operator that only computes a value. Operators not
 /// listed here are treated as potentially effectful and never flagged.
+// Cost: O(1), a fixed list.
 pub(super) fn pure_op_symbol(op: &TokenKind) -> Option<&'static str> {
     Some(match op {
         TokenKind::Plus => "+",
@@ -51,17 +79,100 @@ pub(super) fn pure_op_symbol(op: &TokenKind) -> Option<&'static str> {
         TokenKind::StarStar => "**",
         TokenKind::Slash => "/",
         TokenKind::Percent => "%",
+        TokenKind::PercentPercent => "%%",
+        TokenKind::BangPercentPercent => "!%%",
         TokenKind::Tilde => "~",
         TokenKind::EqEq => "==",
         TokenKind::BangEq => "!=",
+        TokenKind::EqEqEq => "===",
+        TokenKind::BangEqEqEq => "!===",
         TokenKind::Lt => "<",
         TokenKind::Lte => "<=",
         TokenKind::Gt => ">",
         TokenKind::Gte => ">=",
         TokenKind::LtEqGt => "<=>",
         TokenKind::FatArrow => "=>",
+        TokenKind::DotDot => "..",
+        TokenKind::DotDotCaret => "..^",
+        TokenKind::CaretDotDot => "^..",
+        TokenKind::CaretDotDotCaret => "^..^",
+        TokenKind::Ampersand => "&",
+        TokenKind::Pipe => "|",
+        TokenKind::Caret => "^",
+        TokenKind::BitAnd => "+&",
+        TokenKind::BitOr => "+|",
+        TokenKind::BitXor => "+^",
+        TokenKind::BitShiftLeft => "+<",
+        TokenKind::BitShiftRight => "+>",
+        TokenKind::StrBitAnd => "~&",
+        TokenKind::StrBitOr => "~|",
+        TokenKind::StrBitXor => "~^",
+        TokenKind::StrShiftLeft => "~<",
+        TokenKind::StrShiftRight => "~>",
+        TokenKind::BoolBitAnd => "?&",
+        TokenKind::BoolBitOr => "?|",
+        TokenKind::BoolBitXor => "?^",
+        TokenKind::SetUnion => "(|)",
+        TokenKind::SetAddition => "(+)",
+        TokenKind::SetIntersect => "(&)",
+        TokenKind::SetMultiply => "(.)",
+        TokenKind::SetDiff => "(-)",
+        TokenKind::SetSymDiff => "(^)",
+        TokenKind::SetElem => "(elem)",
+        TokenKind::SetCont => "(cont)",
+        TokenKind::SetSubset => "(<=)",
+        TokenKind::SetSuperset => "(>=)",
+        TokenKind::SetStrictSubset => "(<)",
+        TokenKind::SetStrictSuperset => "(>)",
+        TokenKind::Ident(name) => return pure_infix_name(name),
         _ => return None,
     })
+}
+
+/// [`PURE_INFIX_NAMES`]' entry for `name`.
+// Cost: O(1), a fixed list.
+fn pure_infix_name(name: &str) -> Option<&'static str> {
+    PURE_INFIX_NAMES.iter().find(|n| **n == name).copied()
+}
+
+/// Whether the operator spelled `op` only computes a value: the base of a
+/// metaoperator.
+// Cost: O(1), a fixed list.
+fn is_pure_spelling(op: &str) -> bool {
+    pure_infix_name(op).is_some()
+        || matches!(
+            op,
+            "" | ","
+                | "+"
+                | "-"
+                | "*"
+                | "**"
+                | "/"
+                | "%"
+                | "%%"
+                | "~"
+                | "=="
+                | "!="
+                | "==="
+                | "<"
+                | "<="
+                | ">"
+                | ">="
+                | "<=>"
+                | "=>"
+                | ".."
+                | "..^"
+                | "^.."
+                | "^..^"
+                | "&"
+                | "|"
+                | "^"
+                | "+&"
+                | "+|"
+                | "+^"
+                | "+<"
+                | "+>"
+        )
 }
 
 /// Pure prefix operators that produce a value with no side effect. Operators
@@ -73,44 +184,120 @@ pub(super) fn pure_prefix_symbol(op: &TokenKind) -> Option<&'static str> {
         TokenKind::Tilde => "~",
         TokenKind::Bang => "!",
         TokenKind::Question => "?",
+        TokenKind::IntBitNeg => "+^",
+        TokenKind::BoolBitNeg => "?^",
+        TokenKind::StrBitNeg => "~^",
         _ => return None,
     })
 }
 
-/// Core type-object names that appear as bare words and are useless in sink
-/// context (e.g. `Mu`, `Any`, `Cool`).
+/// Whether the bare word `s` names a type, which is useless in sink context
+/// (`Mu`, `Int:D`, `IO::Path`, a class the unit declared).
+// Cost: O(l), l = length of `s`.
 pub(super) fn is_type_name(s: &str) -> bool {
-    matches!(
-        s,
-        "Mu" | "Any"
-            | "Cool"
-            | "Junction"
-            | "Int"
-            | "Num"
-            | "Rat"
-            | "Complex"
-            | "Str"
-            | "Bool"
-            | "Nil"
-            | "Real"
-            | "Numeric"
-    )
+    let base = [":D", ":U", ":_"]
+        .iter()
+        .find_map(|smiley| s.strip_suffix(smiley))
+        .unwrap_or(s);
+    crate::known_types::is_known_type_constraint(base)
+        || crate::known_compound_types::is_known_compound_type(base)
+        || (!base.contains("::") && crate::parser::stmt::simple::is_user_declared_type(base))
+}
+
+/// The operand a short-circuit operator yields: with the result sunk, only
+/// that one is useless, the left decides.
+// Cost: O(1).
+pub(super) fn short_circuit_value(expr: &Expr) -> Option<&Expr> {
+    match expr {
+        Expr::Binary {
+            op:
+                TokenKind::AndAnd
+                | TokenKind::OrOr
+                | TokenKind::SlashSlash
+                | TokenKind::AndWord
+                | TokenKind::OrWord
+                | TokenKind::AndThen
+                | TokenKind::OrElse
+                | TokenKind::NotAndThen,
+            right,
+            ..
+        } => Some(right),
+        _ => None,
+    }
+}
+
+/// A variable rakudo never reports: an attribute, a dynamic or a slang
+/// variable, one looked up in a package, and the implicit `@_` / `%_`.
+// Cost: O(l), l = length of the name.
+pub(super) fn is_unreported_var(expr: &Expr) -> bool {
+    match expr {
+        Expr::ArrayVar(n) | Expr::HashVar(n) if n == "_" => true,
+        Expr::Var(n) | Expr::ArrayVar(n) | Expr::HashVar(n) => {
+            (n.len() > 1 && n.starts_with(['!', '*', '~'])) || n.contains("::")
+        }
+        _ => false,
+    }
+}
+
+/// A term the worry names by its source text alone: a type with a smiley or
+/// adverbs, a code object, a named capture, a contextualizer.
+// Cost: O(l), l = length of `text`.
+pub(super) fn is_term_named_by_text(expr: &Expr, text: &str) -> bool {
+    match expr {
+        Expr::BareWord(name) => is_type_name(name),
+        Expr::CodeVar(name) => name != "?BLOCK" && !name.starts_with('*') && !name.contains("::"),
+        Expr::CaptureVar(_) => true,
+        Expr::Contextualizer { .. } => text.starts_with("$("),
+        Expr::Hash(..) => text.starts_with("%("),
+        Expr::MethodCall { sugar: true, .. } => text.starts_with("@$"),
+        _ => false,
+    }
+}
+
+/// Whether `text` is one word-quoting term, `<a b>` or `«a b»`.
+// Cost: O(l), l = length of `text`.
+pub(super) fn is_word_quote(text: &str) -> bool {
+    [('<', '>'), ('\u{ab}', '\u{bb}')]
+        .iter()
+        .any(|(open, close)| {
+            text.strip_prefix(*open)
+                .and_then(|t| t.strip_suffix(*close))
+                .is_some_and(|inner| !inner.contains(*close))
+        })
 }
 
 /// Whether `expr` hands its sink on rather than being one useless value: a
-/// list, a parenthesized expression, a spelled term or a `do` block.
+/// list, a parenthesized expression, a spelled term, a `do` block, a conditional,
+/// or the block of a call such as `start`.
 // Cost: O(1).
 pub(super) fn distributes_sink(expr: &Expr) -> bool {
     matches!(
         expr,
-        Expr::ArrayLiteral(_) | Expr::Grouped(_) | Expr::Spelled(_) | Expr::DoBlock { .. }
-    )
+        Expr::ArrayLiteral(_)
+            | Expr::Grouped(_)
+            | Expr::Spelled(_)
+            | Expr::DoBlock { .. }
+            | Expr::DoStmt(_)
+            | Expr::Ternary { .. }
+            | Expr::Call { .. }
+            | Expr::Lambda { .. }
+            | Expr::AnonSubParams { .. }
+    ) || short_circuit_value(expr).is_some()
 }
 
 /// Whether `expr` is an operator application, which a worry names by its text.
 // Cost: O(1).
 pub(super) fn is_operator_expr(expr: &Expr) -> bool {
-    matches!(expr, Expr::Binary { .. } | Expr::Unary { .. })
+    matches!(
+        expr,
+        Expr::Binary { .. }
+            | Expr::Unary { .. }
+            | Expr::ChainedCompare { .. }
+            | Expr::MetaOp { .. }
+            | Expr::HyperOp { .. }
+            | Expr::InfixFunc { .. }
+            | Expr::PositionalPair(_)
+    )
 }
 
 /// Whether `arg` is the call-site marker the parser stamps onto a call
@@ -129,6 +316,12 @@ pub(super) fn is_pure_operator_expr(expr: &Expr) -> bool {
     match expr {
         Expr::Binary { op, .. } => pure_op_symbol(op).is_some(),
         Expr::Unary { op, .. } => pure_prefix_symbol(op).is_some(),
+        Expr::ChainedCompare { .. } | Expr::PositionalPair(_) => true,
+        Expr::MetaOp { meta, op, .. } => {
+            matches!(meta.as_str(), "R" | "Z" | "X") && is_pure_spelling(op)
+        }
+        Expr::HyperOp { op, .. } => is_pure_spelling(op),
+        Expr::InfixFunc { name, .. } => matches!(name.as_str(), "minmax" | "ff" | "fff"),
         _ => false,
     }
 }

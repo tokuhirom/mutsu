@@ -286,6 +286,12 @@ impl Literal {
         Literal(Repr::Version(Arc::from(text)))
     }
 
+    /// Whether this is a version literal (`v1.2`).
+    // Cost: O(1).
+    pub fn is_version(&self) -> bool {
+        matches!(self.0, Repr::Version(_))
+    }
+
     /// A pair literal with a string key (`delete => True`).
     #[inline]
     pub fn pair(key: String, value: Literal) -> Self {
