@@ -407,18 +407,14 @@ impl Compiler {
             is_positional: true,
             ..
         } = &normalized_iterable
-            && matches!(
-                target.as_ref(),
-                Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. } | Expr::MethodCall { .. }
-            )
+            && matches!(target.as_ref(), Expr::ArrayVar(_))
             && Self::for_index_is_slice(index)
             && ((param.is_none() && params.is_empty()) || has_rw && !has_copy)
         {
             // `for @a[1..*-1] <-> $t { $t = ... }` / `for @a[1, 2] { $_ *= 2 }`:
             // the loop variable aliases each selected element, so the slice
             // hands the loop the elements' containers, exactly as
-            // `my @s := @a[1, 2]` does. An Array held in a scalar, an element
-            // or an attribute is no different; any other value is read.
+            // `my @s := @a[1, 2]` does.
             self.compile_expr(target);
             self.compile_expr(index);
             self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
