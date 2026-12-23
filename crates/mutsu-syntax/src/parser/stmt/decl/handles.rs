@@ -98,29 +98,10 @@ fn parse_single_handle_spec<'a>(input: &'a str, specs: &mut Vec<HandleSpec>) -> 
     }
     // Fat-arrow pair: `exposed => 'target'` / `exposed => target`
     // (`handles (dog_name => 'name')` — rename delegation, Rakudo syntax).
-    let (after_name, name) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
-    let (after_name, _) = ws(after_name)?;
-    if let Some(after_arrow) = after_name.strip_prefix("=>") {
-        let (after_arrow, _) = ws(after_arrow)?;
-        let (rest, target) = if after_arrow.starts_with('\'') || after_arrow.starts_with('"') {
-            let quote = after_arrow.as_bytes()[0] as char;
-            let after_quote = &after_arrow[1..];
-            let end = after_quote
-                .find(quote)
-                .ok_or_else(|| PError::expected("closing quote in handles pair"))?;
-            (&after_quote[end + 1..], after_quote[..end].to_string())
-        } else {
-            let (r_target, target) = take_while1(after_arrow, |c: char| {
-                c.is_alphanumeric() || c == '_' || c == '-'
-            })?;
-            (r_target, target.to_string())
-        };
-        specs.push(HandleSpec::Rename {
-            exposed: name.to_string(),
-            target,
-        });
-        return Ok((rest, ()));
+    if names_pair(r) {
+        return parse_pair_spec(r, specs);
     }
+    let (after_name, name) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
     // Bare identifier with no fat-arrow inside a parenthesized list is a plain
     // method name: `handles(title, author)`.
     specs.push(HandleSpec::Name(name.to_string()));
@@ -138,6 +119,9 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
         let (rest, expr) = expression(after_slip)?;
         specs.push(HandleSpec::Expr(Box::new(expr)));
         *rest_out = rest;
+    } else if names_pair(r) {
+        // `handles top => 'tail'`: one rename.
+        (*rest_out, ()) = parse_pair_spec(r, specs)?;
     } else if r.starts_with(['$', '@', '%']) {
         // A variable holding the names: `handles @coercers` (Config::BINDish
         // fills `our @coercers` in a BEGIN block). Not an assignment expression:
@@ -234,6 +218,25 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
     Ok(())
 }
 
+/// Whether `input` starts with `IDENTIFIER =>`.
+// Cost: O(k), k = length of the identifier and the space after it.
+fn names_pair(input: &str) -> bool {
+    ident(input)
+        .and_then(|(rest, _)| ws(rest))
+        .is_ok_and(|(rest, _)| rest.starts_with("=>"))
+}
+
+/// `exposed => target`: a rename when the target is written as a name or a
+/// constant string, otherwise the pair the composition evaluates.
+fn parse_pair_spec<'a>(input: &'a str, specs: &mut Vec<HandleSpec>) -> PResult<'a, ()> {
+    let (rest, pair) = crate::parser::expr::expression_no_assign(input)?;
+    match handle_specs_from_term(&pair) {
+        Some(names) => specs.extend(names),
+        None => specs.push(HandleSpec::Expr(Box::new(pair))),
+    }
+    Ok((rest, ()))
+}
+
 /// Whether `input` starts with an `rx` regex quote (`rx/a/`, `rx{a}`).
 // Cost: O(1).
 fn regex_quote(input: &str) -> bool {
@@ -274,7 +277,11 @@ pub(in crate::parser) fn handles_clause_term(
     rest: &str,
     specs: &[HandleSpec],
 ) -> Option<crate::ast::Expr> {
-    let (after, term) = crate::parser::primary::primary(input).ok()?;
+    let (after, term) = if names_pair(input) {
+        crate::parser::expr::expression_no_assign(input).ok()?
+    } else {
+        crate::parser::primary::primary(input).ok()?
+    };
     // `primary` may or may not consume the whitespace after the term; the
     // clause's own end is where the spec parse stopped.
     if after.trim_start().len() != rest.trim_start().len() {
@@ -394,8 +401,9 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
                     Expr::Literal(value) => handle_method_name(value),
                     _ => None,
                 };
-                let target = match right.as_ref() {
+                let target = match right.peel_parens() {
                     Expr::Literal(value) => handle_method_name(value),
+                    Expr::BareWord(name) => Some(name.clone()),
                     _ => None,
                 };
                 if let (Some(exposed), Some(target)) = (exposed, target) {

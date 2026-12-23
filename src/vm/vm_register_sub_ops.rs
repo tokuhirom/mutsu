@@ -223,6 +223,7 @@ impl Interpreter {
         idx: u32,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        self.note_static_view_plan(code, idx);
         // ADR-21203: a cache-served mainline's plain routine registers on the
         // first lookup of its name instead.
         if self.module.registration_deferral.is_some() && self.try_defer_registration(code, idx) {
@@ -379,7 +380,7 @@ impl Interpreter {
             frame_lexical_value: _,
             block_operator_set: _,
             mainline_block,
-            site: _,
+            site,
         }) = code.sub_decl_plans.get(idx as usize)
         {
             let resolved_name = if let Some(chunk) = name_chunk {
@@ -943,7 +944,7 @@ impl Interpreter {
             // difference is the bucket: mainline is a single scope, so all its
             // subs share `MAINLINE_UNIT_KEY`, while sibling blocks are distinct
             // scopes that may each declare the same name — so a block-declared
-            // sub gets its own `UNIT<block ...>` bucket.
+            // sub gets a `UNIT<block ...>` bucket per declaration.
             let capture_bucket: Option<String> = if self.at_eval_unit_top_level()
                 && !self.module.module_load_active()
                 && !self.io.is_thread_clone()
@@ -992,10 +993,15 @@ impl Interpreter {
                     // notion of nesting.)
                     && self.routine_stack().iter().all(|f| f.is_block)
                 {
+                    // The site tells a nested block's same-named sub from
+                    // this one: with the name alone, the inner declaration
+                    // replaced the cells the outer one had captured.
                     Some(format!(
-                        "{}{}>",
+                        "{}{} {} {}>",
                         crate::runtime::BLOCK_LEXICAL_UNIT_PREFIX,
-                        resolved_name
+                        resolved_name,
+                        site_fp.unwrap_or_default(),
+                        site.0
                     ))
                 } else {
                     None

@@ -78,14 +78,17 @@ pub(super) fn parse_trans_adverbs(input: &str) -> Option<TransHead<'_>> {
         rest = &after_colon[name_len..];
     }
 
+    let name_end = rest;
+    rest = rest.trim_start();
+    let spaced = rest.len() < name_end.len();
     let open_ch = rest.chars().next()?;
     // `(` directly after `tr`/`TR` (or its adverbs) is call syntax, never a
     // delimiter — Raku requires whitespace before a paren delimiter.
     if open_ch.is_alphanumeric()
         || open_ch == '_'
-        || open_ch.is_whitespace()
-        || open_ch == '('
-        || crate::parser::helpers::delim_is_identifier_continuation(rest)
+        || (!spaced
+            && (open_ch == '(' || crate::parser::helpers::delim_is_identifier_continuation(rest)))
+        || crate::parser::primary::string::is_closing_bracket(open_ch)
     {
         return None;
     }

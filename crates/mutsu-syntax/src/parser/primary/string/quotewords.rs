@@ -22,6 +22,9 @@ pub fn parse_quotewords_items(
         }
 
         let atom_len = find_quotewords_atom_end(rest);
+        if atom_len == 0 {
+            return Err(crate::parser::primary::container::unclosed_word_quote(rest));
+        }
         let (atom, next) = rest.split_at(atom_len);
         let atom_expr =
             crate::parser::primary::quote_adverbs::process_content_with_flags(atom, flags)?;
@@ -119,7 +122,16 @@ pub fn parse_quotewords_quoted_atom(input: &str) -> Result<Option<(&str, Expr)>,
 }
 
 pub fn find_quotewords_atom_end(input: &str) -> usize {
+    let mut escaped = false;
     for (idx, ch) in input.char_indices() {
+        // `qqww<a\"b>`: an escaped character is text of the word.
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        if ch == '\\' {
+            escaped = !input[idx + 1..].starts_with(char::is_whitespace);
+            continue;
+        }
         if ch.is_whitespace()
             || matches!(
                 ch,

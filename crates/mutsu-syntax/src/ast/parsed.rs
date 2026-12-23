@@ -169,7 +169,11 @@ pub enum ParsedStmt {
     /// `has Type ($.a, $.b)`: one visible RakuAST signature declaration over
     /// the attribute declarations as written. `rakuast::lower` installs each
     /// listed attribute separately (a block of the declarations).
-    AttributeGroup(Vec<Stmt>),
+    AttributeGroup {
+        /// The type written before the list (`has Int ($.a, $.b)`).
+        common_type: Option<String>,
+        members: Vec<Stmt>,
+    },
     /// A declaration parsed inside a public attribute's colon argument list
     /// (`has Int $.gid: has Str @.m;`), with the declaration that introduced
     /// the list last. The nested declarations execute, but RakuAST displays the
@@ -862,7 +866,7 @@ impl ParsedStmt {
             | ParsedStmt::Lowered { .. }
             | ParsedStmt::BindDecl(_)
             | ParsedStmt::TempDecl(_)
-            | ParsedStmt::AttributeGroup(_)
+            | ParsedStmt::AttributeGroup { .. }
             | ParsedStmt::AttributeColonArglist(_)
             | ParsedStmt::MethodAssignDecl(_)
             | ParsedStmt::SignatureBind { .. }
@@ -915,7 +919,7 @@ impl ParsedStmt {
             | ParsedStmt::PackageHeader { .. }
             | ParsedStmt::TempDecl(_)
             | ParsedStmt::ImmediateCall { .. }
-            | ParsedStmt::AttributeGroup(_)
+            | ParsedStmt::AttributeGroup { .. }
             | ParsedStmt::AttributeColonArglist(_)
             | ParsedStmt::MethodAssignDecl(_)
             | ParsedStmt::SignatureBind { .. }

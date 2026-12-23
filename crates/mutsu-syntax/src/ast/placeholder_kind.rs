@@ -169,7 +169,7 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
             | ParsedStmt::CallAssignList { .. }
             | ParsedStmt::RoutineTraits(_)
             | ParsedStmt::ImmediateCall { .. }
-            | ParsedStmt::AttributeGroup(_)
+            | ParsedStmt::AttributeGroup { .. }
             | ParsedStmt::AttributeColonArglist(_)
             | ParsedStmt::MethodAssignDecl(_)
             | ParsedStmt::SignatureBind { .. }

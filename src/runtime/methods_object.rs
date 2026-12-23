@@ -862,7 +862,7 @@ impl Interpreter {
         // the Seq itself). The default constructor that runs instead is a
         // built-in one: it fills an `@`/`%` attribute from the elements.
         if !plan.eligible
-            && let Err(e) = self.reify_map_grep_seq_args(args)
+            && let Err(e) = self.reify_ctor_seq_args(class_name, args)
         {
             return Some(Err(e));
         }

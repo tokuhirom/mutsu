@@ -12,6 +12,9 @@
 //! no argument needs the VM to be read: a call passing a `Seq`, a lazy list,
 //! a `Range`, a `Hash`, a `Slip` or a nested un-itemized list keeps the
 //! general binder.
+//!
+//! The light call of a sub packs its slurpies the same way
+//! (`Interpreter::pack_light_slurpies`).
 
 use super::*;
 
@@ -76,8 +79,10 @@ fn flat_value(v: &Value) -> bool {
         | ValueView::Rat(..)
         | ValueView::Str(_)
         | ValueView::Bool(_)
-        | ValueView::Instance { .. }
         | ValueView::Package(_) => true,
+        // An object that iterates is flattened, through its own `iterator`
+        // (`Interpreter::iterable_instance_list`).
+        ValueView::Instance { .. } => !v.is_iterable_instance(),
         ValueView::Array(_, kind) => kind.is_itemized(),
         ValueView::ContainerRef(_) => {
             let held = v.deref_container();
@@ -93,10 +98,9 @@ impl Interpreter {
     /// [`array_slurpy_args_light`] admitted.
     // Cost: O(a + e), a = arguments, e = elements of the array arguments.
     ///
-    /// `elems_exposed` is the parameter's `ParamDef::elems_exposed`: with it,
-    /// a call that passes only bare values gives bare elements (#23118).
-    pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], elems_exposed: bool) -> Value {
-        let bare = elems_exposed && self.dispatch.call_site_bare_args.positional;
+    /// `bare` asks for bare elements (#23118): the call passes only bare
+    /// values, and the body may observe it (`ParamDef::elems_exposed`).
+    pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], bare: bool) -> Value {
         let mut items = Vec::with_capacity(args.len());
         for arg in args {
             let arg = arg.unwrap_varref();

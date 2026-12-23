@@ -137,7 +137,11 @@ pub fn lower_parsed(
             }
             Ok(crate::ast::immediate_call::expand(*decl, args))
         }
-        ParsedStmt::AttributeGroup(attributes) | ParsedStmt::AttributeColonArglist(attributes) => {
+        ParsedStmt::AttributeGroup {
+            members: attributes,
+            ..
+        }
+        | ParsedStmt::AttributeColonArglist(attributes) => {
             Ok(crate::ast::attribute_list::expand(attributes))
         }
         ParsedStmt::Temporize(t) => crate::ast::temporize::expand(*t)

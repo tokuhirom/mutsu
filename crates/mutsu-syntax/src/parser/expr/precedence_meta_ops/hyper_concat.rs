@@ -41,7 +41,7 @@ pub fn hyper_assignment_after(input: &str, target: Expr) -> Option<PResult<'_, E
     let r = &r[len..];
     Some((|| {
         let (r, _) = ws(r)?;
-        let (r, value) = parse_hyper_rhs(r, hyper_op_prec(&op)).map_err(|err| {
+        let (r, value) = parse_hyper_source(r, &op, false).map_err(|err| {
             enrich_expected_error(err, "expected expression after hyper operator", r.len())
         })?;
         Ok((
@@ -49,6 +49,37 @@ pub fn hyper_assignment_after(input: &str, target: Expr) -> Option<PResult<'_, E
             written_hyper_assignment(target, value, dwim_left, dwim_right),
         ))
     })())
+}
+
+/// [`parse_hyper_op`], with the `=` of the assignment metaoperator over a whole
+/// hyper operator (`@x «+»= 1`, #23182) taken in: the last value is whether it
+/// was there.
+// Cost: O(1).
+fn parse_hyper_infix(input: &str) -> Option<(String, bool, bool, usize, bool)> {
+    let (op, dwim_left, dwim_right, len) = parse_hyper_op(input)?;
+    let assigns = op != "="
+        && input[len..]
+            .strip_prefix('=')
+            .is_some_and(|after| !after.starts_with(['=', '>']));
+    if assigns {
+        return Some((format!("{op}="), dwim_left, dwim_right, len + 1, true));
+    }
+    Some((op, dwim_left, dwim_right, len, false))
+}
+
+/// The right-hand side of the hyper operator `op`. An assignment, `»=»` or the
+/// metaoperator over the hyper (`«+»=`), takes what an item assignment takes
+/// (`@a »=» $c = 3`, `@a »=» 1 + 2`); any other hyper operator binds as its
+/// base operator does.
+// Cost: O(n), n = size of the expression.
+fn parse_hyper_source<'a>(input: &'a str, op: &str, assigns: bool) -> PResult<'a, Expr> {
+    if assigns || op == "=" {
+        return crate::parser::expr::precedence::item_expr(
+            input,
+            crate::parser::expr::operators::ExprMode::Full,
+        );
+    }
+    parse_hyper_rhs(input, hyper_op_prec(op))
 }
 
 /// Numeric precedence ordering for a hyper operator's base op.
@@ -69,6 +100,9 @@ fn hyper_op_prec(op: &str) -> i32 {
 /// This makes hyper operators honour their base operator's precedence while
 /// keeping equal-precedence chains left-associative (the outer `concat_expr`
 /// loop combines those).
+///
+/// The right-hand side of a hyper assignment is an item assignment's instead
+/// ([`parse_hyper_source`]).
 fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
     loop {
@@ -81,14 +115,14 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
         if block_newline_terminates(input, rest, r, &left) {
             break;
         }
-        if let Some((op, dwim_left, dwim_right, len)) = parse_hyper_op(r) {
+        if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
             let prec = hyper_op_prec(&op);
-            if prec <= parent_prec {
+            if prec <= parent_prec || assigns {
                 break;
             }
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = parse_hyper_rhs(r, prec).map_err(|err| {
+            let (r, right) = parse_hyper_source(r, &op, assigns).map_err(|err| {
                 enrich_expected_error(err, "expected expression after hyper operator", r.len())
             })?;
             left = if op == "=" {
@@ -145,11 +179,10 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
             continue;
         }
         // Hyper operators: >>op<<, >>op>>, <<op<<, <<op>>
-        if let Some((op, dwim_left, dwim_right, len)) = parse_hyper_op(r) {
-            let parent_prec = hyper_op_prec(&op);
+        if let Some((op, dwim_left, dwim_right, len, assigns)) = parse_hyper_infix(r) {
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = parse_hyper_rhs(r, parent_prec).map_err(|err| {
+            let (r, right) = parse_hyper_source(r, &op, assigns).map_err(|err| {
                 enrich_expected_error(err, "expected expression after hyper operator", r.len())
             })?;
             left = if op == "=" {
