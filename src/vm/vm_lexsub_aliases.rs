@@ -156,6 +156,10 @@ impl Interpreter {
             } else {
                 cell
             };
+            if !hoisted_pass {
+                a.var
+                    .with_str(|name| self.decide_captured_local_writable(&cell, name));
+            }
             if let Some(slot) = self.locals.get_mut(a.alias_slot as usize) {
                 *slot = cell.clone();
             }

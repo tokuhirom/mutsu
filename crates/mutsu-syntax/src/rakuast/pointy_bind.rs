@@ -13,9 +13,9 @@ use crate::symbol::Symbol;
 /// parameter's final value back to the topic source — `given @a -> @p { @p.push }`
 /// aliases `@a`, matching Raku. `is copy` uses `=` (a fresh copy) so nothing is
 /// written back. The declaration reads its value through `Expr::GivenPointyTopic`,
-/// independently of dynamic `$_`.
-pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
-    let binding = pointy_topic_bind_inner(pd);
+/// independently of dynamic `$_`. `body` is the block the parameter is for.
+pub fn pointy_topic_bind(pd: &ParamDef, body: &[Stmt]) -> Stmt {
+    let binding = pointy_topic_bind_inner(pd, body);
     // A pointy `given`/`with` parameter reads the new topic exactly once, when
     // its synthetic declaration initializes. After that binding, the block's
     // `$_` continues to refer to the enclosing topic. Mark the declaration so
@@ -27,7 +27,7 @@ pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
     binding
 }
 
-fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
+fn pointy_topic_bind_inner(pd: &ParamDef, body: &[Stmt]) -> Stmt {
     if let Some(sub_params) = &pd.sub_signature {
         let topic = Expr::Var("_".to_string());
         // A destructuring parameter (`given $obj -> (:@list, |) { ... }`,
@@ -65,7 +65,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         if target.starts_with(['@', '%']) {
             stmts = vec![crate::ast::var_marks::bound_decl_group(stmts.remove(0))];
         }
-        crate::param_destructure::destructure_declaring(target, sub_params, &mut stmts);
+        crate::param_destructure::destructure_declaring(target, sub_params, body, &mut stmts);
         return Stmt::SyntheticBlock(stmts);
     }
     let topic = Expr::GivenPointyTopic;
@@ -175,6 +175,16 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         // enclosing same-named lexical. Use the same bound declaration as
         // `my $x := EXPR`; this both preserves aliasing and lets block-scope
         // tracking restore the outer binding when the given body exits.
+        //
+        // A `@`/`%` pointy param is always a fully-writable alias regardless of
+        // any trait (verified against raku: `given @a -> @p { @p[0] = 99 }`
+        // mutates `@a` with no `is rw` needed). Only a plain scalar (`$`,
+        // stored here WITHOUT a sigil prefix — see `parse_pointy_param`'s
+        // `param_name` construction) pointy param defaults to readonly,
+        // lifted with `is rw`. Sigilless (`\a`) bindings are excluded too.
+        let readonly = !pd.name.starts_with(['@', '%'])
+            && !pd.sigilless
+            && !pd.traits.iter().any(|t| t == "rw");
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
@@ -204,17 +214,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             bind: None,
             where_constraint: None,
         }];
-        // A `@`/`%` pointy param is always a fully-writable alias regardless of
-        // any trait (verified against raku: `given @a -> @p { @p[0] = 99 }`
-        // mutates `@a` with no `is rw` needed). Only a plain scalar (`$`,
-        // stored here WITHOUT a sigil prefix — see `parse_pointy_param`'s
-        // `param_name` construction) pointy param defaults to readonly,
-        // lifted with `is rw`. Sigilless (`\a`) bindings are excluded too.
-        if !pd.name.starts_with('@')
-            && !pd.name.starts_with('%')
-            && !pd.sigilless
-            && !pd.traits.iter().any(|t| t == "rw")
-        {
+        if readonly {
             stmts.push(Stmt::MarkReadonly(pd.name.clone(), ReadonlyKind::Alias));
         }
         crate::ast::var_marks::bind_group(stmts)
@@ -396,7 +396,8 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
             call,
         ];
     } else {
-        body.insert(0, pointy_topic_bind(&pd));
+        let binding = pointy_topic_bind(&pd, &body);
+        body.insert(0, binding);
     }
     body
 }

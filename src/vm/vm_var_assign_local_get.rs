@@ -891,20 +891,25 @@ impl Interpreter {
         }
         let bare = name.trim_start_matches('$');
         let sym = crate::symbol::Symbol::intern(bare);
-        let decide = |v: &Value| {
-            if let ValueView::ContainerRef(cell) = v.view()
-                && cell.binding_decision().is_some()
-            {
-                cell.set_binding_decision(Some(kind));
-            }
-        };
         for &slot in code.local_slots_of(sym) {
             if let Some(v) = self.locals.get(slot as usize) {
-                decide(v);
+                redecide_readonly(v, kind);
             }
         }
         if let Some(v) = self.env().get_sym(sym) {
-            decide(v);
+            redecide_readonly(v, kind);
+        }
+    }
+
+    /// [`Self::record_readonly_on_own_binding`] for the variable in `slot`
+    /// alone: another block's variable of that name can be in another slot of
+    /// the frame, and in the env.
+    // Cost: O(1).
+    pub(crate) fn record_readonly_on_slot(&self, slot: usize, kind: crate::ast::ReadonlyKind) {
+        if crate::value::readonly_binding_cells_possible()
+            && let Some(v) = self.locals.get(slot)
+        {
+            redecide_readonly(v, kind);
         }
     }
 
@@ -1122,4 +1127,14 @@ pub(super) fn is_native_element_type(constraint: &str) -> bool {
     let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
     crate::runtime::native_types::is_native_int_type(base)
         || matches!(base, "num" | "num32" | "num64" | "str")
+}
+
+/// Turn the decision a binding cell already carries into readonly for `kind`.
+// Cost: O(1).
+fn redecide_readonly(binding: &Value, kind: crate::ast::ReadonlyKind) {
+    if let ValueView::ContainerRef(cell) = binding.view()
+        && cell.binding_decision().is_some()
+    {
+        cell.set_binding_decision(Some(kind));
+    }
 }
