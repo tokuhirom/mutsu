@@ -1089,7 +1089,11 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
-                let cells = super::list_item_cells::stored_containers(name, bind.is_some(), expr);
+                let cells = super::list_item_cells::stored_containers(
+                    name,
+                    bind.is_some() || marks.bound,
+                    expr,
+                );
                 let expr = cells.as_ref().unwrap_or(expr);
                 // ADR-19656: `my &f` declares the routine name `f` too.
                 if let Some(routine) = name.strip_prefix('&') {

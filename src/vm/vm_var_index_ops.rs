@@ -2121,7 +2121,14 @@ impl Interpreter {
                 if i < 0 {
                     Value::NIL
                 } else {
-                    items.get(i as usize).cloned().unwrap_or(Value::NIL)
+                    // The prefix pulled for this subscript answers it; the
+                    // rest of a live view stays unread.
+                    items
+                        .live_generation()
+                        .get(i as usize)
+                        .or_else(|| items.get(i as usize))
+                        .cloned()
+                        .unwrap_or(Value::NIL)
                 }
             }
             // A list slice of a Seq that kept its source's element cells

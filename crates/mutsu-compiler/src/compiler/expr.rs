@@ -1125,6 +1125,22 @@ impl Compiler {
                 };
                 self.compile_expr(&peeled);
             }
+            // `@a.map({ $_ })[0].VAR` is the Array element's container.
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && super::list_item_cells::element_of_containers(target).is_some() =>
+            {
+                self.compile_index_element(target);
+                self.code
+                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            }
             // Method call on mutable variable target (needs writeback)
             Expr::MethodCall {
                 target,
@@ -1175,22 +1191,6 @@ impl Compiler {
                     listop: false,
                 };
                 self.compile_expr(&call);
-            }
-            // `@a.map({ $_ })[0].VAR` is the Array element's container.
-            Expr::MethodCall {
-                target,
-                name,
-                args,
-                modifier: None,
-                quoted: false,
-                ..
-            } if *name == crate::sym!("VAR")
-                && args.is_empty()
-                && super::list_item_cells::element_of_containers(target).is_some() =>
-            {
-                self.compile_index_element(target);
-                self.code
-                    .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
             }
             Expr::MethodCall {
                 target,

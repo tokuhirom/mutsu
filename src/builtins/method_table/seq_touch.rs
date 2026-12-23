@@ -210,7 +210,8 @@ pub(super) fn gather_stream(
 ///   `Seq`, which `is_lazy_pipe_source` turns into a pull-on-demand stage
 ///   (#10891).
 /// - A gather is streamed ([`gather_stream`]).
-/// - On a not-yet-run `.map`/`.grep` (or `IO::Handle.lines`) `Seq` they chain
+/// - On a not-yet-run `.map`/`.grep` (or `IO::Handle.lines`, or `.values` of an
+///   Array) `Seq` they chain
 ///   onto its source (`MapGrepItems::Chain`, #11176) instead of running the
 ///   upstream callback over everything first: `dispatch_map_method` /
 ///   `dispatch_grep` steal the source themselves.
@@ -223,6 +224,10 @@ fn map_grep(
 ) -> Option<Result<Value, RuntimeError>> {
     if let Err(err) = interp.resolve_seq_iterator_laziness(body) {
         return Some(Err(err));
+    }
+    // Asked before anything reads the body, which would pull it whole.
+    if body.has_array_values_source() {
+        return Some(Ok(target.clone()));
     }
     if body.is_empty() {
         match body.take_iterator_source() {

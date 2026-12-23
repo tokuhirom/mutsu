@@ -177,6 +177,36 @@ impl Interpreter {
         Ok(Value::seq(values))
     }
 
+    /// The elements of an Array as their own containers, read as the Array is
+    /// iterated (`list_item_cells.rs` in the compiler emits the call under a
+    /// `.map`, `.sort`, ... whose items may be written). Any value that has no
+    /// such containers answers itself: a native array's `.sort` is a native
+    /// array. With `as_list` the answer is a List.
+    // Cost: O(1); with `as_list` O(n), n = elements.
+    pub(super) fn builtin_array_cells(
+        &mut self,
+        mut args: Vec<Value>,
+        as_list: bool,
+    ) -> Result<Value, RuntimeError> {
+        let list = args.pop().unwrap_or(Value::NIL);
+        let is_list = matches!(list.view(), ValueView::Array(..) | ValueView::Seq(_));
+        if !is_list || crate::builtins::method_table::native_array_result::is_native_array(&list) {
+            return Ok(list);
+        }
+        let cells = if Self::promotable_array_len(&list).is_some()
+            && !crate::value::shaped_array::shaped_array_has_rows(&list)
+        {
+            let mode = crate::value::PositionalMode::Values;
+            Value::seq_list_gen(crate::value::ListGen::positional(list, mode, true), true)
+        } else {
+            self.call_method_with_values(list, "values", Vec::new())?
+        };
+        if as_list {
+            return self.call_method_with_values(cells, "List", Vec::new());
+        }
+        Ok(cells)
+    }
+
     pub(super) fn builtin_reverse_andthen(
         &mut self,
         args: &[Value],

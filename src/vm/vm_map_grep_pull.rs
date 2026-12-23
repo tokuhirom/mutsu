@@ -166,6 +166,12 @@ impl Interpreter {
             out.produced.extend(lines);
             return Ok(exhausted);
         }
+        // The elements of a live Array: no user code runs in the pull itself.
+        if let SeqSource::Pure(cursor) = source {
+            let before = out.produced.len();
+            cursor.push_up_to(&mut out.produced, needed);
+            return Ok(out.produced.len() - before < needed);
+        }
         let SeqSource::MapGrep {
             items,
             pos,

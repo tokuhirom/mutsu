@@ -224,7 +224,10 @@ impl Interpreter {
             && super::vm_given_topic_alias::holds_undefined_container(
                 &self.stack[self.stack.len() - 2],
             );
-        if undefined_root && self.index_arg_callee_binds_container(code, mark) {
+        // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
+        let seq_root = self.stack.len() >= 2
+            && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
+        if (undefined_root || seq_root) && self.index_arg_callee_binds_container(code, mark) {
             return self.exec_index_autovivify_lazy_op_raw_list_elem(
                 true,
                 mark.is_positional,
