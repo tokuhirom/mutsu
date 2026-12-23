@@ -353,6 +353,9 @@ impl Interpreter {
                         kernel.take(),
                     )?;
                 }
+                let mut light = (topic_slot.is_none() && rw_param.is_none() && !has_next_phaser)
+                    .then(|| vm.light_item_block(&data, code, arity))
+                    .flatten();
                 while !by_last && !src.satisfied(result, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {
                         return Err(RuntimeError::new(format!(
@@ -369,6 +372,17 @@ impl Interpreter {
                         ))
                     {
                         super::resolution_map_grep::push_map_value(result, val);
+                        i += arity;
+                        continue;
+                    }
+                    if let Some(block) = light.as_mut()
+                        && let Some(last) =
+                            vm.light_map_item(block, &src.buf[i..i + arity], result)
+                    {
+                        by_last = last?;
+                        if by_last {
+                            break;
+                        }
                         i += arity;
                         continue;
                     }

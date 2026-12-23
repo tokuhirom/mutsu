@@ -51,6 +51,13 @@ impl Interpreter {
                 Self::quanthash_set_weight_in_cell(&source, &key_elem, &value)?;
                 return Ok(Some(value));
             }
+            // `a => $buf[0]`: the value is the element's own reference, whose
+            // STORE writes the element (#23213).
+            if current_value.is_proxy_value() {
+                return self
+                    .assign_proxy_lvalue((*current_value).clone(), value)
+                    .map(Some);
+            }
             // A Pair whose value is a live `HashEntryRef` (a `for %h -> $p`
             // loop pair) writes `.value` straight through to the shared hash
             // node in place, so `$p.value = X` updates `%h{$p.key}` and the

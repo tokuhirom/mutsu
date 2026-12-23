@@ -32,6 +32,9 @@ pub(super) struct SpecRun<'a> {
     /// that reads it.
     pub(super) receiver: &'a Value,
     pub(super) args: &'a [Value],
+    /// The captured variables of the closure being run, by upvalue index;
+    /// empty for any other target.
+    pub(super) upvalues: &'a [Option<Value>],
 }
 
 /// How a run ended.
@@ -358,6 +361,9 @@ impl Interpreter {
             SOp::Const(idx) => stack.push(body.constants.get(idx as usize)?.clone())?,
             SOp::Nil => stack.push(Value::NIL)?,
             SOp::Bool(b) => stack.push(Value::truth(b))?,
+            SOp::Param(i) if run.target.closure => {
+                stack.push(run.args.get(usize::from(i))?.clone())?;
+            }
             SOp::Param(i) => {
                 // A named argument written before this positional one
                 // (`m(:f, $x)`) shifts it: the frame finds it.
@@ -383,6 +389,7 @@ impl Interpreter {
             }
             SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
+            SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {
                     Some(v) => v.clone(),
@@ -840,4 +847,18 @@ impl Interpreter {
         }
         Some(Step::Next)
     }
+}
+
+/// What `GetUpvalue` reads for upvalue `i` of the closure being run. `None`
+/// for a variable the frame reads by name and for a value whose read runs
+/// code.
+// Cost: O(1), one cell read.
+fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
+    let held = run.upvalues.get(usize::from(i))?.as_ref()?;
+    let v = if held.is_container_ref() {
+        held.deref_clone()
+    } else {
+        held.clone()
+    };
+    (!v.is_lazy_thunk_value() && !v.is_proxy_value()).then(|| v.into_deref())
 }

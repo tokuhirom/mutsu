@@ -351,6 +351,7 @@ impl LightClosureShape {
                 | OpCode::MakeRange
                 | OpCode::MakeSlip
                 | OpCode::MakeArray(_)
+                | OpCode::MakeArrayOfRefs(_)
                 | OpCode::ContainerizePair
                 | OpCode::DeitemizeZen
         )
