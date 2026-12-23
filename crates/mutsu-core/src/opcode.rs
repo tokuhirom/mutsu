@@ -2,6 +2,7 @@ pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
 mod capture_free_closure;
+mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
@@ -1076,6 +1077,9 @@ pub struct WheneverPhaser {
 pub enum VarDeclScope {
     My,
     Our,
+    /// `our $x` with no initializer: the declaration read whatever the
+    /// package variable held, so an `Any` there was never assigned.
+    OurBare,
     State,
 }
 
@@ -1097,7 +1101,7 @@ impl VarDeclScope {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::My => "my",
-            Self::Our => "our",
+            Self::Our | Self::OurBare => "our",
             Self::State => "state",
         }
     }
@@ -1127,6 +1131,26 @@ pub enum VarTraitCtl {
     },
 }
 
+/// Which arguments of a call are certainly values without a container
+/// (`f(1, $x + 1, :a(2))`), as its call site knows it: a slurpy of the callee
+/// then holds the bare values (#23118).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BareArgs {
+    /// Every positional argument, of which there is at least one; none of them
+    /// is an `Iterable`. A `*@x` is filled with them.
+    pub positional: bool,
+    /// Every named argument, of which there is at least one. A `*%x` is filled
+    /// with them.
+    pub named: bool,
+}
+
+impl BareArgs {
+    pub const NONE: Self = Self {
+        positional: false,
+        named: false,
+    };
+}
+
 /// What a call site knows statically about its arguments (`CallFunc`'s
 /// `static_arg_types`): `NONE` for a call with a run-time-typed argument,
 /// `STATIC` when every argument's type is known at compile time, and
@@ -1147,9 +1171,13 @@ impl StaticArgTypes {
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
     const OWED_ARG_RESULT: u32 = 1 << 30;
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
-    const BARE_ARGS: u32 = 1 << 28;
-    const FACT_BITS: u32 =
-        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER | Self::BARE_ARGS;
+    const BARE_POSITIONALS: u32 = 1 << 28;
+    const BARE_NAMEDS: u32 = 1 << 27;
+    const FACT_BITS: u32 = Self::VALUE_ONLY_RESULT
+        | Self::OWED_ARG_RESULT
+        | Self::OWED_ARG_CONSUMER
+        | Self::BARE_POSITIONALS
+        | Self::BARE_NAMEDS;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1226,17 +1254,25 @@ impl StaticArgTypes {
         Self(self.0 | Self::OWED_ARG_CONSUMER)
     }
 
-    /// The same facts, with the site marked as one that passes only values
-    /// without a container, none of them an `Iterable` (`f(1, $x + 1)`): a
-    /// `*@x` of the callee then holds the bare values (#23118).
+    /// The same facts, with what the site knows of its arguments' containers.
     // Cost: O(1).
-    pub fn with_bare_args(self) -> Self {
-        Self(self.0 | Self::BARE_ARGS)
+    pub fn with_bare_args(self, bare: BareArgs) -> Self {
+        let mut bits = self.0;
+        if bare.positional {
+            bits |= Self::BARE_POSITIONALS;
+        }
+        if bare.named {
+            bits |= Self::BARE_NAMEDS;
+        }
+        Self(bits)
     }
 
     // Cost: O(1).
-    pub fn bare_args(self) -> bool {
-        self.0 & Self::BARE_ARGS != 0
+    pub fn bare_args(self) -> BareArgs {
+        BareArgs {
+            positional: self.0 & Self::BARE_POSITIONALS != 0,
+            named: self.0 & Self::BARE_NAMEDS != 0,
+        }
     }
 
     // Cost: O(1).
@@ -1956,6 +1992,12 @@ pub enum OpCode {
     /// a `|EXPR` argument flattened once the arguments after it are on the
     /// stack, as rakudo builds the capture (#19135).
     MakeSlipAt(u32),
+    /// Replace the value `depth` entries below the stack top, when it is an
+    /// Array, with a List of its elements' own containers; any other value
+    /// stays. Emitted before the `MakeSlip`/`MakeSlipAt` of a `|@a` whose
+    /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
+    /// the containers (#23155).
+    ArrayElementCells(u32),
     /// Demote a top-level `Slip` VALUE to a `Seq`, so a `**@`-slurpy
     /// consumer (`say`, `put`, `print`, `note`) does not flatten it. Stack:
     /// `[v] → [v']`; anything that is not a `Slip` passes through.
@@ -2645,19 +2687,13 @@ pub enum OpCode {
     /// and a write they make to a caller's lexical is drained back. A class
     /// type object on the left gives a mixin type object (`Int but R` is
     /// `Int+{R}`); mixing a role into a role type object, or a role into a
-    /// built-in type object, is an error. `but (R1, R2)` compiles to
-    /// [`Self::ButMixinTupleElem`] per element instead.
-    ButMixin,
-    /// Like ButMixin but checks for duplicate type conflicts (used for
-    /// per-element tuple expansion: `True but (1, "x")`).
+    /// built-in type object, is an error.
     ///
-    /// `first` marks the leading element of one tuple. All the elements of a
-    /// single `but (R1, R2)` are ONE composition in raku -- it names the result
-    /// `Int+{R1,R2}`, distinct from the `Int+{R1}+{R2}` two sequential `but`s
-    /// give, and the two are different types. The compiler splits the tuple
-    /// into one op per element, so the flag is what lets the runtime stamp them
-    /// all with a single application group.
-    ButMixinTupleElem { first: bool },
+    /// `tuple` marks a right operand written as a literal list: `but (R1, R2,
+    /// "x")` composes each element, all in ONE application (`Int+{R1,R2,<anon|1>}`,
+    /// a different type from the `Int+{R1}+{R2}` of two `but`s). A list held
+    /// in a variable is a value like any other and mixes in a `List` method.
+    ButMixin { tuple: bool },
     // -- Type check --
     /// Infix `isa`: whether the left operand's class has the right operand
     /// in its nominal hierarchy. Stack: `[left, right] → [Bool]` (right on top).
@@ -2679,16 +2715,23 @@ pub enum OpCode {
     /// container itself is pushed. Mixing into a built-in type object is
     /// `X::Does::TypeObject`. Writes a `submethod BUILD`/`TWEAK` makes to a
     /// caller's lexical are drained back. A `does` whose target is a
-    /// variable compiles to [`Self::DoesVar`] instead.
-    Does,
-    /// `$x does R` in-place mixin. `.0` = constant index of the target variable
-    /// name; `.1` = compiler-baked local slot for that name (§1.5), `None` when the
-    /// target is not a resolvable local (falls back to the by-name writeback);
-    /// `.2` = the target was written as a BAREWORD (`Apple does R`), so the
-    /// in-place store may have to land in the enum-key namespace rather than under
-    /// the plain (sigil-less, hence `$`-scalar-owned) env key — see
-    /// `runtime::enum_bare_names` and #7914.
-    DoesVar(u32, Option<u32>, bool),
+    /// variable compiles to [`Self::DoesVar`] instead. `tuple` is as for
+    /// [`Self::ButMixin`].
+    Does { tuple: bool },
+    /// `$x does R` in-place mixin. `name_idx` = constant index of the target
+    /// variable name; `slot` = compiler-baked local slot for that name (§1.5),
+    /// `None` when the target is not a resolvable local (falls back to the
+    /// by-name writeback); `is_bareword` = the target was written as a BAREWORD
+    /// (`Apple does R`), so the in-place store may have to land in the enum-key
+    /// namespace rather than under the plain (sigil-less, hence `$`-scalar-owned)
+    /// env key — see `runtime::enum_bare_names` and #7914. `tuple` is as for
+    /// [`Self::ButMixin`].
+    DoesVar {
+        name_idx: u32,
+        slot: Option<u32>,
+        is_bareword: bool,
+        tuple: bool,
+    },
     /// The role-initializer test of a `does`/`but` right-hand side `R(v)`:
     /// when the constant at `.0` names a role (a lexical `my role R` through
     /// its binding), push that role's type object; otherwise jump to `.1` (an
@@ -3648,15 +3691,17 @@ pub enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
-    /// Emitted between a bareword target and a subscript that is one item: a
-    /// parenthesized list (`R[(1, 2)]`) or a scalar variable (`R[$list]`),
-    /// before the subscript op. Stack: `[target, index]`. When the target is
-    /// a role type object the index is ONE type argument, as a call's
-    /// `f((1, 2))` or `f($list)` is one argument, so it is wrapped in a
-    /// one-element list for the role arm to spread. Any other target (a
-    /// sigilless list, a constant, a sub's result) slices with the index
-    /// unchanged.
-    WrapGroupedRoleArg,
+    /// Emitted between a bareword target and its positional subscript op.
+    /// Stack: `[target, index]`. When the target is a type object the
+    /// subscript parameterizes it (`Array[Int]`), which a subscript of any
+    /// other expression never does: the operands become `[(type,), 0]`, so
+    /// the op that follows reads the type. Any other target (a sigilless
+    /// list, a constant, a sub's result) keeps its operands.
+    ///
+    /// `grouped`: the bracket holds one item, a parenthesized list
+    /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
+    /// argument of a role, as a call's `f((1, 2))` is one argument.
+    TypeNameSubscript { grouped: bool },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -3854,6 +3899,13 @@ pub enum OpCode {
     /// associative multi-dimensional subscripts retain a list of leaf cells.
     /// Stack: [target, dim0, ..., dimN] → [ContainerRef | List | value]
     MultiDimIndexBindRef { ndims: u32, is_positional: bool },
+    /// Turn the element a `for @a[0] { }` / `for %h{$k} { }` subscript read
+    /// into the list the loop iterates: an element's container, a deferred
+    /// element token or an itemized value is ONE item, a slice or a bare list
+    /// stays the list it is. The operand is the constant holding the source's
+    /// name for an "uninitialized value" warning, read by the compiler only.
+    /// Stack: [v] → [list]
+    ForElementSource(Option<u32>),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),
@@ -6330,6 +6382,7 @@ pub fn compiled_routine_metadata(
         if uses_named {
             effective_param_defs.push(implicit_legacy_param("%_"));
         }
+        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut effective_param_defs, body);
     }
     CompiledRoutineMetadata {
         empty_sig: params.is_empty() && effective_param_defs.is_empty(),
@@ -7775,7 +7828,7 @@ pub struct CompiledCode {
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
     ///
-    /// The top bit ([`Self::BARE_ARGS_SITE`]) is a second static fact about a
+    /// The top two bits ([`Self::BARE_ARGS_SITE`]) are a second static fact about a
     /// method-call instruction, kept here because the call boundary reads this
     /// entry anyway.
     pub op_lines: Vec<u32>,
@@ -8218,6 +8271,9 @@ pub struct CompiledCode {
     /// positional arguments that are results of owed-argument call sites,
     /// sorted by the site's op index.
     pub owed_arg_masks: Vec<(u32, u32)>,
+    /// The ops that store a modified element back, sorted (see
+    /// `opcode/compound_store_sites.rs`).
+    pub compound_store_sites: Vec<u32>,
     /// A named routine declared inside a mainline block (a bare block, a loop
     /// body, a closure body): its names resolve through that block's
     /// activation, not only the program scope, so a value call must keep the
@@ -8870,6 +8926,12 @@ pub struct CompiledCode {
     /// (a per-call `free_at_entry` cost), so only names matching a declared
     /// `&`-lexical count.
     pub outer_code_var_names: std::collections::HashSet<String>,
+    /// The sigilless names this closure reads from an enclosing scope that
+    /// name a type there: a `use` bound them (NativeCall's `Pointer`), or a
+    /// `constant` of a type did. A recompile of the body reads them as names,
+    /// not as terms holding a value: `Pointer[$_]` parameterizes the type
+    /// (#23159).
+    pub type_term_names: std::collections::HashSet<String>,
     /// The lexicals the static scopes around this chunk's `EVAL` calls
     /// declare, including those declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
@@ -10148,6 +10210,7 @@ impl CompiledCode {
             outer_is_unit: false,
             unit_mainline: false,
             owed_arg_masks: Vec::new(),
+            compound_store_sites: Vec::new(),
             declared_in_block: false,
             unit_hidden_lexicals: None,
             reads_args_array: false,
@@ -10222,6 +10285,7 @@ impl CompiledCode {
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
+            type_term_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
@@ -12938,7 +13002,7 @@ impl CompiledCode {
             | OpCode::PostDecrementIndex(idx, ..)
             | OpCode::PreIncrementIndex(idx, ..)
             | OpCode::PreDecrementIndex(idx, ..)
-            | OpCode::DoesVar(idx, _, false) => Some(*idx),
+            | OpCode::DoesVar { name_idx: idx, is_bareword: false, .. } => Some(*idx),
             _ => None,
         }
     }
@@ -13035,7 +13099,11 @@ impl CompiledCode {
             // closure that does it to a captured variable writes that
             // variable, which must therefore be a shared cell (ADR-0018). A
             // bareword target (`Apple does R`) names an enum key or a type.
-            OpCode::DoesVar(idx, _, false) => Some(*idx),
+            OpCode::DoesVar {
+                name_idx: idx,
+                is_bareword: false,
+                ..
+            } => Some(*idx),
             // A `for` over a `$`-held container's `.values`/`.kv`/`.pairs`
             // (`$_ = 7 for $b.values` on a BagHash) may write the updated
             // container back to `$b` by name (`vm_for_loop_body`), so a
@@ -15136,6 +15204,19 @@ impl CompiledCode {
         {
             self.writes_topic = true;
         }
+        // A body that only writes them (`{ @_[0] = 3 }`) uses its own `@_` and
+        // `%_` just as one that reads them does.
+        if !(self.reads_args_array && self.reads_args_hash)
+            && let OpCode::IndexAssignExprNamed { name_idx: idx, .. }
+            | OpCode::IndexAssignLocal { name_idx: idx, .. }
+            | OpCode::IndexAssignExprNested { name_idx: idx, .. }
+            | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::SetGlobal(idx) = &op
+            && let Some(ValueView::Str(name)) = self.constants.get(*idx as usize).map(Value::view)
+        {
+            self.reads_args_array |= name.as_str() == "@_";
+            self.reads_args_hash |= name.as_str() == "%_";
+        }
         // NOTE the sigil: `GetArrayVar`'s constant is the SIGILED name `"@_"`,
         // unlike the topic, whose env key is a bare `"_"` (which is exactly the
         // trap `AGENTS.md`'s debugging section records — do not guess the key).
@@ -15289,30 +15370,39 @@ impl CompiledCode {
         self.line_and_bare_args_at(ip).0
     }
 
-    /// The bit of an [`Self::op_lines`] entry that marks a method call passing
-    /// only values without a container, the method-call twin of
+    /// The bits of an [`Self::op_lines`] entry that hold the [`BareArgs`] of a
+    /// method or code-value call, the twin of
     /// [`StaticArgTypes::with_bare_args`] (#23118).
-    const BARE_ARGS_SITE: u32 = 1 << 31;
+    const BARE_POSITIONALS_SITE: u32 = 1 << 31;
+    const BARE_NAMEDS_SITE: u32 = 1 << 30;
+    const BARE_ARGS_SITE: u32 = Self::BARE_POSITIONALS_SITE | Self::BARE_NAMEDS_SITE;
 
-    /// Mark the instruction just emitted, a method call, as
-    /// [`Self::BARE_ARGS_SITE`].
+    /// Record `bare` on the instruction just emitted, a method or code-value
+    /// call.
     // Cost: O(1).
-    pub fn mark_last_op_bare_args_site(&mut self) {
+    pub fn mark_last_op_bare_args_site(&mut self, bare: BareArgs) {
         if let Some(entry) = self.op_lines.last_mut() {
-            *entry |= Self::BARE_ARGS_SITE;
+            if bare.positional {
+                *entry |= Self::BARE_POSITIONALS_SITE;
+            }
+            if bare.named {
+                *entry |= Self::BARE_NAMEDS_SITE;
+            }
         }
     }
 
-    /// [`Self::line_at`], and whether the instruction is a
-    /// [`Self::BARE_ARGS_SITE`].
+    /// [`Self::line_at`], and the [`BareArgs`] recorded on the instruction.
     // Cost: O(1).
     #[inline]
-    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, bool) {
+    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, BareArgs) {
         let entry = self.op_lines.get(ip).copied().unwrap_or(0);
         let line = entry & !Self::BARE_ARGS_SITE;
         (
             (line != 0).then_some(i64::from(line)),
-            entry & Self::BARE_ARGS_SITE != 0,
+            BareArgs {
+                positional: entry & Self::BARE_POSITIONALS_SITE != 0,
+                named: entry & Self::BARE_NAMEDS_SITE != 0,
+            },
         )
     }
 

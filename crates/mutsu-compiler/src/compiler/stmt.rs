@@ -539,7 +539,7 @@ impl Compiler {
     /// (`1, 3`), or bare `Whatever` (`*`). This is only a *fast path*: an
     /// index that is not one of these shapes may still hold a `Range` or a
     /// list at runtime (`my $r := 0..2; @a[$r]`), which
-    /// [`Self::desugar_for_scalar_element_source`] handles with a runtime guard.
+    /// `OpCode::ForElementSource` tells apart by the value read.
     pub(super) fn for_index_is_slice(index: &Expr) -> bool {
         // `@a[1..*-1]`: a range with a WhateverCode endpoint curries into a
         // WhateverCode that yields the range.
@@ -559,226 +559,6 @@ impl Compiler {
             ),
             Expr::ArrayLiteral(_) | Expr::Whatever => true,
             _ => false,
-        }
-    }
-
-    /// Rewrite `for <ELEM> { ... }`, where `<ELEM>` is a var-rooted `Index`
-    /// lvalue (`%h<k>` / `@a[i]` / `%h<a><b>`) used *directly* as the loop
-    /// source (no `.values`/similar wrapper — that shape is
-    /// [`Self::desugar_for_element_source`]), into the runtime-guarded form
-    ///
-    /// ```text
-    /// my $idx   = <INDEX>;                       # evaluated exactly once
-    /// my $slice = ($idx ~~ Iterable)              # Rakudo's own slice rule
-    ///          || !(<ELEM>.VAR ~~ Scalar);        # OR a non-itemized element
-    /// my $tmp   = $slice ?? <ELEM>.Slip !! <ELEM>;
-    /// for $tmp { ... };               # a Slip flattens, a plain value does not
-    /// unless $slice { <ELEM> = $tmp } # aliasing writeback: element case only
-    /// ```
-    ///
-    /// Raku topicalizes an ordinary Positional/Associative element as a
-    /// single rw-aliased item (`for @a[i] { .=Int }` mutates `@a[i]`) — the
-    /// same aliasing `given @a[i] { ... }` already gets via
-    /// `TagElementSource`. `for` over a bare scalar variable already writes
-    /// `$_`'s final value back to that variable, so routing through a temp
-    /// variable needs no new VM machinery.
-    ///
-    /// Whether the subscript selects ONE element or a slice is a property of
-    /// the subscript's *runtime value* (Rakudo dispatches its
-    /// `postcircumfix:<[ ]>` candidates on `Iterable`), not of the syntax that
-    /// produced it: `@a[0..2]`, `@a[$range]` and `@a[@indices]` are all
-    /// slices — `for_index_is_slice` bails out of this whole rewrite for
-    /// those shapes below.
-    ///
-    /// But a literal single index is not enough to guarantee a single
-    /// ITEMIZED element either: `$m<name>` for a grammar/regex Match's
-    /// *quantified* named capture (`<name>*`) is a var-rooted `Index` too,
-    /// and its value is a genuine non-itemized `List`/`Array` — Rakudo's
-    /// `Match`/`Capture` hand out "bare" values (`$/.hash<x>.VAR.^name` is
-    /// `Array`, not `Scalar`), unlike an ordinary Hash/Array element, whose
-    /// value always lives in a `Scalar` container. Snapshotting such an
-    /// element through a plain `my $tmp = <ELEM>` assignment would itemize
-    /// it (assignment always does), turning `for $m<name> { ... }` — which
-    /// must flatten the capture list, exactly like `for $m<name>.list { ... }`
-    /// — into a single iteration over the whole list
-    /// (`t/regex-quantified-named-capture-for-loop.t`). So the slice/element
-    /// decision also checks the read element's OWN itemization
-    /// (`<ELEM>.VAR ~~ Scalar`) at runtime, alongside the index shape;
-    /// a slice topicalizes several elements (or, here, a flattening list),
-    /// so the writeback is skipped the same way for both.
-    fn desugar_for_scalar_element_source(&mut self, stmt: &Stmt) -> Option<Vec<Stmt>> {
-        let Stmt::For { iterable, .. } = stmt else {
-            return None;
-        };
-        let Expr::Index {
-            target: container,
-            index,
-            is_positional,
-            ..
-        } = iterable
-        else {
-            return None;
-        };
-        if !Self::for_element_container_is_lvalue(container) {
-            return None;
-        }
-        // A slice index (`@a[1..^3]`, `@a[1,3]`, `@a[*]`) yields *several*
-        // elements, not one — rewriting through a scalar temp would collapse
-        // the whole slice into a single topicalized value and only iterate
-        // once (roast `S02-magicals/args.t`: `for @*ARGS[1..^+@*ARGS] { .say }`
-        // must print each argument, not the slice as one item). Bail out for
-        // every syntactic shape that is unambiguously a slice; anything else
-        // (a plain scalar index expression) keeps the single-element rewrite.
-        if Self::for_index_is_slice(index) {
-            return None;
-        }
-
-        let seq = self.code.constants.len();
-        let tmp = format!("__for_scalar_elem_src_{}", seq);
-
-        // The rewritten for-loop iterates the scalar temp; cloning the
-        // original For and swapping only its iterable preserves
-        // params/body/label/mode.
-        let mut for_stmt = stmt.clone();
-        if let Stmt::For {
-            iterable: new_iterable,
-            ..
-        } = &mut for_stmt
-        {
-            *new_iterable = Expr::Var(tmp.clone());
-        }
-
-        // Runtime-guarded form: the subscript's value AND the element's own
-        // itemization decide slice vs element (see the doc comment above).
-        let idx_tmp = format!("__for_elem_idx_{}", seq);
-        let slice_tmp = format!("__for_elem_is_slice_{}", seq);
-        let idx_var = Expr::Var(idx_tmp.clone());
-        // `<ELEM>` re-expressed over the once-evaluated index temp, so an
-        // index expression with side effects runs exactly once.
-        let element = Expr::Index {
-            target: container.clone(),
-            index: Box::new(idx_var.clone()),
-            is_positional: *is_positional,
-            spelling: Default::default(),
-        };
-
-        // Preserve the subscript's existing itemization when snapshotting it.
-        // In particular, `$r := 0..2` is a bare Range slice selector; a plain
-        // `=` store here would turn the temporary into a Scalar-wrapped Range
-        // and misclassify the bound range as a single element.
-        let idx_decl =
-            crate::ast::var_marks::bound_decl_group(Self::init_decl(&idx_tmp, (**index).clone()));
-        // A literal subscript can never turn into a slice selector at
-        // runtime, so the `$idx ~~ Iterable` half folds to `False` and only
-        // the element-itemization check remains live.
-        let index_is_iterable = if Self::for_index_is_definite_single(index) {
-            Expr::Literal(crate::ast::Literal::truth(false))
-        } else {
-            Expr::Binary {
-                op: crate::token_kind::TokenKind::SmartMatch,
-                left: Box::new(idx_var.clone()),
-                right: Box::new(Expr::BareWord("Iterable".to_string())),
-                form: Default::default(),
-            }
-        };
-        let element_is_not_scalar = Expr::Binary {
-            op: crate::token_kind::TokenKind::BangTilde,
-            left: Box::new(Expr::MethodCall {
-                target: Box::new(element.clone()),
-                name: crate::symbol::Symbol::intern("VAR"),
-                args: Vec::new(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            }),
-            right: Box::new(Expr::BareWord("Scalar".to_string())),
-            form: Default::default(),
-        };
-        let slice_decl = Self::init_decl(
-            &slice_tmp,
-            Expr::Binary {
-                op: crate::token_kind::TokenKind::OrOr,
-                left: Box::new(index_is_iterable),
-                right: Box::new(element_is_not_scalar),
-                form: Default::default(),
-            },
-        );
-        // A `Slip` in a scalar flattens when iterated, a plain value does not
-        // — that is exactly the slice/element distinction the loop needs, and
-        // it keeps the loop source a plain scalar variable so the existing
-        // per-iteration writeback tagging still applies.
-        let src_decl = Self::init_decl(
-            &tmp,
-            Expr::Ternary {
-                cond: Box::new(Expr::Var(slice_tmp.clone())),
-                then_expr: Box::new(Expr::MethodCall {
-                    target: Box::new(element.clone()),
-                    name: crate::symbol::Symbol::intern("Slip"),
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                }),
-                else_expr: Box::new(element),
-            },
-        );
-
-        if let Some(name) = self.interpolation_part_name(iterable) {
-            self.loop_element_names.insert(tmp.clone(), name);
-        }
-        let writeback = Stmt::If {
-            cond: Expr::Var(slice_tmp),
-            then_branch: Vec::new(),
-            else_branch: vec![Stmt::Expr(Expr::IndexAssign {
-                target: container.clone(),
-                index: Box::new(idx_var),
-                value: Box::new(Expr::Var(tmp)),
-                is_positional: *is_positional,
-                spelling: Default::default(),
-            })],
-            binding_var: None,
-            is_statement_modifier: false,
-            is_unless: false,
-            with_kind: None,
-        };
-
-        Some(vec![idx_decl, slice_decl, src_decl, for_stmt, writeback])
-    }
-
-    /// Whether an `Index` expression's subscript is a literal that can never
-    /// be a slice selector at runtime (a plain `Int`/`Str`/... constant, as in
-    /// `@a[2]` / `%h<k>`). Anything else — a variable, a call, an arithmetic
-    /// expression — may evaluate to a `Range`/list and needs the runtime
-    /// guard. A literal that *is* a range or a list never reaches here (the
-    /// syntactic [`Self::for_index_is_slice`] fast path caught it already), but the
-    /// check is kept explicit so a folded literal cannot slip through.
-    fn for_index_is_definite_single(index: &Expr) -> bool {
-        match index {
-            Expr::Literal(v) | Expr::LiteralSrc(v, _) => {
-                !v.to_value().is_range() && v.to_value().as_list_items().is_none()
-            }
-            _ => false,
-        }
-    }
-
-    /// A `my <NAME> = <EXPR>;` declaration for a compiler-synthesized temp.
-    fn init_decl(name: &str, expr: Expr) -> Stmt {
-        Stmt::VarDecl {
-            marks: Default::default(),
-            anonymous: false,
-            name: name.to_string(),
-            expr,
-            type_constraint: None,
-            is_state: false,
-            is_our: false,
-            is_dynamic: false,
-            is_export: false,
-            export_tags: Vec::new(),
-            custom_traits: Vec::new(),
-            has_initializer: true,
-            constant: None,
-            bind: None,
-            where_constraint: None,
         }
     }
 
@@ -1310,6 +1090,7 @@ impl Compiler {
                     self.trir_forward_declare(crate::symbol::Symbol::intern(routine), None);
                 }
                 self.note_nqp_fresh_hash_decl(name, bind.is_some(), expr);
+                self.note_copied_list(name, bind.is_some(), expr);
                 self.next_try_decays_failure =
                     !name.starts_with(['@', '%', '&']) && matches!(expr, Expr::Try { .. });
                 // `use variables :D/:U` adds its implicit smiley to the
@@ -2633,7 +2414,11 @@ impl Compiler {
                         has_arg: trait_arg.is_some(),
                         slot: self.local_map.get(name.as_str()).copied(),
                         raw_init,
-                        scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
+                        scope: if is_our_bare_decl {
+                            crate::opcode::VarDeclScope::OurBare
+                        } else {
+                            crate::opcode::VarDeclScope::of(*is_our, *is_state)
+                        },
                     });
                 }
                 // Deferred type constraint registration after traits are applied
@@ -2672,6 +2457,7 @@ impl Compiler {
                 // parameter, the reserved `$self` lexical key names that
                 // parameter (which binds `"self"`).
                 let name = &name.to_string();
+                self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
                 // `$OUTER::x := $y` / `$OUTER::x = v` stores to the binding
                 // `OUTER::` names (#10676, #10827): the plain `$x` when no
                 // scope in between shadows it, else the key that binding's
@@ -3293,15 +3079,6 @@ impl Compiler {
                     }
                     return;
                 }
-                // Element-source writeback for a bare element source (no
-                // `.values`): `for @a[i] { .=Int }` / `for %h<k> { $_ *= 2 }`.
-                // See `desugar_for_scalar_element_source`.
-                if let Some(desugared) = self.desugar_for_scalar_element_source(stmt) {
-                    for s in &desugared {
-                        self.compile_stmt(s);
-                    }
-                    return;
-                }
                 // `-> |c` / `-> $a, |c`: the capture is declared in the body
                 // (#22777), the loop binds the positionals.
                 if let Some(desugared) = crate::rakuast::for_capture::desugar(stmt) {
@@ -3646,6 +3423,16 @@ impl Compiler {
                 // clause and the body's own last statement may be the value the
                 // routine returns (#9060). Taken first so the topic never sees it.
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
+                let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
+                // A `with X { ... }` whose block never uses its `$_` binds
+                // none: the block runs as an `if` branch's does.
+                if !rw_branch
+                    && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
+                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && self.compile_topicless_with_block(body, element_tagged)
+                {
+                    return;
+                }
                 // A pointy `-> $_ is copy` block starts with a parser-generated
                 // lexical declaration carrying `VarMarks::pointy_copy`: the
                 // topic becomes a fresh, writable copy with NO writeback to the

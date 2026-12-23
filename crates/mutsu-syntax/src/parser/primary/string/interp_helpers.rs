@@ -240,6 +240,14 @@ fn closing_paren(input: &str) -> Option<usize> {
     None
 }
 
+/// File the refusal of a quoted method name that no call follows (`"$s.'uc'"`).
+// Cost: O(1).
+fn refuse_uncalled_quoted_name(rest: &str) {
+    if !crate::parser::expr::quoted_method_call_follows(rest) {
+        super::interp_error::refuse(crate::parser::expr::quoted_method_needs_arguments());
+    }
+}
+
 /// The `.method(...)` chain of [`try_parse_interp_method_call`]; `hyper` makes
 /// its first call a hyper call.
 fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (Expr, &'a str) {
@@ -344,11 +352,8 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
             if let Some(after_q) = after_dot.strip_prefix('\'') {
                 if let Some(end) = after_q.find('\'') {
                     let name = &after_q[..end];
-                    // Reject quoted method names containing whitespace
-                    if name.contains(char::is_whitespace) {
-                        break;
-                    }
                     let rest = &after_q[end + 1..];
+                    refuse_uncalled_quoted_name(rest);
                     (name, rest, true)
                 } else {
                     break;
@@ -365,11 +370,12 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
             } else if let Some(after_q) = after_dot.strip_prefix('"') {
                 if let Some(end) = after_q.find('"') {
                     let name = &after_q[..end];
-                    // Reject quoted method names containing whitespace
+                    // `$x."some text"`: rakudo reads no method name here.
                     if name.contains(char::is_whitespace) {
                         break;
                     }
                     let rest = &after_q[end + 1..];
+                    refuse_uncalled_quoted_name(rest);
                     (name, rest, true)
                 } else {
                     break;

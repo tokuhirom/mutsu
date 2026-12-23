@@ -207,7 +207,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DerefContainer
             | OpCode::DecontListElems
             | OpCode::Index { .. }
-            | OpCode::WrapGroupedRoleArg
+            | OpCode::TypeNameSubscript { .. }
             | OpCode::IndexVarRef { .. }
             | OpCode::IndexInvocantRef { .. }
             | OpCode::IndexArgRef(..)

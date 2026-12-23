@@ -1499,6 +1499,9 @@ pub enum IndexSpelling {
     /// `{...}`, or `[...]` for a positional index.
     #[default]
     Subscript,
+    /// `.[...]` on a bareword (`Array.[0]`): it reads an element, where
+    /// `Array[Int]` parameterizes a type.
+    DottedBareword,
     /// `<...>`: a literal word-list key.
     Angle,
     /// `.{...}` / `.[...]` on the topic: raku's `Term::TopicCall` over the
@@ -1529,6 +1532,17 @@ pub enum ContextKind {
 }
 
 impl Expr {
+    /// Whether this is a core type's name the parser reads as a literal
+    /// (`Any`).
+    // Cost: O(1).
+    pub fn is_type_literal(&self) -> bool {
+        let value = match self {
+            Expr::Literal(value) | Expr::ShadowableTermKeyword { value, .. } => value,
+            _ => return false,
+        };
+        matches!(value.view(), LitView::Package(_))
+    }
+
     /// A priming-scope marker with no recorded source.
     pub fn curry(body: Expr) -> Expr {
         Expr::WhateverCurry(Box::new(body), None)
@@ -4390,7 +4404,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
             .flatten()
             .map(str::to_string)
             .collect::<Vec<_>>();
-            let param_defs = legacy_params
+            let mut param_defs: Vec<ParamDef> = legacy_params
                 .iter()
                 .map(|name| ParamDef {
                     implicit_invocant: Default::default(),
@@ -4426,6 +4440,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                     trait_args: Vec::new(),
                 })
                 .collect();
+            slurpy_elems::mark_exposed_slurpies(&mut param_defs, &stmts);
             return Expr::AnonSubParams {
                 params: legacy_params,
                 param_defs,
@@ -4523,6 +4538,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                 code: Default::default(),
                 trait_args: Vec::new(),
             });
+            slurpy_elems::mark_exposed_slurpies(&mut param_defs, &stmts);
         }
         Expr::AnonSubParams {
             params,

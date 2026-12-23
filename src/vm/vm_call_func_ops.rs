@@ -2118,11 +2118,8 @@ impl Interpreter {
         if let CodeVarBinding::Upvalue(index) = binding
             && self.family_dispatcher_is_current(code, name_idx, index)
         {
-            let static_arg_types = if self.dispatch.call_site_bare_args {
-                StaticArgTypes::NONE.with_bare_args()
-            } else {
-                StaticArgTypes::NONE
-            };
+            let static_arg_types =
+                StaticArgTypes::NONE.with_bare_args(self.dispatch.call_site_bare_args);
             return self.exec_call_func_op(
                 code,
                 name_idx,

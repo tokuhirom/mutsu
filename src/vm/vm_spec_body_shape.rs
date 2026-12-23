@@ -39,6 +39,12 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::MatchNums { .. }
         | SOp::NumMethod(_)
         | SOp::Unscalar => (1, 1),
+        SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
+        SOp::HashDeclList { n, .. } => (usize::from(n), 0),
+        SOp::ListPair { .. } | SOp::AttrElemStore(_) | SOp::IndexArgCode(_) | SOp::HashStore(_) => {
+            (2, 1)
+        }
+        SOp::HashRowStore(_) => (3, 1),
         SOp::Deopt | SOp::AttrClear(_) => (0, 0),
         SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl(_) => (1, 0),
         SOp::Accessor(..)
@@ -56,6 +62,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::NoRwBind(_) | SOp::NoAttrRw => (0, 0),
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
+        | SOp::TempSet(_)
         | SOp::Pop
         | SOp::Sink
         | SOp::JumpIfFalse(_)

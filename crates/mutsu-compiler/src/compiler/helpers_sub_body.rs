@@ -1626,9 +1626,15 @@ impl Compiler {
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
-        sub_compiler.implicit_underscore = param_defs
-            .iter()
-            .any(|pd| pd.name == "@_" && pd.block_param);
+        let written_out = std::mem::take(&mut self.next_body_is_pointy);
+        let implicit = |name: &str| {
+            !written_out
+                && param_defs
+                    .iter()
+                    .any(|pd| pd.name == name && pd.block_param)
+        };
+        sub_compiler.implicit_underscore = implicit("@_");
+        sub_compiler.implicit_named_underscore = implicit("%_");
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
         sub_compiler.routine_top_stmt = is_routine;
@@ -2232,6 +2238,7 @@ impl Compiler {
         // A closure in a routine reads the routine's lexicals ahead of the
         // module's same-named file-scope ones, as a nested `sub` does (#17466).
         sub_compiler.record_routine_scoped_free();
+        sub_compiler.record_type_term_reads();
         // Promote read-only plain-lexical free variables to index-based upvalues.
         // Closure-only (this path compiles anonymous closures/blocks); named subs
         // and the top-level program never get an upvalue array at runtime.

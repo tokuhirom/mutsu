@@ -35,6 +35,11 @@ mod callable_mixin_match;
 mod minted_type_publication;
 mod mixin_compose_lock;
 mod role_mixin_class;
+mod role_set;
+pub(in crate::runtime) use role_set::{
+    anonymous_role_display, attribute_conflict_error, attribute_spelling, only_and_multi_message,
+    unresolved_method_error, unresolved_multi_error,
+};
 mod roles;
 pub(crate) mod running_package;
 mod signature;
@@ -51,6 +56,7 @@ mod type_registry;
 pub(crate) use binding_signature::is_multidim_slice_cells;
 pub(crate) use binding_signature::missing_required_named_message;
 pub(crate) use binding_signature::param_display_name;
+pub(crate) use binding_signature::bare_named_values;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
     coerce_impossible_error, diagnostic_type_name, is_coercion_constraint, parse_coercion_type,

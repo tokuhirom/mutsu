@@ -416,7 +416,7 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             _ => Expr::Var(var),
         };
         // Check for quoted method name: .="method"() or .='method'()
-        if let Some((r_after_quote, qname)) = parse_quoted_method_name(r) {
+        if let Some((r_after_quote, qname)) = parse_called_quoted_method_name(r)? {
             // Quoted method names require parenthesized arguments
             let (r_after_quote, _) = ws(r_after_quote)?;
             let (rest, args) = if r_after_quote.starts_with('(') {

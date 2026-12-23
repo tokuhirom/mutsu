@@ -6165,6 +6165,10 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                             },
                         });
                     }
+                    // A subscript node on a type name is `Array.[0]`:
+                    // `Array[Int]` is a `Type::Parameterized`.
+                    let dotted = is_positional
+                        && (matches!(operand, Expr::BareWord(_)) || operand.is_type_literal());
                     super::subscript_adverb::lower(
                         names,
                         Expr::Index {
@@ -6176,6 +6180,8 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                                 == RakuAstClass::PostcircumfixLiteralHashIndex
                             {
                                 crate::ast::IndexSpelling::Angle
+                            } else if dotted {
+                                crate::ast::IndexSpelling::DottedBareword
                             } else {
                                 Default::default()
                             },

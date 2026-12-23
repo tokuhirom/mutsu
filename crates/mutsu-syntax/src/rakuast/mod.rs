@@ -281,6 +281,7 @@ mod string_variable_origins;
 mod stub_package;
 pub mod subclass;
 mod subscript_adverb;
+mod subscript_node;
 mod subscript_operand_origins;
 pub mod subst_origins;
 mod substitution;

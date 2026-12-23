@@ -82,7 +82,8 @@ pub(crate) struct WrapTables {
     /// forwarding `Sub` (`routine_dispatch_sub`). The first such `Sub` is
     /// kept under the name it dispatches to; its cell is the routine's.
     pub(crate) handle_routines: HashMap<String, Value>,
-    /// The names of multi families a dispatcher of which was ever wrapped:
+    /// The short names (`f` of `M::f`) of multi families a dispatcher of
+    /// which was ever wrapped:
     /// a by-name call of one of them builds the family's dispatcher to read
     /// its cell (`wrapped_sub_for_call`). Only an index; the chain is on the
     /// family's cell.
@@ -215,6 +216,22 @@ pub(crate) fn retain_derived_family<T>(candidates: &mut Vec<T>, def: impl Fn(&T)
     });
 }
 
+impl WrapTables {
+    /// Whether a multi family called `name`, bare or qualified, was ever
+    /// wrapped.
+    // Cost: O(1) expected; a qualified name is split once per symbol.
+    pub(crate) fn wrapped_family(&self, name: &str) -> bool {
+        if self.wrapped_family_names.is_empty() {
+            return false;
+        }
+        if !crate::qualified::is_qualified_str(name) {
+            return self.wrapped_family_names.contains(name);
+        }
+        let short = crate::qualified::last_segment(Symbol::intern(name));
+        self.wrapped_family_names.contains(short.as_str())
+    }
+}
+
 impl Interpreter {
     /// The cell routine `data`'s wrap chain lives in: its own registration
     /// cell, or, for a routine reached by name only, the cell of the
@@ -257,7 +274,10 @@ impl Interpreter {
                     if let Some(ValueView::Str(family)) =
                         data.env.get("__mutsu_multi_dispatch_name").map(Value::view)
                     {
-                        let family = family.to_string();
+                        // By its short name: a family wrapped as `&M::f` is
+                        // also called as `f` inside `M`, and the reverse.
+                        let family = Symbol::intern(&family);
+                        let family = crate::qualified::last_segment(family).resolve();
                         note_wrap_probe_name(&family);
                         wraps.wrapped_family_names.insert(family);
                     } else if data.env.contains_key("__mutsu_is_multi_candidate") {

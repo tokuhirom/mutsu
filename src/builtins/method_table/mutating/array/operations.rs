@@ -502,6 +502,15 @@ fn splice_in_place(
     target: &Value,
     args: &[Value],
 ) -> Vec<Value> {
+    // `@a.splice` / `@a.splice(0)` empties the array by giving it new storage.
+    let takes_all = match args {
+        [] => true,
+        [start] => matches!(start.view(), ValueView::Int(0)),
+        _ => false,
+    };
+    if takes_all && let ValueView::Array(node, _) = target.view() {
+        crate::vm::hand_over_before_clear(&node);
+    }
     if let Some(removed) = with_array_data(interp, place, target, |items, _| {
         let (start, end, new_items) = splice_plan(items.items().len(), args);
         items.splice_live(start, end, new_items)

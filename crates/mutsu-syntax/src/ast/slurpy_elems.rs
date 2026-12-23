@@ -1,5 +1,5 @@
-//! Which `*@x` parameters have a body that may observe whether the elements
-//! of `@x` are containers (#23118).
+//! Which `*@x` and `*%x` parameters have a body that may observe whether the
+//! elements are containers (#23118, #23158).
 //!
 //! Rakudo's `*@x` holds the bare values when a call passes only values without
 //! a container (`f(1)`), so the body cannot assign an element. mutsu puts a
@@ -12,22 +12,25 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
 
 /// Methods of a slurpy that only read its elements and answer a new value.
-const READING_METHODS: [&str; 12] = [
+const READING_METHODS: [&str; 13] = [
     "elems", "end", "join", "sum", "gist", "Str", "raku", "Bool", "Int", "Numeric", "min", "max",
+    "keys",
 ];
 
-/// Collects the names of the `@` variables with a use that is not a plain
-/// read.
+/// Collects the names, with their sigil, of the `@` and `%` variables with a
+/// use that is not a plain read.
 #[derive(Default)]
 struct Exposed(Vec<String>);
 
-/// The `@` variable `expr` reads, itself or one of its elements, with the
+/// The `@` or `%` variable `expr` reads, itself or one of its elements, with the
 /// subscript of the latter.
 // Cost: O(1).
 fn slurpy_read(expr: &Expr) -> Option<Option<&Expr>> {
     match expr {
-        Expr::ArrayVar(_) => Some(None),
-        Expr::Index { target, index, .. } if matches!(target.as_ref(), Expr::ArrayVar(_)) => {
+        Expr::ArrayVar(_) | Expr::HashVar(_) => Some(None),
+        Expr::Index { target, index, .. }
+            if matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_)) =>
+        {
             Some(Some(index))
         }
         _ => None,
@@ -73,7 +76,14 @@ impl Exposed {
 impl<'ast> Visit<'ast> for Exposed {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
-            Expr::ArrayVar(name) => self.0.push(name.clone()),
+            Expr::ArrayVar(name) => self.0.push(format!("@{name}")),
+            Expr::HashVar(name) => self.0.push(format!("%{name}")),
+            // `|%h` hands the entries to another call, which binds them.
+            Expr::Unary {
+                op: TokenKind::Pipe,
+                expr,
+                ..
+            } if matches!(expr.as_ref(), Expr::HashVar(_)) => {}
             Expr::Binary {
                 left, op, right, ..
             } if reads_operands(op) => {
@@ -106,7 +116,7 @@ impl<'ast> Visit<'ast> for Exposed {
     }
 }
 
-/// Whether `pd` is a `*@x` that rakudo may fill with bare values: `+@x` and
+/// Whether `pd` is a `*@x` or `*%x` that rakudo may fill with bare values: `+@x` and
 /// `**@x` always make containers, and `is copy` / `is raw` / `is rw` bind
 /// something else.
 // Cost: O(1).
@@ -116,13 +126,13 @@ fn fills_with_bare_values(pd: &ParamDef) -> bool {
         && !pd.onearg
         && !pd.sigilless
         && pd.traits.is_empty()
-        && pd.name.starts_with('@')
+        && pd.name.starts_with(['@', '%'])
 }
 
-/// Set [`ParamDef::elems_exposed`] on each `*@x` of `params` whose elements
+/// Set [`ParamDef::elems_exposed`] on each `*@x` and `*%x` of `params` whose elements
 /// `body` may write or hand out.
-// Cost: O(b + p), b = size of the body, p = parameter count; O(p) without a
-// `*@x`.
+// Cost: O(b + p), b = size of the body, p = parameter count; O(p) without
+// such a parameter.
 pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
     if !params.iter().any(fills_with_bare_values) {
         return;
@@ -132,9 +142,9 @@ pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
         exposed.visit_stmt(stmt);
     }
     for pd in params.iter_mut().filter(|pd| fills_with_bare_values(pd)) {
-        // A name in a non-`ArrayVar` position (an assignment target, a
+        // A name in another position (an assignment target, a
         // `for` source name) is a `String` field the expression walk does not
         // reach, but such a write replaces the whole array.
-        pd.elems_exposed = exposed.0.iter().any(|name| pd.name[1..] == **name);
+        pd.elems_exposed = exposed.0.contains(&pd.name);
     }
 }

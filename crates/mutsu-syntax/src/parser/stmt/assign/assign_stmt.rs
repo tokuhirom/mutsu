@@ -367,7 +367,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             Expr::Var(var)
         };
         // Check for quoted method name: .="method"() or .='method'()
-        if let Some((r_after_quote, qname)) = parse_quoted_method_name(stripped) {
+        if let Some((r_after_quote, qname)) = parse_called_quoted_method_name(stripped)? {
             let (r_after_quote, _) = ws(r_after_quote)?;
             let (r_final, args) = if r_after_quote.starts_with('(') {
                 let (r2, _) = parse_char(r_after_quote, '(')?;

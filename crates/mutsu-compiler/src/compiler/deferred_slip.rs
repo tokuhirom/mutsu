@@ -96,6 +96,41 @@ impl Compiler {
             self.code.emit(OpCode::MakeSlipAt((last - i) as u32));
         }
     }
+
+    /// `emit_deferred_slips` for a list whose slipped Arrays hand over their
+    /// elements' containers.
+    // Cost: O(a), a = elements of the list literal.
+    pub(super) fn emit_deferred_slip_cells(&mut self, deferred: &[bool]) {
+        let last = deferred.len().saturating_sub(1);
+        for (i, _) in deferred.iter().enumerate().filter(|(_, d)| **d) {
+            self.code.emit(OpCode::ArrayElementCells((last - i) as u32));
+        }
+    }
+
+    /// `source` was just compiled: when it is a `|EXPR`, make it slip an
+    /// Array's element containers instead of copies (#23155).
+    // Cost: O(1).
+    pub(super) fn mark_trailing_slip_as_cells(&mut self, source: &Expr) {
+        if slip_operand(source.peel_parens()).is_some()
+            && let [.., before, OpCode::MakeSlip] = self.code.ops.as_slice()
+            // Parentheses already did it for `(|@a)`.
+            && !matches!(before, OpCode::ArrayElementCells(0))
+        {
+            // `op_lines` runs parallel to `ops`.
+            self.code.ops.pop();
+            self.code.op_lines.pop();
+            self.code.emit(OpCode::ArrayElementCells(0));
+            self.code.emit(OpCode::MakeSlip);
+        }
+    }
+
+    /// `rhs` is about to be compiled as the value an `@`/`%` variable copies.
+    // Cost: O(1).
+    pub(super) fn note_copied_list(&mut self, name: &str, is_bind: bool, rhs: &Expr) {
+        self.slip_elements_copied = !is_bind
+            && (name.starts_with('@') || name.starts_with('%'))
+            && matches!(rhs.peel_parens(), Expr::ArrayLiteral(_));
+    }
 }
 
 /// A variable, literal or word: reading it changes nothing.

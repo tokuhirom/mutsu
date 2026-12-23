@@ -333,6 +333,9 @@ impl Compiler {
                 idx
             });
             self.emit_lex_import_meta(Symbol::intern(base_op));
+            if base_op != "=" {
+                self.code.note_compound_op(self.code.ops.len());
+            }
             self.code.emit(OpCode::HyperOp {
                 op: Symbol::intern(base_op),
                 dwim_left,
@@ -418,6 +421,7 @@ impl Compiler {
                                 element_share: false,
                             },
                         );
+                        self.code.mark_compound_store(self.code.ops.len() - 1);
                     }
                     // For complex targets without a simple name, leave result on stack.
                 }

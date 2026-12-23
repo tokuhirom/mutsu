@@ -34,11 +34,18 @@ impl Interpreter {
         if target_var.starts_with(['@', '%', '&']) {
             return None;
         }
-        // An element topic (`@a.map({ .VAR.name })`) is named after its array.
-        if target_var == "_"
-            && let Some(owner) = &self.topic_state.topic_owner
-        {
-            return Some(owner.to_string());
+        // An element topic (`@a.map({ .VAR.name })`) is named after its array,
+        // the topic of `for $u` / `given $u` after the variable it aliases.
+        if target_var == "_" {
+            if let Some(owner) = &self.topic_state.topic_owner {
+                return Some(owner.to_string());
+            }
+            if let Some(source) = &self.topic_state.topic_source_var
+                && !source.starts_with("__")
+                && !source.starts_with(['$', '@', '%', '&'])
+            {
+                return Some(format!("${source}"));
+            }
         }
         declared_name(target)
             .or_else(|| self.env.get(target_var).and_then(declared_name))

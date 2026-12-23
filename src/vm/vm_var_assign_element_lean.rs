@@ -529,7 +529,7 @@ impl Interpreter {
 /// owned `String` already, else under a copy of `key`.
 // Cost: O(1) expected, plus O(k) to copy a borrowed new key.
 #[inline(always)]
-fn lean_hash_commit(
+pub(super) fn lean_hash_commit(
     hash: &crate::gc::Gc<crate::value::HashData>,
     present: bool,
     key: &str,

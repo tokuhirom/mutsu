@@ -4,8 +4,9 @@ use super::adverb::{
 };
 use super::call_method::{
     ParsedBracketIndex, QuotedMethodName, append_call_arg, auto_invoke_bareword_method_target,
-    is_postfix_operator_boundary, parse_bracket_indices_inner, parse_custom_postfix_operator,
-    parse_prefix_as_postfix, parse_private_method_name, parse_quoted_method_name,
+    is_postfix_operator_boundary, parse_bracket_indices_inner, parse_called_quoted_method_name,
+    parse_custom_postfix_operator, parse_prefix_as_postfix, parse_private_method_name,
+    parse_quoted_method_name,
 };
 use super::dot_assign::{
     atomic_elem_update, atomic_operator_call, atomic_var_name, parse_dot_assign,
@@ -1807,13 +1808,7 @@ fn postfix_expr_loop_from<'a>(
             }
             // Quoted method name: .'method'() or ."$name"()
             // Quoted method names require parenthesized arguments.
-            if let Some((r, qname)) = parse_quoted_method_name(r) {
-                if !r.starts_with('(') {
-                    return Err(PError::expected_at(
-                        "parenthesized arguments after quoted method name",
-                        r,
-                    ));
-                }
+            if let Some((r, qname)) = parse_called_quoted_method_name(r)? {
                 let (r, _) = parse_char(r, '(')?;
                 let (r, _) = ws(r)?;
                 let (r, args) = parse_call_arg_list(r)?;
@@ -2278,11 +2273,18 @@ fn postfix_expr_loop_from<'a>(
                     let ParsedBracketIndex::Single(index) = parsed else {
                         unreachable!()
                     };
+                    let spelling = if came_from_dot
+                        && (matches!(&expr, Expr::BareWord(_)) || expr.is_type_literal())
+                    {
+                        crate::ast::IndexSpelling::DottedBareword
+                    } else {
+                        Default::default()
+                    };
                     expr = Expr::Index {
                         target: Box::new(expr),
                         index: Box::new(index),
                         is_positional: true,
-                        spelling: Default::default(),
+                        spelling,
                     };
                 }
                 ParsedBracketIndex::MultiDim(dimensions) => {
@@ -3025,7 +3027,7 @@ fn postfix_expr_loop_from<'a>(
             }
 
             // Hyper with quoted method name: ».""() / »."name"() / »."{expr}"()
-            if let Some((r_after, qname)) = parse_quoted_method_name(r) {
+            if let Some((r_after, qname)) = parse_called_quoted_method_name(r)? {
                 let (r_after, _) = ws(r_after)?;
                 let (r_final, args) = if r_after.starts_with('(') {
                     let (r2, _) = parse_char(r_after, '(')?;
@@ -3181,13 +3183,7 @@ fn postfix_expr_loop_from<'a>(
             }
 
             // Quoted method names: »."foo"(...), ».+"$method"(...)
-            if let Some((r, qname)) = parse_quoted_method_name(r) {
-                if !r.starts_with('(') {
-                    return Err(PError::expected_at(
-                        "parenthesized arguments after quoted method name",
-                        r,
-                    ));
-                }
+            if let Some((r, qname)) = parse_called_quoted_method_name(r)? {
                 let (r, _) = parse_char(r, '(')?;
                 let (r, _) = ws(r)?;
                 let (r, args) = parse_call_arg_list(r)?;
