@@ -4123,12 +4123,15 @@ pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;
 pub mod scope_scan;
+pub mod stray_placeholders;
 mod tail;
 mod virtual_call;
 
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
-pub use placeholder_kind::ArgSupply;
+pub use placeholder_kind::{ArgSupply, is_blockless_prefix, start_block_body};
+#[doc(hidden)]
+pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
     collect_where_assign_placeholders, implicit_placeholder_signature,

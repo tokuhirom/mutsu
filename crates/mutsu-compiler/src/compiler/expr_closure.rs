@@ -20,7 +20,7 @@ impl Compiler {
         // exempted -- only a METHOD gets an implicit `*%_`, never `*@_`.
         if let Some(ph) = crate::ast::collect_unattached_placeholders(body)
             .into_iter()
-            .find(|ph| !(self.lexically_in_method && ph == "%_"))
+            .find(|ph| !self.placeholder_is_outer_slurpy(ph))
         {
             let err = crate::method_signature_shared::placeholder_scope_error("block", &ph);
             let idx = self.code.add_constant(err);

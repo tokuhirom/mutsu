@@ -34,7 +34,8 @@ pub use install_order::{is_operator_routine_name, note_proto_installed};
 pub use outer_slurpy::enter_routine_body;
 pub use param_validate::validate_signature_params;
 pub use param_validate::{
-    is_builtin_param_trait, placeholder_overrides_signature_error, placeholder_signature_exception,
+    is_builtin_param_trait, placeholder_overrides_pointy_error,
+    placeholder_overrides_signature_error, placeholder_signature_exception,
 };
 pub(super) use param_validate::{
     literal_value_from_expr, typed_slurpy_error, validate_param_trait, validate_param_trait_pub,
