@@ -242,6 +242,17 @@ impl Interpreter {
                     method_def.named_fast(idx),
                 )
             });
+            // An attributive argument the attribute cannot take as it is.
+            let named_params_fast_ok = named_params_fast_ok
+                && (!has_named_args
+                    || !method_def
+                        .param_defs
+                        .iter()
+                        .any(|pd| pd.named && crate::value::attr_twigil_base(&pd.name).is_some())
+                    || Self::self_instance_attrs(base).is_none_or(|cell| {
+                        let owner = Symbol::intern(owner_class);
+                        self.attributive_args_fit(owner, method_def, args, &cell)
+                    }));
             // A named `@`/`%`-container argument bound to a plain named scalar
             // param shares the caller's container (slow-path ContainerRef
             // promotion + exit writeback) — keep such calls on the full path

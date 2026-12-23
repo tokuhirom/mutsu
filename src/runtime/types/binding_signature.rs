@@ -2116,7 +2116,8 @@ impl Interpreter {
                     } else {
                         format!("@{}", pd.name)
                     };
-                    self.bind_param_value(&key, slurpy_value.clone());
+                    let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                    self.bind_param_value(&key, assigned);
                     self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                 }
                 // `+@a where ...` / `+a where ...` (WhereList): the constraint
@@ -2380,7 +2381,8 @@ impl Interpreter {
                         } else {
                             Value::real_array(items)
                         };
-                        self.bind_param_value(&key, slurpy_value.clone());
+                        let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                        self.bind_param_value(&key, assigned);
                         self.env.insert(key.clone(), slurpy_value.clone());
                         self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                     }
@@ -2410,7 +2412,8 @@ impl Interpreter {
                         break;
                     }
                     if !pd.name.is_empty() {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -2748,7 +2751,8 @@ impl Interpreter {
                         } else {
                             format!("@{}", pd.name)
                         };
-                        self.bind_param_value(&key, slurpy_value.clone());
+                        let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                        self.bind_param_value(&key, assigned);
                         self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                     }
                     // Check where constraint for slurpy params
@@ -3229,7 +3233,8 @@ impl Interpreter {
                             // `f(v => [1,2])` binds `$v` as `$[1, 2]`); rw
                             // cells pass through untouched.
                             let bound_value = self.itemize_plain_scalar_param(pd, bound_value.clone());
-                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), bound_value);
+                            let assigned = self.attributive_param_value(binding_name, bound_value)?;
+                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -3339,7 +3344,8 @@ impl Interpreter {
                     if let Some(captured_name) = pd.captured_type_name() {
                         self.bind_type_capture(captured_name, &value);
                         if !pd.name.is_empty() && !is_rename {
-                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                            let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -3347,7 +3353,8 @@ impl Interpreter {
                             );
                         }
                     } else if !pd.name.is_empty() && !is_rename {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -3396,7 +3403,8 @@ impl Interpreter {
                     // A named alias binds only its leaf variable (below); skip
                     // binding the parameter's own name in that form.
                     if !pd.named_alias {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_omitted_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -4791,7 +4799,8 @@ impl Interpreter {
                             }
                             _ => value,
                         };
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_param_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         // Judged on what the bind actually stored: it may still
                         // re-home the value (an object hash's key type).
                         // A body that applies `does` to the parameter
@@ -4866,7 +4875,8 @@ impl Interpreter {
                         // supplied argument: `sub f($a = [])` binds `$[]`, a
                         // single subscript key rather than a slice.
                         let value = self.itemize_plain_scalar_param(pd, value);
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_param_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -4938,7 +4948,8 @@ impl Interpreter {
                         true,
                     )?;
                     if !pd.name.is_empty() {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_omitted_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
