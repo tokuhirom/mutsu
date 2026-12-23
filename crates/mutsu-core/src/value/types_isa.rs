@@ -65,9 +65,10 @@ impl Value {
             {
                 "array"
             }
-            ValueView::Array(_, crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList) => {
-                "List"
-            }
+            ValueView::Array(
+                _,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) => "List",
             ValueView::Array(..) => "Array",
             // A lazy list presents as `Seq` (gather, closure sequence) or
             // `List`/`Array` (context-tagged); `.isa` follows that same type.
