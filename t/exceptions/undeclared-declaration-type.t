@@ -44,7 +44,8 @@ refused 'my class C4 { has %.h{Zorkish} }',
 for '-> Zorkish $x { }', 'for 1 -> Zorkish $x { }', 'if 1 -> Zorkish $x { }',
     '-> Zorkish @x { }', '-> Zorkish { }', '-> $x (Zorkish $y) { }',
     'my $s = sub (Zorkish $x) { }', 'my class D1 { method m(Zorkish $x) { } }',
-    'my class D2 { method m(Zorkish $self: ) { } }', 'my role D3[Zorkish $x] { }' -> $code {
+    'my class D2 { method m(Zorkish $self: ) { } }', 'my role D3[Zorkish $x] { }',
+    'my class D8 { method m(Zorkish: ) { } }', 'my $s = :(Zorkish $x)', ':(Int $x, Zorkish $y)' -> $code {
     refused $code, "Invalid typename 'Zorkish' in parameter declaration.";
 }
 refused 'my class D4 { method m(Zorkish:D $x) { } }',
@@ -80,6 +81,7 @@ accepted 'my int $a; my num32 @b; my Array[Int] $c; my Array of Int $d; my CORE:
 
 accepted 'my constant K1 = 3; my enum E2 <e2a>; -> K1, e2a, True, Inf, 42, "s" { }; -> E2 $x { }';
 accepted 'my class D7 { method m(D7 $x --> D7) { }; method n(--> Nil) { }; method o(--> 42) { }; method p(--> pi) { } }; -> e { }; -> τ { }';
+accepted 'my class D9 { }; :(::T $x, T $y, D9 $z)';
 accepted 'my sub f(\T) { my T $x }';
 
 my class Outer { }
@@ -100,6 +102,18 @@ is $error.panic.what, 'my', 'the panic names the declarator';
     use experimental :rakuast;
     try 'my Zorkish $x'.AST;
     is $!.message, "Type 'Zorkish' is not declared\nMalformed my", 'Str.AST refuses it too';
+}
+
+for 'anon $x', 'anon Int $x = 3', 'anon @x' -> $code {
+    refused $code, "Cannot use 'anon' with variable declaration";
+}
+
+{
+    # What a `use` imports into a block is known only once it ran.
+    use lib 't/lib';
+    use UnitModuleExportSub;
+    my MyAlias $x = 5;
+    is $x, 5, 'a type an EXPORT hook imports into the block';
 }
 
 done-testing;

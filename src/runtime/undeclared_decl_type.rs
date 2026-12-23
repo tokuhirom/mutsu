@@ -7,7 +7,7 @@
 //! at each declaration; this file decides what a constraint names and words
 //! the errors.
 
-use super::eval_type_scans::UndeclaredType;
+use super::eval_type_scans::{UndeclaredType, UndeclaredTypeUse};
 use super::*;
 
 /// The setting's constant terms, which a signature may name as a value
@@ -105,8 +105,9 @@ impl crate::runtime::type_state::TypeState {
     /// The attributes of the `X::Undeclared` for the type `symbol`, its
     /// message last.
     // Cost: the cost of `suggest_type_names`.
-    fn undeclared_type_attrs(&self, symbol: &str) -> [(&'static str, Value); 4] {
-        let suggestions = self.suggest_type_names(crate::type_smiley::strip_type_smiley(symbol));
+    fn undeclared_type_attrs(&self, symbol: &str, in_scope: &[String]) -> [(&'static str, Value); 4] {
+        let suggestions = self
+            .suggest_type_names_including(crate::type_smiley::strip_type_smiley(symbol), in_scope);
         let message = with_suggestions(format!("Type '{symbol}' is not declared"), &suggestions);
         [
             ("what", Value::str("Type".to_string())),
@@ -120,9 +121,9 @@ impl crate::runtime::type_state::TypeState {
     /// ...) typed by a name nothing declares: an `X::Comp::Group` of the
     /// `X::Undeclared` and the `Malformed my` it leads to.
     // Cost: the cost of `suggest_type_names`.
-    pub(crate) fn undeclared_declaration_type(&self, constraint: &str, declarator: &str) -> RuntimeError {
+    pub(crate) fn undeclared_declaration_type(&self, constraint: &str, declarator: &str, in_scope: &[String]) -> RuntimeError {
         let symbol = written_name(constraint);
-        let attrs = self.undeclared_type_attrs(symbol);
+        let attrs = self.undeclared_type_attrs(symbol, in_scope);
         let message = attrs[3].1.to_string_value();
         let sorrow = exception("X::Undeclared", &attrs);
         let malformed = format!("Malformed {declarator}");
@@ -139,9 +140,10 @@ impl crate::runtime::type_state::TypeState {
     /// rakudo's `Invalid typename 'Foo'` error of class `class`, `place` being
     /// what the message says after the name.
     // Cost: the cost of `suggest_type_names`.
-    fn invalid_typename(&self, class: &str, constraint: &str, place: &str) -> RuntimeError {
+    fn invalid_typename(&self, class: &str, constraint: &str, place: &str, in_scope: &[String]) -> RuntimeError {
         let name = written_name(constraint);
-        let suggestions = self.suggest_type_names(crate::type_smiley::strip_type_smiley(name));
+        let suggestions = self
+            .suggest_type_names_including(crate::type_smiley::strip_type_smiley(name), in_scope);
         let mut message = with_suggestions(format!("Invalid typename '{name}'{place}"), &suggestions);
         if suggestions.is_empty() && !place.is_empty() {
             message.push('.');
@@ -155,7 +157,13 @@ impl crate::runtime::type_state::TypeState {
 
     /// The compile-time error for what the type scan found, at its line.
     // Cost: the cost of `suggest_type_names`.
-    pub(crate) fn undeclared_type_error(&self, found: UndeclaredType, line: i64) -> RuntimeError {
+    pub(crate) fn undeclared_type_error(&self, found: UndeclaredTypeUse) -> RuntimeError {
+        let UndeclaredTypeUse {
+            found,
+            line,
+            in_scope,
+        } = found;
+        let in_scope = in_scope.as_slice();
         let mut error = match found {
             UndeclaredType::Argument(name) => {
                 // rakudo reports the argument as an undeclared routine (#20060).
@@ -166,18 +174,19 @@ impl crate::runtime::type_state::TypeState {
             UndeclaredType::Declaration {
                 constraint,
                 declarator,
-            } => self.undeclared_declaration_type(&constraint, declarator),
+            } => self.undeclared_declaration_type(&constraint, declarator, in_scope),
             UndeclaredType::OfTrait(constraint) => {
-                self.invalid_typename("X::InvalidType", &constraint, "")
+                self.invalid_typename("X::InvalidType", &constraint, "", in_scope)
             }
             UndeclaredType::Parameter(constraint) => self.invalid_typename(
                 "X::Parameter::InvalidType",
                 &constraint,
                 " in parameter declaration",
+                in_scope,
             ),
             UndeclaredType::Return(constraint) => {
                 let mut attrs = ValueMap::default();
-                for (name, value) in self.undeclared_type_attrs(written_name(&constraint)) {
+                for (name, value) in self.undeclared_type_attrs(written_name(&constraint), in_scope) {
                     attrs.insert(name.to_string(), value);
                 }
                 RuntimeError::typed("X::Undeclared", attrs)

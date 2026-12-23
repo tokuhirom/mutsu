@@ -49,6 +49,16 @@ fn use_imports_terms(module: &str) -> bool {
     !(module_imports_no_names(module) || module == "Test")
 }
 
+/// Whether a `use` in the statement list `body` may import a term or a type.
+// Cost: O(n), n = statements of the list.
+pub(super) fn imports_into(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| match stmt {
+        Stmt::Use { module, .. } => use_imports_terms(module),
+        Stmt::LanguageVersion { .. } => true,
+        _ => false,
+    })
+}
+
 /// Whether the unit pulls in names the walk cannot see. A `use` below the top
 /// level imports into its own statement list only, which the walk skips
 /// instead (#13441).
@@ -112,14 +122,7 @@ impl Interpreter {
         declared.extend(types.packages);
         // A statement list a `use` imports into is not judged: the import is
         // lexical to it (#13441).
-        let opaque = |body: &[Stmt]| {
-            body.iter().any(|stmt| match stmt {
-                Stmt::Use { module, .. } => use_imports_terms(module),
-                Stmt::LanguageVersion { .. } => true,
-                _ => false,
-            })
-        };
-        self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
+        self.undeclared_names_in(stmts, &declared, true, true, Some(&imports_into))
     }
 
     /// Refuses a mainline whose declarations name a type nothing declares
@@ -136,7 +139,7 @@ impl Interpreter {
         }
         let declared = crate::runtime::eval_check::unit_declared_types(stmts).types;
         match self.first_undeclared_type_in(stmts, &declared, true) {
-            Some((found, line)) => Err(self.types.undeclared_type_error(found, line)),
+            Some(found) => Err(self.types.undeclared_type_error(found)),
             None => Ok(()),
         }
     }

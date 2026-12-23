@@ -1,5 +1,5 @@
 use super::eval_type_scans::{
-    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls, UndeclaredType,
+    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls, UndeclaredTypeUse,
     UseLibDirs, scan,
 };
 use super::*;
@@ -352,7 +352,7 @@ impl Interpreter {
             return Ok(());
         }
         match self.first_undeclared_type_in(stmts, &types.types, judge_declarations) {
-            Some((found, line)) => Err(self.types.undeclared_type_error(found, line)),
+            Some(found) => Err(self.types.undeclared_type_error(found)),
             None => Ok(()),
         }
     }
@@ -366,13 +366,13 @@ impl Interpreter {
         stmts: &[Stmt],
         declared: &HashSet<String>,
         judge_declarations: bool,
-    ) -> Option<(UndeclaredType, i64)> {
+    ) -> Option<UndeclaredTypeUse> {
         let own = unit_declared_types(stmts);
         let found = scan(
             TypeArgs::new(self, declared, own, judge_declarations),
             stmts,
         );
-        found.found.map(|name| (name, found.found_line))
+        found.found
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an

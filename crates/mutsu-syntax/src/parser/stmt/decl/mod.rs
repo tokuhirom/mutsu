@@ -11,7 +11,7 @@ mod handles;
 mod has_decl;
 pub(in crate::parser) mod has_tail;
 mod has_trait_argument;
-pub use has_decl::attribute_type_seed;
+pub use has_decl::{attribute_type_seed, refuse_anon_variable};
 mod helpers;
 pub use helpers::normalize_language_version;
 mod my_decl;

@@ -660,7 +660,9 @@ impl Interpreter {
                 }
                 // An unknown type that the compile-time check could not judge
                 // (a unit whose imports it cannot see): the same error, late.
-                return Err(self.types.undeclared_declaration_type(constraint, "my"));
+                return Err(self
+                    .types
+                    .undeclared_declaration_type(constraint, "my", &[]));
             }
         }
         let matched = match known_matched {

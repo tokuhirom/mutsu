@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::ast::{ParamDef, Stmt};
+use crate::value::HostValueExt;
 use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
 /// The signatures a statement introduces for its own body.
@@ -479,6 +480,15 @@ pub(crate) enum UndeclaredType {
     Return(String),
 }
 
+/// The first undeclared type of a unit.
+pub(crate) struct UndeclaredTypeUse {
+    pub(super) found: UndeclaredType,
+    /// The line of the statement that names it.
+    pub(super) line: i64,
+    /// The unit's types visible there, which the error may suggest.
+    pub(super) in_scope: Vec<String>,
+}
+
 /// Finds the first undeclared type a declaration, parameter or return type
 /// names, itself or as an argument (`Array[Numerix]`).
 pub(super) struct TypeArgs<'a> {
@@ -505,11 +515,13 @@ pub(super) struct TypeArgs<'a> {
     package_depth: usize,
     /// Judge the type a declaration itself names, not only type arguments.
     judge_declarations: bool,
+    /// How many statement lists a `use` imports into the walk is in: what they
+    /// see is not known, so nothing in them is judged.
+    opaque: usize,
     captures: Captures,
-    pub(super) found: Option<UndeclaredType>,
-    /// The line of the statement being walked, and of the name found.
+    pub(super) found: Option<UndeclaredTypeUse>,
+    /// The line of the statement being walked.
     line: i64,
-    pub(super) found_line: i64,
 }
 
 /// Whether the type declaration `stmt` is lexically scoped (`my`), and whether
@@ -549,9 +561,9 @@ impl<'a> TypeArgs<'a> {
         judge_declarations: bool,
     ) -> Self {
         let visible: HashSet<String> = declared.difference(&own.types).cloned().collect();
-        TypeArgs {
+        let mut scan = TypeArgs {
             interp,
-            reached: visible.clone(),
+            reached: HashSet::new(),
             visible,
             pending: own.types,
             packages: own.packages,
@@ -559,17 +571,35 @@ impl<'a> TypeArgs<'a> {
             packaged: Vec::new(),
             package_depth: 0,
             judge_declarations,
+            opaque: 0,
             captures: Captures::default(),
             found: None,
             line: 1,
-            found_line: 1,
+        };
+        for name in scan.visible.clone() {
+            scan.reach(&name);
         }
+        scan
+    }
+
+    /// Records `name` as a type a package body may see: the last part of a
+    /// compound name (`subset Table::Position`) is one in the package `Table`.
+    // Cost: O(n), n = the length of `name`.
+    fn reach(&mut self, name: &str) {
+        if crate::qualified::is_qualified_str(name) {
+            let last = crate::qualified::unqualified_part(Symbol::intern(name));
+            self.reached.insert(last.as_str().to_string());
+        }
+        self.reached.insert(name.to_string());
     }
 
     fn report(&mut self, found: UndeclaredType) {
-        if self.found.is_none() {
-            self.found = Some(found);
-            self.found_line = self.line;
+        if self.found.is_none() && self.opaque == 0 {
+            self.found = Some(UndeclaredTypeUse {
+                found,
+                line: self.line,
+                in_scope: self.visible.iter().cloned().collect(),
+            });
         }
     }
 
@@ -655,7 +685,7 @@ impl<'a> TypeArgs<'a> {
         let scope = type_decl_scope(stmt);
         for name in own.out.types {
             self.pending.remove(&name);
-            self.reached.insert(name.clone());
+            self.reach(&name);
             if !self.visible.insert(name.clone()) {
                 continue;
             }
@@ -766,7 +796,10 @@ impl<'a> TypeArgs<'a> {
 impl<'ast> Visit<'ast> for TypeArgs<'_> {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         let mark = self.lexical.len();
+        let opaque = usize::from(super::undeclared_names::imports_into(body));
+        self.opaque += opaque;
         walk_stmts(self, body);
+        self.opaque -= opaque;
         self.end_scope(|v| &mut v.lexical, mark);
     }
 
@@ -831,6 +864,20 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if self.found.is_some() {
+            return;
+        }
+        // `:(Foo $x)` is a constant built from its parameters.
+        if let Expr::Host(value) = expr
+            && let Some(info) = crate::value::signature::extract_sig_info(value.value())
+        {
+            if let Some(defs) = &info.param_defs {
+                let added = signature_captures([defs.as_slice()]);
+                Captures::scoped(self, |v| &mut v.captures, added, |v| {
+                    for param in defs.iter() {
+                        v.visit_param(param);
+                    }
+                });
+            }
             return;
         }
         let added = expr_captures(expr);
