@@ -463,12 +463,11 @@ impl Interpreter {
                 // An out-of-band value for a `:@x!` is no container (those are
                 // guarded below), so only the binder can judge it.
                 let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
-                    || (cf.aggregate_positional_params != 0
-                        && !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                            cf,
-                            &self.stack[base..],
-                            Some(spec),
-                        ))
+                    || !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                        cf,
+                        &self.stack[base..],
+                        Some(spec),
+                    )
                     || self.stack[base..].iter().any(|v| {
                         fn is_guarded(v: &Value) -> bool {
                             matches!(

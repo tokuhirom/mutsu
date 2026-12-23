@@ -72,10 +72,9 @@ impl Interpreter {
         // for an argument the light bind can take as it is
         // (`vm_light_aggregate_params`); any other call keeps the binder.
         let plan = cf.named_call_plan.as_deref().filter(|_| {
-            cf.aggregate_positional_params == 0
-                || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                    cf, args, named_spec,
-                )
+            super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf, args, named_spec,
+            )
         });
         let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();
@@ -253,6 +252,29 @@ impl Interpreter {
             }
             let npb = match pb {
                 crate::opcode::LightParamBind::Named(npb) => npb,
+                crate::opcode::LightParamBind::ArraySlurpy { slot, needs_env } => {
+                    let pd = &cf.param_defs[i];
+                    let surplus: Vec<Value> = (positional_idx..args.len())
+                        .filter(|&pos| {
+                            !in_spec(pos)
+                                && !matches!(deref_arg(&args[pos]).view(), ValueView::Pair(..))
+                                && !Self::is_callsite_line_marker(&args[pos])
+                        })
+                        .map(|pos| args[pos].clone())
+                        .collect();
+                    positional_idx = args.len();
+                    let val = self.bind_array_slurpy(
+                        &surplus,
+                        pd.elems_exposed && site.static_args.bare_args.positional,
+                    );
+                    let sym = match cf.param_name_syms.get(i) {
+                        Some(&sym) => sym,
+                        None => Symbol::intern(&pd.name),
+                    };
+                    self.bind_light_aggregate_constraint(&pd.name, sym, &val);
+                    bind_value!(*slot, *needs_env, val);
+                    continue;
+                }
                 crate::opcode::LightParamBind::NamedSlurpy { slot, needs_env } => {
                     let pd = &cf.param_defs[i];
                     let val = super::vm_light_named_slurpy::light_named_slurpy_value(
