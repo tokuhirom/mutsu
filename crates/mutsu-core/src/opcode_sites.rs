@@ -74,6 +74,19 @@ pub struct NqpAttrCSite {
     pub site: NqpAttrSite,
     pub class: Option<ClassOperandSite>,
 }
+/// Where a [`ClassOperandSite`]'s name is looked up from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum ClassOperandScope {
+    /// The running `env` frame is the reading code's own (a bytecode body).
+    Frame,
+    /// A TRIR routine, which has no `env` frame: the running one is its
+    /// caller's, and declares nothing of the routine's.
+    Routine,
+    /// As `Routine`, for a routine declared at a compunit's top level, whose
+    /// lexical outer is the unit and none of its callers.
+    UnitRoutine,
+}
+
 /// One class-operand site: the name, and the type object it last resolved to
 /// with the registry write generation it was resolved under.
 #[derive(Debug)]
@@ -85,6 +98,8 @@ pub struct ClassOperandSite {
     /// Only the operand's effect is owed (an attribute op's class operand),
     /// so any type object it resolved to may be remembered.
     pub effect_only: bool,
+    /// The scope the name is looked up from.
+    pub scope: ClassOperandScope,
     /// The registry write generation the memo was taken under (0: none) and
     /// the type object it answered, read and written as a sequence lock:
     /// `remember` clears the generation, stores the symbol, then publishes
@@ -200,19 +215,25 @@ impl NqpAttrSite {
 impl ClassOperandSite {
     /// The class operand of an attribute op, whose value is ignored.
     pub fn new(name: Symbol) -> Self {
-        Self::with(name, true)
+        Self::with(name, true, ClassOperandScope::Frame)
     }
 
     /// A bareword term whose value is used.
     pub fn term(name: Symbol) -> Self {
-        Self::with(name, false)
+        Self::with(name, false, ClassOperandScope::Frame)
     }
 
-    fn with(name: Symbol, effect_only: bool) -> Self {
+    /// This site, read from `scope`.
+    pub fn in_scope(self, scope: ClassOperandScope) -> Self {
+        Self { scope, ..self }
+    }
+
+    fn with(name: Symbol, effect_only: bool, scope: ClassOperandScope) -> Self {
         Self {
             name,
             term_key: crate::term_names::term_key_sym(name),
             effect_only,
+            scope,
             cache_generation: std::sync::atomic::AtomicU64::new(0),
             cache_sym: std::sync::atomic::AtomicU32::new(0),
         }
@@ -252,7 +273,7 @@ impl ClassOperandSite {
 impl Clone for ClassOperandSite {
     /// A copied site starts cold.
     fn clone(&self) -> Self {
-        Self::with(self.name, self.effect_only)
+        Self::with(self.name, self.effect_only, self.scope)
     }
 }
 /// The lazily-taken shared copy of the [`CompiledCode`] that holds this cell.

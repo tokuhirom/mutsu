@@ -14,7 +14,8 @@ impl Encode for ClassOperandSite {
     // Cost: O(1).
     fn encode<E: Encoder>(&self, encoder: &mut E) -> Result<(), EncodeError> {
         self.name.encode(encoder)?;
-        self.effect_only.encode(encoder)
+        self.effect_only.encode(encoder)?;
+        self.scope.encode(encoder)
     }
 }
 
@@ -23,11 +24,13 @@ impl Decode<DecodeCtx> for ClassOperandSite {
     fn decode<D: Decoder<Context = DecodeCtx>>(decoder: &mut D) -> Result<Self, DecodeError> {
         let name = Symbol::decode(decoder)?;
         let effect_only = bool::decode(decoder)?;
-        Ok(if effect_only {
+        let scope = crate::opcode_sites::ClassOperandScope::decode(decoder)?;
+        let site = if effect_only {
             ClassOperandSite::new(name)
         } else {
             ClassOperandSite::term(name)
-        })
+        };
+        Ok(site.in_scope(scope))
     }
 }
 bincode::impl_borrow_decode_with_context!(ClassOperandSite, DecodeCtx);

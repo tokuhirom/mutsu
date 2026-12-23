@@ -42,6 +42,31 @@ impl Compiler {
             .copied()
     }
 
+    /// What the bareword `name`, read in the body of the routine this compiler
+    /// compiled, denotes in its lexical scope, for the routine's TRIR compile:
+    /// the answers `compile_expr` gives a bareword before it falls back to a
+    /// run-time lookup by name. A TRIR body that looked such a name up by name
+    /// read a same-named `constant` of whatever scope called it.
+    // Cost: O(s), s = enclosing lexical scopes.
+    pub(super) fn trir_bareword_term(&self, name: &str) -> crate::trir_compile::BarewordTerm {
+        use crate::trir_compile::BarewordTerm;
+        if let Some(value) = self.constant_value(name) {
+            return BarewordTerm::Known(value.clone());
+        }
+        if self.term_constant_slot(name).is_some()
+            || self.enclosing_sigilless.contains(name)
+            || self.reads_outer_term_constant(name)
+        {
+            return BarewordTerm::Binding;
+        }
+        match self.enclosing_declared_type_at_site(name) {
+            Some(registered) => {
+                BarewordTerm::Known(Value::package(crate::symbol::Symbol::intern(&registered)))
+            }
+            None => BarewordTerm::ByName,
+        }
+    }
+
     /// A lexical type declaration (`my class NAME`, `my role NAME`) shadows a
     /// same-named sigil-less constant of an enclosing scope for the rest of
     /// its block (#11517): stop reading or inlining the constant, and have a
