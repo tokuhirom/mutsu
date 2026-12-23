@@ -1634,6 +1634,44 @@ impl Compiler {
         }
     }
 
+    /// Compile the slice `target` (`$s<a b>`, `%h{*}`) as the list of its
+    /// elements' containers, missing elements included. Emits nothing and
+    /// answers `false` for any other expression, and for a positional slice of
+    /// an array variable, whose receiver opcode hands out the cells itself.
+    // Cost: O(n), n = nodes of `target`.
+    pub(super) fn emit_slice_locations(&mut self, target: &Expr) -> bool {
+        let Expr::Index {
+            target: root,
+            index,
+            is_positional,
+            ..
+        } = target.peel_parens()
+        else {
+            return false;
+        };
+        let holds_elements = match root.as_ref() {
+            Expr::Var(name) => Self::is_plain_lexical_name(name),
+            Expr::HashVar(_) => !*is_positional,
+            Expr::Index { .. } => true,
+            Expr::MethodCall { .. } => !*is_positional && Self::is_accessor_shaped_arg(root),
+            _ => false,
+        };
+        let is_slice = match index.as_ref() {
+            Expr::ArrayVar(_) => true,
+            other => Self::for_index_is_slice(other),
+        };
+        if !holds_elements || !is_slice {
+            return false;
+        }
+        self.compile_slice_loop_root(root);
+        self.compile_subscript_index(index);
+        self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
+            is_positional: *is_positional,
+            raw_list_elem: true,
+        });
+        true
+    }
+
     /// ADR-0067's subscript-receiver producer: swap the just-compiled receiver's
     /// trailing `Index` for [`OpCode::IndexInvocantRef`], so `@a[0].mut` /
     /// `%h<a>.mut` can hand the element's own container to a callee that binds

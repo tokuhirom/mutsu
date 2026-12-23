@@ -878,6 +878,12 @@ impl Interpreter {
                 {
                     return assigned;
                 }
+                // A `BagHash` weight has no cell of its own.
+                if let Some(element) = self.element_reference_call(&target, method, &method_args)
+                    && let Some(assigned) = self.assign_lvalue_container(&element, value.clone())
+                {
+                    return assigned;
+                }
                 let was_lvalue = self.in_lvalue_assignment;
                 self.in_lvalue_assignment = true;
                 let saved_sources = self.dispatch.take_pending_call_arg_sources();

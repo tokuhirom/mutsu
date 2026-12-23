@@ -171,7 +171,7 @@ impl Interpreter {
     /// an undefined element is replaced by a fresh `Array` stored through the
     /// location, and the element's container node is answered.
     // Cost: O(1) for a cell store.
-    fn vivify_element_array(&mut self, element: Value) -> Result<Value, RuntimeError> {
+    pub(super) fn vivify_element_array(&mut self, element: Value) -> Result<Value, RuntimeError> {
         if !element.is_container_ref() && !matches!(element.view(), ValueView::HashEntryRef { .. })
         {
             return Ok(element);

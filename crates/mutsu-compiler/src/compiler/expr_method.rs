@@ -1024,6 +1024,8 @@ impl Compiler {
                     self.compile_expr(target);
                 }
             }
+            _ if Self::method_iterates_receiver_elements(name.resolve().as_str())
+                && self.emit_slice_locations(target) => {}
             _ => self.compile_expr(target),
         }
         // A vivifying method on a public `is rw` attribute accessor
@@ -1326,8 +1328,13 @@ impl Compiler {
             self.code.emit(OpCode::Pop); // discard NEW, keep OLD
             return;
         }
-        self.compile_expr(target);
-        self.mark_trailing_slip_as_cells(target);
+        // `$s<a b>».push(1)` creates the elements that do not exist.
+        if !crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str())
+            || !self.emit_slice_locations(target)
+        {
+            self.compile_expr(target);
+            self.mark_trailing_slip_as_cells(target);
+        }
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.

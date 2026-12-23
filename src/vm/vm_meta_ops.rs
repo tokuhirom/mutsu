@@ -255,6 +255,9 @@ impl Interpreter {
         // and decode its shape once for every pair below.
         let base_op = &op[..op.len() - 1];
         let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
+        // An undefined left element starts as the operator's own value without
+        // arguments, as in `$x ~= "a"`.
+        let identity = crate::token_kind::meta_assign_identity_of(base_op);
         // `X=` / `Z=`: each pair stores the right value itself.
         let plain = base_op.is_empty();
 
@@ -285,7 +288,9 @@ impl Interpreter {
                     let v = if plain {
                         r.clone()
                     } else {
-                        self.eval_infix_shape(op_shape.as_ref(), cell, r)?
+                        let left =
+                            super::vm_arith_ops::seed_meta_assign_identity(cell.clone(), identity)?;
+                        self.eval_infix_shape(op_shape.as_ref(), &left, r)?
                     };
                     *cell = v.clone();
                     results.push(v);
@@ -298,7 +303,11 @@ impl Interpreter {
                 let v = if plain {
                     right_list[i].clone()
                 } else {
-                    self.eval_infix_shape(op_shape.as_ref(), &left_cells[i], &right_list[i])?
+                    let left = super::vm_arith_ops::seed_meta_assign_identity(
+                        left_cells[i].clone(),
+                        identity,
+                    )?;
+                    self.eval_infix_shape(op_shape.as_ref(), &left, &right_list[i])?
                 };
                 left_cells[i] = v.clone();
                 results.push(v);

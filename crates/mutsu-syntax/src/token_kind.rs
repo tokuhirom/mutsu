@@ -67,6 +67,29 @@ pub enum MetaAssignIdentity {
     EmptyBag,
 }
 
+/// What an undefined left element of `X OP=` / `Z OP=` starts as, for the base
+/// operator spelled `op`; `None` when the operator takes the element itself.
+// Cost: O(1).
+pub fn meta_assign_identity_of(op: &str) -> Option<MetaAssignIdentity> {
+    Some(match op {
+        "+" | "-" | "+|" | "+^" => MetaAssignIdentity::Zero,
+        // `infix:<&&>()` is `True`, which hands back the right side as `1` does.
+        "*" | "**" | "&&" | "and" => MetaAssignIdentity::One,
+        "~" => MetaAssignIdentity::EmptyStr,
+        "/" => MetaAssignIdentity::NoZeroArgDiv,
+        "%" => MetaAssignIdentity::NoZeroArgMod,
+        "div" | "mod" => MetaAssignIdentity::TooFewPositionals,
+        "gcd" => MetaAssignIdentity::NoZeroArgGcd,
+        "lcm" => MetaAssignIdentity::NoZeroArgLcm,
+        "+&" => MetaAssignIdentity::AllBits,
+        "+<" => MetaAssignIdentity::NoZeroArgShiftLeft,
+        "+>" => MetaAssignIdentity::NoZeroArgShiftRight,
+        "%%" => MetaAssignIdentity::NoZeroArgDivisible,
+        "x" => MetaAssignIdentity::NoZeroArgRepeat,
+        _ => return None,
+    })
+}
+
 /// The JIT is the only consumer of this conversion pair: the interpreter
 /// matches on the enum directly.
 impl MetaAssignIdentity {

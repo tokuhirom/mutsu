@@ -57,6 +57,7 @@ fn is_meta_assign_undefined(v: &Value) -> bool {
     match v.view() {
         ValueView::Package(_) | ValueView::Nil => true,
         ValueView::ContainerRef(cell) => is_meta_assign_undefined(&cell.lock().unwrap()),
+        ValueView::HashEntryRef { .. } => is_meta_assign_undefined(&v.hash_entry_read()),
         _ => false,
     }
 }
