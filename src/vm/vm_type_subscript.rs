@@ -133,16 +133,18 @@ impl Interpreter {
     fn op_reads_bare_value(&self, code: &CompiledCode, at: usize) -> bool {
         match code.ops.get(at) {
             Some(OpCode::GetBareWord(_) | OpCode::LoadConst(_)) => true,
-            Some(OpCode::GetLocal(slot)) => code.locals.get(*slot as usize).is_some_and(|name| {
-                // A sigilless term, whose slot holds any container itself.
-                name.starts_with('\\')
-                    || matches!(name.as_str(), "self" | "?CLASS" | "?ROLE")
-                    || self.name_is_readonly_binding_for(name, None)
-            }),
+            Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) => {
+                code.locals.get(*slot as usize).is_some_and(|name| {
+                    // A sigilless term, whose slot holds any container itself.
+                    name.starts_with('\\')
+                        || matches!(name.as_str(), "self" | "?CLASS" | "?ROLE")
+                        || self.name_is_readonly_binding_for(name, None)
+                })
+            }
             // An item of a List or a Map in a variable, unless it is a
             // variable's container (`my $l = ($x, 1)`).
             Some(OpCode::Index { .. } | OpCode::IndexInvocantRef { .. }) => {
-                let Some(OpCode::GetLocal(slot)) =
+                let Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) =
                     at.checked_sub(2).and_then(|at| code.ops.get(at))
                 else {
                     return false;

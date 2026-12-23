@@ -237,6 +237,10 @@ pub(crate) struct DispatchState {
     /// from the `Pair(name, Int(slot))` arg-source entries. Set alongside the
     /// names by `decode_arg_sources`, taken with them by the bind.
     pub(crate) call_arg_source_slots: rustc_hash::FxHashMap<crate::symbol::Symbol, u32>,
+    /// The hashes the call being dispatched slips (`f(|%h)`), one per
+    /// `ArgSourceDecode::slip_sources` entry; recorded with the slots above and
+    /// taken by the bind (`vm_slip_hash_sources`).
+    pub(crate) call_slip_hashes: Vec<crate::value::Value>,
     /// One-shot, armed by `call_compiled_closure_in_unit` immediately before
     /// the winner's bind and taken at the bind's entry: this bind may skip the
     /// nominal `type_matches_value` of each plain parameter (the verdict was

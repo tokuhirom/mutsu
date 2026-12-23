@@ -1,6 +1,6 @@
 # ADR-22586: A string EVAL pays for what the snippet touches, not for the whole program
 
-- **Status**: Accepted (maintainer decision 2026-12-18)
+- **Status**: Accepted (maintainer decision 2026-12-18); ADR-23291 replaces the goal of amendment 1
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#22586](https://github.com/tokuhirom/mutsu/issues/22586)
 - **Related**:

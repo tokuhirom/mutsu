@@ -68,6 +68,12 @@ pub(super) fn light_named_slurpy_args_admitted(
     if !plan.named_slurpy {
         return true;
     }
+    // A body that may write an element out of `|%h`, or pass it on, needs the
+    // element's cell (`vm_slip_hash_sources`).
+    let slip_admitted = !cf
+        .param_defs
+        .iter()
+        .any(|pd| pd.elems_exposed || pd.elems_slipped);
     // A variable the call site wraps only where it builds a Pair.
     let written_as_variable = |pos: usize| {
         named_spec.is_some_and(|s| {
@@ -76,7 +82,10 @@ pub(super) fn light_named_slurpy_args_admitted(
                 .any(|e| e.pos as usize == pos && (e.wrap.is_some() || e.readonly))
         }) || arg_sources
             .and_then(|sources| sources.get(pos))
-            .is_some_and(Option::is_some)
+            .and_then(Option::as_deref)
+            .is_some_and(|source| {
+                !(slip_admitted && crate::vm::vm_slip_hash_sources::is_slip_marker(source))
+            })
     };
     leftover_named(plan, args, named_spec).all(|(pos, _, value)| {
         !written_as_variable(pos)
@@ -85,21 +94,23 @@ pub(super) fn light_named_slurpy_args_admitted(
 }
 
 /// The Hash a `*%o` binds for a call [`light_named_slurpy_args_admitted`] let
-/// through. `read_only` makes its values read-only elements
-/// ([`crate::runtime::types::bare_named_values`]).
+/// through. `exposed` (`ParamDef::elems_exposed`) makes the values that are in
+/// no container read-only elements, all of them when the call passes
+/// `all_bare` ([`crate::runtime::types::bare_named_entries`]).
 // Cost: O(a * (s + p)) as `leftover_named`.
 pub(super) fn light_named_slurpy_value(
     plan: &NamedCallPlan,
     args: &[Value],
     named_spec: Option<&NamedArgsSpec>,
-    read_only: bool,
+    exposed: bool,
+    all_bare: bool,
 ) -> Value {
     let mut items = crate::value::ValueMap::default();
     for (_, key, value) in leftover_named(plan, args, named_spec) {
         items.insert(key.to_string(), value.clone());
     }
-    if read_only {
-        crate::runtime::types::bare_named_values(&mut items);
+    if exposed {
+        crate::runtime::types::bare_named_entries(&mut items, all_bare);
     }
     Value::hash_bare_values(items)
 }

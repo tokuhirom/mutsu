@@ -867,7 +867,7 @@ impl Interpreter {
             ) && !name.starts_with('@')
                 && !name.starts_with('%')
                 && let Some(token) = current.as_ref()
-                && let Some(terminal) = token.hash_entry_terminal()
+                && let Some(terminal) = self.entry_terminal(token)?
             {
                 let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                 let cell_val = Value::container_ref(cell);

@@ -17,11 +17,12 @@ impl Interpreter {
     ) {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let sym = local_idx.and_then(|idx| code.locals_sym.get(idx as usize).copied());
-        self.exec_get_scalar_container_named(name, local_idx, sym);
+        self.exec_get_scalar_container_named(code, name, local_idx, sym);
     }
 
     fn exec_get_scalar_container_named(
         &mut self,
+        code: &CompiledCode,
         name: &str,
         local_idx: Option<u32>,
         sym: Option<Symbol>,
@@ -40,8 +41,12 @@ impl Interpreter {
                 .or_else(|| self.get_env_with_main_alias(name))
         }
         .unwrap_or(Value::NIL);
-        let cell = if current.is_container_ref() {
+        let fresh = !current.is_container_ref();
+        let cell = if !fresh {
             current
+        } else if name != "_" && self.name_is_readonly_binding_for(name, sym) {
+            // A read-only parameter's container refuses a store through it.
+            Self::readonly_param_cell(current)
         } else {
             current.into_container_ref()
         };
@@ -51,6 +56,11 @@ impl Interpreter {
             self.set_env_with_main_alias_sym(name, sym, cell.clone());
         } else {
             self.set_env_with_main_alias(name, cell.clone());
+        }
+        // A store through the container obeys the variable's declared type
+        // (`my Int $s; $s[0].push(1)`, #23276).
+        if fresh && name != "_" {
+            self.register_slot_cell_constraint(code, local_idx, &cell, name);
         }
         self.stack.push(cell);
     }
@@ -221,6 +231,20 @@ impl Interpreter {
         self.exec_get_local_op_inner(code, idx, false)
     }
 
+    /// Whether an element of a `$` variable holding `held` can be created
+    /// later: `held` is a type object whose subscripts are `Any`'s own.
+    // Cost: O(1) amortized (memoized method lookups).
+    fn roots_deferred_element(&mut self, held: &Value) -> bool {
+        let ValueView::Package(name) = held.view() else {
+            return false;
+        };
+        held.is_any_type_object()
+            || (name != crate::sym!("Mu")
+                && !["AT-KEY", "AT-POS"]
+                    .iter()
+                    .any(|at| self.has_user_method(name.as_str(), at)))
+    }
+
     /// `OpCode::GetLocalDeferred`: `GetLocal` that keeps a deferred
     /// `HashEntryRef` bind token unresolved (see the opcode's doc).
     pub(super) fn exec_get_local_deferred_op(
@@ -237,20 +261,27 @@ impl Interpreter {
         if self
             .locals
             .get(slot)
-            .is_some_and(crate::value::Value::is_any_type_object)
+            .cloned()
+            .is_some_and(|held| self.roots_deferred_element(&held))
             && let Some(name) = code.locals.get(slot)
             && crate::env::is_user_variable_key(name)
             && !name.starts_with(['@', '%', '&', '\\'])
             && !code.state_locals.iter().any(|(s, _)| *s == slot)
             && !code.our_locals.iter().any(|(s, _)| *s == slot)
             && !self.type_constrained_unboxable(name)
-            && loan_env!(self, var_type_constraint(name)).is_none()
+            && loan_env!(self, var_type_constraint(name)).is_some()
+                == !self.locals[slot].is_any_type_object()
         {
             let sym = code.locals_sym.get(slot).copied();
-            self.exec_get_scalar_container_named(name, Some(idx), sym);
+            self.exec_get_scalar_container_named(code, name, Some(idx), sym);
             return Ok(());
         }
-        self.exec_get_local_op_inner(code, idx, true)
+        // A variable bound to a value (`my $b := Int`) has no container for a
+        // later store to fill.
+        let bound_to_value = self.locals.get(slot).is_some_and(|held| {
+            matches!(held.view(), ValueView::ContainerRef(cell) if cell.readonly_kind().is_some())
+        });
+        self.exec_get_local_op_inner(code, idx, !bound_to_value)
     }
 
     /// The contract of `GetLocal`'s scalar fast path, restated as debug-build
@@ -315,7 +346,7 @@ impl Interpreter {
         {
             let name = code.locals[idx].as_str();
             let sym = code.locals_sym.get(idx).copied();
-            self.exec_get_scalar_container_named(name, Some(idx as u32), sym);
+            self.exec_get_scalar_container_named(code, name, Some(idx as u32), sym);
             return Ok(());
         }
         // A sigilless parameter can share its canonical name with an enclosing
