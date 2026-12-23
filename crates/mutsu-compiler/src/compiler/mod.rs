@@ -2178,14 +2178,19 @@ pub struct Compiler {
     /// compilers, not copied (`enclosing_names`).
     enclosing_local_names: enclosing_names::EnclosingNames,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
-    /// block that reads it (a `block_param`), not a declared one.
+    /// block that reads it, not a declared one, and no read of it has been
+    /// compiled yet. rakudo declares the implicit `@_` where it first reads
+    /// one: a nested block before that point gets its own, a later one reads
+    /// this code's.
     implicit_underscore: bool,
     /// [`Self::implicit_underscore`] for `%_`.
     implicit_named_underscore: bool,
-    /// The nearest enclosing code that declares `@_` got it implicitly
-    /// ([`Self::implicit_underscore`]): a nested block's own `@_` read is then
-    /// not that code's (#13990), as rakudo gives the implicit `@_` to the
-    /// innermost block that reads it.
+    /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
+    /// written out: taken by `compile_closure_body_of_kind`.
+    next_body_is_pointy: bool,
+    /// [`Self::implicit_underscore`] of the nearest enclosing code that
+    /// declares `@_`: a nested block's own `@_` read is then not that code's
+    /// (#13990).
     enclosing_underscore_implicit: bool,
     /// [`Self::enclosing_underscore_implicit`] for `%_`.
     enclosing_named_underscore_implicit: bool,
@@ -2639,6 +2644,7 @@ impl Compiler {
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             implicit_underscore: false,
             implicit_named_underscore: false,
+            next_body_is_pointy: false,
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
