@@ -294,6 +294,7 @@ impl Compiler {
         is_hidden_from_backtrace: bool,
         deprecated_info: Option<(String, String, String, String)>,
     ) -> Option<crate::symbol::Symbol> {
+        let outer_args = std::mem::take(&mut self.next_body_outer_args);
         // A parameter type naming a `constant T = Type` alias is its target
         // (#13728); the compiled function's own signature carries it too, so
         // the binder and the call-site checks judge the target (#21605).
@@ -344,6 +345,9 @@ impl Compiler {
         // A method body carries the synthetic `?CLASS` parameter injected by the
         // MethodDecl lowering. Methods always provide an implicit `*%_` / `*@_`
         // slurpy, so `%_` / `@_` are valid lexicals anywhere in the body.
+        // Its `%_` is a variable around a sub that reads it only from nested
+        // blocks (`RoutineSpans::outer_args`).
+        sub_compiler.outer_named_args = outer_args.hash;
         sub_compiler.lexically_in_method = params.iter().any(|p| p == "?CLASS");
         // Propagate last_source_line so the sub body knows which line
         // the sub was defined at (for backtraces).
@@ -430,11 +434,11 @@ impl Compiler {
         // its variable, as in an anonymous routine.
         if params.is_empty() && param_defs.is_empty() {
             let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
-            if positional {
+            if positional && !outer_args.array {
                 sub_compiler.declare_param("@_");
                 sub_compiler.implicit_underscore = true;
             }
-            if named {
+            if named && !outer_args.hash {
                 sub_compiler.declare_param("%_");
                 sub_compiler.implicit_named_underscore = true;
             }
@@ -1651,7 +1655,8 @@ impl Compiler {
                     .any(|pd| pd.name == name && pd.block_param)
         };
         sub_compiler.implicit_underscore = implicit("@_");
-        sub_compiler.implicit_named_underscore = implicit("%_");
+        sub_compiler.implicit_named_underscore =
+            implicit("%_") || std::mem::take(&mut self.next_body_has_method_hash);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
         sub_compiler.routine_top_stmt = is_routine;

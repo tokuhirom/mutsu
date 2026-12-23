@@ -255,6 +255,10 @@ impl Compiler {
             "?ROLE".to_string(),
         ];
         method_params.extend(effective_params.iter().cloned());
+        method_compiler.next_body_has_method_hash =
+            crate::method_signature_shared::effective_method_param_defs(param_defs, is_hidden)
+                .len()
+                > param_defs.len();
         let mut cc = method_compiler.compile_method_closure_body(
             &method_params,
             &effective_param_defs,

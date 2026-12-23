@@ -280,6 +280,12 @@ impl Compiler {
                     && self.enclosing_local_names.contains("@_")
                     && !self.enclosing_underscore_implicit
                 {
+                    if (self.is_routine || self.enclosing_args_past_routine)
+                        && let Some(depth) = self.outers_declaring_depth("@_")
+                        && self.emit_enclosing_frame_capture("@_", depth)
+                    {
+                        return;
+                    }
                     self.emit_outers_var_access("@_".to_string());
                     return;
                 }
