@@ -253,6 +253,13 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        if kind == SubscriptKind::Associative
+            && let Some(target) = slot
+                .and_then(|s| self.locals.get(s as usize).cloned())
+                .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
+        {
+            self.refuse_keyless_delete(&target)?;
+        }
         // A whole-container `:=` bound variable (`my %g := %h`) holds a shared
         // `ContainerRef` cell. The delete logic operates on plain Hash/Array
         // values read from env, so temporarily unwrap the cell's inner container
@@ -856,6 +863,9 @@ impl Interpreter {
         {
             self.stack.push(answer);
             return Ok(());
+        }
+        if kind == SubscriptKind::Associative {
+            self.refuse_keyless_delete(&target)?;
         }
         if matches!(target.view(), ValueView::Array(..))
             && crate::vm::vm_var_ops::is_type_object_index(&idx)

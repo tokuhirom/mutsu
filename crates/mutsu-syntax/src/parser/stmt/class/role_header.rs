@@ -13,7 +13,9 @@ pub(super) struct Header {
     pub written: Vec<RoutineTrait>,
 }
 
-pub(super) fn parse(mut rest: &str) -> PResult<'_, Header> {
+/// The clauses of a header at `rest`, after the role's name (`declared`).
+// Cost: O(n), n = length of the header.
+pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header> {
     // (name, bracket args, came-from-`is`). The third element keeps the
     // declarator: `role R is Unknown` is a custom `trait_mod:<is>` trait,
     // `role R does Unknown` is a typo, and the runtime cannot tell them apart
@@ -79,7 +81,9 @@ pub(super) fn parse(mut rest: &str) -> PResult<'_, Header> {
                 rest = r;
             } else if trait_name == "rw" {
                 super::class_decl::note_is(&mut written, &trait_name, None);
-                role_is_rw = true;
+                if std::mem::replace(&mut role_is_rw, true) {
+                    crate::parser::stmt::decl::warn_duplicate_trait("rw", declared);
+                }
                 let r = skip_balanced_parens(r);
                 let (r, _) = ws(r)?;
                 rest = r;

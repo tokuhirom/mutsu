@@ -6,7 +6,7 @@ my %h = a => { b => 42 };
 is %h.{"a"}{"b"}, 42, '.{...} indexes hashes';
 
 my @a = [10, 20, 30];
-is @a.{1}, 20, '.{...} indexes arrays';
+ok @a.{1} ~~ Failure, '.{...} on an array is a Failure: it has no keys';
 
 my $hash = { a => { b => { c => 7 } } };
 sub walk (Hash $h, Str $k) { $h.{$k} }

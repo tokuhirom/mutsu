@@ -87,6 +87,11 @@ impl Compiler {
             Stmt::Block(inner) | crate::ast::sequence!(inner) => {
                 // A tail block with ENTER/LEAVE/... phasers must run them through a
                 // real `BlockScope` rather than being inlined (which drops them).
+                // A genuine `{ ... }` is re-cloned on every run of the enclosing
+                // block, so its `state` restarts.
+                let state_reset = matches!(stmt, Stmt::Block(_))
+                    .then(|| self.emit_nested_block_state_reset(inner))
+                    .flatten();
                 if Self::needs_phaser_block_scope(inner) {
                     // Only a genuine `{ ... }` is a lexical scope for the
                     // `X::Dynamic::Postdeclaration` bookkeeping.
@@ -108,6 +113,7 @@ impl Compiler {
                 } else {
                     self.compile_block_inline(inner);
                 }
+                self.patch_nested_block_state_reset(state_reset);
                 true
             }
             // `BEGIN` runs at compile time but is still an ordinary
@@ -229,19 +235,11 @@ impl Compiler {
     }
 
     pub(super) fn compile_bare_block_inline(&mut self, stmts: &[Stmt]) {
-        // A genuine source `{ … }` in tail (value) position is still a block
-        // literal re-cloned every time its enclosing block runs, so its own
-        // `state` restarts per execution — the statement-position arm gets this
-        // from `Stmt::Block`, this flattened one needs its own
-        // `OpCode::ResetStateLocals` (`sub f { { state $c = 0; say $c++ } }`
-        // says `0` on every call).
-        let state_reset = self.emit_nested_block_state_reset(stmts);
         self.code.emit(OpCode::PushBlockFrame);
         let top = self.enter_inner_block_if(true);
         self.compile_tail_block_inline(stmts);
         self.routine_top_stmt = top;
         self.code.emit(OpCode::PopBlockFrame);
-        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// Compile the body of a tail-position bare block inline, leaving its value
@@ -257,8 +255,14 @@ impl Compiler {
     /// would register it for the rest of the enclosing closure's caller --
     /// `st { { multi infix:<+>(A, Int) {...} } }` left the candidate behind,
     /// and a sibling block's same-signature `multi` was then ambiguous.
+    ///
+    /// The block is a literal its enclosing block re-clones on every run, so its
+    /// own `state` restarts per execution, as the statement-position
+    /// `Stmt::Block` arm does it (`sub f { { state $c = 0; say $c++ } }` says
+    /// `0` on every call): see `OpCode::ResetStateLocals`.
     // Cost: O(n), n = size of the block body.
     pub(super) fn compile_tail_block_inline(&mut self, stmts: &[Stmt]) {
+        let state_reset = self.emit_nested_block_state_reset(stmts);
         if (Self::body_has_toplevel_when(stmts) || Self::stmts_declare_routines(stmts))
             && !Self::has_catch_or_control(stmts)
         {
@@ -266,6 +270,7 @@ impl Compiler {
         } else {
             self.compile_block_inline(stmts);
         }
+        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// [`Compiler::compile_bare_block_inline`]'s twin for a tail block that
@@ -274,28 +279,30 @@ impl Compiler {
     /// a genuine source `{ … }` its enclosing block re-clones on every run, so
     /// its own `state` restarts per execution just the same.
     ///
-    /// The `ResetStateLocals` bracket has to live here, at the call site, rather
-    /// than inside [`Compiler::compile_phaser_block_scope`]: that function is
+    /// The `ResetStateLocals` bracket lives in
+    /// [`Self::compile_real_phaser_block_scope`] rather than inside [`Compiler::compile_phaser_block_scope`]: that function is
     /// shared with `if`/`unless` branches, and a postfix statement modifier
     /// introduces no block at all, so its `state` must NOT restart — the
     /// distinction [`Compiler::emit_branch_state_reset`] exists to make.
     /// Bracketing unconditionally would break those callers.
     pub(super) fn compile_phaser_block_literal_inline(&mut self, stmts: &[Stmt]) {
-        let state_reset = self.emit_nested_block_state_reset(stmts);
         let top = self.enter_inner_block_if(true);
         self.compile_real_phaser_block_scope(stmts);
         self.routine_top_stmt = top;
-        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// [`Compiler::compile_phaser_block_scope`] for a genuine source `{ ... }`
     /// in tail position: a lexical scope, so a `my $*x` inside it must not
     /// see an earlier read of `$*x` in the enclosing block as a
-    /// postdeclaration (`X::Dynamic::Postdeclaration`).
+    /// postdeclaration (`X::Dynamic::Postdeclaration`). Its own `state`
+    /// restarts per execution, as for [`Self::compile_tail_block_inline`].
+    // Cost: O(n), n = size of the block body.
     pub(super) fn compile_real_phaser_block_scope(&mut self, stmts: &[Stmt]) {
+        let state_reset = self.emit_nested_block_state_reset(stmts);
         let saved = self.push_dynamic_scope_lexical();
         self.compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
         self.pop_dynamic_scope_lexical(saved);
+        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// Compile a block inline (for blocks without placeholders).

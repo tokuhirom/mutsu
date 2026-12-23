@@ -243,6 +243,7 @@ impl Interpreter {
             | OpCode::MakeRangeExclStart
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)
+            | OpCode::MakeRealArrayOfVar { .. }
             | OpCode::Note(..)
             | OpCode::NqpAttrC(..)
             | OpCode::NqpCreateC(..)

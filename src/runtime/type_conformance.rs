@@ -262,7 +262,8 @@ impl Interpreter {
             return Some(true);
         }
         if sup_special == Special::Any {
-            return Some(sub_special != Special::Mu);
+            // `Junction` is a `Mu` that is no `Any`.
+            return Some(sub_special != Special::Mu && sub != crate::sym!("Junction"));
         }
         if sub_special != Special::None {
             return Some(false);

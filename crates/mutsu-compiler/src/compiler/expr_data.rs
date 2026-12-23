@@ -572,7 +572,14 @@ impl Compiler {
                     // hash/array values held in scalars are not flattened.
                     // HashVar and ArrayVar (% and @ sigiled) SHOULD flatten.
                     let should_not_flatten = matches!(&elems[0], Expr::Var(_) | Expr::Itemize(_));
-                    if should_not_flatten {
+                    if let Expr::Var(name) = &elems[0]
+                        && !name.starts_with('=')
+                        && !Self::is_desugar_temp_name(name)
+                    {
+                        let name_idx = s.code.add_constant(Value::str(name.clone()));
+                        let slot = s.local_map.get(name).copied();
+                        s.code.emit(OpCode::MakeRealArrayOfVar { name_idx, slot });
+                    } else if should_not_flatten {
                         s.code.emit(OpCode::MakeRealArrayNoFlatten(1));
                     } else {
                         s.code.emit(OpCode::MakeRealArray(1));
