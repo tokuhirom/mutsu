@@ -1349,7 +1349,7 @@ impl crate::runtime::type_state::TypeState {
         base == "UInt" || self.registry().subsets.contains_key(base)
     }
 
-    fn dispatch_subset_chain_base<'a>(&self, base: &'a str) -> std::borrow::Cow<'a, str> {
+    pub(crate) fn dispatch_subset_chain_base<'a>(&self, base: &'a str) -> std::borrow::Cow<'a, str> {
         use std::borrow::Cow;
         // `UInt` is `subset UInt of Int where * >= 0` in rakudo, but mutsu
         // implements it as a type-matching special case rather than a registry
