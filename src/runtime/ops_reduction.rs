@@ -283,32 +283,7 @@ impl Interpreter {
                     Ok(Value::NIL)
                 }
             }
-            "minmax" => {
-                // Extract (lo, hi) bounds from each operand via the single shared
-                // helper (handles Range / Array-Seq / scalar, recursing into
-                // elements) so this logic is not duplicated with the VM.
-                let (left_lo, left_hi) = crate::vm::vm_misc_ops::minmax_bounds_of_value(left);
-                let (right_lo, right_hi) = crate::vm::vm_misc_ops::minmax_bounds_of_value(right);
-                let lo = if crate::runtime::compare_values(&left_lo, &right_lo) <= 0 {
-                    left_lo
-                } else {
-                    right_lo
-                };
-                let hi = if crate::runtime::compare_values(&left_hi, &right_hi) >= 0 {
-                    left_hi
-                } else {
-                    right_hi
-                };
-                // Return Range(lo,hi) when both bounds are integers (matches
-                // Raku's behavior where `1..3 eqv 1..3` uses the integer Range
-                // type), otherwise use GenericRange for non-integer bounds.
-                Ok(match (lo.view(), hi.view()) {
-                    (ValueView::Int(l), ValueView::Int(h)) => {
-                        crate::builtins::arith::range::int_range(l, h, false, false)
-                    }
-                    _ => Value::generic_range(lo, hi, false, false),
-                })
-            }
+            "minmax" => crate::runtime::minmax_bounds::minmax_of([left, right].into_iter()),
             "min" => {
                 // Undefined (Any/Nil/type-object) acts as Inf for min
                 let left_undef = !crate::runtime::types::value_is_defined(left);

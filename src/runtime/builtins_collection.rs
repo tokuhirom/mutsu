@@ -2,16 +2,6 @@ use super::*;
 use crate::value::ValueMap;
 use std::collections::HashMap as StdHashMap;
 
-/// Public wrapper for `collect_minmax_candidates` usable from builtins crate.
-pub(crate) fn collect_minmax_candidates_pub(value: &Value, out: &mut Vec<Value>) {
-    crate::runtime::builtins_collection_minmax::collect_minmax_candidates(value, out);
-}
-
-/// Public wrapper for `make_inclusive_range_value` usable from builtins crate.
-pub(crate) fn make_inclusive_range_pub(left: Value, right: Value) -> Value {
-    crate::runtime::builtins_collection_minmax::make_inclusive_range_value(left, right)
-}
-
 /// Format the result of `first()` according to adverb flags (:k, :kv, :p).
 pub(crate) fn format_first_result(
     idx: usize,

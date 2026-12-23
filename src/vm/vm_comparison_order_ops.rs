@@ -9,6 +9,22 @@ use super::*;
 use crate::value::SeqTaken;
 use std::sync::Arc;
 
+/// The key and the value of a `Pair`.
+// Cost: O(k), k = length of a string key.
+fn pair_parts(value: &Value) -> Option<(Value, Value)> {
+    match value.view() {
+        ValueView::Pair(key, value) => Some((Value::str(key.to_string()), value.clone())),
+        ValueView::ValuePair(key, value) => Some((key.clone(), value.clone())),
+        _ => None,
+    }
+}
+
+/// Whether the container `value`, or `value` itself, holds a type object.
+// Cost: O(1).
+fn holds_undefined(value: &Value) -> bool {
+    crate::vm::vm_undefined_operands::is_undefined_operand(&value.deref_container())
+}
+
 impl Interpreter {
     /// Coerce both operands of a string comparator (`eq`/`ne`/`lt`/`gt`/`le`/
     /// `ge`) through a user-defined `Str`/`Stringy` method when present, so an
@@ -31,15 +47,20 @@ impl Interpreter {
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
         // from pulling the sequence merely to compare two strings.
+        let [left_name, right_name] = if left.is_package_value() || right.is_package_value() {
+            self.numeric_operand_var_names()
+        } else {
+            [None, None]
+        };
         let left = if lazy_compare_placeholder(&left) {
             Value::str_from("...")
         } else {
-            self.coerce_stringy_operand(left)?
+            self.coerce_stringy_operand_named(left, left_name.as_deref())?
         };
         let right = if lazy_compare_placeholder(&right) {
             Value::str_from("...")
         } else {
-            self.coerce_stringy_operand(right)?
+            self.coerce_stringy_operand_named(right, right_name.as_deref())?
         };
         // The utf8 decode is a property of the PAIR, not of either operand on
         // its own. Rakudo's comparators have a `(Blob:D, Blob:D)` candidate that
@@ -315,11 +336,27 @@ impl Interpreter {
         if let Some(ord) = self.instance_range_cmp(&left, &right)? {
             return Ok(runtime::make_order(ord));
         }
+        // Two Pairs compare their keys, then their values, with `cmp`: the same
+        // holds for an undefined value.
+        if let (Some((a_key, a_value)), Some((b_key, b_value))) =
+            (pair_parts(&left), pair_parts(&right))
+            && (holds_undefined(&a_value) || holds_undefined(&b_value))
+        {
+            let by_key = self.cmp_value(a_key, b_key)?;
+            if runtime::methods_collection_ops::sort::sort_result_to_ordering(&by_key)
+                != std::cmp::Ordering::Equal
+            {
+                return Ok(by_key);
+            }
+            return self.cmp_value(a_value.deref_container(), b_value.deref_container());
+        }
         // Two lists compare element by element with `cmp`, which warns about an
         // undefined element; the pure order below cannot.
         if let (Some(a), Some(b)) = (get_list_elements(&left), get_list_elements(&right))
             && a.iter().chain(b).any(|item| {
-                crate::vm::vm_undefined_operands::is_undefined_operand(&item.deref_container())
+                let item = item.deref_container();
+                crate::vm::vm_undefined_operands::is_undefined_operand(&item)
+                    || pair_parts(&item).is_some_and(|(_, value)| holds_undefined(&value))
             })
         {
             for (a, b) in a.iter().zip(b) {

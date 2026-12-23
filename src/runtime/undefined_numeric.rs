@@ -574,6 +574,12 @@ impl Interpreter {
         if !numifies {
             return Some(Err(routine_no_match(name, args)));
         }
-        Some(self.numify_then_call(first, name, rest))
+        // The call site noted its argument's name when the candidate numifies
+        // the container; a numeric type's own coercion reads the value.
+        let operand = if is_number { None } else { self.noted_operand_name() };
+        Some(
+            self.numify_undefined_operand(first.clone(), "Numeric", operand)
+                .and_then(|number| self.call_method_with_values(number, name, rest.to_vec())),
+        )
     }
 }

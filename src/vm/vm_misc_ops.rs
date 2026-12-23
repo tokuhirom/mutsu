@@ -96,62 +96,6 @@ pub(super) fn is_parameterized_core_type(name: &str) -> bool {
     false
 }
 
-/// Compute the (lo, hi) bounds of a value for use in `minmax` reduction.
-/// For scalars: returns (v, v).
-/// For arrays/lists: returns (min_element, max_element), recursing into elements.
-/// For ranges: returns (start, end).
-///
-/// Single authoritative impl shared by the Interpreter's `minmax` reduction and the
-/// interpreter's `apply_reduction_op` `minmax` arm (which delegates here).
-pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
-    match v.view() {
-        ValueView::Range(a, b)
-        | ValueView::RangeExcl(a, b)
-        | ValueView::RangeExclStart(a, b)
-        | ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b)),
-        ValueView::GenericRange { start, end, .. } => ((**start).clone(), (**end).clone()),
-        ValueView::Array(items, _) => {
-            if items.is_empty() {
-                (Value::NIL, Value::NIL)
-            } else {
-                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
-                for item in items.iter().skip(1) {
-                    let (item_lo, item_hi) = minmax_bounds_of_value(item);
-                    if crate::runtime::compare_values(&item_lo, &lo) < 0 {
-                        lo = item_lo;
-                    }
-                    if crate::runtime::compare_values(&item_hi, &hi) > 0 {
-                        hi = item_hi;
-                    }
-                }
-                (lo, hi)
-            }
-        }
-        ValueView::Seq(items) => {
-            if items.is_empty() {
-                (Value::NIL, Value::NIL)
-            } else {
-                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
-                for item in items.iter().skip(1) {
-                    let (item_lo, item_hi) = minmax_bounds_of_value(item);
-                    if crate::runtime::compare_values(&item_lo, &lo) < 0 {
-                        lo = item_lo;
-                    }
-                    if crate::runtime::compare_values(&item_hi, &hi) > 0 {
-                        hi = item_hi;
-                    }
-                }
-                (lo, hi)
-            }
-        }
-        // An undefined value takes no part: the bounds of an empty list.
-        _ if super::vm_undefined_operands::is_undefined_operand(v) => {
-            (Value::num(f64::INFINITY), Value::num(f64::NEG_INFINITY))
-        }
-        _ => (v.clone(), v.clone()),
-    }
-}
-
 impl Interpreter {
     pub(super) fn reduction_op_associativity(&self, op: &str) -> ReductionAssoc {
         let names = crate::compiled_operator::infix_names(op);

@@ -3770,13 +3770,13 @@ impl Interpreter {
             // Cost: O(p), p = common prefix; O(1) when the lengths differ (see
             // exec_str_eq_op).
             OpCode::StrEq => {
-                self.exec_str_eq_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_eq_op())?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) when the lengths differ (see
             // exec_str_ne_op).
             OpCode::StrNe => {
-                self.exec_str_ne_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_ne_op())?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix; O(1) when the lengths differ, as
@@ -3797,22 +3797,22 @@ impl Interpreter {
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrLt => {
-                self.exec_str_cmp_op(StrCmp::Lt)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Lt))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrGt => {
-                self.exec_str_cmp_op(StrCmp::Gt)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Gt))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrLe => {
-                self.exec_str_cmp_op(StrCmp::Le)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Le))?;
                 *ip += 1;
             }
             // Cost: O(p), p = common prefix (see str_cmp_values).
             OpCode::StrGe => {
-                self.exec_str_cmp_op(StrCmp::Ge)?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_str_cmp_op(StrCmp::Ge))?;
                 *ip += 1;
             }
 
@@ -3837,7 +3837,7 @@ impl Interpreter {
             // compared with a list is expanded, O(r)); O(p) for Str operands,
             // p = common prefix (borrowed in spaceship_ordering).
             OpCode::Cmp => {
-                self.exec_cmp_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_cmp_op())?;
                 *ip += 1;
             }
             // Cost: O(n1 + n2), n = chars of each operand (stringified, then
@@ -3854,7 +3854,7 @@ impl Interpreter {
             }
             // Cost: O(p), p = common prefix (see exec_leg_op).
             OpCode::Leg => {
-                self.exec_leg_op()?;
+                self.with_named_operands_site(code, *ip, |vm| vm.exec_leg_op())?;
                 *ip += 1;
             }
 
