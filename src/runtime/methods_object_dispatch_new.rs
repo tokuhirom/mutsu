@@ -1759,7 +1759,7 @@ impl Interpreter {
                 {
                     let elems =
                         self.types.positional_new_onearg_spread(class_key, positional_ctor_args.clone());
-                    let storage = self.types.positional_base_storage(class_key, elems);
+                    let storage = self.positional_subclass_storage(class_key, elems)?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
                 super::seed_native_subclass_payloads(
@@ -2235,7 +2235,7 @@ impl Interpreter {
                     .any(|n| *n == crate::sym!("Array") || *n == crate::sym!("List"))
                     && !attrs.contains_key(crate::symbol::wk::array_storage())
                 {
-                    let storage = self.types.positional_base_storage(class_key, Vec::new());
+                    let storage = self.positional_subclass_storage(class_key, Vec::new())?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
                 // If the class inherits from Hash or Map, add backing storage
@@ -2289,17 +2289,7 @@ impl Interpreter {
                             attrs.remove(k.as_str());
                         }
                     }
-                    // A parameterized Hash parent (`is Hash[V, K]`) types the
-                    // storage: it is built by that type's own constructor, so an
-                    // object hash keeps its keys' identity (#20753).
-                    let typed_base = self.types.class_mro(class_key).iter().copied().find(|n| {
-                        let n = n.as_str();
-                        n.starts_with("Hash[") && n.ends_with(']')
-                    });
-                    let storage = match typed_base {
-                        Some(typed) => self.dispatch_new(Value::package(typed), hash_args)?,
-                        None => self.associative_base_storage(class_key, hash_args),
-                    };
+                    let storage = self.associative_subclass_storage(class_key, hash_args)?;
                     attrs.insert("__mutsu_hash_storage".to_string(), storage);
                 }
                 // Tag typed `@`/`%` attributes (`has Int @.nums`) with

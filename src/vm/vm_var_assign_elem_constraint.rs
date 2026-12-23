@@ -41,4 +41,17 @@ impl Interpreter {
         }
         Some(info.value_type)
     }
+
+    /// The element type a store through a sigilless name is checked against:
+    /// the name is the bound container itself, which carries its own.
+    // Cost: O(1).
+    pub(crate) fn bound_container_element_constraint(
+        &self,
+        container: Option<&Value>,
+    ) -> Option<String> {
+        let container =
+            container.filter(|c| matches!(c.view(), ValueView::Array(..) | ValueView::Hash(..)))?;
+        let info = self.types.container_type_metadata(container)?;
+        Some(info.value_type).filter(|ty| !matches!(ty.as_str(), "" | "Any" | "Mu"))
+    }
 }
