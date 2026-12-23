@@ -299,7 +299,10 @@ impl Interpreter {
                         .and_then(|orig| orig.get(key))
                         .cloned()
                         .unwrap_or_else(|| try_reconstruct_typed_key(key, &target_type));
-                    if !loan_env!(self, type_matches_value(&target_type, &key_as_typed_value)) {
+                    if !loan_env!(
+                        self,
+                        declared_type_matches(&target_type, &key_as_typed_value)
+                    ) {
                         return Err(self.typecheck_binding_parameter_failure(
                             "key",
                             constraint,
@@ -325,7 +328,7 @@ impl Interpreter {
                     } else {
                         let target_type =
                             coercion_target(constraint).unwrap_or_else(|| constraint.clone());
-                        let coerced = if self.type_matches_value_checked(&target_type, val)? {
+                        let coerced = if self.declared_type_accepts(&target_type, val)? {
                             val.clone()
                         } else {
                             loan_env!(
@@ -333,7 +336,7 @@ impl Interpreter {
                                 try_coerce_value_for_constraint(constraint, val.clone())
                             )?
                         };
-                        if !self.type_matches_value_checked(&target_type, &coerced)? {
+                        if !self.declared_type_accepts(&target_type, &coerced)? {
                             return Err(self.type_check_element_failure(var_name, constraint, val));
                         }
                         coerced
@@ -516,7 +519,7 @@ impl Interpreter {
             // A plain type constraint (e.g. `Array`) must type-check elements
             // strictly without coercing scalars into containers.
             let is_coercion = coercion_target(constraint).is_some();
-            let coerced = if self.type_matches_value(&target_type, item) {
+            let coerced = if self.declared_type_matches(&target_type, item) {
                 item.clone()
             } else if target_type == "Array" {
                 match item.view() {
@@ -548,7 +551,7 @@ impl Interpreter {
                     try_coerce_value_for_constraint(constraint, item.clone())
                 )?
             };
-            if !self.type_matches_value_checked(&target_type, &coerced)? {
+            if !self.declared_type_accepts(&target_type, &coerced)? {
                 return Err(self.type_check_element_failure(var_name, constraint, item));
             }
             // Wrap/check native integer overflow for native typed arrays
@@ -975,7 +978,7 @@ impl Interpreter {
             {
                 return Ok(());
             }
-            if !new_val.is_nil() && !self.type_matches_value_checked(&constraint, new_val)? {
+            if !new_val.is_nil() && !self.declared_type_accepts(&constraint, new_val)? {
                 let display = if name.starts_with('$') {
                     name.to_string()
                 } else {
@@ -1058,7 +1061,7 @@ impl Interpreter {
             && !(matches!(new_val.view(), ValueView::Int(_))
                 && (constraint == "Int"
                     || crate::runtime::native_types::is_native_int_type(constraint)))
-            && !self.type_matches_value_checked(constraint, &new_val)?
+            && !self.declared_type_accepts(constraint, &new_val)?
         {
             return Err(self.typecheck_assignment_failure(constraint, &new_val, None));
         }

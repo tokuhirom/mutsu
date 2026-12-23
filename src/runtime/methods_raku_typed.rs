@@ -32,7 +32,7 @@ impl Interpreter {
             && info.value_type != "Mu"
         {
             let type_prefix = if let Some(ref dt) = info.declared_type {
-                dt.clone()
+                crate::value::type_arg_display_name(dt).into_owned()
             } else if crate::runtime::native_types::is_native_array_element_type(&info.value_type) {
                 // Only a native element type is the lowercase `array[int]`;
                 // a boxed one is `Array[Int]` (`my Int @a[3]`).
@@ -99,7 +99,9 @@ impl Interpreter {
             // under `Array[T]`, as rakudo's `Array.raku` names the typed
             // container, not the subclass.
             let type_name = match info.declared_type {
-                Some(dt) if dt.starts_with("Array[") || dt.starts_with("array[") => dt,
+                Some(dt) if dt.starts_with("Array[") || dt.starts_with("array[") => {
+                    crate::value::type_arg_display_name(&dt).into_owned()
+                }
                 _ => format!(
                     "Array[{}]",
                     crate::value::type_arg_display_name(&info.value_type)

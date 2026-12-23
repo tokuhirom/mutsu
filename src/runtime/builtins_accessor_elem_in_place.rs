@@ -212,7 +212,7 @@ impl Interpreter {
         }
         if let Some(tc) = elem_tc.as_deref()
             && !matches!(tc, "Mu" | "Any")
-            && !matches!(self.type_matches_value_checked(tc, value), Ok(true))
+            && !matches!(self.declared_type_accepts(tc, value), Ok(true))
         {
             return None;
         }
@@ -221,7 +221,7 @@ impl Interpreter {
             if !constraint.is_empty()
                 && !matches!(constraint, "Mu" | "Any")
                 && elem_tc.as_deref() != Some(constraint)
-                && !self.type_matches_value(constraint, value)
+                && !self.declared_type_matches(constraint, value)
             {
                 return None;
             }

@@ -455,7 +455,11 @@ impl Interpreter {
         if let ValueView::Package(_) = left.view() {
             // A `class M is Mu` type object is no `Any`: the type check
             // itself consults the MRO (#18804).
-            if !self.type_matches_value_why(base_type, left, why) {
+            let own = base_type
+                .ends_with(']')
+                .then(|| self.package_type_spelling(base_type))
+                .flatten();
+            if !self.type_matches_value_why(own.as_deref().unwrap_or(base_type), left, why) {
                 return false;
             }
             // Check definedness constraint
@@ -475,6 +479,13 @@ impl Interpreter {
             && !self.types.has_container_type_metadata(left)
         {
             return false;
+        }
+        // The type object `Array[C]` holds the class its argument named where it
+        // was written, not a running scope's `my class C` (#23149).
+        if type_name_resolved.ends_with(']')
+            && let Some(own) = self.package_type_spelling(&type_name_resolved)
+        {
+            return self.type_matches_value_why(&own, left, why);
         }
         self.type_matches_value_why(&type_name_resolved, left, why)
     }

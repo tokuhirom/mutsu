@@ -49,6 +49,12 @@ pub struct ScopeFrame {
     /// lookup of a type resolves through it at compile time (#18213).
     /// Compile-time only, like `scalar_types`.
     types: HashMap<String, String>,
+    /// The types this scope's statement list declares, noted at scope entry:
+    /// a hoisted routine's signature names one before its declaration is
+    /// compiled (#23111). As `types`, but `None` for a type whose registered
+    /// name the compiler does not know (a subset, an enum, a package's own).
+    /// Compile-time only, like `scalar_types`.
+    types_ahead: HashMap<String, Option<String>>,
     /// The plain scalars this scope binds with no container of their own: a
     /// `my $x := <value>` or a `my $x := <readonly alias>` that nothing
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
@@ -64,6 +70,27 @@ impl ScopeFrame {
     // Cost: O(|name| + |registered|).
     pub fn record_type(&mut self, name: &str, registered: String) {
         self.types.entry(name.to_string()).or_insert(registered);
+    }
+
+    /// Note at scope entry that this scope declares the type spelled `name`,
+    /// registered as `registered` if that is known.
+    // Cost: O(|name| + |registered|).
+    pub fn note_type_ahead(&mut self, name: &str, registered: Option<String>) {
+        self.types_ahead
+            .entry(name.to_string())
+            .or_insert(registered);
+    }
+
+    /// What this scope declares under the type spelling `name`, before or
+    /// after the point being compiled: `None` for nothing, `Some(None)` for
+    /// something whose registered name is not known.
+    // Cost: O(|name|).
+    pub fn type_in_scope(&self, name: &str) -> Option<Option<&str>> {
+        match self.types_ahead.get(name) {
+            Some(registered) => Some(registered.as_deref()),
+            None if self.contains_key(name) || self.predeclared.contains(name) => Some(None),
+            None => self.declared_type(name).map(Some),
+        }
     }
 
     /// The registry name of the type this scope declares as `name`.
@@ -160,6 +187,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             scalar_types: HashMap::new(),
             predeclared: std::collections::HashSet::new(),
             future_sigilless: std::collections::HashSet::new(),
+            types_ahead: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
         }

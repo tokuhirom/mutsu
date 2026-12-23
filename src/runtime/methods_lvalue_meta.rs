@@ -129,7 +129,7 @@ impl Interpreter {
             _ => return Ok(shaped),
         };
         for item in &values {
-            if !self.type_matches_value_checked(&info.value_type, item)? {
+            if !self.declared_type_accepts(&info.value_type, item)? {
                 return Err(self.type_check_element_failure(name, &info.value_type, item));
             }
         }

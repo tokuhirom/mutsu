@@ -327,8 +327,10 @@ impl Compiler {
                 if position.is_value() {
                     self.compile_implicit_try(stmts);
                 } else {
+                    // The tail is sunk inside the region, whose CATCH sees
+                    // a Failure it answers (#23153).
                     self.next_try_is_bare_block = is_bare;
-                    self.compile_implicit_try(stmts);
+                    self.compile_implicit_try_sunk(stmts);
                     self.next_try_is_bare_block = false;
                     self.code.emit(OpCode::Pop);
                 }

@@ -39,7 +39,7 @@ impl Interpreter {
             return Err(value);
         };
         if self.types.registry().subsets.contains_key(tc.as_str())
-            || !self.type_matches_value(&tc, &value)
+            || !self.declared_type_matches(&tc, &value)
         {
             return Err(value);
         }

@@ -31,7 +31,7 @@ impl Interpreter {
             return self.shaped_hash_single_key(constraint, &key, "assign to");
         }
         let key = self.coerce_key_for_constraint(constraint, key)?;
-        if !self.type_matches_value(constraint, &key) {
+        if !self.declared_type_matches(constraint, &key) {
             return Err(self.typecheck_binding_parameter_failure("key", constraint, &key));
         }
         Ok(key)

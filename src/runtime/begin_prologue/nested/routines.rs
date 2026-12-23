@@ -28,7 +28,7 @@ use super::token_reads::TokenReads;
 use super::{BindingKind, Walker};
 use crate::ast::Stmt;
 use crate::opcode::CompiledCode;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// A routine declared in an inner scope, as a lifted BEGIN re-declares it.
 pub(super) struct Routine {
@@ -186,6 +186,19 @@ impl Walker<'_> {
         // The body sees every scope; a routine sees the ones it was declared in,
         // up to its own position.
         let mut pending = vec![(Scan::of(body), None)];
+        // A routine declared only to run its traits (`super::super::trait_begins`)
+        // is not called, so what its body calls need not exist yet: the
+        // routine itself, or one declared below it.
+        let uncalled: HashSet<crate::symbol::Symbol> =
+            match super::super::trait_begins::traited_sub(body) {
+                Some(decl) => {
+                    let mut only = Scan::of(std::slice::from_ref(decl)).callees;
+                    let rest = Scan::of(&body[..body.len() - 1]).callees;
+                    only.retain(|callee| !rest.contains(callee));
+                    only
+                }
+                None => HashSet::new(),
+            };
         self.add_operator_code_vars(&mut deps)?;
         self.add_category_routines(&mut deps, &mut pending);
         while let Some((scan, scope)) = pending.pop() {
@@ -217,13 +230,18 @@ impl Walker<'_> {
                 }
                 let selected = self.resolve_callee(&name, scope, &mut deps, &mut pending)
                     || self.calls_into_inner_type(&name);
+                // A routine declared below the BEGIN does not exist when it
+                // runs: rakudo's compile dies of a call to one there, so the
+                // body is lifted without it and does the same (#23108).
                 // `EVAL` reaches the scope by name, which the whole scope
                 // supplied above covers.
                 let evaluates = scan.reflective && matches!(name.as_str(), "EVAL" | "EVALFILE");
                 if !selected
                     && routines_in_scope
                     && !is_core_routine(*callee)
+                    && !self.frames.iter().any(|f| f.declared.contains(callee))
                     && !evaluates
+                    && !(scope.is_none() && uncalled.contains(callee))
                     && !is_pseudo_qualified(*callee)
                 {
                     return None;

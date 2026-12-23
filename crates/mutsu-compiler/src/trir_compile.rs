@@ -140,6 +140,8 @@ pub struct TrirScope<'a> {
     /// (`TrReturnCheck::cached_package`). `None` declines a return type the
     /// tag check cannot classify.
     pub cached_return_package: Option<Symbol>,
+    /// See `TrReturnCheck::written`.
+    pub written_return_type: Option<&'a str>,
 }
 
 /// `(routine name, positional arity)` -> its `CompiledFns` key and body
@@ -165,6 +167,7 @@ impl<'a> TrirCompiler<'a> {
             captured_fatal_mode,
             closure_templates,
             cached_return_package,
+            written_return_type,
         } = scope;
         // Under `use fatal` every call result passes through FATALIZE, which
         // the bytecode compiler emits (`OpCode::FatalizeCallResult`) and TRIR
@@ -199,6 +202,7 @@ impl<'a> TrirCompiler<'a> {
                     fast,
                     smiley,
                     cached_package: None,
+                    written: None,
                 });
                 None
             }
@@ -214,6 +218,7 @@ impl<'a> TrirCompiler<'a> {
                     fast: None,
                     smiley: None,
                     cached_package: cached_return_package,
+                    written: written_return_type.map(str::to_string),
                 });
                 None
             }

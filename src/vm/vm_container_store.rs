@@ -23,7 +23,7 @@ impl Interpreter {
         if matches!(ty, "" | "Any" | "Mu") || ty.ends_with(')') || val.is_nil() {
             return Ok(());
         }
-        if self.type_matches_value_checked(ty, val)? {
+        if self.declared_type_accepts(ty, val)? {
             return Ok(());
         }
         Err(match descriptor_name {
@@ -124,7 +124,7 @@ impl Interpreter {
         // native check accepts any `Int`, so the order is free for natives).
         if !matches!(c.ty.as_str(), "Any" | "Mu")
             && !val.is_nil()
-            && !self.type_matches_value_checked(&c.ty, &val)?
+            && !self.declared_type_accepts(&c.ty, &val)?
         {
             // An ELEMENT's cell blames the container, exactly as a direct
             // `@a[0] = v` store does ("Type check failed for an element of
