@@ -1257,7 +1257,7 @@ impl Interpreter {
         // `Cup[EggNog]` from `.WHAT` on an uninitialized `my Cup[EggNog] $x`.
         // Coercion parens were already unwrapped above, so `[` here is always
         // a parameterization.
-        let base_name = if base.contains('[') && !base.contains('(') {
+        let base_name = if base.contains('[') {
             // Through a `constant CA2 = CArray` alias: the type object must
             // carry the spelling a `CA2[uint16].new` value does.
             self.resolved_type_capture_name(base)

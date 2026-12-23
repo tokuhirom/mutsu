@@ -162,6 +162,7 @@ impl super::Compiler {
             })
         });
         let saved_scope = self.push_dynamic_scope_lexical();
+        self.hoist_sub_decls(body, true);
         let state_reset = self.emit_branch_state_reset(body, false);
         for (i, s) in body.iter().enumerate() {
             if i + 1 == body.len() {

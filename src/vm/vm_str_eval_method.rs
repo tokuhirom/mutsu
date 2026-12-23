@@ -45,7 +45,7 @@ impl Interpreter {
                 // `call_function` without its argument passes: a plain string
                 // is no lazy, shaped or call-site-tagged argument.
                 self.test_pending_callsite_line = None;
-                Some(self.builtin_eval(std::slice::from_ref(target)))
+                Some(self.builtin_eval_method(target))
             }
             Err(e) => Some(Err(e)),
         }

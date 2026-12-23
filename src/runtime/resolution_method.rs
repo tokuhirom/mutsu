@@ -722,7 +722,7 @@ pub(crate) fn constraint_base_for_distance(constraint: &str) -> &str {
     } else {
         constraint
     };
-    s.split('(').next().unwrap_or(s)
+    crate::type_smiley::split_coercion(s).map_or(s, |(target, _)| target)
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -196,6 +196,7 @@ impl Compiler {
         // If the block contains CATCH/CONTROL, wrap in implicit try so
         // exceptions are handled (any Raku block can act as a try block).
         if Self::has_catch_or_control(stmts) {
+            self.next_try_is_block = true;
             self.compile_implicit_try(stmts);
             self.pop_dynamic_scope_lexical(saved);
             return;
@@ -595,7 +596,7 @@ impl Compiler {
         self.with_element_tag_pending = has_element_source_capture;
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
-                c.compile_phaser_block_scope(then_branch, PhaserBlockResult::Push);
+                c.compile_unhoisted_phaser_block(then_branch, PhaserBlockResult::Push);
             } else {
                 c.rw_tail_branch = rw_branch;
                 c.compile_stmts_value(then_branch);
@@ -626,7 +627,7 @@ impl Compiler {
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
                 if Self::has_inline_scope_phasers(else_branch) {
-                    c.compile_phaser_block_scope(else_branch, PhaserBlockResult::Push);
+                    c.compile_unhoisted_phaser_block(else_branch, PhaserBlockResult::Push);
                 } else {
                     c.rw_tail_branch = rw_branch;
                     c.compile_stmts_value(else_branch);
@@ -715,10 +716,11 @@ impl Compiler {
     /// A lexically scoped type (`my class`, `my package`, `my role`) and the
     /// stub package a statically named `require` declares count too: they are
     /// bound in the branch's env like a `my` variable and must not outlive it
-    /// (#10594).
+    /// (#10594). So is a routine it declares.
     // Cost: O(n), n = size of the part of `stmts` in the branch's own scope.
     pub(super) fn branch_declares_block_local(stmts: &[Stmt]) -> bool {
         super::body_scans::declares_block_local(stmts)
+            || Self::branch_declares_routine(stmts)
             // A statically named `require` binds a lexical stub package (see
             // `require_stubs.rs`), which the branch must take away again.
             || !super::require_stubs::static_require_targets(stmts).is_empty()
@@ -992,7 +994,7 @@ impl Compiler {
             // "mirrors" the ordinary arm without actually doing so for this
             // one case. Deliberately `has_block_leave_worthy_phasers`, not
             // `has_block_enter_leave_phasers` — see that function's doc.
-            self.compile_phaser_block_scope(stmts, PhaserBlockResult::Discard);
+            self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Discard);
         } else {
             // A modifier body opens no `let`/`temp` frame of its own.
             self.compile_if_statement_branch_scoped(stmts, is_statement_modifier);
@@ -1155,6 +1157,7 @@ impl Compiler {
         // CATCH/CONTROL arm below re-enters through `compile_block_inline`,
         // which hoists on its own, so hoist only in the plain arm.
         if Self::has_catch_or_control(stmts) {
+            self.next_try_is_block = true;
             // The implicit-try region leaves the body's value on the stack; a
             // caller that asked for that value keeps it, and otherwise the
             // tail is sunk inside the region and its `Nil` popped.
@@ -1261,6 +1264,7 @@ impl Compiler {
                 .iter()
                 .any(|s| matches!(s, Stmt::Catch(_) | Stmt::Control(_)));
         if has_handler && Self::try_region_needs_inner_phaser_scope(body) {
+            self.next_phaser_scope_hoists = std::mem::take(&mut self.next_try_is_block) || traps;
             let region = super::helpers_phaser_try::PhaserTryRegion {
                 catch: catch.clone(),
                 traps,
@@ -1356,6 +1360,22 @@ impl Compiler {
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
         let is_bare_block = std::mem::take(&mut self.next_try_is_bare_block);
+        // A braced `try { ... }`, or a block with a CATCH/CONTROL, is a scope,
+        // but it only owns the lexical type names and routines it binds if
+        // something takes them away on exit: the stub package of a `require`
+        // (declared at the head of the body, as a branch's would be), a `my
+        // class`/`my package`/`my role` (#10594) and a `sub`, which the whole
+        // body and its handlers see. The ordinary `my` variables of the body
+        // need no help.
+        let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
+        let own_scope = (is_block && Self::try_body_binds_lexical_types(body)).then(|| {
+            let idx = self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            });
+            self.hoist_sub_decls(&main_stmts, true);
+            idx
+        });
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,
@@ -1408,19 +1428,6 @@ impl Compiler {
             //   sub f { CATCH { default { } }; 42 }; say f();   # 42  (phaser before)
             // So the sink applies only when `phaser_is_last_in_body` is true.
             let discards_tail_value = phaser_is_last_in_body || sink_tail;
-            // A braced `try { ... }` is a scope, but it only owns the lexical
-            // type names it binds if something takes them away on exit: the
-            // stub package of a `require` (declared at the head of the body, as
-            // a branch's would be) and a `my class`/`my package`/`my role`
-            // (#10594). The ordinary `my` variables of the body need no help.
-            let own_scope = (traps && Self::try_body_binds_lexical_types(body)).then(|| {
-                let idx = self.code.emit(OpCode::BlockLocalScope {
-                    body_end: 0,
-                    succeed_boundary: false,
-                });
-                self.hoist_require_stubs(&main_stmts);
-                idx
-            });
             self.hoist_pending_dynamic_decls(&main_stmts);
             for (i, stmt) in main_stmts.iter().enumerate() {
                 let is_last = i == main_stmts.len() - 1 && !discards_tail_value;
@@ -1481,7 +1488,10 @@ impl Compiler {
                         // Its own phasers run around it (inlining drops them).
                         if Self::needs_phaser_block_scope(block_body) {
                             let saved_scope = self.push_dynamic_scope_lexical();
-                            self.compile_phaser_block_scope(block_body, PhaserBlockResult::Push);
+                            self.compile_unhoisted_phaser_block(
+                                block_body,
+                                PhaserBlockResult::Push,
+                            );
                             self.pop_dynamic_scope_lexical(saved_scope);
                         } else {
                             // A real block, as `do { ... }` compiles one: what
@@ -1509,9 +1519,6 @@ impl Compiler {
                 if Self::stmt_nets_a_stack_value(stmt) {
                     self.code.emit(OpCode::Pop);
                 }
-            }
-            if let Some(idx) = own_scope {
-                self.code.patch_block_local_body_end(idx);
             }
         }
         if !main_leaves_value {
@@ -1652,6 +1659,9 @@ impl Compiler {
         self.code.patch_jump(jump_end);
         if let Some(j) = jump_after_catch {
             self.code.patch_jump(j);
+        }
+        if let Some(idx) = own_scope {
+            self.code.patch_block_local_body_end(idx);
         }
         self.pop_dynamic_scope_lexical(saved);
     }

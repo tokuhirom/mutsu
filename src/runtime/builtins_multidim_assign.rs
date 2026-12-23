@@ -524,7 +524,7 @@ impl Interpreter {
 
         // When assigning Nil to a container element with `is default(...)`,
         // restore the default value instead of Nil.
-        let effective_value = if value.is_nil() {
+        let mut effective_value = if value.is_nil() {
             if let Some(def) = self.container_default(&current) {
                 def
             } else {
@@ -628,15 +628,15 @@ impl Interpreter {
                 if !constraint.is_empty()
                     && constraint != "Mu"
                     && constraint != "Any"
-                    && !self.declared_type_matches(constraint, &effective_value)
                 {
-                    let sigil = if is_hash_attr { "%" } else { "@" };
-                    return Err(crate::runtime::RuntimeError::new(format!(
-                        "Type check failed for an element of {}; expected {} but got {}",
-                        sigil,
-                        constraint,
-                        crate::runtime::utils::value_type_name(&effective_value),
-                    )));
+                    if !self.declared_type_matches(constraint, &effective_value) {
+                        return Err(self.typecheck_assignment_failure(
+                            constraint,
+                            &effective_value,
+                            None,
+                        ));
+                    }
+                    effective_value = self.coerced_element(constraint, effective_value)?;
                 }
             }
         }

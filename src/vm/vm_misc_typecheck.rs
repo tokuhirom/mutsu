@@ -105,8 +105,7 @@ impl Interpreter {
         };
         let constraint: &str = &effective_constraint;
         let (base_constraint, _) = crate::runtime::types::strip_type_smiley(constraint);
-        let declared_constraint = base_constraint
-            .split_once('(')
+        let declared_constraint = crate::type_smiley::split_coercion(base_constraint)
             .map_or(base_constraint, |(target, _)| {
                 crate::runtime::types::strip_type_smiley(target).0
             });

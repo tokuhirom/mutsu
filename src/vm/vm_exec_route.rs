@@ -320,6 +320,7 @@ impl Interpreter {
             | OpCode::Default { .. }
             | OpCode::Die { .. }
             | OpCode::FatalizeCallResult
+            | OpCode::FatalizeSlice(..)
             | OpCode::ForLoop(..)
             | OpCode::GetCaptureVar(..)
             | OpCode::GetCodeVar(..)
@@ -327,6 +328,7 @@ impl Interpreter {
             | OpCode::Given { .. }
             | OpCode::GivenEnter { .. }
             | OpCode::GivenLeave
+            | OpCode::NoteSliceIndex(..)
             | OpCode::RepeatLoop { .. }
             | OpCode::RestoreForParam
             | OpCode::RuntimeHasDecl(..)
@@ -472,7 +474,9 @@ impl Interpreter {
             OpCode::GetGlobal(..)
             | OpCode::GetGlobalDeferred(..)
             | OpCode::GetLexFree { .. }
+            | OpCode::GetLexFreeDeferred { .. }
             | OpCode::GetLocal(..)
+            | OpCode::GetUpvalueDeferred { .. }
             | OpCode::Jump(..)
             | OpCode::JumpIfFalse(..)
             | OpCode::LoadConst(..)

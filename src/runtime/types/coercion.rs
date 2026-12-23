@@ -11,27 +11,14 @@ pub(crate) fn is_failure_value(value: &Value) -> bool {
 /// Parse a coercion type like "Int()" or "Int(Rat)".
 /// Returns Some((target_type, optional_source_type)) if it's a coercion type.
 pub(crate) fn parse_coercion_type(constraint: &str) -> Option<(&str, Option<&str>)> {
-    // `ends_with` is O(1) and rejects every non-coercion name, so it gates the
-    // `(` scan rather than following it (#7696).
-    if constraint.ends_with(')')
-        && let Some(open) = constraint.as_bytes().iter().position(|&b| b == b'(')
-    {
-        let target = &constraint[..open];
-        let source = &constraint[open + 1..constraint.len() - 1];
-        if source.is_empty() {
-            Some((target, None))
-        } else {
-            Some((target, Some(source)))
-        }
-    } else {
-        None
-    }
+    crate::type_smiley::split_coercion(constraint)
+        .map(|(target, source)| (target, (!source.is_empty()).then_some(source)))
 }
 
 #[inline]
 pub(crate) fn is_coercion_constraint(constraint: &str) -> bool {
     let bytes = constraint.as_bytes();
-    bytes.last() == Some(&b')') && bytes.contains(&b'(') && !bytes.contains(&b'[')
+    bytes.last() == Some(&b')') && bytes.contains(&b'(')
 }
 
 /// The type name to report for `value` in a diagnostic. `value_type_name`

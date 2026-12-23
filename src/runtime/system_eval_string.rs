@@ -60,6 +60,7 @@ impl Interpreter {
         // A `load-source` unit (`standalone_eval_unit`); a nested `EVAL` its
         // code runs is an ordinary one.
         let standalone = std::mem::take(&mut self.module.standalone_eval_unit);
+        let through_caller = std::mem::take(&mut self.module.eval_through_caller);
         let saved_standalone_depth = std::mem::replace(
             &mut self.module.standalone_eval_unit_depth,
             standalone.then_some(self.routine_stack.len()),
@@ -158,7 +159,7 @@ impl Interpreter {
         // CALLER:: from the EVAL'd unit's mainline must not resolve directly in
         // the scope that invoked EVAL (see push_eval_caller_frames for the
         // frame layout raku exposes).
-        self.push_eval_caller_frames();
+        self.push_eval_caller_frames(through_caller);
         // Record the `&name` code-vars that already exist in the enclosing scope,
         // so a sub declared inside this EVAL may shadow them without being treated
         // as a redeclaration (see registration_sub.rs).
@@ -202,7 +203,7 @@ impl Interpreter {
         crate::runtime::registration_sub::push_eval_routine_depth(self.routine_stack.len());
         self.env.insert("__mutsu_in_eval".to_string(), Value::TRUE);
         let mut result = body(self);
-        self.pop_eval_caller_frames();
+        self.pop_eval_caller_frames(through_caller);
         if let Some(saved) = previous_pod {
             self.env.insert("=pod".to_string(), saved);
         } else {

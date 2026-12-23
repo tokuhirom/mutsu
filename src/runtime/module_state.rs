@@ -406,6 +406,10 @@ pub(crate) struct ModuleState {
     /// compunit of its own, not lexically inside the routine that called the
     /// loader, so it compiles in GLOBAL (`carrier_package_context`).
     pub(crate) standalone_eval_unit: bool,
+    /// Set while a `.EVAL` method call or an `EVALFILE` starts its unit: they
+    /// call the `EVAL` routine, so the unit has one more frame between it and
+    /// the calling scope. Taken as the unit starts (`push_eval_caller_frames`).
+    pub(crate) eval_through_caller: bool,
     /// The routine depth of the `load-source` unit being run, taken from
     /// `standalone_eval_unit` as the unit starts: only a compile at that
     /// depth (the unit's own) is the standalone one.
@@ -954,6 +958,7 @@ impl ModuleState {
             used_repositories: Vec::new(),
             repo_consultation: None,
             standalone_eval_unit: false,
+            eval_through_caller: false,
             standalone_eval_unit_depth: None,
             stash_unit_exports: HashMap::new(),
             parse_time_repo_consulted: Vec::new(),
@@ -1062,6 +1067,7 @@ impl ModuleState {
             used_repositories: self.used_repositories.clone(),
             repo_consultation: None,
             standalone_eval_unit: false,
+            eval_through_caller: false,
             standalone_eval_unit_depth: None,
             stash_unit_exports: self.stash_unit_exports.clone(),
             parse_time_repo_consulted: Vec::new(),

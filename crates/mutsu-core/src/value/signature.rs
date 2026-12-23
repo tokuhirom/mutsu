@@ -1175,8 +1175,8 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // `.coerce_type` is that target type (`Mu` when the type is no coercion),
     // and `.of` is the type itself.
     let (nominal_type, coerce_type) = match type_val.view() {
-        ValueView::Package(name) => match name.as_str().split_once('(') {
-            Some((target, _)) if !target.is_empty() => (
+        ValueView::Package(name) => match crate::type_smiley::split_coercion(name.as_str()) {
+            Some((target, _)) => (
                 Value::Package(Symbol::intern(target)),
                 Value::Package(Symbol::intern(target)),
             ),

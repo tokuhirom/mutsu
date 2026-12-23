@@ -42,6 +42,30 @@ impl Interpreter {
         Some(info.value_type)
     }
 
+    /// The element type of the container a subscript of `var_name` stores
+    /// into: an `@`/`%` variable's own, and for a `$` variable or a sigilless
+    /// name that of the container it holds (`my $a = Array[Int].new`), else
+    /// the one its declared container type implies (`my array[uint8] $a`).
+    // Cost: O(1), as the lookups it combines.
+    pub(super) fn subscripted_element_constraint(
+        &self,
+        decl: StoreDecl<'_>,
+        var_name: &str,
+        held: &Option<Value>,
+    ) -> Option<String> {
+        if var_name.starts_with(['@', '%']) {
+            return self.element_store_constraint(decl, var_name);
+        }
+        let held = held.as_ref().map(Value::descalarize);
+        self.bound_container_element_constraint(held).or_else(|| {
+            if crate::runtime::term_names::term_spelling(var_name).is_some() {
+                return None;
+            }
+            let declared = self.element_store_constraint(decl, var_name)?;
+            self.scalar_container_element_constraint(&declared)
+        })
+    }
+
     /// The element type a store through a sigilless name is checked against:
     /// the name is the bound container itself, which carries its own.
     // Cost: O(1).

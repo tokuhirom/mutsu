@@ -48,7 +48,8 @@ impl Compiler {
                 self.tail_raw_receiver = false;
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
-                if let Some(last) = self.code.ops.last_mut()
+                if let Some(at) = self.last_value_op()
+                    && let last = &mut self.code.ops[at]
                     && let OpCode::Index { is_positional } = *last
                 {
                     *last = OpCode::IndexTailElem { is_positional };
@@ -1233,7 +1234,10 @@ impl Compiler {
         let mut last = self.code.ops.len();
         while last > 0 {
             match self.code.ops[last - 1] {
-                OpCode::Decont | OpCode::ContainerizePair => last -= 1,
+                OpCode::Decont
+                | OpCode::ContainerizePair
+                | OpCode::FatalizeCallResult
+                | OpCode::FatalizeSlice(_) => last -= 1,
                 _ => break,
             }
         }
@@ -1594,6 +1598,7 @@ impl Compiler {
             return;
         }
         let Some(slot) = self.local_map.get(name.as_str()).copied() else {
+            self.defer_undefined_captured_arg_root(name, last);
             return;
         };
         if let Some(root) = self.code.ops[..last]
@@ -1603,6 +1608,21 @@ impl Compiler {
             .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
         {
             *root = OpCode::GetLocalDeferred(slot);
+        }
+    }
+
+    /// [`Self::defer_undefined_arg_root`] for a root this code captured.
+    // Cost: O(1).
+    fn defer_undefined_captured_arg_root(&mut self, name: &str, last: usize) {
+        let root = (last.saturating_sub(3)..last).rev().find(|&at| {
+            matches!(self.code.ops[at], OpCode::GetGlobal(idx)
+                if self.code.constants[idx as usize].as_str() == Some(name))
+        });
+        if let Some(at) = root
+            && let OpCode::GetGlobal(idx) = self.code.ops[at]
+        {
+            self.register_deferred_root_if_free(name);
+            self.code.ops[at] = OpCode::GetGlobalDeferred(idx);
         }
     }
 
@@ -1641,7 +1661,8 @@ impl Compiler {
         if !matches!(target, Expr::Index { .. }) {
             return;
         }
-        if let Some(last) = self.code.ops.last_mut()
+        if let Some(at) = self.last_value_op()
+            && let last = &mut self.code.ops[at]
             && let OpCode::Index { is_positional } = *last
         {
             *last = OpCode::IndexInvocantRef {

@@ -223,19 +223,20 @@ impl Interpreter {
     }
 
     /// Push the caller frames an `EVAL` inserts between the EVAL'd unit's
-    /// mainline and the scope that invoked EVAL. Rakudo runs the compiled unit
-    /// behind two intermediate frames (the EVAL multi candidate and its proto),
-    /// so from EVAL'd mainline code `CALLER::` / `CALLER::CALLER::` see frames
-    /// with no user lexicals (lookups yield Nil) and the invoking scope is
-    /// reached at `CALLER::CALLER::CALLER::`. Mirror that: push the invoking
-    /// frame's env (the depth-3 target), then two empty frames.
-    pub(crate) fn push_eval_caller_frames(&mut self) {
+    /// mainline and the scope that invoked EVAL: the `EVAL` routine's own, and
+    /// with `through_caller` that of the `.EVAL` method or `EVALFILE` that
+    /// called it. They hold no user lexicals (lookups yield Nil), so from
+    /// EVAL'd mainline code the invoking scope is `CALLER::CALLER::`, or
+    /// `CALLER::CALLER::CALLER::` with `through_caller` (#23341). Push the
+    /// invoking frame's env, then the empty frames.
+    // Cost: as `push_caller_env`.
+    pub(crate) fn push_eval_caller_frames(&mut self, through_caller: bool) {
         self.push_caller_env();
         if let Some(invoker) = self.callframe_stack.last_mut() {
             invoker.eval_frame = true;
         }
         let package = self.current_package_sym();
-        for _ in 0..2 {
+        for _ in 0..1 + usize::from(through_caller) {
             self.callframe_stack.push(CallFrameEntry {
                 file: crate::sym!("EVAL"),
                 line: 0,
@@ -253,8 +254,10 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn pop_eval_caller_frames(&mut self) {
-        for _ in 0..3 {
+    /// Undo [`Self::push_eval_caller_frames`] of the same `through_caller`.
+    // Cost: O(1).
+    pub(crate) fn pop_eval_caller_frames(&mut self, through_caller: bool) {
+        for _ in 0..2 + usize::from(through_caller) {
             self.pop_caller_env();
         }
     }
@@ -370,6 +373,9 @@ impl Interpreter {
         if let Some(found) = self.caller_lexical_chain_var(name, depth) {
             return Ok(Some(found));
         }
+        if self.eval_unit_lacks_name(stack_len - depth, name) {
+            return Ok(None);
+        }
         let env = &self.callframe_stack[stack_len - depth].env;
         // A sigil-less key is looked up as a term (a constant's term key,
         // #9962) first, then as itself (a lexical type), #17846.
@@ -400,6 +406,34 @@ impl Interpreter {
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the caller-frame entry at `index` is an `EVAL`'d unit's own
+    /// mainline and that unit does not declare `name`. The unit runs in the
+    /// env of the scope that invoked `EVAL`, so the env alone answers with that
+    /// scope's variables, which `CALLER::` does not see from there (#23341).
+    // Cost: O(l), l = the unit's locals, only right above an `EVAL`'s frames.
+    fn eval_unit_lacks_name(&self, index: usize, name: &str) -> bool {
+        let entry = &self.callframe_stack[index];
+        let Some(below) = index.checked_sub(1).map(|i| &self.callframe_stack[i]) else {
+            return false;
+        };
+        // A light call out of the mainline leaves no entry of its own: the
+        // routine depth tells the entry of a routine it reached apart.
+        if !(below.eval_frame && below.synthetic)
+            || entry.synthetic
+            || entry.routine_depth != below.routine_depth
+        {
+            return false;
+        }
+        let Some(locals) = self.calling_frame_local_names(entry) else {
+            return false;
+        };
+        let bare = name
+            .strip_prefix(crate::runtime::term_names::TERM_PREFIX)
+            .unwrap_or(name);
+        let is_name = |sym: &Symbol| sym.with_str(|s| s == name || s == bare);
+        !locals.iter().any(is_name) && !entry.flushed.iter().any(|(sym, _)| is_name(sym))
     }
 
     /// Snapshot the lexical names in one caller frame for `CALLER::LEXICAL::`.
@@ -484,6 +518,18 @@ impl Interpreter {
             return Err(RuntimeError::new(format!(
                 "Cannot access caller variable '${name}' — not enough caller frames"
             )));
+        }
+        // A name the frame does not have reads Nil, which holds no container.
+        if depth > 0
+            && !matches!(name, "_" | "/" | "!")
+            && matches!(self.caller_frame_var(name, depth, true, true), Ok(None))
+            // A program that only writes through `CALLER::` leaves the frame's
+            // slots out of its env.
+            && !self
+                .calling_frame_local_names(&self.callframe_stack[stack_len - depth])
+                .is_some_and(|locals| locals.iter().any(|sym| sym.with_str(|s| s == name)))
+        {
+            return Err(RuntimeError::new("Cannot modify an immutable Nil value"));
         }
         if !self.is_var_dynamic_in(&self.callframe_stack[stack_len - depth].env, name)
             || self.caller_topic_is_not_dynamic(name)

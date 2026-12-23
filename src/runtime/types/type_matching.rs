@@ -37,7 +37,13 @@ impl Drop for TypeCheckNesting {
 
 impl Interpreter {
     pub(crate) fn type_arg_value_from_name(&self, name: &str) -> Value {
-        let trimmed = name.trim().trim_start_matches('(').trim_end_matches(')');
+        // A type object's gist (`(Int)`) names the type; a coercion type's own
+        // parentheses (`Int(Any)`) are part of its name.
+        let name = name.trim();
+        let trimmed = name
+            .strip_prefix('(')
+            .and_then(|inner| inner.strip_suffix(')'))
+            .unwrap_or(name);
         // A value argument recorded by its source spelling (`does R['team']`)
         // is the string it quotes, not a type named `'team'`: compared with
         // the `Str` a constraint `R['team']` evaluates to, the quoted

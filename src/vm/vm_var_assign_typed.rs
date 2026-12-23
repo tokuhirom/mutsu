@@ -173,15 +173,7 @@ impl Interpreter {
         explicit_initializer: bool,
     ) -> Result<Value, RuntimeError> {
         let coercion_target = |constraint: &str| -> Option<String> {
-            if let Some(open) = constraint.find('(')
-                && constraint.ends_with(')')
-            {
-                let target = &constraint[..open];
-                if !target.is_empty() {
-                    return Some(target.to_string());
-                }
-            }
-            None
+            crate::type_smiley::split_coercion(constraint).map(|(target, _)| target.to_string())
         };
         // A parallel/lazy sequence RHS (`my T @a = seq.hyper.map(...)` /
         // `.race` / a plain `Seq`/`Slip`) must be reified to its elements so the

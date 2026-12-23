@@ -559,14 +559,15 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
 
             // Check if we hit a statement modifier - if so, stop parsing exprs
             if is_stmt_modifier_keyword(r2) {
+                trailing_comma = true;
                 r = r2;
                 break;
             }
 
             // Stop at semicolon, closing brace, or end of input.
-            // A trailing comma before `}` or `;` creates a list (e.g. `42,`).
+            // A trailing comma there creates a list (e.g. `42,`).
             if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') {
-                trailing_comma = r2.starts_with('}') || r2.starts_with(';');
+                trailing_comma = true;
                 r = r2;
                 break;
             }
@@ -584,8 +585,8 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
 
         // Without a trailing statement modifier, keep this as a plain comma
         // expression statement (do not split into multiple statements).
-        // A trailing comma before `}` always creates a list, even with
-        // a single element (e.g. `{ 42, }` gives `(42,)`).
+        // A trailing comma always creates a list, even with a single element
+        // (e.g. `{ 42, }` gives `(42,)`).
         if !is_stmt_modifier_keyword(r) {
             // This split the comma list by hand, so the operators that are looser than the
             // comma still need their real precedence: without this, `$[1], -> @p {...} ... *`
@@ -605,7 +606,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         // that are looser than the comma (see the `normalize_comma_list_items`
         // call in the no-modifier branch above).
         let mut exprs = crate::parser::stmt::assign::normalize_comma_list_items(exprs);
-        let list_expr = if exprs.len() > 1 {
+        let list_expr = if trailing_comma || exprs.len() > 1 {
             Expr::ArrayLiteral(exprs)
         } else {
             exprs.remove(0)

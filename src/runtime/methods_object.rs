@@ -1057,7 +1057,8 @@ impl Interpreter {
                     }
                 }
             }
-            let mut arr = Value::real_array(items.into_items());
+            let items = self.coerced_elements(&inner, items.into_items())?;
+            let mut arr = Value::real_array(items);
             arr = self.tag_container_metadata(
                 arr,
                 super::ContainerTypeInfo {

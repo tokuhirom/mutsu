@@ -2159,8 +2159,10 @@ impl Compiler {
                                 if matches!(stmt, Stmt::Block(_)) {
                                     sub_compiler.compile_real_phaser_block_scope(stmts);
                                 } else {
-                                    sub_compiler
-                                        .compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
+                                    sub_compiler.compile_unhoisted_phaser_block(
+                                        stmts,
+                                        PhaserBlockResult::Push,
+                                    );
                                 }
                             } else if matches!(stmt, crate::ast::sequence!(_)) {
                                 // A parser wrapper, not a real scope -- see

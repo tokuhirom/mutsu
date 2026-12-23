@@ -558,6 +558,11 @@ pub struct ForLoopSpec {
     /// has any element at all (an empty source runs the block zero times and is
     /// fine). Computed by `Compiler::for_zero_positional_params`.
     pub zero_positional_params: bool,
+    /// The loop is compiled in a fatal scope (a `try` block, `use fatal`),
+    /// binds one element per iteration and collects nothing: an element that
+    /// is a Failure is thrown when the loop reaches it, before the body runs
+    /// (#23331).
+    pub fatal_items: bool,
     /// Names of multi-param bindings (for `-> $a, \b, $c` loops).
     /// Used to temporarily clear sigilless readonly flags before binding.
     pub multi_param_names: Vec<String>,
@@ -1586,6 +1591,10 @@ pub enum OpCode {
     /// array), execution falls back to a `GetGlobal(name_idx)` env lookup. Env is
     /// retained as the capture source, so the fallback is always correct.
     GetUpvalue { index: u32, name_idx: u32 },
+    /// [`Self::GetUpvalue`] in place of a [`Self::GetGlobalDeferred`]: a
+    /// captured scalar that holds nothing yet is read as its container, at
+    /// which the following subscript roots a deferred element (#23307).
+    GetUpvalueDeferred { index: u32, name_idx: u32 },
     /// Assign the value on top of the stack to a captured plain-scalar free
     /// variable through the shared cell this frame's upvalue array holds at
     /// `index` (ADR-18244 stage B, #18274). Emitted in place of
@@ -1610,6 +1619,10 @@ pub enum OpCode {
         name_idx: u32,
         kind: LexFreeKind,
     },
+    /// [`Self::GetLexFree`] of a scalar in place of a
+    /// [`Self::GetGlobalDeferred`]: a variable that holds nothing yet is read
+    /// as its container (#23307).
+    GetLexFreeDeferred { slot: u32, name_idx: u32 },
     /// Load `self` from the captured environment for a `$.attr` accessor.
     /// Raises X::Syntax::NoSelf (the operand is the constant index of the
     /// accessor's display name, e.g. `$.a`) when `self` is unavailable.
@@ -5336,6 +5349,18 @@ pub enum OpCode {
     /// was handled. Anything else stays on the stack untouched. Stack:
     /// `[result] -> [result]`.
     FatalizeCallResult,
+    /// In a fatal scope, records in a fresh local slot whether the subscript
+    /// index on top of the stack selects several elements, for the
+    /// [`Self::FatalizeSlice`] after the subscript. Only for an index whose
+    /// spelling does not tell. Stack: `[index] -> [index]`.
+    NoteSliceIndex(u32),
+    /// Follows a positional subscript in a fatal scope: a slice one of whose
+    /// elements is a Failure throws it, as rakudo's `@a[0, 1]` in a `try`
+    /// block does, also as the operand of a truth or definedness test
+    /// (#23331). The slot is the one a [`Self::NoteSliceIndex`] filled; `None`
+    /// when the index is a slice by its spelling. Stack: `[result] ->
+    /// [result]`.
+    FatalizeSlice(Option<u32>),
     Die {
         /// ADR-0072: emitted for a user `die` *statement* (`Stmt::Die`), which is
         /// in sink position and pushes nothing. Only such a site is eligible for
@@ -8699,6 +8724,11 @@ pub struct CompiledCode {
     /// the read has become a `GetUpvalue`. A compile-time scratch list:
     /// consumed by `compute_upvalues` and never encoded.
     pub upvalue_index_candidates: Vec<(u32, u32)>,
+    /// The [`Self::container_ref_capture_syms`] that only a
+    /// `GetGlobalDeferred` read asked for: it needs the container just while
+    /// the variable holds nothing, so the name may still be an upvalue. A
+    /// compile-time scratch list: read by `compute_upvalues` and never encoded.
+    pub deferred_root_syms: Vec<Symbol>,
     /// Slots of this code's own plain `$` locals that a `.VAR` here
     /// reflects. A compile-time scratch list: `compute_free_vars` boxes the
     /// ones a closure cell-ifies at their declaration instead (ADR-21433 D1),
@@ -9951,6 +9981,7 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
                     lex_free: true,
                     name_idx: idx,
@@ -10355,6 +10386,7 @@ impl CompiledCode {
             lexsub_refs: Vec::new(),
             code_var_upvalue_reads: Vec::new(),
             upvalue_index_candidates: Vec::new(),
+            deferred_root_syms: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: false,
             closures_name_inner_routines: false,
@@ -11099,6 +11131,7 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
                     lex_free: true,
                     name_idx: idx,
@@ -12115,6 +12148,7 @@ impl CompiledCode {
             let name_idx = match op {
                 OpCode::GetGlobal(idx)
                 | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
                     lex_free: true,
                     name_idx: idx,
@@ -13061,11 +13095,13 @@ impl CompiledCode {
     pub fn op_name_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetUpvalue { name_idx: idx, .. }
+            | OpCode::GetUpvalueDeferred { name_idx: idx, .. }
             | OpCode::IndexUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalueAt { name_idx: idx, .. }
             | OpCode::GetGlobal(idx)
             | OpCode::GetLexFree { name_idx: idx, .. }
+                | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
             | OpCode::BindLocalScalar {
                 lex_free: true,
                 name_idx: idx,
@@ -14805,9 +14841,10 @@ impl CompiledCode {
     /// closure never mutates is ever a candidate.
     fn op_upvalue_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
-            OpCode::GetGlobal(idx) | OpCode::GetArrayVar(idx) | OpCode::GetHashVar(idx) => {
-                Some(*idx)
-            }
+            OpCode::GetGlobal(idx)
+            | OpCode::GetGlobalDeferred(idx)
+            | OpCode::GetArrayVar(idx)
+            | OpCode::GetHashVar(idx) => Some(*idx),
             _ => None,
         }
     }
@@ -14859,7 +14896,7 @@ impl CompiledCode {
             .copied()
             .filter(|sym| !written.contains(sym))
             .filter(|sym| !runtime_bound.contains(sym))
-            .filter(|sym| !self.container_ref_capture_syms.contains(sym))
+            .filter(|sym| !self.captures_raw_container(*sym))
             .filter(|sym| {
                 sym.with_str(|s| {
                     s.starts_with('&') && crate::env::is_plain_user_lexical(s) && !own.contains(s)
@@ -14880,7 +14917,7 @@ impl CompiledCode {
             // still applies. `GetUpvalue` reads `val.into_deref()` — an
             // unconditional strip that would defeat D1/D2 for the exact
             // shape they exist to fix.
-            .filter(|sym| !self.container_ref_capture_syms.contains(sym))
+            .filter(|sym| !self.captures_raw_container(*sym))
             // A name a by-name loop parameter also binds in this chunk keeps
             // its by-name reads: inside the loop they must see the parameter's
             // env binding, which an upvalue read would bypass (#13420).
@@ -14937,7 +14974,7 @@ impl CompiledCode {
                 .filter(|sym| !runtime_bound.contains(sym))
                 .filter(|sym| !self.free_var_rebinds.contains(sym))
                 .filter(|sym| !self.free_var_container_writes.contains(sym))
-                .filter(|sym| !self.container_ref_capture_syms.contains(sym))
+                .filter(|sym| !self.captures_raw_container(*sym))
                 .filter(|sym| !self.for_loop_param_syms.contains(sym))
                 .filter(|sym| {
                     sym.with_str(|s| {
@@ -14994,7 +15031,8 @@ impl CompiledCode {
             {
                 let sym = Symbol::intern(&name);
                 if eligible.contains(&sym)
-                    || (store_eligible.contains(&sym) && matches!(op, OpCode::GetGlobal(_)))
+                    || (store_eligible.contains(&sym)
+                        && matches!(op, OpCode::GetGlobal(_) | OpCode::GetGlobalDeferred(_)))
                 {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
@@ -15079,9 +15117,16 @@ impl CompiledCode {
         }
         let any_rewrite = !rewrites.is_empty();
         for (op_pos, uv, name_idx) in rewrites {
-            self.ops[op_pos] = OpCode::GetUpvalue {
-                index: uv,
-                name_idx,
+            self.ops[op_pos] = if matches!(self.ops[op_pos], OpCode::GetGlobalDeferred(_)) {
+                OpCode::GetUpvalueDeferred {
+                    index: uv,
+                    name_idx,
+                }
+            } else {
+                OpCode::GetUpvalue {
+                    index: uv,
+                    name_idx,
+                }
             };
         }
         for (op_pos, uv, name_idx) in store_rewrites {
@@ -15102,6 +15147,13 @@ impl CompiledCode {
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Whether an op of this code reads the raw container of the captured
+    /// variable `sym` by name, which an upvalue read would strip.
+    // Cost: O(c), c = captured raw containers.
+    pub(crate) fn captures_raw_container(&self, sym: Symbol) -> bool {
+        self.container_ref_capture_syms.contains(&sym) && !self.deferred_root_syms.contains(&sym)
     }
 
     /// Carry the block-declared routines the nested closures read

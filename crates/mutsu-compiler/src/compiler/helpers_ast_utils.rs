@@ -934,7 +934,11 @@ impl Compiler {
                     continue;
                 }
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
-                let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                let tc_idx =
+                    self.code
+                        .add_constant(Value::str(crate::type_smiley::name_empty_coercions(
+                            tc.clone(),
+                        )));
                 self.emit_hoisted_set_var_type(name, name_idx, tc_idx, false);
             }
         }

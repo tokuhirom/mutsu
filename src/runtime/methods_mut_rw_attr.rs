@@ -90,11 +90,7 @@ impl Interpreter {
         // spelling the storing scope declares (#23111).
         if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
-            let value = if coerces {
-                self.try_coerce_value_for_constraint(&type_constraint, value)?
-            } else {
-                value
-            };
+            let value = self.coerced_element(&type_constraint, value)?;
             if coerces && crate::runtime::types::is_failure_value(&value) {
                 return Ok(value);
             }

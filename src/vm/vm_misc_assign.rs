@@ -147,6 +147,9 @@ impl Interpreter {
                 return Err(self.type_check_element_failure(name, value_type, item));
             }
         }
+        if !is_bind {
+            val = self.coerce_container_elements(value_type, val)?;
+        }
         // A native array source (`my str @x`, declared `array[str]`) keeps its
         // declared type when it lands in a same-typed attribute: `nqp::atpos_s`
         // and friends accept only a native array (DirHandle/P5opendir).
