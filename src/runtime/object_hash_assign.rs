@@ -76,10 +76,16 @@ impl Interpreter {
         let Some(key_type) = key_type else {
             return self.coerce_object_to_hash(init_val).detach_shared_container();
         };
-        let items = crate::runtime::utils::value_to_list(&init_val);
-        let plain = match crate::runtime::utils::build_hash_from_items(items) {
-            Ok(hash) => hash,
-            Err(_) => self.coerce_object_to_hash(init_val),
+        let plain = match init_val.view() {
+            // Built from the initializer already, its key objects beside it.
+            ValueView::Hash(h) if !h.has_typed_keys() && h.original_keys.is_some() => init_val,
+            _ => {
+                let items = crate::runtime::utils::value_to_list(&init_val);
+                match crate::runtime::utils::build_hash_from_items(items) {
+                    Ok(hash) => hash,
+                    Err(_) => self.coerce_object_to_hash(init_val),
+                }
+            }
         };
         let info = ContainerTypeInfo {
             value_type,

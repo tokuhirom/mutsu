@@ -1076,6 +1076,10 @@ pub(super) fn unwrap_junction_value(
     if let Some((_, inner, _)) = val.as_varref() {
         return unwrap_junction_value(inner);
     }
+    // A variable passed by name arrives as its container.
+    if val.is_container_ref() {
+        return unwrap_junction_value(&val.deref_container());
+    }
     // Tag-probed: a leaf or a lazy Match (whose `view()` would
     // materialize it) is no Junction.
     if !(val.is_junction_value() || val.is_scalar_item_value()) {
@@ -1091,6 +1095,27 @@ pub(super) fn unwrap_junction_value(
             }
         }
         _ => None,
+    }
+}
+
+/// Whether `arg`, positional or a named argument's Pair, is a Junction:
+/// `Interpreter::extract_junction_from_arg(arg).is_some()` without cloning the
+/// eigenstates.
+// Cost: O(1).
+pub(super) fn arg_is_junction(arg: &Value) -> bool {
+    // A chain of wrappers around one value, at most a few deep.
+    fn holds(v: &Value) -> bool {
+        match v.view() {
+            ValueView::Junction { .. } => true,
+            ValueView::Scalar(inner) => matches!(inner.view(), ValueView::Junction { .. }),
+            ValueView::ContainerRef(_) => holds(&v.deref_container()),
+            _ => false,
+        }
+    }
+    let arg = arg.unwrap_varref();
+    match arg.view() {
+        ValueView::Pair(_, value) => holds(value.unwrap_varref()),
+        _ => holds(arg),
     }
 }
 
@@ -1133,6 +1158,13 @@ fn unwrap_junction_deep(val: &Value) -> Value {
         && unwrap_junction_value(inner).is_some()
     {
         return unwrap_junction_deep(inner);
+    }
+    // A variable passed by name arrives as its container.
+    if val.is_container_ref() {
+        let held = val.deref_container();
+        if unwrap_junction_value(&held).is_some() {
+            return unwrap_junction_deep(&held);
+        }
     }
     match val.view() {
         ValueView::Junction { values, .. } => {

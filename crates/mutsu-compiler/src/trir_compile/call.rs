@@ -83,6 +83,11 @@ impl TrirCompiler<'_> {
             self.note_decline(|| format!("method lvalue on the read-only parameter {n}"));
             return None;
         }
+        let operands: Vec<&Expr> = args.iter().collect();
+        if crate::compiler::late_writes::has_late_write(&operands) {
+            self.note_decline(|| format!("an argument of {name} writes an earlier one"));
+            return None;
+        }
         let callee = self.resolve_trir_callee(name, args.len());
         let params = callee.as_ref().map(|link| link.chunk.params.clone());
         let mut plan = Vec::with_capacity(args.len());
