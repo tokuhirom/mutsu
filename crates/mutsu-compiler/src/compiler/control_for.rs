@@ -406,7 +406,10 @@ impl Compiler {
                     && !super::for_topic_alias::topic_alias_unobservable(body);
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
-            self.compile_expr(&normalized_iterable);
+            let cells = writes_items
+                .then(|| super::for_source_cells::containers_source(&normalized_iterable))
+                .flatten();
+            self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
             if writes_items {
                 self.mark_trailing_slip_as_cells(&normalized_iterable);
             }

@@ -1135,6 +1135,7 @@ mod expr_postfix;
 mod expr_routine_literal;
 mod expr_unary;
 mod for_multi_slot;
+mod for_source_cells;
 pub mod for_topic_alias;
 mod for_topic_mirror;
 mod frame_lexical_ast_scan;
