@@ -2137,7 +2137,7 @@ impl Compiler {
                         self.compile_expr(arg);
                     }
                     let operands: Vec<&Expr> = args.iter().collect();
-                    self.reread_late_written_operands(&operands, |c, i| c.compile_expr(&args[i]));
+                    self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                     let name_idx = self.code.add_constant(Value::str(name.resolve()));
                     let static_arg_types = self.static_arg_types(args);
                     self.code.emit(OpCode::CallFunc {
@@ -2313,7 +2313,7 @@ impl Compiler {
                     self.compile_expr(arg);
                 }
                 let operands: Vec<&Expr> = args.iter().collect();
-                self.reread_late_written_operands(&operands, |c, i| c.compile_expr(&args[i]));
+                self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 let static_arg_types = self.static_arg_types(args);
                 self.code.emit(OpCode::CallFunc {
@@ -2383,8 +2383,8 @@ impl Compiler {
                 }
                 if deferred_slips.is_empty() {
                     let operands: Vec<&Expr> = args.iter().collect();
-                    self.reread_late_written_operands(&operands, |c, i| {
-                        c.compile_call_arg(&args[i])
+                    self.reread_late_written_operands(&operands, |c, arg, _| {
+                        c.compile_call_arg(arg)
                     });
                 }
                 self.emit_deferred_slips(&deferred_slips);
@@ -2585,7 +2585,7 @@ impl Compiler {
                     }
                 }
                 let operands: Vec<&Expr> = args.iter().collect();
-                self.reread_late_written_operands(&operands, |c, i| c.compile_call_arg(&args[i]));
+                self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = lex_import_chain {
                     self.code.emit(OpCode::LexImportCall { chain_idx });

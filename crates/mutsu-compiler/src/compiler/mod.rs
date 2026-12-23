@@ -4668,8 +4668,8 @@ impl Compiler {
             }
         }
         let operands: Vec<&Expr> = exprs.iter().collect();
-        self.reread_late_written_operands(&operands, |c, i| {
-            c.compile_expr(&exprs[i]);
+        self.reread_late_written_operands(&operands, |c, expr, _| {
+            c.compile_expr(expr);
             c.code.emit(OpCode::DeSlip);
         });
     }

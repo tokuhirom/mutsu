@@ -769,6 +769,11 @@ impl Compiler {
                         self.compile_expr(operand);
                     }
                 }
+                if !is_identity_op {
+                    self.reread_late_written_operands(&operands, |c, operand, _| {
+                        c.compile_expr(operand)
+                    });
+                }
                 self.emit_lex_import_builtin_meta(op);
                 if op.is_empty() {
                     self.emit_lex_import_list_infix(meta);
@@ -787,6 +792,7 @@ impl Compiler {
         } else {
             self.compile_expr(left);
             self.compile_expr(right);
+            self.reread_late_written_left(left, right);
         }
         self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
         if op.is_empty() && matches!(meta, "X" | "Z") {
@@ -1003,7 +1009,7 @@ impl Compiler {
             );
         }
         let operands: Vec<&Expr> = std::iter::once(left).chain(right).collect();
-        self.reread_late_written_operands(&operands, |c, i| c.compile_call_arg(operands[i]));
+        self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
         // An operator an enclosing block's `use` may have imported
         // (ADR-8751 stage 2); a list-associative chain (`1 op 2 op 3`) takes
         // all its operands.
