@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::Expr;
+use crate::ast::{Expr, Stmt};
 use crate::parser::expr::expression;
 use crate::parser::primary::var::parse_var_name_from_str;
 use crate::symbol::Symbol;
@@ -113,6 +113,27 @@ fn obsolete_p5_deref_throw(sigil: char, inner: &str) -> Expr {
     }
 }
 
+/// `"$(EXPR)"` with no postfix: the segment `rakuast` renders as the item
+/// contextualizer (`DoStmt(EXPR)`, see `contextualizer::view_segment`). A
+/// segment is stringified, so itemizing its value changes nothing.
+// Cost: O(1).
+fn item_segment(expr: Expr) -> Expr {
+    match expr {
+        Expr::Grouped(contents) => Expr::DoStmt(Box::new(Stmt::Expr(*contents))),
+        Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            inner,
+        } => match *inner {
+            Expr::Grouped(contents) => Expr::DoStmt(Box::new(Stmt::Expr(*contents))),
+            inner => Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner: Box::new(inner),
+            },
+        },
+        other => other,
+    }
+}
+
 /// Try to interpolate a `$var` or `@var` at the current position.
 /// Returns `Some(remaining_input)` if interpolation was performed, `None` otherwise.
 pub fn try_interpolate_var<'a>(
@@ -198,7 +219,7 @@ pub fn try_interpolate_var<'a>(
             let (expr, after) = parse_postcircumfix_index(after, expr);
             let (expr, after) = try_parse_interp_call(after, expr);
             let (expr, after) = try_parse_interp_method_call(after, expr);
-            parts.push(expr);
+            parts.push(item_segment(expr));
             return Some(after);
         }
         // Contents the term parser declines.

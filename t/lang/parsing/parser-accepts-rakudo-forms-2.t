@@ -2,7 +2,7 @@ use Test;
 
 # Forms rakudo accepts that mutsu refused or read as something else (#23182).
 
-plan 66;
+plan 70;
 
 # A heredoc started inside an interpolated closure.
 is "<{q:to/E/}>", "<a\n>", 'heredoc in a closure of a double-quoted string';
@@ -201,4 +201,16 @@ is-deeply (<a b>,).map({ ~("xay" ~~ / <@^w> /) }).List, ('a',), '<@^w>';
     my @order;
     sub phased { POST { @order.push("post"); 1 } and @order.push("body"); 5 }
     is phased(), 5, 'POST { } and EXPR';
+}
+
+# A class under a modifier is declared whatever the modifier says; its body is
+# what the modifier governs.
+{
+    my @ran;
+    my class Skipped { @ran.push('s'); method m { 5 } } if 0;
+    is Skipped.m, 5, 'a `my class` under a false `if` is declared';
+    is-deeply @ran, [], 'and its body did not run';
+    my class Twice { @ran.push('t'); method m { 6 } } for 1, 2;
+    is Twice.m, 6, 'a `my class` under `for` is declared';
+    is-deeply @ran, ['t', 't'], 'and its body ran once per item';
 }

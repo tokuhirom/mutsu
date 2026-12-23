@@ -1099,9 +1099,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             },
         ));
     }
-    // `.&f`, `.&$c`, `.&(...)`: a callable applied to the topic, which the
-    // postfix loop reads as it does `$x.&f` (#23182).
-    if r.starts_with('&') {
+    // `.&$c`, `.&(...)`: a callable value applied to the topic, which the
+    // postfix loop reads as it does `$x.&$c` (#23182). The block and the named
+    // forms are read below.
+    if r.starts_with("&$") || r.starts_with("&(") {
         return crate::parser::expr::postfix_expr_continue(input, Expr::Var("_".to_string()));
     }
     // `.Int::abs`: a class-qualified method on the topic, which the postfix

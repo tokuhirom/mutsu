@@ -33,6 +33,8 @@ impl Compiler {
     // Cost: O(n), n = size of `left`.
     pub(super) fn compile_assign_targets(&mut self, left: &Expr, hyper: bool) {
         // `%h{*}` denotes the containers of all the values, as `%h.values` does.
+        let values;
+        let mut left = left;
         if let Expr::Index {
             target,
             index,
@@ -41,7 +43,7 @@ impl Compiler {
         } = left
             && matches!(index.as_ref(), Expr::Whatever)
         {
-            let values = Expr::MethodCall {
+            values = Expr::MethodCall {
                 target: target.clone(),
                 name: Symbol::intern("values"),
                 args: Vec::new(),
@@ -49,7 +51,7 @@ impl Compiler {
                 quoted: false,
                 sugar: false,
             };
-            return self.compile_assign_targets(&values, hyper);
+            left = &values;
         }
         let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);
         let block = std::mem::replace(&mut self.rw_tail_block, false);
