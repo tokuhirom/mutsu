@@ -48,6 +48,7 @@ use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
 use crate::value::LightCallLegacy;
+use std::borrow::Cow;
 
 /// How a qualifying call's arguments bind (`try_call_closure_light`).
 #[derive(Clone, Copy)]
@@ -87,10 +88,11 @@ impl Interpreter {
             .is_some_and(|sources| {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
-        let bind = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
+        let (bind, upvalues) =
+            self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
         let base =
             self.bind_closure_light(bind, args.len(), cc.locals.len(), |_, i| args[i].clone())?;
-        Some(self.run_closure_light(data, cc, shape, base, compiled_fns))
+        Some(self.run_closure_light(data, cc, shape, &upvalues, base, compiled_fns))
     }
 
     /// The `CallOnValue` door: the target is `stack[start - 1]` and the
@@ -173,7 +175,7 @@ impl Interpreter {
         };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
         let param_syms = data.param_name_syms();
-        let bind = self.closure_light_admits(
+        let (bind, upvalues) = self.closure_light_admits(
             &data,
             &cc,
             shape,
@@ -205,7 +207,7 @@ impl Interpreter {
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
         guard.module.lexical_fatal_mode = data.captured_fatal_mode;
-        let result = guard.run_closure_light(&data, &cc, shape, base, compiled_fns);
+        let result = guard.run_closure_light(&data, &cc, shape, &upvalues, base, compiled_fns);
         drop(guard);
         self.current_unit = saved_unit;
         Some(result)
@@ -250,13 +252,13 @@ impl Interpreter {
     /// Whether the call qualifies, and how its arguments bind. Reads only.
     fn closure_light_admits<'p>(
         &self,
-        data: &crate::value::SubData,
+        data: &'p crate::value::SubData,
         cc: &CompiledCode,
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
         args: &[Value],
         sources_any: bool,
-    ) -> Option<LightBind<'p>> {
+    ) -> Option<(LightBind<'p>, Cow<'p, [Option<Value>]>)> {
         // Per-process latches the slot read and the upvalue read consult by
         // name once set, and the lvalue context a `GetLocal` serves a
         // container for.
@@ -290,15 +292,11 @@ impl Interpreter {
                 return None;
             }
         }
-        for index in shape.upvalues.iter() {
-            if !matches!(data.upvalues.get(*index as usize), Some(Some(_))) {
-                return None;
-            }
-        }
+        let upvalues = Self::light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
         for &(index, name_idx) in shape.code_var_upvalues.iter() {
-            let Some(Some(callee)) = data.upvalues.get(index as usize) else {
+            let Some(Some(callee)) = upvalues.get(index as usize) else {
                 return None;
             };
             let callee = callee.clone().into_deref();
@@ -435,7 +433,7 @@ impl Interpreter {
                 )
             }),
         };
-        admitted.then_some(bind)
+        admitted.then_some((bind, upvalues))
     }
 
     /// Whether every frame-lexical call of the light body resolves without a
@@ -503,6 +501,7 @@ impl Interpreter {
         data: &crate::gc::Gc<crate::value::SubData>,
         cc: &CompiledCode,
         shape: &LightClosureShape,
+        upvalues: &[Option<Value>],
         locals_base: crate::runtime::locals::CallerFrame,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
@@ -518,7 +517,7 @@ impl Interpreter {
         // C2): before there is a frame, or inside it for a body that calls.
         // A run it stopped continues in the frame below.
         let params = shape.params as usize;
-        let spec = self.try_closure_spec(data, cc, params, compiled_fns, false);
+        let spec = self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false);
         let mut spec_resume = None;
         let mut spec_framed = false;
         match spec {
@@ -548,7 +547,7 @@ impl Interpreter {
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
         let saved_upvalues = (!shape.upvalues.is_empty())
-            .then(|| std::mem::replace(&mut self.upvalues, data.upvalues.clone()));
+            .then(|| std::mem::replace(&mut self.upvalues, upvalues.to_vec()));
         let routine_base = self.routine_stack_len();
         // The frame the full entry pushes: a pointy block's carries the
         // marker `&?ROUTINE` skips, a WhateverCode's its own name.
@@ -572,7 +571,7 @@ impl Interpreter {
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if spec_framed {
-                match self.try_closure_spec(data, cc, params, compiled_fns, true) {
+                match self.try_closure_spec(data, cc, upvalues, params, compiled_fns, true) {
                     ClosureSpec::Done(result) => {
                         self.stack.push(result?);
                         return Ok(());

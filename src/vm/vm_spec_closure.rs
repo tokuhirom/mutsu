@@ -52,7 +52,7 @@ pub(super) fn closure_def(cc: &CompiledCode, params: usize) -> MethodDef {
 
 impl Interpreter {
     /// The specialized run of the light call of the closure `data` (code
-    /// `cc`), whose `params` arguments are the leading slots of the frame
+    /// `cc`, captures `upvalues`), whose `params` arguments are the leading slots of the frame
     /// just opened. `framed`: the closure's routine frame is open too.
     // Cost: O(n), n = the body ops run, plus the calls they make; the first
     // run after the feedback settles adds the O(n) compile.
@@ -61,6 +61,7 @@ impl Interpreter {
         &mut self,
         data: &crate::value::SubData,
         cc: &CompiledCode,
+        upvalues: &[Option<Value>],
         params: usize,
         compiled_fns: &CompiledFns,
         framed: bool,
@@ -79,7 +80,7 @@ impl Interpreter {
         else {
             return ClosureSpec::Declined;
         };
-        self.try_settled_closure_spec(data, cc, params, compiled_fns, framed)
+        self.try_settled_closure_spec(data, cc, upvalues, params, compiled_fns, framed)
             .unwrap_or(ClosureSpec::Declined)
     }
 
@@ -87,6 +88,7 @@ impl Interpreter {
         &mut self,
         data: &crate::value::SubData,
         cc: &Arc<CompiledCode>,
+        upvalues: &[Option<Value>],
         params: usize,
         compiled_fns: &CompiledFns,
         framed: bool,
@@ -128,7 +130,7 @@ impl Interpreter {
             fns: Some(compiled_fns),
             receiver: &Value::NIL,
             args: &args,
-            upvalues: &data.upvalues,
+            upvalues,
         };
         // The body stores into no attribute, so nothing is ever buffered.
         let end = self.run_spec_body(&run, &mut SpecStores::new());
