@@ -244,6 +244,7 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::ArrayElementCells(..)
             | OpCode::DeSlip
             | OpCode::Decont
             | OpCode::DecontListElems
@@ -309,11 +310,10 @@ impl OpCode {
             | OpCode::StringRepeat
             | OpCode::ListRepeat
             | OpCode::FunctionCompose
-            | OpCode::ButMixin
-            | OpCode::ButMixinTupleElem { .. }
+            | OpCode::ButMixin { .. }
             | OpCode::Isa
-            | OpCode::Does
-            | OpCode::DoesVar(..)
+            | OpCode::Does { .. }
+            | OpCode::DoesVar { .. }
             | OpCode::JumpIfNotRole(..)
             | OpCode::MakeRoleInit
             | OpCode::MakePair
@@ -397,7 +397,7 @@ impl OpCode {
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
             | OpCode::IndexVarRef { .. }
-            | OpCode::WrapGroupedRoleArg
+            | OpCode::TypeNameSubscript { .. }
             | OpCode::IndexInvocantRef { .. }
             | OpCode::IndexArgRef(..)
             | OpCode::RwArgCalleeBindsContainer(..)
@@ -411,6 +411,7 @@ impl OpCode {
             | OpCode::MultiDimIndexAssignNested { .. }
             | OpCode::MultiDimIndexAssignGeneric { .. }
             | OpCode::MultiDimIndexBindRef { .. }
+            | OpCode::ForElementSource(..)
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)
             | OpCode::Last(..)

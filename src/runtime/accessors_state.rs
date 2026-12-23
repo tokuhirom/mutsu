@@ -348,7 +348,7 @@ impl Interpreter {
         }
         // A multi family's chain is on its family cell, which the family's
         // dispatcher carries.
-        if self.dispatch.wraps.read().wrapped_family_names.contains(name) {
+        if self.dispatch.wraps.read().wrapped_family(name) {
             let family = self.resolve_code_var(name);
             if let ValueView::Sub(data) = Self::unwrap_callable_mixin(family.clone()).view()
                 && data.env.contains_key("__mutsu_multi_dispatch_name")
@@ -398,7 +398,7 @@ impl Interpreter {
             return false;
         }
         let wraps = self.dispatch.wraps.read();
-        if !wraps.wrapped_family_names.is_empty() && wraps.wrapped_family_names.contains(name) {
+        if wraps.wrapped_family(name) {
             return true;
         }
         // A name never interned was never `$!do`-bound. A bare name is its

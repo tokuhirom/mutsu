@@ -3,6 +3,27 @@
 
 use super::{ParamDef, is_anonymous_param_name};
 
+/// The sigil of a `+` parameter that cannot take a list: rakudo applies the
+/// single-argument quantifier to an `@` or a sigilless parameter only, and
+/// says so when it compiles the signature (`Q[sub f(+$v) { }].AST` is fine).
+/// One with a sub-signature (`+$x [$a, $b]`) is unpacked, and accepted.
+// Cost: O(1).
+pub fn refused_onearg_sigil(param: &ParamDef) -> Option<char> {
+    use crate::ast::ParamTarget;
+    if !param.onearg
+        || param.sigilless
+        || param.sub_signature.is_some()
+        || !matches!(
+            param.target,
+            ParamTarget::Variable | ParamTarget::Anonymous(_)
+        )
+    {
+        return None;
+    }
+    let (sigil, _) = sigil_and_name(param);
+    (sigil != '@').then_some(sigil)
+}
+
 /// `p`'s introspected sigil and bare name: `'$'` and `""` for an anonymous
 /// or parser-synthesized parameter, `"_"` for a block's implicit topic, and a
 /// named parameter's name without its `:`.

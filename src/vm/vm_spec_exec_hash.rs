@@ -1,0 +1,324 @@
+//! The ops of a method body that copies its named arguments into a hash and
+//! fills it in place (ADR-22989 N0), as Math::NIntegrate's `transform`
+//! family spells it (`vm_spec_body_hash`): `is copy` and aliased named
+//! parameters, `my %r = :@p, :$j`, `%r<p>[$i] = e`, `%r<j> = e`,
+//! `%h.values.flat(:hammer).any ~~ T` and the arguments of `@code[$i](...)`.
+
+use super::vm_spec_exec::{SpecRun, SpecStack};
+use super::vm_spec_run::SpecStores;
+use super::*;
+
+impl Interpreter {
+    /// The value named parameter `idx` binds, as the frame's own fast binder
+    /// binds it (`bind_named_param_fast`): a fresh copy for `is copy`.
+    /// `None` when that value sits in a container only a frame can alias.
+    // Cost: O(a) plus O(n) for an `@` copy, a = arguments, n = elements.
+    pub(super) fn spec_seed_param(&mut self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
+        let def = run.plan.def.as_ref();
+        let pd = def.param_defs.get(idx)?;
+        let (v, outcome) = self.bind_named_param_fast(run.plan.owner, def, idx, pd, run.args, None);
+        if !matches!(outcome, super::vm_named_param_bind::NamedParamBind::Plain)
+            || v.is_varref()
+            || v.is_proxy_value()
+            || v.is_container_ref()
+        {
+            return None;
+        }
+        Some(v)
+    }
+
+    /// A call of the values chain at body op `at` (`values_chain`) through
+    /// the collection lanes the frame's call asks first. `None`, with the
+    /// receiver on the stack as the frame expects it, when they decline.
+    // Cost: as the lane's (`try_collection_call_lane`).
+    pub(super) fn spec_values_chain(
+        &mut self,
+        body: &CompiledCode,
+        stack: &mut SpecStack,
+        (at, arity): (u16, u8),
+    ) -> Option<Result<(), RuntimeError>> {
+        let (OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. }) =
+            body.ops.get(usize::from(at))?
+        else {
+            return None;
+        };
+        let n = usize::from(arity);
+        let name = super::vm_call_method_ops::MethodName::from_const(body, *name_idx, false);
+        let base = self.stack.len();
+        self.stack.extend(stack.top(n + 1)?.iter().cloned());
+        let r = self.try_collection_call_lane(body, name, u32::from(arity), None, false, None);
+        let Some(r) = r else {
+            // The lane may have consumed the Seq before it declined.
+            let receiver = self.stack.get(base).cloned();
+            self.stack.truncate(base);
+            if n == 0
+                && let Some(v) = receiver
+            {
+                stack.set_top(v)?;
+            }
+            return None;
+        };
+        self.stack.truncate(base);
+        Some(match r {
+            Ok(v) => {
+                stack.truncate(stack.len.checked_sub(n + 1)?);
+                stack.push(v)?;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        })
+    }
+
+    /// `@a[$i]` as argument of the code value `offset` arguments below it:
+    /// the element itself, since none of that callee's parameters binds its
+    /// caller's container.
+    // Cost: O(p), p = the callee's parameters.
+    pub(super) fn spec_index_arg_code(&self, stack: &mut SpecStack, offset: u8) -> Option<()> {
+        let callee = stack.peek(usize::from(offset) + 2)?;
+        let ValueView::Sub(sub) = callee.view() else {
+            return None;
+        };
+        if sub.param_defs.iter().any(|pd| {
+            !pd.named && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        }) {
+            return None;
+        }
+        let v = self.spec_index(stack.peek(1)?, stack.peek(0)?, true)?;
+        stack.pop()?;
+        stack.set_top(v)
+    }
+
+    /// `k => v` of a hash declaration's list: the Pair of a string key and a
+    /// plain value or a plain Array, which the hash then holds.
+    // Cost: O(c), c = the chain's import sets.
+    pub(super) fn spec_list_pair(
+        &self,
+        body: &CompiledCode,
+        stack: &mut SpecStack,
+        import: (u32, u32),
+    ) -> Option<()> {
+        self.spec_no_infix_import(body, import)?;
+        let [left, right] = stack.top(2)? else {
+            return None;
+        };
+        let plain = (right.is_inert_scalar_store_payload()
+            || right.is_inert_instance_store_payload()
+            || matches!(right.view(), ValueView::Array(items, ArrayKind::Array)
+                if !items.is_lazy()))
+            && !right.is_nil();
+        if !plain || !matches!(left.view(), ValueView::Str(_)) {
+            return None;
+        }
+        let right = stack.pop()?;
+        let left = stack.pop()?;
+        stack.push(Value::value_pair(left, right))
+    }
+
+    /// `my %h = k => v, ...` of the `n` Pairs on the stack into the body's
+    /// `my` `k`.
+    // Cost: O(n).
+    pub(super) fn spec_hash_decl_list(
+        &self,
+        run: &SpecRun<'_>,
+        stack: &mut SpecStack,
+        (k, n): (u8, u8),
+    ) -> Option<Value> {
+        let name = self.spec_hash_decl_name(run, k)?;
+        let pairs = stack.top(usize::from(n))?.to_vec();
+        let mut hash = crate::runtime::utils::coerce_to_hash(Value::array(pairs));
+        hash.stamp_descriptor_name(name);
+        stack.truncate(stack.len.checked_sub(usize::from(n))?);
+        Some(hash)
+    }
+
+    /// Whether an element store may write a node in place: the lean lanes'
+    /// program-wide conditions (`lean_store_preamble`).
+    // Cost: O(1).
+    fn spec_element_store_ok(&self, is_positional: bool) -> bool {
+        !(self.io.is_thread_clone()
+            || crate::runtime::shared_store::atomic_lane_entries_exist()
+            || crate::value::container_lock::multi_mutator_threads_live()
+            || self.threads.shared_vars_active
+            || self.user_subscript_routine_may_answer(false)
+            || (is_positional && self.user_subscript_routine_may_answer(true)))
+    }
+
+    /// `%h{key} = v` (key, value on the stack) into the body's own hash,
+    /// leaving the stored value.
+    // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
+    pub(super) fn spec_hash_store(&self, stack: &mut SpecStack, hash: &Value) -> Option<()> {
+        let [key, val] = stack.top(2)? else {
+            return None;
+        };
+        if !self.spec_element_store_ok(false) || !storable(val) {
+            return None;
+        }
+        let map = plain_hash_node(hash)?;
+        let result = {
+            let key = key.view();
+            let ValueView::Str(key) = &key else {
+                return None;
+            };
+            let key = key.as_str();
+            let present = match map.map.get(key) {
+                Some(e) if is_cell(e) => return None,
+                e => e.is_some(),
+            };
+            super::vm_var_assign_element_lean::lean_hash_commit(
+                &map,
+                present,
+                key,
+                None,
+                val.clone(),
+            )
+        };
+        stack.pop()?;
+        stack.set_top(result)
+    }
+
+    /// `%h{key}[$i] = v` (value, index, key on the stack) into an existing
+    /// element of the Array that the body's own hash holds, leaving the
+    /// stored value. The Array may be the caller's, so this is an effect:
+    /// buffered stores are committed first.
+    // Cost: O(1) expected.
+    pub(super) fn spec_hash_row_store(
+        &mut self,
+        run: &SpecRun<'_>,
+        stack: &mut SpecStack,
+        hash: &Value,
+        (stores, effected): (&mut SpecStores, &mut bool),
+    ) -> Option<()> {
+        let [val, index, key] = stack.top(3)? else {
+            return None;
+        };
+        if !self.spec_element_store_ok(true) || !storable(val) {
+            return None;
+        }
+        let i = usize::try_from(index.as_int()?).ok()?;
+        let val = Self::itemize_value(val.clone());
+        let map = plain_hash_node(hash)?;
+        let row = {
+            let key = key.view();
+            let ValueView::Str(key) = &key else {
+                return None;
+            };
+            map.map.get(key.as_str())?.clone()
+        };
+        self.spec_store_elem(run, &row, (i, val.clone()), (stores, effected))?;
+        stack.pop()?;
+        stack.pop()?;
+        stack.set_top(val)
+    }
+
+    /// `@!a[$i] = v` (index, value on the stack) into an existing element of
+    /// the receiver's own `@` attribute behind local slot `idx`, leaving the
+    /// stored value: an effect, as [`Self::spec_hash_row_store`].
+    // Cost: O(1) expected.
+    pub(super) fn spec_attr_elem_store(
+        &mut self,
+        run: &SpecRun<'_>,
+        idx: u32,
+        stack: &mut SpecStack,
+        ends: (&mut SpecStores, &mut bool),
+    ) -> Option<()> {
+        let [index, val] = stack.top(2)? else {
+            return None;
+        };
+        if !self.spec_element_store_ok(true) || !storable(val) {
+            return None;
+        }
+        let i = usize::try_from(index.as_int()?).ok()?;
+        let val = Self::itemize_value(val.clone());
+        let row = self.spec_attr_read(run, idx as usize)?;
+        self.spec_store_elem(run, &row, (i, val.clone()), ends)?;
+        stack.pop()?;
+        stack.set_top(val)
+    }
+
+    /// Store `val` in place at the existing element `i` of the ordinary
+    /// untyped Array `row`, after committing the body's buffered stores. The
+    /// caller has asked `spec_element_store_ok`.
+    // Cost: O(1) beyond the commit.
+    fn spec_store_elem(
+        &mut self,
+        run: &SpecRun<'_>,
+        row: &Value,
+        (i, val): (usize, Value),
+        (stores, effected): (&mut SpecStores, &mut bool),
+    ) -> Option<()> {
+        let items = match row.view() {
+            ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray)
+                if !items.composition.is_composed()
+                    && !items.has_type_meta()
+                    && !items.has_native_backing()
+                    && items.default.is_none()
+                    && items.shape.is_none()
+                    && !items.is_lazy()
+                    && !items.row_view
+                    && !items.bound_slice =>
+            {
+                items.clone()
+            }
+            _ => return None,
+        };
+        if items.items().get(i).is_none_or(is_cell) {
+            return None;
+        }
+        if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+            return None;
+        }
+        *effected = true;
+        // SAFETY: audited aliased in-place container write (see
+        // `value::aliased_mut`), as `try_fast_nested_element_assign` makes
+        // it. No borrow into this node is live across the write: `items` is a
+        // `Gc` handle, the views it came from are dropped, and no second
+        // mutator thread exists (`multi_mutator_threads_live` was false), so
+        // this thread is the only writer of the node.
+        let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
+        // In range, so nothing is resized (`autoviv_resize_tracking` then
+        // only settles a tracked hole).
+        Self::autoviv_resize_tracking(data, i, Self::native_fill_for_constraint(None)).ok()?;
+        data.assign_elem_through_raw(i, val);
+        Some(())
+    }
+}
+
+/// An element the store must write through, or that only a frame resolves.
+// Cost: O(1).
+fn is_cell(e: &Value) -> bool {
+    matches!(
+        e.view(),
+        ValueView::ContainerRef(_)
+            | ValueView::Scalar(_)
+            | ValueView::Proxy { .. }
+            | ValueView::VarRef { .. }
+            | ValueView::HashEntryRef { .. }
+            | ValueView::Pair(..)
+    )
+}
+
+/// A value an element store keeps as it is.
+// Cost: O(1).
+fn storable(v: &Value) -> bool {
+    use super::vm_var_assign_element_lean as lean;
+    lean::lean_store_value_is_plain(v) || lean::lean_store_value_is_object(v)
+}
+
+/// The node of an ordinary untyped Hash.
+// Cost: O(1).
+fn plain_hash_node(v: &Value) -> Option<crate::gc::Gc<crate::value::HashData>> {
+    match v.view() {
+        ValueView::Hash(map)
+            if !map.composition.is_composed()
+                && !map.has_type_meta()
+                && !map.has_typed_keys()
+                && map.default.is_none()
+                && !map.bare_values
+                && !map.storage_cells
+                && !map.pseudo_stash_6e =>
+        {
+            Some(map.clone())
+        }
+        _ => None,
+    }
+}

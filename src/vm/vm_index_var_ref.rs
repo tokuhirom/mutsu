@@ -43,6 +43,20 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        // `(|@a)[0].VAR`: a Slip holds the slipped Array's containers (#23155).
+        if is_positional
+            && let [.., target, index] = self.stack.as_slice()
+            && let ValueView::Int(i) = index.view()
+            && i >= 0
+            && let ValueView::Slip(items) = target.descalarize().view()
+            && let Some(element) = items.get(i as usize)
+            && element.is_container_ref()
+        {
+            let element = element.clone();
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(element);
+            return Ok(());
+        }
         // A `.map`/`.grep` Seq holds the cells its callback returned
         // (`.map({ %h<a> })`): a `.VAR` subscript of one keeps the cell, like an
         // Array element does above (#17094).

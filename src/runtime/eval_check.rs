@@ -210,7 +210,8 @@ fn module_source_in_dirs(module: &str, dirs: &[String]) -> Option<std::path::Pat
 
 impl Interpreter {
     /// Reject inheriting from a type capture in scope
-    /// (`-> ::T { class C is T {} }`) at compile time, like rakudo.
+    /// (`-> ::T { class C is T {} }`) and a `+$v` parameter at compile time,
+    /// like rakudo.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
     pub(crate) fn check_type_capture_inheritance(
         &self,

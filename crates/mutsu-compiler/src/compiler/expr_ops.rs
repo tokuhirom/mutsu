@@ -337,6 +337,9 @@ impl Compiler {
                 idx
             });
             self.emit_lex_import_meta(Symbol::intern(base_op));
+            if base_op != "=" {
+                self.code.note_compound_op(self.code.ops.len());
+            }
             self.code.emit(OpCode::HyperOp {
                 op: Symbol::intern(base_op),
                 dwim_left,

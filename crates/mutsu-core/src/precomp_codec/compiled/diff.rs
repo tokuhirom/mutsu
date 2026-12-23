@@ -141,6 +141,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         outer_is_unit,
         unit_mainline,
         owed_arg_masks,
+        compound_store_sites,
         declared_in_block,
         reads_args_array,
         reads_args_hash,
@@ -253,6 +254,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         for_loop_param_syms,
         expr_declared_syms,
         outer_code_var_names,
+        type_term_names,
         eval_scope_names,
         block_scope_protected_slots,
     );

@@ -1025,6 +1025,7 @@ impl Compiler {
                 } else {
                     target
                 };
+                let start = self.code.ops.len();
                 match target {
                     Expr::Var(var_name) => {
                         if seen_slurpy {
@@ -1202,6 +1203,11 @@ impl Compiler {
                         // Whatever (`*`) discard slot consumes one item.
                         offset += 1;
                     }
+                }
+                // An element without a container refuses the list assignment as
+                // a modification, not as `infix:<=>` does.
+                if matches!(target, Expr::Index { .. }) {
+                    self.code.mark_compound_store(start);
                 }
             }
             // The rvalue of a list assignment is the LHS list (the targets that

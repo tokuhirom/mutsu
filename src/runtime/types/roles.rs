@@ -17,7 +17,7 @@ impl Interpreter {
     /// the resulting type is published. Class-header composition performs the
     /// same check in `resolve_class_stub_requirements`, but values and type
     /// objects take the wrapper path through `compose_role_on_value` instead.
-    fn runtime_value_has_concrete_method(&mut self, value: &Value, method: &str) -> bool {
+    pub(super) fn runtime_value_has_concrete_method(&mut self, value: &Value, method: &str) -> bool {
         match value.view() {
             ValueView::Mixin(inner, mixins) => {
                 if mixins.contains_key(method) {
@@ -46,36 +46,6 @@ impl Interpreter {
             _ => self.value_can_method(value, method),
         }
     }
-
-    fn validate_runtime_role_requirements(
-        &mut self,
-        value: &Value,
-        role_name: &str,
-        role: &RoleDef,
-    ) -> Result<(), RuntimeError> {
-        let type_name = crate::runtime::utils::value_type_name(value);
-        for (method_name, defs) in &role.methods {
-            let has_required_stub = defs.iter().any(|def| {
-                Self::is_runtime_stub_method_def(def) && !def.is_private && !def.is_multi
-            });
-            if has_required_stub && !self.runtime_value_has_concrete_method(value, method_name) {
-                return Err(RuntimeError::typed_msg(
-                    "X::Comp::AdHoc",
-                    format!(
-                        "Method '{}' must be implemented by {} because it is required by roles: {}.",
-                        method_name,
-                        crate::value::user_facing_type_name(type_name),
-                        crate::value::user_facing_type_name(role_name)
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-
-
-
-
 
     pub(crate) fn resolve_parametric_role_runtime(
         &mut self,
@@ -200,6 +170,7 @@ impl Interpreter {
         {
             return Ok(reblessed);
         }
+        self.check_role_alone(&left, &right)?;
         // An Array/Hash composes onto its shared node (ADR-20967).
         if let Some(result) =
             self.does_on_aggregate(&left, |this, view| this.eval_does_values(view, right.clone()))
@@ -225,14 +196,29 @@ impl Interpreter {
                 this.eval_does_values_list(view, roles)
             });
         }
-        let applications: Vec<(String, Vec<Value>, bool)> = roles
-            .iter()
-            .filter_map(|role| self.extract_role_application(role))
-            .collect();
-        if applications.len() == roles.len()
-            && let Some(reblessed) = self.does_rebless_instance(&left, &applications)?
-        {
-            return Ok(reblessed);
+        if matches!(left.view(), ValueView::Instance { .. }) {
+            let (applied, values): (Vec<Value>, Vec<Value>) = roles
+                .iter()
+                .cloned()
+                .partition(|member| self.is_role_application(member));
+            let applications: Vec<(String, Vec<Value>, bool)> = applied
+                .iter()
+                .filter_map(|role| self.extract_role_application(role))
+                .collect();
+            if !values.is_empty() {
+                self.check_role_set(&left, roles)?;
+            }
+            // The roles change the object every alias sees; a value among
+            // them wraps the result, as `$obj does 5` does.
+            if !applications.is_empty()
+                && let Some(reblessed) = self.does_rebless_instance(&left, &applications)?
+            {
+                return if values.is_empty() {
+                    Ok(reblessed)
+                } else {
+                    self.eval_does_values_list(reblessed, &values)
+                };
+            }
         }
         if let Some(result) =
             self.does_on_aggregate(&left, |this, view| this.eval_does_values_list(view, roles))
@@ -276,26 +262,20 @@ impl Interpreter {
         Ok(Value::truth(left.does_check(&role_name)))
     }
 
-    /// Apply multiple roles at once: `$obj does (RoleA, RoleB)`
+    /// Compose the members of one `but (A, B, "x")` / `does (A, B)`: roles and
+    /// values, as one application.
+    // Cost: O(m) role compositions, m = the members.
     pub(crate) fn eval_does_values_list(
         &mut self,
         left: Value,
-        roles: &[Value],
+        members: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let mut result = left.clone();
-        let mut composed_role_names = Vec::new();
-        for role_value in roles {
-            if let Some((role_name, args, is_param)) = self.extract_role_application(role_value) {
-                result = self.compose_role_on_value(result, &role_name, &args, is_param)?;
-                composed_role_names.push(role_name);
-            }
-        }
-        let mut result = self.types.stamp_role_application_group(result, &composed_role_names);
-        if !is_type_object_role_mixin(&result) {
-            for role_name in &composed_role_names {
-                result = self.call_role_build_submethods(result, role_name)?;
-            }
-        }
+        self.check_role_set(&left, members)?;
+        let group = crate::value::next_instance_id() as i64;
+        let outer = self.types.open_role_group.replace(group);
+        let composed = self.compose_role_set(left.clone(), members, group);
+        self.types.open_role_group = outer;
+        let result = composed?;
         if let Some(target_name) = var_target_name_from_value(&left) {
             self.set_var_meta_value(&target_name, result.clone());
             self.set_var_mixin_on_container(&target_name, &result);
@@ -303,10 +283,33 @@ impl Interpreter {
         Ok(result)
     }
 
-
-
-
-
+    fn compose_role_set(
+        &mut self,
+        left: Value,
+        members: &[Value],
+        group: i64,
+    ) -> Result<Value, RuntimeError> {
+        let mut result = left;
+        let mut composed_role_names = Vec::new();
+        for member in members {
+            if let Some((role_name, args, is_param)) = self.extract_role_application(member) {
+                result = self.compose_role_on_value(result, &role_name, &args, is_param)?;
+                result = self
+                    .types
+                    .stamp_role_application_group(result, std::slice::from_ref(&role_name));
+                composed_role_names.push(role_name);
+            } else {
+                result =
+                    crate::vm::vm_mixin_does_ops::apply_value_mixin(result, member.clone(), Some(group));
+            }
+        }
+        if !is_type_object_role_mixin(&result) {
+            for role_name in &composed_role_names {
+                result = self.call_role_build_submethods(result, role_name)?;
+            }
+        }
+        Ok(result)
+    }
 
     /// Check if a value is a HOW meta-object and return the target class name.
     pub(crate) fn how_target_from_value(value: &Value) -> Option<String> {
@@ -624,7 +627,7 @@ impl Interpreter {
                 // The pun is composed here only so the role body runs with its
                 // parameters bound. A method the role requires (`method
                 // signature {...}`) is the VALUE's to provide, which
-                // `validate_runtime_role_requirements` checks below against
+                // `check_role_set` checks against
                 // the value (`&f but Fuzzed[:returns(Int)]`: a Sub has
                 // `signature`). The pun class, a class doing only the role,
                 // never has it, so its own requirement failure is not this
@@ -701,10 +704,6 @@ impl Interpreter {
                     )?;
                 }
             }
-        }
-
-        if let Some(role) = role.as_ref() {
-            self.validate_runtime_role_requirements(&left, role_name, role)?;
         }
 
         let role_key = MetaNs::Role.owned_key_for_str(role_name);
@@ -1254,9 +1253,8 @@ impl crate::runtime::type_state::TypeState {
             return value;
         };
         let mut mixins = (**existing).clone();
-        // A group left open by `open_role_application_group` (the compiler
-        // split ONE `but (R1, R2)` into an op per element) is joined rather
-        // than replaced, so every element of that tuple shares one id.
+        // The members of one `but (R1, R2)` (`eval_does_values_list`) share
+        // the group it opened.
         let group = match self.open_role_group {
             Some(g) => g,
             None => crate::value::next_instance_id() as i64,
@@ -1267,25 +1265,6 @@ impl crate::runtime::type_state::TypeState {
                 .or_insert_with(|| Value::int(group));
         }
         Value::mixin_with_state(inner.as_ref().clone(), mixins)
-    }
-
-    /// Open an application group that the next runs of
-    /// `stamp_role_application_group` join, instead of each minting its own.
-    /// Used by `ButMixinTupleElem`'s leading element: the compiler splits one
-    /// `but (R1, R2)` into an op per element, but raku composes them as a
-    /// single application (`Int+{R1,R2}`).
-    ///
-    /// Closed by the next `ButMixin` / bare `does`, not by a count: the split
-    /// ops are consecutive by construction, and a nested `but` inside an
-    /// element expression would open (and close) its own.
-    pub(crate) fn open_role_application_group(&mut self) {
-        self.open_role_group = Some(crate::value::next_instance_id() as i64);
-    }
-
-    /// Close any open application group, so the next composition mints a fresh
-    /// one. Called by the ordinary single-role `but`/`does` op.
-    pub(crate) fn close_role_application_group(&mut self) {
-        self.open_role_group = None;
     }
 }
 

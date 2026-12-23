@@ -55,13 +55,12 @@ pub(crate) struct DispatchState {
     /// imported, in scope for the op `OpCode::LexImportBuiltinOp` is running
     /// (ADR-8751 stage 2): `try_user_infix` answers from them first.
     pub(crate) lexical_operator_scopes: Vec<LexicalOperatorScope>,
-    /// The call instruction being executed is a method or code-value
-    /// call that passes only
-    /// values without a container
+    /// What the method or code-value call being executed knows of its
+    /// arguments' containers
     /// ([`CompiledCode::line_and_bare_args_at`](crate::opcode::CompiledCode::line_and_bare_args_at)).
     /// Every call instruction sets it, together with `cur_source_line`; only
     /// the bind of a `*@x` reads it (#23118).
-    pub(crate) call_site_bare_args: bool,
+    pub(crate) call_site_bare_args: crate::opcode::BareArgs,
     /// Set while a string interpolation folds its pieces through a user
     /// `infix:<~>` (`exec_string_concat_op`, #15932): an interpolation inside
     /// that candidate's own body stringifies plainly instead of re-entering it.
@@ -101,6 +100,13 @@ pub(crate) struct DispatchState {
     /// the probe with `mem::take`, so it only ever masks the one immediately
     /// following dispatch, never a nested subscript evaluated underneath it.
     pub(crate) skip_postcircumfix_overload: bool,
+    /// The next `exec_index_op_with_positional` subscripts a type NAME
+    /// (`Array[Int]`), so a type object target is parameterized. Set by
+    /// `OpCode::TypeNameSubscript` around that one dispatch, which takes it.
+    pub(crate) type_name_subscript: bool,
+    /// The type object the next value subscript reads is held by no
+    /// container (`Interpreter::note_bare_type_object_target`).
+    pub(crate) bare_type_object_target: bool,
     /// Armed (`Some(None)`) while a subscript ASSIGNMENT or binding runs a
     /// user `postcircumfix:<[ ]>`/`<{ }>` candidate to learn which element it
     /// addresses; the CORE subscript routine the candidate delegates to
@@ -166,6 +172,9 @@ pub(crate) struct DispatchState {
     pub(crate) world_tokens: std::sync::Arc<super::world_tokens::WorldTokenLog>,
     /// How many [`Self::world_tokens`] entries this thread has replayed.
     pub(crate) world_tokens_seen: usize,
+    /// The bare value an element store just refused to replace, for the op
+    /// that wrote it to word the error (`vm_refused_element.rs`).
+    pub(crate) refused_element: Option<Value>,
     /// Stack of wrap dispatch frames for callsame/callwith inside wrappers.
     pub(crate) wrap_dispatch_stack: Vec<WrapDispatchFrame>,
     /// Monotonic counter stamped onto `wrap_dispatch_stack`/`method_dispatch_stack`/

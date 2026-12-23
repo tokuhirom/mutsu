@@ -174,6 +174,12 @@ pub enum MetaNs {
     /// [`MetaNs::owned_key_from_parts`], including the prefix-scan form that
     /// leaves the fingerprint empty.
     InlinePackageSub,
+    /// `__mutsu_static_view_plan::<routine>::<code>` -- which of the running
+    /// code's same-named routine declarations the current scope sees, as the
+    /// index of its declaration plan. Bound by the declaration itself, so it
+    /// leaves with the declaring block. Built with
+    /// [`MetaNs::owned_key_from_parts`].
+    StaticViewPlan,
     /// `__mutsu_shared_state::<state-key>` — the cross-thread cell a `state`
     /// variable's value lives in once any thread has touched it. Its name half
     /// carries the routine's clone id, so it is built with
@@ -295,6 +301,7 @@ impl MetaNs {
         MetaNs::GatherSelfRef,
         MetaNs::InlinePackageProto,
         MetaNs::InlinePackageSub,
+        MetaNs::StaticViewPlan,
         MetaNs::SharedState,
         MetaNs::MethodValue,
         MetaNs::Outer,
@@ -351,6 +358,7 @@ impl MetaNs {
             MetaNs::GatherSelfRef => "__mutsu_gather_self_ref::",
             MetaNs::InlinePackageProto => "__mutsu_inline_package_proto_preregistered::",
             MetaNs::InlinePackageSub => "__mutsu_inline_package_sub_preregistered::",
+            MetaNs::StaticViewPlan => "__mutsu_static_view_plan::",
             MetaNs::SharedState => "__mutsu_shared_state::",
             MetaNs::MethodValue => "__mutsu_method_value::",
             MetaNs::Outer => "__mutsu_outer::",

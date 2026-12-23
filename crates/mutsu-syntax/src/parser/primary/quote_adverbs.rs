@@ -4,8 +4,7 @@ use crate::symbol::Symbol;
 
 use super::super::expr::expression;
 use super::string::{
-    finalize_interpolation, process_escape_sequence, try_interpolate_var,
-    unrecognized_backslash_perror,
+    finalize_interpolation, interpolate_var, process_escape_sequence, unrecognized_backslash_perror,
 };
 
 /// Flags representing which interpolation modes are active in a Q/q quoting form.
@@ -141,7 +140,11 @@ impl QuoteFlags {
                 .flatten()?;
             return super::string::parse_closure_part(inner.trim()).map(|_| after);
         }
+        // A refused term reads as no interpolation here: the parse of the
+        // content reports it.
         try_interpolate_with_flags(rest, &mut Vec::new(), &mut String::new(), self)
+            .ok()
+            .flatten()
     }
 
     /// Whether scalar interpolation is active.
@@ -380,7 +383,7 @@ pub(in crate::parser) fn process_content_with_flags(
 
         // Variable/function interpolation
         if flags.has_interpolation()
-            && let Some(r) = try_interpolate_with_flags(rest, &mut parts, &mut current, flags)
+            && let Some(r) = try_interpolate_with_flags(rest, &mut parts, &mut current, flags)?
         {
             rest = r;
             continue;
@@ -668,9 +671,9 @@ fn try_interpolate_with_flags<'a>(
     parts: &mut Vec<Expr>,
     current: &mut String,
     flags: &QuoteFlags,
-) -> Option<&'a str> {
+) -> Result<Option<&'a str>, PError> {
     if rest.starts_with('$') && flags.interp_scalar() {
-        return try_interpolate_var(rest, parts, current);
+        return interpolate_var(rest, parts, current);
     }
 
     if rest.starts_with('@') && flags.interp_array() {
@@ -685,15 +688,15 @@ fn try_interpolate_with_flags<'a>(
                     .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
                     .unwrap_or(after_at.len());
                 if name_end == 0 {
-                    return None;
+                    return Ok(None);
                 }
                 let after_name = &after_at[name_end..];
                 if !after_name.starts_with('[') && !after_name.starts_with('.') {
-                    return None; // bare @name without postcircumfix or method call
+                    return Ok(None); // bare @name without postcircumfix or method call
                 }
             }
         }
-        return try_interpolate_var(rest, parts, current);
+        return interpolate_var(rest, parts, current);
     }
 
     if rest.starts_with('%') && flags.interp_hash() {
@@ -705,24 +708,24 @@ fn try_interpolate_with_flags<'a>(
                 .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
                 .unwrap_or(after_pct.len());
             if name_end == 0 {
-                return None;
+                return Ok(None);
             }
             let after_name = &after_pct[name_end..];
             if !after_name.starts_with('<')
                 && !after_name.starts_with('{')
                 && !after_name.starts_with('.')
             {
-                return None;
+                return Ok(None);
             }
         }
-        return try_interpolate_var(rest, parts, current);
+        return interpolate_var(rest, parts, current);
     }
 
     if rest.starts_with('&') && flags.interp_function() {
-        return try_interpolate_function(rest, parts, current);
+        return Ok(try_interpolate_function(rest, parts, current));
     }
 
-    None
+    Ok(None)
 }
 
 /// Interpolate a &function() call.

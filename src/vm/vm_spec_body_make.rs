@@ -190,7 +190,6 @@ pub(super) fn hash_decl_slot(
             .is_some_and(|d| d.flags.simple_hash_local())
         && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
         && flags & crate::opcode::ENV_FREE_DECL_HASH != 0
-        && flags & crate::opcode::ENV_FREE_DECL_HASH_SYNCED == 0
         && matches!(
             locals.get(idx),
             Some(LocalInit::Declared | LocalInit::Nil | LocalInit::Outer)

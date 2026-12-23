@@ -376,6 +376,16 @@ impl Interpreter {
         // value: step the container at the end of the chain, or the step would
         // replace the binding with a bare value (#10826).
         let arc = &Self::value_cell_of(arc);
+        // A `$_` over an element without a container (`@a.BIND-POS(0, 3)`, a
+        // `*@x` filled from `f(1)`): nothing to step.
+        if arc.is_readonly() {
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                    k.routine_name(),
+                    Some(&arc.load()),
+                ),
+            );
+        }
         // A QuantHash `.values` weight cell: the step is a weight change of
         // its QuantHash (#20890), so it takes the read-step-write path.
         let weight = arc
@@ -391,7 +401,17 @@ impl Interpreter {
         {
             return Ok(());
         }
-        let inner = arc.load().deref_container();
+        let held = arc.load();
+        // The deferred token of a missing element (`for @a[5] { $_++ }`): the
+        // step creates the element.
+        if held.is_hash_entry_ref_value() {
+            let old = Self::normalize_incdec_source(held.hash_entry_read());
+            let new = self.incdec_step(k, &old)?;
+            held.hash_entry_write(new.clone());
+            self.stack.push(k.result(old, new));
+            return Ok(());
+        }
+        let inner = held.deref_container();
         let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), inner);
         let new = self.incdec_step(k, &old)?;
         let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);

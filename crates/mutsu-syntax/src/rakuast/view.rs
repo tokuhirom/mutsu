@@ -17,6 +17,9 @@ pub use super::regex_declaration::with_body as regex_declaration_with_body;
 pub use super::regex_view::regex_node;
 pub(super) use super::routine_source::routine_node;
 use super::source_identifier::{named_routine_call, written_identifier, written_variable};
+pub(super) use super::subscript_node::{
+    element_subscript_node, splat_dimensions, subscript_dims_node, subscript_node,
+};
 use super::{
     Item, ItemView, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode, bareword,
     decl_traits, hash_literal, name_parts, origin, routine_traits, subscript_adverb,
@@ -2185,120 +2188,6 @@ pub(super) fn expression_of(statement: &RakuAstNode) -> Option<RakuAstNode> {
         })
 }
 
-/// `TARGET[INDEX]` / `TARGET{INDEX}` as `ApplyPostfix(operand, Postcircumfix::*Index)`,
-/// with the assigned value as the postcircumfix's `assignee` when there is one.
-pub(super) fn subscript_node(
-    names: &NameScope,
-    target: &Expr,
-    index: &Expr,
-    is_positional: bool,
-    assignee: Option<&Expr>,
-    colonpairs: Vec<Item>,
-) -> Result<RakuAstNode, ParseFailure> {
-    subscript_dims_node(
-        names,
-        target,
-        std::slice::from_ref(index),
-        is_positional,
-        assignee,
-        colonpairs,
-    )
-}
-
-/// [`subscript_node`] over the dimensions of `@a[0;1]`: one statement of the
-/// `SemiList` per dimension.
-// Cost: O(n), n = nodes of the target and dimensions.
-/// The dimensions of an `Expr::MultiDimIndex` as its subscript spells them.
-/// The parser keeps `@a[|| @i]` (6.e: the list `@i` spread over the
-/// dimensions) as the one dimension `@i`; rakudo 2026.09 spells it with the
-/// `||` prefix, `SemiList(ApplyPrefix(Prefix::Multislice, @i))`. Several
-/// dimensions are spelled as written.
-// Cost: O(d), d = dimensions.
-pub(super) fn splat_dimensions(dimensions: &[Expr]) -> std::borrow::Cow<'_, [Expr]> {
-    match dimensions {
-        [only] => std::borrow::Cow::Owned(vec![Expr::Unary {
-            op: crate::token_kind::TokenKind::OrOr,
-            expr: Box::new(only.clone()),
-            word: false,
-        }]),
-        _ => std::borrow::Cow::Borrowed(dimensions),
-    }
-}
-
-pub(super) fn subscript_dims_node(
-    names: &NameScope,
-    target: &Expr,
-    dims: &[Expr],
-    is_positional: bool,
-    assignee: Option<&Expr>,
-    colonpairs: Vec<Item>,
-) -> Result<RakuAstNode, ParseFailure> {
-    // `Array[Int]` / `Hash[Str, Int]`: a subscript on a type name is a type
-    // application, not a subscript (measured on 2026.09).
-    if is_positional
-        && assignee.is_none()
-        && colonpairs.is_empty()
-        && let [dim] = dims
-        && bareword::is_word_term(target)
-        && let base = view_expr(names, target)?
-        && base.class == RakuAstClass::TypeSimple
-    {
-        let items = dim.comma_items();
-        let mut args = Vec::with_capacity(items.len());
-        for item in items {
-            args.push(node_field(None, view_expr(names, item)?));
-        }
-        return Ok(RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::TypeParameterized,
-            fields: vec![
-                node_field(Some("base-type"), base),
-                node_field(
-                    Some("args"),
-                    RakuAstNode {
-                        origin: Default::default(),
-                        class: RakuAstClass::ArgList,
-                        fields: args,
-                    },
-                ),
-            ],
-        });
-    }
-    let mut statements = Vec::with_capacity(dims.len());
-    for dim in dims {
-        statements.push(node_field(
-            None,
-            statement_expression(view_expr(names, dim)?),
-        ));
-    }
-    let semilist = RakuAstNode {
-        origin: Default::default(),
-        class: RakuAstClass::SemiList,
-        fields: statements,
-    };
-    let mut index_node = RakuAstNode {
-        origin: Default::default(),
-        class: if is_positional {
-            RakuAstClass::PostcircumfixArrayIndex
-        } else {
-            RakuAstClass::PostcircumfixHashIndex
-        },
-        fields: vec![node_field(Some("index"), semilist)],
-    };
-    if !colonpairs.is_empty() {
-        index_node.fields.push(RakuAstField {
-            name: Some("colonpairs"),
-            value: RakuAstFieldValue::List(colonpairs),
-        });
-    }
-    if let Some(value) = assignee {
-        index_node
-            .fields
-            .push(node_field(Some("assignee"), view_expr(names, value)?));
-    }
-    super::postfix_grouping::view_node(names, target, index_node)
-}
-
 pub(super) fn take_logical_tail_node(
     names: &NameScope,
     value: &Expr,
@@ -3655,6 +3544,19 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
         } if angle_key_text(index).is_some() => {
             angle_subscript_node(names, target, index, None, Vec::new())
         }
+        Expr::Index {
+            target,
+            index,
+            is_positional: true,
+            spelling: crate::ast::IndexSpelling::DottedBareword,
+        } => element_subscript_node(
+            names,
+            target,
+            std::slice::from_ref(&**index),
+            true,
+            None,
+            Vec::new(),
+        ),
         Expr::Index {
             target,
             index,

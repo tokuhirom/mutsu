@@ -915,6 +915,10 @@ pub fn signature_literal_expr(
 ) -> Expr {
     if has_custom_param_trait(&param_defs)
         || crate::ast::param_display::params_carry_code(&param_defs)
+        // The routine form carries the parameter to the check that refuses it.
+        || param_defs
+            .iter()
+            .any(|p| crate::ast::param_display::refused_onearg_sigil(p).is_some())
     {
         return signature_of_routine(param_defs, return_type);
     }

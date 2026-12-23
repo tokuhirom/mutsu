@@ -295,10 +295,9 @@ impl Interpreter {
         self.compose_role_array_type(cx.name, base_role_name, &role_param_names, &role_arg_values)?;
         // Check for attribute conflicts detected during role composition
         if let Some((attr_name, role_a, role_b)) = role.attribute_conflicts.first() {
-            return Err(RuntimeError::new(format!(
-                "Attribute '$!{}' conflicts in role '{}' composition: declared in both '{}' and '{}'",
-                attr_name, base_role_name, role_a, role_b
-            )));
+            return Err(crate::runtime::types::attribute_conflict_error(
+                attr_name, base_role_name, role_a, role_b,
+            ));
         }
         if is_punned {
             cx.out.punned_roles.push(resolved_parent_name.to_string());
@@ -420,6 +419,37 @@ impl Interpreter {
                 Some(std::sync::Arc::new(bindings))
             };
         for attr in &role.attributes {
+            if cx
+                .class_def
+                .attributes
+                .iter()
+                .any(|a| a.name == attr.name && a.sigil == attr.sigil)
+            {
+                // The class composes its roles as one set, whether the header
+                // or the body (`also does`) names them.
+                let mut composed = if cx.defer_role_bodies {
+                    Vec::new()
+                } else {
+                    self.types
+                        .registry()
+                        .class_direct_composed_roles
+                        .get(cx.name)
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                composed.extend(cx.out.direct_composed_roles.iter().cloned());
+                if let Some(earlier) =
+                    self.types
+                        .other_role_declaring_attribute(&composed, base_role_name, &role, attr)
+                {
+                    return Err(crate::runtime::types::attribute_conflict_error(
+                        &crate::runtime::types::attribute_spelling(attr),
+                        &crate::runtime::types::anonymous_role_display(),
+                        base_role_name,
+                        &earlier,
+                    ));
+                }
+            }
             if !cx
                 .class_def
                 .attributes

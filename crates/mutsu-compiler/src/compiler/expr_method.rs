@@ -68,6 +68,7 @@ impl Compiler {
         } = target
         {
             self.compile_expr(index_target);
+            self.mark_trailing_slip_as_cells(index_target);
             self.code.emit(OpCode::Dup);
             let index_slot = self.compile_var_meta_index(index);
             self.code.emit(OpCode::IndexVarRef {
@@ -1026,6 +1027,9 @@ impl Compiler {
         // has already been read onto the stack. Rawness is not statically
         // knowable (it depends on the element's runtime type), so the swap is
         // unconditional and the gate is at run time.
+        if Self::method_iterates_receiver_elements(name.resolve().as_str()) {
+            self.mark_trailing_slip_as_cells(target);
+        }
         self.mark_trailing_index_as_invocant_ref(
             target,
             crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str()),
@@ -1301,6 +1305,7 @@ impl Compiler {
             return;
         }
         self.compile_expr(target);
+        self.mark_trailing_slip_as_cells(target);
         let arity = args.len() as u32;
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
