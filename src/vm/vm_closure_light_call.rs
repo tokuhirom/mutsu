@@ -531,7 +531,17 @@ impl Interpreter {
         // A run it stopped continues in the frame below.
         let params = shape.params as usize;
         let upvalues = &admitted.upvalues;
-        let spec = self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false);
+        // One expression over the parameters and captures is left to the
+        // bytecode JIT, which runs the whole body in this frame for less than
+        // the tier's own entry costs.
+        let tiered = shape.declares(cc)
+            || !shape.lexical_calls.is_empty()
+            || !shape.code_var_upvalues.is_empty();
+        let spec = if tiered {
+            self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false)
+        } else {
+            ClosureSpec::Declined
+        };
         let mut spec_resume = None;
         let mut spec_framed = false;
         match spec {
