@@ -129,8 +129,8 @@ fn quanthash_element_reference(target: &Value, index: &Value) -> Option<Value> {
         ValueView::Junction { .. } | ValueView::Sub(_) => None,
         ValueView::Whatever => list(match target.view() {
             ValueView::Set(set, _) => set.iter().map(|k| set.typed_key(k)).collect(),
-            ValueView::Bag(bag, _) => bag.iter().map(|(k, _)| bag.typed_key(k)).collect(),
-            ValueView::Mix(mix, _) => mix.iter().map(|(k, _)| mix.typed_key(k)).collect(),
+            ValueView::Bag(bag, _) => bag.keys().map(|k| bag.typed_key(k)).collect(),
+            ValueView::Mix(mix, _) => mix.keys().map(|k| mix.typed_key(k)).collect(),
             _ => return None,
         }),
         ValueView::Array(keys, kind) if !kind.is_itemized() => list(keys.to_vec()),
