@@ -203,13 +203,6 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (ValueView::Enum { value: v, .. }, _) => pure_smart_match(&v.to_value(), right),
         (_, ValueView::Enum { value: v, .. }) => pure_smart_match(left, &v.to_value()),
 
-        // Junction ~~ Junction/Mu type: a Junction IS a Junction, don't autothread
-        (ValueView::Junction { .. }, ValueView::Package(name))
-            if matches!(name.as_str(), "Junction" | "Mu") =>
-        {
-            Some(true)
-        }
-
         // DateTime ~~ Date: compare date parts
         (
             ValueView::Instance {
@@ -883,17 +876,9 @@ impl Interpreter {
             return identical;
         }
         if right_has_user_accepts && !matches!(left.view(), ValueView::Junction { .. }) {
-            match self.try_compiled_method_or_interpret(
-                right.clone(),
-                "ACCEPTS",
-                vec![left.clone()],
-            ) {
-                Ok(v) => return v.truthy(),
-                Err(e) => {
-                    err.get_or_insert(e);
-                    return false;
-                }
-            }
+            let answer =
+                self.try_compiled_method_or_interpret(right.clone(), "ACCEPTS", vec![left.clone()]);
+            return self.match_answer_truth(answer, err);
         }
         // A WhateverCode is a callable matcher, even though it does not expose
         // an explicit signature for the `when` fast path. Invoke it with the
@@ -938,13 +923,8 @@ impl Interpreter {
                     vec![callable_topic.clone()]
                 }
             };
-            match self.vm_call_on_value(right.clone(), call_args, None) {
-                Ok(v) => return v.truthy(),
-                Err(e) => {
-                    err.get_or_insert(e);
-                    return false;
-                }
-            }
+            let answer = self.vm_call_on_value(right.clone(), call_args, None);
+            return self.match_answer_truth(answer, err);
         }
         // An enum value matcher compares numerically, so an object topic with
         // its own `.Numeric` reaches the interpreter's numeric-ACCEPTS arm
@@ -1006,7 +986,8 @@ impl Interpreter {
             // array/list fast paths inside are inert.
             match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new()) {
                 Ok(result) => {
-                    return result.truthy() == val.truthy();
+                    return self.match_answer_truth(Ok(result), err)
+                        == self.match_answer_truth(Ok(val), err);
                 }
                 Err(e) => {
                     // Non-existing method or attribute dies; the caller

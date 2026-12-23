@@ -12,6 +12,7 @@ mod add_sub;
 mod int_ops;
 mod mul_div_mod;
 mod pow_negate;
+mod product;
 pub(crate) mod range;
 mod rat;
 mod succ;
@@ -28,6 +29,7 @@ pub(crate) use int_ops::{
     BitOp, bool_bitop, int_abs, int_abs_value, int_bitneg, int_bitop, int_cmp, int_div, int_gcd,
     int_lcm, int_mod_i64, int_negate, int_operand, int_shift_left, int_shift_right, int_to_base,
 };
+pub(crate) use product::int_product;
 pub(crate) use succ::{value_pred, value_succ};
 
 /// `.sqrt` of a real number as a machine float: the one routine every form
@@ -70,8 +72,8 @@ pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
 #[cfg(feature = "jit")]
 pub(crate) use rat::kernel_rat_parts;
 pub(crate) use rat::{
-    RatOp, big_int_add, big_int_mul, big_int_sub, bigint_ratio_to_f64, exact_round_scaled,
-    plain_rat_pair, plain_rat_small, real_to_rat,
+    RatOp, big_int_add, big_int_mul, big_int_sub, exact_round_scaled, plain_rat_pair,
+    plain_rat_small, real_to_rat,
 };
 pub(crate) use temporal::{
     instance_instant_value, is_temporal_operand, make_duration_value, posix_to_tai, tai_from_posix,

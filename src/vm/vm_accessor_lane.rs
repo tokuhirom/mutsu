@@ -129,6 +129,9 @@ impl Interpreter {
                 Self::accessor_read_value('$', value)
             });
         }
+        if entry & LANE_RW == 0 {
+            return Some(value.with_instance_itemized(false));
+        }
         Some(value)
     }
 

@@ -507,21 +507,6 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Option<CapturedWinner>, RuntimeError>> {
         let armed = self.caches.imported_multi.granted.take();
-        // A candidate with an `is rw` parameter matches only an argument that
-        // has a container behind it, which the argument type keys do not
-        // record (a variable and a literal of the same type share a key).
-        // The by-name caches refuse such a family wholesale
-        // (`def_has_value_dependent_param`); a captured dispatcher must too,
-        // and take the unkeyed walk, or the first call's winner is reused for
-        // a literal argument (`multi f(Str:D $s is rw)` + `multi f(Str:D $s)`
-        // imported through a proto, String::Fields).
-        let has_rw_candidate = candidates.iter().any(|code| {
-            matches!(code.view(), ValueView::Sub(data)
-                if data.param_defs.iter().any(|pd| pd.traits.iter().any(|t| t == "rw")))
-        });
-        if has_rw_candidate {
-            return None;
-        }
         // A captured dispatcher is called as a value: no call op hands it
         // call-site facts.
         let site = CallSite::none();
@@ -545,6 +530,9 @@ impl Interpreter {
         {
             Some(plan) => plan.clone(),
             None => {
+                if !self.rw_candidates_excluded(family, candidates, args) {
+                    return None;
+                }
                 let plan = Arc::new(self.build_captured_multi_plan(family, candidates, args));
                 debug_assert_eq!(generation, self.caches.fn_resolve_gen);
                 let name = key.name;
@@ -641,6 +629,31 @@ impl Interpreter {
         );
     }
 
+    /// Whether no captured candidate with an `is rw` parameter can bind
+    /// arguments of `args`' types, so a plan keyed on those types may answer.
+    ///
+    /// Such a candidate matches only an argument that has a container behind
+    /// it, which the type keys do not record: a variable and a literal of one
+    /// type share a key, and the first call's winner would be reused for the
+    /// other (`multi f(Str:D $s is rw)` + `multi f(Str:D $s)` imported through
+    /// a proto, String::Fields). One whose types or arity rule it out loses
+    /// either way, as in the by-name caches (`candidate_nominally_excluded`).
+    // Cost: O(c * p), c = candidates, p = parameters of the `is rw` ones.
+    fn rw_candidates_excluded(
+        &mut self,
+        family: &str,
+        candidates: &[Value],
+        args: &[Value],
+    ) -> bool {
+        candidates.iter().all(|code| {
+            let takes_container = matches!(code.view(), ValueView::Sub(data)
+                if data.param_defs.iter().any(|pd| pd.traits.iter().any(|t| t == "rw")));
+            !takes_container
+                || crate::runtime::dispatch_proto_dispatchee::dispatchee_function_def(code, family)
+                    .is_some_and(|def| self.candidate_nominally_excluded(&def, args))
+        })
+    }
+
     /// The plan of a captured dispatcher's candidates against `args`' types.
     // Cost: O(c * p + c log c), c = candidates, p = parameters per candidate.
     fn build_captured_multi_plan(
@@ -672,6 +685,18 @@ impl Interpreter {
             .collect();
         let mut ordered = rows.clone();
         self.sort_candidates_by_specificity(&mut ordered);
+        // An `is rw` candidate the argument types rule out stays in the
+        // deferral chain, which is the same for every call, but not in the
+        // stage: there it would make each call bind the candidates again.
+        let rows = rows
+            .into_iter()
+            .filter(|(_, def)| {
+                !def.param_defs
+                    .iter()
+                    .any(|pd| pd.traits.iter().any(|t| t == "rw"))
+                    || !self.candidate_nominally_excluded(def, args)
+            })
+            .collect();
         BareMultiPlan {
             stage: self.rank_candidates_unfiltered(args, rows),
             program: std::sync::OnceLock::new(),

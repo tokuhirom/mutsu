@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -311,7 +312,10 @@ impl Compiler {
                 is_positional: *is_positional,
                 spelling: Default::default(),
             };
+            let start = self.code.ops.len();
             self.compile_expr(&assign_expr);
+            self.code
+                .mark_store(start, CompoundStore::step(true, increment));
             self.code.emit(OpCode::Pop);
 
             // 4. Push the old value as the result of the post-increment expression

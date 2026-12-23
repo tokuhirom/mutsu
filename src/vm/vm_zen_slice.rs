@@ -37,6 +37,9 @@ pub(crate) fn deitemize_zen(val: Value) -> Value {
         // `$%h<>.raku` is `{}`, not `${}`.
         ValueView::Hash(_) if val.hash_is_itemized() => val.clone().with_hash_itemized(false),
         ValueView::Slip(_) if val.slip_is_itemized() => val.clone().with_slip_itemized(false),
+        ValueView::Instance { .. } if val.instance_is_itemized() => {
+            val.clone().with_instance_itemized(false)
+        }
         // A `$`-held Seq is itemized on its handle (`SeqView::ItemSeq`):
         // the bare handle reads the same reification core.
         ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {

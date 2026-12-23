@@ -309,38 +309,6 @@ pub(crate) fn is_fat_rat_like(v: &Value) -> bool {
     }
 }
 
-/// Safely convert a BigInt ratio to f64, handling cases where both
-/// numerator and denominator are too large for f64 individually.
-pub(crate) fn bigint_ratio_to_f64(n: &NumBigInt, d: &NumBigInt) -> f64 {
-    if d.is_zero() {
-        if n.is_zero() {
-            return f64::NAN;
-        }
-        return if n.is_negative() {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        };
-    }
-    // Try direct conversion first
-    if let (Some(nf), Some(df)) = (n.to_f64(), d.to_f64())
-        && nf.is_finite()
-        && df.is_finite()
-        && df != 0.0
-    {
-        return nf / df;
-    }
-    // For very large numbers, use scaled division
-    let sign = n.is_negative() ^ d.is_negative();
-    let na = n.abs();
-    let da = d.abs();
-    // Scale to get enough precision
-    let scaled = &na * NumBigInt::from(10u64).pow(20);
-    let div = &scaled / &da;
-    let val = div.to_f64().unwrap_or(0.0) / 1e20;
-    if sign { -val } else { val }
-}
-
 /// Floored modulo for f64: result has the same sign as the divisor.
 pub(crate) fn float_mod_floor(a: f64, b: f64) -> f64 {
     // Rakudo's `Num` modulus is `$a - floor($a / $b) * $b`, so the rounding of

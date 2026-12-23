@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 
 /// The expression at the bottom of an element chain, looking through both
 /// subscripts and parentheses: `f()` for `f()[0]<k>`, the declaration for
@@ -296,7 +297,10 @@ impl Compiler {
                 is_positional: *is_positional,
                 spelling: Default::default(),
             };
+            let start = self.code.ops.len();
             self.compile_expr(&assign_expr);
+            self.code
+                .mark_store(start, CompoundStore::step(false, increment));
             self.code.emit(OpCode::Pop);
 
             // 4. Push the new value as the result

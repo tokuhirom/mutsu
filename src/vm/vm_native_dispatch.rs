@@ -359,6 +359,11 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
+        match self.list_subclass_args(name_sym.as_str(), args) {
+            Ok(Some(lists)) => *args = lists,
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
+        }
         let args: &[Value] = args;
         // Atomic var/element RMW markers (`__mutsu_atomic_*` / `__mutsu_cas_*`) for the
         // `⚛`-operators. Dispatch them here directly so they don't fall through to the

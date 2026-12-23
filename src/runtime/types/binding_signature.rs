@@ -270,7 +270,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -278,7 +278,7 @@ impl Interpreter {
                 r
             }
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true).map(|v| v.truthy())
+                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, true)
@@ -321,7 +321,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -420,7 +420,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, value);
                 let r = self
                     .eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy());
+                    .and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -432,7 +432,7 @@ impl Interpreter {
             // `where .method: args` is equivalent to `where { .method: args }`.
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
                 self.eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy())
+                    .and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
@@ -1896,6 +1896,9 @@ impl Interpreter {
                     .collect();
                 let items = if remaining_positional.len() == 1 {
                     let single = unwrap_varref_value(remaining_positional[0].clone());
+                    // A bare Array/Hash subclass instance holds the argument
+                    // list; another iterable object is one element (#23220).
+                    let single = Self::bare_subclass_storage(&single).unwrap_or(single);
                     // ADR-0058: a lone `.map`/`.grep` argument is a Seq whose
                     // callback has not run, and the `Seq` arm below reads its
                     // elements through pure code, which cannot pull -- so
@@ -1950,6 +1953,12 @@ impl Interpreter {
                             | ValueView::GenericRange { .. } => {
                                 // A single iterable argument is used as the argument
                                 // list: a finite range flattens to its elements.
+                                let mut items = Vec::new();
+                                flatten_into_slurpy(std::slice::from_ref(&single), &mut items);
+                                items
+                            }
+                            // A bare Hash is the list of its pairs.
+                            ValueView::Hash(_) if !single.hash_is_itemized() => {
                                 let mut items = Vec::new();
                                 flatten_into_slurpy(std::slice::from_ref(&single), &mut items);
                                 items
@@ -2191,7 +2200,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -2635,6 +2644,15 @@ impl Interpreter {
                             ValueView::Hash(..) if !arg.hash_is_itemized() => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }
+                            // So does a bare object that iterates (#23220).
+                            ValueView::Instance { .. } => {
+                                match self.iterable_instance_list(&arg)? {
+                                    Some(list) => {
+                                        flatten_into_slurpy(&[list], &mut items);
+                                    }
+                                    None => items.push(arg.clone()),
+                                }
+                            }
                             _ => {
                                 items.push(arg.clone());
                             }
@@ -2689,7 +2707,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -2974,13 +2992,8 @@ impl Interpreter {
                         if (pd.name.starts_with('@') || pd.name.starts_with('%'))
                             && !pd.name[1..].starts_with(['!', '.'])
                             && pd.traits.iter().any(|t| t == "copy")
-                            && matches!(
-                                bound_value.view(),
-                                ValueView::Array(..) | ValueView::Hash(..)
-                            )
                         {
-                            bound_value =
-                                bound_value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                            bound_value = self.param_container_copy(&pd.name, bound_value)?;
                             bound_value.stamp_descriptor_name("element");
                         }
                         if self.named_scalar_container_share_eligible(pd)
@@ -3247,9 +3260,8 @@ impl Interpreter {
                     // default and the next call sees corrupted units.
                     if (pd.name.starts_with('@') || pd.name.starts_with('%'))
                         && pd.traits.iter().any(|trait_name| trait_name == "copy")
-                        && matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
                     {
-                        value = value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                        value = self.param_container_copy(&pd.name, value)?;
                         value.stamp_descriptor_name("element");
                     }
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
@@ -4158,12 +4170,12 @@ impl Interpreter {
                             value = value.deref_container();
                         }
                         // A `@`-sigil copy is a fresh, mutable, untyped Array
-                        // whatever the argument was (`Value::into_param_copy`).
+                        // whatever the argument was (`param_container_copy`).
                         // A `$` copy gets a fresh Scalar around the SAME Array or
                         // Hash, as rakudo does: `sub f($x is copy) { $x.push(9) }`
                         // reaches the caller's array (#15649).
                         if pd.name.starts_with('@') || pd.name.starts_with('%') {
-                            value = value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                            value = self.param_container_copy(&pd.name, value)?;
                         }
                         // The copy is a fresh container: its descriptor name is
                         // "element" in rakudo, not the source variable's name the
@@ -4171,26 +4183,6 @@ impl Interpreter {
                         // `@x` reports "element", never "@x").
                         if pd.name.starts_with('@') || pd.name.starts_with('%') {
                             value.stamp_descriptor_name("element");
-                        }
-                        if pd.name.starts_with('@')
-                            && let ValueView::Seq(body) = value.view()
-                            && !body.is_lazy()
-                        {
-                            let body = std::sync::Arc::clone(&body);
-                            // A Seq argument reaches here as its cached `List`
-                            // view (`seq_list_view`, bound like `.cache`); the
-                            // copy is a fresh mutable Array of its elements,
-                            // as `my @c = $seq` makes (`mutation(Bool.pick xx
-                            // $n)` in Algorithm::Evolutionary::Simple).
-                            value = Value::real_array(self.reify_seq_body(&body)?);
-                        } else if pd.name.starts_with('@')
-                            && let ValueView::LazyList(list) = value.view()
-                            && !list.is_genuinely_lazy()
-                        {
-                            // A finite `gather` arrives as a LazyList; the copy
-                            // is its elements in a fresh Array, as above.
-                            let list = crate::gc::Gc::clone(&list);
-                            value = Value::real_array(self.force_lazy_list_vm(&list)?);
                         }
                     }
                     // An attributive array parameter is the attribute's list
@@ -4791,7 +4783,10 @@ impl Interpreter {
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
                     let value = self.eval_param_default(pd, default_expr)?;
-                    let value = self.checked_default_param_value(pd, value)?;
+                    let mut value = self.checked_default_param_value(pd, value)?;
+                    if pd.traits.iter().any(|t| t == "copy") {
+                        value = self.param_container_copy(&pd.name, value)?;
+                    }
                     // `sub f($x where { ... } = 3)`: the post-constraint applies
                     // to the default too (rakudo rejects the reverse spelling,
                     // `$x = 3 where { ... }`, at compile time).

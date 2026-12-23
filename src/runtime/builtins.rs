@@ -271,6 +271,9 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
             args = leaves;
         }
+        if let Some(lists) = self.list_subclass_args(name, &args)? {
+            args = lists;
+        }
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }

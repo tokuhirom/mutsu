@@ -72,10 +72,12 @@ impl Interpreter {
                 }
             };
             let value = self.checked_default_param_value(pd, value)?;
-            let value = if pd.traits.iter().any(|t| t == "copy") {
-                value.detach_shared_container()
-            } else {
+            let value = if !pd.traits.iter().any(|t| t == "copy") {
                 value
+            } else if pd.name.starts_with(['@', '%']) {
+                self.param_container_copy(&pd.name, value)?
+            } else {
+                value.detach_shared_container()
             };
             let value = self.itemize_plain_scalar_param(pd, value);
             let plan = method_def.frame_plan(owner_sym, cc);
