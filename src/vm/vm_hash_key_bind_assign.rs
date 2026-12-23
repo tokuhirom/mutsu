@@ -188,8 +188,8 @@ impl Interpreter {
     /// (`@a.BIND-POS($i, 42)`, #10924) — the positional twin of
     /// [`Self::hash_element_is_readonly_bound`].
     ///
-    // Cost: O(1) (one flag load in the common program; else one env probe and
-    // one element read).
+    // Cost: O(1) in the common program (one flag load); else one env probe and
+    // one element read per index of the subscript.
     pub(crate) fn array_element_is_readonly_bound(
         &self,
         place: StorePlace,
@@ -208,20 +208,26 @@ impl Interpreter {
         let ValueView::Array(items, _) = container.view() else {
             return false;
         };
-        let idx = match idx.view() {
-            ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
-            _ => idx.clone(),
+        let readonly_at = |i: usize| {
+            matches!(
+                items.get(i).map(Value::view),
+                Some(ValueView::ContainerRef(cell)) if cell.is_readonly()
+            )
         };
-        let Some(i) = (match idx.view() {
+        let int_index = |v: &Value| match v.view() {
             ValueView::Int(i) => usize::try_from(i).ok(),
             _ => None,
-        }) else {
-            return false;
         };
-        matches!(
-            items.get(i).map(Value::view),
-            Some(ValueView::ContainerRef(cell)) if cell.is_readonly()
-        )
+        match idx.view() {
+            // A slice (`@a[0, 1] = ...`) is refused as soon as one of its
+            // elements is.
+            ValueView::Array(indices, _) => indices.iter().filter_map(int_index).any(readonly_at),
+            ValueView::Range(from, to) => {
+                let last = to.min(items.len() as i64 - 1);
+                (from.max(0)..=last).any(|i| readonly_at(i as usize))
+            }
+            _ => int_index(idx).is_some_and(readonly_at),
+        }
     }
 
     /// Whether `%name{idx} = v` targets an entry bound to a bare value
