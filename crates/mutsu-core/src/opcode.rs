@@ -2238,6 +2238,12 @@ pub enum OpCode {
     /// identity. Consumed (and unconditionally cleared) at CallMethod entry, so
     /// it cannot leak past the one dispatch it was emitted for.
     MarkAccessorRefContext,
+    /// Emitted immediately before the `CallMethod` of a `.values` call whose
+    /// result only a loop reads, one that cannot tell an element's container
+    /// from its value (`for %h.values { $sum += $_ }`). A plain Hash on top
+    /// of the stack then answers with its values, instead of promoting every
+    /// element to a shared cell (#22888). Any other receiver is left alone.
+    MarkValuesReadContext,
     /// Emitted immediately before the `CallMethod`/`CallMethodMut` of an
     /// explicit zero-argument `.list` call (not the `@$s` contextualizer, which
     /// reaches the VM as the same method name). When the invocant on top of the

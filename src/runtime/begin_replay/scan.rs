@@ -120,6 +120,7 @@ fn op_is_recordable(code: &CompiledCode, op: &OpCode, declared: &[u32]) -> bool 
         | OpCode::MarkVarDeclContext
         | OpCode::MarkScalarBindContext
         | OpCode::MarkAccessorRefContext
+        | OpCode::MarkValuesReadContext
         | OpCode::TypeCheck(..)
         | OpCode::SetVarType { .. }
         | OpCode::SetVarTypeHoisted { .. }

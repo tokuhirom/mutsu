@@ -271,6 +271,7 @@ impl OpCode {
             | OpCode::MarkParamRawBindContext
             | OpCode::MarkRebindContext
             | OpCode::MarkAccessorRefContext
+            | OpCode::MarkValuesReadContext
             | OpCode::ConsumeReifiedSeq
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }

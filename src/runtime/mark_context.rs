@@ -49,6 +49,7 @@ pub(crate) mod bit {
     pub(crate) const TRAIT_INIT: u16 = 1 << 11;
     pub(crate) const SIGILLESS_STORE: u16 = 1 << 12;
     pub(crate) const BOUND_VALUE: u16 = 1 << 13;
+    pub(crate) const VALUES_READ: u16 = 1 << 14;
 }
 
 /// The whole mark-context flag family in one allocation.
@@ -326,6 +327,14 @@ impl crate::runtime::Interpreter {
     #[inline]
     pub(crate) fn accessor_ref(&self) -> MarkFlag<'_> {
         MarkFlag::new(&self.mark_ctx.flags, bit::ACCESSOR_REF)
+    }
+
+    /// Set by `MarkValuesReadContext`, with a plain Hash on top of the stack,
+    /// just before the `CallMethod` of `.values`. Consumed by the element
+    /// view lane (`vm_collection_view_lane`), which every such call reaches.
+    #[inline]
+    pub(crate) fn values_read(&self) -> MarkFlag<'_> {
+        MarkFlag::new(&self.mark_ctx.flags, bit::VALUES_READ)
     }
 
     /// Set by `MarkBindContext` just before a `:=` target's own store op.
