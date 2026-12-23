@@ -397,7 +397,7 @@ impl OpCode {
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
             | OpCode::IndexVarRef { .. }
-            | OpCode::WrapGroupedRoleArg
+            | OpCode::TypeNameSubscript { .. }
             | OpCode::IndexInvocantRef { .. }
             | OpCode::IndexArgRef(..)
             | OpCode::RwArgCalleeBindsContainer(..)

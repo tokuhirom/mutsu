@@ -1,0 +1,209 @@
+//! `T[...]` and `$x[...]` when the target is a type object (#19881, #23159).
+//!
+//! A subscript on a type NAME (`Array[Int]`, `R[$list]`) parameterizes the
+//! type. On any other expression whose value happens to be a type object (an
+//! unassigned `$x`, a missing element) it reads an element of a one-item
+//! list, as rakudo's `Any.AT-POS` does. Only the compiler sees which of the
+//! two was written, so it puts [`OpCode::TypeNameSubscript`] between a
+//! bareword target and the subscript op; a plain subscript op never
+//! parameterizes.
+use super::*;
+
+/// How a value subscript treats its type object (rakudo's `Any.AT-POS`).
+#[derive(Clone, Copy, PartialEq)]
+enum TypeObjectSource {
+    /// A `Scalar` container holds it: every element is still missing.
+    Container,
+    /// The bare value, a list of one item.
+    Value,
+}
+
+/// Whether `value` is a type object of any of the forms a parameterization
+/// answers with (`Array[Int]`, `R[Int]`, what a `^parameterize` built).
+// Cost: O(d), d = nested mixins.
+pub(super) fn is_type_object_form(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::CustomType(_) => true,
+        ValueView::Mixin(inner, _) => is_type_object_form(inner),
+        _ => false,
+    }
+}
+
+impl Interpreter {
+    /// Stack: `[target, index] -> [target, index]`, or `[(type,), 0]` when
+    /// `target` is a type object: the subscript op that follows, whichever
+    /// spelling it is, then reads the parameterized type.
+    ///
+    /// `grouped` says the bracket holds ONE item, a parenthesized list or a
+    /// scalar variable: `R[(1, 2)]` and `R[$list]` pass one `List` to a role
+    /// where `R[1, 2]` passes two values, as a call's arguments do. A Slip
+    /// still spreads, as `R[|@a]` does.
+    // Cost: O(1) unless the target is a type object, then as the
+    // parameterization.
+    pub(super) fn exec_type_name_subscript_op(
+        &mut self,
+        grouped: bool,
+    ) -> Result<(), RuntimeError> {
+        let [.., target, _] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        let target = target.clone().into_deref();
+        let ValueView::Package(name) = target.view() else {
+            return Ok(());
+        };
+        let index = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.pop();
+        let index = if grouped
+            && self.types.is_role(name.as_str())
+            && !matches!(index.view(), ValueView::Slip(_))
+        {
+            Value::array(vec![index])
+        } else {
+            index
+        };
+        self.stack.push(target);
+        self.stack.push(index);
+        self.dispatch.type_name_subscript = true;
+        let result = self.exec_index_op_with_positional(true);
+        self.dispatch.type_name_subscript = false;
+        result?;
+        let ty = self.stack.pop().unwrap_or(Value::NIL);
+        self.stack.push(Value::array(vec![ty]));
+        self.stack.push(Value::int(0));
+        Ok(())
+    }
+
+    /// The operands of the positional subscript op at `ip` are on the stack, and
+    /// the target is a type object that no container holds: a literal type, a
+    /// call's result or a read-only binding (`sub f($x) { $x[0] }`).
+    /// Only an index compiled to one op is looked through.
+    // Cost: O(1); a tag read when the target is no type object.
+    pub(super) fn note_bare_type_object_target(&mut self, code: &CompiledCode, ip: usize) {
+        let [.., target, _] = self.stack.as_slice() else {
+            return;
+        };
+        if target.package_symbol().is_none() {
+            return;
+        }
+        let one_op_index = matches!(
+            ip.checked_sub(1).and_then(|at| code.ops.get(at)),
+            Some(OpCode::LoadConst(_) | OpCode::GetLocal(_) | OpCode::GetUpvalue { .. })
+        );
+        let producer = ip.checked_sub(2).and_then(|at| code.ops.get(at));
+        let bare = match producer.filter(|_| one_op_index) {
+            Some(
+                OpCode::LoadConst(_)
+                | OpCode::GetBareWord(_)
+                | OpCode::CallFunc { .. }
+                | OpCode::CallFuncNamed { .. }
+                | OpCode::CallOnCodeVar { .. }
+                | OpCode::CallOnValue { .. }
+                | OpCode::IndirectTypeLookup,
+            ) => true,
+            Some(OpCode::GetLocal(slot)) => code.locals.get(*slot as usize).is_some_and(|name| {
+                // A sigilless term, whose slot holds any container itself.
+                name.starts_with('\\')
+                    || matches!(name.as_str(), "self" | "?CLASS" | "?ROLE")
+                    || self.name_is_readonly_binding_for(name, None)
+            }),
+            _ => false,
+        };
+        self.dispatch.bare_type_object_target = bare;
+    }
+
+    /// `target[index]` for a type object `target` that is not a type name.
+    // Cost: O(k), k = indices, plus one call for a WhateverCode index.
+    pub(super) fn index_type_object(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let source = if std::mem::take(&mut self.dispatch.bare_type_object_target) {
+            TypeObjectSource::Value
+        } else {
+            TypeObjectSource::Container
+        };
+        if let ValueView::Package(name) = target.view()
+            && matches!(name.as_str(), "Mu" | "Junction")
+        {
+            return Err(RuntimeError::typed(
+                "X::Multi::NoMatch",
+                [(
+                    "message".to_string(),
+                    Value::str(format!(
+                        "Cannot resolve caller postcircumfix:<[ ]>(({name}), {}); none of these signatures matches",
+                        index.to_string_value()
+                    )),
+                )]
+                .into_iter()
+                .collect(),
+            ));
+        }
+        self.type_object_element(target, index, source)
+    }
+
+    // Cost: O(k), k = indices, plus one call for a WhateverCode index.
+    fn type_object_element(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        source: TypeObjectSource,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(position) = self.eval_whatever_code_index(index, 1) {
+            return self.type_object_element(target, &position, source);
+        }
+        if let Some(list) = crate::vm::vm_var_assign_index_named::finite_int_range_as_list(index) {
+            return self.type_object_element(target, &list, source);
+        }
+        let position = match index.view() {
+            ValueView::Int(i) => i,
+            ValueView::Whatever => return Ok(Value::array(vec![target.clone()])),
+            ValueView::Package(_) => {
+                return Err(crate::vm::vm_var_ops::type_object_index_error());
+            }
+            ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => {
+                // An endless Range stops at the one item there is.
+                let positions = if !crate::builtins::is_infinite_range(index) {
+                    crate::runtime::value_to_list(index)
+                } else if crate::vm::vm_var_index_ops::range_start_index(index) == 0 {
+                    vec![Value::int(0)]
+                } else {
+                    Vec::new()
+                };
+                return self.type_object_element(target, &Value::array(positions), source);
+            }
+            ValueView::Array(items, kind) if !kind.is_itemized() => {
+                let mut elements = Vec::with_capacity(items.len());
+                for item in items.iter() {
+                    elements.push(self.type_object_element(
+                        target,
+                        &item.deref_container(),
+                        source,
+                    )?);
+                }
+                return Ok(Value::array(elements));
+            }
+            ValueView::Seq(body) if !body.view().is_item() => {
+                let list = Value::array(crate::runtime::value_to_list(index));
+                return self.type_object_element(target, &list, source);
+            }
+            _ => {
+                let int =
+                    self.try_compiled_method_or_interpret(index.clone(), "Int", Vec::new())?;
+                crate::runtime::to_int(&Self::sink_failure_to_error(int)?)
+            }
+        };
+        Ok(match (source, position) {
+            (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_out_of_range_failure(i),
+            (TypeObjectSource::Container, _) => Value::package(crate::symbol::wk::any()),
+            (TypeObjectSource::Value, 0) => target.clone(),
+            (TypeObjectSource::Value, i) => {
+                crate::vm::vm_var_index_ops::make_scalar_index_out_of_range_failure(i)
+            }
+        })
+    }
+}

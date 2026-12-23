@@ -434,6 +434,7 @@ pub fn sig_param_from_named_args(
         let ValueView::Pair(key, value) = arg.view() else {
             continue;
         };
+        let value = &value.deref_container();
         match key.as_str() {
             "name" => {
                 let (sigil, name, sigilless) = split_sigiled_name(&value.to_string_value());

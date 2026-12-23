@@ -358,14 +358,19 @@ impl Interpreter {
         // (`($A[4], $A[1])` building a List from a List parameter): what the
         // immutable-list arm below answers, without the receiver probes the
         // other shapes need (none of them can match a bare List and an Int).
+        // A bare type object is no container either (`:type(CArray[Pointer])`
+        // reads the type out of the list `OpCode::TypeNameSubscript` left).
         if terminal
-            && raw_list_elem
             && let [.., target, index] = self.stack.as_slice()
             && let ValueView::Int(i) = index.view()
             && i >= 0
             && let ValueView::Array(items, kind) = target.view()
             && kind.is_immutable_list()
             && !crate::value::shaped_array::is_shaped_array(target)
+            && (raw_list_elem
+                || items
+                    .get(i as usize)
+                    .is_some_and(crate::vm::vm_type_subscript::is_type_object_form))
         {
             let elem = items.get(i as usize).cloned().unwrap_or(Value::NIL);
             let n = self.stack.len();
@@ -864,7 +869,8 @@ impl Interpreter {
         // `C[T]` with both operands type objects, parameterized before by the
         // class's `^parameterize` (`CArray[num64]`): the type it built, as the
         // `^parameterize` arm below answers from the same memo.
-        if is_positional && let Some(ty) = self.remembered_type_parameterization() {
+        let names_type = std::mem::take(&mut self.dispatch.type_name_subscript);
+        if names_type && let Some(ty) = self.remembered_type_parameterization() {
             self.stack.truncate(self.stack.len() - 2);
             self.stack.push(ty);
             return Ok(());
@@ -1157,6 +1163,7 @@ impl Interpreter {
             for value in values.iter() {
                 self.stack.push(target.clone());
                 self.stack.push(value.clone());
+                self.dispatch.type_name_subscript = names_type;
                 self.exec_index_op_with_positional(is_positional)?;
                 results.push(self.stack.pop().unwrap_or(Value::NIL));
             }
@@ -1208,6 +1215,17 @@ impl Interpreter {
         // `role R[$b] { }; R[More]` binds `$b` to `Order::More`, named
         // `R[Order]`). Numifying it there bound the role parameter to `1`.
         let target_is_type_object = matches!(target.view(), ValueView::Package(_));
+        // `$x[0]` of an unassigned `$x` reads an element; only a type NAME is
+        // parameterized. A class with its own `AT-POS` answers below.
+        if is_positional
+            && !names_type
+            && let ValueView::Package(name) = target.view()
+            && !self.has_user_method(name.as_str(), "AT-POS")
+        {
+            let result = self.index_type_object(&target, &index)?;
+            self.stack.push(result);
+            return Ok(());
+        }
         if is_positional
             && !target_is_type_object
             && let ValueView::Enum { value, .. } = index.view()
@@ -3806,7 +3824,7 @@ impl Interpreter {
                 }
             }
             // Mu type object does not support postcircumfix { }
-            (ValueView::Package(name), _) if name.as_str() == "Mu" => {
+            (ValueView::Package(name), _) if !is_positional && name.as_str() == "Mu" => {
                 return Err(RuntimeError::typed(
                     "X::Multi::NoMatch",
                     [(
@@ -3876,35 +3894,6 @@ impl Interpreter {
                 // distributing over.
                 match idx {
                     ValueView::Array(items, kind) if !kind.is_itemized() => Value::array(
-                        items
-                            .iter()
-                            .map(|_| Value::package(crate::symbol::wk::any()))
-                            .collect(),
-                    ),
-                    _ => Value::package(crate::symbol::wk::any()),
-                }
-            }
-            // Postcircumfix POSITIONAL index (`[idx]`) on the bare Any type object —
-            // a runtime Any value (e.g. from a missing hash key: `my %h; %h<k>[0]`)
-            // indexed positionally — returns Any per Raku, rather than being
-            // mis-read as a type parameterization. A type-object index (`Any[Int]`,
-            // a genuine parameterization attempt) still falls through to
-            // X::NotParametric below, so only a plain value index is intercepted.
-            // A slice (`$any[0, 1]`) yields a matching-length list of Any.
-            (ValueView::Package(name), idx)
-                if is_positional
-                    && name.as_str() == "Any"
-                    && !index_is_type_parameterization(&idx) =>
-            {
-                // A finite Range (`$any[1..3]`) is a slice too.
-                let range_list =
-                    crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&index);
-                let idx = match &range_list {
-                    Some(list) => list.view(),
-                    None => idx,
-                };
-                match idx {
-                    ValueView::Array(items, ..) => Value::array(
                         items
                             .iter()
                             .map(|_| Value::package(crate::symbol::wk::any()))
@@ -4129,7 +4118,7 @@ fn make_assoc_indexing_failure(type_name: &str) -> Value {
 }
 
 /// Create a Failure wrapping X::OutOfRange for effective negative indices.
-fn make_out_of_range_failure(effective_index: i64) -> Value {
+pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert(
         "message".to_string(),
@@ -4149,13 +4138,13 @@ fn make_out_of_range_failure(effective_index: i64) -> Value {
 /// Create a Failure wrapping X::OutOfRange for indexing a scalar value (a
 /// single-element list) past index 0, e.g. `"foo"[2]`. Raku reports
 /// `what => "Index"`, `range => "0..0"` and the offending index as `got`.
-fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
+pub(super) fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
     RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
 }
 
 /// The first index a Range subscript addresses, without reifying it (the
 /// range may be lazy, as in `'foo'[2..*]`).
-fn range_start_index(index: &Value) -> i64 {
+pub(super) fn range_start_index(index: &Value) -> i64 {
     match index.view() {
         ValueView::Range(a, _) | ValueView::RangeExcl(a, _) => a,
         ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => a + 1,
@@ -4253,24 +4242,6 @@ fn slice_bind_indices(index: &Value) -> Option<Vec<usize>> {
         .iter()
         .map(crate::vm::vm_var_multidim_helpers::index_to_usize)
         .collect()
-}
-
-/// Whether a `[...]` subscript on a type object is a type *parameterization*
-/// (`Any[Int]`, `Any[Int, Str]`) rather than a positional *index*
-/// (`$any[0]`). A single type object, or a list whose every element is a
-/// type object, is a parameterization; any plain value (or a list
-/// containing one) is an index.
-fn index_is_type_parameterization(idx: &ValueView) -> bool {
-    match idx {
-        ValueView::Package(_) => true,
-        ValueView::Array(items, ..) => {
-            !items.is_empty()
-                && items
-                    .iter()
-                    .all(|v| matches!(v.view(), ValueView::Package(_)))
-        }
-        _ => false,
-    }
 }
 
 /// Whether a lazy (bind/container-mode) subscript's run-time index selects

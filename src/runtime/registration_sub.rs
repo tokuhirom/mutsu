@@ -538,7 +538,11 @@ impl Interpreter {
             if let Some(base) = tc.split_once('[').map(|(b, _)| b.trim())
                 && !base.is_empty()
                 && !crate::runtime::runtime_class_query::is_parametric_builtin_type_name(base)
-                && (declared_packages.contains(base) || declared_classes.contains(base))
+                && (declared_packages.contains(base)
+                    || declared_classes.contains(base)
+                    || crate::runtime::runtime_class_query::is_non_parametric_builtin_type_name(
+                        base,
+                    ))
             {
                 let mut attrs = ValueMap::default();
                 attrs.insert(

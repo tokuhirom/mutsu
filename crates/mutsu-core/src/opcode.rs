@@ -3672,15 +3672,17 @@ pub enum OpCode {
     /// Preserve an existing scalar cell in a List when indexing for `.VAR`.
     /// Other subscripts use the ordinary Index semantics.
     IndexVarRef { is_positional: bool },
-    /// Emitted between a bareword target and a subscript that is one item: a
-    /// parenthesized list (`R[(1, 2)]`) or a scalar variable (`R[$list]`),
-    /// before the subscript op. Stack: `[target, index]`. When the target is
-    /// a role type object the index is ONE type argument, as a call's
-    /// `f((1, 2))` or `f($list)` is one argument, so it is wrapped in a
-    /// one-element list for the role arm to spread. Any other target (a
-    /// sigilless list, a constant, a sub's result) slices with the index
-    /// unchanged.
-    WrapGroupedRoleArg,
+    /// Emitted between a bareword target and its positional subscript op.
+    /// Stack: `[target, index]`. When the target is a type object the
+    /// subscript parameterizes it (`Array[Int]`), which a subscript of any
+    /// other expression never does: the operands become `[(type,), 0]`, so
+    /// the op that follows reads the type. Any other target (a sigilless
+    /// list, a constant, a sub's result) keeps its operands.
+    ///
+    /// `grouped`: the bracket holds one item, a parenthesized list
+    /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
+    /// argument of a role, as a call's `f((1, 2))` is one argument.
+    TypeNameSubscript { grouped: bool },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///

@@ -5213,15 +5213,19 @@ impl Interpreter {
                 self.exec_key_upvalue_at_op(code, *index, *name_idx, *key)?;
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::WrapGroupedRoleArg => {
-                self.exec_wrap_grouped_role_arg_op();
+            // Cost: O(1) unless the target is a type object, then as its
+            // parameterization (memoized for type arguments).
+            OpCode::TypeNameSubscript { grouped } => {
+                self.exec_type_name_subscript_op(*grouped)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
             // exec_index_op_with_positional).
             OpCode::Index { is_positional } => {
                 self.view_composed_aggregate_operand(1);
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 if self.rw_return_context {
                     self.exec_index_autovivify_lazy_op(true, *is_positional)?;
                 } else {
@@ -5243,12 +5247,18 @@ impl Interpreter {
                 slice_cells,
                 cell,
             } => {
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)?;
                 *ip += 1;
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.
             OpCode::IndexArgRef(mark) => {
                 self.view_composed_aggregate_operand(1);
+                if mark.is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_arg_ref_op(code, mark)?;
                 *ip += 1;
             }
@@ -5277,6 +5287,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexTailElem { is_positional } => {
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_tail_elem_op(*is_positional)?;
                 *ip += 1;
             }

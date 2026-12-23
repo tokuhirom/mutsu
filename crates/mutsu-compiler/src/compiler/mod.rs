@@ -3641,11 +3641,7 @@ impl Compiler {
             });
         // A name a `use` bound is the module's export, the same in every
         // activation, unless a sigilless binding of this frame shadows it.
-        let imported = if self.sigilless_locals.contains(name) {
-            self.imported_terms.contains(name)
-        } else {
-            self.enclosing_imported_terms.contains(name)
-        };
+        let imported = self.names_imported_term(name);
         let bound = (!imported
             && (self.sigilless_locals.contains(name) || self.enclosing_sigilless.contains(name)))
             || self.constant_vars_in_scope.contains(name)
@@ -3654,6 +3650,17 @@ impl Compiler {
             || ((self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
                 && !self.lexical_types_in_scope.contains(name));
         !captured && !bound
+    }
+
+    /// Whether `name` is a term a `use` bound here or in an enclosing frame,
+    /// and no sigilless binding of this frame shadows it.
+    // Cost: O(1) expected.
+    fn names_imported_term(&self, name: &str) -> bool {
+        if self.sigilless_locals.contains(name) {
+            self.imported_terms.contains(name)
+        } else {
+            self.enclosing_imported_terms.contains(name)
+        }
     }
 
     fn inherit_enclosing_scopes(&self, sub: &mut Compiler) {

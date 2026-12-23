@@ -288,7 +288,7 @@ impl Interpreter {
             | OpCode::TagContainerRefReversed(..)
             | OpCode::TagElementSource { .. }
             | OpCode::TagElementSourcePath { .. }
-            | OpCode::WrapGroupedRoleArg => self.exec_ops_group_09(code, ip, compiled_fns),
+            | OpCode::TypeNameSubscript { .. } => self.exec_ops_group_09(code, ip, compiled_fns),
             OpCode::IndexAssignDeepNested { .. }
             | OpCode::IndexAssignExprNamed { .. }
             | OpCode::IndexAssignExprNested { .. }

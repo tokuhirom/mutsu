@@ -961,15 +961,25 @@ impl Compiler {
             }
             let single_read = self.code.ops.len() == read_at + 1;
             self.compile_subscript_index(index);
-            // `R[(1, 2)]` and `R[$list]`: a parenthesized list or a scalar
-            // variable is one role type argument; only the runtime knows
-            // whether the bareword is a role (#19881).
+            // `Array[Int]`: only the runtime knows whether the bareword is a
+            // type, whose subscript parameterizes it (#19881, #23159). An
+            // imported constant (NativeCall's `Pointer`) is bound as a term
+            // here, but names what it holds; `my \T` does not.
             if is_positional
-                && matches!(target, Expr::BareWord(_))
-                && (matches!(index, Expr::Var(_))
-                    || matches!(index, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_))))
+                && let Expr::BareWord(name) = target
+                && name != "self"
+                && self
+                    .constant_value(name)
+                    .is_none_or(|v| v.package_symbol().is_some())
+                && (self.names_imported_term(name)
+                    || !self.sigilless_locals.contains(name)
+                        && !self.enclosing_sigilless.contains(name))
             {
-                self.code.emit(OpCode::WrapGroupedRoleArg);
+                // A parenthesized list or a scalar variable is one role type
+                // argument.
+                let grouped = matches!(index, Expr::Var(_))
+                    || matches!(index, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)));
+                self.code.emit(OpCode::TypeNameSubscript { grouped });
             }
             if use_autovivify {
                 self.emit_lex_import_subscript(is_positional);
