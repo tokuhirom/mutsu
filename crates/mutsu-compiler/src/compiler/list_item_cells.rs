@@ -12,6 +12,9 @@
 //! * a `.map` block whose value is a container (`$_`, `.value`, an element)
 //!   answers a one-item list literal of it, slipped: a list literal holds the
 //!   container of a variable (#23107), where a block's value is decontainerized.
+//!
+//! The walks below follow one path (a method chain, a block's value position)
+//! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
