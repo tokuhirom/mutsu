@@ -1213,6 +1213,13 @@ impl Interpreter {
 
     pub(crate) fn nominal_type_object_name_for_constraint(&self, constraint: &str) -> String {
         let (base, _) = strip_type_smiley(constraint);
+        // A name pinned to the outer scope is the registered type, whatever
+        // the running scope binds the spelling to (#23111).
+        if let Some(own) = base.strip_prefix("CORE::")
+            && self.has_type_direct(own)
+        {
+            return own.to_string();
+        }
         if let Some((target, _source)) = parse_coercion_type(base) {
             return self.nominal_type_object_name_for_constraint(target);
         }

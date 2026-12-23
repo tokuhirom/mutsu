@@ -494,7 +494,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             for value in map.values() {
-                if !self.type_matches_value_checked(constraint, value)? {
+                if !self.declared_type_accepts(constraint, value)? {
                     return Err(self.typecheck_assignment_failure(constraint, value, None));
                 }
             }
@@ -550,7 +550,7 @@ impl Interpreter {
         items: &[Value],
     ) -> Result<(), RuntimeError> {
         for item in items {
-            if !self.type_matches_value_checked(constraint, item)? {
+            if !self.declared_type_accepts(constraint, item)? {
                 return Err(self.typecheck_assignment_failure(constraint, item, None));
             }
         }

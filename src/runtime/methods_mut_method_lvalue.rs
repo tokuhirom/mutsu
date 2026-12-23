@@ -236,7 +236,7 @@ impl Interpreter {
                 if let Some(vt) = value_type.as_deref()
                     && !matches!(vt, "Any" | "Mu" | "")
                     && !value.is_nil()
-                    && !self.type_matches_value_checked(vt, &value)?
+                    && !self.declared_type_accepts(vt, &value)?
                 {
                     return Err(self.type_check_element_failure(
                         target_var.unwrap_or("%"),
@@ -1110,7 +1110,7 @@ impl Interpreter {
                     && let ValueView::Array(items, ..) = value.view()
                 {
                     for item in items.iter() {
-                        if !self.type_matches_value_checked(&type_constraint, item)? {
+                        if !self.declared_type_accepts(&type_constraint, item)? {
                             let native_name = match type_constraint.as_str() {
                                 "int" | "int8" | "int16" | "int32" | "int64" | "uint" | "uint8"
                                 | "uint16" | "uint32" | "uint64" => "a native integer",
@@ -1149,7 +1149,7 @@ impl Interpreter {
                         _ => Vec::new(),
                     };
                     for v in &hash_vals {
-                        if !v.is_nil() && !self.type_matches_value(value_type, v) {
+                        if !v.is_nil() && !self.declared_type_matches(value_type, v) {
                             return Err(RuntimeError::new(format!(
                                 "Type check failed for an element of %{}; expected {} but got {}",
                                 method,

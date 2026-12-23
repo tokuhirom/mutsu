@@ -26,7 +26,7 @@ impl Interpreter {
                     // Each element is checked as a whole against the constraint
                     items.iter().all(|item| {
                         (shaped && item.is_any_type_object())
-                            || self.type_matches_value(constraint, item)
+                            || self.declared_type_matches(constraint, item)
                     })
                 } else {
                     // Recurse into sub-arrays for simple element types
@@ -41,7 +41,7 @@ impl Interpreter {
                     // Each element is checked as a whole against the constraint
                     items
                         .iter()
-                        .all(|item| self.type_matches_value(constraint, item))
+                        .all(|item| self.declared_type_matches(constraint, item))
                 } else {
                     // Recurse into sub-arrays for simple element types
                     items
@@ -57,7 +57,7 @@ impl Interpreter {
             {
                 true
             }
-            _ => self.type_matches_value(constraint, value),
+            _ => self.declared_type_matches(constraint, value),
         }
     }
 
@@ -101,7 +101,7 @@ impl Interpreter {
             ValueView::Array(items, ..) => {
                 for item in items.iter() {
                     if is_container_constraint {
-                        if !self.type_matches_value(constraint, item) {
+                        if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
                     } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
@@ -113,7 +113,7 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 for item in items.iter() {
                     if is_container_constraint {
-                        if !self.type_matches_value(constraint, item) {
+                        if !self.declared_type_matches(constraint, item) {
                             return Some(item.clone());
                         }
                     } else if let Some(bad) = self.first_array_element_mismatch(constraint, item) {
@@ -124,7 +124,7 @@ impl Interpreter {
             }
             ValueView::Nil => None,
             _ => {
-                if self.type_matches_value(constraint, value) {
+                if self.declared_type_matches(constraint, value) {
                     None
                 } else {
                     Some(value.clone())

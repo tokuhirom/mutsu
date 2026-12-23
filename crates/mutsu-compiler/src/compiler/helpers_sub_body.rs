@@ -775,6 +775,7 @@ impl Compiler {
                     })
                 });
         sub_compiler.code.param_types_capture_free = param_types_capture_free;
+        sub_compiler.code.return_written_type = self.written_return_type(return_type);
         // A `--> T` naming a `constant T = Type` alias is its target, settled
         // here as rakudo settles it at compile time (#21605); a core type's
         // spelling that a lexical class shadows names that class (#22349).
@@ -908,6 +909,7 @@ impl Compiler {
                         && !cf.package.is_empty()
                         && !cf.package_is_routine_scoped())
                     .then(|| cf.package_sym()),
+                    written_return_type: cf.code.return_written_type.as_deref(),
                 },
             );
             if cf.is_hidden_from_backtrace

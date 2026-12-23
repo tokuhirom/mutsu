@@ -187,6 +187,108 @@ fn refusal(kind: Kind, type_name: &str, method: &str, profile: &str) -> Option<R
     })
 }
 
+/// What a type object answers one of the methods [`own_method`] judges.
+enum Undefined {
+    Refuse(RuntimeError),
+    /// The type object itself (`Rat.norm`).
+    Itself,
+    False,
+    /// A warning, then the method's answer for the zero.
+    Numify,
+}
+
+/// The methods [`own_method`] judges.
+// Cost: O(1).
+fn is_own_method(method: &str) -> bool {
+    matches!(
+        method,
+        "denominator"
+            | "numerator"
+            | "nude"
+            | "norm"
+            | "succ"
+            | "pred"
+            | "re"
+            | "im"
+            | "reals"
+            | "isNaN"
+            | "rand"
+            | "roots"
+            | "unpolar"
+    )
+}
+
+/// The type whose `Num` refuses the type object `type_name`.
+// Cost: O(1).
+fn num_owner(kind: Kind, type_name: &str) -> &str {
+    match kind {
+        _ if is_allomorph(type_name) => "Str",
+        Kind::Cool => "Str",
+        // Their own `Num`; every other `Real` has the role's.
+        Kind::Real if matches!(type_name, "Duration" | "Instant") => type_name,
+        _ => kind.owner(),
+    }
+}
+
+// Cost: O(1).
+fn is_allomorph(type_name: &str) -> bool {
+    matches!(type_name, "IntStr" | "NumStr" | "RatStr" | "ComplexStr")
+}
+
+/// What the type object `type_name` of `kind` answers a method its instances
+/// have for reading or stepping the number (`Rat.numerator`, `Int.succ`).
+/// `None` when the type has no such method, or its own row answers it
+/// (`Bool.succ`, `Str.succ`). Measured against rakudo v2026.11 (#23116).
+// Cost: O(1) plus the message's length.
+fn own_method(kind: Kind, type_name: &str, method: &str) -> Option<Undefined> {
+    use Undefined::*;
+    let owner = kind.owner();
+    let wants = |owner: &str, method: &str| {
+        Some(Refuse(wants_defined(owner, type_name, method)))
+    };
+    let uninitialized = || Some(Refuse(RuntimeError::numeric_uninitialized(type_name)));
+    let attributes = || Some(Refuse(no_attributes(type_name)));
+    if kind == Kind::Numeric {
+        return None;
+    }
+    match (method, kind) {
+        // The role only declares the two.
+        ("denominator" | "numerator", Kind::Rational) if type_name == "Rational" => {
+            wants("Mu", method)
+        }
+        ("denominator" | "numerator" | "nude", Kind::Rational) => attributes(),
+        ("norm", Kind::Rational) => Some(Itself),
+        ("succ" | "pred", _) if is_allomorph(type_name) => wants("Allomorph", method),
+        ("succ" | "pred", Kind::Int) if type_name == "Bool" => None,
+        ("succ" | "pred", Kind::Int | Kind::Real) => uninitialized(),
+        ("succ" | "pred", Kind::Num) => wants(owner, method),
+        ("succ" | "pred", Kind::Rational) => attributes(),
+        ("succ" | "pred", Kind::Complex) => Some(Numify),
+        ("succ" | "pred", Kind::Cool) if type_name == "Str" => wants("Str", method),
+        ("re" | "im", Kind::Complex) => attributes(),
+        ("reals", Kind::Complex) => wants(owner, method),
+        ("isNaN", Kind::Rational) => attributes(),
+        ("isNaN", Kind::Int | Kind::Real) => Some(False),
+        ("isNaN", Kind::Num | Kind::Complex) => wants(owner, method),
+        ("rand", Kind::Int | Kind::Real | Kind::Rational) => uninitialized(),
+        ("rand", Kind::Num) => wants(owner, method),
+        ("rand", Kind::Complex) => wants(num_owner(kind, type_name), "Num"),
+        ("rand", Kind::Cool) if type_name == "Str" => wants("Str", "Num"),
+        ("rand" | "roots" | "unpolar", Kind::Cool) => Some(Numify),
+        // `Cool.roots` is `self.Complex.roots`, `Cool.unpolar` reads the number
+        // through `Real.Bridge`.
+        ("roots", Kind::Complex) => wants(owner, method),
+        ("roots", Kind::Num) if type_name == "Num" => Some(Refuse(cannot_unbox_num())),
+        ("roots", _) => wants(num_owner(kind, type_name), "Num"),
+        ("unpolar", Kind::Int | Kind::Num | Kind::Real | Kind::Rational) => uninitialized(),
+        _ => None,
+    }
+}
+
+fn cannot_unbox_num() -> RuntimeError {
+    RuntimeError::new("Cannot unbox a type object (Num) to a num.".to_string())
+}
+
 fn no_attributes(type_name: &str) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
@@ -226,11 +328,42 @@ fn conversion_refusal(kind: Kind, type_name: &str, method: &str) -> Option<Optio
         ("UInt", Kind::Cool) if type_name == "Str" => {
             refused(wants_defined("Str", type_name, "Int"))
         }
-        ("Num" | "Rat" | "FatRat", Kind::Real) => refused(wants_defined("Real", type_name, method)),
-        ("Num", Kind::Int) if type_name == "Bool" => {
-            refused(wants_defined("Int", type_name, method))
+        ("Num", Kind::Num) if type_name == "Num" => None,
+        ("Num", Kind::Int | Kind::Num | Kind::Rational | Kind::Complex | Kind::Real) => {
+            refused(wants_defined(num_owner(kind, type_name), type_name, method))
         }
-        ("UInt" | "Rat" | "FatRat" | "Complex", Kind::Cool) => Some(None),
+        ("Rat", Kind::Int | Kind::Num) => refused(wants_defined(kind.owner(), type_name, method)),
+        // `Rat`, `FatRat` and the two moments have a `Rat` of their own.
+        ("Rat", Kind::Rational | Kind::Real) => {
+            let owner = match type_name {
+                "Rat" | "FatRat" | "RatStr" | "Duration" | "Instant" => type_name,
+                _ => "Real",
+            };
+            refused(wants_defined(owner, type_name, method))
+        }
+        ("FatRat", Kind::Int | Kind::Num) => {
+            refused(wants_defined(kind.owner(), type_name, method))
+        }
+        ("FatRat", Kind::Rational | Kind::Real) => {
+            let owner = match type_name {
+                "Rat" | "RatStr" => "Rat",
+                "FatRat" => "FatRat",
+                _ => "Numeric",
+            };
+            refused(wants_defined(owner, type_name, method))
+        }
+        // `self.Num.Complex`, except `Complex`'s own.
+        ("Complex", Kind::Num) if type_name == "Num" => refused(cannot_unbox_num()),
+        ("Complex", Kind::Complex) if type_name == "ComplexStr" => {
+            refused(wants_defined(type_name, type_name, method))
+        }
+        ("Complex", Kind::Int | Kind::Num | Kind::Rational | Kind::Real) => {
+            refused(wants_defined(num_owner(kind, type_name), type_name, "Num"))
+        }
+        // `Str`'s own `Num` wants a string.
+        ("Num", Kind::Cool) if type_name == "Str" => None,
+        ("UInt" | "Num" | "Rat" | "FatRat" | "Complex", Kind::Cool) => Some(None),
+        ("Rat" | "FatRat", Kind::Complex) => refused(no_match(method, type_name, "")),
         // The two roles have no zero of their own.
         ("Numeric", _) if matches!(type_name, "Real" | "Numeric") => Some(None),
         _ => None,
@@ -241,10 +374,26 @@ fn conversion_refusal(kind: Kind, type_name: &str, method: &str) -> Option<Optio
 /// before a row of the type's instances refuses the call in the row's name.
 // Cost: O(1), a scan of constant lists.
 pub(crate) fn builtin_type_object_refusal(type_name: &str, method: &str) -> Option<RuntimeError> {
+    if is_own_method(method) {
+        return match own_method(Kind::of_numeric_type(type_name)?, type_name, method)? {
+            Undefined::Refuse(err) => Some(err),
+            _ => None,
+        };
+    }
     if !is_numeric_family(method) {
         return None;
     }
     refusal(Kind::of_numeric_type(type_name)?, type_name, method, "")
+}
+
+/// The refusal of `.Num` on the built-in numeric type object `type_name`, which
+/// a `Num(Real)` parameter coerces with. `None` for `Num` itself and a type
+/// that is no `Real`.
+// Cost: O(1).
+pub(crate) fn num_coercion_refusal(type_name: &str) -> Option<RuntimeError> {
+    let kind = Kind::of_numeric_type(type_name)
+        .filter(|kind| !matches!(kind, Kind::Complex | Kind::Numeric))?;
+    conversion_refusal(kind, type_name, "Num").flatten()
 }
 
 /// What `method` answers for the `0` an undefined receiver numified to.
@@ -329,6 +478,19 @@ impl Interpreter {
                 None => self.numify_then_call(target, method, args),
             });
         }
+        if is_own_method(method) {
+            let arity = usize::from(matches!(method, "roots" | "unpolar"));
+            if args.len() != arity {
+                return None;
+            }
+            let (kind, type_name) = self.undefined_numeric_kind(target)?;
+            return Some(match own_method(kind, &type_name, method)? {
+                Undefined::Refuse(err) => Err(err),
+                Undefined::Itself => Ok(target.clone()),
+                Undefined::False => Ok(Value::FALSE),
+                Undefined::Numify => self.numify_then_call(target, method, args),
+            });
+        }
         if !is_numeric_family(method) {
             return None;
         }
@@ -360,6 +522,18 @@ impl Interpreter {
             } else {
                 make_method_not_found_error(name, &type_name, false)
             }));
+        }
+        // `sum(Mu)` adds the one element to 0, and `+` takes no `Mu`.
+        if name == "sum"
+            && args.len() == 1
+            && matches!(first.view(), ValueView::Package(n) if n == crate::sym!("Mu"))
+        {
+            return Some(Err(routine_no_match("infix:<+>", &[Value::int(0), first.clone()])));
+        }
+        // `lsb(Int:D)` is the only candidate.
+        if matches!(name, "lsb" | "msb") && args.len() == 1 && (is_nil || first.is_package_value())
+        {
+            return Some(Err(routine_no_match(name, args)));
         }
         if !(is_nil || first.is_package_value()) || !is_numeric_family(name) {
             return None;

@@ -307,19 +307,15 @@ pub(super) fn typed_op(
             )
         }
         OpCode::Decont => (SOp::Unscalar, 1),
-        // `@!a.push(v)` as a statement.
+        // `@!a.push(v)`, as a statement or for its value.
         OpCode::ArrayPush {
             target_slot: Some(slot),
             value_source_idx: None,
             ..
-        } if matches!(cc.local_attr_key(*slot as usize), Some((_, _, '@')))
-            && matches!(
-                next,
-                Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..))
-            ) =>
-        {
-            (SOp::AttrPush(*slot), 2)
-        }
+        } if matches!(cc.local_attr_key(*slot as usize), Some((_, _, '@'))) => match next {
+            Some(OpCode::SinkPop(..) | OpCode::SinkPopKeepProxy(..)) => (SOp::AttrPush(*slot), 2),
+            _ => (SOp::AttrPushValue(*slot), 1),
+        },
         // `@!a = []`.
         OpCode::MakeRealArray(0) => match (next, body.ops.get(at + 2)) {
             (Some(OpCode::CheckReadOnly(_)), Some(OpCode::SetGlobal(name_idx))) => {
