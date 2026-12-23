@@ -1837,7 +1837,13 @@ impl Interpreter {
         // In-place reassignment there would alias two unrelated anonymous
         // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
         // anon names and let them take the fresh-container (replace) path.
-        let is_anon_container = crate::runtime::utils::has_anon_marker(name);
+        //
+        // The one exception is the initializer of a declaration that already
+        // made its container (`my % is default(42) = o => 768`): an explicit
+        // initializer without the declaration mark is stored INTO it.
+        let fills_declared_container = has_explicit_initializer && !is_vardecl;
+        let is_anon_container =
+            crate::runtime::utils::has_anon_marker(name) && !fills_declared_container;
         // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
         // into the container the INSTANCE holds: the attribute cell is the
         // store of record, and the frame's slot is only a possibly stale
@@ -1940,7 +1946,7 @@ impl Interpreter {
                 self.coerce_constant_hash_value(name, raw_popped)?
             } else {
                 let decl = self.local_store_decl(code, idx);
-                self.coerce_hash_var_value(decl, name, raw_popped, None)?
+                self.coerce_hash_store_value(decl, name, raw_popped, None, is_vardecl)?
             }
         } else if is_bind
             && !is_vardecl
