@@ -768,6 +768,10 @@ impl Compiler {
     }
 
     fn compile_stmt_body(&mut self, stmt: &Stmt) {
+        if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
+            self.compile_complaining_decl(&bare, &block);
+            return;
+        }
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {

@@ -542,7 +542,11 @@ pub const SHADOW_META_PREFIXES: [&str; 1] = [TYPE_META_PREFIX];
 
 /// The prefixes `flags::DECL_META` marks: `MetaNs::VarDefault` and
 /// `MetaNs::VarDynamic` (`meta_ns` tests pin the two spellings together).
-pub const DECL_META_PREFIXES: [&str; 2] = ["__mutsu_var_default::", "__mutsu_var_dynamic::"];
+pub const DECL_META_PREFIXES: [&str; 3] = [
+    "__mutsu_var_default::",
+    "__mutsu_var_dynamic::",
+    "__mutsu_var_complaint::",
+];
 
 /// The `nqp::` prefix `flags::NQP_OP` marks.
 pub const NQP_OP_PREFIX: &str = "nqp::";
@@ -651,7 +655,7 @@ fn compute_flags(s: &str) -> u32 {
     if s.starts_with(TYPE_META_PREFIX) {
         f |= flags::SHADOW_META;
     }
-    if s.starts_with("__mutsu_var_d") && DECL_META_PREFIXES.iter().any(|p| s.starts_with(p)) {
+    if s.starts_with("__mutsu_var_") && DECL_META_PREFIXES.iter().any(|p| s.starts_with(p)) {
         f |= flags::DECL_META;
     }
     if s.starts_with(NQP_OP_PREFIX) {

@@ -31,6 +31,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
 
     // Optional parent/trait clauses in any order.
     loop {
+        crate::parser::stmt::will_complain::refuse(rest, "role", declared)?;
         if let Some(r) = keyword("does", rest) {
             let (r, _) = ws1(r)?;
             let (r, role_name) = qualified_ident(r)?;

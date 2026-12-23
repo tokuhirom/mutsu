@@ -16,6 +16,7 @@ pub mod sub;
 pub mod sub_param;
 pub(in crate::parser) mod trace;
 mod unit_use_hoist;
+pub(super) mod will_complain;
 pub mod word_logical_split;
 
 use super::memo::{MemoEntry, MemoKey, MemoStats, ParseMemo};

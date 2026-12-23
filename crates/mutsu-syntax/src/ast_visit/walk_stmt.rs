@@ -345,8 +345,12 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             is_my: _,
             base_type,
             roles,
+            complaint,
             language_version: _,
         } => {
+            if let Some(block) = complaint {
+                v.visit_expr(block);
+            }
             v.visit_name(name.as_str(), NameKind::Decl);
             for (key, value) in variants {
                 v.visit_name(key, NameKind::Decl);

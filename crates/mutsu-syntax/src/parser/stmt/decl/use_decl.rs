@@ -369,6 +369,9 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
     if module == "experimental" && use_tags.iter().any(|t| t == "cached") {
         crate::parser::stmt::simple::enable_experimental_cached();
     }
+    if module == "experimental" && use_tags.iter().any(|t| t == crate::ast::will_complain::TAG) {
+        crate::parser::stmt::simple::enable_experimental_will_complain();
+    }
     // Handle `use lib "path"` or `use lib $*PROGRAM.parent(N).add("path")` at
     // parse time. A list (`use lib "a", "b"` / `use lib <a b>`) adds each path.
     if module == "lib"

@@ -1069,7 +1069,7 @@ impl Interpreter {
             arg_sources,
             bare_args,
         } = usage;
-        self.bind_function_args_values_inner(
+        let bound = self.bind_function_args_values_inner(
             param_defs,
             params,
             args,
@@ -1085,7 +1085,8 @@ impl Interpreter {
                 arg_sources,
                 bare_args,
             },
-        )
+        );
+        bound.map_err(|e| self.with_parameter_complaint(param_defs, e))
     }
 
     /// [`Self::bind_param_value_sym`] for the parameter `pd`. A method's

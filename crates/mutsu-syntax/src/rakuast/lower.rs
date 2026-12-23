@@ -1167,6 +1167,9 @@ fn class_traits(names: &NameScope, node: &RakuAstNode) -> Result<ClassTraits, Pa
                     return Err(unsupported(node));
                 }
             }
+            RakuAstClass::TraitWill => {
+                custom_traits.push(super::will_trait::lower_complain(names, t)?);
+            }
             // `hides B`: B is a parent the class hides, and one it inherits.
             RakuAstClass::TraitHides => {
                 let hidden = simple_type_name(names, node, named_child_or_positional(t)?)?;
@@ -2026,6 +2029,7 @@ fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
 fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailure> {
     let (node, is_my, is_export, export_tags) =
         super::package_header::strip_scope_and_export(names, node)?;
+    let (node, complaint) = super::will_trait::take_complain(names, &node)?;
     let (node, roles) = take_does_roles(names, &node)?;
     let node = &node;
     let name = call_name_str(node)?;
@@ -2044,6 +2048,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailur
         is_my,
         base_type,
         roles,
+        complaint: complaint.map(Box::new),
         language_version: crate::parser::current_language_version(),
     })
 }
@@ -2079,7 +2084,7 @@ fn lower_subset(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
                         true,
                     );
                 }
-                RakuAstClass::TraitIs => is_traits.push(item.clone()),
+                RakuAstClass::TraitIs | RakuAstClass::TraitWill => is_traits.push(item.clone()),
                 _ => return Err(unsupported(node)),
             }
         }
@@ -2574,6 +2579,12 @@ fn lower_parameter(
             let ItemView::RakuAst(t) = item.view() else {
                 return Err(unsupported(owner));
             };
+            if t.class == RakuAstClass::TraitWill {
+                let (name, block) = super::will_trait::lower_complain(names, t)?;
+                def.trait_args.extend(block.map(|b| (name.clone(), b)));
+                def.traits.push(name);
+                continue;
+            }
             if t.class != RakuAstClass::TraitIs {
                 return Err(unsupported(owner));
             }

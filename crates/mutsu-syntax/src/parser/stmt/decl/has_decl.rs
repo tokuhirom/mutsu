@@ -907,6 +907,16 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
 
         // Parse `will` traits on has declarations
         while let Some(r) = keyword("will", rest) {
+            if let Some((r, block)) = super::super::will_complain::clause(rest, "an attribute")? {
+                trait_order.push(AttrTrait::Custom);
+                unknown_traits.push((
+                    "will".to_string(),
+                    crate::ast::will_complain::COMPLAIN.to_string(),
+                    Some(block),
+                ));
+                rest = r;
+                continue;
+            }
             let Ok((r, _)) = ws1(r) else { break };
             let Ok((r, trait_name)) = ident(r) else { break };
             trait_order.push(AttrTrait::Custom);

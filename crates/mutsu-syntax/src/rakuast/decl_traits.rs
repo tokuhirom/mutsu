@@ -38,6 +38,9 @@ const DYNAMIC: &str = "dynamic";
 
 /// Whether the view renders `custom_traits` entry `(name, arg)`.
 pub(super) fn is_rendered(names: &NameScope, name: &str, arg: &Option<Expr>) -> bool {
+    if crate::ast::routine_trait::will_phase(name).is_some() {
+        return arg.is_some();
+    }
     match arg {
         Some(_) => name == DEFAULT || is_custom_name(name),
         None => is_container_type(names, name) || is_custom_name(name),
@@ -146,6 +149,11 @@ pub(super) fn view_node(
     let mut items = Vec::new();
     for (name, arg) in custom_traits {
         if !is_rendered(names, name, arg) {
+            continue;
+        }
+        if let Some(phase) = crate::ast::routine_trait::will_phase(name) {
+            let node = super::will_trait::view_node(names, phase, arg.as_ref())?;
+            items.push(Item::rakuast(Box::new(node)));
             continue;
         }
         let Some(arg) = arg else {
@@ -299,6 +307,11 @@ pub(super) fn lower_with_of(
                 return Err(refuse());
             }
             of_type = Some(super::type_lower::type_constraint(names, t, type_node)?);
+            continue;
+        }
+        // `will complain { … }`; `var_will::split` took the phasers.
+        if t.class == RakuAstClass::TraitWill {
+            traits.push(super::will_trait::lower_complain(names, t)?);
             continue;
         }
         if t.class != RakuAstClass::TraitIs {

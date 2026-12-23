@@ -94,7 +94,7 @@ pub(super) fn split(
     let mut first_will = 0;
     for item in items {
         match rakuast_node_of(item) {
-            Some(t) if t.class == RakuAstClass::TraitWill => {
+            Some(t) if t.class == RakuAstClass::TraitWill && !super::will_trait::is_complain(t) => {
                 if phasers.is_empty() {
                     first_will = kept.len();
                 }

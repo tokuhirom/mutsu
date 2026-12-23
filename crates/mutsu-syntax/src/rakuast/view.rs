@@ -1023,6 +1023,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_my,
             base_type,
             roles,
+            complaint,
             spans,
             ..
         } => {
@@ -1053,7 +1054,11 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 *is_export || !export_tags.is_empty(),
                 export_tags,
             );
-            let traits = super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
+            let mut traits =
+                super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
+            if let Some(block) = complaint {
+                traits.push(super::will_trait::complain_node(names, block)?);
+            }
             if !traits.is_empty() {
                 fields.push(RakuAstField {
                     name: Some("traits"),
@@ -4699,6 +4704,11 @@ pub(super) fn parameter_traits(
     let values = traits
         .iter()
         .map(|t| {
+            if crate::ast::will_complain::is_entry(t)
+                && let Some((_, block)) = pd.trait_args.iter().find(|(name, _)| name == t)
+            {
+                return super::will_trait::complain_node(names, block);
+            }
             let mut fields = vec![node_field(Some("name"), name_from_identifier(t))];
             if let Some((_, argument)) = pd.trait_args.iter().find(|(name, _)| name == t) {
                 fields.push(node_field(
@@ -4746,6 +4756,7 @@ fn is_parameter_is_trait(name: &str) -> bool {
 /// internal markers (`__...`) and qualified names are not.
 fn is_parameter_trait_name(name: &str) -> bool {
     is_parameter_is_trait(name)
+        || crate::ast::will_complain::is_entry(name)
         || (!name.starts_with("__")
             && !name.is_empty()
             && name

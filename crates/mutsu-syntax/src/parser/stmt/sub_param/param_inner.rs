@@ -270,7 +270,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 return Ok((r_ident, p));
             }
             // Traits on a named capture: |c is raw
-            let (r_ident, (traits, trait_args)) = capture_traits(r_ident)?;
+            let (r_ident, (traits, trait_args)) = super::helpers::param_traits(r_ident)?;
             p.traits = traits;
             p.trait_args = trait_args;
             // Check for where constraint on named capture: |c where { ... }
@@ -294,7 +294,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         // multi-dispatch treat it as a hash+positional slurpy.
         p.sigilless = true;
         let (r, _) = ws(r)?;
-        let (r, (param_traits, param_trait_args)) = capture_traits(r)?;
+        let (r, (param_traits, param_trait_args)) = super::helpers::param_traits(r)?;
         let (r, where_constraint) = if let Some(r2) = super::super::keyword("where", r) {
             let (r2, _) = ws(r2)?;
             let (r2, constraint) = super::where_constraint::parse_where_constraint_expr(r2)?;
@@ -361,21 +361,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Ok((r, name)) = super::super::ident(r) {
             let (r, _) = ws(r)?;
             // Handle traits (is copy, is rw, etc.)
-            let mut param_traits = Vec::new();
-            let mut param_trait_args = Vec::new();
-            let (mut r, _) = ws(r)?;
-            while let Some(rt) = super::super::keyword("is", r) {
-                let (rt, _) = ws1(rt)?;
-                let (rt, trait_name) = super::super::ident(rt)?;
-                let (rt, trait_arg) =
-                    super::super::sub::validate_param_trait(&trait_name, &param_traits, rt)?;
-                if let Some(trait_arg) = trait_arg {
-                    param_trait_args.push((trait_name.clone(), trait_arg));
-                }
-                param_traits.push(trait_name);
-                let (rt, _) = ws(rt)?;
-                r = rt;
-            }
+            let (r, (param_traits, param_trait_args)) = super::helpers::param_traits(r)?;
             // `+bar where all-items ...` (WhereList): a `where` constraint
             // may follow, exactly as on a `\bar` parameter.
             let (r, where_constraint) = super::where_constraint::parse_optional_where(r)?;
@@ -548,7 +534,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if super::super::keyword("is", rest).is_some()
             || super::super::keyword("where", rest).is_some()
         {
-            let (r, (traits, trait_args)) = capture_traits(rest)?;
+            let (r, (traits, trait_args)) = super::helpers::param_traits(rest)?;
             let mut p = ParamDef::bare_type_capture(&capture_name);
             p.named = named;
             p.slurpy = slurpy;
@@ -724,21 +710,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 // Skip whitespace
                 let (rest, _) = ws(rest)?;
                 // Handle is copy, is rw, is readonly, is raw traits
-                let mut param_traits = Vec::new();
-                let mut param_trait_args = Vec::new();
-                let (mut rest, _) = ws(rest)?;
-                while let Some(r) = super::super::keyword("is", rest) {
-                    let (r, _) = ws1(r)?;
-                    let (r, trait_name) = super::super::ident(r)?;
-                    let (r, trait_arg) =
-                        super::super::sub::validate_param_trait(&trait_name, &param_traits, r)?;
-                    if let Some(trait_arg) = trait_arg {
-                        param_trait_args.push((trait_name.clone(), trait_arg));
-                    }
-                    param_traits.push(trait_name);
-                    let (r, _) = ws(r)?;
-                    rest = r;
-                }
+                let (rest, (param_traits, param_trait_args)) = super::helpers::param_traits(rest)?;
                 p.traits = param_traits;
                 p.trait_args = param_trait_args;
                 p.required = required;
@@ -976,21 +948,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         };
         let (r, _) = ws(r)?;
         // `is copy`, `is rw`, `is readonly`, `is raw` traits
-        let (mut r, _) = ws(r)?;
-        let mut sigilless_traits = Vec::new();
-        let mut sigilless_trait_args = Vec::new();
-        while let Some(rt) = super::super::keyword("is", r) {
-            let (rt, _) = ws1(rt)?;
-            let (rt, trait_name) = super::super::ident(rt)?;
-            let (rt, trait_arg) =
-                super::super::sub::validate_param_trait(&trait_name, &sigilless_traits, rt)?;
-            if let Some(trait_arg) = trait_arg {
-                sigilless_trait_args.push((trait_name.clone(), trait_arg));
-            }
-            sigilless_traits.push(trait_name);
-            let (rt, _) = ws(rt)?;
-            r = rt;
-        }
+        let (r, (sigilless_traits, sigilless_trait_args)) = super::helpers::param_traits(r)?;
         // A `where` constraint may follow a sigilless parameter, before the
         // default value: `\N where * > 0`, `\N where BIG`.
         let (r, sigilless_where) = super::where_constraint::parse_optional_where(r)?;
@@ -1092,21 +1050,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     p.required = pre_required || post_required;
                     p.optional_marker = pre_opt || post_opt;
                     let (rest, _) = ws(rest)?;
-                    let mut param_traits = Vec::new();
-                    let mut param_trait_args = Vec::new();
-                    let (mut rest, _) = ws(rest)?;
-                    while let Some(r) = super::super::keyword("is", rest) {
-                        let (r, _) = ws1(r)?;
-                        let (r, trait_name) = super::super::ident(r)?;
-                        let (r, trait_arg) =
-                            super::super::sub::validate_param_trait(&trait_name, &param_traits, r)?;
-                        if let Some(trait_arg) = trait_arg {
-                            param_trait_args.push((trait_name.clone(), trait_arg));
-                        }
-                        param_traits.push(trait_name);
-                        let (r, _) = ws(r)?;
-                        rest = r;
-                    }
+                    let (rest, (param_traits, param_trait_args)) =
+                        super::helpers::param_traits(rest)?;
                     p.traits = param_traits;
                     p.trait_args = param_trait_args;
                     let (rest, where_constraint) =
@@ -1138,21 +1083,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 // Skip whitespace
                 let (rest, _) = ws(r3m)?;
                 // Handle is copy, is rw, is readonly, is raw traits
-                let mut param_traits = Vec::new();
-                let mut param_trait_args = Vec::new();
-                let (mut rest, _) = ws(rest)?;
-                while let Some(r) = super::super::keyword("is", rest) {
-                    let (r, _) = ws1(r)?;
-                    let (r, trait_name) = super::super::ident(r)?;
-                    let (r, trait_arg) =
-                        super::super::sub::validate_param_trait(&trait_name, &param_traits, r)?;
-                    if let Some(trait_arg) = trait_arg {
-                        param_trait_args.push((trait_name.clone(), trait_arg));
-                    }
-                    param_traits.push(trait_name);
-                    let (r, _) = ws(r)?;
-                    rest = r;
-                }
+                let (rest, (param_traits, param_trait_args)) = super::helpers::param_traits(rest)?;
                 p.traits = param_traits;
                 p.trait_args = param_trait_args;
                 // Handle where constraint
@@ -1191,21 +1122,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             // Skip whitespace
             let (rest, _) = ws(rest)?;
             // Handle is copy, is rw, is readonly, is raw traits
-            let mut param_traits = Vec::new();
-            let mut param_trait_args = Vec::new();
-            let (mut rest, _) = ws(rest)?;
-            while let Some(r) = super::super::keyword("is", rest) {
-                let (r, _) = ws1(r)?;
-                let (r, trait_name) = super::super::ident(r)?;
-                let (r, trait_arg) =
-                    super::super::sub::validate_param_trait(&trait_name, &param_traits, r)?;
-                if let Some(trait_arg) = trait_arg {
-                    param_trait_args.push((trait_name.clone(), trait_arg));
-                }
-                param_traits.push(trait_name);
-                let (r, _) = ws(r)?;
-                rest = r;
-            }
+            let (rest, (param_traits, param_trait_args)) = super::helpers::param_traits(rest)?;
             p.traits = param_traits;
             p.trait_args = param_trait_args;
             p.required = required;
@@ -1297,21 +1214,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         p.required = required;
         p.optional_marker = opt_marker;
 
-        let mut param_traits = Vec::new();
-        let mut param_trait_args = Vec::new();
-        let (mut r, _) = ws(r)?;
-        while let Some(r2) = super::super::keyword("is", r) {
-            let (r2, _) = ws1(r2)?;
-            let (r2, trait_name) = super::super::ident(r2)?;
-            let (r2, trait_arg) =
-                super::super::sub::validate_param_trait(&trait_name, &param_traits, r2)?;
-            if let Some(trait_arg) = trait_arg {
-                param_trait_args.push((trait_name.clone(), trait_arg));
-            }
-            param_traits.push(trait_name);
-            let (r2, _) = ws(r2)?;
-            r = r2;
-        }
+        let (r, (param_traits, param_trait_args)) = super::helpers::param_traits(r)?;
         p.traits = param_traits;
         p.trait_args = param_trait_args;
 
@@ -1618,21 +1521,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     }
 
     // `is copy`, `is rw`, `is readonly`, `is raw` traits (may have multiple)
-    let (mut rest, _) = ws(rest)?;
-    let mut param_traits = Vec::new();
-    let mut param_trait_args = Vec::new();
-    while let Some(r) = super::super::keyword("is", rest) {
-        let (r, _) = ws1(r)?;
-        let (r, trait_name) = super::super::ident(r)?;
-        let (r, trait_arg) =
-            super::super::sub::validate_param_trait(&trait_name, &param_traits, r)?;
-        if let Some(trait_arg) = trait_arg {
-            param_trait_args.push((trait_name.clone(), trait_arg));
-        }
-        param_traits.push(trait_name);
-        let (r, _) = ws(r)?;
-        rest = r;
-    }
+    let (rest, (param_traits, param_trait_args)) = super::helpers::param_traits(rest)?;
 
     // `where` constraint
     let (rest, where_constraint) = if let Some(r) = super::super::keyword("where", rest) {
@@ -1691,28 +1580,4 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
     p.code_signature = code_sig;
     p.shape_constraints = shape_constraints;
     Ok((rest, p))
-}
-
-/// A parameter's trait names and the arguments of the traits that take one.
-type ParamTraits = (Vec<String>, Vec<(String, crate::ast::Expr)>);
-
-/// The `is <trait>` list after a capture parameter (`|c is raw`, `| is raw`),
-/// with the arguments of the traits that take one.
-// Cost: O(t), t = traits.
-fn capture_traits(input: &str) -> PResult<'_, ParamTraits> {
-    let mut traits = Vec::new();
-    let mut trait_args = Vec::new();
-    let (mut r, _) = ws(input)?;
-    while let Some(r2) = super::super::keyword("is", r) {
-        let (r2, _) = ws1(r2)?;
-        let (r2, trait_name) = super::super::ident(r2)?;
-        let (r2, trait_arg) = super::super::sub::validate_param_trait(&trait_name, &traits, r2)?;
-        if let Some(trait_arg) = trait_arg {
-            trait_args.push((trait_name.clone(), trait_arg));
-        }
-        traits.push(trait_name);
-        let (r2, _) = ws(r2)?;
-        r = r2;
-    }
-    Ok((r, (traits, trait_args)))
 }

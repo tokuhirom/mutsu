@@ -443,6 +443,8 @@ fn walk_signature_decl_mut<V: VisitMut + ?Sized>(v: &mut V, decl: &mut crate::as
             &mut var.default,
             &mut var.where_constraint,
             &mut var.literal_value,
+            &mut var.container_default,
+            &mut var.complaint,
         ]
         .into_iter()
         .flatten()

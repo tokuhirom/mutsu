@@ -229,6 +229,14 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     if let Some(e) = crate::parser::stmt::simple::trait_mod_hook(r) {
         return Err(e);
     }
+    if let Some(r2) = super::super::will_complain::header_clause(
+        r,
+        "a grammar",
+        &mut written,
+        Some(&mut custom_traits),
+    )? {
+        r = r2;
+    }
     while let Some(r2) = keyword("is", r) {
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
@@ -305,6 +313,14 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         parents.push(full_name.clone());
         does_parents.push(full_name);
         let (r2, _) = ws(r2)?;
+        r = r2;
+    }
+    if let Some(r2) = super::super::will_complain::header_clause(
+        r,
+        "a grammar",
+        &mut written,
+        Some(&mut custom_traits),
+    )? {
         r = r2;
     }
     let (rest, mut body) = {

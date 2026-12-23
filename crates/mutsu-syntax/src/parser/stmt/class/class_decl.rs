@@ -794,6 +794,15 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             r = r2;
             continue;
         }
+        if let Some(r2) = super::super::will_complain::header_clause(
+            r,
+            "a class",
+            &mut written,
+            Some(&mut custom_traits),
+        )? {
+            r = r2;
+            continue;
+        }
         if let Some(r2) = keyword("does", r) {
             let (r2, _) = ws1(r2)?;
             let (r2, role_name) = qualified_ident(r2)?;
