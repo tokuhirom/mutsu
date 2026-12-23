@@ -145,12 +145,11 @@ impl Interpreter {
 
     /// Set the weight of the element OBJECT `elem` in the mutable QuantHash
     /// held by the container `source` (a `.pairs` Pair's or a `.values`
-    /// weight cell's source, ADR-19693 stage 5): the updated QuantHash is
-    /// stored back INTO that container, so the variable it belongs to, and
-    /// every closure sharing it, reads the write. Nothing is written by name.
+    /// weight cell's source, ADR-19693 stage 5), in the QuantHash itself, so
+    /// every holder reads the write. Nothing is written by name.
     /// No-op (and Ok) when `source` is no container or no longer holds a
     /// mutable QuantHash.
-    // Cost: O(n), n = elements of the QuantHash (its weight map is copied).
+    // Cost: O(1) expected.
     pub(crate) fn quanthash_set_weight_in_cell(
         source: &Value,
         elem: &Value,
@@ -160,14 +159,12 @@ impl Interpreter {
             return Ok(());
         };
         let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-        if let Some(updated) = crate::vm::vm_loop_writeback_quant::quanthash_with_weight(
+        crate::vm::vm_loop_writeback_quant::store_quanthash_weight(
             &cell.load(),
             key,
             Some(&elem),
             value,
-        )? {
-            cell.store(updated);
-        }
+        )?;
         Ok(())
     }
 }
