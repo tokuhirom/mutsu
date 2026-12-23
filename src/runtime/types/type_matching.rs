@@ -58,6 +58,29 @@ impl Interpreter {
         Value::package(Symbol::intern(trimmed))
     }
 
+    /// Whether the element type `actual` of a container is the type argument
+    /// `expected` a class was parameterized with: `Array[Int]` and `Array[Cool]`
+    /// are unrelated classes, and so are `Array[Int:D]` and `Array[Int]`.
+    // Cost: O(n), n = bytes of the names, plus one subtype walk each way.
+    fn type_argument_is(&self, actual: &str, expected: &str) -> bool {
+        actual == expected
+            || self.parametric_args_same(
+                &self.type_arg_value_from_name(actual),
+                &self.type_arg_value_from_name(expected),
+            )
+    }
+
+    /// Whether the element type `actual` conforms to `expected`, the argument
+    /// of a role (`Positional[Cool]`), which is covariant.
+    // Cost: O(d), d = depth of `actual`'s type hierarchy.
+    fn type_argument_conforms(&self, actual: &str, expected: &str) -> bool {
+        Self::type_matches(expected, actual)
+            || self.parametric_arg_subtypes(
+                &self.type_arg_value_from_name(actual),
+                &self.type_arg_value_from_name(expected),
+            )
+    }
+
 
 
 
@@ -1389,6 +1412,13 @@ impl Interpreter {
         if tag_match && !self.types.is_subset_type_name(constraint) {
             return true;
         }
+        // An `IterationBuffer` is an `Any` with no collection role: rakudo
+        // rejects one for an `@` parameter.
+        if matches!(constraint, "Positional" | "PositionalBindFailover" | "Iterable" | "List" | "Array")
+            && value.is_iteration_buffer_view()
+        {
+            return false;
+        }
         // A plain `Int`/`Num`/`Str`/`Rat` value against a different one of those
         // core classes is a miss, and the general checker below reaches it only
         // after its whole gauntlet (~6k instructions): the common outcome of
@@ -1715,30 +1745,11 @@ impl Interpreter {
             && let Some((rhs_base, rhs_inner)) = crate::runtime::types::parse_generic_constraint(constraint)
             && Self::type_matches(rhs_base, lhs_base)
         {
-            let lhs_args = split_generic_args(lhs_inner);
-            let rhs_args = split_generic_args(rhs_inner);
-            if lhs_args.len() != rhs_args.len() {
-                return false;
-            }
-            if lhs_args.len() == 1 {
-                let (lhs_inner_base, lhs_inner_smiley) = strip_type_smiley(lhs_args[0]);
-                let (rhs_inner_base, rhs_inner_smiley) = strip_type_smiley(rhs_args[0]);
-                if !Self::type_matches(rhs_inner_base, lhs_inner_base) {
-                    return false;
-                }
-                return match rhs_inner_smiley {
-                    Some(":D") => lhs_inner_smiley == Some(":D"),
-                    Some(":U") => lhs_inner_smiley != Some(":D"),
-                    _ => true,
-                };
-            }
-            // Multi-parameter type objects are invariant in their arguments;
-            // trim declaration-time whitespace so `Hash[A,B]` and
-            // `Hash[A, B]` have the same spelling.
-            return lhs_args
-                .iter()
-                .zip(rhs_args.iter())
-                .all(|(lhs, rhs)| lhs == rhs);
+            return self.type_argument_names_conform(
+                rhs_base,
+                &split_generic_args(lhs_inner),
+                &split_generic_args(rhs_inner),
+            );
         }
         if let ValueView::Package(package_name) = value.view()
             && let Some((pkg_target, pkg_source)) = parse_coercion_type(package_name.as_str())
@@ -1858,10 +1869,13 @@ impl Interpreter {
                         if let Some(metadata) = self.types.container_type_metadata(value)
                             && !metadata.value_type.is_empty()
                         {
+                            if base != "Positional" {
+                                return self.type_argument_is(&metadata.value_type, inner);
+                            }
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
-                            return Self::type_matches(inner_base, mvt_base)
-                                || inner_base == "Mu"
-                                || inner_base == "Any";
+                            return inner_base == "Mu"
+                                || inner_base == "Any"
+                                || self.type_argument_conforms(mvt_base, inner_base);
                         }
                         // An untyped Array/List is a distinct type from
                         // `Array[Int]`, however well its elements fit (#15336).
@@ -1898,11 +1912,22 @@ impl Interpreter {
                     if let ValueView::Hash(_) = value.view() {
                         // Check container type metadata first (typed hashes)
                         if let Some(metadata) = self.types.container_type_metadata(value) {
+                            if base == "Hash" {
+                                let value_ok = self.type_argument_is(&metadata.value_type, value_type);
+                                let key_ok = match (metadata.key_type.as_deref(), key_type) {
+                                    (Some(actual), Some(expected)) => {
+                                        self.type_argument_is(actual, expected)
+                                    }
+                                    (None, None) => true,
+                                    _ => false,
+                                };
+                                return value_ok && key_ok;
+                            }
                             let (vt_base, _) = strip_type_smiley(value_type);
                             let (mvt_base, _) = strip_type_smiley(&metadata.value_type);
-                            let value_ok = Self::type_matches(vt_base, mvt_base)
-                                || vt_base == "Mu"
-                                || vt_base == "Any";
+                            let value_ok = vt_base == "Mu"
+                                || vt_base == "Any"
+                                || self.type_argument_conforms(mvt_base, vt_base);
                             let key_ok = if let Some(kt) = key_type {
                                 let (kt_base, _) = strip_type_smiley(kt);
                                 if let Some(ref mkt) = metadata.key_type {
@@ -2126,16 +2151,11 @@ impl Interpreter {
                         .iter()
                         .map(|arg| self.type_arg_value_from_name(arg))
                         .collect::<Vec<_>>();
-                    if actual_args.len() == expected_args.len()
-                        && actual_args
-                            .iter()
-                            .zip(expected_args.iter())
-                            .all(|(actual, expected)| {
-                                self.parametric_arg_subtypes(actual, expected)
-                            })
-                    {
-                        return true;
-                    }
+                    return self.parametric_args_conform(
+                        &constraint_base,
+                        &actual_args,
+                        &expected_args,
+                    );
                 }
             }
             let constraint_base = Self::parse_parametric_type_name(constraint)

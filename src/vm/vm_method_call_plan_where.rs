@@ -35,7 +35,7 @@
 
 use super::vm_method_call_plan::MethodCallPlan;
 use super::*;
-use crate::runtime::where_plan_cache::{WhereGuard, where_step_answer};
+use crate::runtime::where_plan_cache::WhereGuard;
 use std::sync::Arc;
 
 /// The most plans one lane key chains: one per `where` path seen.
@@ -54,7 +54,7 @@ pub(crate) struct GuardedLink {
 fn guard_holds(guard: &WhereGuard, args: &[Value]) -> bool {
     guard
         .iter()
-        .all(|(def, bound)| where_step_answer(def, args) == Some(*bound))
+        .all(|(step, bound)| step.answer(args) == Some(*bound))
 }
 
 // Cost: O(c), c = chained plans (at most MAX_GUARDED_PLANS).
@@ -89,7 +89,8 @@ pub(super) fn pick_guarded_ref<'p>(
 
 impl Interpreter {
     /// The guard a plan for `def`, the winner of this call of a `where`
-    /// multi, holds under; `None` when the family is not a `where`-plan one
+    /// or integer-comparison (`method_int_checks`) multi, holds under; `None`
+    /// when the family is neither
     /// or a check on the path is not answerable without running code.
     // Cost: O(a) for the plan key, a = arguments, plus `WherePlan::guard_for`.
     pub(super) fn method_where_guard(
@@ -106,7 +107,7 @@ impl Interpreter {
             class_sym.as_str(),
             method_sym.as_str(),
         ) {
-            return None;
+            return self.int_check_guard(class_sym, method_sym, args);
         }
         let mkey = self.where_plan_key(class_sym, method_sym, args, target)?;
         let plan = self.caches.where_plan_cache.get(&mkey)?.clone();

@@ -1,5 +1,5 @@
 //! General program steps for candidates whose only value-reading parameters
-//! are positional `subset`s (#22600).
+//! are `subset`s and positional literals (#22600).
 //!
 //! A candidate of a general shape (named parameters, `is copy`, defaults) gets
 //! a key-decided step only when the general matcher's whole verdict is a
@@ -16,12 +16,16 @@
 //! key, a copy of it with those subset constraints set aside, and each subset
 //! becomes a per-call [`ValueCheck`] on its argument, as a plain positional
 //! candidate's subset already does (`split_candidate_checks`).
+//!
+//! A literal (`multi fact(0)` beside `multi fact(Int $n)`) is split the same
+//! way: its type is the key's to answer, and the comparison with the literal
+//! runs per call.
 
 use super::*;
 
 impl Interpreter {
     /// The nominal verdict and per-call value checks of `def` for this key,
-    /// when every parameter is key-decided except positional subset ones
+    /// when every parameter is key-decided except subset and literal ones
     /// (see the module docs); `None` otherwise.
     // Cost: O(p) plus one general match, p = parameters; once per key.
     pub(super) fn split_general_step(
@@ -65,7 +69,9 @@ impl Interpreter {
             if self.param_verdict_is_key_decided(pd) {
                 continue;
             }
-            if slurpy || !self.subset_only_reads_value(pd) {
+            if slurpy
+                || !(self.subset_only_reads_value(pd) || self.literal_only_reads_value(pd))
+            {
                 return None;
             }
             relaxed.push((param_idx, arg_idx));
@@ -76,7 +82,11 @@ impl Interpreter {
         let mut nominal_def = def.clone();
         let mut params = (*nominal_def.param_defs).clone();
         for &(param_idx, _) in &relaxed {
-            params[param_idx].type_constraint = None;
+            let pd = &mut params[param_idx];
+            // A literal's type stays: the key decides it.
+            if pd.literal_value.take().is_none() {
+                pd.type_constraint = None;
+            }
         }
         nominal_def.param_defs = std::sync::Arc::new(params);
         let mut nominal_ok = self
@@ -100,6 +110,13 @@ impl Interpreter {
                 }
                 return None;
             };
+            if def.param_defs[param_idx].literal_value.is_some() {
+                checks.push(ValueCheck::Literal {
+                    arg: arg_idx,
+                    param: param_idx,
+                });
+                continue;
+            }
             let tc = def.param_defs[param_idx].type_constraint.as_deref()?;
             let arg = check_operand(&args[arg_idx]);
             let (base, smiley) = crate::runtime::types::strip_type_smiley(tc);
@@ -123,13 +140,26 @@ impl Interpreter {
         Some((nominal_ok, checks))
     }
 
+    /// Whether `pd` is a positional literal whose type the argument-type key
+    /// decides, so only the comparison with the literal reads the argument's
+    /// value.
+    // Cost: O(1) plus one type-constraint classification.
+    pub(in crate::runtime) fn literal_only_reads_value(&self, pd: &ParamDef) -> bool {
+        if !pd.is_literal() || pd.named || pd.literal_value.is_none() {
+            return false;
+        }
+        let mut plain = pd.clone();
+        plain.literal_value = None;
+        self.param_verdict_is_key_decided(&plain)
+    }
+
     /// Whether `pd`'s only value-reading part is a plain `subset` type
     /// constraint (with an optional smiley), which a [`ValueCheck`] can run
     /// per call: no `where`, literal, signature (a named alias's
     /// `:degree(:$d)` aside), capture, shape or trait that changes the
     /// match, and not a container sigil.
     // Cost: O(1) plus one subset lookup.
-    fn subset_only_reads_value(&self, pd: &ParamDef) -> bool {
+    pub(in crate::runtime) fn subset_only_reads_value(&self, pd: &ParamDef) -> bool {
         pd.where_constraint.is_none()
             && pd.literal_value.is_none()
             && pd.code_signature.is_none()

@@ -68,13 +68,23 @@ pub(super) fn special_num(pd: &ParamDef) -> Option<f64> {
     }
 }
 
-/// The literal-parameter view of `sub f(Inf)` / `sub f(NaN)` (a type-only
-/// parameter of that type), or `None` for any other parameter.
+/// The view of a parameter written as a value's name, or `None` for any other
+/// parameter: `sub f(Inf)` / `sub f(NaN)` is a literal parameter, while
+/// `sub f(True)` is one whose type is named `True`.
 // Cost: O(1).
-pub(super) fn special_num_view(
+pub(super) fn named_value_view(
     names: &NameScope,
     pd: &ParamDef,
+    type_setting: bool,
 ) -> Option<Result<RakuAstNode, ParseFailure>> {
+    if let Some(name) = pd.bool_literal_name() {
+        let named = ParamDef {
+            type_constraint: Some(name.to_string()),
+            where_constraint: None,
+            ..pd.clone()
+        };
+        return Some(super::view::parameter(names, &named, type_setting));
+    }
     let num = special_num(pd)?;
     let literal = ParamDef {
         name: NAME.to_string(),

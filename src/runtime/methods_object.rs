@@ -592,6 +592,18 @@ impl Interpreter {
         // declaration wins for a repeated key, like the layout itself). Anything
         // the kind cannot describe exactly declines to the general store.
         let store_kinds = {
+            // A `:D`/`:U` on one attribute says nothing about the others.
+            let mro = self.types.mro_readonly(cn_resolved);
+            let registry = self.types.registry();
+            let smileyed = |name: &str| {
+                has_smiley
+                    && mro.iter().any(|cls| {
+                        registry
+                            .classes
+                            .get(cls)
+                            .is_some_and(|cd| cd.attribute_smileys.contains_key(name))
+                    })
+            };
             let mut seen = rustc_hash::FxHashSet::default();
             let mut kinds = Vec::with_capacity(attr_syms.len());
             for (i, (a, sym)) in class_attrs.iter().zip(attr_syms.iter()).enumerate() {
@@ -602,7 +614,7 @@ impl Interpreter {
                     if a.sigil == '@'
                         && attr_constraints[i].is_none()
                         && a.where_constraint.is_none()
-                        && !has_smiley
+                        && !smileyed(&a.name)
                         && !attr_is_types.contains_key(&a.name)
                         && a.declared_shape.is_none()
                         && !a.default_is_trait
@@ -611,14 +623,14 @@ impl Interpreter {
                     } else if a.sigil == '%'
                         && attr_constraints[i].is_none()
                         && a.where_constraint.is_none()
-                        && !has_smiley
+                        && !smileyed(&a.name)
                         && !attr_is_types.contains_key(&a.name)
                         && !a.default_is_trait
                     {
                         crate::value::AttrStoreKind::PlainHash
                     } else if a.sigil != '$'
                         || a.where_constraint.is_some()
-                        || has_smiley
+                        || smileyed(&a.name)
                         || attr_is_types.contains_key(&a.name)
                     {
                         crate::value::AttrStoreKind::Decline

@@ -83,7 +83,7 @@ pub(super) fn declared_conforms(
             sub_base != sup_base
                 && !matches!(
                     sub_base.as_str(),
-                    "Array" | "List" | "Seq" | "Hash" | "Map" | "Positional" | "Associative"
+                    "Array" | "List" | "Seq" | "Hash" | "Map" | "Positional" | "Associative" | "Callable"
                 )
         }
         (Some(a), Some(b)) => {

@@ -1933,6 +1933,11 @@ pub struct Compiler {
     /// (set by the class-body hoist chunk, consumed by that declaration so a
     /// nested one is not affected).
     next_sub_decl_pass: crate::ast::DeclPass,
+    /// The unit is one `sub` of a class body, which the body's own plan has
+    /// hoisted already (`ClassBodyOp::ClassSub`): the unit does not hoist it
+    /// again, so a hoist registration and an in-sequence one stay paired
+    /// (`runtime::hoist_visibility`).
+    unit_subs_prehoisted: bool,
     /// When true, a scalar root of the source indexed assignment in a nested
     /// indexed bind must be promoted to a shared container before its path is
     /// evaluated. Ordinary bind chains retain their deferred-local fast path.
@@ -2585,6 +2590,7 @@ impl Compiler {
             bind_target_direct: false,
             call_arg_direct: false,
             next_sub_decl_pass: crate::ast::DeclPass::default(),
+            unit_subs_prehoisted: false,
             compile_nested_index_bind_source: false,
             suppress_multidim_bind_ref_arg: false,
             mint_named_pair: false,
@@ -4473,7 +4479,20 @@ impl Compiler {
                 self.note_declared_local(&name);
             }
         } else if Self::is_simple_scalar_store_name(&name) {
-            self.code.note_declared_local(&name);
+            if pd.type_constraint.is_none()
+                && pd.type_capture.is_none()
+                && let Some(tc) = pd.assignment_type_constraint()
+            {
+                // `$x is copy`: its fresh container is `of Any`, which the
+                // binder records in the callee frame. Bake it like
+                // `my Any $x`, so a store need not find the record by name.
+                let tc_idx = self.code.add_constant(Value::str(tc.to_string()));
+                self.code.note_declared_constraint(&name, tc);
+                self.code
+                    .note_declared_constraint_text(&name, tc_idx, true, false);
+            } else {
+                self.code.note_declared_local(&name);
+            }
         } else {
             self.note_declared_local(&name);
         }
@@ -5236,7 +5255,7 @@ impl Compiler {
             let element_expr = Expr::Index {
                 target: Box::new(chunk_var()),
                 index: Box::new(Expr::Literal(crate::ast::Literal::int(slot as i64))),
-                is_positional: false,
+                is_positional: true,
                 spelling: Default::default(),
             };
             // An optional param without a default (`-> $a, $b? {}`) seeds its

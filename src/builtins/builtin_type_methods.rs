@@ -42,6 +42,24 @@ pub(crate) fn builtin_type_method_listed(type_name: &str, method: &str) -> bool 
         && crate::builtins::method_introspection::introspectable_name_listed(owner, method)
 }
 
+/// The methods `Array` declares over the `List` it inherits from (rakudo's
+/// `Array.^methods(:local)`); its table lists the ones it answers.
+const ARRAY_OWN_METHODS: &[&str] = &[
+    "List", "STORE", "Slip", "WHICH", "append", "clone", "default", "flat", "fmt", "grab",
+    "iterator", "name", "new", "of", "pop", "prepend", "push", "raku", "reverse", "rotate",
+    "shape", "shift", "splice", "tail", "unshift",
+];
+
+/// Whether the MRO level `type_name` declares `method` itself, for the
+/// all-candidates calls `.+` and `.*`.
+// Cost: O(1), a bounded scan of `Array`'s own names or one hash probe.
+pub(crate) fn builtin_level_declares(type_name: &str, method: &str) -> bool {
+    if type_name == "Array" && !ARRAY_OWN_METHODS.contains(&method) {
+        return false;
+    }
+    builtin_type_method_listed(type_name, method)
+}
+
 /// A representative sample VALUE for a *concrete* built-in type, for the tests
 /// below that probe the native dispatch on it.
 /// Abstract types (`Any`/`Mu`/`Cool`) and types without an easily-constructed

@@ -278,6 +278,13 @@ fn store_into_attr_hash(
     if crate::gc::Gc::ptr_eq(&new_gc, old_gc) {
         return Some(Value::hash_with_data(old_gc.clone()));
     }
+    // A `Map` gives its pairs; the attribute stays a `Hash`.
+    if new_gc.declared_type.as_deref() == Some("Map") {
+        let pairs = Value::hash_arc(new_gc.map.clone());
+        return Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
+            old_gc, &pairs,
+        ));
+    }
     Some(crate::vm::vm_var_assign_ops::hash_inplace_reassign(
         old_gc, &new_gc,
     ))

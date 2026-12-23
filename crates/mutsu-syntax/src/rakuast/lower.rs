@@ -2736,6 +2736,18 @@ fn lower_parameter(
             def.block_param = true;
         }
     }
+    if def.is_type_only()
+        && def.where_constraint.is_none()
+        && let Some(value) = match def.type_constraint.as_deref() {
+            Some("True") => Some(true),
+            Some("False") => Some(false),
+            _ => None,
+        }
+    {
+        let literal = crate::ast::ParamDef::bool_literal(value);
+        def.type_constraint = literal.type_constraint;
+        def.where_constraint = literal.where_constraint;
+    }
     match param_names {
         Some(names) => super::named_param::wrap_aliases(def, &names, parameter),
         None => Ok(def),

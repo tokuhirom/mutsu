@@ -103,10 +103,12 @@ impl Compiler {
     /// method (an `is rw` invocant such as `subst-mutate`) is refused as
     /// rakudo refuses it on a readonly parameter.
     pub(super) fn is_readonly_loop_param_var(&self, target: &Expr) -> bool {
-        let Expr::Var(name) = target else {
-            return false;
+        let slot = match target {
+            Expr::Var(name) => self.local_map.get(name.as_str()),
+            Expr::ArrayVar(name) => self.local_map.get(format!("@{name}").as_str()),
+            _ => None,
         };
-        self.local_map.get(name).is_some_and(|&slot| {
+        slot.is_some_and(|&slot| {
             self.code
                 .binding_descs
                 .get(slot as usize)

@@ -80,7 +80,28 @@ pub(crate) type PlanKey = (Symbol, Symbol, Vec<Symbol>);
 /// The checks of one recorded path that led to a winner, each with the
 /// outcome it had: a call whose checks all come out the same way reaches the
 /// same winner (`vm_method_call_plan_where`).
-pub(crate) type WhereGuard = Arc<[(Arc<MethodDef>, bool)]>;
+pub(crate) type WhereGuard = Arc<[(GuardStep, bool)]>;
+
+/// One check of a [`WhereGuard`].
+#[derive(Debug, Clone)]
+pub(crate) enum GuardStep {
+    /// The candidate's `where` clauses.
+    Where(Arc<MethodDef>),
+    /// One integer comparison of a subset or literal parameter.
+    Int(super::method_int_checks::IntCheck),
+}
+
+impl GuardStep {
+    /// The check's outcome for `args`, or `None` when it cannot be told
+    /// without running code.
+    // Cost: O(q), q = the candidate's parameters, or O(a), a = arguments.
+    pub(crate) fn answer(&self, args: &[Value]) -> Option<bool> {
+        match self {
+            GuardStep::Where(def) => where_step_answer(def, args),
+            GuardStep::Int(check) => check.answer(args),
+        }
+    }
+}
 
 impl WherePlan {
     /// The path these arguments take to `winner`, when every check on it is
@@ -90,13 +111,13 @@ impl WherePlan {
     // checked candidates' parameters (all tiny).
     pub(crate) fn guard_for(&self, args: &[Value], winner: &MethodDef) -> Option<WhereGuard> {
         let mut decided: Vec<bool> = Vec::new();
-        let mut steps: Vec<(Arc<MethodDef>, bool)> = Vec::new();
+        let mut steps: Vec<(GuardStep, bool)> = Vec::new();
         loop {
             match self.next(&decided) {
                 Next::Check(def) => {
                     let bound = where_step_answer(&def, args)?;
                     decided.push(bound);
-                    steps.push((def, bound));
+                    steps.push((GuardStep::Where(def), bound));
                 }
                 Next::Done(Some((_, def)))
                     if Arc::ptr_eq(&def.param_defs, &winner.param_defs)
@@ -117,7 +138,7 @@ impl WherePlan {
 /// nominal match is a function of the argument type keys the plan is keyed
 /// on. `None` when a clause or the parameter shape is outside that.
 // Cost: O(q), q = `def`'s parameters.
-pub(crate) fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
+fn where_step_answer(def: &MethodDef, args: &[Value]) -> Option<bool> {
     // The invocant is not among `args`; a named argument (a `Pair`) is not
     // matched positionally.
     let mut params = def.param_defs.iter().filter(|pd| !pd.is_invocant);

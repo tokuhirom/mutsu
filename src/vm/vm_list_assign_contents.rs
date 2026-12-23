@@ -10,8 +10,9 @@ impl Interpreter {
     /// container, as a new Array sharing the source's storage where it can.
     /// `None`, with the value left on the stack, for a right-hand side only
     /// the general store knows: an itemized list, a lazy or user-iterator
-    /// Seq, a scalar. An error is the Seq's own (it is reified first).
-    /// A Seq held elsewhere too is consumed by the store.
+    /// Seq, a scalar other than a plain number, string or Bool. An error is
+    /// the Seq's own (it is reified first). A Seq held elsewhere too is
+    /// consumed by the store.
     // Cost: O(n), n = elements.
     pub(super) fn list_assign_contents(&mut self) -> Result<Option<Value>, RuntimeError> {
         self.own_stack_top_seq_for_store('@')?;
@@ -46,6 +47,14 @@ impl Interpreter {
                     let body = std::sync::Arc::clone(&body);
                     self.reify_seq_body(&body)?;
                 }
+            }
+            // One plain value is the array's only element.
+            _ if super::vm_var_assign_set_local::builtin_value_type_exact_named("Any", rhs) => {
+                let elems = vec![rhs.clone()];
+                return Ok(Some(Value::array_with_kind(
+                    crate::gc::Gc::new(ArrayData::new(elems)),
+                    ArrayKind::Array,
+                )));
             }
             _ => return Ok(None),
         }

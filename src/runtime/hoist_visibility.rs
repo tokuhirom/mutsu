@@ -197,6 +197,23 @@ impl Interpreter {
     }
 
 
+    /// The walk of the class body `body_plan` (whose package is current) died
+    /// before it reached every `sub` it had hoisted. The scope is gone, so its
+    /// records must not hide the class's routines from a later registration
+    /// of the same class (a forward shell's error is dropped).
+    // Cost: O(o), o = the body's statements.
+    pub(crate) fn forget_hoisted_class_subs(&mut self, body_plan: &[crate::opcode::ClassBodyOp]) {
+        for op in body_plan {
+            if self.lexicals.hoisted_unreached_decls.is_empty() {
+                return;
+            }
+            if let crate::opcode::ClassBodyOp::ClassSub { name, .. } = op {
+                let key = self.hoisted_decl_key(name.as_str());
+                self.lexicals.hoisted_unreached_decls.remove(&key);
+            }
+        }
+    }
+
     /// Roll every hoisted-but-not-yet-reached declaration back to what it
     /// displaced, returning what [`Self::restore_hidden_decls`] puts back.
     // Cost: O(u), u = registry entries of the unreached declarations.

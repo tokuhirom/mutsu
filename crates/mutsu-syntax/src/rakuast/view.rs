@@ -2390,10 +2390,9 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 Ok(node)
             }
             Spelling::SourceIdentifier => written_identifier(names, &spelled.expr),
+            Spelling::CallName(written) => name_parts::called_as(names, &spelled.expr, written),
             // `::Array`: the name starts with its empty edge.
-            Spelling::LeadingColons => {
-                Ok(name_parts::leading_colons(view_expr(names, &spelled.expr)?))
-            }
+            Spelling::LeadingColons => name_parts::leading_colons(names, &spelled.expr),
             Spelling::ArraySections(sections) => {
                 let semilist = super::spelled_nodes::paren_semilist(names, sections)?;
                 Ok(RakuAstNode {
@@ -4504,7 +4503,7 @@ pub fn signature(
 /// One `Parameter`. Positional sub-signatures are represented recursively as
 /// `sub-signature => Signature`, and a basic `::T` type capture becomes the
 /// `type-captures` field. Richer capture forms remain the coverage boundary.
-fn parameter(
+pub(super) fn parameter(
     names: &NameScope,
     pd: &ParamDef,
     type_setting: bool,
@@ -4547,7 +4546,7 @@ fn parameter(
     if let Some(value) = &pd.literal_value {
         return super::literal_parameter::view_node(names, pd, &Item::from(value.clone()));
     }
-    if let Some(node) = super::literal_parameter::special_num_view(names, pd) {
+    if let Some(node) = super::literal_parameter::named_value_view(names, pd, type_setting) {
         return node;
     }
     let type_capture = match type_capture_name(pd) {
