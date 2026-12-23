@@ -4,7 +4,7 @@ use Test;
 # callback as it is read (#23156), and every reader of such a List pulls it
 # first instead of taking it for an empty one.
 
-plan 34;
+plan 44;
 
 sub m { (1, 2).map(* + 1).List }
 
@@ -73,4 +73,60 @@ sub m { (1, 2).map(* + 1).List }
     is $l[0], 1, 'an element before the failing one is readable';
     throws-like { $l.elems }, X::AdHoc, message => 'boom';
     throws-like { ((1,).map({ die 'eqv-boom' }).List,) eqv ((1,),) }, X::AdHoc, message => 'eqv-boom';
+}
+
+# Assigning the array anew gives it new storage: a List still to be read
+# keeps the old elements, while an in-place change is seen.
+{
+    my @a = 1, 2, 3;
+    my $l = @a.map({ $_ * 10 }).List;
+    @a = 7, 8;
+    is-deeply $l, (10, 20, 30), 'a List keeps the elements an assignment replaced';
+    my @b = 1, 2, 3;
+    my $m = @b.grep(* > 1).List;
+    @b .= grep(* < 2);
+    is-deeply $m, (2, 3), '... for .grep and .=';
+    my @c = 1, 2, 3;
+    my $n = @c.map({ $_ * 10 }).List;
+    @c.push(4);
+    is-deeply $n, (10, 20, 30, 40), 'a push is seen';
+    my @d = 1, 2, 3;
+    my $o = @d.map({ $_ * 10 }).List;
+    is $o[0], 10, 'one element read';
+    @d = 7, 8;
+    is-deeply $o, (10, 20, 30), '... and the rest are the old ones too';
+    my @e = 1, 2, 3;
+    my $p = @e.grep(* > 1).map({ $_ * 10 }).List;
+    @e = 7, 8;
+    is-deeply $p, (20, 30), '... through a chain';
+}
+{
+    my class C {
+        has @.x is rw;
+        method l { my $l = @!x.map({ $_ * 10 }).List; $l }
+        method w { my $r = self.l; @!x .= grep(* > 5); $r }
+    }
+    is-deeply C.new(x => [1, 2, 3]).w, (10, 20, 30), '... of an attribute';
+    my $c = C.new(x => [1, 2, 3]);
+    my $r = $c.l;
+    $c.x = 7, 8;
+    is-deeply $r, (10, 20, 30), '... assigned through its accessor';
+}
+
+# A store into an element of an unread List an AT-KEY method returned.
+{
+    my class H {
+        method AT-KEY($k) {
+            my $l = (1, 2).map(-> $v {
+                Proxy.new(
+                    FETCH => method () { $v },
+                    STORE => method ($) { X::Assignment::RO.new(value => $v).throw },
+                )
+            }).List;
+            $l
+        }
+    }
+    my class I { method AT-KEY($k) { my $l = (1, 2).map({ $_ }).List; $l } }
+    throws-like { H.new<a>[0] = 5 }, X::Assignment::RO, 'a store into a Proxy element is refused';
+    throws-like { I.new<a>[0] = 5 }, X::Assignment::RO, '... and into a bare one';
 }

@@ -131,16 +131,14 @@ pub(crate) fn live_loops_running() -> bool {
     LIVE_LOOPS.with(Cell::get) != 0
 }
 
-/// Post the contents `old` that a wholesale assignment took out of `node`
-/// for the live loops iterating `node`, as a fresh node of the same kind.
+/// Post `detached`, a fresh Array of the contents a wholesale assignment took
+/// out of `node`, for the live loops iterating `node`.
 // Cost: O(1) amortized.
 pub(crate) fn hand_over_old_contents(
     node: &crate::gc::Gc<crate::value::ArrayData>,
-    old: crate::value::ArrayData,
-    kind: ArrayKind,
+    detached: Value,
 ) {
     let addr = crate::gc::Gc::as_ptr(node) as usize;
-    let detached = Value::array_with_kind(crate::gc::Gc::new(old), kind);
     let seq = HANDOVERS.fetch_add(1, Ordering::Relaxed) + 1;
     POSTED.with(|p| p.borrow_mut().push((addr, seq, detached)));
 }

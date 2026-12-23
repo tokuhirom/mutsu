@@ -95,6 +95,7 @@ pub(super) fn list(
     }
     if body.is_map_grep_source() && body.is_empty() {
         body.mark_cache_requested();
+        crate::value::live_lists::register(body);
         return Some(Ok(Value::seq_list_view(body)));
     }
     if body.has_deferred_source() {
@@ -198,7 +199,10 @@ pub(super) fn list_view(
     if (body.is_gather_source() || body.is_map_grep_source()) && body.is_cached() {
         return Some(Ok(match body.view() {
             crate::value::SeqView::List | crate::value::SeqView::ItemList => target.clone(),
-            _ => Value::seq_body(body.as_list_view()),
+            _ => {
+                crate::value::live_lists::register(body);
+                Value::seq_body(body.as_list_view())
+            }
         }));
     }
     None
