@@ -175,11 +175,13 @@ impl Compiler {
         );
         let method_defs;
         let method_params;
+        let mut has_method_hash = false;
         let (params, param_defs) = if method_literal {
             method_defs = crate::method_signature_shared::effective_method_param_defs(
                 param_defs,
                 self.static_class_hidden,
             );
+            has_method_hash = method_defs.len() > param_defs.len();
             method_params = method_defs
                 .iter()
                 .map(|pd| pd.name.clone())
@@ -351,6 +353,7 @@ impl Compiler {
         }
         let saved_method_context = self.lexically_in_method;
         self.lexically_in_method |= method_literal;
+        self.next_body_has_method_hash = has_method_hash;
         self.next_body_is_pointy = declarator == crate::ast::RoutineDeclarator::PointyBlock;
         let mut compiled = if is_pointy {
             self.compile_closure_body(params, param_defs, body)

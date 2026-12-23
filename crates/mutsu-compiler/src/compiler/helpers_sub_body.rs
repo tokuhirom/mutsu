@@ -1652,15 +1652,11 @@ impl Compiler {
             !written_out
                 && param_defs
                     .iter()
-                    // The `*%_` a method has without writing it carries no
-                    // source position.
-                    .any(|pd| {
-                        pd.name == name
-                            && (pd.block_param || pd.slurpy && !pd.spans.param.is_some())
-                    })
+                    .any(|pd| pd.name == name && pd.block_param)
         };
         sub_compiler.implicit_underscore = implicit("@_");
-        sub_compiler.implicit_named_underscore = implicit("%_");
+        sub_compiler.implicit_named_underscore =
+            implicit("%_") || std::mem::take(&mut self.next_body_has_method_hash);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
         sub_compiler.routine_top_stmt = is_routine;

@@ -2198,6 +2198,9 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
+    /// Whether the body compiled next is that of a method whose signature does
+    /// not write the `*%_` it has.
+    next_body_has_method_hash: bool,
     /// Whether a routine without an `@_` of its own stands between this code
     /// and the scope that declares the `@_` it reads. The routine can run
     /// after that scope is left, so the read goes through a capture.
@@ -2682,6 +2685,7 @@ impl Compiler {
             implicit_underscore: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
+            next_body_has_method_hash: false,
             enclosing_args_past_routine: false,
             outer_named_args: false,
             next_body_outer_args: Default::default(),
