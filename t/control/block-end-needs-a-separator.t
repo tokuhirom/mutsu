@@ -28,6 +28,11 @@ my @accepted =
     'if 1 { } # comment',
     'class Kept { } if 1',
     'my $s = do { END { 1 } // 2 }',
+    "if 1 \{ } \x0b 2",
+    "if 1 \{ } \x0c 2",
+    "if 1 \{ } \x85 2",
+    "if 1 \{ } \x2028 2",
+    "loop \{ last } \x2029 while 0 \{ }",
     ;
 
 plan @refused + @accepted;

@@ -128,6 +128,11 @@ pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str, next: &
         || super::modifier::is_stmt_modifier_keyword(next))
 }
 
+/// The characters that end a line, and with it a statement after a block.
+pub(super) const LINE_ENDS: [char; 7] = [
+    '\n', '\r', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
+];
+
 /// Check that the remaining input has a proper statement separator
 /// (newline, semicolon, comma, closing brace, or end-of-input)
 /// before any non-whitespace code on the same line.
@@ -147,8 +152,8 @@ pub(super) fn has_statement_separator(mut rest: &str) -> bool {
         match ch {
             // Valid separators: newline, semicolon, closing brace, comma,
             // or `#` (start of line comment, effectively end-of-statement)
-            '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}' | ';'
-            | '}' | ',' => return true,
+            ';' | '}' | ',' => return true,
+            ch if LINE_ENDS.contains(&ch) => return true,
             // Horizontal Unicode whitespace does not end the statement.
             ch if ch.is_whitespace() => rest = &rest[ch.len_utf8()..],
             // Any other non-whitespace on the same line -> missing separator

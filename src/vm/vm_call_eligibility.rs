@@ -250,7 +250,7 @@ impl Interpreter {
             && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args))
     }
 
-    /// Method analogue of [`crate::vm::vm_call_eligibility::named_light_call_needs_binder`]:
+    /// Method analogue of [`Self::named_light_call_needs_binder`]:
     /// true when an `@`/`%` *variable* is passed by name into a plain readonly
     /// scalar `$` named param of a method (`method m(:$n) { $n.push }` called as
     /// `$o.m(n => @a)`). Raku binds the same mutable container; the slot-only
@@ -562,11 +562,14 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 && !pd.double_slurpy
                 && (pd.default.is_none()
                     || named_fast.as_ref().is_some_and(|fill| fill.is_some())
-                    // A default that is an earlier positional (`:$t = $n`)
+                    // A default that is an earlier parameter (`:$t = $n`)
                     // binds that slot's value, checked like a passed one.
                     || (named_fast.is_some()
-                        && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
-                            .is_some())
+                        && matches!(
+                            cf.named_call_plan.as_deref().and_then(|plan| plan.params.get(i)),
+                            Some(crate::opcode::LightParamBind::Named(npb))
+                                if npb.fill_from_slot.is_some()
+                        ))
                     || planned_default)
                 && pd.code_signature.is_none()
                 && !pd.sigilless
@@ -623,10 +626,13 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // `is_positional_light_call_eligible`).
                 !pd.optional_marker
                     && pd.sub_signature.is_none()
-                    && pd
+                    && (pd
                         .type_constraint
                         .as_deref()
                         .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
+                        // A user type or a core container type, answered per
+                        // call (`light_nominal_named_args_admitted`).
+                        || light_nominal_param_ok(cf, i))
                     // A plain `@x`/`%x` binds the caller's container when
                     // the call's argument admits it
                     // (`named_light_aggregate_args_admitted`).
@@ -1024,63 +1030,6 @@ pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
             .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
 }
 
-/// Whether this call of a routine the named light path serves by shape
-/// ([`is_light_call_eligible`]) must take the general binder for its
-/// arguments: a plain `:@x!` / `:%x!` is given a value that is not a container
-/// the light bind may share, a `*%o` would collect a variable's container, or
-/// an `@`/`%` *variable* is passed by name to a plain readonly
-/// scalar `$` *named* param (`sub f(:$n) { $n.push }` called as
-/// `f(n => @a)`). Raku binds the same mutable container; the slot-only
-/// named light-call path binds a copy whose `.push` COW-detaches, so such a
-/// call must take the slow `bind_function_args_values` path (which promotes
-/// the bound value to a shared cell and registers the rw writeback — see the
-/// named branch in binding.rs). The source variable name is encoded
-/// "key=source" in `arg_sources` (`positional_arg_source_name`); a
-/// `$`-scalar source (`:$n` over `my $n = @a`) is excluded (it shares by
-/// reference already, like the positional scalar source).
-pub(super) fn named_light_call_needs_binder(
-    cf: &CompiledFunction,
-    args: &[Value],
-    arg_sources: Option<&[Option<String>]>,
-) -> bool {
-    if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
-        || !super::vm_light_named_slurpy::light_named_slurpy_args_admitted(
-            cf,
-            args,
-            None,
-            arg_sources,
-        )
-    {
-        return true;
-    }
-    let Some(sources) = arg_sources else {
-        return false;
-    };
-    args.iter().enumerate().any(|(i, arg)| {
-        let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
-            return false;
-        };
-        if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
-            || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
-        {
-            return false;
-        }
-        let has_container_source = sources
-            .get(i)
-            .and_then(|s| s.as_ref())
-            .and_then(|enc| enc.split_once('='))
-            .is_some_and(|(_, src)| src.starts_with('@') || src.starts_with('%'));
-        if !has_container_source {
-            return false;
-        }
-        cf.param_defs.iter().any(|pd| {
-            pd.named
-                && named_param_share_match_key(pd) == key.as_str()
-                && is_eligible_named_scalar_share_param(pd)
-        })
-    })
-}
-
 /// The Pair key a named param matches (`:$n` -> "n", `:foo($x)` -> "foo").
 /// Scalar named params are stored sigil-less, so this strips a leading `:`.
 fn named_param_share_match_key(pd: &crate::ast::ParamDef) -> &str {
@@ -1257,5 +1206,62 @@ impl crate::runtime::lexical_state::LexicalState {
         if let Some(prev) = saved {
             self.state_scope_id.set(prev);
         }
+    }
+}
+
+impl Interpreter {
+    /// Whether this call of a routine the named light path serves by shape
+    /// ([`is_light_call_eligible`]) must take the general binder for its
+    /// arguments: a plain `:@x!` / `:%x!` is given a value that is not a
+    /// container the light bind may share, a `*%o` would hold a variable whose
+    /// container did not arrive (`light_named_slurpy_args_admitted`), or an
+    /// `@`/`%` *variable* is passed by name to a plain readonly scalar `$`
+    /// *named* param (`sub f(:$n) { $n.push }` called as `f(n => @a)`). Raku
+    /// binds the same mutable container; the slot-only named light-call path
+    /// binds a copy whose `.push` COW-detaches, so such a call must take the
+    /// slow `bind_function_args_values` path (which promotes the bound value
+    /// to a shared cell and registers the rw writeback -- see the named branch
+    /// in binding.rs). The source variable name is encoded "key=source" in
+    /// `arg_sources` (`positional_arg_source_name`); a `$`-scalar source
+    /// (`:$n` over `my $n = @a`) is excluded (it shares by reference already,
+    /// like the positional scalar source).
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(super) fn named_light_call_needs_binder(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        arg_sources: Option<&[Option<String>]>,
+    ) -> bool {
+        if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+            || !self.light_named_slurpy_args_admitted(cf, args, None, arg_sources)
+        {
+            return true;
+        }
+        let Some(sources) = arg_sources else {
+            return false;
+        };
+        args.iter().enumerate().any(|(i, arg)| {
+            let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
+                return false;
+            };
+            if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
+            {
+                return false;
+            }
+            let has_container_source = sources
+                .get(i)
+                .and_then(|s| s.as_ref())
+                .and_then(|enc| enc.split_once('='))
+                .is_some_and(|(_, src)| src.starts_with('@') || src.starts_with('%'));
+            if !has_container_source {
+                return false;
+            }
+            cf.param_defs.iter().any(|pd| {
+                pd.named
+                    && named_param_share_match_key(pd) == key.as_str()
+                    && is_eligible_named_scalar_share_param(pd)
+            })
+        })
     }
 }

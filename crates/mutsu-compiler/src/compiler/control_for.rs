@@ -916,7 +916,7 @@ impl Compiler {
                 source_var_locals,
                 autothread_junctions,
                 fatal_items: !collect
-                    && self.fatalize_active()
+                    && self.loop_fatalizes_items(body)
                     && params.is_empty()
                     && !param_def.as_ref().is_some_and(|d| d.is_variadic())
                     && !explicit_zero_params,

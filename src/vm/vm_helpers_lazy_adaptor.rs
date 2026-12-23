@@ -81,25 +81,31 @@ fn lazy_segments(v: &Value) -> Option<Vec<Value>> {
     }
 }
 
-/// A list whose last element is `*` (`(1, 2, *)`): Rakudo's zip extends it by
-/// repeating its last real element, or `Any` when it has none (`(*,)`).
-// Cost: O(n), n = elements.
+/// The elements before the `*` of a list whose last element is one
+/// (`(1, 2, *)`): Rakudo's zip extends it by repeating its last real element,
+/// or `Any` when it has none (`(*,)`).
+// Cost: O(1) unless `items` is such a list, then O(n), n = its length.
+fn elements_before_star(items: &[Value]) -> Option<Vec<Value>> {
+    match items {
+        [rest @ .., last] if matches!(last.view(), ValueView::Whatever) => Some(rest.to_vec()),
+        _ => None,
+    }
+}
+
+/// `v`'s real elements and the fill when `v` is a list extended by a trailing
+/// `*` ([`elements_before_star`]).
+// Cost: as `elements_before_star`; an unread `Seq` is read first.
 fn extended_list(v: &Value) -> Option<(Vec<Value>, Value)> {
     let items = match v.view() {
-        ValueView::Array(items, kind) if !kind.is_itemized() => items.to_vec(),
-        ValueView::Seq(items) => items.to_vec(),
-        _ => return None,
-    };
-    if matches!(items.last().map(Value::view), Some(ValueView::Whatever)) {
-        let items = items[..items.len() - 1].to_vec();
-        let fill = items
-            .last()
-            .cloned()
-            .unwrap_or_else(|| Value::package(crate::sym!("Any")));
-        Some((items, fill))
-    } else {
-        None
-    }
+        ValueView::Array(items, kind) if !kind.is_itemized() => elements_before_star(&items),
+        ValueView::Seq(items) => elements_before_star(&items),
+        _ => None,
+    }?;
+    let fill = items
+        .last()
+        .cloned()
+        .unwrap_or_else(|| Value::package(crate::sym!("Any")));
+    Some((items, fill))
 }
 
 pub(super) fn pull_operand_of(v: &Value) -> PullOperand {
@@ -113,70 +119,6 @@ pub(super) fn pull_operand_of(v: &Value) -> PullOperand {
 }
 
 impl Interpreter {
-    /// The first `rows` rows of a zip whose shortest column is the finite one
-    /// (at least one column is a plain list): finite columns are read whole,
-    /// unbounded ones pulled only as far as the rows need. Fewer rows come
-    /// back when a lazy column turns out shorter.
-    // Cost: O(sum f_i + n * r) pulls, f_i = elements of each finite column,
-    // n = columns, r = rows.
-    pub(crate) fn zip_rows_bounded(
-        &mut self,
-        columns: &[Value],
-    ) -> Result<Vec<Vec<Value>>, RuntimeError> {
-        let finite: Vec<Option<Vec<Value>>> = columns
-            .iter()
-            .map(|c| (!is_unbounded_operand(c)).then(|| zip_operand_list(c)))
-            .collect();
-        let rows = finite.iter().flatten().map(Vec::len).min().unwrap_or(0);
-        let mut out: Vec<Vec<Value>> = Vec::with_capacity(rows);
-        'rows: for i in 0..rows {
-            let mut row = Vec::with_capacity(columns.len());
-            for (col, fin) in columns.iter().zip(&finite) {
-                match fin {
-                    Some(items) => row.push(items[i].clone()),
-                    None => match self.pull_operand(&pull_operand_of(col), i)? {
-                        Some(v) => row.push(v),
-                        None => break 'rows,
-                    },
-                }
-            }
-            out.push(row);
-        }
-        Ok(out)
-    }
-
-    /// [`Self::zip_rows_bounded`] for a plain `Z` / `zip`: an operand that is
-    /// a mutable Array hands out its element containers, as Rakudo's `Z`
-    /// builds each row from what the operands' iterators produce, so a row
-    /// element aliases `@a[i]` (`for @a Z @b -> ($x is rw, $y) { $x = 0 }`,
-    /// #21208). Other operands (a List, a Range, a lazy list) keep their values.
-    // Cost: as `zip_rows_bounded`, plus O(e) to promote an Array operand's
-    // e slots once (promotion is idempotent).
-    pub(crate) fn zip_rows_with_element_containers(
-        &mut self,
-        columns: &[Value],
-    ) -> Result<Vec<Vec<Value>>, RuntimeError> {
-        let columns: Vec<Value> = columns
-            .iter()
-            .map(|c| match Self::zip_column_element_cells(c) {
-                Some(cells) => Value::array(cells),
-                None => c.clone(),
-            })
-            .collect();
-        self.zip_rows_bounded(&columns)
-    }
-
-    /// The element containers a zip column hands out: those of a mutable,
-    /// non-itemized Array. An itemized Array (`$[1, 2]`, an element of
-    /// `@m`) is one item of its column, not a list of elements.
-    // Cost: O(e) the first time an Array's e slots are promoted.
-    pub(crate) fn zip_column_element_cells(c: &Value) -> Option<Vec<Value>> {
-        match c.view() {
-            ValueView::Array(_, kind) if !kind.is_itemized() => Self::array_element_cells(c),
-            _ => None,
-        }
-    }
-
     /// The elements of a finite cross-product operand (a finite lazy list is
     /// reified).
     // Cost: O(e), e = elements of the operand.
@@ -190,7 +132,7 @@ impl Interpreter {
 
     /// Pull element `idx` of one adaptor operand (`None` once exhausted).
     // Cost: O(1) for a Range or reified list; a lazy list pulls up to `idx`.
-    fn pull_operand(
+    pub(super) fn pull_operand(
         &mut self,
         op: &PullOperand,
         idx: usize,
@@ -575,15 +517,5 @@ impl Interpreter {
                 Ok(one(out, idx + 1))
             }
         }
-    }
-}
-
-/// The elements of a finite zip operand. `Nil` in zip context is a
-/// one-element list (not empty): `Nil Z+ 2` is `(2)`, Nil coercing to 0.
-pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
-    match v.view() {
-        ValueView::Nil => vec![Value::NIL],
-        _ if is_item_seq(v) => vec![v.clone()],
-        _ => crate::runtime::value_to_list(v),
     }
 }

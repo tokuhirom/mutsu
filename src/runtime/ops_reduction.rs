@@ -463,14 +463,10 @@ impl Interpreter {
                         .and_then(|(a, b)| super::compare_big_rat_parts(a, b))
                         .unwrap_or(std::cmp::Ordering::Equal),
                     (ValueView::Num(a), ValueView::Num(b)) => {
-                        a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+                        crate::value::compare::float_order(a, b)
                     }
-                    (ValueView::Int(a), ValueView::Num(b)) => (a as f64)
-                        .partial_cmp(&b)
-                        .unwrap_or(std::cmp::Ordering::Equal),
-                    (ValueView::Num(a), ValueView::Int(b)) => a
-                        .partial_cmp(&(b as f64))
-                        .unwrap_or(std::cmp::Ordering::Equal),
+                    (ValueView::Int(a), ValueView::Num(b)) => crate::value::compare::float_order(a as f64, b),
+                    (ValueView::Num(a), ValueView::Int(b)) => crate::value::compare::float_order(a, b as f64),
                     (
                         ValueView::Instance {
                             attributes: left_attrs,
@@ -536,7 +532,7 @@ impl Interpreter {
                     {
                         let lf = super::to_float_value(left).unwrap_or(0.0);
                         let rf = super::to_float_value(right).unwrap_or(0.0);
-                        lf.partial_cmp(&rf).unwrap_or(std::cmp::Ordering::Equal)
+                        crate::value::compare::float_order(lf, rf)
                     }
                     (
                         ValueView::Version {

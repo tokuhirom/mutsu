@@ -2,6 +2,7 @@ use super::*;
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 use super::sort_merge::merge_sort_with_cmp;
+use crate::value::compare::float_order;
 use super::sort_merge::{merge_sort_indices, pure_sort, pure_sort_keys};
 
 /// A value that `<=>` coerces to its *element count* (`.Numeric` = `.elems`)
@@ -33,15 +34,11 @@ pub(crate) fn inline_numeric_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
     use crate::runtime::utils::to_float_value;
     match (a.view(), b.view()) {
         (ValueView::Int(x), ValueView::Int(y)) => x.cmp(&y),
-        (ValueView::Num(x), ValueView::Num(y)) => {
-            x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal)
-        }
-        (ValueView::Int(x), ValueView::Num(y)) => (x as f64)
-            .partial_cmp(&y)
-            .unwrap_or(std::cmp::Ordering::Equal),
-        (ValueView::Num(x), ValueView::Int(y)) => x
-            .partial_cmp(&(y as f64))
-            .unwrap_or(std::cmp::Ordering::Equal),
+        // `NaN <=> 1` is Nil, which no sort can use: a `NaN` goes last, as
+        // `cmp` puts it.
+        (ValueView::Num(x), ValueView::Num(y)) => float_order(x, y),
+        (ValueView::Int(x), ValueView::Num(y)) => float_order(x as f64, y),
+        (ValueView::Num(x), ValueView::Int(y)) => float_order(x, y as f64),
         // `<=>` is numeric: an Array/List/Set/…/Range operand is coerced to its
         // element count (`.Numeric`), not compared structurally. Coerce and
         // compare numerically so `sort({ $^a <=> $^b })` orders by `.elems`,
@@ -49,7 +46,7 @@ pub(crate) fn inline_numeric_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
         // NOT). Scalars (Rat/BigInt/Str/…) keep the exact `compare_values` path.
         _ if coerces_to_numeric_length(a) || coerces_to_numeric_length(b) => {
             match (to_float_value(a), to_float_value(b)) {
-                (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+                (Some(x), Some(y)) => float_order(x, y),
                 _ => compare_values(a, b).cmp(&0),
             }
         }

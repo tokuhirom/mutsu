@@ -771,6 +771,9 @@ impl Compiler {
             !crate::ast::ParamDef::any_binds_per_activation_name(param_defs)
                 && param_defs.iter().all(|pd| {
                     pd.type_constraint.as_deref().is_none_or(|tc| {
+                        // `Real()` reads what its target's name does.
+                        let tc = crate::opcode::inline_param_admission::identity_coercion_base(tc)
+                            .unwrap_or(tc);
                         !pd.is_type_only() && sub_compiler.return_spec_capture_free(tc)
                     })
                 });
@@ -2137,8 +2140,10 @@ impl Compiler {
                                 if matches!(stmt, Stmt::Block(_)) {
                                     sub_compiler.compile_real_phaser_block_scope(stmts);
                                 } else {
-                                    sub_compiler
-                                        .compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
+                                    sub_compiler.compile_unhoisted_phaser_block(
+                                        stmts,
+                                        PhaserBlockResult::Push,
+                                    );
                                 }
                             } else if matches!(stmt, crate::ast::sequence!(_)) {
                                 // A parser wrapper, not a real scope -- see

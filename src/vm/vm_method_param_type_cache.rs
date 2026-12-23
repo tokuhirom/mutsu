@@ -47,7 +47,12 @@ impl Interpreter {
                 let resolved: std::sync::Arc<str> =
                     self.resolved_param_constraint_cow(pd, tc).into();
                 let memo = self.declared_type_memo_key(&resolved);
-                Some(crate::opcode::ParamTypeKey { resolved, memo })
+                let inline = self.inline_param_admission(&resolved);
+                Some(crate::opcode::ParamTypeKey {
+                    resolved,
+                    memo,
+                    inline,
+                })
             })
             .collect();
         // Resolution or the keys' admission may have written the registry:

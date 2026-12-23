@@ -563,6 +563,14 @@ impl Interpreter {
                         None => Value::NIL,
                     };
                     self.stack.push(value);
+                } else if terminal
+                    && raw_list_elem
+                    && map.bare_values
+                    && let Some(value) = map.map.get(&key)
+                {
+                    // An entry of a `*%o` is the argument itself, a container
+                    // only when the caller passed one (#23284).
+                    self.stack.push(value.clone());
                 } else if let Some(slot_ref) = resolved.hash_slot_ref(&key, terminal) {
                     self.stack.push(slot_ref);
                 } else {
@@ -870,6 +878,27 @@ impl Interpreter {
         let _structure =
             crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         items.plain_positional_read(kind, i)
+    }
+
+    /// Throw the first Failure among the elements that `target[index]:adverb`
+    /// addresses in a fatal scope, when the subscript is a slice (#23331).
+    // Cost: O(k), k = the addressed elements (read once more).
+    pub(crate) fn throw_slice_failure(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<(), RuntimeError> {
+        if !matches!(index.view(), ValueView::Whatever)
+            && !super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index)
+        {
+            return Ok(());
+        }
+        self.stack.push(target.clone());
+        self.stack.push(index.clone());
+        self.exec_index_op_with_positional(true)?;
+        let failure = self.slice_failure_error();
+        self.stack.pop();
+        failure.map_or(Ok(()), Err)
     }
 
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure

@@ -136,16 +136,20 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<usize>, RuntimeError> {
+        // Another thread could restructure the array under the kernel, and under
+        // the look at its first item below, so this check comes before any read
+        // of the items.
+        if !list_kernel_spec(spec) || crate::value::container_lock::multi_mutator_threads_live() {
+            return Ok(None);
+        }
         let ValueView::Array(items, _) = array.view() else {
             return Ok(None);
         };
         // The scan of the region comes last: a short loop pays for it at every
-        // entry. Another thread could restructure the array under the kernel.
-        if !list_kernel_spec(spec)
-            || !items
-                .first()
-                .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
-            || crate::value::container_lock::multi_mutator_threads_live()
+        // entry.
+        if !items
+            .first()
+            .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
             || region_may_change_an_array(code, body_start, loop_end)
         {
             return Ok(None);

@@ -494,7 +494,7 @@ impl Interpreter {
         if is_array
             && matches!(
                 method_name,
-                "push" | "append" | "prepend" | "unshift" | "pop" | "shift" | "ASSIGN-POS" | "DELETE-POS"
+                "push" | "append" | "prepend" | "unshift" | "pop" | "shift" | "splice" | "ASSIGN-POS" | "DELETE-POS"
             )
         {
             let outcome = attributes.with_attr_mut("__mutsu_array_storage", |storage| {
@@ -1657,10 +1657,13 @@ impl Interpreter {
         // context. Exhaustion semantics stay per-family: an exhausted wrap or
         // method frame does not fall through to an unrelated outer multi.
         if innermost == Some(DispatchFrameKind::Multi)
-            && let Some((_name, candidates, orig_args, rw_params, dispatch_token)) =
+            && let Some((_name, mut candidates, orig_args, rw_params, dispatch_token)) =
                 self.dispatch.multi_dispatch_stack.last().cloned()
         {
             let is_override = override_args.is_some();
+            if is_override {
+                candidates.note_replaced_args(&orig_args);
+            }
             // Kept for the native-base fallback at the exhaustion point below,
             // which needs the override args after `call_args` consumes them.
             let mut call_args = override_args.unwrap_or(orig_args);
@@ -1712,17 +1715,10 @@ impl Interpreter {
                     }
                 }
             }
-            // Find the first candidate whose signature matches the (possibly new)
-            // args. `i` is the candidate's absolute index in the shared list
+            // `idx` is the candidate's absolute index in the shared list
             // (#8727), which is what `advanced_past` below consumes.
-            let mut matched: Option<(usize, std::sync::Arc<FunctionDef>)> = None;
-            for (i, cand) in candidates.iter() {
-                if self.args_match_multi_candidate_in_scope(&call_args, cand, &CallSite::none())? {
-                    matched = Some((i, std::sync::Arc::clone(cand)));
-                    break;
-                }
-            }
-            let Some((idx, next_def)) = matched else {
+            let matched = self.next_multi_candidate(&candidates, &call_args)?;
+            let Some((idx, next_def, accepted)) = matched else {
                 // Core infix operators are implicit final candidates: they do
                 // not occur in `candidates`, but `callsame` from a user
                 // `infix:<op>` must still reach them.
@@ -1783,10 +1779,8 @@ impl Interpreter {
                 // subset predicates against `call_args`: the bind trusts that
                 // verdict, as a resolved winner's does, so a `where` runs once
                 // per deferral, as in rakudo (#20064).
-                let trusted = next_def
-                    .param_defs
-                    .iter()
-                    .any(|pd| self.types.param_runs_constraint_predicate(pd));
+                let trusted = accepted
+                    && next_def.param_defs.iter().any(|pd| self.types.param_runs_constraint_predicate(pd));
                 self.call_compiled_function_named(
                     &cf,
                     call_args.clone(),
@@ -2101,14 +2095,8 @@ impl Interpreter {
         // mirroring the behavior of dispatch_next_candidate/callsame.
         // This ensures nextcallee returns the candidate that callsame would
         // have dispatched to, skipping non-matching candidates.
-        let mut matched: Option<(usize, std::sync::Arc<FunctionDef>)> = None;
-        for (i, cand) in candidates.iter() {
-            if self.args_match_multi_candidate_in_scope(&orig_args, cand, &CallSite::none())? {
-                matched = Some((i, std::sync::Arc::clone(cand)));
-                break;
-            }
-        }
-        let Some((idx, next_def)) = matched else {
+        let matched = self.next_multi_candidate(&candidates, &orig_args)?;
+        let Some((idx, next_def, _)) = matched else {
             // A `multi method` whose candidate list is exhausted falls back to
             // the same native base candidate the single-method branch above
             // uses (`AccountableBagHash`'s `multi method AT-KEY`).

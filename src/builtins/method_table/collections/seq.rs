@@ -213,14 +213,27 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     })
 }
 
-/// The elements of a fresh `Array` from a `List`/`Seq`: an `Array` slot holds a
-/// container whose default is `Any`, so `Nil` decays to it
+/// What a fresh `Array` stores for `item`: its value. The elements of
+/// `@a.flat`, `@a.grep(...)` or `%h.values` are the containers of the source,
+/// and a slot that kept one would write through to it (#23330).
+// Cost: O(1).
+pub(crate) fn stored_element(item: Value) -> Value {
+    if item.is_container_ref() || item.is_hash_entry_ref_value() {
+        item.deref_container()
+    } else {
+        item
+    }
+}
+
+/// The elements of a fresh `Array` from a `List`/`Seq`: each slot is a new
+/// container ([`stored_element`]) whose default is `Any`, so `Nil` decays to it
 /// (`(Nil, 3).Array` is `[Any, 3]`).
 // Cost: O(e), e = elements.
 pub(crate) fn nil_to_any_items(items: impl IntoIterator<Item = Value>) -> Vec<Value> {
     items
         .into_iter()
         .map(|v| {
+            let v = stored_element(v);
             if v.is_nil() {
                 Value::package(crate::symbol::wk::any())
             } else {

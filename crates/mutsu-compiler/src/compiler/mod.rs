@@ -2294,6 +2294,13 @@ pub struct Compiler {
     /// consumes it so the emitted `TryCatch` is marked as a bare-block
     /// callframe. Other `compile_try` callers (e.g. `try { }`) leave it false.
     next_try_is_bare_block: bool,
+    /// Set before an implicit try region that is the whole body of a block (a
+    /// bare block, a branch), which then owns the routines and lexical types
+    /// the body declares. A routine's or unit's body has a scope already.
+    next_try_is_block: bool,
+    /// Set before a phaser block scope that hoists its own routines
+    /// ([`Self::compile_unhoisted_phaser_block`]).
+    next_phaser_scope_hoists: bool,
     /// The next `try` region is the initializer of a scalar declaration
     /// (`my $x = try %*DYN`): a bare container read in its tail whose Failure it
     /// caught yields an undefined `Any`, not the Failure (rakudo; Red).
@@ -2708,6 +2715,8 @@ impl Compiler {
             next_dynamic_scope_inline_transparent: false,
             suppress_loop_block_state_reset: false,
             next_try_is_bare_block: false,
+            next_try_is_block: false,
+            next_phaser_scope_hoists: false,
             next_try_decays_failure: false,
             fold_ctx: std::sync::Arc::new(const_fold::FoldCtx::enabled()),
             fold_root: true,
@@ -4995,6 +5004,28 @@ impl Compiler {
         }
     }
 
+    /// The source descriptor of the variable a `|%h` or `|$h` argument slips.
+    // Cost: O(1).
+    fn slip_source_variable(&mut self, arg: &Expr) -> Option<Value> {
+        let Expr::Unary { expr, .. } = arg else {
+            return None;
+        };
+        let name = match expr.as_ref() {
+            Expr::HashVar(name) => format!("%{name}"),
+            Expr::Var(name) => name.clone(),
+            _ => return None,
+        };
+        let plain = name.strip_prefix('%').unwrap_or(&name);
+        if !plain.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+            return None;
+        }
+        let name = self.hidden_slot_source_name(name);
+        Some(match self.local_map.get(&name) {
+            Some(&slot) => Value::pair(name, Value::int(i64::from(slot))),
+            None => Value::str(name),
+        })
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         for arg in args {
@@ -5006,7 +5037,12 @@ impl Compiler {
                 // `Pair(name, Int(slot))`. `decode_arg_sources` returns these
                 // positions so a call op can spread by call-site syntax
                 // instead of the argument's runtime Slip-shape.
-                entries.push(Value::TRUE);
+                // `|%h` and `|$h` also name their variable, `[TRUE, source]`:
+                // the elements of a hash are the named arguments' containers.
+                entries.push(match self.slip_source_variable(arg) {
+                    Some(source) => Value::array(vec![Value::TRUE, source]),
+                    None => Value::TRUE,
+                });
                 continue;
             }
             if let Expr::DoStmt(stmt) = arg
@@ -5025,7 +5061,10 @@ impl Compiler {
                     self.declare_local(name);
                 }
             }
-            let source = if !self.is_readonly_param_operand(arg)
+            let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
+                if self.reads_bare_binding(right));
+            let source = if !bare_named
+                && !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
                 let name = self.hidden_slot_source_name(name);
@@ -6355,7 +6394,7 @@ impl Compiler {
                             // block value via the topic (matching the SetTopic the
                             // inline path emits).
                             if Self::needs_phaser_block_scope(body) {
-                                self.compile_phaser_block_scope(
+                                self.compile_unhoisted_phaser_block(
                                     body,
                                     PhaserBlockResult::ReturnViaTopic,
                                 );
@@ -6562,6 +6601,19 @@ impl Compiler {
         self.compile_phaser_block_scope_inner(stmts, mode, None);
     }
 
+    /// [`Self::compile_phaser_block_scope`] for a block whose routines no
+    /// enclosing step hoisted: the scope declares them at its entry, so the
+    /// whole block and its phasers see them.
+    // Cost: O(n), n = size of the block.
+    pub(super) fn compile_unhoisted_phaser_block(
+        &mut self,
+        stmts: &[Stmt],
+        mode: PhaserBlockResult,
+    ) {
+        self.next_phaser_scope_hoists = true;
+        self.compile_phaser_block_scope(stmts, mode);
+    }
+
     /// [`Self::compile_phaser_block_scope`], optionally compiling the body
     /// section as a `CATCH`/`CONTROL` region (see
     /// [`helpers_phaser_try::PhaserTryRegion`]).
@@ -6575,6 +6627,7 @@ impl Compiler {
         // hands out its container, and no other statement sees the flag.
         let rw_branch =
             std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
+        let hoists = std::mem::take(&mut self.next_phaser_scope_hoists);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -6617,6 +6670,9 @@ impl Compiler {
             for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }
+        }
+        if hoists {
+            self.hoist_sub_decls(stmts, true);
         }
         self.emit_first_phasers(stmts, false);
         for (i, s) in stmts.iter().enumerate() {

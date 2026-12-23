@@ -1,6 +1,8 @@
 use super::*;
 
 pub(crate) use crate::opcode::arg_descriptor::CallArgKinds;
+use crate::opcode::arg_descriptor::{arg_source_entry_is_slip, arg_source_entry_slip_source};
+use crate::runtime::types::BARE_NAMED_SOURCE;
 use crate::symbol::Symbol;
 
 /// A call site's argument-source names, shared between the call op and the callee.
@@ -153,10 +155,31 @@ impl Interpreter {
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
     ) -> Option<(SharedArgNames, bool)> {
+        let (mut names, has_slip) = self.decode_unmarked_arg_sources(code, arg_sources_idx)?;
+        // `f(x => $_)` over values: the callee's frame hides the caller's
+        // topic, so what it holds is asked here.
+        let decode = decoded_arg_sources(code, arg_sources_idx?)?;
+        for &(i, var) in &decode.named_maybe_bare {
+            if var.with_str(|name| self.name_is_readonly_binding_for(name, Some(var))) {
+                std::sync::Arc::make_mut(&mut names)[i] = Some(BARE_NAMED_SOURCE.to_string());
+            }
+        }
+        Some((names, has_slip))
+    }
+
+    /// [`Self::decode_arg_sources_shared`] before the named arguments that hold
+    /// no container are marked.
+    // Cost: O(s) for the s slotted sources, O(1) otherwise (the names are shared).
+    fn decode_unmarked_arg_sources(
+        &mut self,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+    ) -> Option<(SharedArgNames, bool)> {
         // §1.4/§1.5: repopulate the companion `name -> slot` map for this call from
         // the `Pair(name, Int(slot))` arg-source entries. Cleared first so a call
         // with no slotted sources leaves it empty (no stale slot from a prior call).
         self.dispatch.call_arg_source_slots.clear();
+        self.dispatch.call_slip_hashes.clear();
         let idx = arg_sources_idx?;
         let decode = decoded_arg_sources(code, idx)?; // A sigilless parameter the executing frame's record keeps as readonly
         // is a value, not a variable, exactly like a readonly term (filtered
@@ -164,6 +187,7 @@ impl Interpreter {
         // by the slot's bit, whichever binder bound the frame (#19455,
         // ADR-19693 D2). Only a call that passes one pays for the copy.
         let mut readonly_sources: Option<Vec<crate::symbol::Symbol>> = None;
+        self.record_slip_hashes(&decode.slip_sources);
         for &(name, slot) in &decode.slots {
             if self.light_sigilless_slot_mark(code, slot as usize) == Some(true)
                 || (name.as_str() == "_"
@@ -509,7 +533,7 @@ pub(super) fn spread_slip_args(
         let slip_at = descriptor
             .as_ref()
             .and_then(|items| items.get(i))
-            .is_some_and(|item| matches!(item.view(), ValueView::Bool(true)));
+            .is_some_and(arg_source_entry_is_slip);
         match arg.view() {
             ValueView::Slip(items) if slip_at => {
                 for item in items.iter() {
@@ -520,6 +544,19 @@ pub(super) fn spread_slip_args(
         }
     }
     out
+}
+
+/// Which of the call site's `slip_sources` the slip at argument `position` is.
+// Cost: O(s) once the site is decoded, s = its named slips.
+fn slip_source_index(
+    code: &CompiledCode,
+    arg_sources_idx: Option<u32>,
+    position: usize,
+) -> Option<usize> {
+    decoded_arg_sources(code, arg_sources_idx?)?
+        .slip_sources
+        .iter()
+        .position(|(at, _, _)| *at == position)
 }
 
 // Cost: O(a + s), a = arguments, s = items of the slipped arguments.
@@ -549,6 +586,7 @@ pub(super) fn spread_call_args_by_syntax(
     let mut sources: Option<Vec<Option<String>>> = None;
     for (i, arg) in raw_args.into_iter().enumerate() {
         if slip_at.contains(&i) {
+            let first = args.len();
             match arg.view() {
                 ValueView::Slip(items) => {
                     for item in items.iter() {
@@ -556,6 +594,18 @@ pub(super) fn spread_call_args_by_syntax(
                     }
                 }
                 _ => args.push(arg),
+            }
+            // A named argument out of `|%h` names the slip it came from, so
+            // the bind can find its element (`vm_slip_hash_sources`).
+            if let Some(n) = slip_source_index(code, arg_sources_idx, i)
+                && args[first..].iter().any(Value::is_string_pair_value)
+            {
+                let sources = sources.get_or_insert_with(|| Vec::with_capacity(spread_len));
+                sources.resize(first, None);
+                sources.extend(args[first..].iter().map(|item| {
+                    item.is_string_pair_value()
+                        .then(|| crate::vm::vm_slip_hash_sources::slip_marker(n))
+                }));
             }
             if let Some(sources) = sources.as_mut() {
                 sources.resize(args.len(), None);
@@ -688,14 +738,13 @@ fn decode_arg_slip_positions_at(code: &CompiledCode, idx: u32) -> Option<Vec<usi
     };
     // A call site with an argument-source table but no `|` argument (any
     // call passing a named variable) allocates nothing (#12526).
-    let is_slip = |item: &Value| matches!(item.view(), ValueView::Bool(true));
-    if !items.iter().any(is_slip) {
+    if !items.iter().any(arg_source_entry_is_slip) {
         return None;
     }
     let positions: Vec<usize> = items
         .iter()
         .enumerate()
-        .filter(|(_, item)| matches!(item.view(), ValueView::Bool(true)))
+        .filter(|(_, item)| arg_source_entry_is_slip(item))
         .map(|(i, _)| i)
         .collect();
     if positions.is_empty() {
@@ -843,9 +892,25 @@ pub(super) fn decoded_arg_sources(
             })
             .collect();
         Some(crate::opcode::ArgSourceDecode {
-            names: std::sync::Arc::new(names),
             slots,
             has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
+            named_maybe_bare: names
+                .iter()
+                .enumerate()
+                .filter_map(|(i, name)| {
+                    let (_, var) = name.as_deref()?.split_once('=')?;
+                    (var == "_" || var.starts_with('\\')).then(|| (i, Symbol::intern(var)))
+                })
+                .collect(),
+            slip_sources: items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    let source = arg_source_entry_slip_source(item)?;
+                    decode_arg_source_entry(source).map(|(name, slot)| (i, name, slot))
+                })
+                .collect(),
+            names: std::sync::Arc::new(names),
             names_without_slotted: std::sync::OnceLock::new(),
         })
     })

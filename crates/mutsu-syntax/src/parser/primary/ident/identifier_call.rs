@@ -2214,11 +2214,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         // A `Call` of one of these names is the statement prefix to the
-        // compiler (`quietly EXPR`), so a call of the user's own routine names
-        // its code object.
-        if matches!(name.as_str(), "start" | "quietly" | "sink")
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
-        {
+        // compiler (`quietly EXPR`), so a call names the user's own routine by
+        // its code object, which is undeclared when there is none (#23324).
+        if matches!(name.as_str(), "start" | "quietly" | "sink") {
             return Ok((
                 rest,
                 Expr::CallOn {
