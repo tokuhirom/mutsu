@@ -143,20 +143,23 @@ impl Interpreter {
         };
         // The value given under `key` fits every coercing parameter it names.
         let named_ok = |key: &str, val: &Value| {
-            plan.params.iter().zip(&cf.param_defs).all(|(bind, pd)| {
-                let LightParamBind::Named(npb) = bind else {
-                    return true;
-                };
-                !npb.coerces
-                    || !(npb.match_key == key
-                        || npb.alias_keys.iter().any(|k| k == key)
-                        || npb.outer_alias_keys.iter().any(|k| k == key))
-                    || pd
-                        .type_constraint
-                        .as_deref()
-                        .and_then(InlineParamAdmission::of)
-                        .is_some_and(|inline| inline.admits(&arg_binding_value(val)))
-            })
+            plan.params
+                .iter()
+                .zip(cf.param_defs.iter())
+                .all(|(bind, pd)| {
+                    let LightParamBind::Named(npb) = bind else {
+                        return true;
+                    };
+                    !npb.coerces
+                        || !(npb.match_key == key
+                            || npb.alias_keys.iter().any(|k| k == key)
+                            || npb.outer_alias_keys.iter().any(|k| k == key))
+                        || pd
+                            .type_constraint
+                            .as_deref()
+                            .and_then(InlineParamAdmission::of)
+                            .is_some_and(|inline| inline.admits(&arg_binding_value(val)))
+                })
         };
         let mut positionals = cf
             .param_defs

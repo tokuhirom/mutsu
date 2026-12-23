@@ -72,13 +72,15 @@ impl Interpreter {
         // for an argument the light bind can take as it is
         // (`vm_light_aggregate_params`); any other call keeps the binder.
         // The same holds for a user-typed or coercing parameter
-        // (`vm_call_light_nominal`).
+        // (`vm_call_light_nominal`); a call with out-of-band names asked
+        // before it came here, while the names were still at hand.
         let plan = cf.named_call_plan.as_deref().filter(|plan| {
             (cf.aggregate_positional_params == 0
                 || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
                     cf, args, named_spec,
                 ))
-                && self.light_nominal_named_args_admitted(cf, plan, args, named_spec)
+                && (named_spec.is_some()
+                    || self.light_nominal_named_args_admitted(cf, plan, args, None))
         });
         let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();

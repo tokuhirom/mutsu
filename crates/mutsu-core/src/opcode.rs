@@ -17682,10 +17682,13 @@ impl CompiledFunction {
                 // default is read: not one the prologue fills in later.
                 .filter(|earlier| {
                     !earlier.named
-                        || params.iter().zip(&self.param_defs).any(|(bind, def)| {
-                            std::ptr::eq(def, *earlier)
-                                && matches!(bind, LightParamBind::Named(n) if !n.deferred)
-                        })
+                        || params
+                            .iter()
+                            .zip(self.param_defs.iter())
+                            .any(|(bind, def)| {
+                                std::ptr::eq(def, *earlier)
+                                    && matches!(bind, LightParamBind::Named(n) if !n.deferred)
+                            })
                 })
                 .and_then(|earlier| slot_of(&earlier.name));
             let mut alias_keys = Vec::new();
@@ -17982,7 +17985,16 @@ impl CompiledFunction {
         self.param_fast_types = self
             .param_defs
             .iter()
-            .map(|pd| FastParamCheck::of_param(pd).or_else(|| FastParamCheck::nominal_of_param(pd)))
+            .map(|pd| {
+                FastParamCheck::of_param(pd)
+                    .or_else(|| FastParamCheck::nominal_of_param(pd))
+                    // A named `Real() :$v`: the light named bind takes only
+                    // a value of the target type (`NamedParamBind::coerces`).
+                    .or_else(|| {
+                        let tc = pd.type_constraint.as_deref().filter(|_| pd.named)?;
+                        FastParamCheck::of_identity_coercion(tc)
+                    })
+            })
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
         let (return_fast_type, return_smiley) = Self::return_fast_plan(self.return_type.as_deref());

@@ -71,11 +71,11 @@ impl InlineParamAdmission {
     }
 }
 
-/// `T` of a coercion spelled `T()`, when `T` is a core scalar type whose
+/// `T` of a coercion spelled `T()` (which the parser writes `T(Any)`), when `T` is a core scalar type whose
 /// defined values the coercion hands back unchanged.
 // Cost: O(n), n = the spelling's length.
 pub fn identity_coercion_base(tc: &str) -> Option<&str> {
-    let base = tc.strip_suffix("()")?;
+    let base = tc.strip_suffix("(Any)").or_else(|| tc.strip_suffix("()"))?;
     matches!(
         base,
         "Int" | "Num" | "Rat" | "Str" | "Bool" | "Real" | "Numeric"

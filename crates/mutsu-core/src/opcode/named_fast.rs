@@ -36,11 +36,9 @@ pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value:
     // A coercion binds only a value that needs none. An omitted one is served
     // by its default: a constant, an earlier parameter's value, or what the
     // prologue evaluates and coerces.
-    if pd
-        .type_constraint
-        .as_deref()
-        .is_some_and(|tc| crate::opcode::inline_param_admission::identity_coercion_base(tc).is_some())
-    {
+    if pd.type_constraint.as_deref().is_some_and(|tc| {
+        crate::opcode::inline_param_admission::identity_coercion_base(tc).is_some()
+    }) {
         return pd.default.is_some().then_some(plan.fill);
     }
     // The light named-call plan checks a supplied value against the whole

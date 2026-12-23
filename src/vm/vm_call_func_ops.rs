@@ -455,7 +455,18 @@ impl Interpreter {
                 let base = self.stack.len() - arity_usize;
                 // An out-of-band value for a `:@x!` is no container (those are
                 // guarded below), so only the binder can judge it.
+                // A user-typed or coercing parameter the light bind cannot
+                // take is refused here: past this point the named values have
+                // lost their names.
                 let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+                    || cf.named_call_plan.as_deref().is_some_and(|plan| {
+                        !self.light_nominal_named_args_admitted(
+                            cf,
+                            plan,
+                            &self.stack[base..],
+                            Some(spec),
+                        )
+                    })
                     || self.stack[base..].iter().any(|v| {
                         fn is_guarded(v: &Value) -> bool {
                             matches!(
