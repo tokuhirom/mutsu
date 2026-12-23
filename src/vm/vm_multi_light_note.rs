@@ -65,6 +65,7 @@ impl Interpreter {
                     fingerprint: cf.fingerprint,
                     body: None,
                     proto: None,
+                    caller_unit: self.current_unit,
                 },
             );
         self.caches.multi_light_cache.insert(
@@ -106,8 +107,9 @@ impl Interpreter {
     /// instead of resolving and entering `compile_and_call_function_def_named`
     /// again (#22600). The entry owns the winner's compiled body. Only for a
     /// family whose winner is a pure function of the argument type keys, a
-    /// winner in the caller's compilation unit, and a call the positional
-    /// light bind admits.
+    /// winner whose unit the light binds enter
+    /// ([`Self::unit_admits_light_body`]), and a call the positional light
+    /// bind admits.
     // Cost: O(a + p) for a key already recorded, a = arguments, p = the
     // winner's parameters; once per key also the winner's (cached) compile.
     pub(super) fn note_multi_light_def_call(
@@ -180,7 +182,7 @@ impl Interpreter {
                 super::vm_call_eligibility::LightBindTrust::None,
             ) || Self::def_binds_without_arg_sources(def)
         };
-        if self.io.unit_of_source_sym(cf.source_file_sym()) != self.current_unit
+        if !self.unit_admits_light_body(&cf)
             || !bindable
             || loan_env!(self, routine_is_test_assertion_by_name(name, args))
             || self.routine_is_wrapped_mut(name)
@@ -193,6 +195,7 @@ impl Interpreter {
             fingerprint: cf.fingerprint,
             body: Some(cf),
             proto,
+            caller_unit: self.current_unit,
         };
         self.caches.multi_light_cache.insert(
             generation,

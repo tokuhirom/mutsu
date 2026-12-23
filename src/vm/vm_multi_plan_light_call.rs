@@ -176,6 +176,7 @@ impl Interpreter {
                 fingerprint: body.fingerprint,
                 body: None,
                 proto: None,
+                caller_unit: self.current_unit,
             });
         }
         self.caches.multi_plan_light_cache.insert(
@@ -296,6 +297,7 @@ impl Interpreter {
                 fingerprint: body.fingerprint,
                 body: Some(body),
                 proto: None,
+                caller_unit: self.current_unit,
             });
         }
         self.caches.multi_plan_light_cache.insert(
