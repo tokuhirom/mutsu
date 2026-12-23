@@ -1,7 +1,7 @@
 //! The operand stack of a specializing-tier run (`vm_spec_exec`,
 //! ADR-22739).
 
-use super::vm_spec_body::MAX_SPEC_STACK;
+use super::vm_spec_body::{MAX_SPEC_LOCALS, MAX_SPEC_STACK, SpecBody};
 use super::*;
 
 /// The operand stack of one run: a fixed array, as a body's depth is
@@ -12,6 +12,62 @@ use super::*;
 pub(super) struct SpecStack {
     pub(super) len: usize,
     items: std::mem::ManuallyDrop<[Value; MAX_SPEC_STACK]>,
+}
+
+/// The body's `my` variables in one run. Slots past `len` hold `Nil`, which
+/// owns nothing, so a run pays for the variables its body declares and not
+/// for the array's capacity.
+pub(super) struct SpecLocals {
+    len: usize,
+    items: std::mem::ManuallyDrop<[Value; MAX_SPEC_LOCALS]>,
+}
+
+impl SpecLocals {
+    /// As a fresh `my` finds them: an empty Array or Hash, or `Any`.
+    // Cost: O(k), k = the body's variables.
+    #[inline]
+    pub(super) fn new(spec: &SpecBody) -> Self {
+        let mut items = std::mem::ManuallyDrop::new([const { Value::NIL }; MAX_SPEC_LOCALS]);
+        let len = usize::from(spec.locals).min(MAX_SPEC_LOCALS);
+        for (i, v) in items.iter_mut().enumerate().take(len) {
+            *v = if spec.array_locals & (1 << i) != 0 {
+                Value::real_array(Vec::new())
+            } else if spec.hash_locals & (1 << i) != 0 {
+                Value::hash(crate::value::HashData::default())
+            } else {
+                Value::package(crate::symbol::wk::any())
+            };
+        }
+        Self { len, items }
+    }
+}
+
+impl std::ops::Deref for SpecLocals {
+    type Target = [Value; MAX_SPEC_LOCALS];
+    // Cost: O(1).
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.items
+    }
+}
+
+impl std::ops::DerefMut for SpecLocals {
+    // Cost: O(1).
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.items
+    }
+}
+
+impl Drop for SpecLocals {
+    // Cost: O(k), k = the body's variables.
+    #[inline]
+    fn drop(&mut self) {
+        let len = self.len;
+        for v in self.items.iter_mut().take(len) {
+            *v = Value::NIL;
+        }
+    }
 }
 
 impl Drop for SpecStack {

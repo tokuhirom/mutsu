@@ -60,18 +60,7 @@ impl Interpreter {
     pub(super) fn run_spec_body(&mut self, run: &SpecRun<'_>, stores: &mut SpecStores) -> RunEnd {
         let spec = run.spec;
         let mut stack = SpecStack::new();
-        // The body's `my` scalars: `Any` until stored, as a fresh `my $x`.
-        let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
-            if spec.array_locals & (1 << i) != 0 {
-                Value::real_array(Vec::new())
-            } else if spec.hash_locals & (1 << i) != 0 {
-                Value::hash(crate::value::HashData::default())
-            } else if i < usize::from(spec.locals) {
-                Value::package(crate::symbol::wk::any())
-            } else {
-                Value::NIL
-            }
-        });
+        let mut locals = super::vm_spec_stack::SpecLocals::new(spec);
         for &(k, param) in &spec.seeds {
             let Some(v) = self.spec_seed_param(run, usize::from(param)) else {
                 return RunEnd::Bail;
