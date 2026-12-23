@@ -10,3 +10,6 @@ A call of a core type without a coercer of its own (`Version("1.2")`,
 `Cool(3)`, `Capture((1, 2))`) failed with "Unknown function". It now coerces, and a
 type that cannot be coerced to (`num(3)`, `Pair(3)`) is refused with rakudo's
 message.
+
+A coercion takes no named arguments: `Foo(1, :a)` is now refused with rakudo's
+message for classes, roles, subsets, native types and core types such as `Date`.
