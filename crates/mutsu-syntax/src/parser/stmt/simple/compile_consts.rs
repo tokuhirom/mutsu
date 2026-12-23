@@ -470,6 +470,26 @@ pub fn enable_experimental_cached() {
     });
 }
 
+/// Record `use experimental :will-complain`, as [`enable_experimental_cached`].
+// Cost: O(1).
+pub fn enable_experimental_will_complain() {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.experimental_will_complain = true;
+        }
+    });
+}
+
+/// Whether `use experimental :will-complain` is in effect in the current scope.
+// Cost: O(1).
+pub fn experimental_will_complain_enabled() -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .is_some_and(|scope| scope.experimental_will_complain)
+    })
+}
+
 /// Whether `use experimental :cached` is in effect in the current scope.
 // Cost: O(1).
 pub fn experimental_cached_enabled() -> bool {

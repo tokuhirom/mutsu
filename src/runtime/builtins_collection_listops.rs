@@ -2,7 +2,41 @@ use super::*;
 use crate::value::ValueView;
 use std::collections::HashMap as StdHashMap;
 
+/// The elements a `+values` slurpy takes from several arguments: each argument
+/// is one element, and only a `Slip` contributes its own.
+// Cost: O(n), n = arguments and slipped elements.
+pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
+    let mut items = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg.view() {
+            ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
+            _ => items.push(arg.clone()),
+        }
+    }
+    items
+}
+
 impl Interpreter {
+    /// The list a `+values` slurpy of a core routine is: a lone argument that
+    /// is iterable and not itemized is the list itself, anything else is a
+    /// list of the arguments.
+    // Cost: O(n), n = arguments and slipped elements.
+    pub(super) fn one_arg_rule_list(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        if let [only] = args {
+            let only = Self::bare_subclass_storage(only).unwrap_or_else(|| only.clone());
+            let is_list = match only.view() {
+                ValueView::Array(_, kind) => !kind.is_itemized(),
+                ValueView::Hash(_) => !only.hash_is_itemized(),
+                ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_) => true,
+                _ => only.is_range(),
+            };
+            if is_list {
+                return Ok(only);
+            }
+        }
+        Ok(Value::array(slurped_elements(args)))
+    }
+
     pub(super) fn builtin_shift(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.is_empty() {
             let msg = "X::TypeCheck::Argument: Calling shift(Any) will never work with declared signature ($)".to_string();
@@ -343,11 +377,19 @@ impl Interpreter {
         {
             return Ok(args[0].clone());
         }
-        let mut result = Vec::new();
-        for arg in args {
-            result.extend(Self::value_to_list(arg));
-        }
+        // `list(+values)`: several arguments are one element each.
+        let result = match args {
+            [only] => Self::value_to_list(only),
+            _ => slurped_elements(args),
+        };
         Ok(Value::array(result))
+    }
+
+    /// The words of a word quote (`«a $x»`): an interpolated one gives as many
+    /// as its value splits into.
+    // Cost: O(n), n = words.
+    pub(super) fn builtin_word_list(args: &[Value]) -> Value {
+        Value::array(args.iter().flat_map(Self::value_to_list).collect())
     }
 
     pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -472,6 +514,9 @@ impl Interpreter {
                 return Ok(slip);
             }
         }
+        if args.len() > 1 {
+            return Ok(Value::slip(slurped_elements(args)));
+        }
         let mut items = Vec::new();
         for arg in args {
             match arg.view() {
@@ -486,6 +531,10 @@ impl Interpreter {
                         items.extend(cached);
                     }
                 }
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    items.extend(Self::value_to_list(arg));
+                }
+                _ if arg.is_range() => items.extend(Self::value_to_list(arg)),
                 _ => items.push(arg.clone()),
             }
         }

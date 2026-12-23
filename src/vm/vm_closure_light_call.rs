@@ -361,7 +361,9 @@ impl Interpreter {
             Some(spec) if self.light_return_spec(spec).is_none() => return None,
             spec => spec.is_some(),
         };
-        let bind = if param_syms.light_bindable {
+        let bind = if shape.topic_param {
+            LightBind::Topic
+        } else if param_syms.light_bindable {
             LightBind::Legacy
         } else {
             match param_syms.light_call_legacy {
@@ -373,13 +375,15 @@ impl Interpreter {
         };
         // The parameters are the frame, in order.
         let arity = match bind {
+            _ if shape.topic_param => 1,
             LightBind::Def(params) => params.len(),
             _ => param_syms.params.len(),
         };
         if arity != args.len() {
             return None;
         }
-        for i in 0..arity {
+        // A block's topic slot has a name of its own, which no env holds.
+        for i in (0..arity).filter(|_| !shape.topic_param) {
             let sym = match bind {
                 LightBind::Def(params) => params[i].sym(),
                 _ => param_syms.params[i],

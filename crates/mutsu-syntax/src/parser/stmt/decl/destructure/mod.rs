@@ -133,6 +133,13 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             && let Some((r, _)) = parse_decl_type_constraint(r)
         {
             rest = ws(r)?.0;
+        } else if let Some((r, block)) =
+            crate::parser::stmt::will_complain::clause(rest, "a variable")?
+        {
+            for var in &mut vars {
+                var.complaint = Some(block.clone());
+            }
+            rest = r;
         } else if let Some(r) = keyword("will", rest)
             && let Ok((r, _)) = ws1(r)
             && let Ok((r, _)) = ident(r)
@@ -539,6 +546,7 @@ fn written_group<'a>(
                     literal_value: None,
                     param_trait: None,
                     container_default: None,
+                    complaint: None,
                 });
                 group_shape.push(SignatureGroup::Var(vars.len() - 1));
                 r = after_tc_ws;
@@ -569,6 +577,7 @@ fn written_group<'a>(
                 literal_value: None,
                 param_trait: None,
                 container_default: None,
+                complaint: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             let (after, _) = ws(after)?;
@@ -607,6 +616,7 @@ fn written_group<'a>(
                 literal_value: None,
                 param_trait: None,
                 container_default: None,
+                complaint: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -636,6 +646,7 @@ fn written_group<'a>(
                 literal_value: Some(lit_expr),
                 param_trait: None,
                 container_default: None,
+                complaint: None,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
             if r2.starts_with([',', ';']) {
@@ -677,7 +688,7 @@ fn written_group<'a>(
             } else {
                 full_name.clone()
             };
-            let (r2, (param_trait, container_default)) =
+            let (r2, (param_trait, container_default, complaint)) =
                 parse_element_traits(r2, r, &display_name)?;
 
             // Parse optional where constraint: $a where 2
@@ -715,6 +726,7 @@ fn written_group<'a>(
                 literal_value: None,
                 param_trait,
                 container_default,
+                complaint,
             });
             group_shape.push(SignatureGroup::Var(vars.len() - 1));
 
@@ -782,6 +794,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
                 literal_value: None,
                 param_trait: None,
                 container_default: None,
+                complaint: None,
             });
         }
         pending.extend(nested.into_iter().rev());
@@ -799,6 +812,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
             literal_value: None,
             param_trait: None,
             container_default: None,
+            complaint: None,
         });
     }
     let shape = (0..vars.len()).map(SignatureGroup::Var).collect();

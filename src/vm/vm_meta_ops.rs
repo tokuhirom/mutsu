@@ -254,7 +254,7 @@ impl Interpreter {
         // Strip the trailing `=` to get the base op (`+=` -> `+`, `min=` -> `min`),
         // and decode its shape once for every pair below.
         let base_op = &op[..op.len() - 1];
-        let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
+        let op_shape = crate::compiled_operator::InfixShape::lower_assigning(base_op);
         // `X=` / `Z=`: each pair stores the right value itself.
         let plain = base_op.is_empty();
 

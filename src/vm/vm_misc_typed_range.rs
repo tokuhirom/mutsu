@@ -134,28 +134,7 @@ impl Interpreter {
     }
 
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
-        let left = scalarize_range_endpoint(left);
-        let mut right = scalarize_range_endpoint(right);
-        if (left.is_numeric() && !matches!(left.view(), ValueView::Whatever)
-            || matches!(left.view(), ValueView::Bool(_)))
-            && let ValueView::Str(text) = right.view()
-        {
-            let parsed = parse_range_string_endpoint(&text)?;
-            right = if let ValueView::Complex(re, im) = parsed.view() {
-                if !self.complex_im_is_negligible(im) {
-                    return Err(crate::builtins::methods_0arg::complex_not_real_error(
-                        re, im, "Real", &parsed,
-                    ));
-                }
-                Value::num(re)
-            } else {
-                parsed
-            };
-        }
-        if let Some(err) = check_range_invalid_arg(&left, &right) {
-            return Err(err);
-        }
-        Ok((left, right))
+        checked_range_endpoints(left, right, |im| self.complex_im_is_negligible(im))
     }
 
     /// Build a Range value from an operator name (`..`, `..^`, `^..`, `^..^`)
@@ -330,6 +309,73 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+}
+
+/// The endpoints as a Range holds them: containers and lists as their
+/// numbers, a Str end after a numeric start as the number it spells.
+/// `negligible` tells which imaginary parts count as zero.
+// Cost: O(s), s = string endpoint length.
+fn checked_range_endpoints(
+    left: Value,
+    right: Value,
+    negligible: impl Fn(f64) -> bool,
+) -> Result<(Value, Value), RuntimeError> {
+    let left = scalarize_range_endpoint(left);
+    let mut right = scalarize_range_endpoint(right);
+    if (left.is_numeric() && !matches!(left.view(), ValueView::Whatever)
+        || matches!(left.view(), ValueView::Bool(_)))
+        && let ValueView::Str(text) = right.view()
+    {
+        let parsed = parse_range_string_endpoint(&text)?;
+        right = if let ValueView::Complex(re, im) = parsed.view() {
+            if !negligible(im) {
+                return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                    re, im, "Real", &parsed,
+                ));
+            }
+            Value::num(re)
+        } else {
+            parsed
+        };
+    }
+    if let Some(err) = check_range_invalid_arg(&left, &right) {
+        return Err(err);
+    }
+    Ok((left, right))
+}
+
+/// `Range.new(left, right, :excludes-min, :excludes-max)` for a built-in that
+/// computed its endpoints (`minmax`).
+// Cost: O(s), s = string endpoint length.
+pub(crate) fn range_of_endpoints(
+    left: Value,
+    right: Value,
+    excludes_min: bool,
+    excludes_max: bool,
+) -> Result<Value, RuntimeError> {
+    // Unlike `..`, it keeps an allomorph as it is.
+    let is_allomorph = |value: &Value| {
+        matches!(value.view(), ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some())
+    };
+    if is_allomorph(&left) || is_allomorph(&right) {
+        return Ok(Value::generic_range(
+            left,
+            right,
+            excludes_min,
+            excludes_max,
+        ));
+    }
+    let (left, right) = checked_range_endpoints(left, right, |im| im == 0.0)?;
+    Ok(match (left.view(), right.view()) {
+        (ValueView::Int(a), ValueView::Int(b)) => int_range(a, b, excludes_min, excludes_max),
+        (ValueView::Int(a), ValueView::Num(b))
+            if b == f64::INFINITY && !excludes_min && !excludes_max =>
+        {
+            Value::range(a, i64::MAX)
+        }
+        _ => Value::generic_range(left, right, excludes_min, excludes_max),
+    })
 }
 
 /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return

@@ -69,15 +69,17 @@ impl Interpreter {
                 compiled_fns,
             ) {
                 Some(done) => done,
-                None => self.exec_call_func_op(
-                    code,
-                    *name_idx,
-                    *arity,
-                    *arg_sources_idx,
-                    *literal_native_args,
-                    *static_arg_types,
-                    compiled_fns,
-                ),
+                None => self.with_named_operand_site(code, ip, |vm| {
+                    vm.exec_call_func_op(
+                        code,
+                        *name_idx,
+                        *arity,
+                        *arg_sources_idx,
+                        *literal_native_args,
+                        *static_arg_types,
+                        compiled_fns,
+                    )
+                }),
             },
             OpCode::CallFuncNamed {
                 name_idx,

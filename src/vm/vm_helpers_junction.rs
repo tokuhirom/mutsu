@@ -1,5 +1,17 @@
 use super::*;
 
+/// The junction a container holds, or `value` itself when it holds none.
+// Cost: O(1).
+fn contained_junction(value: Value) -> Value {
+    if matches!(value.view(), ValueView::ContainerRef(_)) {
+        let held = value.deref_container().descalarize().clone();
+        if matches!(held.view(), ValueView::Junction { .. }) {
+            return held;
+        }
+    }
+    value
+}
+
 impl Interpreter {
     pub(crate) fn eval_binary_with_junctions(
         &mut self,
@@ -18,6 +30,10 @@ impl Interpreter {
         // Decontainerize Scalar wrappers
         let left = left.descalarize().clone();
         let right = right.descalarize().clone();
+        // A closure that answers its own `$x` hands back the variable's
+        // container; the junction in it threads all the same (#23234).
+        let left = contained_junction(left);
+        let right = contained_junction(right);
         // A raw BOOT scalar box is its high-level value at an operator
         // (#12881).
         let left = left.hllize_operand();

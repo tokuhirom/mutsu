@@ -84,7 +84,7 @@ pub(super) fn anonymous_destructuring(
             super::view::view_expr(names, where_constraint)?,
         ));
     }
-    if let Some(traits) = super::view::parameter_traits(names, pd)? {
+    if let Some(traits) = super::parameter_traits::parameter_traits(names, pd)? {
         fields.push(traits);
     }
     fields.push(node_field(Some("sub-signature"), sub));

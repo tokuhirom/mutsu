@@ -29,8 +29,10 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
     let mut written: Vec<RoutineTrait> = Vec::new();
     let mut parent_args: Vec<(String, Vec<Expr>)> = Vec::new();
 
+    let name = qualified_ident(declared).map_or_else(|_| declared.to_string(), |(_, name)| name);
     // Optional parent/trait clauses in any order.
     loop {
+        crate::parser::stmt::will_complain::refuse(rest, "role", &name)?;
         if let Some(r) = keyword("does", rest) {
             let (r, _) = ws1(r)?;
             let (r, role_name) = qualified_ident(r)?;

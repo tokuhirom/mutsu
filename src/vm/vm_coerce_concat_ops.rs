@@ -537,6 +537,17 @@ impl Interpreter {
     // Cost: O(1) for a plain `Str`; otherwise O(1) probes plus the operand's
     // own stringifier (a user method, a Seq reify, a list's elements).
     pub(crate) fn coerce_stringy_operand(&mut self, v: Value) -> Result<Value, RuntimeError> {
+        self.coerce_stringy_operand_named(v, None)
+    }
+
+    /// [`Self::coerce_stringy_operand`] for the operand the source calls
+    /// `name`, which the warning about a type object repeats.
+    // Cost: as `coerce_stringy_operand`.
+    pub(super) fn coerce_stringy_operand_named(
+        &mut self,
+        v: Value,
+        name: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
         // A plain `Str` is its own `.Stringy`: none of the steps below (a
         // Proxy FETCH, a Seq reify, a Failure, Nil's warning, a mixin's,
         // subclass's or object's own stringifier) applies to one, and every
@@ -733,7 +744,7 @@ impl Interpreter {
         // the empty string, matching Rakudo (`"a" ~ Int`, `Int eq "x"`). An
         // Instance without one passes through to the pure stringifier unchanged.
         if is_type_object {
-            return self.warn_type_object_string_context(&cn, false);
+            return self.warn_type_object_string_context_named(&cn, name, false);
         }
         Ok(v)
     }

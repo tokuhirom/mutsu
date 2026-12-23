@@ -1910,11 +1910,12 @@ impl Interpreter {
                 && raw_popped.is_nil()
                 && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
             {
-                return Err(runtime::utils::type_check_assignment_typed_error(
+                let err = runtime::utils::type_check_assignment_typed_error(
                     name,
                     &constraint,
                     &Value::NIL,
-                ));
+                );
+                return Err(self.with_complaint(err));
             }
             // An immutable associative (Map, Set, Bag, Mix) is not reassigned.
             if !is_vardecl
@@ -1975,11 +1976,12 @@ impl Interpreter {
                 // bare Nil into a single-element `[Nil]` so the element coercion
                 // below turns it into that type object.
                 if self.is_definite_constraint(&constraint) {
-                    return Err(runtime::utils::type_check_assignment_typed_error(
+                    let err = runtime::utils::type_check_assignment_typed_error(
                         name,
                         &constraint,
                         &Value::NIL,
-                    ));
+                    );
+                    return Err(self.with_complaint(err));
                 }
                 raw_popped = Value::real_array(vec![Value::NIL]);
             }
@@ -2696,11 +2698,12 @@ impl Interpreter {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                     let reset_value = Value::package(Symbol::intern(&nominal));
-                    return Err(runtime::utils::definite_type_check_assignment_error(
+                    let err = runtime::utils::definite_type_check_assignment_error(
                         name,
                         constraint,
                         &reset_value,
-                    ));
+                    );
+                    return Err(self.with_complaint(err));
                 }
                 // A subset (named or anon-from-`where`) whose base is `:D` does not
                 // require an initializer — only an explicit `:D` smiley on the

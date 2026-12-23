@@ -86,6 +86,10 @@ pub struct SignatureVar {
     /// trait gives it to `my $a is default(1)`.
     #[serde(default)]
     pub container_default: Option<Expr>,
+    /// The block of `will complain`, written on the element or on the whole
+    /// group (which is applied last, so it wins).
+    #[serde(default)]
+    pub complaint: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -112,6 +116,7 @@ impl SignatureVar {
             literal_value: None,
             param_trait: None,
             container_default: None,
+            complaint: None,
         }
     }
 

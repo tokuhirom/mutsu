@@ -393,6 +393,10 @@ impl Interpreter {
                             attrs.insert("of".to_string(), Value::package(crate::sym!("Mu")));
                             return Ok(Value::make_instance(crate::sym!("Method"), attrs));
                         }
+                        // A core operator exists: what it threw is the error.
+                        if crate::compiled_operator::is_builtin_infix(method_name) {
+                            return Err(err);
+                        }
                         Err(RuntimeError::syntax_confused_with_reason(
                             "Two terms in a row",
                         ))
