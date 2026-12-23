@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 40;
+plan 42;
 
 # Issue #23327: binding an attributive parameter assigns to the attribute, so
 # the value is coerced to the attribute's sigil and checked against its type.
@@ -42,6 +42,7 @@ sub binding-refused(&code, $what) {
     class DefH { has %.h is default(4); submethod BUILD(:%!h) { } }
     is-deeply DefH.new(h => (a => Nil)).h<a>, 4, 'a default: a Nil value';
     is-deeply DefH.new(h => {a => 1}).h<z>, 4, 'a default: a missing key';
+    is-deeply DefH.new.h<z>, 4, 'a default: no argument';
 }
 
 # --- an array attribute ---------------------------------------------------
@@ -73,6 +74,7 @@ sub binding-refused(&code, $what) {
     class DefA { has @.a is default(4); submethod BUILD(:@!a) { } }
     is-deeply DefA.new(a => (1, Nil)).a[1], 4, 'a default: a Nil element';
     is-deeply DefA.new(a => [1]).a[3], 4, 'a default: a missing element';
+    is-deeply DefA.new.a[3], 4, 'a default: no argument';
 }
 
 # --- a scalar attribute ---------------------------------------------------

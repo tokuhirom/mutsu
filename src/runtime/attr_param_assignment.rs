@@ -20,18 +20,27 @@ impl Interpreter {
         if crate::value::attr_twigil_base(name).is_none() {
             return Ok(value);
         }
-        let Some(class) = self.frame_invocant().and_then(|inv| match inv.view() {
-            ValueView::Instance { class_name, .. } => Some(class_name),
-            _ => None,
-        }) else {
+        let Some(owner) = self.attributive_param_owner() else {
             return Ok(value);
         };
-        let owner = self
-            .types
-            .method_class_stack_top_sym()
-            .filter(|owner| self.types.registry().classes.contains_key(owner.as_str()))
-            .unwrap_or(class);
         self.attributive_param_value_of(owner, name, value)
+    }
+
+    /// The class whose attributes the parameters of the running method write:
+    /// the one declaring the method, or the invocant's for a role's method.
+    /// `None` when no object is being called on.
+    // Cost: O(1).
+    pub(in crate::runtime) fn attributive_param_owner(&self) -> Option<Symbol> {
+        let class = self.frame_invocant().and_then(|inv| match inv.view() {
+            ValueView::Instance { class_name, .. } => Some(class_name),
+            _ => None,
+        })?;
+        Some(
+            self.types
+                .method_class_stack_top_sym()
+                .filter(|owner| self.types.registry().classes.contains_key(owner.as_str()))
+                .unwrap_or(class),
+        )
     }
 
     /// What the omitted optional parameter `name` writes to its attribute:
@@ -81,6 +90,9 @@ impl Interpreter {
                     (_, ValueView::Hash(_)) => {
                         crate::runtime::types::attributive_hash_param_value(value)
                     }
+                    (_, ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)) => {
+                        crate::runtime::utils::coerce_to_hash(value)
+                    }
                     _ => {
                         crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil)
                     }
@@ -88,14 +100,9 @@ impl Interpreter {
                 let constraint = self
                     .get_attr_type_constraint(class, bare)
                     .map(|tc| self.attribute_reported_constraint(class, bare, &tc));
-                let value =
-                    self.apply_attr_container_element_type_with(name, value, false, constraint)?;
-                Ok(
-                    match self.class_attribute_default_with_role_fallback(class, bare) {
-                        Some(default) => self.tag_container_default(value, default),
-                        None => value,
-                    },
-                )
+                // The binder adds the element default
+                // (`keep_attribute_element_default`).
+                self.apply_attr_container_element_type_with(name, value, false, constraint)
             }
             // `&!f`: the parameter's own check has seen a Callable.
             '&' => Ok(value),

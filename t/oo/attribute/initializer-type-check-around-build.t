@@ -46,8 +46,8 @@ sub refused(&code, $symbol, $what) {
     is Native.new.f, 7, 'a native type';
     class Reset { has Int $.f = Nil; submethod BUILD { } }
     is-deeply Reset.new.f, Int, 'Nil';
-    class Set { has Int $.f = $str; submethod BUILD { $!f = 3 } }
-    is Set.new.f, 3, 'an initializer that BUILD makes unnecessary is not run';
+    class Assigned { has Int $.f = $str; submethod BUILD { $!f = 3 } }
+    is Assigned.new.f, 3, 'an initializer that BUILD makes unnecessary is not run';
     is Blessed.bless(f => 4).f, 4, 'nor one that an argument replaces';
     class Code { has &.f = { 3 }; submethod BUILD { } }
     is Code.new.f.(), 3, 'a block';

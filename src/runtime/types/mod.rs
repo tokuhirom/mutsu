@@ -762,6 +762,7 @@ impl Interpreter {
             value
         };
         let value = self.keep_attribute_container_type(name, value);
+        let value = self.keep_attribute_element_default(name, value);
         // String compare, not a re-intern: interning is injective, so this is the
         // same assertion without a debug-only `Symbol::intern` call (see
         // `Env::get_for`).
@@ -848,6 +849,25 @@ impl Interpreter {
             self.env.insert(format!("&{}", bare), value);
         } else if let Some(bare) = name.strip_prefix('^') {
             self.env.insert(bare.to_string(), value);
+        }
+    }
+
+    /// `value`, which the attributive `@`/`%` parameter `name` writes to its
+    /// attribute, with the element default of `has @.a is default(4)`.
+    // Cost: O(d), d = classes in the MRO; O(1) for any other parameter.
+    fn keep_attribute_element_default(&mut self, name: &str, value: Value) -> Value {
+        if !matches!(crate::value::attr_twigil_sigil(name), Some('@' | '%')) {
+            return value;
+        }
+        let Some((bare, _)) = crate::value::attr_twigil_base(name) else {
+            return value;
+        };
+        let Some(owner) = self.attributive_param_owner() else {
+            return value;
+        };
+        match self.class_attribute_default_with_role_fallback(owner.as_str(), bare) {
+            Some(default) => self.tag_container_default(value, default),
+            None => value,
         }
     }
 
