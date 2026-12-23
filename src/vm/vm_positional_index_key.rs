@@ -31,13 +31,16 @@ pub(crate) fn positional_index_as_int(index: Value) -> Value {
     }
 }
 
+fn is_str(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Str(_))
+}
+
 /// The subscript a write through `[ ]` addresses: a string, alone or in a
 /// slice, as the `Int` it numifies to. A string that is no number raises
 /// `X::Str::Numeric`, as it names no element and is never a key
 /// (`%h["a"] = 1`, #23434). Every other subscript passes unchanged.
 // Cost: O(n), n = elements of a list subscript, or length of a string one.
 pub(super) fn positional_store_index(index: Value) -> Result<Value, RuntimeError> {
-    let is_str = |v: &Value| matches!(v.view(), ValueView::Str(_));
     let to_int = |v: &Value| -> Result<Value, RuntimeError> {
         if !is_str(v) {
             return Ok(v.clone());
@@ -59,12 +62,37 @@ pub(super) fn positional_store_index(index: Value) -> Result<Value, RuntimeError
 }
 
 impl Interpreter {
+    /// [`positional_store_index`] of `index`, unless a user
+    /// `postcircumfix:<[ ]>` could take the subscript: it is handed the
+    /// string as written.
+    // Cost: O(n), n = elements of a list subscript, or length of a string one.
+    pub(super) fn positional_index_to_store(
+        &mut self,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        let names_by_string = match index.view() {
+            ValueView::Str(_) => true,
+            ValueView::Array(items, _) => items.iter().any(is_str),
+            _ => false,
+        };
+        if !names_by_string
+            || self.user_subscript_candidate_possible(
+                crate::lexical_builtin_op::postcircumfix_of_subscript(true),
+                true,
+            )
+        {
+            return Ok(index);
+        }
+        positional_store_index(index)
+    }
+
     /// Replaces the `[ ]` subscript on top of the stack with its
-    /// [`positional_store_index`].
-    // Cost: as `positional_store_index`.
+    /// [`Self::positional_index_to_store`].
+    // Cost: as `positional_index_to_store`.
     pub(super) fn positional_store_index_on_top(&mut self) -> Result<(), RuntimeError> {
         if let Some(index) = self.stack.pop() {
-            self.stack.push(positional_store_index(index)?);
+            let index = self.positional_index_to_store(index)?;
+            self.stack.push(index);
         }
         Ok(())
     }

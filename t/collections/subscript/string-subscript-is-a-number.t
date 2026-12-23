@@ -3,7 +3,7 @@ use Test;
 # `[ ]` numifies a string subscript: a write addresses the element its Int
 # names, and a string that is no number is refused, never a key (#23434).
 
-plan 40;
+plan 43;
 
 my @x;
 @x["1.5"] = 1;
@@ -95,4 +95,16 @@ is $keys.h.elems, 0, 'and nothing is stored';
     is-deeply (@x["1.5"]:exists:p), ("1.5" => True), ':exists:p of a string';
     is-deeply (@x["1.5", 0]:kv), (1, 2, 0, 1), ':kv of a slice';
     is-deeply (@x[1.5]:delete:p), (1.5 => 2), ':delete:p of a Rat';
+}
+
+# A `{ }` subscript stays a key where the element is written by a routine.
+{
+    my %h = a => 1, b => 2;
+    cas(%h<a>, 1, 7);
+    is %h<a>, 7, 'cas of a key';
+    undefine %h<b>;
+    nok %h<b>.defined, 'undefine of a key';
+    my $h = { a => 1 };
+    cas($h{'a'}, 1, 7);
+    is $h<a>, 7, 'cas of a key of a scalar';
 }

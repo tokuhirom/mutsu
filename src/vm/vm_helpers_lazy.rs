@@ -445,7 +445,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut index = self.itemized_seq_subscript(index)?;
         if is_positional {
-            index = crate::vm::vm_positional_index_key::positional_store_index(index)?;
+            index = self.positional_index_to_store(index)?;
         }
         Ok(match index.view() {
             ValueView::Array(items, kind) if kind.is_itemized() => {
