@@ -1048,6 +1048,14 @@ impl Interpreter {
             // nothing is installed in the caller's env or written back by
             // name (ADR-19693 §1.2, #17134).
             let mut topic_slot_bound = false;
+            // A captured caller variable is a cell already; `$_.VAR.name` in
+            // the block reports its name.
+            if let Some(source) = topic_alias_source.as_ref()
+                && first.is_container_ref()
+                && !source.starts_with(['@', '%', '&', '\\', '!', '.'])
+            {
+                crate::value::name_container_cell(first, source);
+            }
             if let (Some(source), Some(slot)) = (topic_alias_source.as_ref(), topic_source_slot)
                 && !first.is_container_ref()
                 && !topic_arg_is_bare

@@ -939,8 +939,7 @@ impl Interpreter {
                         crate::value::ArrayKind::Array,
                     );
                 }
-                if param_is_copy
-                    && !spec.multi_param_names.is_empty()
+                if spec.multi_param_is_copy.contains(&true)
                     && let ValueView::Array(gc, kind) = item.view()
                 {
                     let mut data = (**gc).clone();
@@ -951,6 +950,15 @@ impl Interpreter {
                         }
                         let Some(value) = data.as_slice().get(index).cloned() else {
                             continue;
+                        };
+                        // The copy leaves the caller's container.
+                        let value = if value.is_container_ref() {
+                            let value = value.deref_container();
+                            data.replace_elem_raw(index, value.clone());
+                            changed = true;
+                            value
+                        } else {
+                            value
                         };
                         if let ValueView::Array(
                             inner,
@@ -1085,6 +1093,7 @@ impl Interpreter {
                 // aliases through it).
                 if !spec.multi_param_names.is_empty()
                     && (spec.source_items_are_bare
+                        || spec.source_has_bare_items
                         || source_value_buffer
                         || source_immutable_quant
                         || source_immutable_map)
@@ -1161,7 +1170,9 @@ impl Interpreter {
                 let immutable_element = crate::value::readonly_cells_possible()
                     && promoted.as_ref().unwrap_or(&item).is_immutable_element();
                 let bare_buffer_item = immutable_element
-                    || (source_value_buffer && !aliased && !item.is_proxy_value());
+                    || ((source_value_buffer || spec.source_has_bare_items)
+                        && !aliased
+                        && !item.is_proxy_value());
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than

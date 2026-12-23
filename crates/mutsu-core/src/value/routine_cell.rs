@@ -380,6 +380,12 @@ impl RoutineCell {
         let _ = self.0.shared_state_scope.set(scope);
     }
 
+    /// Whether [`Self::added_dispatchees`] answers any.
+    // Cost: O(1).
+    pub fn has_added_dispatchees(&self) -> bool {
+        self.0.has_dispatchees.load(Ordering::Acquire)
+    }
+
     /// The candidates `add_dispatchee` added to this dispatcher, in order.
     // Cost: O(1) when none was added; O(k) otherwise, k = added candidates.
     pub fn added_dispatchees(&self) -> Vec<super::Value> {

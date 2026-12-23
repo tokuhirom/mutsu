@@ -88,6 +88,20 @@ impl Interpreter {
                 target
             }
         };
+        // The plan an earlier call of the same dispatcher settled on.
+        let mut armed = None;
+        if let Some((arity, arg_sources_idx, _)) = call
+            && let crate::runtime::lexical_imports::LexicalImport::Code(value) = &target
+        {
+            self.sync_source_line(code, ip + 1);
+            match self
+                .try_imported_multi_cached(code, value, arity as usize, arg_sources_idx)
+                .inspect_err(|e| self.record_call_resume_point(code, ip + 1, e))?
+            {
+                super::vm_imported_multi_call::ImportedMultiProbe::Done => return Ok(true),
+                super::vm_imported_multi_call::ImportedMultiProbe::Miss(key) => armed = key,
+            }
+        }
         // An imported multi family whose name reaches exactly the captured
         // candidates from here runs as the plain by-name call: the dispatcher
         // value's call would only come back to that call by name
@@ -125,7 +139,13 @@ impl Interpreter {
                 CodeVarBinding::Routine(key)
             }
         };
-        self.exec_call_on_code_var_op(
+        let settle = armed.as_ref().and_then(|key| match &binding {
+            CodeVarBinding::Bound(value) => Some((value.clone(), key.world)),
+            _ => None,
+        });
+        self.caches.imported_multi.recorded = false;
+        self.caches.imported_multi.armed = armed;
+        let result = self.exec_call_on_code_var_op(
             code,
             name_idx,
             arity,
@@ -133,8 +153,11 @@ impl Interpreter {
             bare_args,
             binding,
             compiled_fns,
-        )
-        .inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
+        );
+        if let Some((value, world)) = settle {
+            self.settle_imported_multi_arm(&value, world);
+        }
+        result.inspect_err(|e| self.record_call_resume_point(code, call_ip, e))?;
         Ok(true)
     }
 

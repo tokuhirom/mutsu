@@ -217,6 +217,7 @@ pub(crate) fn implicit_topic_block(data: &SubData) -> bool {
 /// `item`: the plain value of a `:=`/element cell, or the item itself when it
 /// is no cell or its cell holds something a read still has to resolve (a
 /// `Proxy`, a nested cell, a lazy thunk, `Nil`, a deferred hash entry), which the ordinary read path owns.
+/// A type object keeps its cell, whose name a warning about it gives.
 // Cost: O(1) (one cell lock and a value clone).
 pub(crate) fn unobservable_topic(item: &Value) -> Value {
     if !item.is_container_ref() {
@@ -226,6 +227,7 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
     if value.is_proxy_value()
         || value.is_container_ref()
         || value.is_lazy_thunk_value()
+        || value.is_package_value()
         || matches!(value.view(), ValueView::Nil | ValueView::HashEntryRef { .. })
     {
         item.clone()
@@ -1308,7 +1310,12 @@ impl Interpreter {
         if data
             .param_defs
             .iter()
-            .any(|pd| pd.sub_signature.is_some() || pd.outer_sub_signature.is_some())
+            .any(|pd| {
+                pd.sub_signature.is_some()
+                    || pd.outer_sub_signature.is_some()
+                    // The binder makes the copy, as for `.map`.
+                    || pd.traits.iter().any(|t| t == "copy")
+            })
         {
             return None;
         }
