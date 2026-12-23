@@ -49,13 +49,8 @@ impl Interpreter {
         }
         // A `whenever`'s end marker runs its callbacks unless `last` in the
         // body did so already.
-        if let Some(callbacks) = crate::runtime::whenever_end::whenever_end_on_done(&done_cb) {
-            for cb in callbacks {
-                if self.invoke_done_callback(cb)? {
-                    return Ok(true);
-                }
-            }
-            return Ok(false);
+        if crate::runtime::whenever_end::is_whenever_end(&done_cb) {
+            return self.end_whenever_by_done(&done_cb);
         }
         // A done chain bundles several done callbacks (e.g. a whenever's LAST
         // phaser plus the enclosing supply's done-group marker) into the single
