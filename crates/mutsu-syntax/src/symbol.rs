@@ -1881,7 +1881,7 @@ impl Symbol {
     /// any symbol that is not such a key.
     ///
     /// This is the inverse of
-    /// [`Interpreter::type_meta_key_for_sym`](crate::runtime::Interpreter::type_meta_key_for_sym),
+    /// `Interpreter::type_meta_key_for_sym`,
     /// and it is memoized for the same reason that one is: both directions of
     /// the mapping are fixed for the life of the process (symbols are
     /// append-only), and both are asked on hot paths — the closure-capture

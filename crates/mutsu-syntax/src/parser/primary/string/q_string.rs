@@ -96,7 +96,17 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     // Read delimited content
     let escape = flags.q_mode || flags.qq_mode || flags.backslash;
     let (after, content) =
-        read_delimited_content_interpolating(rest, escape, flags.has_interpolation())?;
+        read_delimited_content_interpolating(rest, escape, flags.interpolating())?;
+
+    // The bodies of heredocs that a closure of the quote starts.
+    let (after, content) = match flags
+        .interp_closure()
+        .then(|| crate::parser::stmt::class::token_heredoc::pull_quote_heredocs(content, after))
+        .flatten()
+    {
+        Some((content, after)) => (after, content),
+        None => (after, content),
+    };
 
     // Process content with flags
     if flags.quotewords {
@@ -305,7 +315,7 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
     // Read delimited content
     let escape = flags.q_mode || flags.qq_mode || flags.backslash;
     let (rest, content) =
-        read_delimited_content_interpolating(after_q, escape, flags.has_interpolation())?;
+        read_delimited_content_interpolating(after_q, escape, flags.interpolating())?;
 
     // For q-mode with symmetric delimiters, pre-process \<delim> → <delim>
     let delim_char = after_q.trim_start().chars().next().unwrap_or('/');
@@ -337,6 +347,16 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
         flags.backslash = true;
         // closure stays false
     }
+
+    // The bodies of heredocs that a closure of the quote starts.
+    let (rest, content) = match flags
+        .interp_closure()
+        .then(|| crate::parser::stmt::class::token_heredoc::pull_quote_heredocs(content, rest))
+        .flatten()
+    {
+        Some((content, rest)) => (rest, content),
+        None => (rest, content),
+    };
 
     // Process content with flags
     if flags.quotewords {

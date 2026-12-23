@@ -113,6 +113,86 @@ fn fold_one(text: &mut String, open: usize, close: usize) -> Option<usize> {
     Some(next)
 }
 
+/// A closure in an interpolating string (`"{q:to/E/}"`) that starts heredocs
+/// whose bodies follow the line it closes on: the closure's `code` with those
+/// bodies moved inside it, and the text after the closure without them. `after`
+/// is the text behind the closing `}`. `None` when the closure starts no
+/// heredoc, or holds the bodies itself.
+// Cost: O(n), n = bytes of `code` and `after`; only a closure that names a
+// heredoc reads or copies `after`.
+pub fn pull_closure_heredocs(code: &str, after: &str) -> Option<(String, &'static str)> {
+    if (!code.contains(":to") && !code.contains(":heredoc")) || code.contains('\n') {
+        return None;
+    }
+    let delimiters = heredoc_delimiters(code);
+    if delimiters.is_empty() {
+        return None;
+    }
+    let line_end = after.find('\n')?;
+    let mut pos = line_end + 1;
+    for (index, delimiter) in delimiters.iter().enumerate() {
+        let from = if index == 0 { pos } else { pos + 1 };
+        pos = terminator_line_end(after, from, delimiter)?;
+    }
+    let code = format!("{code}\n{}\n", &after[line_end + 1..pos]);
+    let rest_of_line = &after[..line_end];
+    let tail = after[pos..].strip_prefix('\n').unwrap_or(&after[pos..]);
+    let leaked: &'static str = Box::leak(format!("{rest_of_line}\n{tail}").into_boxed_str());
+    let line = crate::parser::primary::current_line_number(after);
+    let body_lines = code.matches('\n').count() as i64;
+    crate::parser::primary::register_leaked_region_with_jump(
+        leaked,
+        line_end + 1,
+        line,
+        line + body_lines,
+        rest_of_line,
+        tail,
+    );
+    Some((code, leaked))
+}
+
+/// `content` of a delimited interpolating quote (`qq[{q:to/E/}]`) and the text
+/// behind its closing delimiter, with the heredoc bodies its closures start
+/// moved from the second into the first.
+// Cost: O(n) when `content` names no heredoc, else O(n·c), c = its closures.
+pub fn pull_quote_heredocs(content: &str, after: &str) -> Option<(&'static str, &'static str)> {
+    if (!content.contains(":to") && !content.contains(":heredoc")) || content.contains('\n') {
+        return None;
+    }
+    let mut folded = String::with_capacity(content.len());
+    let mut rest: Option<&'static str> = None;
+    let mut at = 0usize;
+    while let Some(c) = content[at..].chars().next() {
+        let next = at + c.len_utf8();
+        if c == '\\' {
+            let escaped = content[next..].chars().next().map_or(0, char::len_utf8);
+            folded.push_str(&content[at..next + escaped]);
+            at = next + escaped;
+            continue;
+        }
+        folded.push(c);
+        at = next;
+        if c != '{' {
+            continue;
+        }
+        let chars: Vec<char> = content[next..].chars().collect();
+        let Some(len) = crate::regex_code_nested::code_block_body_len(&chars) else {
+            continue;
+        };
+        let code_len: usize = chars[..len].iter().map(|c| c.len_utf8()).sum();
+        let code = &content[next..next + code_len];
+        match pull_closure_heredocs(code, rest.unwrap_or(after)) {
+            Some((code, tail)) => {
+                folded.push_str(&code);
+                rest = Some(tail);
+            }
+            None => folded.push_str(code),
+        }
+        at = next + code_len;
+    }
+    Some((Box::leak(folded.into_boxed_str()), rest?))
+}
+
 /// The delimiters of the heredocs `code` starts, in order (`Q:to<ERR>`,
 /// `q:to/END/`, `qq:heredoc[X]`).
 // Cost: O(n), n = bytes of the code.

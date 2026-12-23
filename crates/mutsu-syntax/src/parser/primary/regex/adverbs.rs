@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::ast::regex_lit::{RegexLit, RegexLitAdverbs};
-use crate::parser::helpers::skip_balanced_parens;
+use crate::parser::helpers::parenthesized;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
@@ -276,11 +276,10 @@ pub(super) fn parse_match_adverbs<'a>(
 
         let mut arg: Option<&str> = None;
         if r.starts_with('(') {
-            let after = skip_balanced_parens(r);
-            if after == r {
+            let Some((content, after)) = parenthesized(r) else {
                 return Err(PError::expected("closing ')' in regex modifier"));
-            }
-            arg = Some(&r[1..r.len() - after.len() - 1]);
+            };
+            arg = Some(content);
             r = after;
         }
 

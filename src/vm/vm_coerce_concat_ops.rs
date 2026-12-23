@@ -56,6 +56,10 @@ impl Interpreter {
     pub(super) fn exec_array_element_cells_op(&mut self, depth: usize) {
         let at = self.stack.len() - 1 - depth;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
+        // An `is Array` instance's elements are its storage's.
+        let operand =
+            crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
+                .unwrap_or(operand);
         if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
         }

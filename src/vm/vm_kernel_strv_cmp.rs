@@ -119,7 +119,7 @@ impl Interpreter {
         !crate::runtime::find_method_intercept::any_user_find_method()
             && StrCmp::ALL
                 .iter()
-                .all(|cmp| !self.user_infix_override(cmp.infix_name()))
+                .all(|cmp| !self.plain_infix_override(cmp.infix_name()))
     }
 
     /// Whether the `.chars` call at `ip` reaches the built-in method on a

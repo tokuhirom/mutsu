@@ -1282,6 +1282,20 @@ impl StaticArgTypes {
     }
 }
 
+/// What [`OpCode::AssignThroughTargets`] finds on the stack.
+#[derive(Debug, Clone, Copy, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ThroughSource {
+    /// `[targets, result] → [result]`: a hyper operator.
+    Hyper,
+    /// `[targets, result, right] → [slots]`: a compound hyper operator whose
+    /// right side sets the length (`«+=«`) and may cycle the targets, each
+    /// step applying the operator to the updated slot.
+    Cycled(Symbol),
+    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
+    Meta,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -5084,6 +5098,18 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
     },
+    /// Settle the left side of an element-wise assignment that is not a plain
+    /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
+    /// before the operator reads them. Stack: `[left] → [targets]`. `hyper`
+    /// keeps an `Array` or a `Hash` as the structure a hyper operator descends
+    /// into; `X`/`Z` get a flat List of containers.
+    // Cost: O(e), e = elements of the left side.
+    AssignTargets { hyper: bool },
+    /// Store an element-wise assignment's results through the targets
+    /// [`Self::AssignTargets`] settled, leaving the expression's value. See
+    /// [`ThroughSource`] for the stack each source takes.
+    // Cost: O(r), r = leaves of the result.
+    AssignThroughTargets(ThroughSource),
 
     // -- List-associative n-ary MetaOp (X/Z chained: `a X b X c`) --
     // Pops `count` operands off the stack and combines them in a single
@@ -5512,9 +5538,12 @@ pub enum OpCode {
     /// `import Module :TAGS`: import the exports of an already-loaded module.
     /// Stack: `[] → []`. Operands as [`Self::UseModule`]; runs the runtime
     /// `import_module`.
+    /// `names_only` marks `import M ARGS` without a tag, which imports
+    /// nothing from a module that has to exist.
     ImportModule {
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     },
     /// `no Module` / `no pragma`. Stack: `[] → []`. The operand is the
     /// constant-pool index of the name; the runtime `no_module` switches a
@@ -17055,6 +17084,34 @@ impl FastParamCheck {
         plain.then_some(sigil)
     }
 
+    /// How many slurpies end the signature `defs` in a shape the
+    /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
+    /// both in that order, after required positionals only. `None` when the
+    /// signature has a slurpy of any other kind or place.
+    ///
+    /// Plain means what it does for [`Self::light_aggregate_sigil`].
+    // Cost: O(p), p = parameters.
+    pub fn light_trailing_slurpies(defs: &[ParamDef]) -> Option<usize> {
+        let first = defs.iter().position(|pd| pd.slurpy)?;
+        let (fixed, tail) = defs.split_at(first);
+        if fixed
+            .iter()
+            .any(|pd| pd.named || pd.optional_marker || pd.default.is_some())
+        {
+            return None;
+        }
+        let plain = |pd: &ParamDef, sigil: char| {
+            let mut bare = pd.clone();
+            bare.slurpy = false;
+            pd.slurpy && Self::light_aggregate_sigil(&bare) == Some(sigil)
+        };
+        match tail {
+            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
+            _ => None,
+        }
+    }
+
     /// Is `pd` an untyped parameter whose implicit nominal type is `Any`? The
     /// general binder's rule (`bind_function_args_values`): a routine's `$x` /
     /// `\x` / `:$x`, but not a block's (implicitly `Mu`), and not one whose
@@ -18009,6 +18066,23 @@ impl CompiledFunction {
             .enumerate()
             .filter(|(_, pd)| FastParamCheck::light_aggregate_sigil(pd).is_some())
             .fold(0, |mask, (i, _)| mask | (1u64 << i));
+        // A trailing slurpy is bound as the aggregate parameter it is once the
+        // surplus arguments are packed (`pack_light_slurpies`), which needs
+        // every parameter to own a slot.
+        let count = self.param_defs.len();
+        if count <= 64
+            && self
+                .param_local_slots
+                .as_ref()
+                .is_none_or(|slots| slots.len() == count)
+            && let Some(slurpies) = FastParamCheck::light_trailing_slurpies(&self.param_defs)
+        {
+            for i in count - slurpies..count {
+                self.aggregate_positional_params |= 1u64 << i;
+            }
+            self.light_required_positionals = Some(count - slurpies);
+            self.light_full_arity_only = false;
+        }
     }
 
     /// True if `sym` names a *callee-local* of this function — a parameter, a

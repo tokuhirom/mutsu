@@ -110,10 +110,35 @@ pub(super) fn view_node(
             branches(names, RakuAstClass::RegexSequentialConjunction, operands)?
         }
         RegexExtension::ContextualizedInterpolation {
+            sequential,
+            assertion,
+            code,
+            bare: true,
+            ..
+        } => {
+            let expr = code
+                .body
+                .iter()
+                .find_map(|stmt| match stmt {
+                    crate::ast::Stmt::Expr(expr) => Some(expr),
+                    _ => None,
+                })
+                .ok_or_else(|| super::view::unsupported("regex variable without its expression"))?;
+            RakuAstNode {
+                origin: Default::default(),
+                class: interpolation_class(*assertion),
+                fields: vec![
+                    leaf_field(Some("sequential"), Item::truth(*sequential)),
+                    node_field(Some("var"), super::view::view_expr(names, expr)?),
+                ],
+            }
+        }
+        RegexExtension::ContextualizedInterpolation {
             sigil,
             sequential,
             assertion,
             code,
+            bare: false,
         } => {
             let class = contextualizer_class(*sigil)?;
             let sequence = RakuAstNode {
@@ -140,11 +165,7 @@ pub(super) fn view_node(
             }
             RakuAstNode {
                 origin: Default::default(),
-                class: if *assertion {
-                    RakuAstClass::RegexAssertionInterpolatedVar
-                } else {
-                    RakuAstClass::RegexInterpolation
-                },
+                class: interpolation_class(*assertion),
                 fields,
             }
         }
@@ -306,10 +327,14 @@ pub(super) fn lower(
         RakuAstClass::RegexInterpolation => {
             return super::regex_variable_alias::lower(names, node)
                 .or_else(|| lower_contextualized(names, node))
+                .or_else(|| lower_twigil_variable(names, node))
                 .or_else(|| lower_placeholder(node))
                 .or_else(|| lower_anonymous(node));
         }
-        RakuAstClass::RegexAssertionInterpolatedVar => return lower_contextualized(names, node),
+        RakuAstClass::RegexAssertionInterpolatedVar => {
+            return lower_contextualized(names, node)
+                .or_else(|| lower_twigil_variable(names, node));
+        }
         RakuAstClass::RegexAssertionAlias => return lower_alias(names, node),
         RakuAstClass::RegexAssertionNamedRegexArg => return lower_named_regex_arg(names, node),
         RakuAstClass::RegexBacktrackModifiedAtom => lower_backtrack_modified(names, node),
@@ -498,6 +523,54 @@ fn lower_contextualized(
                 sequential,
                 assertion,
                 code: Box::new(RegexCode { code, body }),
+                bare: false,
+            },
+        ))
+    })())
+}
+
+/// The class of an interpolation, bare or written as an assertion.
+// Cost: O(1).
+fn interpolation_class(assertion: bool) -> RakuAstClass {
+    if assertion {
+        RakuAstClass::RegexAssertionInterpolatedVar
+    } else {
+        RakuAstClass::RegexInterpolation
+    }
+}
+
+/// `$.x`, `@.x`, `@^w`, `<$^w>`: a variable whose value is computed. A bare
+/// `$^w` is the tree's own node ([`lower_placeholder`]).
+// Cost: O(n), n = length of the name.
+fn lower_twigil_variable(
+    names: &NameScope,
+    node: &RakuAstNode,
+) -> Option<Result<RegexNode, ParseFailure>> {
+    let var = super::lower::named_child(node, "var").ok()?;
+    let assertion = node.class == RakuAstClass::RegexAssertionInterpolatedVar;
+    let code = match var.class {
+        RakuAstClass::VarAttributePublic => super::lower::leaf_str(var, "name").ok()?,
+        RakuAstClass::VarDeclarationPlaceholderPositional => {
+            match super::placeholder::spelling(var).ok()? {
+                ('$', _) if !assertion => return None,
+                (sigil, name) => format!("{sigil}^{name}"),
+            }
+        }
+        _ => return None,
+    };
+    let sigil = code.chars().next().filter(|c| matches!(c, '$' | '@'))?;
+    Some((|| {
+        let expr = super::lower::lower_expr(names, var)?;
+        Ok(RegexNode::Extension(
+            RegexExtension::ContextualizedInterpolation {
+                sigil,
+                sequential: super::lower::bool_field(node, "sequential")?,
+                assertion,
+                code: Box::new(RegexCode {
+                    code,
+                    body: vec![crate::ast::Stmt::Expr(expr)],
+                }),
+                bare: true,
             },
         ))
     })())

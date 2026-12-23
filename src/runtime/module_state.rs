@@ -381,6 +381,11 @@ pub(crate) struct ModuleState {
     /// Bumped whenever `operator_import_units` gains an entry, so a memo of an
     /// operator-visibility answer (`bare_multi_plan_cache`) can key on it.
     pub(crate) operator_import_gen: u64,
+    /// The first two parameter types of each `multi infix:<op>` counted as one
+    /// plain values might reach because its class was not registered yet: a
+    /// unit's routines register before its classes. Settled when the unit has
+    /// loaded (`Interpreter::settle_infix_decls`).
+    pub(crate) undecided_infix_decls: Vec<Vec<Symbol>>,
     /// Imports of a candidate family that carried no `operator_import_units`
     /// record yet (same shape). A family is scoped lazily -- when a module it
     /// declared is first used as the importer of a nested load -- and the
@@ -945,6 +950,7 @@ impl ModuleState {
             package_multi_names: Default::default(),
             unscoped_import_units: Default::default(),
             operator_import_gen: 0,
+            undecided_infix_decls: Vec::new(),
             used_repositories: Vec::new(),
             repo_consultation: None,
             standalone_eval_unit: false,
@@ -1051,6 +1057,8 @@ impl ModuleState {
             package_multi_names: self.package_multi_names.clone(),
             unscoped_import_units: self.unscoped_import_units.clone(),
             operator_import_gen: self.operator_import_gen,
+            // One interpreter settles each count.
+            undecided_infix_decls: Vec::new(),
             used_repositories: self.used_repositories.clone(),
             repo_consultation: None,
             standalone_eval_unit: false,

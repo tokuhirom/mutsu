@@ -1805,10 +1805,9 @@ impl Interpreter {
             // A plain `*@x`: the remaining positional arguments, flattened.
             if pd.is_some_and(crate::vm::vm_method_array_slurpy::method_array_slurpy_light) {
                 array_slurpy_bind = Some(param_values.len());
-                let val = self.bind_array_slurpy(
-                    &args[arg_idx.min(args.len())..],
-                    pd.is_some_and(|pd| pd.elems_exposed),
-                );
+                let bare = self.dispatch.call_site_bare_args.positional
+                    && pd.is_some_and(|pd| pd.elems_exposed);
+                let val = self.bind_array_slurpy(&args[arg_idx.min(args.len())..], bare);
                 arg_idx = args.len();
                 param_values.push_at(idx, (binding_name, binding_sym, val));
                 continue;

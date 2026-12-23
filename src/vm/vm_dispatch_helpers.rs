@@ -928,6 +928,7 @@ impl Interpreter {
                 && !cf.param_defs.iter().any(|pd| {
                     pd.sigilless || pd.traits.iter().any(|t| matches!(t.as_str(), "raw" | "rw"))
                 })
+                && !crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(cf)
                 // The light path's arity errors word an optional tail
                 // differently; a call that supplies exactly the positionals
                 // the signature declares cannot raise one.

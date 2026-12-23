@@ -3316,7 +3316,9 @@ impl Interpreter {
                         // is `[[3, 2, 1, 4],]` in rakudo, while the unitemized
                         // `my @u = @a` over a bound one is `[3, 2, 1, 4]`.
                         ValueView::Instance { .. }
-                            if self.instance_decomposes_on_array_assign(&val) =>
+                            if self.instance_decomposes_on_array_assign(&val)
+                                // An `is Hash` one is the list of its pairs.
+                                || val.instance_has_hash_storage() =>
                         {
                             Value::scalar(val)
                         }
@@ -4402,11 +4404,11 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
-            // Cost: O(1) (see `Interpreter::list_assign_rhs_value`).
+            // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                let val = self.own_seq_for_list_assign(val)?;
-                self.stack.push(Self::list_assign_rhs_value(&val));
+                let val = self.list_assign_source(val)?;
+                self.stack.push(val);
                 *ip += 1;
             }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
@@ -7063,6 +7065,20 @@ impl Interpreter {
                 *ip += 1;
             }
 
+            // Cost: O(e), e = elements of the left side.
+            OpCode::AssignTargets { hyper } => {
+                self.sync_source_line(code, *ip);
+                self.exec_assign_targets(*hyper)?;
+                *ip += 1;
+            }
+
+            // Cost: O(r), r = leaves of the result.
+            OpCode::AssignThroughTargets(source) => {
+                self.sync_source_line(code, *ip);
+                self.exec_assign_through_targets(*source)?;
+                *ip += 1;
+            }
+
             // Cost: `X` O(sum e_i + prod e_i), `Z` O(sum e_i + n * min e_i), n operands (see exec_meta_op_nary); a bare `X`/`Z` first probes the registry for a user `infix:<X>` once (O(1) when none is declared).
             OpCode::MetaOpNary { meta, op, count } => {
                 self.sync_source_line(code, *ip);
@@ -7708,9 +7724,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(x), x = exported symbols re-aliased per execution. Rakudo: O(1) at run time -- see #22227.
-            OpCode::ImportModule { name_idx, tags_idx } => {
+            OpCode::ImportModule {
+                name_idx,
+                tags_idx,
+                names_only,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_import_module_op(code, *name_idx, *tags_idx)?;
+                self.exec_import_module_op(code, *name_idx, *tags_idx, *names_only)?;
                 *ip += 1;
             }
             // Cost: O(1) for a pragma; O(x) to unimport a module, x = its exported symbols.
