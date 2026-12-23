@@ -254,3 +254,50 @@ fn parse_colon_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
         crate::parser::primary::lift_list_infix_in_arg_list(args),
     ))
 }
+
+/// Parse a hyper `.=` (`@a».=abs`, `($a, $b)>>.=round(2)`, `@a».=&f(2)`) once
+/// its operator is read: `input` follows the `=`. Each result is written back
+/// through the target.
+#[inline(never)]
+pub fn parse_hyper_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
+    let (r, _) = ws(input)?;
+    let routine = r.starts_with('&');
+    let (r, name) = if routine {
+        let (r, name_expr) = primary(r)?;
+        (r, Err(name_expr))
+    } else {
+        let (r, name) = crate::parser::primary::var::parse_qualified_ident_with_hyphens(r)?;
+        (r, Ok(Symbol::intern(&name)))
+    };
+    let (r, args) = if let Some(after) = r.strip_prefix('(') {
+        let (after, _) = ws(after)?;
+        let (after, args) = parse_call_arg_list(after)?;
+        let (after, _) = ws(after)?;
+        let (after, _) = parse_char(after, ')')?;
+        (after, args)
+    } else if r.starts_with(':') && !r.starts_with("::") {
+        parse_colon_arg_list(&r[1..])?
+    } else {
+        (r, Vec::new())
+    };
+    let target = Box::new(expr.clone());
+    let call = match name {
+        Ok(name) => Expr::HyperMethodCall {
+            target,
+            name,
+            args,
+            modifier: None,
+            quoted: false,
+        },
+        Err(name_expr) => Expr::HyperMethodCallDynamic {
+            target,
+            name_expr: Box::new(name_expr),
+            args,
+            modifier: None,
+        },
+    };
+    Ok((
+        r,
+        crate::parser::stmt::assign::written_dotty_assignment(expr, call),
+    ))
+}

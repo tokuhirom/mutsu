@@ -2505,6 +2505,8 @@ pub(crate) type RoutineRegistrySnapshot = (
     std::sync::Arc<crate::runtime::dispatch_state::InfixOpGate>, // user_declared_infix_ops snapshot
     Arc<HashSet<Symbol>>,                                 // imported routine aliases snapshot
     Arc<HashMap<Symbol, HashSet<String>>>,                // imported exported-proto tags snapshot
+    // The bodies that own captured variables of a program scope.
+    Arc<rustc_hash::FxHashMap<String, Vec<crate::runtime::lexical_state::MainlineLexicalOwner>>>,
 );
 
 /// One routine-registry write an import made inside an import scope, with the

@@ -28,8 +28,10 @@ pub(super) use helpers::{
     is_closing_bracket, non_variable_dollar_perror, read_bracketed, unicode_bracket_close_pub,
     unrecognized_backslash_perror, word_quote_text_is_plain, word_quote_text_is_plain_mode,
 };
-pub(in crate::parser::primary) use interp_content::parse_interpolation_block;
 pub(super) use interp_content::{finalize_interpolation, parse_closure_part};
+pub(in crate::parser::primary) use interp_content::{
+    parse_braced_interpolation, parse_interpolation_block,
+};
 pub(super) use interp_error::interpolate_var;
 pub use q_string::normalized_quote;
 pub(super) use q_string::{big_q_string, q_string};

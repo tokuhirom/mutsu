@@ -59,6 +59,18 @@ impl Value {
         }
     }
 
+    /// Whether this is an instance of a class that `is Hash`, kept over a
+    /// backing hash.
+    // Cost: O(1).
+    pub fn instance_has_hash_storage(&self) -> bool {
+        match self.view() {
+            ValueView::Instance { attributes, .. } => {
+                attributes.contains_key(crate::symbol::wk::hash_storage())
+            }
+            _ => false,
+        }
+    }
+
     /// A fresh `List` of `cells` marked as a `:=`-bound slice
     /// (`ArrayData::bound_slice`).
     // Cost: O(1) beyond moving `cells`.

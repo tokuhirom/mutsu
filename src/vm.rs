@@ -590,6 +590,7 @@ mod vm_var_incdec_lean;
 mod vm_when_body;
 mod vm_when_match;
 pub(crate) use vm_map_grep_pull::callback_positionals;
+mod vm_assign_targets;
 mod vm_bareword_alias;
 pub(crate) mod vm_begin_replay;
 mod vm_borrowed_call;

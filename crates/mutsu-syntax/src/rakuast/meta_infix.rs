@@ -85,6 +85,35 @@ fn meta_of(class: RakuAstClass) -> Option<&'static str> {
     }
 }
 
+/// The metaoperator letter `op` starts with and the operator under it (`!` over
+/// `==` for the `!==` of `R!==`, `X` over `==` for `RX==`), or `None` when `op`
+/// is an infix of its own (`!=`, `Z`, a user's `Xyz`).
+// Cost: O(k), k = length of `op`.
+fn nested_meta(op: &str) -> Option<(&'static str, &str)> {
+    if crate::core_infix_names::rakudo_declares_infix(op) {
+        return None;
+    }
+    let meta = ["R", "X", "Z", "!"]
+        .into_iter()
+        .find(|meta| op.starts_with(meta))?;
+    let base = &op[1..];
+    (crate::core_infix_names::rakudo_declares_infix(base) || nested_meta(base).is_some())
+        .then_some((meta, base))
+}
+
+/// The infix node of `op`, a metaoperator application inside another included.
+// Cost: O(k), k = length of `op`.
+pub(super) fn spelled_infix(op: &str) -> RakuAstNode {
+    match nested_meta(op).and_then(|(meta, base)| Some((meta_class(meta)?, base))) {
+        Some((class, base)) => RakuAstNode {
+            origin: Default::default(),
+            class,
+            fields: vec![node_field(None, spelled_infix(base))],
+        },
+        None => plain_infix(op),
+    }
+}
+
 /// The operands `expr` chains: the left spine of same-operator metaoperator
 /// applications, then the right operand of each.
 // Cost: O(n), n = operands of the chain.
@@ -119,7 +148,10 @@ fn chain_operands<'a>(expr: &'a Expr, meta: &str, op: &str) -> Vec<&'a Expr> {
 // Cost: O(1).
 fn assign_base(op: &str) -> Option<&str> {
     const COMPARISONS: [&str; 7] = ["==", "<=", ">=", "!=", "===", "=:=", "=~="];
-    if COMPARISONS.contains(&op) {
+    // `R!==`, `RX==`: a metaoperator over the comparison is no assignment.
+    if COMPARISONS.contains(&op)
+        || COMPARISONS.contains(&op.trim_start_matches(['R', 'X', 'Z', '!']))
+    {
         return None;
     }
     op.strip_suffix('=').filter(|base| !base.is_empty())
@@ -189,10 +221,11 @@ pub(super) fn view_node(
         RakuAstNode {
             origin: Default::default(),
             class,
-            fields: vec![node_field(None, plain_infix(op))],
+            fields: vec![node_field(None, spelled_infix(op))],
         }
     };
-    let list = matches!(meta, "X" | "Z") || (meta == "R" && is_list_assoc(op));
+    let list = matches!(meta, "X" | "Z")
+        || (meta == "R" && (is_list_assoc(op) || nested_meta(op).is_some_and(|(m, _)| m != "!")));
     if !list {
         return Ok(RakuAstNode {
             origin: Default::default(),
@@ -301,7 +334,10 @@ fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, Parse
     if let Some(meta) = meta_of(infix.class) {
         let base = super::lower::named_child_or_positional(infix)?;
         if base.class != RakuAstClass::Infix {
-            return Err(unsupported(infix));
+            let Some((inner, op)) = spelling(base)? else {
+                return Err(unsupported(infix));
+            };
+            return Ok(Some((meta, format!("{inner}{op}"))));
         }
         let leaf = positional_leaf(base)?;
         let ItemView::Str(op) = leaf.view() else {

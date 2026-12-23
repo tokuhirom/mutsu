@@ -5234,7 +5234,16 @@ impl Compiler {
                     }
                 }
             }
-            Stmt::Import { module, tags } => {
+            Stmt::Import { module, tags, arg } => {
+                // The arguments are evaluated at compile time, as the
+                // statement is, and reach nothing.
+                if let Some(arg) = arg {
+                    self.compile_expr(&Expr::PhaserExpr {
+                        kind: crate::ast::PhaserKind::Begin,
+                        body: vec![Stmt::Expr(arg.clone())],
+                    });
+                    self.code.emit(OpCode::Pop);
+                }
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 let tags_idx = if tags.is_empty() {
                     None
@@ -5242,7 +5251,11 @@ impl Compiler {
                     let entries = tags.iter().cloned().map(Value::str).collect::<Vec<Value>>();
                     Some(self.code.add_constant(Value::array(entries)))
                 };
-                self.code.emit(OpCode::ImportModule { name_idx, tags_idx });
+                self.code.emit(OpCode::ImportModule {
+                    name_idx,
+                    tags_idx,
+                    names_only: arg.is_some() && tags.is_empty(),
+                });
             }
             Stmt::No { module, .. } => {
                 let name_idx = self.code.add_constant(Value::str(module.clone()));

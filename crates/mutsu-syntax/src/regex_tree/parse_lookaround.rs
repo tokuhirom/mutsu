@@ -45,17 +45,20 @@ impl Parser {
     // Cost: O(n), n = length of the expression source.
     fn parse_assertion_contextualizer(&mut self, sequential: bool) -> Option<RegexNode> {
         let start = self.pos;
-        if !matches!(self.chars.get(start), Some('$' | '@' | '%'))
-            || self.chars.get(start + 1) != Some(&'(')
-        {
+        if !matches!(self.chars.get(start), Some('$' | '@' | '%')) {
             return None;
         }
-        let node = self.parse_contextualized_interpolation(sequential);
+        let node = if self.chars.get(start + 1) == Some(&'(') {
+            self.parse_contextualized_interpolation(sequential)
+        } else {
+            self.parse_twigil_interpolation(sequential)
+        };
         match node {
             Some(RegexNode::Extension(RegexExtension::ContextualizedInterpolation {
                 sigil,
                 sequential,
                 code,
+                bare,
                 ..
             })) if self.consume_if('>') => Some(RegexNode::Extension(
                 RegexExtension::ContextualizedInterpolation {
@@ -63,6 +66,7 @@ impl Parser {
                     sequential,
                     assertion: true,
                     code,
+                    bare,
                 },
             )),
             _ => {

@@ -148,7 +148,12 @@ pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
         _ if super::vm_undefined_operands::is_undefined_operand(v) => {
             (Value::num(f64::INFINITY), Value::num(f64::NEG_INFINITY))
         }
-        _ => (v.clone(), v.clone()),
+        // A variable among the operands contributes its value, not its
+        // container: `($a, $b) minmax 1` is a Range of values.
+        _ => {
+            let value = v.deref_container();
+            (value.clone(), value)
+        }
     }
 }
 

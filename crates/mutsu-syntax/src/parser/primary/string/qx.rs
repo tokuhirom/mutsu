@@ -2,7 +2,7 @@ use super::*;
 use crate::ast::Expr;
 use crate::parser::parse_result::{PError, PResult};
 
-use super::helpers::literal_str;
+use super::helpers::{literal_str, process_q_escapes};
 /// Parse qx{...}, qqx{...} forms.
 /// qx executes with single-quote (backslash) interpolation.
 /// qqx executes with full interpolation.
@@ -50,24 +50,31 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         }
         after_qx = &adverb[len..];
     }
+    let after_name = after_qx;
+    let after_qx = after_name.trim_start();
+    let spaced = after_qx.len() < after_name.len();
     let delim = after_qx
         .chars()
         .next()
         .ok_or_else(|| PError::expected("qx string delimiter"))?;
     // `qx(...)` is a call to a routine named `qx`, as `q(...)` is: a quote
     // takes `(` only after whitespace (#22962).
-    if delim == '(' {
+    if delim == '(' && !spaced {
         return Err(PError::expected("qx string"));
     }
     // `qx-l` / `qx'y` is an identifier: a `-` or `'` followed by a letter
     // joins it (`qx-l: for 1 { next qx-l }`, #22962).
-    let joins_identifier = matches!(delim, '-' | '\'')
+    let joins_identifier = !spaced
+        && matches!(delim, '-' | '\'')
         && after_qx[1..]
             .chars()
             .next()
             .is_some_and(|c| c.is_alphabetic() || c == '_');
-    // `(` directly after `qx`/`qqx` is call syntax, never a delimiter.
-    if delim.is_alphanumeric() || delim.is_whitespace() || delim == '(' || joins_identifier {
+    if delim.is_alphanumeric()
+        || delim == '#'
+        || super::helpers::is_closing_bracket(delim)
+        || joins_identifier
+    {
         return Err(PError::expected("qx string delimiter"));
     }
 
@@ -75,9 +82,15 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         read_bracketed(after_qx, delim, close_char, true)?
     } else {
         let body = &after_qx[delim.len_utf8()..];
-        let end = body
-            .find(delim)
-            .ok_or_else(|| PError::expected(format!("closing '{delim}'")))?;
+        let flags = crate::parser::primary::quote_adverbs::QuoteFlags::qq_double();
+        let end = if is_qq {
+            super::helpers::interpolating_content_end(body, delim, &|rest| {
+                flags.interpolation_end(rest)
+            })
+        } else {
+            super::helpers::find_unescaped(body, delim)
+        };
+        let end = end.ok_or_else(|| PError::expected(format!("closing '{delim}'")))?;
         (&body[end + delim.len_utf8()..], &body[..end])
     };
 
@@ -88,8 +101,8 @@ pub fn qx_string(input: &str) -> PResult<'_, Expr> {
         let closures = !closures_off && unicode_bracket_close(delim) != Some('}');
         interpolate_string_content_with_modes(content, true, closures)?
     } else {
-        // qx uses q-style backslash (only \\ → \)
-        let s = content.replace("\\\\", "\\");
+        // qx uses q-style backslash (only `\\` and the escaped delimiter)
+        let s = process_q_escapes(content, delim);
         Expr::Literal(literal_str(s))
     };
 

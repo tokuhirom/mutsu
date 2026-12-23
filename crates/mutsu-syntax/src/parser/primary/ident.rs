@@ -4,6 +4,7 @@ pub(in crate::parser) mod anon_sub;
 pub mod circumfix;
 mod identifier_call;
 mod listop;
+pub(super) mod listop_head;
 mod loop_control;
 pub mod predicates;
 mod supply;

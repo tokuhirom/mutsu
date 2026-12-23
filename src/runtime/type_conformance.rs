@@ -351,13 +351,21 @@ impl Interpreter {
         if is_role {
             return self.compute_role_conformance_ancestors(name);
         }
-        let mut ids: Vec<u32> = self
-            .types.mro_readonly(name)
+        let mro = self.types.mro_readonly(name);
+        let mut ids: Vec<u32> = mro
             .iter()
             .map(|ancestor| Symbol::intern(ancestor).raw())
             .collect();
-        if let Some(roles) = self.types.registry().class_composed_roles.get(name) {
-            ids.extend(roles.iter().map(|role| Symbol::intern(role).raw()));
+        // The roles the class and its parent classes compose, and the roles
+        // those compose in turn.
+        let registry = self.types.registry();
+        for ancestor in mro.iter() {
+            if let Some(roles) = registry.class_composed_roles.get(ancestor.as_str()) {
+                for role in roles {
+                    ids.push(Symbol::intern(role).raw());
+                    push_role_ancestors(&registry, role, &mut ids);
+                }
+            }
         }
         // Sorted for the binary search; an MRO is a handful of names.
         ids.sort_unstable();
@@ -380,28 +388,7 @@ impl Interpreter {
         let mut ids: Vec<u32> = Vec::new();
         {
             let registry = self.types.registry();
-            let mut seen = std::collections::HashSet::new();
-            seen.insert(name.to_string());
-            let mut layer = vec![name.to_string()];
-            while !layer.is_empty() {
-                let mut next = Vec::new();
-                for role in &layer {
-                    let Some(parents) = registry.role_parents.get(role) else {
-                        continue;
-                    };
-                    for parent in parents {
-                        let parent = crate::runtime::class::role_base_name(parent);
-                        if !seen.insert(parent.to_string()) {
-                            continue;
-                        }
-                        ids.push(Symbol::intern(parent).raw());
-                        if registry.roles.contains_key(parent) {
-                            next.push(parent.to_string());
-                        }
-                    }
-                }
-                layer = next;
-            }
+            push_role_ancestors(&registry, name, &mut ids);
             if let Some(roles) = registry.class_composed_roles.get(name) {
                 ids.extend(roles.iter().map(|role| Symbol::intern(role).raw()));
             }
@@ -640,6 +627,31 @@ fn compute_rakuast_conformance(sub: Symbol) -> Option<Ancestors> {
     ids.sort_unstable();
     ids.dedup();
     Some(Arc::from(ids))
+}
+
+/// Adds to `ids` every role `role` composes, directly or through other roles,
+/// parent names reduced with `role_base_name`; `role` itself is not added.
+// Cost: O(g), g = roles reachable through the role-parent graph.
+fn push_role_ancestors(
+    registry: &crate::runtime::registry::Registry,
+    role: &str,
+    ids: &mut Vec<u32>,
+) {
+    let role = crate::runtime::class::role_base_name(role);
+    let mut seen = std::collections::HashSet::from([role.to_string()]);
+    let mut pending = vec![role.to_string()];
+    while let Some(role) = pending.pop() {
+        for parent in registry.role_parents.get(&role).into_iter().flatten() {
+            let parent = crate::runtime::class::role_base_name(parent);
+            if !seen.insert(parent.to_string()) {
+                continue;
+            }
+            ids.push(Symbol::intern(parent).raw());
+            if registry.roles.contains_key(parent) {
+                pending.push(parent.to_string());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
