@@ -589,6 +589,7 @@ mod vm_var_delete_lean;
 mod vm_var_incdec_lean;
 mod vm_when_body;
 mod vm_when_match;
+mod vm_zip_rows;
 pub(crate) use vm_map_grep_pull::callback_positionals;
 mod vm_assign_targets;
 mod vm_bareword_alias;
