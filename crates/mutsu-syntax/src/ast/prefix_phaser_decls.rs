@@ -1,0 +1,459 @@
+//! A declaration a blockless `BEGIN`, `CHECK` or `INIT` is written over inside
+//! an expression (`(BEGIN my @l).push(1)`): the phaser opens no scope, so the
+//! variable belongs to the scope around it, and the phaser's value is the
+//! variable's static container, which every entry of that scope shares
+//! (#23217).
+//!
+//! rakudo gives each entry of the scope its own variable, cloned from the
+//! static container when the entry first touches it. The clone copies a
+//! scalar's value; a cloned array or hash that already has elements shares
+//! them with the static one. The rewrite spells that out around the statement
+//! the phaser stands in:
+//!
+//! ```raku
+//! my \static := BEGIN { my $x = 5; ($x,) };   # runs once
+//! my $x := static[0];
+//! STATEMENT;                                  # reads $x where the phaser stood
+//! my $own = $x; $x := $own;                   # ahead of the next use of $x
+//! ```
+//!
+//! A statement with a block (`if (BEGIN my $x = 5) { $x++ }`) uses `$x` itself,
+//! so it gets the clone ahead of it and reads `static[0]` for the phaser.
+//!
+//! The unit's top level is entered once, so there the phaser simply becomes
+//! the statement `BEGIN my $x = 5;` ahead of STATEMENT.
+
+use super::bind_decl::{self, BindKind};
+use super::var_marks::{TermMark, VarMarks};
+use super::{AssignOp, DoBlockOrigin, Expr, Literal, PhaserKind, Stmt};
+use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr_mut, walk_stmt, walk_stmt_mut};
+
+/// Move the declarations of the prefix phasers in a unit's top-level `stmts`,
+/// and in every block below, to the scope each phaser stands in.
+// Cost: O(n), n = size of the tree.
+pub fn hoist(stmts: &mut Vec<Stmt>) {
+    Hoist::default().visit_stmts_mut(stmts);
+}
+
+/// The statements that go around the one being walked.
+#[derive(Default)]
+struct Around {
+    before: Vec<Stmt>,
+    /// The clones the scope's entry makes of the static containers the
+    /// statement uses, by variable: each goes ahead of the variable's next use.
+    clones: Vec<(String, Vec<Stmt>)>,
+}
+
+#[derive(Default)]
+struct Hoist {
+    /// How many statement lists with a scope of their own the walk is inside.
+    depth: usize,
+    /// Whether the walk is in the head of a conditional, loop or topicalizer.
+    in_head: bool,
+    /// Whether the next statement list the walk enters is a desugaring's, which
+    /// is part of the scope around it.
+    no_scope: bool,
+    around: Around,
+}
+
+/// What a prefix phaser declares.
+enum Declared {
+    /// Lexical variables, by name in `VarDecl` spelling.
+    Vars(Vec<String>),
+    /// A constant or a routine, which exists from compile time on whichever
+    /// phaser it is written under.
+    CompileTime(Expr),
+}
+
+/// What `decl`, the operand of a prefix phaser, declares; `None` when it
+/// declares nothing or a kind of variable whose own rules cover it (`our`,
+/// `state`).
+// Cost: O(d), d = declarations in `decl`.
+fn declared(decl: &Stmt) -> Option<Declared> {
+    match decl {
+        Stmt::VarDecl {
+            name,
+            constant: Some(_),
+            ..
+        } => Some(Declared::CompileTime(match name.as_bytes().first() {
+            Some(b'@' | b'%' | b'&') => read_var(name),
+            _ => Expr::BareWord(name.clone()),
+        })),
+        Stmt::VarDecl {
+            name,
+            is_state: false,
+            is_our: false,
+            anonymous: false,
+            marks,
+            ..
+        } if marks.term == TermMark::No => Some(Declared::Vars(vec![name.clone()])),
+        Stmt::DestructureGroup(decls) => {
+            let mut names = Vec::new();
+            for decl in decls {
+                match decl {
+                    Stmt::VarDecl {
+                        is_state, is_our, ..
+                    } if *is_state || *is_our => return None,
+                    Stmt::VarDecl { name, .. } if !name.contains("__") => names.push(name.clone()),
+                    _ => {}
+                }
+            }
+            (!names.is_empty()).then_some(Declared::Vars(names))
+        }
+        Stmt::SubDecl {
+            name,
+            name_expr: None,
+            multi: false,
+            ..
+        } => Some(Declared::CompileTime(Expr::CodeVar(name.resolve()))),
+        _ => None,
+    }
+}
+
+/// The declaration a blockless phaser's `body` consists of.
+// Cost: O(1).
+pub fn sole_declaration(body: &[Stmt]) -> Option<&Stmt> {
+    let stmt = match body {
+        [Stmt::Expr(Expr::DoStmt(stmt))] => Some(stmt.as_ref()),
+        [stmt] => Some(stmt),
+        _ => None,
+    }?;
+    matches!(
+        stmt,
+        Stmt::VarDecl { .. } | Stmt::DestructureGroup(_) | Stmt::SubDecl { .. }
+    )
+    .then_some(stmt)
+}
+
+/// The expression reading the variable `name` (in `VarDecl` spelling).
+// Cost: O(n), n = name length.
+fn read_var(name: &str) -> Expr {
+    match name.as_bytes().first() {
+        Some(b'@') => Expr::ArrayVar(name[1..].to_string()),
+        Some(b'%') => Expr::HashVar(name[1..].to_string()),
+        Some(b'&') => Expr::CodeVar(name[1..].to_string()),
+        _ => Expr::Var(name.to_string()),
+    }
+}
+
+/// A plain declaration of `name` initialized with `expr`.
+// Cost: O(1).
+fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<BindKind>) -> Stmt {
+    Stmt::VarDecl {
+        name,
+        anonymous: false,
+        expr,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: true,
+        constant: None,
+        bind,
+        marks,
+        where_constraint: None,
+    }
+}
+
+/// A name no program can spell.
+// Cost: O(1).
+fn fresh_name(what: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("__mutsu_phaser_{what}_{id}")
+}
+
+/// Whether `stmt` names the variable `name` (in `VarDecl` spelling).
+// Cost: O(n), n = size of `stmt`.
+fn mentions(stmt: &Stmt, name: &str) -> bool {
+    struct Find<'a>(&'a str, bool);
+    impl Visit<'_> for Find<'_> {
+        fn visit_name(&mut self, name: &str, kind: NameKind) {
+            let sigil = match kind {
+                NameKind::ArrayVar => "@",
+                NameKind::HashVar => "%",
+                NameKind::CodeVar | NameKind::Call => "&",
+                _ => "",
+            };
+            self.1 |= self.0.strip_prefix(sigil) == Some(name);
+        }
+    }
+    let mut find = Find(name, false);
+    walk_stmt(&mut find, stmt);
+    find.1
+}
+
+/// Whether the variable `decl` declares is dynamic.
+// Cost: O(1).
+fn declares_dynamic(decl: &Stmt) -> bool {
+    matches!(
+        decl,
+        Stmt::VarDecl {
+            is_dynamic: true,
+            ..
+        }
+    )
+}
+
+/// `static[index]`.
+// Cost: O(n), n = length of `holder`.
+fn static_element(holder: &str, index: usize) -> Expr {
+    Expr::Index {
+        target: Box::new(Expr::BareWord(holder.to_string())),
+        index: Box::new(Expr::Literal(Literal::int(index as i64))),
+        is_positional: true,
+        spelling: super::IndexSpelling::Subscript,
+    }
+}
+
+/// `my $x := static[index]`.
+// Cost: O(n), n = name length.
+fn bind_static(name: &str, dynamic: bool, holder: &str, index: usize) -> Stmt {
+    let element = static_element(holder, index);
+    let marks = VarMarks {
+        bound: true,
+        ..Default::default()
+    };
+    let bind = bind_decl::is_scalar_bind_name(name).then_some(BindKind::Scalar);
+    let mut decl = var_decl(name.to_string(), element, marks, bind);
+    if let Stmt::VarDecl { is_dynamic, .. } = &mut decl {
+        *is_dynamic = dynamic;
+    }
+    bind_decl::expand(decl)
+}
+
+/// Give the scope's entry its own variable `name`, declared by `decl`, cloned
+/// from the static container it is bound to.
+// Cost: O(n), n = size of `decl`'s type and name.
+fn own_copy(name: &str, decl: &Stmt) -> Vec<Stmt> {
+    let assign = |expr| Stmt::Assign {
+        name: name.to_string(),
+        expr,
+        op: AssignOp::Bind,
+        target_is_sigilless: false,
+    };
+    if name.starts_with(['@', '%']) {
+        return vec![assign(Expr::Ternary {
+            cond: Box::new(read_var(name)),
+            then_expr: Box::new(read_var(name)),
+            else_expr: Box::new(Expr::MethodCall {
+                target: Box::new(read_var(name)),
+                name: crate::symbol::Symbol::intern("clone"),
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            }),
+        })];
+    }
+    let own = fresh_name("own");
+    let mut copy = var_decl(own.clone(), read_var(name), VarMarks::default(), None);
+    if let (
+        Stmt::VarDecl {
+            type_constraint,
+            custom_traits,
+            where_constraint,
+            ..
+        },
+        Stmt::VarDecl {
+            type_constraint: written,
+            custom_traits: traits,
+            where_constraint: condition,
+            ..
+        },
+    ) = (&mut copy, decl)
+    {
+        type_constraint.clone_from(written);
+        where_constraint.clone_from(condition);
+        *custom_traits = traits
+            .iter()
+            .filter(|(name, _)| name == "default")
+            .cloned()
+            .collect();
+    }
+    vec![copy, assign(Expr::Var(own))]
+}
+
+impl Hoist {
+    /// Take `kind`'s phaser over `decl` out of the statement being walked. The
+    /// expression that stands where the phaser stood.
+    // Cost: O(n), n = size of `decl`.
+    fn take(&mut self, kind: PhaserKind, decl: Stmt, vars: Declared) -> Expr {
+        let names = match vars {
+            Declared::CompileTime(read) => {
+                self.around.before.push(decl);
+                return read;
+            }
+            Declared::Vars(names) => names,
+        };
+        let mut value = match names.as_slice() {
+            [name] if matches!(decl, Stmt::VarDecl { .. }) => read_var(name),
+            _ => Expr::ArrayLiteral(names.iter().map(|name| read_var(name)).collect()),
+        };
+        if self.depth <= 1 {
+            self.around.before.push(Stmt::Phaser {
+                kind,
+                body: vec![decl],
+                condition: None,
+                end_index: None,
+                spans: Default::default(),
+                bare: true,
+                scope: 0,
+            });
+            return value;
+        }
+        let holder = fresh_name("static");
+        let containers = Expr::ArrayLiteral(names.iter().map(|name| read_var(name)).collect());
+        let marks = VarMarks {
+            term: TermMark::Readonly,
+            sigilless_decl: true,
+            ..Default::default()
+        };
+        let run = Expr::PhaserExpr {
+            kind,
+            body: vec![decl.clone(), Stmt::Expr(containers)],
+        };
+        self.around
+            .before
+            .push(super::sigilless_decl::term_decl_group(var_decl(
+                holder.clone(),
+                run,
+                marks,
+                None,
+            )));
+        for (index, name) in names.iter().enumerate() {
+            let own = match &decl {
+                Stmt::DestructureGroup(decls) => decls
+                    .iter()
+                    .find(|d| matches!(d, Stmt::VarDecl { name: n, .. } if n == name))
+                    .unwrap_or(&decl),
+                _ => &decl,
+            };
+            self.around
+                .before
+                .push(bind_static(name, declares_dynamic(own), &holder, index));
+            let clone = own_copy(name, own);
+            if self.in_head && !name.starts_with(['@', '%']) {
+                self.around.before.extend(clone);
+                match &mut value {
+                    Expr::ArrayLiteral(reads) => reads[index] = static_element(&holder, index),
+                    value => *value = static_element(&holder, index),
+                }
+            } else {
+                self.around.clones.push((name.clone(), clone));
+            }
+        }
+        value
+    }
+}
+
+impl VisitMut for Hoist {
+    /// A statement list with a scope of its own: what a phaser in one of its
+    /// statements declares is declared around that statement.
+    fn visit_stmts_mut(&mut self, stmts: &mut Vec<Stmt>) {
+        if std::mem::take(&mut self.no_scope) {
+            for stmt in stmts {
+                self.visit_stmt_mut(stmt);
+            }
+            return;
+        }
+        self.depth += 1;
+        let outer = std::mem::take(&mut self.around);
+        let in_head = std::mem::take(&mut self.in_head);
+        let mut walked = Vec::with_capacity(stmts.len());
+        // The clones no statement has needed yet.
+        let mut pending: Vec<(String, Vec<Stmt>)> = Vec::new();
+        for mut stmt in stmts.drain(..) {
+            pending.retain_mut(|(name, clone)| {
+                let used = mentions(&stmt, name);
+                if used {
+                    walked.append(clone);
+                }
+                !used
+            });
+            self.visit_stmt_mut(&mut stmt);
+            let Around { before, clones } = std::mem::take(&mut self.around);
+            walked.extend(before);
+            walked.push(stmt);
+            pending.extend(clones);
+        }
+        *stmts = walked;
+        self.in_head = in_head;
+        self.around = outer;
+        self.depth -= 1;
+    }
+
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        match stmt {
+            // No scope of its own: what its statements declare goes around it.
+            crate::ast::sequence!(_) => {
+                self.no_scope = true;
+                walk_stmt_mut(self, stmt);
+            }
+            // `INIT my $x = 5;`: as in an expression, but a scope entry has its
+            // own variable from the start. A `BEGIN` statement's declaration
+            // is the prologue's (ADR-0134).
+            Stmt::Phaser {
+                kind: kind @ (PhaserKind::Begin | PhaserKind::Check | PhaserKind::Init),
+                body,
+                bare: true,
+                ..
+            } => {
+                let Some((decl, vars)) =
+                    sole_declaration(body).and_then(|decl| Some((decl, declared(decl)?)))
+                else {
+                    return walk_stmt_mut(self, stmt);
+                };
+                match vars {
+                    Declared::CompileTime(_) if matches!(decl, Stmt::SubDecl { .. }) => {
+                        *stmt = decl.clone();
+                    }
+                    Declared::Vars(_) if self.depth > 1 && *kind != PhaserKind::Begin => {
+                        let (kind, decl) = (kind.clone(), decl.clone());
+                        *stmt = Stmt::Expr(self.take(kind, decl, vars));
+                    }
+                    _ => {}
+                }
+            }
+            Stmt::If { .. }
+            | Stmt::For { .. }
+            | Stmt::While { .. }
+            | Stmt::Loop { .. }
+            | Stmt::Given { .. }
+            | Stmt::When { .. } => {
+                let outer = std::mem::replace(&mut self.in_head, true);
+                walk_stmt_mut(self, stmt);
+                self.in_head = outer;
+            }
+            _ => walk_stmt_mut(self, stmt),
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        match expr {
+            Expr::PhaserExpr {
+                kind: kind @ (PhaserKind::Begin | PhaserKind::Check | PhaserKind::Init),
+                body,
+            } if matches!(body.as_slice(), [Stmt::Expr(_)]) => {
+                let Some((decl, vars)) =
+                    sole_declaration(body).and_then(|decl| Some((decl, declared(decl)?)))
+                else {
+                    return walk_expr_mut(self, expr);
+                };
+                let (kind, decl) = (kind.clone(), decl.clone());
+                *expr = self.take(kind, decl, vars);
+            }
+            Expr::DoBlock {
+                origin: DoBlockOrigin::Desugar,
+                ..
+            } => {
+                self.no_scope = true;
+                walk_expr_mut(self, expr);
+            }
+            _ => walk_expr_mut(self, expr),
+        }
+    }
+}
