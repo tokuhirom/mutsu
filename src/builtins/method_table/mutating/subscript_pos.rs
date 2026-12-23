@@ -66,7 +66,7 @@ pub(super) fn assign_pos(
     let ValueView::Array(items, kind) = target.view() else {
         return None;
     };
-    let (idx, value) = (&args[0], &args[1]);
+    let (idx, mut value) = (&args[0], std::borrow::Cow::Borrowed(&args[1]));
     let shape = crate::runtime::utils::shaped_array_shape(&target);
     // A shaped array needs one index per dimension.
     if let Some(shape) = &shape
@@ -88,12 +88,16 @@ pub(super) fn assign_pos(
     if !value.is_nil()
         && let Some(constraint) = items.value_type.as_deref()
     {
-        match interp.declared_type_accepts(constraint, value) {
-            Ok(true) => {}
+        match interp.declared_type_accepts(constraint, &value) {
+            Ok(true) if !constraint.ends_with(')') => {}
+            Ok(true) => match interp.coerced_element(constraint, value.into_owned()) {
+                Ok(coerced) => value = std::borrow::Cow::Owned(coerced),
+                Err(e) => return Some(Err(e)),
+            },
             Ok(false) => {
                 let var_name = interp.array_binding_name(&items);
                 return Some(Err(
-                    interp.type_check_element_failure(&var_name, constraint, value)
+                    interp.type_check_element_failure(&var_name, constraint, &value)
                 ));
             }
             Err(e) => return Some(Err(e)),
@@ -114,7 +118,7 @@ pub(super) fn assign_pos(
     if let Some(existing) = items.get(index).map(|v| v.deref_container())
         && matches!(existing.view(), ValueView::Proxy { storer, .. } if !storer.is_nil())
     {
-        return Some(interp.assign_proxy_lvalue(existing, value.clone()));
+        return Some(interp.assign_proxy_lvalue(existing, value.as_ref().clone()));
     }
     match items.get(index).map(Value::view) {
         Some(ValueView::Scalar(_)) => return Some(Err(RuntimeError::assignment_ro(None))),
@@ -134,7 +138,7 @@ pub(super) fn assign_pos(
     // element refuses it (#21189).
     if let Err(native) = data.store_elem(
         index,
-        Interpreter::itemize_value_for_element_store(value.clone()),
+        Interpreter::itemize_value_for_element_store(value.as_ref().clone()),
         kind,
         |t| interp.nominal_element_type_object(t),
     ) {
@@ -145,7 +149,7 @@ pub(super) fn assign_pos(
     let stored = if value.is_nil() {
         data.get(index).map_or(Value::NIL, Value::deref_container)
     } else {
-        value.clone()
+        value.as_ref().clone()
     };
     place.reseat(interp);
     Some(Ok(stored))

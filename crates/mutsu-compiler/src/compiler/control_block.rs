@@ -324,6 +324,7 @@ impl Compiler {
     ) {
         match plan.shape {
             BlockShape::ImplicitTry => {
+                self.next_try_is_block = true;
                 if position.is_value() {
                     self.compile_implicit_try(stmts);
                 } else {
@@ -342,11 +343,11 @@ impl Compiler {
                     // the value it leaves behind, exactly like the plain shape.
                     let do_idx = self.emit_do_block_expr(label, position, plan);
                     let saved = self.push_dynamic_scope_lexical();
-                    self.compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
+                    self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Push);
                     self.pop_dynamic_scope_lexical(saved);
                     self.code.patch_body_end(do_idx);
                 } else {
-                    self.compile_phaser_block_scope(stmts, PhaserBlockResult::Discard);
+                    self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Discard);
                 }
             }
             // A `let`/`temp` block is the plain block PLUS an

@@ -257,6 +257,22 @@ impl Compiler {
             if !self.code.container_ref_capture_syms.contains(&sym) {
                 self.code.container_ref_capture_syms.push(sym);
             }
+            self.code.deferred_root_syms.retain(|s| *s != sym);
+        }
+    }
+
+    /// [`Self::register_container_ref_capture_if_free`] for a read that needs
+    /// the container only while the variable holds nothing yet
+    /// (`GetGlobalDeferred`): the name's other reads stay upvalue reads.
+    // Cost: O(c), c = captured raw containers.
+    pub(super) fn register_deferred_root_if_free(&mut self, name: &str) {
+        let sym = Symbol::intern(name);
+        let known = self.code.container_ref_capture_syms.contains(&sym);
+        if !known {
+            self.register_container_ref_capture_if_free(name);
+            if self.code.container_ref_capture_syms.contains(&sym) {
+                self.code.deferred_root_syms.push(sym);
+            }
         }
     }
 
@@ -365,9 +381,9 @@ impl Compiler {
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
         if *name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN)
-            && let Some(with_chain) = self.subscript_adverb_args_with_chain(args)
+            && let Some(marked) = self.subscript_adverb_args_with_markers(args)
         {
-            self.compile_expr_call_inner(name, &with_chain, false);
+            self.compile_expr_call_inner(name, &marked, false);
             return;
         }
         if let Some(named) = self.named_sub_lvalue_with_target_var(name, args) {
@@ -377,13 +393,15 @@ impl Compiler {
         self.compile_expr_call_inner(name, args, false);
     }
 
-    /// The arguments of a `__mutsu_subscript_adverb` call plus the marker that
+    /// The arguments of a `__mutsu_subscript_adverb` call plus the markers its
+    /// site adds: `SUBSCRIPT_FATAL_MARKER` in a fatal scope, and the one that
     /// names the import-set chain of the call site, when a `use` around it may
     /// have imported the subscript's `postcircumfix` candidates. `None` when
     /// none can have (nothing to add).
     // Cost: O(a + c), a = arguments, c = enclosing `use`-blocks.
-    fn subscript_adverb_args_with_chain(&mut self, args: &[Expr]) -> Option<Vec<Expr>> {
-        if self.lexical_import_chain.is_empty() {
+    fn subscript_adverb_args_with_markers(&mut self, args: &[Expr]) -> Option<Vec<Expr>> {
+        let fatal = self.fatalize_active();
+        if self.lexical_import_chain.is_empty() && !fatal {
             return None;
         }
         let is_positional = args.iter().skip(4).find_map(|a| match a {
@@ -399,13 +417,29 @@ impl Compiler {
             _ => None,
         })?;
         let op = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
-        let chain_idx = self.lexical_import_chain_idx(Symbol::intern(op))?;
-        let mut with_chain = args.to_vec();
-        with_chain.push(Expr::Literal(crate::ast::Literal::str(format!(
-            "{}{chain_idx}",
-            crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER
-        ))));
-        Some(with_chain)
+        let chain_idx = (!self.lexical_import_chain.is_empty())
+            .then(|| self.lexical_import_chain_idx(Symbol::intern(op)))
+            .flatten();
+        let mut markers = Vec::new();
+        if fatal && is_positional {
+            markers.push(crate::ast::SUBSCRIPT_FATAL_MARKER.to_string());
+        }
+        if let Some(chain_idx) = chain_idx {
+            markers.push(format!(
+                "{}{chain_idx}",
+                crate::ast::SUBSCRIPT_LEXICAL_CHAIN_MARKER
+            ));
+        }
+        if markers.is_empty() {
+            return None;
+        }
+        let mut marked = args.to_vec();
+        marked.extend(
+            markers
+                .into_iter()
+                .map(|marker| Expr::Literal(crate::ast::Literal::str(marker))),
+        );
+        Some(marked)
     }
 
     /// `substr-rw($t, ...) = v` / `subbuf-rw($b, ...) = v` reach the runtime as

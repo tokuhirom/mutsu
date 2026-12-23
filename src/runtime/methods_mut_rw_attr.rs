@@ -82,6 +82,7 @@ impl Interpreter {
         // spelling the storing scope declares (#23111).
         if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
+            let value = self.coerced_element(&type_constraint, value)?;
             return self.check_attr_store_where(class_name, attr, attr_sigil, value);
         }
         let err = self.typecheck_assignment_failure(

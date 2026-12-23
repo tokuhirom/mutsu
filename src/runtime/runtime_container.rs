@@ -36,6 +36,7 @@ impl Interpreter {
                     return Err(self.type_check_element_failure("", constraint, item));
                 }
             }
+            items = self.coerced_elements(constraint, items)?;
         }
         let mut result = Value::real_array(items);
         if let Some(constraint) = inner {
@@ -462,6 +463,34 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `Err` for the first value of the hash `stored` that `value_type`, the
+    /// declared value type of the attribute `%!attr`, does not take.
+    // Cost: O(1) for `Mu`/`Any` or no hash; else O(n) type checks, n = values.
+    pub(crate) fn check_hash_attr_values(
+        &mut self,
+        attr: &str,
+        value_type: &str,
+        stored: &Value,
+    ) -> Result<(), RuntimeError> {
+        if matches!(value_type, "Mu" | "Any") {
+            return Ok(());
+        }
+        let ValueView::Hash(map) = stored.view() else {
+            return Ok(());
+        };
+        for value in map.values() {
+            let value = value.deref_container();
+            if !value.is_nil() && !self.declared_type_accepts(value_type, &value)? {
+                return Err(self.type_check_element_failure(
+                    &format!("%!{attr}"),
+                    value_type,
+                    &value,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Finalize a typed `@`/`%` constructor attribute (`has Int @.nums` /
     /// `has Int %.map`): type-check each element against the declared element
     /// type (matching the variable path `my Int @a`, and raku's "Type check
@@ -645,6 +674,7 @@ impl Interpreter {
                     return Err(self.type_check_element_failure(&display, elem_type, it));
                 }
             }
+            let value = self.coerce_container_elements(elem_type, value)?;
             let info = ContainerTypeInfo {
                 value_type: elem_type.to_string(),
                 key_type: key_type.map(|k| k.to_string()),

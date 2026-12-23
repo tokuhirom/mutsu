@@ -104,6 +104,7 @@ fn op_cannot_reach_body_code(op: &OpCode) -> bool {
             | OpCode::GetLocalMetaAssign { .. }
             | OpCode::GetGlobal(_)
             | OpCode::GetLexFree { .. }
+            | OpCode::GetLexFreeDeferred { .. }
             | OpCode::SetLocal(_)
             | OpCode::SetLocalDecl { .. }
             | OpCode::CheckReadOnly(_)

@@ -245,6 +245,51 @@ impl Interpreter {
                     .any(|at| self.has_user_method(name.as_str(), at)))
     }
 
+    /// The rest of `OpCode::GetGlobalDeferred`, once the variable's value is
+    /// on the stack top: a captured scalar that holds nothing yet is replaced
+    /// by its container, at which the subscript roots its deferred element
+    /// (what [`Self::exec_get_local_deferred_op`] does for a local). `upvalue`
+    /// is the variable's index in this frame's upvalue array, when it has one.
+    // Cost: O(1) for a variable that holds a value; else O(d) lookups, d = env
+    // tiers walked.
+    pub(super) fn root_deferred_element_at_top(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: Option<u32>,
+    ) {
+        let Some(held) = self.stack.last().cloned() else {
+            return;
+        };
+        if !self.roots_deferred_element(&held) {
+            return;
+        }
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let typed = loan_env!(self, var_type_constraint(name)).is_some();
+        if !crate::env::is_user_variable_key(name)
+            || name.starts_with(['@', '%', '&', '\\', '*'])
+            || self.type_constrained_unboxable(name)
+            || typed == held.is_any_type_object()
+        {
+            return;
+        }
+        let sym = code.const_sym(name_idx);
+        let captured = upvalue
+            .and_then(|index| self.upvalues.get(index as usize)?.clone())
+            .filter(Value::is_container_ref);
+        let cell = captured
+            .or_else(|| self.outer_store_lexical_cell(code, sym))
+            .or_else(|| self.env().get_sym(sym).cloned());
+        if let Some(cell) = cell
+            && let ValueView::ContainerRef(container) = cell.view()
+            && container.readonly_kind().is_none()
+            && self.roots_deferred_element(&container.load())
+        {
+            let at = self.stack.len() - 1;
+            self.stack[at] = cell;
+        }
+    }
+
     /// `OpCode::GetLocalDeferred`: `GetLocal` that keeps a deferred
     /// `HashEntryRef` bind token unresolved (see the opcode's doc).
     pub(super) fn exec_get_local_deferred_op(

@@ -224,7 +224,7 @@ impl Interpreter {
             ));
         };
         let element_type = storage_element_type(attributes);
-        self.check_computed_element_store(element_type.as_deref(), None, &val)?;
+        let val = self.checked_computed_element(element_type.as_deref(), None, val)?;
         let mut refused = None;
         attributes.with_attr_mut("__mutsu_array_storage", |storage| {
             Self::with_array_storage_mut(storage, |items| {

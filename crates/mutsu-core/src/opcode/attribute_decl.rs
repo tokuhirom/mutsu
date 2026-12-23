@@ -193,15 +193,19 @@ impl CompiledAttrDecl {
             }),
             is_rw: *is_rw,
             is_readonly: *is_readonly,
-            type_constraint: hash_key_type.as_deref().map_or_else(
-                || type_constraint.clone(),
-                |key| {
-                    Some(crate::ast::keyed_hash::join(
-                        type_constraint.as_deref(),
-                        key,
-                    ))
-                },
-            ),
+            type_constraint: hash_key_type
+                .as_deref()
+                .map_or_else(
+                    || type_constraint.clone(),
+                    |key| {
+                        Some(crate::ast::keyed_hash::join(
+                            type_constraint.as_deref(),
+                            key,
+                        ))
+                    },
+                )
+                // The type's name spells out what an empty coercion source means.
+                .map(crate::type_smiley::name_empty_coercions),
             type_smiley: type_smiley.clone(),
             is_required: is_required.clone(),
             required_reason: chunks.required_reason.or_else(|| {

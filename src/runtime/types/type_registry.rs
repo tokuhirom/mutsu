@@ -1252,11 +1252,7 @@ impl Interpreter {
         // is the target type name before `(` (e.g. `Int()` -> `Int`,
         // `Identifier(Any)` -> `Identifier`). The from-type is validated
         // separately at parse time.
-        let base = if let Some(idx) = base.find('(') {
-            &base[..idx]
-        } else {
-            base
-        };
+        let base = crate::type_smiley::split_coercion(base).map_or(base, |(target, _)| target);
         // The coercion target can itself carry a smiley (`Identifier:D(Any:D)`
         // -> target `Identifier:D`); strip it too so the bare type name resolves.
         let base = strip_smiley(base);

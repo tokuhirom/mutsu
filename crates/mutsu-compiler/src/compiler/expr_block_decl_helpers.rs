@@ -1,6 +1,18 @@
 use super::*;
 
 impl Compiler {
+    /// A declared type with a coercion that names no source type (`Int()`,
+    /// `Array[Int()]`), spelled with the source it means, as the variable's
+    /// `.VAR.of` and error messages name it. The tree keeps what was written,
+    /// which `.AST` shows. `None` when there is nothing to name.
+    // Cost: O(n), n = length of the type.
+    pub(super) fn named_coercion_constraint(
+        type_constraint: &Option<String>,
+    ) -> Option<Option<String>> {
+        let tc = type_constraint.as_ref().filter(|tc| tc.contains("()"))?;
+        Some(Some(crate::type_smiley::name_empty_coercions(tc.clone())))
+    }
+
     /// The constraint string an expression-position container declaration
     /// (`(my Int @c)`, `$(my Int %{Int})`) registers via `SetVarType`, or
     /// `None` when nothing should be tagged. Boxed element types only —

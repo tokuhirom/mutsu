@@ -57,6 +57,8 @@ impl Interpreter {
             }
             return Ok(if info.value_type.is_empty() {
                 Value::package(crate::symbol::wk::any())
+            } else if info.value_type.ends_with(')') {
+                self.nominal_element_type_object(&info.value_type)
             } else {
                 Value::package(Symbol::intern(&info.value_type))
             });

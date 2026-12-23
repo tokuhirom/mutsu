@@ -265,10 +265,7 @@ impl Interpreter {
     // Cost: O(n), n = the length of the coercion type's name.
     pub(crate) fn mop_coercion_part(&mut self, args: Vec<Value>, source: bool) -> Result<Value, RuntimeError> {
         let name = self.mop_receiver_owner(&args[0]);
-        let part = name
-            .strip_suffix(')')
-            .filter(|n| !n.contains('['))
-            .and_then(|n| n.find('(').filter(|&o| o > 0).map(|o| (&n[..o], &n[o + 1..])));
+        let part = crate::type_smiley::split_coercion(&name);
         let picked = match part {
             Some((_, src)) if source => {
                 if src.is_empty() { "Any" } else { src }
@@ -283,26 +280,10 @@ impl Interpreter {
     pub(crate) fn mop_coerce(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
             let target_constraint = self.mop_receiver_owner(&args[0]);
             let original = args[1].clone();
-            let parse_coercion = |constraint: &str| -> Option<(String, Option<String>)> {
-                if !constraint.ends_with(')') || constraint.contains('[') {
-                    return None;
-                }
-                let open = constraint.find('(')?;
-                if open == 0 {
-                    return None;
-                }
-                let target = constraint[..open].to_string();
-                let source = &constraint[open + 1..constraint.len() - 1];
-                let source = if source.is_empty() {
-                    None
-                } else {
-                    Some(source.to_string())
-                };
-                Some((target, source))
-            };
-            if let Some((_target, source)) = parse_coercion(&target_constraint)
-                && let Some(src) = source.as_ref()
-                && !self.type_matches_value(src, &original)
+            let coercion = crate::type_smiley::split_coercion(&target_constraint);
+            if let Some((_, source)) = coercion
+                && !source.is_empty()
+                && !self.type_matches_value(source, &original)
             {
                 return Err(super::types::coerce_impossible_error(
                     &target_constraint,
@@ -311,8 +292,8 @@ impl Interpreter {
             }
             let coerced =
                 self.try_coerce_value_for_constraint(&target_constraint, original.clone())?;
-            if let Some((target, _)) = parse_coercion(&target_constraint)
-                && !self.type_matches_value(&target, &coerced)
+            if let Some((target, _)) = coercion
+                && !self.type_matches_value(target, &coerced)
             {
                 return Err(super::types::coerce_impossible_error(
                     &target_constraint,

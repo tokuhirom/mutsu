@@ -9,7 +9,7 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 /// frame, in the form the environment uses (scalars sigil-less, `@`/`%`
 /// keeping their sigil).
 ///
-/// Only plain `my` declarations count: `our` is package-scoped and `state`
+/// Only `my` declarations count, dynamic ones included: `our` is package-scoped and `state`
 /// keeps its own cell, and neither shadows a caller lexical the way a `my`
 /// does. Nested blocks, loop bodies and expressions (`say my $x = 1`) are
 /// walked — a `my` there is EVAL-scoped too — but routine, package and
@@ -37,6 +37,14 @@ fn env_key(name: &str) -> Option<String> {
     crate::env::is_plain_user_lexical(key).then(|| key.to_string())
 }
 
+/// Whether the env key `key` carries the `*` twigil (`*x`, `@*x`).
+// Cost: O(1).
+fn is_dynamic_name(key: &str) -> bool {
+    key.strip_prefix(['@', '%', '&'])
+        .unwrap_or(key)
+        .starts_with('*')
+}
+
 impl EvalLexicalKeys {
     /// Record the env keys a lexical type declared as `name` binds: the name
     /// itself and, for a compound name, its last segment.
@@ -59,12 +67,24 @@ impl<'ast> Visit<'ast> for EvalLexicalKeys {
                 name,
                 is_state: false,
                 is_our: false,
-                is_dynamic: false,
+                is_dynamic,
                 marks,
                 constant,
                 ..
             } => {
-                if let Some(key) = env_key(name) {
+                // `my $*x` too: a dynamic variable lives as long as the frame
+                // that declares it, and the unit's frame ends with the EVAL.
+                let key = name.strip_prefix('$').unwrap_or(name);
+                if is_dynamic_name(key) {
+                    self.keys.insert(key.to_string());
+                    self.keys
+                        .extend(crate::runtime::utils::twigil_dynamic_alias(key));
+                } else if let Some(key) = env_key(name) {
+                    // Whether the name is dynamic is a mark of its own.
+                    if *is_dynamic {
+                        let mark = crate::meta_ns::MetaNs::VarDynamic.key_for_str(&key);
+                        self.keys.insert(mark.as_str().to_string());
+                    }
                     self.keys.insert(key);
                 }
                 // A sigilless `my \Name` is stored under its term key, which

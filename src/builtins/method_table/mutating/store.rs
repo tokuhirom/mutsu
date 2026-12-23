@@ -80,10 +80,11 @@ fn positional_store(
             &crate::runtime::gist_value(&first),
         )));
     }
-    let mut values = crate::runtime::utils::value_to_list(&args[0]);
-    if let Err(err) = super::array::check_element_types(interp, place.name(), &target, &values) {
-        return Some(Err(err));
-    }
+    let values = crate::runtime::utils::value_to_list(&args[0]);
+    let mut values = match super::array::checked_elements(interp, place.name(), &target, values) {
+        Ok(values) => values,
+        Err(err) => return Some(Err(err)),
+    };
     // An Array element is a `Scalar`, so a stored `Nil` restores the
     // array's own default (ADR-0049): `is default(7)` gives 7, `my Int @a`
     // gives `Int`, an untyped array `Any` (#21121). A List keeps its `Nil`.
