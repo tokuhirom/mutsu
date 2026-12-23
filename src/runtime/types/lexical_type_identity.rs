@@ -52,8 +52,11 @@ impl Interpreter {
             let smiley = &constraint[base.len()..];
             return Some(format!("{generic}[{}]{smiley}", args.join(",")));
         }
-        (self.type_spelling_is_ambiguous(base) && self.has_type_direct(base))
-            .then(|| format!("CORE::{constraint}"))
+        // A qualified name is looked up from its package, and has no pin.
+        (!base.contains("::")
+            && self.type_spelling_is_ambiguous(base)
+            && self.has_type_direct(base))
+        .then(|| format!("CORE::{constraint}"))
     }
 
     /// The name of the type object an unset attribute recorded as

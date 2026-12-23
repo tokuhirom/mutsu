@@ -4,7 +4,7 @@ use Test;
 # the scope that declared it, whatever the storing scope calls by that name
 # (#23149).
 
-plan 43;
+plan 45;
 
 class C { }
 my C $x;
@@ -108,4 +108,14 @@ is @a.elems, 1, 'nothing else was stored';
         nok Array[Twin] ~~ Array[OUTER::Twin], 'nor is its type object';
         ok Array[Twin].new ~~ Array[Twin], 'it is its own Array[Twin]';
     }
+}
+
+# A role of a package is named by its qualified name.
+{
+    package Pkg { role Part { has $.n } }
+    my Pkg::Part @p = Pkg::Part.new(:1n);
+    @p.push(Pkg::Part.new(:2n));
+    is @p.map(*.n).join(' '), '1 2', "an array of a package's role";
+    my class Holder { has Pkg::Part $.part }
+    is Holder.new(part => Pkg::Part.new(:3n)).part.n, 3, 'and an attribute of one';
 }
