@@ -10,16 +10,16 @@ use Test;
 plan 14;
 
 # Value coercion (warnings quieted; the warning itself is checked below).
-is quietly(Int.Str),       "", 'Int.Str -> ""';
-is quietly(Str.Str),       "", 'Str.Str -> ""';
-is quietly(Numeric.Str),   "", 'Numeric.Str -> ""';
-is quietly(Int.Stringy),   "", 'Int.Stringy -> ""';
-is quietly(Str.Stringy),   "", 'Str.Stringy -> ""';
+is (quietly Int.Str),       "", 'Int.Str -> ""';
+is (quietly Str.Str),       "", 'Str.Str -> ""';
+is (quietly Numeric.Str),   "", 'Numeric.Str -> ""';
+is (quietly Int.Stringy),   "", 'Int.Stringy -> ""';
+is (quietly Str.Stringy),   "", 'Str.Stringy -> ""';
 
 role R { }
-is quietly(R.Str),         "", 'role type object .Str -> ""';
+is (quietly R.Str),         "", 'role type object .Str -> ""';
 subset S of Int;
-is quietly(S.Str),         "", 'subset type object .Str -> ""';
+is (quietly S.Str),         "", 'subset type object .Str -> ""';
 
 # `.gist` / `.raku` do NOT warn and keep their representation.
 is Int.gist,   "(Int)", '.gist on a type object is unchanged (no warning)';
