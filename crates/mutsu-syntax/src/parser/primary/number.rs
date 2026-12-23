@@ -836,16 +836,25 @@ pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
         .next()
         .ok_or_else(|| PError::expected("unicode numeric literal"))?;
     let rest = &input[first.len_utf8()..];
-    if let Some(next) = rest.chars().next()
+    // A numeral that is a letter too (`一`) may start an identifier; any other
+    // is a term of its own, whatever follows it (`㉜X+㉎`).
+    if first.is_alphabetic()
+        && let Some(next) = rest.chars().next()
         && (next.is_alphanumeric() || next == '_')
         && !is_superscript_digit(next)
     {
         return Err(PError::expected("unicode numeric literal"));
     }
     if let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(first) {
+        if let Some(after) = strip_imaginary_suffix(rest) {
+            return Ok((after, imaginary(&first.to_string(), n as f64 / d as f64)));
+        }
         return Ok((rest, Expr::Literal(crate::ast::Literal::rat(n, d))));
     }
     if let Some(n) = crate::ucd::numeric::unicode_numeric_int_value(first) {
+        if let Some(after) = strip_imaginary_suffix(rest) {
+            return Ok((after, imaginary(&first.to_string(), n as f64)));
+        }
         return Ok((rest, Expr::Literal(crate::ast::Literal::int(n))));
     }
     Err(PError::expected("unicode numeric literal"))

@@ -15,6 +15,7 @@ impl Interpreter {
     /// is safe for any Instance. `Match` keeps its dedicated `%(...)` handling
     /// in `coerce_to_hash`.
     pub(crate) fn coerce_object_to_hash(&mut self, value: Value) -> Value {
+        let value = value.into_descalarized();
         // `%hash = map { ... }, @items` is eager in Raku, even when the map
         // itself is represented by a deferred Seq.  The ordinary assignment
         // path reifies this before coercion; state-variable initialization

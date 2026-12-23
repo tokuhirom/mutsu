@@ -71,7 +71,10 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
         return;
     }
     if let ParsedStmt::CommaDecls(declarations)
-    | ParsedStmt::AttributeGroup(declarations)
+    | ParsedStmt::AttributeGroup {
+        members: declarations,
+        ..
+    }
     | ParsedStmt::AttributeColonArglist(declarations) = node
     {
         v.visit_stmts(declarations);
@@ -230,7 +233,10 @@ pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
             }
         }
         ParsedStmt::CommaDecls(declarations)
-        | ParsedStmt::AttributeGroup(declarations)
+        | ParsedStmt::AttributeGroup {
+            members: declarations,
+            ..
+        }
         | ParsedStmt::AttributeColonArglist(declarations) => v.visit_stmts_mut(declarations),
         ParsedStmt::SignatureDecl(decl) => walk_signature_decl_mut(v, decl),
         ParsedStmt::Temporize(t) => {

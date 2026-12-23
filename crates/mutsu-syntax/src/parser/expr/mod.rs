@@ -99,6 +99,23 @@ pub(super) fn structural_operand(input: &str) -> PResult<'_, Expr> {
     precedence::structural_comparison_expr_mode(input, operators::ExprMode::Full)
 }
 
+/// The list infixes after `expr`: a conditional binds tighter than they do, so
+/// `1 ?? 2 !! 3 ... 5` is `(1 ?? 2 !! 3) ... 5`. Any other expression has read
+/// its own.
+// Cost: O(n), n = length of the operators and their right operands.
+fn list_infix_after_conditional<'a>(
+    input: &'a str,
+    rest: &'a str,
+    expr: Expr,
+    mode: operators::ExprMode,
+) -> PResult<'a, Expr> {
+    if matches!(expr, Expr::Ternary { .. }) {
+        precedence::list_infix_after(input, rest, expr, mode, true)
+    } else {
+        Ok((rest, expr))
+    }
+}
+
 pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
     let memoize = !crate::ast::left_sigil::inherits_at(input);
     if memoize && let Some(cached) = EXPR_MEMO.get(input) {
@@ -111,7 +128,9 @@ pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
         {
             return Ok((rest, expr));
         }
-        let (rest, mut expr) = ternary(input)?;
+        let (rest, expr) = ternary(input)?;
+        let (rest, mut expr) =
+            list_infix_after_conditional(input, rest, expr, operators::ExprMode::Full)?;
         // Handle => (fat arrow / pair constructor) - lower precedence than ternary
         let (r, _) = ws(rest)?;
         if r.starts_with("=>") && !r.starts_with("==>") {
@@ -382,7 +401,9 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
     // Same as expression but skip memo and don't include sequence
-    let (rest, mut expr) = precedence::ternary_mode(input, operators::ExprMode::NoSequence)?;
+    let mode = operators::ExprMode::NoSequence;
+    let (rest, expr) = precedence::ternary_mode(input, mode)?;
+    let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
         let r = &r[2..];

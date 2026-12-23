@@ -54,7 +54,7 @@ pub(super) fn anonymous_destructuring(
     }
     // `::T (Int)`: the capture of what is destructured.
     if let Some(name) = super::view::type_capture_name(pd) {
-        fields.push(super::view::type_captures_field(
+        fields.push(super::type_captures::type_captures_field(
             super::type_capture_ctor::capture_of(names, name, pd)?,
         ));
     }

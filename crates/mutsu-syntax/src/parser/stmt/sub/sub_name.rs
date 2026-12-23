@@ -480,7 +480,13 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
                 '>' => {
                     depth -= 1;
                     if depth == 0 {
-                        let op_symbol = unescape_operator_symbol(&after_open[..i]);
+                        // The blanks inside the brackets are not part of the
+                        // symbol; a blank symbol keeps them for its diagnostic.
+                        let written = match after_open[..i].trim() {
+                            "" => &after_open[..i],
+                            symbol => symbol,
+                        };
+                        let op_symbol = unescape_operator_symbol(written);
                         let after_close = &after_open[i + 1..];
                         let full_name = format!("{}:<{}>", base, op_symbol);
                         return Ok((after_close, full_name));

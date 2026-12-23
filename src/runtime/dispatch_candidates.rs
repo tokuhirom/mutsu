@@ -1046,11 +1046,21 @@ impl Interpreter {
             {
                 return self.composed_role_distance(roles, base);
             }
+            if let Some(distance) = self.inherited_role_distance(cn.as_str(), base) {
+                return distance;
+            }
         }
         if let ValueView::Package(name) = value.view() {
             let cn = name.resolve();
             if base == cn.as_str() {
                 return 0;
+            }
+            // The type object `Str(Int)` ranks as its target type `Str`.
+            if let Some((target, _)) = crate::runtime::types::parse_coercion_type(&cn) {
+                return self.type_hierarchy_distance_of_view(
+                    constraint,
+                    &Value::package(crate::symbol::Symbol::intern(target)),
+                );
             }
             // The type object of an `Int`-based enum is one step below `Int`
             // (`enum E <a b>`: `E.^mro` is `(E) (Int) (Cool) (Any) (Mu)`), so
@@ -1094,6 +1104,9 @@ impl Interpreter {
                     && roles.iter().any(|r| r == base)
                 {
                     return self.composed_role_distance(roles, base);
+                }
+                if let Some(distance) = self.inherited_role_distance(lookup, base) {
+                    return distance;
                 }
             }
         }
@@ -1174,6 +1187,35 @@ impl Interpreter {
         } else {
             1
         }
+    }
+
+    /// Distance of `class` to a role that its own composed-role list does not
+    /// name: one a parent class composes, or one reached through two or more
+    /// role parents (`role Op does A`, `role Un does Op`, `class So does Un`
+    /// lists `Un` and `Op`; `So` does `A` all the same). Such a role is one
+    /// step beyond the ones [`Self::composed_role_distance`] measures. `None`
+    /// when `class` does not do `base`.
+    // Cost: O(d * r * p), d = MRO depth, r = composed roles per class, p =
+    // role-parent edges walked per check.
+    fn inherited_role_distance(&self, class: &str, base: &str) -> Option<usize> {
+        if !self.types.has_role(base) {
+            return None;
+        }
+        let registry = self.types.registry();
+        self.types
+            .mro_readonly(class)
+            .iter()
+            .enumerate()
+            .find_map(|(depth, ancestor)| {
+                let roles = registry.class_composed_roles.get(ancestor.as_str())?;
+                if roles.iter().any(|r| r == base) {
+                    return Some(depth + self.composed_role_distance(roles, base));
+                }
+                roles
+                    .iter()
+                    .any(|r| self.role_is_descendant_of(r, base))
+                    .then_some(depth + 3)
+            })
     }
 
     /// Like `type_hierarchy_distance`, but also considers the source variable's

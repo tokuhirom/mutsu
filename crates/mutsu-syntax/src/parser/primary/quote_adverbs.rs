@@ -123,6 +123,30 @@ impl QuoteFlags {
         self.scalar || self.array || self.hash || self.function || self.closure || self.qq_mode
     }
 
+    /// The flags, when they interpolate anything.
+    // Cost: O(1).
+    pub fn interpolating(&self) -> Option<&Self> {
+        self.has_interpolation().then_some(self)
+    }
+
+    /// What follows the interpolation `rest` starts with, if these flags read
+    /// one there.
+    // Cost: O(n), n = the length of the interpolation (a trial parse).
+    pub fn interpolation_end<'a>(&self, rest: &'a str) -> Option<&'a str> {
+        if rest.starts_with('{') {
+            let (after, inner) = self
+                .interp_closure()
+                .then(|| crate::parser::primary::string::parse_braced_interpolation(rest))
+                .flatten()?;
+            return super::string::parse_closure_part(inner.trim()).map(|_| after);
+        }
+        // A refused term reads as no interpolation here: the parse of the
+        // content reports it.
+        try_interpolate_with_flags(rest, &mut Vec::new(), &mut String::new(), self)
+            .ok()
+            .flatten()
+    }
+
     /// Whether scalar interpolation is active.
     fn interp_scalar(&self) -> bool {
         self.scalar || self.qq_mode
@@ -144,7 +168,7 @@ impl QuoteFlags {
     }
 
     /// Whether closure interpolation is active.
-    fn interp_closure(&self) -> bool {
+    pub fn interp_closure(&self) -> bool {
         self.closure || self.qq_mode
     }
 
@@ -343,7 +367,8 @@ pub(in crate::parser) fn process_content_with_flags(
         // same helper the `"..."` parser uses.
         if flags.interp_closure()
             && rest.starts_with('{')
-            && let Some((after, inner)) = parse_braced_interpolation(rest)
+            && let Some((after, inner)) =
+                crate::parser::primary::string::parse_braced_interpolation(rest)
             && let Some(expr) = super::string::parse_closure_part(inner.trim())
         {
             if !current.is_empty() {
@@ -701,27 +726,6 @@ fn try_interpolate_with_flags<'a>(
     }
 
     Ok(None)
-}
-
-/// Parse braced interpolation: find matching {} with nesting support.
-fn parse_braced_interpolation(input: &str) -> Option<(&str, &str)> {
-    if !input.starts_with('{') {
-        return None;
-    }
-    let mut depth = 0usize;
-    for (idx, ch) in input.char_indices() {
-        if ch == '{' {
-            depth += 1;
-        } else if ch == '}' {
-            depth -= 1;
-            if depth == 0 {
-                let inner = &input[1..idx];
-                let after = &input[idx + 1..];
-                return Some((after, inner));
-            }
-        }
-    }
-    None
 }
 
 /// Interpolate a &function() call.
