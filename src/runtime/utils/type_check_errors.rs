@@ -347,6 +347,29 @@ pub(crate) fn type_check_assignment_typed_error_with_repr(
     assignment_error_with_message(var_name, expected, val, msg)
 }
 
+/// The `X::Comp::TypeCheck` for `constant &f = 5`, its message naming the
+/// value by `repr` (`""` for none).
+pub(crate) fn type_check_constant_error_with_repr(
+    var_name: &str,
+    expected: &str,
+    val: &Value,
+    repr: &str,
+) -> RuntimeError {
+    let msg = type_check_assignment_error_with_repr(var_name, expected, val, repr).replacen(
+        "in assignment to",
+        "in constant declaration of",
+        1,
+    );
+    let mut attrs = ValueMap::default();
+    attrs.insert(
+        "expected".to_string(),
+        crate::value::expected_type_object(expected),
+    );
+    attrs.insert("got".to_string(), val.clone());
+    attrs.insert("message".to_string(), Value::str(msg));
+    RuntimeError::typed("X::Comp::TypeCheck", attrs)
+}
+
 /// Shared body of the `X::TypeCheck::Assignment` builders: same attributes,
 /// caller-supplied message (the `:D` path appends rakudo's "perhaps Nil" hint).
 fn assignment_error_with_message(

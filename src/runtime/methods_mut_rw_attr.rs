@@ -1,3 +1,4 @@
+use super::methods_object_attr_constraints::scalar_attr_display;
 use super::*;
 use crate::symbol::Symbol;
 
@@ -37,14 +38,17 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         // For `@`/`%` attributes the constraint applies to the elements, not to
         // the container being stored; those checks live at the call sites.
-        if attr_sigil != '$' {
+        if !matches!(attr_sigil, '$' | '&') {
             return Ok(value);
         }
-        let Some(type_constraint) = self.get_attr_type_constraint(class_name, attr) else {
+        let Some(type_constraint) = self
+            .get_attr_type_constraint(class_name, attr)
+            .or_else(|| (attr_sigil == '&').then(|| "Callable".to_string()))
+        else {
             if value.is_nil() {
                 return Ok(value);
             }
-            return self.check_attr_store_where(class_name, attr, value);
+            return self.check_attr_store_where(class_name, attr, attr_sigil, value);
         };
         // A native attribute holds no type object: `$o.x = Any` (or `Nil`)
         // into a `has int32 $.x is rw` dies with the unbox refusal, as the
@@ -65,7 +69,7 @@ impl Interpreter {
             {
                 let nominal = self.attr_type_object_name(&type_constraint);
                 return Err(crate::runtime::utils::definite_type_check_assignment_error(
-                    &format!("$!{}", attr),
+                    &scalar_attr_display(attr_sigil, attr),
                     &type_constraint,
                     &Value::package(Symbol::intern(&nominal)),
                 ));
@@ -77,12 +81,12 @@ impl Interpreter {
         // spelling the storing scope declares (#23111).
         if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
-            return self.check_attr_store_where(class_name, attr, value);
+            return self.check_attr_store_where(class_name, attr, attr_sigil, value);
         }
         Err(self.typecheck_assignment_failure(
             &type_constraint,
             &value,
-            Some(&format!("$!{}", attr)),
+            Some(&scalar_attr_display(attr_sigil, attr)),
         ))
     }
 
@@ -105,15 +109,21 @@ impl Interpreter {
         &mut self,
         class_name: &str,
         attr: &str,
+        attr_sigil: char,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        let Some((pred, scope)) = self.class_attr_where_constraint(class_name, attr, '$') else {
+        let Some((pred, scope)) = self.class_attr_where_constraint(class_name, attr, attr_sigil)
+        else {
             return Ok(value);
         };
         if self.check_attribute_where_constraint(&pred, &value, scope) {
             return Ok(value);
         }
-        Err(self.type_check_assignment_failure(&format!("$!{}", attr), "<anon>", &value))
+        Err(self.type_check_assignment_failure(
+            &scalar_attr_display(attr_sigil, attr),
+            "<anon>",
+            &value,
+        ))
     }
 
     /// Itemize the value a `$`-sigil attribute store is about to commit.
@@ -321,12 +331,12 @@ impl Interpreter {
         }
         // An `@`/`%` attribute's Nil decay is the container's own business
         // (`decay_nil_container_elements`), not a type-object reset.
-        if attr_sigil != '$' {
+        if !matches!(attr_sigil, '$' | '&') {
             return value;
         }
         let type_name = self
             .get_attr_type_constraint(class_name, attr)
-            .unwrap_or_else(|| "Any".to_string());
+            .unwrap_or_else(|| if attr_sigil == '&' { "Callable" } else { "Any" }.to_string());
         // A coercion-typed attribute (`has Str() $.x`) resets to its target
         // type object (`Str`), not the `Str()` coercion type itself.
         let type_name = match crate::runtime::types::parse_coercion_type(&type_name) {

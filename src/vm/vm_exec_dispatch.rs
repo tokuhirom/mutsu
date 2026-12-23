@@ -7181,6 +7181,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::CheckCodeVarValue { name_idx, store } => {
+                self.sync_source_line(code, *ip);
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                self.check_code_var_value(name, *store)?;
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::SetPragma(name_idx) => {
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);

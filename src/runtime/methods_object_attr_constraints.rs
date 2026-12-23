@@ -239,7 +239,7 @@ impl Interpreter {
                     let reported =
                         self.attribute_reported_constraint(class_name, attr_name, &constraint);
                     return Err(self.type_check_assignment_failure(
-                        &format!("$!{}", attr_name),
+                        &scalar_attr_display(*sigil, attr_name),
                         &reported,
                         value,
                     ));
@@ -287,7 +287,7 @@ impl Interpreter {
                 // Rakudo throws a typed X::TypeCheck::Assignment, naming the
                 // anonymous `where` refinement as the expected type.
                 return Err(self.type_check_assignment_failure(
-                    &format!("$!{}", attr_name),
+                    &scalar_attr_display(*sigil, attr_name),
                     "<anon>",
                     value,
                 ));
@@ -783,4 +783,12 @@ impl crate::runtime::type_state::TypeState {
         }
         false
     }
+}
+
+/// The name an error gives the attribute `name` of a `$` or `&` declaration:
+/// `$!name`, `&!name`.
+// Cost: O(n), n = length of the name.
+pub(super) fn scalar_attr_display(sigil: char, name: &str) -> String {
+    let sigil = if sigil == '&' { '&' } else { '$' };
+    format!("{sigil}!{name}")
 }

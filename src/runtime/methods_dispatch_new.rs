@@ -639,7 +639,10 @@ impl Interpreter {
                 let built = self.list_attr_value(built, *sigil)?;
                 self.attr_initial_value(cn_resolved, attr_name, *sigil, built)?
             } else if !is_deferred
-                && let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
+                && let Some(lit_val) = default
+                    .as_ref()
+                    .and_then(|a| a.literal())
+                    .filter(|value| super::literal_needs_no_type_check(*sigil, value))
             {
                 // Fast path: simple literal defaults (e.g. native type
                 // defaults like Int(0)) don't need interpretation. A `Nil`

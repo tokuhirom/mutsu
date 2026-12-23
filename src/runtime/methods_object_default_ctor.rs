@@ -129,7 +129,10 @@ impl Interpreter {
                 crate::runtime::constructor_binding::bind_constructor_attribute(&mut attrs, attr_sym, attr_name, value);
                 continue;
             }
-            let default_literal = default_expr.as_ref().and_then(|arg| self.module.decl_arg_constant(arg));
+            let default_literal = default_expr
+                .as_ref()
+                .and_then(|arg| self.module.decl_arg_constant(arg))
+                .filter(|value| super::literal_needs_no_type_check(*sigil, value));
             match default_literal {
                 // Raku: assigning `Nil` resets a container to its declared
                 // type's default, so `has Str $.n = Nil` holds `Str` — exactly

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ArgSupply, AssignOp, CallArg, Expr, PhaserKind, Stmt, make_anon_sub};
 use crate::opcode::{
-    CompiledCode, CompiledFns, CompiledFunction, DeclReset, OpCode, WhenMatcherKind,
+    CodeVarStore, CompiledCode, CompiledFns, CompiledFunction, DeclReset, OpCode, WhenMatcherKind,
 };
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -4377,6 +4377,60 @@ impl Compiler {
                 }
             }
         }
+    }
+
+    /// The initializer of the `i`th name of `my (...) = LIST` as an expression
+    /// that is `Nil` past the end of the list: the staging array reads `Any`
+    /// there, which is no reset for a `&` variable.
+    // Cost: O(1).
+    fn destructured_element_or_nil(expr: &Expr) -> Option<Expr> {
+        let Expr::Index { target, index, .. } = expr else {
+            return None;
+        };
+        let (Expr::ArrayVar(name), Expr::Literal(lit)) = (target.as_ref(), index.as_ref()) else {
+            return None;
+        };
+        if name != "__destructure_tmp__" || !matches!(lit.view(), crate::ast::LitView::Int(_)) {
+            return None;
+        }
+        Some(Expr::Ternary {
+            cond: Box::new(Expr::Binary {
+                left: index.clone(),
+                op: TokenKind::Lt,
+                right: target.clone(),
+                form: crate::ast::BinaryForm::Infix,
+            }),
+            then_expr: Box::new(expr.clone()),
+            else_expr: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
+        })
+    }
+
+    /// Emit the check that an untyped `&` variable is given a Callable, before
+    /// the store of the value on top of the stack. Nothing for a value that is
+    /// written as code.
+    // Cost: O(1).
+    fn emit_code_var_check(&mut self, name: &str, rhs: &Expr, store: CodeVarStore) {
+        // The value of a `proto method` term is `Mu` while its class is being
+        // built, where rakudo has the method.
+        let is_proto_method_term = matches!(rhs, Expr::DoStmt(stmt)
+            if matches!(**stmt, Stmt::ProtoDecl { is_method: true, .. }));
+        if !name.starts_with('&')
+            || is_proto_method_term
+            // An accessor call checks its own argument.
+            || name.starts_with("&.")
+            || matches!(
+                rhs,
+                Expr::AnonSub { .. }
+                    | Expr::AnonSubParams { .. }
+                    | Expr::Lambda { .. }
+                    | Expr::CodeVar(_)
+            )
+        {
+            return;
+        }
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code
+            .emit(OpCode::CheckCodeVarValue { name_idx, store });
     }
 
     fn emit_set_named_var(&mut self, name: &str) {

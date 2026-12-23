@@ -333,7 +333,10 @@ impl Interpreter {
             } else if let Some(arg) = &d.default {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
-                if let Some(lit_val) = arg.literal() {
+                if let Some(lit_val) = arg
+                    .literal()
+                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value))
+                {
                     self.attr_initial_value(class_key, &d.name, d.sigil, lit_val.into_owned())?
                 } else {
                     let attrs = cell.to_map();
