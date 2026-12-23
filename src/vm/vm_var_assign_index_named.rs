@@ -4106,7 +4106,7 @@ impl Interpreter {
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         let is_bind_value = Self::is_bind_index_value(&raw_val);
-        let (val, _) = Self::unwrap_bind_index_value(raw_val);
+        let (val, _) = Self::unwrap_bind_index_value(raw_val.clone());
         // ADR-0040's store boundary, Proxy half: a chained subscript still
         // lands in an element `Scalar`, so an assigned `Proxy` FETCHes. A `:=`
         // bind installs the Proxy itself and is exempt.
@@ -4115,6 +4115,18 @@ impl Interpreter {
         } else {
             self.fetch_proxy_for_store(val)?
         };
+
+        if let Some(root) = self.place_env_get_sym(place, var_sym).cloned()
+            && let Some(result) = self.store_below_seq(
+                code,
+                root,
+                &[&inner_idx, &outer_idx],
+                &[inner_positional, outer_positional],
+                &raw_val,
+            )
+        {
+            return result;
+        }
 
         // A slice indexed again (`$n[0..1][0] = v`, `@a[1, 3][1] = v`,
         // `%h<a b>[1] = v`; here `inner_idx` is the subscript next to the
@@ -5845,6 +5857,19 @@ impl Interpreter {
         // bind marker (bind-marker) is a `Pair`, never a
         // `Proxy`, so the probe inside skips it.
         let raw_val_for_junction = self.fetch_proxy_for_store(raw_val_for_junction)?;
+
+        if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            let indices: Vec<&Value> = indices_val.iter().collect();
+            if let Some(result) = self.store_below_seq(
+                code,
+                root,
+                &indices,
+                &flags_for_token,
+                &raw_val_for_junction,
+            ) {
+                return result;
+            }
+        }
 
         // Junction / slice OUTERMOST subscript (`%h<a><b>{any('p','q')} = v`):
         // autothread per outer key. The rest of this op handles a single scalar

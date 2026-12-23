@@ -1775,6 +1775,9 @@ impl Interpreter {
             // assigns the containers it reads from.
             let values: Vec<Value> = if let ValueView::Array(items, ..) = value.view() {
                 items.iter().map(Value::deref_container).collect()
+            } else if matches!(value.view(), ValueView::Seq(_)) {
+                let values = self.assignment_rhs_values(&value)?;
+                values.iter().map(Value::deref_container).collect()
             } else {
                 vec![value]
             };
