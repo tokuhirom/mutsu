@@ -1757,8 +1757,15 @@ impl Interpreter {
                     && !attrs.contains_key(crate::symbol::wk::array_storage())
                     && !positional_ctor_args.is_empty()
                 {
-                    let elems =
-                        self.types.positional_new_onearg_spread(class_key, positional_ctor_args.clone());
+                    let mut elems = positional_ctor_args.clone();
+                    // `Array.new($seq)` iterates its one Seq, which consumes it.
+                    if let [only] = elems.as_mut_slice()
+                        && !only.is_item_seq()
+                        && class_mro.iter().any(|n| *n == crate::sym!("Array"))
+                    {
+                        *only = self.own_seq_for_store(only.clone(), '@')?;
+                    }
+                    let elems = self.types.positional_new_onearg_spread(class_key, elems);
                     let storage = self.positional_subclass_storage(class_key, elems)?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
