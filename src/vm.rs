@@ -181,7 +181,7 @@ mod vm_lexsub_call_cells;
 mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
-mod vm_light_aggregate_params;
+pub(crate) mod vm_light_aggregate_params;
 mod vm_light_named_copy;
 mod vm_light_sigilless_marks;
 mod vm_maybe_call_miss_lane;
