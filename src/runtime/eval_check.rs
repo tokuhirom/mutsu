@@ -1,5 +1,5 @@
 use super::eval_type_scans::{
-    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls,
+    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls, UndeclaredType,
     UseLibDirs, scan,
 };
 use super::*;
@@ -336,9 +336,13 @@ impl Interpreter {
     /// declares is visible from its declaration (or a forward stub) on, as
     /// rakudo resolves the argument where it is written (#20084).
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn check_eval_undeclared_type_args(
+    ///
+    /// With `judge_declarations`, the type a variable or attribute declaration
+    /// names is judged too (`my Foo $x`, #23416).
+    pub(crate) fn check_eval_undeclared_types(
         &self,
         stmts: &[Stmt],
+        judge_declarations: bool,
     ) -> Result<(), RuntimeError> {
         // The types the unit's own `use` statements bring in count too
         // (`use NativeCall; has Pointer[Pointer] $.p`): they have not run yet
@@ -347,25 +351,27 @@ impl Interpreter {
         if types.imports_through_export_hook {
             return Ok(());
         }
-        // rakudo reports the argument as an undeclared routine (#20060).
-        if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
-            return Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
-                self.types.undeclared_term_entry(&name, line),
-            ]));
+        match self.first_undeclared_type_in(stmts, &types.types, judge_declarations) {
+            Some((found, line)) => Err(self.types.undeclared_type_error(found, line)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
-    /// The first type-parameter argument of the unit that names no type in
-    /// `declared` nor a known one (`my Array[Numerix] $x`), with its line.
+    /// The first type of the unit that names nothing in `declared` nor a known
+    /// type, with its line: a type argument (`my Array[Numerix] $x`) and, with
+    /// `judge_declarations`, a declaration's own type (`my Foo $x`).
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn first_undeclared_type_arg_in(
+    pub(crate) fn first_undeclared_type_in(
         &self,
         stmts: &[Stmt],
         declared: &HashSet<String>,
-    ) -> Option<(String, i64)> {
-        let own = unit_declared_types(stmts).types;
-        let found = scan(TypeArgs::new(self, declared, &own), stmts);
+        judge_declarations: bool,
+    ) -> Option<(UndeclaredType, i64)> {
+        let own = unit_declared_types(stmts);
+        let found = scan(
+            TypeArgs::new(self, declared, own, judge_declarations),
+            stmts,
+        );
         found.found.map(|name| (name, found.found_line))
     }
 
@@ -481,7 +487,7 @@ impl Interpreter {
                 )?;
                 self.check_eval_class_redeclarations(&stmts)?;
                 self.check_eval_undeclared_trusts(&stmts)?;
-                self.check_eval_undeclared_type_args(&stmts)?;
+                self.check_eval_undeclared_types(&stmts, true)?;
                 self.check_eval_undeclared_vars(&stmts)?;
                 self.check_eval_undeclared_names(&stmts)?;
                 self.check_eval_undeclared_routines(&stmts)?;

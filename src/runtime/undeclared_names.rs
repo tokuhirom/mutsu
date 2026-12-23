@@ -122,18 +122,22 @@ impl Interpreter {
         self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
     }
 
-    /// The first type-parameter argument of the mainline that names no type
-    /// (`my Array[Numerix] $x`), with its line. rakudo rejects it while
-    /// parsing, so it is reported alone, ahead of the CHECK-time list
-    /// (#20068). Like the term check, a unit that imports names the walk
+    /// Refuses a mainline whose declarations name a type nothing declares
+    /// (`my Foo $x`, `my Array[Numerix] $x`). rakudo rejects it while parsing,
+    /// so it is reported alone, ahead of the CHECK-time list (#20068, #23416).
+    /// `stmts` are in source order: a type declared further down does not count. Like the term check, a unit that imports names the walk
     /// cannot see is not judged.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn undeclared_type_arg_mainline(&self, stmts: &[Stmt]) -> Option<(String, i64)> {
+    pub(crate) fn check_mainline_undeclared_types(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         let mut unseen = UnseenImports::default();
         walk_stmts(&mut unseen, stmts);
         if unseen.found {
-            return None;
+            return Ok(());
         }
-        self.first_undeclared_type_arg_in(stmts, &crate::runtime::eval_check::unit_declared_types(stmts).types)
+        let declared = crate::runtime::eval_check::unit_declared_types(stmts).types;
+        match self.first_undeclared_type_in(stmts, &declared, true) {
+            Some((found, line)) => Err(self.types.undeclared_type_error(found, line)),
+            None => Ok(()),
+        }
     }
 }
