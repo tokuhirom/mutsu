@@ -69,10 +69,7 @@ impl CompiledCode {
         let is_test = |op: &OpCode| {
             matches!(
                 op,
-                OpCode::JumpIfFalse(_)
-                    | OpCode::JumpIfTrue(_)
-                    | OpCode::Not
-                    | OpCode::BoolCoerce
+                OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) | OpCode::Not | OpCode::BoolCoerce
             )
         };
         self.ops.iter().enumerate().all(|(ip, op)| match op {
@@ -86,9 +83,7 @@ impl CompiledCode {
                 .rev()
                 .find(|op| !matches!(op, OpCode::Dup))
                 .is_some_and(|op| match op {
-                    OpCode::GetGlobal(name) => {
-                        self.const_sym(*name) == crate::symbol::wk::topic()
-                    }
+                    OpCode::GetGlobal(name) => self.const_sym(*name) == crate::symbol::wk::topic(),
                     op => matches!(
                         op,
                         OpCode::NumEq

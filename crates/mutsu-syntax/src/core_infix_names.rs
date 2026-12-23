@@ -204,10 +204,12 @@ pub fn longest_core_symbolic_infix(input: &str) -> Option<&'static str> {
         .iter()
         .copied()
         .filter(|op| {
-            !op.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            // The prefix test goes first: it rules out all but a few names,
+            // where classifying a non-ASCII one costs a table search.
+            input.starts_with(op)
+                && !op.starts_with(|c: char| c.is_alphanumeric() || c == '_')
                 && *op != "="
                 && !op.starts_with('\u{269B}')
-                && input.starts_with(op)
         })
         .max_by_key(|op| op.len())
 }
