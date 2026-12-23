@@ -145,9 +145,9 @@ fn complex_or_type_object(target: &Value, args: &[Value]) -> Result<Value, Runti
 
 /// `.Complex` of the type object `name`: `self.Num.Complex`, so a numeric type
 /// object is refused (`Int.Complex` is `X::Parameter::InvalidConcreteness`,
-/// `Num.Complex` cannot unbox it) and any other `Cool` type object (`Str`,
-/// `List`) is `0+0i`. `None` for `Complex`/`Numeric` (their own rows) and a
-/// type that is no `Cool` (`Blob`, `Promise`).
+/// `Num.Complex` cannot unbox it). `None` for `Complex`/`Numeric` (their own
+/// rows) and every other type: `Str.Complex` numifies with a warning
+/// (`runtime::undefined_numeric`).
 // Cost: O(1).
 pub(crate) fn complex_of_type_object(name: &str) -> Option<Result<Value, RuntimeError>> {
     let owner = match name {
@@ -161,9 +161,6 @@ pub(crate) fn complex_of_type_object(name: &str) -> Option<Result<Value, Runtime
             )));
         }
         "Complex" | "Numeric" => return None,
-        _ if crate::runtime::Interpreter::type_matches("Cool", name) => {
-            return Some(Ok(Value::complex(0.0, 0.0)));
-        }
         _ => return None,
     };
     Some(Err(RuntimeError::parameter_invalid_concreteness(

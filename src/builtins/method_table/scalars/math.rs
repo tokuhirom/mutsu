@@ -422,6 +422,11 @@ pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
         Err(Some(failure)) => return Some(Ok(failure)),
         Err(None) => return Some(Err(no_such_method("unpolar", target))),
     };
+    if let ValueView::Package(name) = args[0].view()
+        && crate::runtime::Interpreter::type_matches("Real", name.as_str())
+    {
+        return Some(Err(RuntimeError::numeric_uninitialized(name.as_str())));
+    }
     // A `Complex` angle is not a `Real`: the call fails to bind.
     let angle = match real_of(&args[0]) {
         Ok(angle) => angle,

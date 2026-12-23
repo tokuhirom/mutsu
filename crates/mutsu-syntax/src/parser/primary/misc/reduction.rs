@@ -334,7 +334,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         .unwrap_or(base_for_check);
     if matches!(base_for_check, "leg" | "<=>" | "cmp" | "coll" | "unicmp") {
         return Err(PError::fatal(format!(
-            "X::Syntax::CannotMeta: Cannot reduce with {base_for_check} because structural infix operators are diffy and not chaining"
+            "X::Syntax::CannotMeta: Cannot reduce {base_for_check} because structural operators are diffy and not chaining"
         )));
     }
     let r = &input[end + 1..];

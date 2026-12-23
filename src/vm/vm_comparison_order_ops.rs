@@ -284,6 +284,11 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        if crate::vm::vm_undefined_operands::is_undefined_operand(&left)
+            || crate::vm::vm_undefined_operands::is_undefined_operand(&right)
+        {
+            return self.cmp_undefined(left, right);
+        }
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {
@@ -343,6 +348,54 @@ impl Interpreter {
         Ok(runtime::make_order(ord))
     }
 
+    /// `cmp` with an undefined operand: a type object is itself, `Mu` has no
+    /// candidate, a `Range` or `Complex` reads a number through `Num`, and
+    /// anything else compares as `.Stringy`, where a type object is `""` with
+    /// a warning (#23116).
+    // Cost: as the operands' `.Stringy`.
+    fn cmp_undefined(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        crate::vm::vm_undefined_operands::refuse_mu_operand("cmp", &left, &right)?;
+        let same = match (left.view(), right.view()) {
+            (ValueView::Package(a), ValueView::Package(b)) => a == b,
+            (ValueView::Nil, ValueView::Nil) => true,
+            _ => false,
+        };
+        if same {
+            return Ok(runtime::make_order(std::cmp::Ordering::Equal));
+        }
+        if is_pos_inf(&left) || is_neg_inf(&left) || is_pos_inf(&right) || is_neg_inf(&right) {
+            return Ok(runtime::make_order(cmp_values(&left, &right)));
+        }
+        let wants_number =
+            |v: &Value| is_range_value(v) || matches!(v.view(), ValueView::Complex(..));
+        for (operand, other) in [(&left, &right), (&right, &left)] {
+            if wants_number(other)
+                && let ValueView::Package(name) = operand.view()
+                && Self::type_matches("Real", name.as_str())
+            {
+                self.call_method_with_values(operand.clone(), "Num", Vec::new())?;
+            }
+        }
+        let (left, right) = self.coerce_str_compare_operands(left, right)?;
+        let ord =
+            Self::stringify_compare_operand(&left)?.cmp(&Self::stringify_compare_operand(&right)?);
+        Ok(runtime::make_order(ord))
+    }
+
+    /// The refusal of a string-ordering operator whose every candidate wants
+    /// defined operands (`coll`, `unicmp`).
+    // Cost: O(1).
+    fn refuse_undefined_strings(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+        use crate::vm::vm_undefined_operands::is_undefined_operand;
+        if is_undefined_operand(left) || is_undefined_operand(right) {
+            return Err(crate::runtime::undefined_numeric::routine_no_match(
+                &format!("infix:<{op}>"),
+                &[left.clone(), right.clone()],
+            ));
+        }
+        Ok(())
+    }
+
     /// A concrete, non-`Real` user object whose class defines `Str` or
     /// `Stringy` -- the operand `cmp` must compare through that method.
     pub(crate) fn has_user_stringifier_operand(&mut self, v: &Value) -> bool {
@@ -381,6 +434,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        Self::refuse_undefined_strings("coll", &left, &right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -399,6 +453,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        Self::refuse_undefined_strings("unicmp", &left, &right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
