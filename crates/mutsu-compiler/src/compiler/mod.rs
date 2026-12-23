@@ -1152,6 +1152,7 @@ mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
+mod list_item_cells;
 mod literal_index_assign;
 mod loop_param_slots;
 mod method_body_captures;
@@ -4668,8 +4669,8 @@ impl Compiler {
             }
         }
         let operands: Vec<&Expr> = exprs.iter().collect();
-        self.reread_late_written_operands(&operands, |c, i| {
-            c.compile_expr(&exprs[i]);
+        self.reread_late_written_operands(&operands, |c, expr, _| {
+            c.compile_expr(expr);
             c.code.emit(OpCode::DeSlip);
         });
     }

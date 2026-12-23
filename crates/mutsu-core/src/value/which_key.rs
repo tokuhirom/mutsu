@@ -125,6 +125,18 @@ pub fn value_which_key(value: &Value) -> String {
         ValueView::Hash(map) => {
             format!("Hash|{}", crate::value::which_id::shown(map.which_id.get()))
         }
+        // A mutable QuantHash is an object; an immutable one is its elements.
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+            if value.mutable_quanthash_which_id().is_some() =>
+        {
+            format!(
+                "{}|{}",
+                value_type_name(value),
+                crate::value::which_id::shown(
+                    value.mutable_quanthash_which_id().unwrap_or_default()
+                )
+            )
+        }
         // A code object is a reference type: its identity is its id, exactly
         // as its `.WHICH` (`Block|16`) reports. The text fallback below renders
         // every Block alike, so two different closures collided as one

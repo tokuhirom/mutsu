@@ -4,7 +4,7 @@ use Test;
 # A variable operand is passed as its container: a later operand that writes the
 # variable is evaluated before the callee or the operator reads it.
 
-plan 40;
+plan 57;
 
 my $n;
 sub f { $n = 5; 1 }
@@ -59,6 +59,25 @@ class C {
 }
 is C.new.args, '2 5', 'an attribute argument';
 is C.new.sum, 7, 'an attribute operand';
+
+# Expressions that hand out the variable's container (#23342).
+{ my $x = 1; is pair($x.item, ($x = 2)), '2 2', '.item' }
+{ my $x = 1; is pair($($x), ($x = 2)), '2 2', '$(...)' }
+{ my $x = 1; is pair((1 ?? $x !! 0), ($x = 2)), '2 2', '?? !!' }
+{ my $x = 1; is pair(($x = 3), ($x = 4)), '4 4', 'an assignment' }
+{ my $x = 1; is ($x = 3) + ($x = 4), 8, 'an assignment as an operand' }
+{ my $x = 1; is pair(($x += 1), ($x += 1)), '3 3', 'a compound assignment' }
+{ my $x = 5; is pair(++$x, ++$x), '6 7', 'a prefix increment answers a value' }
+{ my $x = 5; is pair($x++, $x++), '5 6', 'so does a postfix one' }
+{ my $x = 1; is ($x xx ($x = 3)).Str, '3 3 3', 'xx' }
+is reset({ ($n Z f()).Str }), '5 1', 'Z';
+is reset({ ($n X f()).Str }), '5 1', 'X';
+is reset({ ($n Z+ f()).Str }), '6', 'Z+';
+is reset({ ($n Z f() Z 7).Str }), '5 1 7', 'a chain of Z';
+is reset({ $n R- f() }), -4, 'R-';
+{ my @a = 1, 2; my $at = 0; is pair(@a[$at + 1], (@a[1] = 9)), '9 9', 'a computed subscript' }
+{ my @a = [1, 2],; is pair(@a[0][1], (@a[0][1] = 7)), '7 7', 'a nested element' }
+{ my @a = 1, 2; is pair(@a[0, 1], (@a[0] = 5)), '5 2 5', 'a slice' }
 
 # The callee can still write the variable.
 { my $x = 1; my sub inc($a is rw, $b) { $a = $a + 10; $b }; is inc($x, ++$x), 2, 'an "is rw" argument'; is $x, 12, '... is the variable' }
