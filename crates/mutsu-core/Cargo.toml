@@ -6,8 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository = "https://github.com/tokuhirom/mutsu"
-# The sources and the license only (ADR-22524 D8).
-include = ["/src/**/*", "/LICENSE"]
+# The sources, the Raku files they embed and the license only (ADR-22524 D8).
+include = ["/src/**/*", "/bundled/**/*.rakumod", "/bundled/Rakudo-Core/LICENSE", "/LICENSE"]
 
 [features]
 default = []

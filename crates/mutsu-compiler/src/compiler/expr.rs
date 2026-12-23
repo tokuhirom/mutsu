@@ -64,11 +64,7 @@ impl Compiler {
         } else {
             false
         };
-        if let Expr::MethodCall { name, .. } = expr
-            && name.with_str(crate::opcode::compiles_in_caller_scope)
-        {
-            self.note_eval_scope_names();
-        }
+        self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
         self.compile_expr_inner(expr);
