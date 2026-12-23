@@ -491,7 +491,13 @@ impl Interpreter {
         // An object-hash attribute (`%.a{Str:D}`) carries its declared type as
         // `ValueType{KeyType}`; the element type is the value part, and the key
         // part is tagged onto the container as the key constraint.
-        let value = self.converted_attr_contents(owner, attr_name, sigil, elem_type, value)?;
+        // The conversion builds a new container; the `is default` value the
+        // attribute's one was given stays with it.
+        let default = self.container_default(&value);
+        let mut value = self.converted_attr_contents(owner, attr_name, sigil, elem_type, value)?;
+        if let Some(default) = default {
+            value = self.tag_container_default(value, default);
+        }
         let (elem_type, key_type) = crate::runtime::types::split_object_hash_constraint(elem_type);
         // Assigning an object hash to an ordinary `%` attribute stringifies
         // its keys.  A typed source hash may already store `.WHICH` keys (for
