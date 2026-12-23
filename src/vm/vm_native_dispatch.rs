@@ -448,7 +448,10 @@ impl Interpreter {
         // elements, so the exemption is exactly the one-Seq-argument shape.
         let list_is_noop =
             args.len() == 1 && args[0].is_seq_value() && name_sym.with_str(|s| s == "list");
-        if !list_is_noop && let Err(e) = self.reify_map_grep_seq_args(args) {
+        if !list_is_noop
+            && !name_sym.with_str(Self::forwards_to_next_candidate)
+            && let Err(e) = self.reify_map_grep_seq_args(args)
+        {
             return Some(Err(e));
         }
         if let Some(result) = self.try_native_attribute_trait(name_sym.as_str(), args) {

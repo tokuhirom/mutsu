@@ -513,6 +513,11 @@ impl Interpreter {
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
+        // A lazy sequence (`1, *+1 ... 4`) is cached as its List view, which
+        // pulls what the callee reads.
+        if let ValueView::LazyList(list) = value.view() {
+            return Ok(Value::lazy_list(crate::gc::Gc::new(list.with_list_context())));
+        }
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
             ValueView::Instance { class_name, .. } => {
@@ -646,7 +651,9 @@ impl Interpreter {
         let mut bound_from_seq: Option<Value> = None;
         let seq_list_array_context = if pd.name.starts_with('@') {
             if let ValueView::LazyList(list) = value.view()
-                && (list.is_genuinely_lazy() || list.is_from_gather())
+                && (list.is_genuinely_lazy()
+                    || list.is_from_gather()
+                    || value_type_name(&value) == "Seq")
             {
                 let list = list.with_list_context();
                 bound_from_seq = Some(value.clone());
