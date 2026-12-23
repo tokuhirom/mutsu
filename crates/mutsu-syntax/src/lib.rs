@@ -102,6 +102,8 @@ pub mod raku_text;
 #[doc(hidden)]
 pub mod rakuast;
 #[doc(hidden)]
+pub mod rational_float;
+#[doc(hidden)]
 pub mod regex_code_nested;
 #[doc(hidden)]
 pub mod regex_named_lookup;
@@ -133,7 +135,6 @@ pub mod standalone_host;
 pub mod static_str_set;
 #[doc(hidden)]
 pub mod str_scan;
-#[doc(hidden)]
 pub mod symbol;
 #[doc(hidden)]
 pub mod symbol_serde;

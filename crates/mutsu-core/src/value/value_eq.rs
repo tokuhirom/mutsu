@@ -92,7 +92,7 @@ impl PartialEq for Value {
                 if d.is_zero() {
                     return false;
                 }
-                (n.to_f64().unwrap_or(0.0) / d.to_f64().unwrap_or(1.0)) == f
+                crate::value::bigrat_to_f64(n, d) == f
             }
             (ValueView::Complex(r1, i1), ValueView::Complex(r2, i2)) => {
                 let f_eq = |a: f64, b: f64| (a.is_nan() && b.is_nan()) || a == b;
@@ -112,9 +112,7 @@ impl PartialEq for Value {
             }
             (ValueView::Complex(r, i), ValueView::BigRat(n, d))
             | (ValueView::BigRat(n, d), ValueView::Complex(r, i)) => {
-                !d.is_zero()
-                    && i == 0.0
-                    && r == (n.to_f64().unwrap_or(0.0) / d.to_f64().unwrap_or(1.0))
+                !d.is_zero() && i == 0.0 && r == crate::value::bigrat_to_f64(n, d)
             }
             (ValueView::FatRat(a1, b1), ValueView::FatRat(a2, b2)) => a1 == a2 && b1 == b2,
             (ValueView::Set(a, _), ValueView::Set(b, _)) => *a == *b,
