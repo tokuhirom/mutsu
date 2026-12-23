@@ -132,6 +132,8 @@ is @named.^name, 'Array[Str(Any)]', 'a variable names its element type in full';
     my class Aliased { has Alias $.i }
     is Aliased.new.i, 0, 'an attribute of an aliased native type starts at zero';
     is Aliased.bless.i, 0, 'and through bless';
+    my class WithBuild { has Alias $.i; submethod BUILD { } }
+    is WithBuild.new.i, 0, 'and in a class with a BUILD';
     is Aliased.new(i => 3).i, 3, 'it takes an integer';
     dies-ok { Aliased.new(i => Int) }, 'and refuses a type object';
 }

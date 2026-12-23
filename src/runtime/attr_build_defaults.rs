@@ -324,9 +324,10 @@ impl Interpreter {
                 // What the closure returns is the container, a SetHash included.
                 crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
             } else if d.default_is_seed
-                && attr_type_constraints
-                    .get(&d.name)
-                    .is_some_and(|tc| self.package_type_spelling(tc).is_some())
+                && attr_type_constraints.get(&d.name).is_some_and(|tc| {
+                    super::methods_object::native_scalar_default(tc).is_some()
+                        || self.package_type_spelling(tc).is_some()
+                })
             {
                 // Evaluating the seed's spelling could name a caller's lexical
                 // type (#23111).
