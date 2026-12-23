@@ -2240,9 +2240,6 @@ pub struct Compiler {
     /// The chunk is the body of an inline map/grep callback on the implicit
     /// topic, which only what it is an element of names.
     pub(super) inline_callback_topic: bool,
-    /// The element a `for` loop's source temporary was read from (`for @a[0]`),
-    /// as `interpolation_part_name` spells it.
-    pub(super) loop_element_names: std::collections::HashMap<String, Symbol>,
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
@@ -2665,7 +2662,6 @@ impl Compiler {
             prebound_placeholder_params: std::collections::HashSet::new(),
             inline_callback_params: std::collections::HashSet::new(),
             inline_callback_topic: false,
-            loop_element_names: std::collections::HashMap::new(),
             with_element_source_capture: None,
             with_element_tag_pending: false,
             last_source_line: None,

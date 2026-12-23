@@ -383,6 +383,11 @@ impl Interpreter {
         // A Failure key is read here as on the plain subscript: a block's
         // tail `{ %h{$f} }` and a `:=` of `%h{$f}` throw too (#21140).
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
+        let index = if is_positional {
+            self.itemized_as_single_subscript(index, true)?
+        } else {
+            index
+        };
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
@@ -421,6 +426,14 @@ impl Interpreter {
             // An Array carrying a `postcircumfix:<[ ]>` candidate that accepts
             // this slice (an imported `CArray` one) is subscripted by that
             // routine, as the plain read does, not bound cell by cell (#16546).
+            if raw_list_elem
+                && terminal
+                && !is_positional
+                && let Some(cells) = hash_slice_cells(&resolved, &index)
+            {
+                self.stack.push(Value::array(cells).with_bound_slice_flag());
+                return Ok(());
+            }
             if !matches!(resolved.view(), ValueView::Array(..))
                 || (is_positional
                     && self.dispatch.lexical_postcircumfix_in_scope()
@@ -4544,4 +4557,29 @@ fn stash_symbols(target: &Value) -> Option<Value> {
         return None;
     }
     attributes.as_map().get("symbols").cloned()
+}
+
+/// The containers a slice of a plain mutable hash by a flat list of keys
+/// selects, the deferred token of each missing one included, or `None` for
+/// any other receiver or subscript.
+// Cost: O(k), k = keys.
+fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
+    let ValueView::Hash(map) = hash.view() else {
+        return None;
+    };
+    if map.key_type.is_some() || hash.is_immutable_map() {
+        return None;
+    }
+    let ValueView::Array(keys, _) = index.view() else {
+        return None;
+    };
+    keys.iter()
+        .map(|key| {
+            let key = key.deref_container();
+            if !matches!(key.view(), ValueView::Str(_) | ValueView::Int(_)) {
+                return None;
+            }
+            hash.hash_slot_ref(&Value::hash_key_encode(&key), true)
+        })
+        .collect()
 }

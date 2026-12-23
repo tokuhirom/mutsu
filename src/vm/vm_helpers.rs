@@ -524,7 +524,10 @@ fn alias_target_name(v: &Value) -> Option<String> {
 pub(super) fn clear_aggregate_cell(cell: &crate::gc::Gc<crate::value::ContainerCell>) {
     let mut guard = cell.lock().unwrap();
     if (*guard)
-        .with_array_mut(|arc, _| crate::gc::Gc::make_mut(arc).clear_items())
+        .with_array_mut(|arc, _| {
+            super::vm_for_source_detach::hand_over_before_clear(arc);
+            crate::gc::Gc::make_mut(arc).clear_items()
+        })
         .is_none()
         && (*guard)
             .with_hash_mut(|arc| crate::gc::Gc::make_mut(arc).map.clear())

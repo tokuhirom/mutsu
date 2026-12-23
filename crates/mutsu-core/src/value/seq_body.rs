@@ -444,7 +444,7 @@ impl SeqBody {
         bare_values: bool,
     ) -> Arc<Self> {
         let pure = matches!(source, SeqSource::Pure(_));
-        Arc::new(SeqBody {
+        let body = Arc::new(SeqBody {
             core: Arc::new(SeqCore {
                 which_id: crate::value::which_id::WhichId::default(),
                 gens: generations::Generations::empty(),
@@ -465,7 +465,9 @@ impl SeqBody {
                 pure_pending: std::sync::atomic::AtomicBool::new(pure),
             }),
             view: SeqView::Seq,
-        })
+        });
+        live_lists::register(&body.core);
+        body
     }
 
     /// A second handle over the SAME reification/consumption core, presenting
