@@ -26,8 +26,9 @@ pub(super) fn value_type(value: &Item) -> Option<&'static str> {
 }
 
 /// `sub f(<1+2i>)` and other scalar literal parameters have no target, and
-/// carry the literal's Raku type and value.
-// Cost: O(1).
+/// carry the literal's Raku type and value, with the default and the `where`
+/// clause that may follow it (`1 where 1`, `1 = 1`).
+// Cost: O(n), n = size of the default and the constraint.
 pub(super) fn view_node(
     names: &NameScope,
     pd: &ParamDef,
@@ -39,17 +40,28 @@ pub(super) fn view_node(
     let inferred =
         value_type(value).ok_or_else(|| unsupported("literal-value parameter of another kind"))?;
     let type_name = pd.type_constraint.as_deref().unwrap_or(inferred);
+    let mut fields = vec![node_field(Some("type"), build_type_node(names, type_name)?)];
+    match &pd.default {
+        Some(default) => fields.push(node_field(
+            Some("default"),
+            super::view::view_expr(names, default)?,
+        )),
+        None => fields.push(RakuAstField {
+            name: Some("optional"),
+            value: RakuAstFieldValue::Node(Item::truth(false)),
+        }),
+    }
+    if let Some(constraint) = &pd.where_constraint {
+        fields.push(node_field(
+            Some("where"),
+            super::view::view_expr(names, constraint)?,
+        ));
+    }
+    fields.push(leaf_field(Some("value"), value.clone()));
     Ok(RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::Parameter,
-        fields: vec![
-            node_field(Some("type"), build_type_node(names, type_name)?),
-            RakuAstField {
-                name: Some("optional"),
-                value: RakuAstFieldValue::Node(Item::truth(false)),
-            },
-            leaf_field(Some("value"), value.clone()),
-        ],
+        fields,
     })
 }
 

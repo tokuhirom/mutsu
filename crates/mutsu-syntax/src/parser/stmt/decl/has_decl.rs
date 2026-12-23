@@ -15,15 +15,15 @@ use crate::symbol::Symbol;
 
 use super::super::sub::parse_type_constraint_expr;
 
-/// Parse parenthesized list form of `has`: `has ($a, $.b, $!c)` or
-/// `has Int ($a, $.b, $!c)`.
+/// Parse parenthesized list form of `has`: `has ($a, $.b, $!c)`,
+/// `has Int ($a, $.b, $!c)` or `has (Int $!a, Str $.b is default("x") = "y")`.
+/// Each member is an attribute declaration of its own, without the `has`.
 /// Builds the typed `ParsedStmt::AttributeGroup` over the listed `HasDecl` statements.
-fn has_decl_list(
-    input: &str,
-    type_constraint: Option<String>,
-    type_smiley: Option<String>,
+fn has_decl_list<'a>(
+    input: &'a str,
+    group_type: Option<(String, Option<String>)>,
     is_embedded: bool,
-) -> PResult<'_, Stmt> {
+) -> PResult<'a, Stmt> {
     let (mut rest, _) = parse_char(input, '(')?;
     let mut stmts = Vec::new();
     // Where each attribute's name is written, for the worries about its traits.
@@ -31,91 +31,19 @@ fn has_decl_list(
     loop {
         let (r, _) = ws(rest)?;
         rest = r;
-        if rest.starts_with(')') {
-            rest = &rest[1..];
+        if let Some(after) = rest.strip_prefix(')') {
+            rest = after;
             break;
         }
+        let (r, member) = attribute(rest, rest, is_embedded, Place::Member(group_type.as_ref()))?;
         declared.push(rest);
-        // Parse sigil
-        let sigil = rest.as_bytes().first().copied().unwrap_or(0);
-        if sigil != b'$' && sigil != b'@' && sigil != b'%' {
-            return Err(PError::expected("sigil ($, @, %) in has list"));
-        }
-        rest = &rest[1..];
-        // Parse optional twigil (. or !)
-        let (r, is_public, is_alias) = if let Some(stripped) = rest.strip_prefix('.') {
-            (stripped, true, false)
-        } else if let Some(stripped) = rest.strip_prefix('!') {
-            (stripped, false, false)
-        } else {
-            (rest, false, true)
+        stmts.push(member);
+        let (r, _) = ws(r)?;
+        rest = match r.strip_prefix(',') {
+            Some(after) => after,
+            None if r.starts_with(')') => r,
+            None => return Err(PError::expected_at("',' or ')' in has list", r)),
         };
-        rest = r;
-        // Parse name
-        let (r, name) = crate::parser::primary::var::parse_ident_with_hyphens(rest)?;
-        let name = name.to_string();
-        rest = r;
-        // Optional per-attribute default (`$.tf-x = 0.0`). Rakudo parses but
-        // ignores it for the parenthesized list form: `.tf-x` reads back as
-        // the declared type object, not `0.0` (PDF::Content::Ops's
-        // `has Numeric ($.tf-x = 0.0, $.tf-y = 0.0) is rw;`). Parse and
-        // discard it so the source consumes correctly, rather than falling
-        // through to "Two terms in a row" on the `=`.
-        let (r, _) = ws(rest)?;
-        if r.starts_with('=') && !r.starts_with("==") {
-            let (r, _) = ws(&r[1..])?;
-            let (r, _discarded_default) = expression(r)?;
-            let (r, _) = ws(r)?;
-            rest = r;
-        }
-        // Auto-default: a typed scalar attribute with no *applied* initializer
-        // (the parsed-and-discarded `= EXPR` above counts as none) reads back
-        // as its declared type's own type object, same as the single-attribute
-        // form (`has Int $.x` -> `(Int)`).
-        let default = if sigil == b'$' {
-            type_constraint.as_deref().map(auto_default_expr_for_type)
-        } else {
-            None
-        };
-        let default_is_seed = default.is_some();
-        stmts.push(Stmt::HasDecl {
-            name: Symbol::intern(&name),
-            is_public,
-            default,
-            handles: Vec::new(),
-            handles_terms: Vec::new(),
-            is_rw: false,
-            is_readonly: false,
-            type_constraint: type_constraint.clone(),
-            hash_key_type: None,
-            hash_key_type_expr: None,
-            type_smiley: type_smiley.clone(),
-            is_required: None,
-            required_reason: None,
-            sigil: sigil as char,
-            where_constraint: None,
-            is_alias,
-            is_embedded,
-            is_our: false,
-            is_my: false,
-            is_default: None,
-            is_type: None,
-            deprecated_message: None,
-            is_built: None,
-            unknown_traits: Vec::new(),
-            // `has @.x := ...` is refused outright, so a `has` declaration's
-            // initializer is always an assignment.
-            default_is_bind: false,
-            default_is_seed,
-            default_is_trait: false,
-            trait_order: Vec::new(),
-        });
-        let (r, _) = ws(rest)?;
-        rest = r;
-        // Expect comma or closing paren
-        if rest.starts_with(',') {
-            rest = &rest[1..];
-        }
     }
     let (mut rest, _) = ws(rest)?;
 
@@ -159,7 +87,8 @@ fn has_decl_list(
                 let (r, _) = ws(r)?;
                 if let Some(inner) = r.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
-                    let (inner, default_expr) = expression(inner)?;
+                    let (inner, default_expr) =
+                        crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')
@@ -199,7 +128,13 @@ fn has_decl_list(
     Ok((
         rest,
         crate::parser::stmt::control::parsed_block::finish_total(
-            crate::ast::parsed::ParsedStmt::AttributeGroup(stmts),
+            crate::ast::parsed::ParsedStmt::AttributeGroup {
+                common_type: group_type.map(|(name, smiley)| match smiley {
+                    Some(smiley) => format!("{name}:{smiley}"),
+                    None => name,
+                }),
+                members: stmts,
+            },
         ),
     ))
 }
@@ -403,15 +338,11 @@ fn is_native_scalar_type(type_constraint: &str) -> bool {
 
 /// Parse `has` attribute declaration.
 pub(in crate::parser::stmt) fn has_decl(input: &str) -> PResult<'_, Stmt> {
-    if super::has_tail::is_term_at(input) {
-        return has_decl_as(input, true);
-    }
-    has_decl_as(input, false)
-}
-
-/// [`has_decl`]; with `term`, the declaration alone, as the leading operand of
-/// an expression: neither a modifier nor the terminator is read.
-fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
+    let place = if super::has_tail::is_term_at(input) {
+        Place::Term
+    } else {
+        Place::Statement
+    };
     // `HAS` is NativeCall's *embedded* attribute declarator: the same
     // declaration syntax as `has`, but the member's storage is inlined into the
     // enclosing `is repr('CStruct')` class instead of being a pointer to it
@@ -447,22 +378,43 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
     // type constraint such as `has Int ($a, $.b)`.
     // This desugars into a Block containing multiple HasDecl statements.
     if rest.starts_with('(') {
-        return has_decl_list(rest, None, None, is_embedded);
+        return has_decl_list(rest, None, is_embedded);
     }
+    attribute(input, rest, is_embedded, place)
+}
+
+/// What an attribute declaration is written as.
+#[derive(Clone, Copy)]
+enum Place<'t> {
+    /// A statement: a modifier and the terminator belong to it.
+    Statement,
+    /// The leading operand of an expression: the declaration alone.
+    Term,
+    /// A member of a parenthesized list (`has Int ($.a, $.b)`), with the
+    /// list's type and its smiley: the next comma ends it.
+    Member(Option<&'t (String, Option<String>)>),
+}
+
+/// One attribute declaration from its type on: `rest` follows the declarator,
+/// which starts at `input`.
+fn attribute<'a>(
+    input: &'a str,
+    rest: &'a str,
+    is_embedded: bool,
+    place: Place<'_>,
+) -> PResult<'a, Stmt> {
+    let term = !matches!(place, Place::Statement);
+    let member = matches!(place, Place::Member(_));
 
     // Optional type constraint.
-    let (rest, mut type_constraint, type_smiley) = {
+    let (rest, type_constraint, type_smiley) = {
         let saved = rest;
         if let Some((r, tc)) = parse_decl_type_constraint(rest) {
             let (r2, _) = ws(r)?;
-            if r2.starts_with("method") || r2.starts_with("submethod") {
+            if !member && (r2.starts_with("method") || r2.starts_with("submethod")) {
                 return has_type_method_decl(r2, &tc);
             }
-            if r2.starts_with('(')
-                || r2.starts_with('$')
-                || r2.starts_with('@')
-                || r2.starts_with('%')
-            {
+            if (r2.starts_with('(') && !member) || r2.starts_with(['$', '@', '%', '&']) {
                 // Extract smiley suffix and strip it for the type_constraint name
                 let (base, smiley) = if let Some(b) = tc.strip_suffix(":D") {
                     (b.to_string(), Some("D".to_string()))
@@ -474,7 +426,7 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
                     (tc, None)
                 };
                 if r2.starts_with('(') {
-                    return has_decl_list(r2, Some(base), smiley, is_embedded);
+                    return has_decl_list(r2, Some((base, smiley)), is_embedded);
                 }
                 (r2, Some(base), smiley)
             } else {
@@ -484,6 +436,18 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
             (saved, None, None)
         }
     };
+    // A member of a typed list has the list's type (rakudo refuses its own).
+    let (type_constraint, type_smiley) = match (place, type_constraint) {
+        (Place::Member(Some((name, _))), Some(own)) => {
+            return Err(PError::fatal_at(
+                format!("{own} not allowed here; variable list already declared with type {name}"),
+                rest,
+            ));
+        }
+        (Place::Member(Some((name, smiley))), None) => (Some(name.clone()), smiley.clone()),
+        (_, own) => (own, type_smiley),
+    };
+    let mut type_constraint = type_constraint;
     let mut hash_key_type: Option<String> = None;
     let mut hash_key_type_expr = None;
 
@@ -658,7 +622,8 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
                 let (r_ws, _) = ws(r)?;
                 if let Some(inner) = r_ws.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
-                    let (inner, default_expr) = expression(inner)?;
+                    let (inner, default_expr) =
+                        crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')
@@ -1078,7 +1043,7 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
         // comma have to be re-lifted over the split elements
         // (`has @.a = 1, 2 ... 6`).
         let (rws, _) = ws(rest)?;
-        if (sigil == b'@' || sigil == b'%') && rws.starts_with(',') {
+        if !member && (sigil == b'@' || sigil == b'%') && rws.starts_with(',') {
             let mut items = vec![expr];
             let mut r = rws;
             let mut trailing_comma = false;
@@ -1445,7 +1410,10 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
     let mut stmts = match tail {
         // A parse that keeps the written nodes holds the nested group as one.
         Some(Stmt::Ast(node)) => match *node {
-            crate::ast::parsed::ParsedStmt::AttributeGroup(attributes)
+            crate::ast::parsed::ParsedStmt::AttributeGroup {
+                members: attributes,
+                ..
+            }
             | crate::ast::parsed::ParsedStmt::AttributeColonArglist(attributes) => attributes,
             other => vec![Stmt::Ast(Box::new(other))],
         },

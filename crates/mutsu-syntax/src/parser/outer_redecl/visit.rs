@@ -188,7 +188,7 @@ impl VisitMut for Ctx {
                     | ParsedStmt::PackageHeader { .. }
                     | ParsedStmt::TempDecl(_)
                     | ParsedStmt::CommaDecls(_)
-                    | ParsedStmt::AttributeGroup(_)
+                    | ParsedStmt::AttributeGroup { .. }
                     | ParsedStmt::AttributeColonArglist(_)
                     | ParsedStmt::MethodAssignDecl(_)
             | ParsedStmt::SignatureBind { .. }

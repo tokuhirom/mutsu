@@ -12,11 +12,16 @@ pub fn syntax_exception(class_name: &str, message: impl Into<String>) -> PError 
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
+/// What rakudo says about a prefix that looks as if it took the whole range.
+// Cost: O(1).
+fn precedence_range_message(action: &str) -> String {
+    format!(
+        "To {action} a range, parenthesize the whole range.\n(Or parenthesize the whole endpoint expression, if you meant that.)"
+    )
+}
+
 pub fn worry_precedence_range(action: &str) -> PError {
-    let message = format!(
-        "To {} a range, parenthesize the whole range.\n(Or parenthesize the whole endpoint expression, if you meant that.)",
-        action
-    );
+    let message = precedence_range_message(action);
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",
@@ -37,14 +42,29 @@ pub fn worry_precedence_range(action: &str) -> PError {
 /// (not parenthesized), which creates a precedence ambiguity warning.
 /// We check the original input text rather than the AST because parentheses
 /// are transparent in the AST (`(|4)` and `|4` produce the same tree).
+/// It is a worry of the compilation, an error only under `use fatal`.
+// Cost: O(l), l = the length of the line.
 pub fn check_range_precedence_worry(input: &str) -> Result<(), PError> {
     let trimmed = input.trim_start();
-    if trimmed.starts_with('|') && !trimmed.starts_with("|(") {
-        return Err(worry_precedence_range("apply a Slip flattener to"));
+    let action = if trimmed.starts_with('|') && !trimmed.starts_with("|(") {
+        "apply a Slip flattener to"
+    } else if trimmed.starts_with('~') && !trimmed.starts_with("~(") {
+        "stringify"
+    } else {
+        return Ok(());
+    };
+    if crate::parser::stmt::simple::fatal_pragma() {
+        return Err(worry_precedence_range(action));
     }
-    if trimmed.starts_with('~') && !trimmed.starts_with("~(") {
-        return Err(worry_precedence_range("stringify"));
+    if crate::parser::stmt::simple::worries_suppressed() {
+        return Ok(());
     }
+    let at = crate::parser::primary::source_span(trimmed, trimmed).from;
+    crate::parser::add_parse_worry(
+        precedence_range_message(action).replace('\n', "\n    "),
+        crate::parser::primary::current_line_number(trimmed),
+        crate::parser::primary::span_text::here_pointer(at),
+    );
     Ok(())
 }
 

@@ -1581,13 +1581,30 @@ impl Interpreter {
                     && let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx)
                     && matches!(
                         items.get(i).map(Value::view),
-                        Some(ValueView::Scalar(_) | ValueView::ContainerRef(_))
+                        Some(
+                            ValueView::Scalar(_)
+                                | ValueView::ContainerRef(_)
+                                | ValueView::HashEntryRef { .. }
+                        )
                     ) {
                     Some((items.clone(), i, kind))
                 } else {
                     None
                 };
                 if let Some((items, i, kind)) = list_container_hit {
+                    // The deferred token of a missing element (`my \x = @a[1, 2];
+                    // x[0] = 5`), bare or in a cell: the write creates it.
+                    let token = items.get(i).and_then(|slot| match slot.view() {
+                        ValueView::HashEntryRef { .. } => Some(slot.clone()),
+                        ValueView::ContainerRef(cell) => Some(cell.load())
+                            .filter(|held| matches!(held.view(), ValueView::HashEntryRef { .. })),
+                        _ => None,
+                    });
+                    if let Some(token) = token {
+                        token.hash_entry_write(val.clone());
+                        self.stack.push(val);
+                        return Ok(());
+                    }
                     // Write through the element's container in place.
                     // SAFETY: aliased in-place mutation of a shared list backing;
                     // see `gc_contents_mut`. No borrow into the items is live

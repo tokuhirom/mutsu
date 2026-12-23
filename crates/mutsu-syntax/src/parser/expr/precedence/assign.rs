@@ -7,7 +7,13 @@ pub fn build_compound_assign_target_expr(target: Expr, op_name: &str, value: Exp
         return assign_to_target_expr(target, value);
     }
     let Some(op) = compound_assign_op_from_name(op_name) else {
-        return assignment_ro_expr(target, value);
+        // `$b R(+)= $d`: an operator only a routine implements.
+        return crate::rakuast::compound::expansion::build_custom_compound_assign_expr(
+            target.clone(),
+            op_name.to_string(),
+            value.clone(),
+        )
+        .unwrap_or_else(|_| assignment_ro_expr(target, value));
     };
     // Bare `* op= value` curries to a WhateverCode that mutates its topic,
     // i.e. `{ $_ op= value }`. Used for e.g. `@a.map(* *= 2)`.
@@ -294,7 +300,7 @@ pub fn parse_assignment_rhs_mode(input: &str, mode: ExprMode) -> PResult<'_, Exp
     loop {
         let (r2, _) = parse_char(cursor, ',')?;
         let (r2, _) = ws(r2)?;
-        if r2.is_empty() || r2.starts_with(';') || r2.starts_with('}') || r2.starts_with(')') {
+        if r2.is_empty() || r2.starts_with(';') || r2.starts_with(['}', ')', ']']) {
             return Ok((r2, finalize_assignment_rhs_list(items)));
         }
         let (r3, next) = list_infix_top(r2, mode)?;

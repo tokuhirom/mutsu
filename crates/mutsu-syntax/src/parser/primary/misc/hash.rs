@@ -121,16 +121,11 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
                 positional = true;
                 continue;
             }
+            // `{ a => 1, p }`: a word alone is a term (a call, a type), as it
+            // is in any other list.
             if after_key.starts_with([',', ';', '}']) || after_key.is_empty() {
-                pending_key = Some(key);
-                let (r_key, _) = ws_inner(r_key);
-                if let Some(stripped) = r_key.strip_prefix(',') {
-                    rest = stripped;
-                } else if let Some(stripped) = r_key.strip_prefix(';') {
-                    rest = stripped;
-                } else {
-                    rest = r_key;
-                }
+                spread_args.extend(hash_args_from_pairs(std::mem::take(&mut pairs)));
+                positional = true;
                 continue;
             }
         }

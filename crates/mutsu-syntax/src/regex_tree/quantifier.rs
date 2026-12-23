@@ -135,6 +135,50 @@ impl Parser {
     // Cost: O(k), k = length of the quantifier.
     pub(super) fn parse_quantifier(&mut self) -> Option<RegexQuantifier> {
         let start = self.pos;
+        let quantifier = self.parse_inner_quantifier()?;
+        // A second quantifier character (`+*`, `?+`), or a modifier written
+        // twice (`+:?`), is a spelling the tree has no node for. Leave it
+        // unconsumed so the whole tree declines: taking only the first `*`
+        // let an aliased atom's `$<a>=x**2` become `(x*)*` then a literal `2`
+        // (#9198).
+        if self.chars.get(self.pos).is_some_and(|next| {
+            matches!(next, '*' | '+' | '?' | '!' | ':')
+                && !(matches!(&quantifier.kind, QuantifierKind::Block(_)) && *next == ':')
+        }) {
+            self.pos = start;
+            return None;
+        }
+        Some(quantifier)
+    }
+
+    /// [`Self::parse_inner_quantifier`], reading a `**` with no range after it
+    /// as the atom's `*` and the capture's.
+    // Cost: O(k), k = length of the quantifier.
+    pub(super) fn parse_alias_quantifier(&mut self) -> Option<RegexQuantifier> {
+        if let Some(quantifier) = self.parse_inner_quantifier() {
+            return Some(quantifier);
+        }
+        let stars = self.chars[self.pos..].starts_with(&['*', '*'])
+            && self.chars[self.pos + 2..]
+                .iter()
+                .find(|c| !c.is_whitespace())
+                .is_some_and(|c| *c == '$');
+        stars.then(|| {
+            self.pos += 1;
+            RegexQuantifier {
+                kind: QuantifierKind::ZeroOrMore,
+                backtrack: None,
+                separator: None,
+            }
+        })
+    }
+
+    /// The quantifier of an aliased atom, which the capture may be quantified
+    /// after: `$<x>=a ** 2?` is `[$<x>=[a ** 2]]?`, and `$<x>=a ** $n` is
+    /// `[$<x>=[a*]]*` followed by `$n` (#23182).
+    // Cost: O(k), k = length of the quantifier.
+    pub(super) fn parse_inner_quantifier(&mut self) -> Option<RegexQuantifier> {
+        let start = self.pos;
         let mut range_backtrack = None;
         let kind = match self.chars.get(self.pos).copied()? {
             // A range takes its modifier before the range (`**?2..5`).
@@ -174,18 +218,6 @@ impl Parser {
         } else {
             self.parse_backtrack()
         };
-        // A second quantifier character (`+*`, `?+`), or a modifier written
-        // twice (`+:?`), is a spelling the tree has no node for. Leave it
-        // unconsumed so the whole tree declines: taking only the first `*`
-        // let an aliased atom's `$<a>=x**2` become `(x*)*` then a literal `2`
-        // (#9198).
-        if self.chars.get(self.pos).is_some_and(|next| {
-            matches!(next, '*' | '+' | '?' | '!' | ':')
-                && !(matches!(&kind, QuantifierKind::Block(_)) && *next == ':')
-        }) {
-            self.pos = start;
-            return None;
-        }
         Some(RegexQuantifier {
             kind,
             backtrack,
@@ -294,13 +326,18 @@ impl Parser {
             self.pos = start;
             return None;
         };
-        // The separator may itself be quantified (`<w>+ % \s+`), though not
-        // separated again.
-        if let Some(quantifier) = self.parse_quantifier() {
-            node = RegexNode::Quantified {
-                atom: Box::new(node),
-                quantifier,
-            };
+        // The separator may itself be quantified (`<w>+ % \s+`, `a+ % "," *`),
+        // though not separated again.
+        let after_atom = self.pos;
+        self.skip_whitespace();
+        let spaced =
+            self.pos != after_atom && matches!(self.chars.get(self.pos), Some('*' | '+' | '?'));
+        if !spaced {
+            self.pos = after_atom;
+        }
+        match self.parse_quantifier() {
+            Some(quantifier) => node = super::quantified(node, quantifier, spaced),
+            None => self.pos = after_atom,
         }
         let before = self.pos;
         self.skip_whitespace();

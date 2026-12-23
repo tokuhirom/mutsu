@@ -261,10 +261,11 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 // A closing bracket never opens a quote construct: `k(s)` is a
                 // call argument named `s`, not `s)...)` (#17176).
                 && !matches!(open_ch, ')' | ']' | '}')
-            && !delim_is_identifier_continuation(spec);
+            && (had_ws || !delim_is_identifier_continuation(spec));
         // Don't treat `rx.method` as a regex with a `.` delimiter when the `.`
         // is followed by an identifier (a method call on a bare `rx`).
-        let looks_like_method = open_ch == '.'
+        let looks_like_method = !had_ws
+            && open_ch == '.'
             && spec.len() > 2
             && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
             && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
@@ -428,8 +429,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
-                && !delim_is_identifier_continuation(spec);
-            let looks_like_method = open_ch == '.'
+                && (had_ws || !delim_is_identifier_continuation(spec));
+            let looks_like_method = !had_ws
+                && open_ch == '.'
                 && spec.len() > 2
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
@@ -517,7 +519,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         };
         // Allow whitespace between adverbs and delimiter (e.g. s:Perl5 /pattern/)
         let pre_ws_len = spec.len();
-        let spec = if has_adverbs { ws(spec)?.0 } else { spec };
+        let spec = ws(spec)?.0;
         let had_ws = spec.len() != pre_ws_len;
         if let Some(open_ch) = spec.chars().next() {
             // `(` is only a delimiter after whitespace (`s(a)` is a call).
@@ -530,10 +532,11 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
-                && !delim_is_identifier_continuation(spec);
+                && (had_ws || !delim_is_identifier_continuation(spec));
             // Don't treat s.identifier as substitution when the identifier is 2+ chars
             // (likely a method call on bare 's'). Single-char like s.a.b. is still valid regex.
-            let looks_like_method = open_ch == '.'
+            let looks_like_method = !had_ws
+                && open_ch == '.'
                 && spec.len() > 2
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
@@ -663,12 +666,11 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     // A declared `S` is handled by the `quote_lang_shadowed` check at the top of
     // this function.
     if let Some(after_s) = input.strip_prefix('S') {
-        let had_adverbs = starts_with_adverb(after_s);
         let (spec, adverbs) = parse_match_adverbs(after_s, "S")?;
         // Allow whitespace between adverbs and the delimiter (e.g.
         // `S:g /pattern/replacement/`), mirroring the lowercase `s` parser.
         let pre_ws_len = spec.len();
-        let spec = if had_adverbs { ws(spec)?.0 } else { spec };
+        let spec = ws(spec)?.0;
         let had_ws = spec.len() != pre_ws_len;
         if let Some(open_ch) = spec.chars().next() {
             // `(` is only a delimiter after whitespace (`S(a)` is a call).
@@ -681,8 +683,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
-                && !delim_is_identifier_continuation(spec);
-            let looks_like_method = open_ch == '.'
+                && (had_ws || !delim_is_identifier_continuation(spec));
+            let looks_like_method = !had_ws
+                && open_ch == '.'
                 && spec.len() > 2
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
@@ -904,7 +907,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
-                && !delim_is_identifier_continuation(spec);
+                && (had_ws || !delim_is_identifier_continuation(spec));
             if is_delim {
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
@@ -1095,6 +1098,12 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
                 form: Default::default(),
             },
         ));
+    }
+    // `.&$c`, `.&(...)`: a callable value applied to the topic, which the
+    // postfix loop reads as it does `$x.&$c` (#23182). The block and the named
+    // forms are read below.
+    if r.starts_with("&$") || r.starts_with("&(") {
+        return crate::parser::expr::postfix_expr_continue(input, Expr::Var("_".to_string()));
     }
     // `.Int::abs`: a class-qualified method on the topic, which the postfix
     // loop reads as it does `$x.Int::abs` (#22962).

@@ -470,6 +470,8 @@ fn stmt_list_inner(
                     class_is_rw,
                     implicit_grammar_parent,
                     marks,
+                    custom_traits,
+                    parent_args,
                     ..
                 } => {
                     // A `class Foo { ... }` block extracts `also is Parent` and
@@ -491,12 +493,16 @@ fn stmt_list_inner(
                             *class_is_rw = true;
                             marks.rw_also = true;
                             false
-                        } else if let Some(parent_name) = class::stmt_also_is_parent(stmt) {
+                        } else if let Some(applied) = class::stmt_also_is_trait(stmt) {
+                            custom_traits.push(applied);
+                            false
+                        } else if let Some(parent) = class::stmt_also_is_parent(stmt) {
                             class::push_also_is_parent(
                                 parents,
                                 body_parents,
+                                parent_args,
                                 implicit_grammar_parent,
-                                parent_name,
+                                parent,
                             );
                             false
                         } else {
@@ -522,15 +528,23 @@ fn stmt_list_inner(
                     tail_stmts.splice(0..0, std::mem::take(body));
                     *body = tail_stmts;
                 }
-                Stmt::RoleDecl { body, is_rw, .. } => {
+                Stmt::RoleDecl {
+                    body,
+                    is_rw,
+                    custom_traits,
+                    ..
+                } => {
                     // `also is Parent;` / `also is rw;` in a `unit role` body are
                     // the header's `is Parent` / `is rw` (Gnome::Gio::EmblemedIcon),
                     // as for the block form; left in, they run as a runtime
                     // "two terms in a row".
-                    let mut also_parents: Vec<String> = Vec::new();
+                    let mut also_parents = Vec::new();
                     tail_stmts.retain(|stmt| {
                         if class::stmt_is_also_is_rw(stmt) {
                             *is_rw = true;
+                            false
+                        } else if let Some(applied) = class::stmt_also_is_trait(stmt) {
+                            custom_traits.push(applied);
                             false
                         } else if let Some(parent) = class::stmt_also_is_parent(stmt) {
                             also_parents.push(parent);
@@ -539,12 +553,12 @@ fn stmt_list_inner(
                             true
                         }
                     });
-                    for parent in also_parents.into_iter().rev() {
+                    for (parent, args) in also_parents.into_iter().rev() {
                         tail_stmts.insert(
                             0,
                             Stmt::DoesDecl {
                                 name: crate::symbol::Symbol::intern(&parent),
-                                args: None,
+                                args,
                                 from_is: true,
                                 also: false,
                             },
