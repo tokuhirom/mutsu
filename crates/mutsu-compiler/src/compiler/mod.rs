@@ -1209,8 +1209,10 @@ mod static_outer;
 mod type_alias_resolve;
 mod type_decl_names;
 mod type_decl_value;
+mod will_complain;
 pub use hoist_nested_types::nested_type_decls;
 pub use package_runtime_body::CLASS_LEXICAL;
+pub(crate) mod late_writes;
 mod param_chunks;
 mod readonly_scalar_binds;
 mod rebound_scalars;
@@ -2063,6 +2065,10 @@ pub struct Compiler {
     /// by its nested compilers). A `my $x := <value>` declaration is readonly
     /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
     rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
+    /// The variables the unit's routines and closures write without declaring
+    /// them ([`late_writes`]), scanned once per unit and shared with every
+    /// nested compiler.
+    captured_writes: std::sync::Arc<std::collections::HashSet<String>>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2637,6 +2643,7 @@ impl Compiler {
             readonly_env_topic: false,
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
+            captured_writes: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3713,6 +3720,7 @@ impl Compiler {
         );
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
+        sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.
@@ -4660,6 +4668,11 @@ impl Compiler {
                 self.code.emit(OpCode::DeSlip);
             }
         }
+        let operands: Vec<&Expr> = exprs.iter().collect();
+        self.reread_late_written_operands(&operands, |c, i| {
+            c.compile_expr(&exprs[i]);
+            c.code.emit(OpCode::DeSlip);
+        });
     }
 
     /// Whether `expr` is a `|EXPR` argument-list interpolation marker.
@@ -6097,6 +6110,7 @@ impl Compiler {
         self.seed_type_aliases(stmts);
         self.seed_outer_write_names(stmts);
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
+        self.captured_writes = std::sync::Arc::new(late_writes::captured_writes(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
         }

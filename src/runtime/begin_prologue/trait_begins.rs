@@ -33,6 +33,7 @@ struct TraitBegins;
 // Cost: O(1).
 fn user_trait(name: &str) -> bool {
     !name.starts_with("__")
+        && !crate::ast::will_complain::is_entry(name)
         && !name.starts_with("DEPRECATED")
         && !matches!(
             name,

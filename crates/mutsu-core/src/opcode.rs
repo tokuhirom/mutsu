@@ -3040,6 +3040,13 @@ pub enum OpCode {
     /// short-circuit operator (tested and kept), a `given`/`with` topic
     /// that also binds a placeholder.
     Dup,
+    /// Pop `v` and put it in place of the `n`th entry from the top of what is
+    /// left: `ReplaceBelow(2)` is `[a, b, v] → [v, b]`. An entry that is a
+    /// container already shows every later write and stays.
+    ///
+    /// Emitted after the operands of a call or operator whose later operand
+    /// writes the variable an earlier one read (#23322).
+    ReplaceBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
@@ -16754,6 +16761,8 @@ pub struct NamedCallPlan {
     pub positional_count: usize,
     /// Whether `params` has a [`LightParamBind::NamedSlurpy`].
     pub named_slurpy: bool,
+    /// Whether `params` has a [`LightParamBind::ArraySlurpy`].
+    pub array_slurpy: bool,
 }
 
 impl NamedCallPlan {
@@ -16766,7 +16775,9 @@ impl NamedCallPlan {
                     || n.alias_keys.iter().any(|k| k == key)
                     || n.outer_alias_keys.iter().any(|k| k == key)
             }
-            LightParamBind::Positional(_) | LightParamBind::NamedSlurpy { .. } => false,
+            LightParamBind::Positional(_)
+            | LightParamBind::ArraySlurpy { .. }
+            | LightParamBind::NamedSlurpy { .. } => false,
         })
     }
 }
@@ -16777,6 +16788,14 @@ impl NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
+    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]): it takes the
+    /// positional arguments the parameters before it left.
+    ArraySlurpy {
+        /// The parameter's locals slot, when it has one.
+        slot: Option<usize>,
+        /// Whether the bound Array must also be written into the overlay env.
+        needs_env: bool,
+    },
     /// A plain `*%o` ([`FastParamCheck::is_plain_slurpy`]): it takes the named
     /// arguments no other parameter does.
     NamedSlurpy {
@@ -17741,6 +17760,7 @@ impl CompiledFunction {
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
         let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
+        let array_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '@');
         if !self
             .param_defs
             .iter()
@@ -17764,6 +17784,14 @@ impl CompiledFunction {
             if named_slurpy(pd) {
                 let slot = slot_of(&pd.name);
                 params.push(LightParamBind::NamedSlurpy {
+                    slot,
+                    needs_env: needs_env_of(slot),
+                });
+                continue;
+            }
+            if array_slurpy(pd) {
+                let slot = slot_of(&pd.name);
+                params.push(LightParamBind::ArraySlurpy {
                     slot,
                     needs_env: needs_env_of(slot),
                 });
@@ -17905,6 +17933,7 @@ impl CompiledFunction {
             uses_arg_array: self.code.locals.iter().any(|n| n == "@_"),
             positional_count,
             named_slurpy: self.param_defs.iter().any(named_slurpy),
+            array_slurpy: self.param_defs.iter().any(array_slurpy),
         }));
     }
 

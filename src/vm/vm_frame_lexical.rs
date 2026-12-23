@@ -435,11 +435,7 @@ impl Interpreter {
                 site,
             )?
         } else if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
-            && !crate::vm::vm_call_eligibility::named_light_call_needs_binder(
-                cf,
-                &args,
-                arg_sources.as_deref(),
-            )
+            && !self.named_light_call_needs_binder(cf, &args, arg_sources.as_deref())
         {
             self.call_compiled_function_light(cf, &args, compiled_fns, name, name_sym, site)?
         } else {

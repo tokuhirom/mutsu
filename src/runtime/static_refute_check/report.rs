@@ -77,10 +77,15 @@ pub(super) fn refutation_error(
     at: usize,
 ) -> RuntimeError {
     let arg_types = Interpreter::arg_type_names(args);
-    let signatures: Vec<String> = candidates
-        .iter()
-        .map(|params| Interpreter::build_signature_string(params))
-        .collect();
+    let signatures: Vec<String> = match rules {
+        Rules::Core => crate::builtins::rakudo_protos::proto_signature(name)
+            .into_iter()
+            .collect(),
+        Rules::Only | Rules::Multi => candidates
+            .iter()
+            .map(|params| Interpreter::build_signature_string(params))
+            .collect(),
+    };
     let call = format!("Calling {name}({})", arg_types.join(", "));
     let message = match rules {
         Rules::Only => format!(
@@ -90,6 +95,10 @@ pub(super) fn refutation_error(
         Rules::Multi => format!(
             "{call} will never work with any of these multi signatures:\n    {}",
             signatures.join("\n    ")
+        ),
+        Rules::Core => format!(
+            "{call} will never work with signature of the proto {}",
+            signatures.join("")
         ),
     };
     let signature = signatures.join("\n");

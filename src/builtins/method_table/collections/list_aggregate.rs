@@ -178,44 +178,7 @@ pub(crate) fn minmax(target: &Value, args: &[Value]) -> Option<Result<Value, Run
         ValueView::Array(items, ..) => items.to_vec(),
         _ => crate::runtime::utils::value_to_list_for_receiver(&list_target),
     };
-    let mut candidates = Vec::new();
-    for item in &items {
-        crate::runtime::builtins_collection::collect_minmax_candidates_pub(item, &mut candidates);
-    }
-    if candidates.is_empty() {
-        Some(Ok(Value::generic_range(
-            Value::num(f64::INFINITY),
-            Value::num(f64::NEG_INFINITY),
-            false,
-            false,
-        )))
-    } else {
-        let mut min = &candidates[0];
-        let mut max = &candidates[0];
-        for item in &candidates[1..] {
-            if runtime::compare_values(item, min) < 0 {
-                min = item;
-            }
-            if runtime::compare_values(item, max) > 0 {
-                max = item;
-            }
-        }
-        // The endpoints are `Real`s: a `Match` is compared as the `Cool` it is,
-        // then numifies through its text (a non-numeric one is a `Failure`).
-        let endpoint = |item: &Value| -> Result<Value, RuntimeError> {
-            if item.match_str_value().is_none() {
-                return Ok(item.clone());
-            }
-            match crate::runtime::utils::str_numeric_operand_failure(item) {
-                Some(failure) => Ok(failure),
-                None => crate::builtins::arith_add(Value::int(0), item.clone()),
-            }
-        };
-        Some(endpoint(min).and_then(|lo| {
-            endpoint(max)
-                .map(|hi| crate::runtime::builtins_collection::make_inclusive_range_pub(lo, hi))
-        }))
-    }
+    Some(crate::runtime::minmax_bounds::minmax_of(items.iter()))
 }
 
 /// The sum of the Int range `start..end` (both inclusive; `None` past the

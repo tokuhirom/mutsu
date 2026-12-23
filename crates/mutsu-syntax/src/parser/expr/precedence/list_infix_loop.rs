@@ -665,11 +665,22 @@ fn parse_list_infix_loop_impl<'a>(
             } else {
                 (r, right)
             };
-            *left = Expr::MetaOp {
-                meta,
-                op,
-                left: Box::new(left.clone()),
-                right: Box::new(right),
+            *left = match crate::parser::primary::misc::user_short_circuit_infix(&op) {
+                Some(name) if meta == "X" || meta == "Z" => infix_term_call(
+                    InfixTermOp {
+                        modifier: meta.chars().next(),
+                        callable: Expr::CodeVar(name),
+                        len,
+                    },
+                    left.clone(),
+                    vec![right],
+                ),
+                _ => Expr::MetaOp {
+                    meta,
+                    op,
+                    left: Box::new(left.clone()),
+                    right: Box::new(right),
+                },
             };
             *current_assoc_key = Some(op_key);
             rest = r;

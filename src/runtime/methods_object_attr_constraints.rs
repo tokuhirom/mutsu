@@ -238,11 +238,12 @@ impl Interpreter {
                     // smiley (`Str:D`), which the constraint map drops.
                     let reported =
                         self.attribute_reported_constraint(class_name, attr_name, &constraint);
-                    return Err(self.type_check_assignment_failure(
+                    let err = self.type_check_assignment_failure(
                         &format!("$!{}", attr_name),
                         &reported,
                         value,
-                    ));
+                    );
+                    return Err(self.with_attribute_complaint(class_name, attr_name, err));
                 }
             }
             let Some(pred) = where_constraint else {
@@ -274,11 +275,12 @@ impl Interpreter {
                 };
                 for element in elements {
                     if !self.check_attribute_where_constraint(pred, &element, scope) {
-                        return Err(self.type_check_assignment_failure(
+                        let err = self.type_check_assignment_failure(
                             &format!("{}!{}", sigil, attr_name),
                             "<anon>",
                             &element,
-                        ));
+                        );
+                        return Err(self.with_attribute_complaint(class_name, attr_name, err));
                     }
                 }
                 continue;
@@ -286,11 +288,12 @@ impl Interpreter {
             if !self.check_attribute_where_constraint(pred, value, scope) {
                 // Rakudo throws a typed X::TypeCheck::Assignment, naming the
                 // anonymous `where` refinement as the expected type.
-                return Err(self.type_check_assignment_failure(
+                let err = self.type_check_assignment_failure(
                     &format!("$!{}", attr_name),
                     "<anon>",
                     value,
-                ));
+                );
+                return Err(self.with_attribute_complaint(class_name, attr_name, err));
             }
         }
         Ok(())
@@ -473,11 +476,12 @@ impl Interpreter {
                 {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = crate::runtime::utils::definite_type_check_assignment_error(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,
-                    ));
+                    );
+                    return Err(self.with_attribute_complaint(class_name, attr_name, err));
                 }
                 continue;
             }
@@ -493,22 +497,24 @@ impl Interpreter {
                 "U" if super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = crate::runtime::utils::definite_type_check_assignment_error(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,
-                    ));
+                    );
+                    return Err(self.with_attribute_complaint(class_name, attr_name, err));
                 }
                 // `:D` wants a defined value; a type object reaching the slot is
                 // the ordinary assignment type-check failure.
                 "D" if !super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = crate::runtime::utils::definite_type_check_assignment_error(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,
-                    ));
+                    );
+                    return Err(self.with_attribute_complaint(class_name, attr_name, err));
                 }
                 _ => {} // "_" or anything else: no constraint
             }

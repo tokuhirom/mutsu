@@ -113,6 +113,10 @@ pub(super) fn lower(
         let ItemView::RakuAst(item) = item.view() else {
             return Err(super::lower::unsupported(node));
         };
+        // `will complain` on a module: nothing reads it.
+        if super::will_trait::is_complain(item) {
+            continue;
+        }
         if item.class != RakuAstClass::TraitIs {
             return Err(unsupported("non-is package trait"));
         }

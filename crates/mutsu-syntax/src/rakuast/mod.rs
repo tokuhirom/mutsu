@@ -219,6 +219,7 @@ mod package_traits;
 mod parameter_destructure;
 mod parameter_shape;
 mod parameter_signature;
+mod parameter_traits;
 mod phaser_condition;
 mod placeholder;
 mod postfix_grouping;

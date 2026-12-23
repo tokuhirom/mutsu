@@ -433,6 +433,7 @@ impl Compiler {
                 self.emit_wrap_var_ref(n);
             }
         }
+        self.reread_late_written_args(Some(target), args, &deferred_slips);
         self.emit_deferred_slips(&deferred_slips);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx =
@@ -1112,6 +1113,7 @@ impl Compiler {
                 );
             }
         }
+        self.reread_late_written_args(Some(target), args, &deferred_slips);
         self.emit_deferred_slips(&deferred_slips);
         // `.VAR` (ADR-22082 D2): the op answers the invocant the target left
         // on the stack, its container kept, or the Proxy itself.
@@ -1258,6 +1260,7 @@ impl Compiler {
         for arg in args {
             self.compile_method_arg(arg);
         }
+        self.reread_late_written_args(None, args, &[]);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         if let Some(var_name) = target_var_name {
@@ -1335,6 +1338,7 @@ impl Compiler {
         for arg in args {
             self.compile_method_arg(arg);
         }
+        self.reread_late_written_args(None, args, &[]);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
@@ -1380,6 +1384,7 @@ impl Compiler {
         for arg in args {
             self.compile_method_arg(arg);
         }
+        self.reread_late_written_args(None, args, &[]);
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
         self.code.emit(OpCode::HyperMethodCallDynamic {

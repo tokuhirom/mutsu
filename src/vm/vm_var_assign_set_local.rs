@@ -1837,7 +1837,13 @@ impl Interpreter {
         // In-place reassignment there would alias two unrelated anonymous
         // containers (e.g. `(my % = ...), (my % = ...)` in a list), so exclude
         // anon names and let them take the fresh-container (replace) path.
-        let is_anon_container = crate::runtime::utils::has_anon_marker(name);
+        //
+        // The one exception is the initializer of a declaration that already
+        // made its container (`my % is default(42) = o => 768`): an explicit
+        // initializer without the declaration mark is stored INTO it.
+        let fills_declared_container = has_explicit_initializer && !is_vardecl;
+        let is_anon_container =
+            crate::runtime::utils::has_anon_marker(name) && !fills_declared_container;
         // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
         // into the container the INSTANCE holds: the attribute cell is the
         // store of record, and the frame's slot is only a possibly stale
@@ -1904,11 +1910,12 @@ impl Interpreter {
                 && raw_popped.is_nil()
                 && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
             {
-                return Err(runtime::utils::type_check_assignment_typed_error(
+                let err = runtime::utils::type_check_assignment_typed_error(
                     name,
                     &constraint,
                     &Value::NIL,
-                ));
+                );
+                return Err(self.with_complaint(err));
             }
             // An immutable associative (Map, Set, Bag, Mix) is not reassigned.
             if !is_vardecl
@@ -1940,7 +1947,7 @@ impl Interpreter {
                 self.coerce_constant_hash_value(name, raw_popped)?
             } else {
                 let decl = self.local_store_decl(code, idx);
-                self.coerce_hash_var_value(decl, name, raw_popped, None)?
+                self.coerce_hash_store_value(decl, name, raw_popped, None, is_vardecl)?
             }
         } else if is_bind
             && !is_vardecl
@@ -1969,11 +1976,12 @@ impl Interpreter {
                 // bare Nil into a single-element `[Nil]` so the element coercion
                 // below turns it into that type object.
                 if self.is_definite_constraint(&constraint) {
-                    return Err(runtime::utils::type_check_assignment_typed_error(
+                    let err = runtime::utils::type_check_assignment_typed_error(
                         name,
                         &constraint,
                         &Value::NIL,
-                    ));
+                    );
+                    return Err(self.with_complaint(err));
                 }
                 raw_popped = Value::real_array(vec![Value::NIL]);
             }
@@ -2690,11 +2698,12 @@ impl Interpreter {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                     let reset_value = Value::package(Symbol::intern(&nominal));
-                    return Err(runtime::utils::definite_type_check_assignment_error(
+                    let err = runtime::utils::definite_type_check_assignment_error(
                         name,
                         constraint,
                         &reset_value,
-                    ));
+                    );
+                    return Err(self.with_complaint(err));
                 }
                 // A subset (named or anon-from-`where`) whose base is `:D` does not
                 // require an initializer — only an explicit `:D` smiley on the

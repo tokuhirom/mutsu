@@ -301,9 +301,28 @@ fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> b
 /// light path (`call_compiled_function_light_spec`), whose arguments
 /// interleave the positionals with named ones: in-band `Pair`s, the
 /// out-of-band `named_spec` positions and the callsite-line marker are
-/// skipped as its bind loop skips them.
-// Cost: O(a), a = arguments, times the spec's entries for each.
+/// skipped as its bind loop skips them. The surplus a plain `*@r` takes must
+/// flatten without running code, as for [`light_slurpy_args_admitted`].
+// Cost: O(1) for a routine without an `@`/`%` positional or `*@r`, else
+// `named_aggregate_args_walk`.
+#[inline]
 pub(super) fn named_light_aggregate_args_admitted(
+    cf: &CompiledFunction,
+    args: &[Value],
+    named_spec: Option<&crate::opcode::NamedArgsSpec>,
+) -> bool {
+    (cf.aggregate_positional_params == 0
+        && cf
+            .named_call_plan
+            .as_deref()
+            .is_none_or(|plan| !plan.array_slurpy))
+        || named_aggregate_args_walk(cf, args, named_spec)
+}
+
+/// The argument walk of [`named_light_aggregate_args_admitted`].
+// Cost: O(a * s + e), a = arguments, s = the spec's entries, e = elements of
+// the arrays a `*@r` flattens.
+fn named_aggregate_args_walk(
     cf: &CompiledFunction,
     args: &[Value],
     named_spec: Option<&crate::opcode::NamedArgsSpec>,
@@ -317,8 +336,16 @@ pub(super) fn named_light_aggregate_args_admitted(
     });
     for (i, pd) in cf.param_defs.iter().enumerate() {
         // A `*%o` takes no positional (`vm_light_named_slurpy`).
-        if pd.named || pd.slurpy {
+        if pd.named || (pd.slurpy && !pd.name.starts_with('@')) {
             continue;
+        }
+        if pd.slurpy {
+            return positionals.all(|(_, arg)| {
+                crate::vm::vm_method_array_slurpy::array_slurpy_args_light(
+                    0,
+                    std::slice::from_ref(arg),
+                )
+            });
         }
         let arg = positionals.next();
         if i >= 64 || cf.aggregate_positional_params & (1u64 << i) == 0 {

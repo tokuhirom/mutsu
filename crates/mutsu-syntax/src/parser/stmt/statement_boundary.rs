@@ -57,19 +57,21 @@ pub(super) fn is_block_ending_stmt(stmt: &Stmt, consumed: &str) -> bool {
 
 /// Check a proto body's source boundary before its AST loses body syntax.
 pub(super) fn require_proto_body_boundary(rest: &str) -> Result<(), PError> {
-    if has_statement_separator(rest) || rest.starts_with(['(', '[', '{', ')', ']']) {
+    if has_statement_separator(rest) || rest.starts_with(['(', '[', '{', '<', ')', ']']) {
         return Ok(());
     }
     let (next, _) = ws(rest)?;
     if next.starts_with('.') || super::modifier::is_stmt_modifier_keyword(next) {
         return Ok(());
     }
-    Err(missing_block_separator())
+    Err(missing_block_separator(rest))
 }
 
-pub(super) fn missing_block_separator() -> PError {
-    PError::fatal(
+/// The error for text after a block's `}`; `rest` starts just after the brace.
+pub(super) fn missing_block_separator(rest: &str) -> PError {
+    PError::fatal_at(
         "X::Syntax::Confused: Strange text after block (missing semicolon or comma?)".to_string(),
+        rest,
     )
 }
 
@@ -82,7 +84,8 @@ pub(super) fn routine_expression_continuation<'a>(
     rest: &'a str,
     stmt: Stmt,
 ) -> PResult<'a, Stmt> {
-    if !matches!(stmt, Stmt::SubDecl { .. }) || has_statement_separator(rest) {
+    if !matches!(stmt, Stmt::SubDecl { .. } | Stmt::Phaser { .. }) || has_statement_separator(rest)
+    {
         return Ok((rest, stmt));
     }
     let next = rest.trim_start_matches([' ', '\t']);
@@ -99,7 +102,10 @@ pub(super) fn routine_expression_continuation<'a>(
 }
 
 /// A routine declaration can continue with a postfix or statement modifier.
-pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str) -> bool {
+/// `rest` follows the declaration and `next` the space after it: a subscript
+/// (`proto f(|) {*}[0]`) has to touch the block.
+// Cost: O(1).
+pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str, next: &str) -> bool {
     matches!(
         stmt,
         Stmt::SubDecl { .. }
@@ -117,8 +123,15 @@ pub(super) fn routine_decl_continuation_follows(stmt: &Stmt, rest: &str) -> bool
                 is_our: false,
                 ..
             }
-    ) && (rest.starts_with('.') || super::modifier::is_stmt_modifier_keyword(rest))
+    ) && (next.starts_with('.')
+        || rest.starts_with(['[', '(', '{', '<'])
+        || super::modifier::is_stmt_modifier_keyword(next))
 }
+
+/// The characters that end a line, and with it a statement after a block.
+pub(super) const LINE_ENDS: [char; 7] = [
+    '\n', '\r', '\u{000b}', '\u{000c}', '\u{0085}', '\u{2028}', '\u{2029}',
+];
 
 /// Check that the remaining input has a proper statement separator
 /// (newline, semicolon, comma, closing brace, or end-of-input)
@@ -139,8 +152,8 @@ pub(super) fn has_statement_separator(mut rest: &str) -> bool {
         match ch {
             // Valid separators: newline, semicolon, closing brace, comma,
             // or `#` (start of line comment, effectively end-of-statement)
-            '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}' | ';'
-            | '}' | ',' => return true,
+            ';' | '}' | ',' => return true,
+            ch if LINE_ENDS.contains(&ch) => return true,
             // Horizontal Unicode whitespace does not end the statement.
             ch if ch.is_whitespace() => rest = &rest[ch.len_utf8()..],
             // Any other non-whitespace on the same line -> missing separator

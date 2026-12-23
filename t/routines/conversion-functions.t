@@ -7,7 +7,7 @@ is chrs(72, 105, 33), "Hi!", "chrs puts together codepoints";
 is ords("Hi!")[0], 72, "ords returns the first codepoint";
 is ords("Hi!")[2], 33, "ords returns the third codepoint";
 is item(123), 123, "item returns its argument";
-is elems(list(1, [2, 3])), 3, "list flattens arguments";
+is elems(list(1, [2, 3])), 2, "list keeps an itemized array whole";
 is lol([1, 2], 3)[0][1], 2, "lol keeps nested lists";
 is hash(pair("a", 1), pair("b", 2))<a>, 1, "hash stores pairs";
 is flat("a".."c" Z 1..3).hash<a>, 1, ".hash converts pair-like sequences";

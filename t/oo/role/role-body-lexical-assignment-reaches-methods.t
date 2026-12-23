@@ -19,7 +19,7 @@ role R3 { my $b = 1; method m { $b }; $b = 6 }
 class A3 does R3 {}
 is A3.new.m, 6, 'an assignment after the method';
 
-role R4 { my $b = 1; for 1..3 { $b = $_ } method m { $b } }
+role R4 { my $b = 1; for 1..3 { $b = $_ }; method m { $b } }
 class A4 does R4 {}
 is A4.new.m, 3, 'an assignment inside a loop';
 
