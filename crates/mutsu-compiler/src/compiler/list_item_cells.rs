@@ -145,6 +145,17 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
     }
 }
 
+/// The list `value` stored in the variable `name`, handing out containers:
+/// `$r = @a.map({ $_ })` keeps the elements' containers where an `@` or `%`
+/// variable copies the values. A binding keeps them whatever the sigil.
+// Cost: O(n), n = AST nodes of `value`.
+pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
+    if !bind && name.starts_with(['@', '%', '&']) {
+        return None;
+    }
+    containers_source(value)
+}
+
 /// The subscript `element` with its target rewritten by [`containers_source`].
 // Cost: O(n), n = AST nodes of `element`.
 pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {

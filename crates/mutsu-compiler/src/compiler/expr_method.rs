@@ -1328,6 +1328,11 @@ impl Compiler {
             self.code.emit(OpCode::Pop); // discard NEW, keep OLD
             return;
         }
+        let cells = resolved
+            .contains("fix:<")
+            .then(|| super::list_item_cells::containers_source(target))
+            .flatten();
+        let target = cells.as_ref().unwrap_or(target);
         // `$s<a b>».push(1)` creates the elements that do not exist.
         if !crate::compile_shared::vivifies_undefined_receiver(name.resolve().as_str())
             || !self.emit_slice_locations(target)
