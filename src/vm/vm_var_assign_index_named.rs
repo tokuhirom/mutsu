@@ -87,13 +87,15 @@ impl Interpreter {
     /// `Proxy`, a `Mixin` or a user container subclass, and every one of those
     /// has its own store path that must keep working.
     pub(crate) fn scalar_subscript_protocol_error(
-        &self,
+        &mut self,
         target: &Value,
         is_positional: bool,
     ) -> Option<RuntimeError> {
+        // Scalar numeric/string values do neither protocol, nor does an object
+        // whose class has no subscript method.
+        let object = !is_bare_scalar(target) && self.object_without_subscripts(target);
         let view = target.view();
-        // Scalar numeric/string values do neither protocol.
-        let bare_scalar = is_bare_scalar(target);
+        let bare_scalar = object || is_bare_scalar(target);
         if is_positional {
             // A `List`/`Array`/`Range`/`Seq` DOES do Positional, so a positional
             // store into one is a store, refused (or not) by the element rules
@@ -129,10 +131,14 @@ impl Interpreter {
         if !bare_scalar && !positional_only {
             return None;
         }
-        Some(RuntimeError::new(format!(
-            "Type {} does not support associative indexing.",
-            crate::runtime::utils::value_type_name(target)
-        )))
+        Some(if object {
+            Self::no_associative_indexing(target)
+        } else {
+            RuntimeError::new(format!(
+                "Type {} does not support associative indexing.",
+                crate::runtime::utils::value_type_name(target)
+            ))
+        })
     }
 
     pub(crate) fn exec_index_assign_expr_named_op_inner(
@@ -832,7 +838,18 @@ impl Interpreter {
             // rather than clobber the variable. (Rakudo rejects a *direct*
             // `$obj[0] = v` here with "Cannot modify an immutable ..."; that is
             // a separate gap — this path cannot tell the two apart.)
-            if self.types.instance_is_plain_user_object(&cls) {
+            let unsubscripted = self.object_without_subscripts(&target);
+            if unsubscripted && self.stack.last().is_some_and(Self::is_bind_index_value) {
+                return Err(RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str(cls.clone()))]
+                        .into_iter()
+                        .collect(),
+                ));
+            }
+            // An object without any subscript method is a scalar to the
+            // subscript: see `scalar_subscript_protocol_error` below.
+            if !unsubscripted && self.types.instance_is_plain_user_object(&cls) {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 let (val, _) = Self::unwrap_bind_index_value(raw_val);
                 self.stack.push(val);
@@ -4648,12 +4665,35 @@ impl Interpreter {
                         ValueView::Instance { .. } | ValueView::Mixin(..)
                     )
                 })
-            && let Some(stored) =
-                self.assign_through_object_location(&object, &outer_idx, &val, outer_positional)
         {
-            stored?;
-            self.stack.push(val);
-            return Ok(());
+            if let Some(stored) =
+                self.assign_through_object_location(&object, &outer_idx, &val, outer_positional)
+            {
+                stored?;
+                self.stack.push(val);
+                return Ok(());
+            }
+            let object = object.deref_container().descalarize().clone();
+            if self.object_without_subscripts(&object) {
+                if !outer_positional {
+                    return Err(Self::no_associative_indexing(&object));
+                }
+                // Index 0 is the element's own container, as for a scalar.
+                if let ValueView::Int(i) = outer_idx.view() {
+                    if i != 0 {
+                        return Err(RuntimeError::out_of_range("Index", Value::int(i), "0..0"));
+                    }
+                    self.stack.push(val);
+                    self.stack.push(inner_idx);
+                    return self.exec_index_assign_expr_named_op_inner(
+                        code,
+                        name_idx,
+                        inner_positional,
+                        target_slot,
+                        false,
+                    );
+                }
+            }
         }
 
         // Handle Array-as-outer-container (e.g. `@array[42][23] = 17`,

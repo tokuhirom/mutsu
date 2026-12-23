@@ -91,6 +91,52 @@ impl Interpreter {
         .then_some(read)
     }
 
+    /// Whether `target` is an object whose class has no subscript method: a
+    /// plain user object, or one of the core classes that hold a single value.
+    /// rakudo's `Any` answers its subscripts: no key, and itself at index 0.
+    // Cost: O(m), m = classes in the MRO.
+    pub(crate) fn object_without_subscripts(&mut self, target: &Value) -> bool {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return false;
+        };
+        let class = class_name.as_str();
+        if matches!(
+            class,
+            "Instant" | "Duration" | "Date" | "DateTime" | "IO::Path" | "Version"
+        ) {
+            return true;
+        }
+        // Core classes that serve subscripts without a user method.
+        const SUBSCRIPTED: &[&str] = &[
+            "Match", "Stash", "PseudoStash", "CArray", "Uni", "Pair", "Range", "Iterable",
+        ];
+        self.types.instance_is_plain_user_object(class)
+            && !self
+                .types
+                .class_mro(class)
+                .iter()
+                .any(|parent| SUBSCRIPTED.contains(&parent.as_str()))
+            && ![
+                "AT-KEY",
+                "AT-POS",
+                "ASSIGN-KEY",
+                "ASSIGN-POS",
+                "BIND-KEY",
+                "BIND-POS",
+            ]
+            .iter()
+            .any(|method| self.has_user_method_including_role(class, method))
+    }
+
+    /// "Type A does not support associative indexing."
+    // Cost: O(1).
+    pub(crate) fn no_associative_indexing(object: &Value) -> RuntimeError {
+        RuntimeError::new(format!(
+            "Type {} does not support associative indexing.",
+            crate::value::types::what_type_name(object)
+        ))
+    }
+
     /// `$obj<k>++` and its kin on such an object: step the container the
     /// accessor returned, or refuse the bare value it returned, as the `++`
     /// routine does. `None` for any other target.
@@ -106,7 +152,10 @@ impl Interpreter {
         if crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(index) {
             return None;
         }
-        let read = self.step_accessor(target, is_positional)?;
+        let Some(read) = self.step_accessor(target, is_positional) else {
+            return (!is_positional && self.object_without_subscripts(target))
+                .then(|| Err(Self::no_associative_indexing(target)));
+        };
         let index = match index.view() {
             ValueView::Array(items, _) if items.len() == 1 => items[0].clone(),
             _ => index.clone(),
@@ -188,7 +237,7 @@ impl Interpreter {
         let target = target.deref_container();
         let target = target.descalarize();
         let Some(read) = self.step_accessor(target, is_positional) else {
-            return false;
+            return self.object_without_subscripts(target);
         };
         let ValueView::Instance { class_name, .. } = target.view() else {
             return false;
