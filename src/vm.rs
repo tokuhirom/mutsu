@@ -171,6 +171,7 @@ mod vm_get_aggregate_var;
 mod vm_get_global;
 mod vm_get_global_chain;
 mod vm_imported_multi_call;
+mod vm_imported_proto_call;
 mod vm_lex_import_builtin_op;
 mod vm_lex_import_call;
 mod vm_lex_import_light_call;
