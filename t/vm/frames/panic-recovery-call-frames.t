@@ -23,7 +23,7 @@ use Test;
 # `dies-ok`/`lives-ok` invoke the tested block (`$code()`), which is how this
 # was originally found (t/vm-panic-boundary.t under MUTSU_REAL_TEST=1).
 
-plan 4;
+plan 6;
 
 {
     my $code = -> { my @a; @a[2**64 - 1] = 1 };
@@ -68,4 +68,19 @@ plan 4;
     }
     is $marker, 'outer caught: expected failure after inner try',
         'state stays coherent across nested try boundaries after a panic';
+}
+
+{
+    # The same through a light call: a closure or a sub whose body only calls
+    # opens no call frame of its own, and the panicking block's frame is left
+    # above it.
+    my $before = 'kept';
+    my $code = 1;
+    $code = -> { my @a; @a[2**64 - 1] = 1 };
+    my $light = -> { $code() };
+    try { $light() }
+    is $before, 'kept', 'locals survive a panic below a light closure call';
+    sub lightly($f) { $f() }
+    try { lightly($code) }
+    is $before, 'kept', 'locals survive a panic below a light routine call';
 }

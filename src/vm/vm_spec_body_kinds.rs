@@ -17,6 +17,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Named(_)
         | SOp::SelfValue
         | SOp::Attr(_)
+        | SOp::Upvalue(_)
         | SOp::AttrIndex { .. }
         | SOp::Accessor(..)
         | SOp::NoArrayShare
@@ -109,6 +110,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
     matches!(
         s,
         SOp::Attr(_)
+            | SOp::Upvalue(_)
             | SOp::AttrIndex { .. }
             | SOp::Named(_)
             | SOp::Accessor(..)
