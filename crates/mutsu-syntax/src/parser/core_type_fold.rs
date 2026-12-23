@@ -3,7 +3,7 @@
 //!
 //! A bareword such as `List` in `nqp::bindattr(@r, List, '$!reified', $b)` was
 //! resolved at run time, every time, through the untyped path's full bareword
-//! chain (`push_bare_word_value`): import-alias scans, enum probes, env probes,
+//! chain (`push_bare_word_value_in`): import-alias scans, enum probes, env probes,
 //! the type registry. JSON::Fast names `List`, `Array`, `IterationBuffer`,
 //! `Map`, `Hash`, `Uni` and `NFD` this way once per container or string, which
 //! was 10% of a whole SPDX decode (#9122).

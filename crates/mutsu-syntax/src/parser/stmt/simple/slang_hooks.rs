@@ -867,6 +867,6 @@ mod prefix_tests;
 #[path = "slang_lexemes.rs"]
 mod lexemes;
 pub use lexemes::{
-    NameSite, extend_slang_name, pointy_starter, sigilless_variable_len,
+    NameSite, extend_slang_name, pointy_starter, sigilless_variable_len, slang_identifier_end,
     slang_methodop_takes_spaced_args,
 };

@@ -118,6 +118,10 @@ pub struct TrirCompiler<'a> {
     pub(super) closures: Vec<crate::trir_ir::TrClosure>,
     /// The `nqp::` loops the compile is inside (`kernel_hash_loop`).
     pub(super) nqp_loop_depth: u32,
+    /// See [`TrirScope::bareword_term`].
+    pub(super) bareword_term: Option<&'a dyn Fn(&str) -> BarewordTerm>,
+    /// See [`TrirScope::outer_is_unit`].
+    pub(super) outer_is_unit: bool,
 }
 
 /// What the enclosing compile hands a routine's TRIR compile: the routines
@@ -140,8 +144,28 @@ pub struct TrirScope<'a> {
     /// (`TrReturnCheck::cached_package`). `None` declines a return type the
     /// tag check cannot classify.
     pub cached_return_package: Option<Symbol>,
+    /// What a bareword of the body denotes in the routine's lexical scope.
+    /// `None` leaves every bareword to its run-time resolution.
+    pub bareword_term: Option<&'a dyn Fn(&str) -> BarewordTerm>,
+    /// Whether the routine is declared at a compunit's top level
+    /// (`CompiledCode::outer_is_unit`).
+    pub outer_is_unit: bool,
     /// See `TrReturnCheck::written`.
     pub written_return_type: Option<&'a str>,
+}
+
+/// What the routine's lexical scope says of a bareword
+/// (`Compiler::trir_bareword_term`).
+#[derive(Debug)]
+pub enum BarewordTerm {
+    /// A value known at compile time: a folded `constant`, or the type
+    /// declared around the routine.
+    Known(crate::value::Value),
+    /// A binding of an enclosing scope with no compile-time value. A TRIR
+    /// body has no read of it, so it declines.
+    Binding,
+    /// Nothing the scope declares: resolved by name at run time.
+    ByName,
 }
 
 /// `(routine name, positional arity)` -> its `CompiledFns` key and body
@@ -167,6 +191,8 @@ impl<'a> TrirCompiler<'a> {
             captured_fatal_mode,
             closure_templates,
             cached_return_package,
+            bareword_term,
+            outer_is_unit,
             written_return_type,
         } = scope;
         // Under `use fatal` every call result passes through FATALIZE, which
@@ -225,6 +251,8 @@ impl<'a> TrirCompiler<'a> {
             Some(_) => return None,
         };
         let mut c = TrirCompiler {
+            bareword_term,
+            outer_is_unit,
             ops: Vec::new(),
             constants: Vec::new(),
             locals: HashMap::new(),
