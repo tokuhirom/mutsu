@@ -9,8 +9,10 @@ mod owed_arg_sites;
 mod param_type_cache;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
+pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
+mod compile_latches;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
@@ -33,6 +35,7 @@ pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
+use compile_latches::CompileLatch;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod sigilless_given_tag;
@@ -170,37 +173,6 @@ pub fn sorted_by_name(set: impl IntoIterator<Item = Symbol>) -> Vec<Symbol> {
     out
 }
 
-/// Set both compile-time latches as a compile that set them would have: what a
-/// load served from the compiled-bytecode cache replays (ADR-11756 §2.2).
-// Cost: O(1).
-pub fn replay_compile_latches(
-    reflective: bool,
-    non_eval_reflective: bool,
-    caller_frame_read: bool,
-    deep_caller_read: bool,
-    dispatcher: bool,
-    callframe: bool,
-) {
-    if callframe {
-        CALLFRAME_SEEN.store(true, Ordering::Relaxed);
-    }
-    if reflective {
-        REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
-    }
-    if non_eval_reflective {
-        NON_EVAL_REFLECTIVE_SEEN.store(true, Ordering::Relaxed);
-    }
-    if caller_frame_read {
-        CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
-    }
-    if deep_caller_read {
-        DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
-    }
-    if dispatcher {
-        DISPATCHER_SEEN.store(true, Ordering::Relaxed);
-    }
-}
-
 /// Process-global latch: set once any compilation unit anywhere in the program
 /// mentions `samewith` (see [`note_dispatcher_mention`]).
 ///
@@ -234,7 +206,7 @@ pub fn note_dispatcher_mention(s: &str) {
     if !SAMEWITH_SEEN.load(Ordering::Relaxed) && crate::ascii_scan::has_ascii(s, "samewith") {
         SAMEWITH_SEEN.store(true, Ordering::Relaxed);
     }
-    if !dispatcher_possible()
+    if !compile_latches::dispatcher_settled()
         && (crate::ascii_scan::has_ascii(s, "call") || crate::ascii_scan::has_ascii(s, "next"))
         && [
             "callsame",
@@ -247,7 +219,7 @@ pub fn note_dispatcher_mention(s: &str) {
         .iter()
         .any(|name| crate::ascii_scan::has_ascii(s, name))
     {
-        DISPATCHER_SEEN.store(true, Ordering::Relaxed);
+        CompileLatch::Dispatcher.set();
     }
 }
 
@@ -12646,10 +12618,10 @@ impl CompiledCode {
         }
         if deep_frame_read {
             latch_reflective = true;
-            CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::CallerFrameRead.set();
         }
         if deep_caller_read {
-            DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::DeepCallerRead.set();
         }
         // `callframe(N)` reads the frame N levels out, so every call must
         // record the frame it is made from, the light calls included, and a
@@ -12658,7 +12630,7 @@ impl CompiledCode {
         // (`CallFrameEntry::flush_deferred`).
         if self.calls_callframe() {
             if !caller_read {
-                CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+                CompileLatch::CallerFrameRead.set();
             }
             // Only `.my` needs a bytecode frame: a TRIR frame's routine-stack
             // entry answers `.code`, `.file` and `.line`. (`Test` reads
@@ -12669,19 +12641,19 @@ impl CompiledCode {
                 .iter()
                 .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == "my"))
             {
-                CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+                CompileLatch::Callframe.set();
             }
         }
         if caller_read {
-            CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::CallerFrameRead.set();
             // Reached through `push_caller_env`, never the light paths.
             self.uses_callframe = true;
         }
         if own_reflective {
-            REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::ReflectiveNameAccess.set();
         }
         if latch_reflective {
-            NON_EVAL_REFLECTIVE_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::NonEvalReflective.set();
         }
         // The spellings that name a lexical by string, as opposed to running
         // a stashed body against the live env (see `static_name_lookup`).
@@ -15096,7 +15068,7 @@ impl CompiledCode {
             )
         {
             self.uses_dispatcher = true;
-            DISPATCHER_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::Dispatcher.set();
         }
         if !self.has_calls {
             // Every call opcode -- any of these can invoke a callee that writes
@@ -15647,7 +15619,7 @@ impl CompiledCode {
         {
             self.may_observe_named_slurpy = true;
         }
-        if !dispatcher_possible()
+        if !compile_latches::dispatcher_settled()
             && let ValueView::Str(s) = value.view()
         {
             note_dispatcher_mention(&s);

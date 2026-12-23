@@ -260,7 +260,7 @@ impl Interpreter {
         if !args_ok {
             return None;
         }
-        let value = self.try_method_kernel(kernel, body, target, args)?;
+        let value = self.try_method_kernel(kernel, body, target, &plan.filled_args(args))?;
         self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
         Some(Ok(value))
@@ -292,6 +292,8 @@ impl Interpreter {
         let empty_fns = CompiledFns::default();
         let fns_ref = def.compiled_fns.as_deref().unwrap_or(&empty_fns);
         if plan.lean && lean_args.unwrap_or_else(|| self.lean_args_ok(def, &args)) {
+            let mut args = args;
+            args.extend(plan.fills.iter().cloned());
             // The fast binder's attribute-default registration, for the
             // frames below (`vm_method_attr_defaults`).
             if let Some(cell) = attrs_cell {

@@ -663,6 +663,9 @@ impl Compiler {
         self.note_predeclared_vars(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
+        if self.unit_subs_prehoisted && !lexical_hoist {
+            return;
+        }
         for stmt in stmts {
             if let Stmt::SubDecl { .. } = stmt {
                 self.hoist_one_sub_decl(stmt, lexical_hoist);

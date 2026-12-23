@@ -371,8 +371,9 @@ impl Interpreter {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             return None;
         };
-        // A guarded plan replays only past its guard.
-        if plan.where_guard.is_some() {
+        // A guarded plan replays only past its guard, and this call supplies
+        // no omitted argument.
+        if plan.where_guard.is_some() || plan.per_call_args {
             return None;
         }
         // The per-call checks `run_method_call_plan` makes before its kernel

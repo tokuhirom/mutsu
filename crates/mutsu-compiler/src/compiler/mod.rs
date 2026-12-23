@@ -1933,6 +1933,11 @@ pub struct Compiler {
     /// (set by the class-body hoist chunk, consumed by that declaration so a
     /// nested one is not affected).
     next_sub_decl_pass: crate::ast::DeclPass,
+    /// The unit is one `sub` of a class body, which the body's own plan has
+    /// hoisted already (`ClassBodyOp::ClassSub`): the unit does not hoist it
+    /// again, so a hoist registration and an in-sequence one stay paired
+    /// (`runtime::hoist_visibility`).
+    unit_subs_prehoisted: bool,
     /// When true, a scalar root of the source indexed assignment in a nested
     /// indexed bind must be promoted to a shared container before its path is
     /// evaluated. Ordinary bind chains retain their deferred-local fast path.
@@ -2585,6 +2590,7 @@ impl Compiler {
             bind_target_direct: false,
             call_arg_direct: false,
             next_sub_decl_pass: crate::ast::DeclPass::default(),
+            unit_subs_prehoisted: false,
             compile_nested_index_bind_source: false,
             suppress_multidim_bind_ref_arg: false,
             mint_named_pair: false,
