@@ -766,7 +766,7 @@ impl crate::runtime::type_state::TypeState {
     /// enum: a type a value passes exactly when its class is it or inherits
     /// it.
     // Cost: O(1), four registry probes.
-    pub(super) fn is_lean_nominal_class(&self, name: &str) -> bool {
+    pub(crate) fn is_lean_nominal_class(&self, name: &str) -> bool {
         let registry = self.registry();
         registry.classes.contains_key(name)
             && !registry.roles.contains_key(name)

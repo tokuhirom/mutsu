@@ -100,7 +100,34 @@ impl Interpreter {
             .entry(name.to_string())
             .or_default()
             .insert(importer);
-        crate::vm::vm_jit::note_user_infix_decl();
+    }
+
+    /// Record the declaration of an `infix:<op>` in the latches the compiled
+    /// tiers read.
+    ///
+    /// They run operators on plain core values only, so a declaration no such
+    /// pair can reach leaves them on: a `multi` (it joins the core candidates,
+    /// ADR-0071) one of whose first two parameters requires an instance of a
+    /// user class. A type not registered yet counts as one that could.
+    // Cost: O(1), at most two type names looked up.
+    pub(crate) fn note_infix_decl(&self, multi: bool, param_defs: &[ParamDef]) {
+        let needs_instance = |pd: &ParamDef| {
+            !pd.named
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.optional_marker
+                && pd.default.is_none()
+                && pd.type_constraint.as_deref().is_some_and(|tc| {
+                    let class = tc
+                        .strip_suffix(":D")
+                        .or_else(|| tc.strip_suffix(":U"))
+                        .unwrap_or(tc);
+                    !crate::compile_shared::is_builtin_type(class)
+                        && self.types.is_lean_nominal_class(class)
+                })
+        };
+        let on_core_operands = !(multi && param_defs.iter().take(2).any(needs_instance));
+        crate::vm::vm_jit::note_user_infix_decl(on_core_operands);
     }
 
     /// Whether operator candidate `def` of `name_sym` is visible to the code
