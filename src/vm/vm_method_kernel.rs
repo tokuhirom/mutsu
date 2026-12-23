@@ -376,7 +376,7 @@ impl MethodKernel {
                 },
                 // Unwrapping or item-wrapping a value is the value to every
                 // op a kernel runs.
-                OpCode::DerefContainer | OpCode::Itemize => {
+                OpCode::DerefContainer | OpCode::Itemize | OpCode::ItemizeArg => {
                     i += 1;
                     continue;
                 }
