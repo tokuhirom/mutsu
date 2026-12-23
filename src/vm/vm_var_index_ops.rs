@@ -3,6 +3,13 @@ use crate::value::ValueMap;
 use crate::value::container_lock::ContainerStructGuard;
 use crate::value::value_buf::{buf_elems, buf_elems_in, buf_len_or_zero};
 
+/// Whether a `Nil` read from `items` under `key` is the entry itself: the values of
+/// a `*%h` are the arguments, not containers that read back their default.
+// Cost: O(1).
+fn holds_bare_nil(items: &crate::value::HashData, key: &str) -> bool {
+    items.bare_values && items.contains_key(key)
+}
+
 impl Interpreter {
     /// The Failure a key subscript of `target` (a List or Array) answers, named
     /// as `.^name` names it: `List`, `Array[Int]`, a subclass (#19892).
@@ -2218,14 +2225,18 @@ impl Interpreter {
                                 return cell;
                             }
                             let v = self.resolve_hash_entry(&items, &key);
-                            if v.is_nil() { default.clone() } else { v }
+                            if v.is_nil() && !holds_bare_nil(&items, &key) {
+                                default.clone()
+                            } else {
+                                v
+                            }
                         })
                         .collect(),
                 )
             }
             (ValueView::Hash(items), ValueView::Str(key)) => {
                 let v = self.resolve_hash_entry(&items, &key);
-                if v.is_nil() {
+                if v.is_nil() && !holds_bare_nil(&items, &key) {
                     if items.declared_type.as_deref() == Some("PseudoStash") {
                         // A symbol absent from `MY::`/`CALLER::` reads as `Nil`
                         // (not the Any type object of an ordinary hash miss),
@@ -2245,7 +2256,7 @@ impl Interpreter {
             (ValueView::Hash(items), ValueView::Int(key)) => {
                 let key_str = key.to_string();
                 let v = self.resolve_hash_entry(&items, &key_str);
-                if v.is_nil() {
+                if v.is_nil() && !holds_bare_nil(&items, &key_str) {
                     self.typed_container_default(&Value::hash_with_data(items.clone()))
                 } else {
                     v
@@ -2280,7 +2291,7 @@ impl Interpreter {
                     index.to_string_value()
                 };
                 let v = self.resolve_hash_entry(&items, &key_str);
-                if v.is_nil() {
+                if v.is_nil() && !holds_bare_nil(&items, &key_str) {
                     self.typed_container_default(&Value::hash_with_data(items.clone()))
                 } else {
                     v
