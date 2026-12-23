@@ -4,7 +4,7 @@ use Test;
 # A variable operand is passed as its container: a later operand that writes the
 # variable is evaluated before the callee or the operator reads it.
 
-plan 38;
+plan 40;
 
 my $n;
 sub f { $n = 5; 1 }
@@ -47,6 +47,9 @@ is reset({ "$n {f()}" }), '0 1', 'string interpolation reads each part in turn';
 { my %h = a => 1; is pair(%h<a>, (%h<a> = 9)), '9 9', 'a hash element' }
 { my @a; is pair(@a[3].defined, (@a[0] = 1)) ~ @a.elems, 'False 11', 'reading an element creates none' }
 { my @a = 4, 5, 6; my $i = 0; is @a[$i] ~ @a[$i++] ~ @a[$i], '445', 'a subscript is read at once' }
+
+{ my @a = 1, 2, 3; my $i = 0; is pair(@a[$i], do { $i = 2; 5 }), '1 5', 'a subscript written later still names the first element' }
+{ my @a = 1, 2, 3; my $i = 0; my sub step { @a[2] = 7; $i = 2; 5 }; is @a[$i] ~ step(), '15', '... also when a routine writes it' }
 
 class C {
     has $.v = 1;

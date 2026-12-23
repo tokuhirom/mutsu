@@ -242,29 +242,35 @@ impl Compiler {
         self.reread_late_written_operands(&[left, right], |c, _| c.compile_expr(left));
     }
 
-    /// Whether evaluating `later` can change what the operand `operand` reads.
+    /// Whether evaluating `later` can change what the operand `operand` reads,
+    /// so that reading it again answers what its container holds.
     // Cost: O(n), n = size of `later`, for a variable or an element with a
     // plain subscript; O(1) for anything else.
     pub(super) fn is_late_written(&self, operand: &Expr, later: &[&Expr]) -> bool {
         let operand = operand.peel_parens();
         let variable = match operand {
-            Expr::Index { target, index, .. } if Self::cannot_write_variables(index) => target,
+            // The element is the one the subscript named when it was reached.
+            Expr::Index { target, index, .. }
+                if Self::cannot_write_variables(index)
+                    && !operand_key(index).is_some_and(|key| self.can_write(&key, later)) =>
+            {
+                target
+            }
+            // A bare array or hash is passed as itself.
+            Expr::ArrayVar(_) | Expr::HashVar(_) => return false,
             _ => operand,
         };
-        // A bare array or hash is passed as itself.
-        if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
-            return false;
-        }
-        let Some(key) = operand_key(variable) else {
-            return false;
-        };
-        if self.is_readonly_param_operand(operand) {
-            return false;
-        }
+        !self.is_readonly_param_operand(operand)
+            && operand_key(variable).is_some_and(|key| self.can_write(&key, later))
+    }
+
+    /// Whether evaluating `later` can write the variable `key`.
+    // Cost: O(n), n = size of `later`.
+    fn can_write(&self, key: &str, later: &[&Expr]) -> bool {
         // What a closure writes to its own topic says nothing about this one.
-        writes_directly(&key, later)
+        writes_directly(key, later)
             || (key != "_"
-                && self.captured_writes.contains(&key)
+                && self.captured_writes.contains(key)
                 && later.iter().any(|operand| {
                     !Self::cannot_write_variables(operand)
                         && !(key.starts_with(['!', '.']) && constructs_from_variables(operand))
