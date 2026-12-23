@@ -432,6 +432,7 @@ fn split_signature_decl(
                 && !v.sigilless
                 && v.literal_value.is_none()
                 && v.param_trait.is_none()
+                && v.complaint.is_none()
         })
     {
         return Ok(None);

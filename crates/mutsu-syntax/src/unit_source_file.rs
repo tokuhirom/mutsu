@@ -35,9 +35,19 @@ thread_local! {
 /// (rakudo numbers both alike: `Q[1].AST` after two `EVAL`s is `EVAL_2`).
 // Cost: O(1).
 pub fn next_eval_unit_name() -> String {
+    format!("EVAL_{}", next_eval_unit_number())
+}
+
+/// Use up the next `EVAL_<N>` for a unit whose name nothing can ask for.
+// Cost: O(1).
+pub fn skip_eval_unit_name() {
+    next_eval_unit_number();
+}
+
+fn next_eval_unit_number() -> usize {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static EVAL_UNIT_COUNTER: AtomicUsize = AtomicUsize::new(0);
-    format!("EVAL_{}", EVAL_UNIT_COUNTER.fetch_add(1, Ordering::Relaxed))
+    EVAL_UNIT_COUNTER.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The file every chunk built on this thread right now belongs to.

@@ -176,7 +176,9 @@ fn method_decl_body_with_my(
         (rest, (Vec::new(), Vec::new(), None))
     };
 
-    let (rest, traits) = super::super::sub::parse_sub_traits(rest)?;
+    let at = rest;
+    let (rest, traits) = super::super::sub::parse_sub_traits(at)?;
+    super::super::will_complain::refuse_routine(&traits.custom_traits, "a method", &name, at)?;
     let return_type = traits.return_type.or(param_return_type);
     let slurpy_scope = super::super::sub::enter_routine_body(&param_defs, true);
     let brace = rest;

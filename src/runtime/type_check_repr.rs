@@ -119,7 +119,8 @@ impl Interpreter {
         val: &Value,
     ) -> RuntimeError {
         let repr = self.type_check_got_repr(val);
-        utils::type_check_assignment_typed_error_with_repr(var_name, expected, val, &repr)
+        let err = utils::type_check_assignment_typed_error_with_repr(var_name, expected, val, &repr);
+        self.with_complaint(err)
     }
 
     /// The `X::Comp::TypeCheck` for declaring the constant `name` (constraint
@@ -142,7 +143,8 @@ impl Interpreter {
         val: &Value,
     ) -> RuntimeError {
         let repr = self.type_check_got_repr(val);
-        utils::type_check_binding_typed_error(expected, val, &repr)
+        let err = utils::type_check_binding_typed_error(expected, val, &repr);
+        self.with_complaint(err)
     }
 
     /// The `X::TypeCheck::Binding::Parameter` for binding `value` to the routine
@@ -163,9 +165,10 @@ impl Interpreter {
             self.type_check_got_repr(value)
         };
         let hint = self.container_binding_hint(expected, expected_is, value);
-        crate::runtime::utils::typecheck_binding_parameter_with_hint(
+        let err = crate::runtime::utils::typecheck_binding_parameter_with_hint(
             param, expected, value, &repr, hint,
-        )
+        );
+        self.with_complaint(err)
     }
 
     /// The message of a `:=` bind of `value` to a container variable whose
@@ -285,10 +288,12 @@ impl Interpreter {
     ) -> RuntimeError {
         let repr = self.type_check_got_repr(val);
         // A container a `$` variable holds was made without a name of its own.
-        if utils::format_var_name_for_error(var_name).starts_with('$') {
-            return RuntimeError::typecheck_assignment_with_repr(expected, val, None, &repr);
-        }
-        utils::type_check_element_typed_error_with_repr(var_name, expected, val, &repr)
+        let err = if utils::format_var_name_for_error(var_name).starts_with('$') {
+            RuntimeError::typecheck_assignment_with_repr(expected, val, None, &repr)
+        } else {
+            utils::type_check_element_typed_error_with_repr(var_name, expected, val, &repr)
+        };
+        self.with_complaint(err)
     }
 
     /// [`Self::type_check_assignment_failure`] for the store paths that name the
@@ -302,7 +307,8 @@ impl Interpreter {
         symbol: Option<&str>,
     ) -> RuntimeError {
         let repr = self.type_check_got_repr(val);
-        RuntimeError::typecheck_assignment_with_repr(expected, val, symbol, &repr)
+        let err = RuntimeError::typecheck_assignment_with_repr(expected, val, symbol, &repr);
+        self.with_complaint(err)
     }
 }
 

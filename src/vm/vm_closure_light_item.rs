@@ -21,6 +21,9 @@ pub(crate) struct LightItemBlock {
     /// Cleared by the first element the call does not take: what declines one
     /// element (its kind, a name the body needs) mostly declines them all.
     live: bool,
+    /// The block is a topic-in-a-slot twin: an element binds as `$_` does,
+    /// by its plain value.
+    topic: bool,
 }
 
 impl Interpreter {
@@ -60,7 +63,83 @@ impl Interpreter {
             cc: cc.clone(),
             fns: data.compiled_fns.clone().unwrap_or_default(),
             live: true,
+            topic: false,
         })
+    }
+
+    /// The block `data` for a loop that has not compiled its body
+    /// (`vm_light_map_front`): a block with parameters as it is, one with an
+    /// implicit topic as the twin that reads it from a slot, when it could not
+    /// tell the element's container from its value. The flag: a plain `Int`
+    /// element is better served by the loop's native kernel, which runs only
+    /// bodies that capture nothing.
+    // Cost: O(s + n), s = the block's top-level statements, n = its ops; the
+    // first loop over a topic block adds a scan and a copy of its body.
+    pub(crate) fn light_front_block(
+        &self,
+        data: &crate::gc::Gc<SubData>,
+        arity: usize,
+    ) -> Option<(LightItemBlock, bool)> {
+        let own = data.compiled_code.as_ref()?;
+        let one_topic = crate::runtime::resolution_map_grep::implicit_topic_block(data);
+        let topic = one_topic && !own.is_whatever_code;
+        let cc = if topic {
+            own.topic_param_code
+                .get_or_init(|| {
+                    crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
+                        .then(|| own.derive_topic_param_code())
+                        .flatten()
+                })
+                .as_ref()?
+        } else {
+            own
+        };
+        let shape = cc
+            .light_closure_shape
+            .get_or_init(|| LightClosureShape::of(cc))
+            .as_ref()?;
+        // The loop's own compile hands back the container of a subscript that
+        // ends a branch (`$c ?? @a[$_] !! 0`); this code reads its value.
+        let mut branches = false;
+        let mut subscripts = false;
+        for op in &cc.ops {
+            match op {
+                OpCode::Jump(_) | OpCode::JumpIfFalse(_) | OpCode::JumpIfTrue(_) => branches = true,
+                OpCode::Index { .. }
+                | OpCode::IndexUpvalue { .. }
+                | OpCode::KeyUpvalue { .. }
+                | OpCode::KeyUpvalueAt { .. } => subscripts = true,
+                _ => {}
+            }
+        }
+        if (branches && subscripts)
+            || shape.params as usize != arity
+            || data.is_decl_expr_thunk
+            || data.fixtures.is_some()
+            || self.has_wrap_chain(data)
+            || (one_topic
+                && crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed)
+                    != 0)
+            || data
+                .body
+                .iter()
+                .any(|s| matches!(s, crate::ast::Stmt::Phaser { .. }))
+            || data
+                .param_defs
+                .iter()
+                .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        {
+            return None;
+        }
+        let kernel_first = one_topic && shape.upvalues.is_empty();
+        let block = LightItemBlock {
+            data: data.clone(),
+            cc: cc.clone(),
+            fns: data.compiled_fns.clone().unwrap_or_default(),
+            live: true,
+            topic,
+        };
+        Some((block, kernel_first))
     }
 
     /// Call `block` on `items`, or answer `None` with nothing changed when
@@ -76,6 +155,32 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !block.live {
             return None;
+        }
+        if block.topic {
+            let out = match items {
+                [item] => {
+                    let topic = crate::runtime::resolution_map_grep::unobservable_topic(item);
+                    // A warning about an undefined topic names its owner,
+                    // which only the loop knows.
+                    if topic.is_container_ref()
+                        || topic.is_proxy_value()
+                        || topic.is_nil()
+                        || topic.is_package_value()
+                        // Its truth is a match against `$_`.
+                        || matches!(
+                            topic.view(),
+                            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)
+                        )
+                    {
+                        None
+                    } else {
+                        self.try_call_closure_light(&block.data, &block.cc, &[topic], &block.fns)
+                    }
+                }
+                _ => None,
+            };
+            block.live = out.is_some();
+            return out;
         }
         let out = if items
             .iter()

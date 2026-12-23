@@ -296,6 +296,7 @@ mod vm_frame_row;
 mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
+mod vm_light_map_front;
 mod vm_list_row_front;
 mod vm_list_self_lane;
 mod vm_method_named_args;

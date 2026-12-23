@@ -127,7 +127,7 @@ pub(crate) fn native_function_2arg(
         }
         "roots" => {
             // roots($number, $n) — compute nth roots of $number
-            Some(Ok(crate::builtins::methods_narg::compute_roots(arg1, arg2)))
+            Some(crate::builtins::methods_narg::compute_roots(arg1, arg2))
         }
         // Cost: O(n), n = chars of the string.
         "chop" => {

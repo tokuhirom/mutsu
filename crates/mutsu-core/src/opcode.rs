@@ -10,6 +10,7 @@ pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
+mod topic_param_code;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -2251,6 +2252,12 @@ pub enum OpCode {
     /// identity. Consumed (and unconditionally cleared) at CallMethod entry, so
     /// it cannot leak past the one dispatch it was emitted for.
     MarkAccessorRefContext,
+    /// Emitted immediately before the `CallMethod` of a `.values` call whose
+    /// result only a loop reads, one that cannot tell an element's container
+    /// from its value (`for %h.values { $sum += $_ }`). A plain Hash on top
+    /// of the stack then answers with its values, instead of promoting every
+    /// element to a shared cell (#22888). Any other receiver is left alone.
+    MarkValuesReadContext,
     /// Emitted immediately before the `CallMethod`/`CallMethodMut` of an
     /// explicit zero-argument `.list` call (not the `@$s` contextualizer, which
     /// reaches the VM as the same method name). When the invocant on top of the
@@ -9331,6 +9338,10 @@ pub struct CompiledCode {
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
         std::sync::OnceLock<Option<crate::light_closure_shape::LightClosureShape>>,
+    /// The twin of a `{ ... $_ ... }` block that reads its topic from a slot
+    /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
+    /// over the block, `None` when the block is not one to run that way.
+    pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10396,6 +10407,7 @@ impl CompiledCode {
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
+            topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
@@ -16775,6 +16787,8 @@ pub struct NamedCallPlan {
     pub positional_count: usize,
     /// Whether `params` has a [`LightParamBind::NamedSlurpy`].
     pub named_slurpy: bool,
+    /// Whether `params` has a [`LightParamBind::ArraySlurpy`].
+    pub array_slurpy: bool,
 }
 
 impl NamedCallPlan {
@@ -16787,7 +16801,9 @@ impl NamedCallPlan {
                     || n.alias_keys.iter().any(|k| k == key)
                     || n.outer_alias_keys.iter().any(|k| k == key)
             }
-            LightParamBind::Positional(_) | LightParamBind::NamedSlurpy { .. } => false,
+            LightParamBind::Positional(_)
+            | LightParamBind::ArraySlurpy { .. }
+            | LightParamBind::NamedSlurpy { .. } => false,
         })
     }
 }
@@ -16798,6 +16814,14 @@ impl NamedCallPlan {
 pub enum LightParamBind {
     Positional(PositionalParamBind),
     Named(NamedParamBind),
+    /// A plain `*@r` ([`FastParamCheck::is_plain_slurpy`]): it takes the
+    /// positional arguments the parameters before it left.
+    ArraySlurpy {
+        /// The parameter's locals slot, when it has one.
+        slot: Option<usize>,
+        /// Whether the bound Array must also be written into the overlay env.
+        needs_env: bool,
+    },
     /// A plain `*%o` ([`FastParamCheck::is_plain_slurpy`]): it takes the named
     /// arguments no other parameter does.
     NamedSlurpy {
@@ -17762,6 +17786,7 @@ impl CompiledFunction {
         named_fast: fn(&crate::ast::ParamDef) -> Option<Option<Value>>,
     ) {
         let named_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '%');
+        let array_slurpy = |pd: &ParamDef| FastParamCheck::is_plain_slurpy(pd, '@');
         if !self
             .param_defs
             .iter()
@@ -17785,6 +17810,14 @@ impl CompiledFunction {
             if named_slurpy(pd) {
                 let slot = slot_of(&pd.name);
                 params.push(LightParamBind::NamedSlurpy {
+                    slot,
+                    needs_env: needs_env_of(slot),
+                });
+                continue;
+            }
+            if array_slurpy(pd) {
+                let slot = slot_of(&pd.name);
+                params.push(LightParamBind::ArraySlurpy {
                     slot,
                     needs_env: needs_env_of(slot),
                 });
@@ -17926,6 +17959,7 @@ impl CompiledFunction {
             uses_arg_array: self.code.locals.iter().any(|n| n == "@_"),
             positional_count,
             named_slurpy: self.param_defs.iter().any(named_slurpy),
+            array_slurpy: self.param_defs.iter().any(array_slurpy),
         }));
     }
 

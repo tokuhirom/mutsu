@@ -108,6 +108,7 @@ impl Interpreter {
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::MarkScalarBindContext
             | OpCode::MarkShapedDeclContext
+            | OpCode::MarkValuesReadContext
             | OpCode::MarkVarDeclContext
             | OpCode::Not
             | OpCode::NotThreaded

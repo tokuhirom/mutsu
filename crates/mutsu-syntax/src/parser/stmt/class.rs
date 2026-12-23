@@ -51,7 +51,7 @@ pub(super) use grammar_module::{
     does_decl, grammar_decl, grammar_decl_my, token_decl, trusts_decl,
 };
 pub(in crate::parser) use package_decl::package_decl;
-pub(super) use package_decl::{package_decl_my, unit_module_stmt};
+pub(super) use package_decl::{module_stmt, package_decl_my, package_stmt, unit_module_stmt};
 pub(super) use package_syntax::unit_scope_too_late;
 pub(super) use proto_decl::{
     proto_decl, proto_decl_scoped, proto_method_after_keyword, proto_sub_after_keyword,

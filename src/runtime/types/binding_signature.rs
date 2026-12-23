@@ -44,7 +44,10 @@ pub(crate) fn param_display_name(pd: &crate::ast::ParamDef) -> String {
     // placeholder as its name. Rakudo names it `<anon>` in a binding error, so
     // leaking `$__ANON_OPTIONAL__` / `$__ANON_STATE#` into the message would
     // both be wrong and expose an internal spelling.
-    if pd.name.is_empty() || crate::value::signature::is_anonymous_param_name(&pd.name) {
+    if pd.name.is_empty()
+        || pd.is_literal()
+        || crate::value::signature::is_anonymous_param_name(&pd.name)
+    {
         return "<anon>".to_string();
     }
     // A sigilless parameter (`\x`, `+x`) is named bare, as rakudo does.
@@ -1106,7 +1109,7 @@ impl Interpreter {
             arg_sources,
             bare_args,
         } = usage;
-        self.bind_function_args_values_inner(
+        let bound = self.bind_function_args_values_inner(
             param_defs,
             params,
             args,
@@ -1122,7 +1125,8 @@ impl Interpreter {
                 arg_sources,
                 bare_args,
             },
-        )
+        );
+        bound.map_err(|e| self.with_parameter_complaint(param_defs, e))
     }
 
     /// [`Self::bind_param_value_sym`] for the parameter `pd`. A method's

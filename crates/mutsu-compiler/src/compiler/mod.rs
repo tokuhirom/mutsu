@@ -1208,6 +1208,7 @@ mod static_outer;
 mod type_alias_resolve;
 mod type_decl_names;
 mod type_decl_value;
+mod will_complain;
 pub use hoist_nested_types::nested_type_decls;
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;

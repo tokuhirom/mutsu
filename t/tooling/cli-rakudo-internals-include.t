@@ -47,7 +47,7 @@ is run-code('-I', $lib, '-e', 'print Rakudo::Internals.INCLUDE.join(",")',
 is run-code('-I', $lib, '-e',
         q:to/CODE/.subst("\n", ' ', :g), :env(%no-lib)),
         my @args = $*EXECUTABLE;
-        for Rakudo::Internals.INCLUDE { @args.push: '-I'; @args.push: $_ }
+        for Rakudo::Internals.INCLUDE { @args.push: '-I'; @args.push: $_ };
         @args.push: '-e'; @args.push: 'use PrecProbe; print prec-probe-who()';
         print run(@args, :out).out.slurp(:close)
         CODE
