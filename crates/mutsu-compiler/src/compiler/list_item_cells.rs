@@ -497,9 +497,6 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
 /// a variable, or a list of these.
 // Cost: O(n), n = items of the list.
 fn is_plain_index(index: &Expr) -> bool {
-    match index {
-        Expr::Literal(_) | Expr::Var(_) => true,
-        Expr::ArrayLiteral(items) => items.iter().all(is_plain_index),
-        _ => false,
-    }
+    let names_one = |item: &Expr| matches!(item, Expr::Literal(_) | Expr::Var(_));
+    names_one(index) || matches!(index, Expr::ArrayLiteral(items) if items.iter().all(names_one))
 }
