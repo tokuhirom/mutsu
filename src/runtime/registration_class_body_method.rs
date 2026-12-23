@@ -312,7 +312,11 @@ impl Interpreter {
                 // candidates but must preserve methods of the OTHER
                 // privacy stored under the same name.
                 self.types.registry_mut()
-                    .retain_user_methods(owner, method_sym, |m| m.is_private != new_is_private);
+                    .retain_user_methods(owner, method_sym, |m| {
+                        // A role's `multi` stays, for the class's conflict
+                        // check to refuse beside this only method.
+                        m.is_private != new_is_private || (m.is_multi && m.role_origin.is_some())
+                    });
                 candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
             }
         }

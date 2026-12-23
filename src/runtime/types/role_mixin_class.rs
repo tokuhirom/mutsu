@@ -140,7 +140,17 @@ impl Interpreter {
             is_hoisted_shell: crate::runtime::HoistedShell::No,
             traits_ran_in_shell: false,
         };
-        self.register_class_decl(&name, &parents, modifiers)?;
+        // What a class declaration reports at compile time, a mixin reports
+        // when it runs.
+        self.register_class_decl(&name, &parents, modifiers)
+            .map_err(|err| match err.exception.as_deref().map(Value::view) {
+                Some(ValueView::Instance { class_name, .. })
+                    if class_name.as_str() == "X::Comp::AdHoc" =>
+                {
+                    RuntimeError::typed_msg("X::AdHoc", err.message.clone())
+                }
+                _ => err,
+            })?;
         // A mixin keeps its base's representation (rakudo: `CArray[Str].REPR`
         // is `CArray`), while a plain subclass does not, so the CArray REPR
         // is carried here rather than through inheritance.

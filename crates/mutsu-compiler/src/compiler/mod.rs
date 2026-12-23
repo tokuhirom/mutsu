@@ -2356,6 +2356,10 @@ pub struct Compiler {
     /// would write the shared cell back into `$a` and create a self-referential
     /// `ContainerRef` cycle (infinite loop on the next read).
     suppress_list_var_alias: bool,
+    /// The next list literal's `|@a` elements need no containers: the list is
+    /// copied into an Array or Hash, or its `for` loop cannot write through
+    /// them. Read and cleared by that literal.
+    slip_elements_copied: bool,
     /// Set by `Stmt::Expr` for exactly one call, when the top-level statement
     /// expression is directly a list-assignment (`($a,$b) = ...;`, no `my`)
     /// whose own rvalue is unconditionally discarded by the `SinkPop` that
@@ -2661,6 +2665,7 @@ impl Compiler {
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             suppress_list_var_alias: false,
+            slip_elements_copied: false,
             sunk_list_assign_result: false,
             expr_depth: 0,
             synthetic_block_body: false,
@@ -5597,7 +5602,17 @@ impl Compiler {
     /// other items.
     // Cost: O(n), n = the literal's items.
     pub(super) fn list_literal_has_bare_items(iterable: &Expr) -> bool {
-        matches!(iterable.peel_parens(), Expr::ArrayLiteral(items)
+        // `|(1, 2)` hands out the literal's own items.
+        let mut iterable = iterable.peel_parens();
+        while let Expr::Unary {
+            op: crate::token_kind::TokenKind::Pipe,
+            expr,
+            ..
+        } = iterable
+        {
+            iterable = expr.peel_parens();
+        }
+        matches!(iterable, Expr::ArrayLiteral(items)
             if items.iter().any(Self::list_literal_item_is_bare))
     }
 

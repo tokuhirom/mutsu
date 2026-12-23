@@ -257,7 +257,7 @@ pub fn replaced_infix_of_opcode(op: &OpCode) -> Option<&'static str> {
         OpCode::JunctionOne => "infix:<^>",
         OpCode::Before => "infix:<before>",
         OpCode::After => "infix:<after>",
-        OpCode::ButMixin => "infix:<but>",
+        OpCode::ButMixin { .. } => "infix:<but>",
         OpCode::Coll => "infix:<coll>",
         OpCode::Unicmp => "infix:<unicmp>",
         OpCode::FunctionCompose => "infix:<o>",

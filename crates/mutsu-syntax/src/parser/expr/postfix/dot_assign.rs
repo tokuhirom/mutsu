@@ -1,4 +1,4 @@
-use super::call_method::{QuotedMethodName, parse_quoted_method_name};
+use super::call_method::{QuotedMethodName, parse_called_quoted_method_name};
 use crate::ast::Expr;
 use crate::parser::expr::listop_arg_expr_list_infix;
 use crate::parser::helpers::ws;
@@ -72,7 +72,7 @@ pub fn parse_trailing_call_adverbs<'a>(mut rest: &'a str, args: &mut Vec<Expr>) 
 pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
     let (r, _) = ws(input)?;
     // Parse quoted method name
-    if let Some((r_after, qname)) = parse_quoted_method_name(r) {
+    if let Some((r_after, qname)) = parse_called_quoted_method_name(r)? {
         let (r_after, _) = ws(r_after)?;
         let (r_final, args) = if r_after.starts_with('(') {
             let (r2, _) = parse_char(r_after, '(')?;

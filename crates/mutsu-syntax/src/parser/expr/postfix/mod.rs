@@ -19,7 +19,10 @@ pub(in crate::parser::expr) use helpers::colonpair_adverb_follows;
 pub(in crate::parser::expr) use loop_::{postfix_expr_tight_pub, prefix_expr};
 
 pub use call_method::{ParsedBracketIndex, parse_bracket_indices_inner};
-pub use call_method::{QuotedMethodName, parse_quoted_method_name};
+pub use call_method::{
+    QuotedMethodName, parse_called_quoted_method_name, quoted_method_call_follows,
+    quoted_method_needs_arguments,
+};
 pub use dot_assign::{
     atomic_elem_update, is_atomic_elem_target, parse_dot_assign, parse_trailing_call_adverbs,
 };

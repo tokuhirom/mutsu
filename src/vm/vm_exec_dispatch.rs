@@ -3172,6 +3172,11 @@ impl Interpreter {
                 self.exec_make_slip_at_op(*depth as usize)?;
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
+            OpCode::ArrayElementCells(depth) => {
+                self.exec_array_element_cells_op(*depth as usize);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
             OpCode::NormalizeReturnSlip => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -4011,14 +4016,8 @@ impl Interpreter {
             // -- Mixin / Type check --
             // Cost: O(m) + role composition, m = keys of an existing mixin map
             // (cloned) (see exec_but_mixin_op).
-            OpCode::ButMixin => {
-                self.exec_but_mixin_op(code)?;
-                *ip += 1;
-            }
-            // Cost: O(m) + role composition, m = keys of the existing mixin map
-            // (cloned per element).
-            OpCode::ButMixinTupleElem { first } => {
-                self.exec_but_mixin_tuple_elem_op(*first)?;
+            OpCode::ButMixin { tuple } => {
+                self.exec_but_mixin_op(code, *tuple)?;
                 *ip += 1;
             }
             // Cost: O(d), d = MRO depth of the left operand (plus a copy of the
@@ -4029,14 +4028,19 @@ impl Interpreter {
             }
             // Cost: role composition, plus the drain of any by-name caller write
             // a `submethod BUILD`/`TWEAK` recorded (see exec_does_op).
-            OpCode::Does => {
-                self.exec_does_op(code)?;
+            OpCode::Does { tuple } => {
+                self.exec_does_op(code, *tuple)?;
                 *ip += 1;
             }
             // Cost: role composition plus the recorded-write drain, as Does
             // (see exec_does_var_op).
-            OpCode::DoesVar(name_idx, slot, is_bareword) => {
-                self.exec_does_var_op(code, *name_idx, *slot, *is_bareword)?;
+            OpCode::DoesVar {
+                name_idx,
+                slot,
+                is_bareword,
+                tuple,
+            } => {
+                self.exec_does_var_op(code, *name_idx, *slot, *is_bareword, *tuple)?;
                 *ip += 1;
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
@@ -7877,6 +7881,7 @@ impl Interpreter {
                         *has_arg,
                         *slot,
                         raw_init,
+                        *scope,
                     )
                 })?;
                 *ip += 1;

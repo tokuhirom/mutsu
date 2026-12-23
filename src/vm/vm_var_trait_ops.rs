@@ -138,6 +138,7 @@ impl Interpreter {
         has_arg: bool,
         slot: Option<u32>,
         stashed_init: Option<Value>,
+        scope: crate::opcode::VarDeclScope,
     ) -> Result<(), RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let trait_name = crate::ast::unescape_user_trait(crate::vm::vm_value_helpers::const_str(
@@ -220,6 +221,9 @@ impl Interpreter {
                 Value::TRUE
             };
             let name = name.to_string();
+            // A later run of an `our` declaration keeps a type object the
+            // program stored; the first one finds the unassigned variable.
+            let first_default = self.var_default(&name).is_none();
             self.set_var_default(&name, default_value.clone());
             // For array/hash variables, also register the container default
             // so that element access on missing indices returns the default.
@@ -315,10 +319,17 @@ impl Interpreter {
             // If the variable is currently Nil (uninitialized scalar), set it to the default.
             if !name.starts_with('@') && !name.starts_with('%') {
                 let current = self.read_var_trait_target(code, eff_slot, &name);
-                if matches!(
-                    current.as_ref().map(Value::view),
-                    Some(ValueView::Nil) | None
-                ) && !self.write_var_trait_target(code, eff_slot, &name, default_value.clone())
+                let current = current.map(Value::into_deref);
+                let unset = match current.as_ref().map(Value::view) {
+                    None | Some(ValueView::Nil) => true,
+                    Some(ValueView::Package(n)) => {
+                        scope == crate::opcode::VarDeclScope::OurBare
+                            && (first_default || n == crate::symbol::wk::any())
+                    }
+                    _ => false,
+                };
+                if unset
+                    && !self.write_var_trait_target(code, eff_slot, &name, default_value.clone())
                 {
                     self.var_trait_env_mirror(code, eff_slot, &name, default_value);
                 }
@@ -357,13 +368,22 @@ impl Interpreter {
                     let raw = crate::runtime::types::unwrap_varref_value(raw.clone())
                         .deref_container()
                         .into_descalarized();
+                    // An itemized Seq (`= $s`) is iterated as well.
+                    let raw = match raw.view() {
+                        ValueView::Seq(body) if body.view().is_item() => {
+                            crate::value::flat::deitemize_flat_operand(&raw)
+                        }
+                        _ => raw,
+                    };
                     match raw.view() {
                         ValueView::Instance { .. } | ValueView::Mixin(..) => {
                             if let Some(items) = self.try_iterable_instance_items(&raw)? {
                                 raw_list = Some(Value::array(items));
                             }
                         }
-                        ValueView::Range(..)
+                        ValueView::Seq(..)
+                        | ValueView::LazyList(..)
+                        | ValueView::Range(..)
                         | ValueView::RangeExcl(..)
                         | ValueView::RangeExclStart(..)
                         | ValueView::RangeExclBoth(..)

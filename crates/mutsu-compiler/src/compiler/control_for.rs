@@ -351,7 +351,19 @@ impl Compiler {
             // the choice picked, aliased when it is a variable (#20102).
             self.compile_choice_topic_items(iterable);
         } else {
+            // `for |@a { $_++ }` writes `@a` (#23155), unless the loop only
+            // reads its items.
+            let writes_items = has_raw
+                || has_rw && !has_copy
+                || param.is_none()
+                    && params.is_empty()
+                    && !super::for_topic_alias::topic_alias_unobservable(body);
+            self.slip_elements_copied =
+                !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
             self.compile_expr(&normalized_iterable);
+            if writes_items {
+                self.mark_trailing_slip_as_cells(&normalized_iterable);
+            }
             // `for $obj.attr <-> $v { $v = ... }` / `for $obj."$name"() { $_ = ... }`
             // alias the attribute's own container, exactly as `my $c :=
             // $obj.attr` does: ask an accessor-shaped source for its container

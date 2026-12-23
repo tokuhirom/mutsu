@@ -67,6 +67,7 @@ impl Interpreter {
             | OpCode::LoadOutputResult
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::ArrayElementCells(..)
             | OpCode::Mod
             | OpCode::Mul
             | OpCode::NativeIntArithmetic { .. }
@@ -125,16 +126,15 @@ impl Interpreter {
             | OpCode::WrapVarRef { .. } => self.exec_ops_group_04(code, ip, compiled_fns),
             OpCode::After
             | OpCode::Before
-            | OpCode::ButMixin
-            | OpCode::ButMixinTupleElem { .. }
+            | OpCode::ButMixin { .. }
             | OpCode::Cmp
             | OpCode::Coll
             | OpCode::ContainerEqRaw
             | OpCode::ContainerEqRawAggregate
             | OpCode::ContainerizePair
             | OpCode::DivisibleBy
-            | OpCode::Does
-            | OpCode::DoesVar(..)
+            | OpCode::Does { .. }
+            | OpCode::DoesVar { .. }
             | OpCode::Eqv
             | OpCode::FunctionCompose
             | OpCode::Gcd

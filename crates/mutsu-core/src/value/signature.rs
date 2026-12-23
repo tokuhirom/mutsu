@@ -1184,7 +1184,15 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     let is_named = p.named || (p.slurpy && sigil == '%');
     attrs.insert("named".to_string(), Value::Bool(is_named));
     attrs.insert("slurpy".to_string(), Value::Bool(is_slurpy_any));
-    attrs.insert("sigil".to_string(), Value::str(sigil.to_string()));
+    // A capture's sigil is `|`, a named sigilless parameter's is `\`.
+    let reported_sigil = if p.is_capture {
+        '|'
+    } else if p.sigilless && !p.name.is_empty() {
+        '\\'
+    } else {
+        sigil
+    };
+    attrs.insert("sigil".to_string(), Value::str(reported_sigil.to_string()));
     attrs.insert("multi-invocant".to_string(), Value::Bool(p.multi_invocant));
 
     // readonly: true unless rw/raw/copy/sigilless

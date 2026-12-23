@@ -244,6 +244,7 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::ArrayElementCells(..)
             | OpCode::DeSlip
             | OpCode::Decont
             | OpCode::DecontListElems
@@ -309,11 +310,10 @@ impl OpCode {
             | OpCode::StringRepeat
             | OpCode::ListRepeat
             | OpCode::FunctionCompose
-            | OpCode::ButMixin
-            | OpCode::ButMixinTupleElem { .. }
+            | OpCode::ButMixin { .. }
             | OpCode::Isa
-            | OpCode::Does
-            | OpCode::DoesVar(..)
+            | OpCode::Does { .. }
+            | OpCode::DoesVar { .. }
             | OpCode::JumpIfNotRole(..)
             | OpCode::MakeRoleInit
             | OpCode::MakePair

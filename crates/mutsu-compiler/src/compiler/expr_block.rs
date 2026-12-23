@@ -800,7 +800,14 @@ impl Compiler {
                             has_arg: trait_arg.is_some(),
                             slot: decl_slot,
                             raw_init: false,
-                            scope: crate::opcode::VarDeclScope::of(*is_our, *is_state),
+                            scope: if *is_our
+                                && !has_initializer
+                                && Self::is_synthesized_decl_default(expr)
+                            {
+                                crate::opcode::VarDeclScope::OurBare
+                            } else {
+                                crate::opcode::VarDeclScope::of(*is_our, *is_state)
+                            },
                         });
                     }
                     // Every OTHER named trait, for the same reason: a CONTAINER
