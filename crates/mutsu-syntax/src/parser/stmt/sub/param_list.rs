@@ -21,14 +21,14 @@ pub fn invalid_param_smiley_error(smiley: &str) -> PError {
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
-/// Build an anonymous invocant `ParamDef` for a definedness-smiley invocant
-/// marker (`Foo:D:` / `Foo:U:`). The param is named `self` (the implicit
-/// invocant name) and carries the full type constraint including the smiley so
-/// multi-dispatch can select on the invocant's definedness.
+/// Build an anonymous invocant `ParamDef` for a typed invocant marker (`Foo:`,
+/// `Foo:D:`). The param is named `self` (the implicit invocant name) and
+/// carries the full type constraint, the smiley included, so multi-dispatch
+/// can select on the invocant's type and definedness.
 ///
 /// `head` is the source the marker was read from: the type written at its
 /// start (`A:D` of `A:D: $x`) is the parameter's range (ADR-10723 Stage 2).
-pub fn make_smiley_invocant_param(invocant_type: String, head: &str) -> ParamDef {
+pub fn make_typed_invocant_param(invocant_type: String, head: &str) -> ParamDef {
     let mut p = crate::parser::stmt::sub_param::make_param("self".to_string());
     if head.starts_with(invocant_type.as_str()) {
         let written = crate::parser::primary::source_span(head, &head[invocant_type.len()..]);
@@ -321,15 +321,10 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
     let (head, invocant_capture) = split_invocant_type_capture(rest);
     if let Some((r, invocant_type)) = parse_implicit_invocant_marker(head) {
         rest = r;
-        // A capture on the invocant has to survive as a real parameter — it is
-        // the only place `T` is recorded. An uncaptured anonymous marker
-        // (`Foo:`) is still discarded here, as before.
-        if let Some(name) = invocant_capture {
-            let mut inv = make_smiley_invocant_param(invocant_type, head);
-            inv.type_capture = Some(name);
-            inv.multi_invocant = multi_invocant;
-            params.push(inv);
-        }
+        let mut inv = make_typed_invocant_param(invocant_type, head);
+        inv.type_capture = invocant_capture;
+        inv.multi_invocant = multi_invocant;
+        params.push(inv);
         if rest.starts_with(')') {
             return Ok((rest, params));
         }

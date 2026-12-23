@@ -1493,6 +1493,10 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 ));
             }
         }
+        // `sub f(@a (::T $x)) { my T $y }`: the capture is the body's.
+        if let Some(captured) = sub_pd.captured_type_name() {
+            interpreter.bind_type_capture(captured, &candidate);
+        }
         if let Some(constraint) = &sub_pd.type_constraint {
             if let Some((target, source)) = parse_coercion_type(constraint) {
                 // A `T(S)` parameter accepts a value already of type `T` as well as
