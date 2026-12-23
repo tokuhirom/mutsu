@@ -1635,6 +1635,10 @@ impl Interpreter {
                     self.stack.push(val);
                     return Ok(());
                 }
+                if let Some(stored) = self.store_list_slice(&target_val, &idx, &val)? {
+                    self.stack.push(stored);
+                    return Ok(());
+                }
                 return Err(self.refuse_list_store(&target_val, &idx));
             }
         }
@@ -4797,7 +4801,10 @@ impl Interpreter {
                     // A bound element holds a shared cell: write through it so the
                     // mutation reaches the aliased container (`@h[i] := @inner;
                     // @h[i][j] = v` updates `@inner[j]`).
-                    if matches!(arr[inner_i].view(), ValueView::ContainerRef(_)) {
+                    if matches!(
+                        arr[inner_i].view(),
+                        ValueView::ContainerRef(_) | ValueView::Slip(_)
+                    ) {
                         // The clone shares the cell, which is all the store
                         // writes through.
                         assign_into_nested_container_keyed(
@@ -6163,6 +6170,13 @@ impl Interpreter {
                 current = &mut **object_step_containers.last_mut().unwrap() as *mut Value;
             }
 
+            // A Slip's elements are stepped onto and stored to as a List's.
+            let slip_list = crate::vm::vm_slip_element_store::slip_as_list(unsafe { &*current });
+            if let Some(list) = &slip_list {
+                object_step_containers.push(Box::new(list.clone()));
+                current = &mut **object_step_containers.last_mut().unwrap() as *mut Value;
+            }
+
             if level < depth - 1 {
                 // Intermediate level: autovivify and descend
                 let next_positional = positional_flags[level + 1];
@@ -6469,7 +6483,12 @@ hash.insert(
                             Ok(())
                         })
                     {
-                        r?;
+                        r.map_err(|err| match &slip_list {
+                            Some(list) => {
+                                crate::vm::vm_slip_element_store::name_slip_refusal(err, list)
+                            }
+                            None => err,
+                        })?;
                     } else if cur
                         .with_hash_mut(|hash_arc| {
                             let hash = crate::value::gc_data_mut(hash_arc);
@@ -6568,6 +6587,11 @@ hash.insert(
         code: &CompiledCode,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if let Some(list) = self.slip_target_as_list(2) {
+            return self
+                .exec_index_assign_generic_op(code, is_positional)
+                .map_err(|err| crate::vm::vm_slip_element_store::name_slip_refusal(err, &list));
+        }
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         // ADR-0040's store boundary, Proxy half — see the named op.
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
@@ -6611,6 +6635,13 @@ hash.insert(
         // path treats it as a scalar to auto-vivify.
         if target.descalarize().is_range() {
             return Err(self.refuse_list_store(target.descalarize(), &idx));
+        }
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && let Some(stored) = self.store_list_slice(&target, &idx, &raw_val)?
+        {
+            self.stack.push(stored);
+            return Ok(());
         }
         // A `List` is immutable as a CONTAINER: its element slots cannot be
         // replaced, so `(5, 6)[0] = 10` is "Cannot modify an immutable List
@@ -7776,6 +7807,10 @@ pub(crate) fn assign_into_nested_container_keyed(
         // so this is a STORE into it — not an element store, and not the
         // clobber-with-a-fresh-Hash the fallthrough below would do.
         store_into_pair_aggregate(&aggregate, val);
+    } else if let Some(stored) =
+        crate::vm::vm_slip_element_store::store_into_slip(target, outer_key, &val)
+    {
+        stored?;
     } else if write_buf_element_if_buf_instance(target, outer_key, val.clone())? {
         // A Buf/Blob's element storage lives in a shared attribute cell,
         // not a raw Array/Hash payload -- write through it directly

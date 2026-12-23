@@ -709,6 +709,7 @@ pub(crate) use vm_slot_type_constraint::StoreDecl;
 mod vm_attr_owner;
 mod vm_capture_element_store;
 mod vm_index_bind_result;
+pub(crate) mod vm_slip_element_store;
 mod vm_store_place;
 mod vm_typed_scalar_vivify;
 mod vm_user_subscript_lvalue;

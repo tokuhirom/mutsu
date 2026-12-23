@@ -151,7 +151,7 @@ fn plain_term(expr: &Expr) -> bool {
 
 /// The operand of a `|EXPR` argument.
 // Cost: O(1).
-fn slip_operand(arg: &Expr) -> Option<&Expr> {
+pub(super) fn slip_operand(arg: &Expr) -> Option<&Expr> {
     match arg {
         Expr::Unary {
             op: TokenKind::Pipe,

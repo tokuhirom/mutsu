@@ -1022,6 +1022,18 @@ impl Compiler {
                     sugar: kind.method() == "list",
                 });
             }
+            // The Slip of an array holds the element containers (#23277).
+            Expr::MethodCall {
+                target, name, args, ..
+            } if *name == crate::sym!("Slip")
+                && args.is_empty()
+                && matches!(target.peel_parens(), Expr::ArrayVar(_))
+                && super::list_item_cells::containers_source(expr).is_some() =>
+            {
+                if let Some(cells) = super::list_item_cells::containers_source(expr) {
+                    self.compile_expr(&cells);
+                }
+            }
             // `MY.WHO`, `LEXICAL.WHO`: a lexical pseudo-package's stash is the
             // pseudo-stash of this site (`MY::`), read where the pad is live.
             Expr::MethodCall {

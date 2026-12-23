@@ -864,6 +864,11 @@ impl Interpreter {
         &mut self,
         kind: SubscriptKind,
     ) -> Result<(), RuntimeError> {
+        if let Some(list) = self.slip_target_as_list(1) {
+            return self
+                .exec_delete_index_expr_op(kind)
+                .map_err(|err| crate::vm::vm_slip_element_store::name_slip_refusal(err, &list));
+        }
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let idx = self.itemized_seq_subscript(idx)?;

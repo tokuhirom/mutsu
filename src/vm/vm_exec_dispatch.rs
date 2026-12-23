@@ -5388,7 +5388,9 @@ impl Interpreter {
                 if !lean {
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                        vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
+                            vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                        })
                     })?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 }
@@ -5972,13 +5974,15 @@ impl Interpreter {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.exec_index_assign_expr_nested_op(
-                        code,
-                        *name_idx,
-                        *outer_positional,
-                        *inner_positional,
-                        *target_slot,
-                    )
+                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
+                        vm.exec_index_assign_expr_nested_op(
+                            code,
+                            *name_idx,
+                            *outer_positional,
+                            *inner_positional,
+                            *target_slot,
+                        )
+                    })
                 });
                 self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -6000,13 +6004,15 @@ impl Interpreter {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.exec_index_assign_deep_nested_op(
-                        code,
-                        *name_idx,
-                        *depth,
-                        *positional_flags_idx,
-                        *target_slot,
-                    )
+                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
+                        vm.exec_index_assign_deep_nested_op(
+                            code,
+                            *name_idx,
+                            *depth,
+                            *positional_flags_idx,
+                            *target_slot,
+                        )
+                    })
                 });
                 self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);

@@ -165,6 +165,18 @@ impl Interpreter {
                 &index,
             ));
         }
+        // A Slip's element is stored to through its own container, or refused.
+        if !is_bind
+            && matches!(index.view(), ValueView::Int(_))
+            && let Some(stored) = crate::vm::vm_slip_element_store::store_into_slip(
+                &current,
+                &index.to_string_value(),
+                &value,
+            )
+        {
+            stored?;
+            return Ok(value);
+        }
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, whatever handed the aggregate back.
         if !is_bind
