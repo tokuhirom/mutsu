@@ -986,6 +986,7 @@ impl Interpreter {
             let pd = crate::ast::ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),

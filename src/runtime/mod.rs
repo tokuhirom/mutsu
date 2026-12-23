@@ -1828,6 +1828,9 @@ pub(crate) struct StaticCallSite {
     /// The call's result is a positional argument of the enclosing call
     /// ([`crate::opcode::StaticArgTypes::owed_arg_result`], ADR-20111).
     pub(crate) owed_arg_result: bool,
+    /// Every argument is a value without a container
+    /// ([`crate::opcode::StaticArgTypes::with_bare_args`], #23118).
+    pub(crate) bare_args: bool,
 }
 
 impl StaticCallSite {
@@ -1865,6 +1868,8 @@ impl StaticCallSite {
             }),
             value_only_result: false,
             owed_arg_result: false,
+            // A TRIR site passes only variables.
+            bare_args: false,
         }
     }
 
@@ -1878,6 +1883,7 @@ impl StaticCallSite {
                 .map(|i| code.constants[i as usize].clone()),
             value_only_result: s.value_only_result(),
             owed_arg_result: s.owed_arg_result(),
+            bare_args: s.bare_args(),
         }
     }
 }
