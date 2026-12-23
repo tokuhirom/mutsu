@@ -42,7 +42,10 @@ impl Compiler {
             positional: true,
             named: true,
         };
-        for arg in args.iter().filter(|arg| !Self::is_callsite_line_marker(arg)) {
+        for arg in args
+            .iter()
+            .filter(|arg| !Self::is_callsite_line_marker(arg))
+        {
             match arg {
                 Expr::Binary {
                     op: TokenKind::FatArrow,
@@ -93,8 +96,7 @@ impl Compiler {
     /// its arguments' containers (`CompiledCode::mark_last_op_bare_args_site`).
     // Cost: O(n), n = size of the arguments.
     pub(super) fn mark_bare_args_site(&mut self, args: &[Expr]) {
-        self.code
-            .mark_last_op_bare_args_site(Self::bare_args(args));
+        self.code.mark_last_op_bare_args_site(Self::bare_args(args));
     }
 
     /// Whether `arg` certainly evaluates to a value that is in no container
