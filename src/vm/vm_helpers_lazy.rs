@@ -1,5 +1,5 @@
 use super::*;
-use crate::value::{PullOut, SeqBody, SeqSource, SeqTaken};
+use crate::value::{ArrayKind, PullOut, SeqBody, SeqSource, SeqTaken, SeqView};
 use std::sync::Arc;
 
 impl Interpreter {
@@ -380,6 +380,82 @@ impl Interpreter {
         Ok(body
             .reify(|source, out| self.pull_seq_source_listing(source, out))?
             .to_vec())
+    }
+
+    /// Pull every List that reifies as it is read (`$seq.list`, #21063) in
+    /// `value`, itself or nested in lists, so that a pure walk over it sees
+    /// the elements. The Lists keep what they pulled.
+    // Cost: O(1) for a non-list; otherwise O(n), n = nested elements, plus the
+    // pull of each unread List.
+    pub(crate) fn reify_unread_lists(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if !value.holds_unread_list() {
+            return Ok(());
+        }
+        let value = value.deref_container();
+        let value = value.descalarize();
+        if value.is_unread_list()
+            && let ValueView::Seq(body) = value.view()
+        {
+            self.reify_seq_body(&body)?;
+        }
+        for item in value.as_list_items().unwrap_or_default().to_vec() {
+            self.reify_unread_lists(&item)?;
+        }
+        Ok(())
+    }
+
+    /// A subscript held in a `$` container is ONE index or key, never a slice.
+    /// An itemized `Seq`-backed value says so on its handle (`SeqView`), which
+    /// the subscript code does not look at: answer the itemized List it stands
+    /// for, the shape that code does recognize. Anything else passes through.
+    // Cost: O(1) unless `index` is an itemized Seq handle; then O(n) plus the
+    // pull of its source, n = elements.
+    pub(crate) fn itemized_seq_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let body = match index.view() {
+            ValueView::Seq(body)
+                if matches!(body.view(), SeqView::ItemSeq | SeqView::ItemList) =>
+            {
+                Arc::clone(&body)
+            }
+            ValueView::ContainerRef(_) => {
+                let inner = index.deref_container();
+                return if matches!(inner.view(), ValueView::Seq(_)) {
+                    self.itemized_seq_subscript(inner)
+                } else {
+                    Ok(index)
+                };
+            }
+            _ => return Ok(index),
+        };
+        self.reify_seq_body(&body)?;
+        let list = Value::array_arc(body.to_vec());
+        // The same object under another representation: an object hash keys it
+        // by `.WHICH`.
+        list.which_id.adopt(body.which_identity());
+        Ok(Value::array_with_kind(list, ArrayKind::ItemList))
+    }
+
+    /// `index` as the one index or key it names when it is an itemized list
+    /// (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
+    /// wrapped so that the slice arms, which match every `Array`, leave it
+    /// alone. A list that is a slice passes through.
+    // Cost: as `itemized_seq_subscript`.
+    pub(crate) fn itemized_as_single_subscript(
+        &mut self,
+        index: Value,
+        is_positional: bool,
+    ) -> Result<Value, RuntimeError> {
+        let index = self.itemized_seq_subscript(index)?;
+        Ok(match index.view() {
+            ValueView::Array(items, kind) if kind.is_itemized() => {
+                if is_positional {
+                    Value::int(items.len() as i64)
+                } else {
+                    Value::scalar(index.clone())
+                }
+            }
+            _ => index,
+        })
     }
 
     /// rakudo's `.iterator`/`.list`/...: produce the elements, consuming the

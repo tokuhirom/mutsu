@@ -1776,7 +1776,16 @@ impl Interpreter {
                 // borrow; `None` for every other shape (→ plain Array as before).
                 let single_seq = if remaining_positional.len() == 1 {
                     match unwrap_varref_value(remaining_positional[0].clone()).view() {
-                        ValueView::Seq(arr) => Some(arr.clone()),
+                        // A List view (`$seq.list`) is a List argument.
+                        ValueView::Seq(arr)
+                            if pd.sigilless
+                                || !matches!(
+                                    arr.view(),
+                                    crate::value::SeqView::List | crate::value::SeqView::ItemList
+                                ) =>
+                        {
+                            Some(arr.clone())
+                        }
                         _ => None,
                     }
                 } else {

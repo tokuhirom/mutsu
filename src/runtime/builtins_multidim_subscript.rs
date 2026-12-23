@@ -328,6 +328,8 @@ impl Interpreter {
             }
             _ => None,
         });
+        let index =
+            self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
         // A positional slice adverb can target any Positional, not just a stored
         // `@`-array: `("a".."z")[3,5]:k` indexes a Range, `(1,2,3)[*]:v` a List.
         // Coerce those to a plain array view up-front so the Array arm below owns
@@ -856,9 +858,7 @@ impl Interpreter {
                     let (key_str, key) = if is_object_hash {
                         (crate::runtime::utils::value_which_key(idx), idx.clone())
                     } else {
-                        let s = idx.to_string_value();
-                        let k = super::builtins_collection::builtin_val(&[Value::str(s.clone())]);
-                        (s, k)
+                        (idx.to_string_value(), subscript_key_value(idx))
                     };
                     let exists = map.contains_key(&key_str);
                     let mut value = map
@@ -1110,7 +1110,7 @@ fn format_adverb_rows(
         }
         return match kind {
             "kv" => Value::array(vec![key, value]),
-            "p" => Value::value_pair(key, value),
+            "p" => Value::value_pair(key.descalarize().clone(), value),
             "k" => key,
             "v" => value,
             _ => Value::NIL,

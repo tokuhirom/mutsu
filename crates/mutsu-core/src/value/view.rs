@@ -1050,6 +1050,34 @@ impl Value {
         self.0.is_seq()
     }
 
+    /// Whether this is a List over a deferred `.map`/`.grep`/`gather` that
+    /// still has elements to pull (`$seq.list`): a direct read of its stored
+    /// elements misses them. A lazy one never ends and is not reported.
+    // Cost: O(1).
+    pub fn is_unread_list(&self) -> bool {
+        self.is_seq_value()
+            && matches!(self.view(), ValueView::Seq(body)
+                if matches!(
+                    body.view(),
+                    crate::value::SeqView::List | crate::value::SeqView::ItemList
+                ) && body.needs_touch()
+                    && !body.is_lazy())
+    }
+
+    /// Whether this is an unread List ([`Self::is_unread_list`]) or a list
+    /// holding one at any depth.
+    // Cost: O(1) for a non-list, else O(n), n = nested elements.
+    pub fn holds_unread_list(&self) -> bool {
+        if self.is_container_ref() {
+            return self.deref_container().holds_unread_list();
+        }
+        let value = self.descalarize();
+        value.is_unread_list()
+            || value
+                .as_list_items()
+                .is_some_and(|items| items.iter().any(Self::holds_unread_list))
+    }
+
     /// Whether this is a `$`-held (item-view) `Seq` handle (ADR-21448 D1).
     // Cost: O(1).
     pub fn is_item_seq(&self) -> bool {

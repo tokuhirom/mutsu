@@ -56,6 +56,13 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
         }
         _ => input,
     };
+    // An empty subscript (`"$list[]"`, `"$hash<>"`) is the whole value.
+    if let Some(after) = ["[]", "{}", "<>"]
+        .iter()
+        .find_map(|zen| input.strip_prefix(zen))
+    {
+        return (Expr::ZenSlice(Box::new(target)), after);
+    }
     // Double angle bracket indexing: $var<<key>> (must be checked before single <)
     if let Some(after_dlt) = input.strip_prefix("<<")
         && let Some(end) = after_dlt.find(">>")
