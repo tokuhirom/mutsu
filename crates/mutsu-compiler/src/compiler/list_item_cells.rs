@@ -21,6 +21,13 @@ use crate::ast_visit::{Visit, walk_expr};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
+/// The runtime routine answering the element containers of an Array, as a lazy
+/// `.values` does, and any other value itself: `.sort` on a native array has to
+/// answer a native array.
+const CELLS: &str = "__mutsu_array_cells";
+/// [`CELLS`], as a List.
+const CELL_LIST: &str = "__mutsu_array_cell_list";
+
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
@@ -57,13 +64,9 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
                 Expr::ArrayVar(_) => (takes_values(method)
                     || matches!(method, "list" | "eager" | "cache" | "reverse" | "sort"))
                 .then(|| {
-                    let cells = call_method((**target).clone(), "values");
                     // A Seq is not rotated in place of its Array: a List is.
-                    if method == "rotate" {
-                        call_method(cells, "List")
-                    } else {
-                        cells
-                    }
+                    let helper = if method == "rotate" { CELL_LIST } else { CELLS };
+                    call_helper(helper, (**target).clone())
                 }),
                 _ => containers_source(target),
             };
@@ -87,7 +90,7 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             // The next method of the chain takes the values of a rotated List,
             // and the containers of the `.values` of one.
             Some(if method == "rotate" {
-                call_method(call_method(call, "values"), "List")
+                call_helper(CELL_LIST, call)
             } else {
                 call
             })
@@ -156,6 +159,17 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
         }
         _ => None,
     }
+}
+
+/// The list `value` stored in the variable `name`, handing out containers:
+/// `$r = @a.map({ $_ })` keeps the elements' containers where an `@` or `%`
+/// variable copies the values. A binding keeps them whatever the sigil.
+// Cost: O(n), n = AST nodes of `value`.
+pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
+    if !bind && name.starts_with(['@', '%', '&']) {
+        return None;
+    }
+    containers_source(value)
 }
 
 /// The subscript `element` with its target rewritten by [`containers_source`].
@@ -308,14 +322,13 @@ fn keeps_containers(method: &str) -> bool {
     )
 }
 
-fn call_method(target: Expr, name: &str) -> Expr {
-    Expr::MethodCall {
-        target: Box::new(target),
+/// `name(list)`, for the runtime routine `name`.
+// Cost: O(1).
+fn call_helper(name: &str, list: Expr) -> Expr {
+    Expr::Call {
         name: Symbol::intern(name),
-        args: Vec::new(),
-        modifier: None,
-        quoted: false,
-        sugar: false,
+        args: vec![list],
+        listop: false,
     }
 }
 
@@ -323,7 +336,7 @@ fn call_method(target: Expr, name: &str) -> Expr {
 // Cost: O(n), n = AST nodes of `list`.
 fn containers_arg(list: &Expr) -> Option<Expr> {
     match list {
-        Expr::ArrayVar(_) => Some(call_method(list.clone(), "values")),
+        Expr::ArrayVar(_) => Some(call_helper(CELLS, list.clone())),
         _ => containers_source(list),
     }
 }
