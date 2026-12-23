@@ -275,6 +275,15 @@ impl Compiler {
         self.bind_terminal = saved_terminal;
     }
 
+    /// The subscript `element` as its container, or as the bare item of a list
+    /// that holds none.
+    // Cost: O(n), n = AST nodes of `element`.
+    pub(super) fn compile_index_element(&mut self, element: &Expr) {
+        let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
+        self.compile_rw_chain_index_arg(element);
+        self.raw_list_elem_terminal = saved_raw_list_elem;
+    }
+
     pub(super) fn is_normalized_stmt_call_name(name: &str) -> bool {
         matches!(
             name,
@@ -1355,6 +1364,9 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        // `f(@a.map({ $_ })[0])` hands over the Array element's container.
+        let cells = super::list_item_cells::element_of_containers(arg);
+        let arg = cells.as_ref().unwrap_or(arg);
         let callee = callee.filter(|callee| {
             matches!(arg, Expr::Index { .. })
                 && !Self::index_arg_is_whatever_slice(arg)
