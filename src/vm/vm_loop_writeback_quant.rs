@@ -9,12 +9,11 @@ impl Interpreter {
     /// No-op (and Ok) if `source` does not hold a mutable QuantHash.
     pub(crate) fn quanthash_set_weight(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         key: String,
         value: &Value,
     ) -> Result<(), RuntimeError> {
-        self.quanthash_set_weight_impl(code, source, key, None, value)
+        self.quanthash_set_weight_impl(source, key, None, value)
     }
 
     /// Like [`Self::quanthash_set_weight`] but keyed by the element OBJECT (the pair
@@ -22,18 +21,16 @@ impl Interpreter {
     /// records the element in `original_keys` on insert.
     pub(crate) fn quanthash_set_weight_elem(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         elem: &Value,
         value: &Value,
     ) -> Result<(), RuntimeError> {
         let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-        self.quanthash_set_weight_impl(code, source, key, Some(&elem), value)
+        self.quanthash_set_weight_impl(source, key, Some(&elem), value)
     }
 
     fn quanthash_set_weight_impl(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         key: String,
         elem: Option<&Value>,
@@ -49,16 +46,10 @@ impl Interpreter {
         // (#9488).
         if let ValueView::ContainerRef(cell) = source_val.view() {
             let inner = cell.load();
-            if let Some(updated) = quanthash_with_weight(&inner, key, elem, value)? {
-                cell.store(updated);
-            }
+            store_quanthash_weight(&inner, key, elem, value)?;
             return Ok(());
         }
-        let Some(updated) = quanthash_with_weight(&source_val, key, elem, value)? else {
-            return Ok(());
-        };
-        self.set_env_with_main_alias(source, updated.clone());
-        self.update_local_if_exists(code, source, &updated);
+        store_quanthash_weight(&source_val, key, elem, value)?;
         Ok(())
     }
 
@@ -69,7 +60,6 @@ impl Interpreter {
     /// iteration order as the materialized `.values` list).
     pub(super) fn write_back_quanthash_value_item(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         param_name: &Option<String>,
         idx: usize,
@@ -85,7 +75,7 @@ impl Interpreter {
         let Some(key) = keys.get(idx).cloned() else {
             return Ok(());
         };
-        self.quanthash_set_weight(code, source, key, &current.deref_container())
+        self.quanthash_set_weight(source, key, &current.deref_container())
     }
 
     /// Write a mutable QuantHash weight back from an rw for-loop param: either
@@ -96,7 +86,6 @@ impl Interpreter {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn write_back_quanthash_rw(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         rw_param_names: &[String],
         param_name: &Option<String>,
@@ -122,7 +111,7 @@ impl Interpreter {
                 return Ok(());
             };
             let value = value.deref_container();
-            self.quanthash_set_weight_elem(code, source, &key, &value)
+            self.quanthash_set_weight_elem(source, &key, &value)
         } else {
             // `.values -> $v is rw`: single rw param, key by captured order.
             let var = rw_param_names
@@ -139,7 +128,7 @@ impl Interpreter {
             let Some(key) = keys.get(idx).cloned() else {
                 return Ok(());
             };
-            self.quanthash_set_weight(code, source, key, &value.deref_container())
+            self.quanthash_set_weight(source, key, &value.deref_container())
         }
     }
 
@@ -550,22 +539,23 @@ impl Interpreter {
     }
 }
 
-/// The pure half of [`crate::runtime::Interpreter::quanthash_set_weight`]: given a MUTABLE
-/// QuantHash `container`, return the container with `key`'s weight set from
-/// `value` (Int for Bag, Real for Mix, truthiness for Set; a zero weight
-/// removes the key). `elem` is the element OBJECT behind a `.WHICH` key,
-/// recorded in `original_keys` on insert. `None` when `container` is not a
-/// mutable QuantHash.
+/// Set `key`'s weight in the mutable QuantHash `container` from `value` (Int
+/// for Bag, Real for Mix, truthiness for Set; a zero weight removes the key),
+/// in its own node, so every holder reads the new weight and its identity
+/// stays. `elem` is the element OBJECT behind a `.WHICH` key, recorded in
+/// `original_keys` on insert. `false`, with nothing written, when `container`
+/// is not a mutable QuantHash.
 ///
 /// Shared with the QuantHash-subclass delegation
 /// (`vm_baggy_subclass_delegate.rs`), whose backing store is a plain
 /// QuantHash value rather than a named variable.
-pub(crate) fn quanthash_with_weight(
+// Cost: O(1) expected.
+pub(crate) fn store_quanthash_weight(
     container: &Value,
     key: String,
     elem: Option<&Value>,
     value: &Value,
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<bool, RuntimeError> {
     let record = |originals: &mut Option<ValueMap>, key: &str| {
         if let Some(el) = elem {
             crate::runtime::utils::record_quanthash_original(
@@ -580,10 +570,12 @@ pub(crate) fn quanthash_with_weight(
             ok.remove(key);
         }
     };
-    let updated = match Some(container.view()) {
-        Some(ValueView::Bag(bag, true)) => {
+    match container.view() {
+        ValueView::Bag(bag, true) => {
             let count = crate::runtime::Interpreter::bag_assignment_count(value)?;
-            let mut b = (**bag).clone();
+            // SAFETY: audited aliased in-place container write; see
+            // `value::aliased_mut` (no other borrow into the node is live).
+            let b = unsafe { crate::value::gc_contents_mut(&bag) };
             // A Bag holds positive integer counts: a weight of 0 *or below*
             // removes the element (negative counts are not representable),
             // unlike a Mix where a negative weight is retained.
@@ -594,11 +586,11 @@ pub(crate) fn quanthash_with_weight(
                 record(&mut b.original_keys, &key);
                 b.counts.insert(key, count);
             }
-            Value::bag_parts(crate::gc::Gc::new(b), true)
         }
-        Some(ValueView::Mix(mix, true)) => {
+        ValueView::Mix(mix, true) => {
             let weight = crate::runtime::Interpreter::mix_assignment_weight(value)?;
-            let mut m = (**mix).clone();
+            // SAFETY: as above.
+            let m = unsafe { crate::value::gc_contents_mut(&mix) };
             if weight == 0.0 {
                 m.remove(&key);
                 forget(&mut m.original_keys, &key);
@@ -606,20 +598,20 @@ pub(crate) fn quanthash_with_weight(
                 record(&mut m.original_keys, &key);
                 m.insert(key, weight);
             }
-            Value::mix_parts(crate::gc::Gc::new(m), true)
         }
-        Some(ValueView::Set(set, true)) => {
-            let mut s = (**set).clone();
-            if value.truthy() {
+        ValueView::Set(set, true) => {
+            let present = value.truthy();
+            // SAFETY: as above.
+            let s = unsafe { crate::value::gc_contents_mut(&set) };
+            if present {
                 record(&mut s.original_keys, &key);
                 s.elements.insert(key);
             } else {
                 s.elements.remove(&key);
                 forget(&mut s.original_keys, &key);
             }
-            Value::set_parts(crate::gc::Gc::new(s), true)
         }
-        _ => return Ok(None),
-    };
-    Ok(Some(updated))
+        _ => return Ok(false),
+    }
+    Ok(true)
 }

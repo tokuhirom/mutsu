@@ -251,223 +251,113 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn builtin_cross_shortcircuit(
+    /// `X` or `Z` over a short-circuiting operator (`X||`, `Zandthen`). Args:
+    /// `[meta, op, lhs, rhs, thunked]`.
+    ///
+    /// A parenthesized literal list on the right arrives as one thunk per
+    /// element (`thunked`), and a pair runs its thunk only when the left
+    /// element does not decide the result: `(1, 0) X|| (f(), g())` calls `f`
+    /// and `g` once, for the `0`. Any other right operand is a plain list,
+    /// evaluated once. A left element that decides the result still makes one
+    /// result per pair; under `andthen` an undefined one makes none (#23352).
+    // Cost: O(n * m) for `X`, O(min(n, m)) for `Z`, plus the thunks run.
+    pub(super) fn builtin_metaop_shortcircuit(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if args.len() != 3 {
+        let [meta, op, lhs, rhs, thunked] = args else {
             return Err(RuntimeError::new(
-                "__mutsu_cross_shortcircuit expects op, lhs, thunk",
+                "__mutsu_metaop_shortcircuit expects meta, op, lhs, rhs, thunked",
             ));
-        }
-        let op = args[0].to_string_value();
-        let left_values = if args[1].is_nil() {
+        };
+        let cross = meta.to_string_value() == "X";
+        let op = op.to_string_value();
+        let thunked = thunked.truthy();
+        let left_values = if lhs.is_nil() {
             vec![Value::NIL]
         } else {
-            crate::runtime::value_to_list(&args[1])
+            crate::runtime::value_to_list(lhs)
         };
-        let thunk = args[2].clone();
+        let right = if rhs.is_nil() {
+            vec![Value::NIL]
+        } else {
+            crate::runtime::value_to_list(rhs)
+        };
         let mut out = Vec::new();
-        let mut thunk_ran = false;
-        for left in left_values {
+        let mut ran = vec![false; right.len()];
+        for (i, left) in left_values.iter().enumerate() {
+            let pairs = if cross {
+                0..right.len()
+            } else if i < right.len() {
+                i..i + 1
+            } else {
+                break;
+            };
             let needs_rhs = match op.as_str() {
                 "and" | "&&" => left.truthy(),
                 "or" | "||" => !left.truthy(),
-                "andthen" => crate::runtime::types::value_is_defined(&left),
-                "orelse" => !crate::runtime::types::value_is_defined(&left),
+                "andthen" => crate::runtime::types::value_is_defined(left),
+                "orelse" | "//" => !crate::runtime::types::value_is_defined(left),
                 _ => false,
             };
             if !needs_rhs {
-                out.push(left);
+                if op != "andthen" {
+                    out.extend(pairs.map(|_| left.clone()));
+                }
                 continue;
             }
-            thunk_ran = true;
-            let rhs_value = if op == "andthen" || op == "orelse" {
-                let saved_topic = self.env.get("_").cloned();
-                self.env.insert("_".to_string(), left.clone());
-                let result = self.eval_call_on_value(thunk.clone(), vec![left.clone()]);
-                match saved_topic {
-                    Some(value) => {
-                        self.env.insert("_".to_string(), value);
-                    }
-                    None => {
-                        self.env.remove("_");
-                    }
+            for at in pairs {
+                if !thunked {
+                    out.push(right[at].clone());
+                    continue;
                 }
-                result?
-            } else {
-                self.eval_call_on_value(thunk.clone(), Vec::new())?
-            };
-            let rhs_values = crate::runtime::value_to_list(&rhs_value);
-            for rhs in rhs_values {
-                out.push(rhs);
-            }
-        }
-        // The thunk (`X` short-circuit RHS, e.g. `Nil Xorelse ($t = $_,)`) is an
-        // immediately-invoked closure, so escape analysis never boxes the outer
-        // lexicals it captures-and-writes. Record its captured-outer writes so the
-        // enclosing `__mutsu_cross_shortcircuit` call site drains them back into
-        // the caller's locals (mirrors the lazy-map / gather / subst carriers,
-        // slice 1.6) — without this they are lost once the blanket reconcile is
-        // removed (docs/captured-outer-cell-sharing.md §7.2).
-        if thunk_ran
-            && let ValueView::Sub(data) = thunk.view()
-            && let Some(code) = data.compiled_code.clone()
-        {
-            self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
-        }
-        Ok(Value::array(out))
-    }
-
-    /// Zip with short-circuit semantics for and/&&/or/||/andthen/orelse.
-    /// Args: [op_name, left_list, right_thunks]
-    /// `right_thunks` is a list with one entry per right-hand element. Each entry
-    /// is either a 0-arg thunk (from a literal list, so side effects only fire
-    /// when the operator actually needs the right operand) or a plain value (from
-    /// a pre-evaluated right operand). Zip is 1:1, so element `i` of the left list
-    /// pairs with thunk `i`.
-    pub(super) fn builtin_zip_shortcircuit(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        if args.len() != 3 {
-            return Err(RuntimeError::new(
-                "__mutsu_zip_shortcircuit expects op, lhs, thunks",
-            ));
-        }
-        let op = args[0].to_string_value();
-        // For zip, treat scalars (including Nil) as single-element lists
-        let left_values = if args[1].is_nil() {
-            vec![Value::NIL]
-        } else {
-            let list = crate::runtime::value_to_list(&args[1]);
-            if list.is_empty() {
-                vec![args[1].clone()]
-            } else {
-                list
-            }
-        };
-        let right_thunks = crate::runtime::value_to_list(&args[2]);
-        let len = left_values.len().min(right_thunks.len());
-        let mut out = Vec::with_capacity(len);
-        let mut ran_thunks: Vec<Value> = Vec::new();
-        for i in 0..len {
-            let left = left_values[i].clone();
-            let needs_rhs = match op.as_str() {
-                "and" | "&&" => left.truthy(),
-                "or" | "||" => !left.truthy(),
-                "andthen" => crate::runtime::types::value_is_defined(&left),
-                "orelse" => !crate::runtime::types::value_is_defined(&left),
-                _ => false,
-            };
-            if !needs_rhs {
-                out.push(left);
-                continue;
-            }
-            let entry = right_thunks[i].clone();
-            // A plain value (not a thunk) is used as-is; a thunk is evaluated now.
-            let rhs_value = if !matches!(entry.view(), ValueView::Sub(_)) {
-                entry
-            } else if op == "andthen" || op == "orelse" {
-                ran_thunks.push(entry.clone());
-                let saved_topic = self.env.get("_").cloned();
-                self.env.insert("_".to_string(), left.clone());
-                let result = self.eval_call_on_value(entry, vec![left.clone()]);
-                match saved_topic {
-                    Some(value) => {
-                        self.env.insert("_".to_string(), value);
-                    }
-                    None => {
-                        self.env.remove("_");
-                    }
+                ran[at] = true;
+                let topic = matches!(op.as_str(), "andthen" | "orelse").then_some(left);
+                let value = self.eval_metaop_thunk(right[at].clone(), topic)?;
+                match value.view() {
+                    ValueView::Slip(items) => out.extend(items.iter().cloned()),
+                    _ => out.push(value),
                 }
-                result?
-            } else {
-                ran_thunks.push(entry.clone());
-                self.eval_call_on_value(entry, Vec::new())?
-            };
-            out.push(rhs_value);
+            }
         }
-        // Record each evaluated thunk's captured-outer writes so the call site
-        // drains them into the caller's locals (carrier; see the topic variant
-        // and slice 1.9 / docs §7.1i).
-        for thunk in ran_thunks {
+        // The thunks are immediately-invoked closures, so escape analysis never
+        // boxes the outer lexicals they write (`Nil Xorelse ($t = $_,)`).
+        // Record those writes so the call site drains them back into the
+        // caller's locals (docs/captured-outer-cell-sharing.md §7.2).
+        for (thunk, _) in right.iter().zip(ran).filter(|(_, ran)| *ran) {
             if let ValueView::Sub(data) = thunk.view()
                 && let Some(code) = data.compiled_code.clone()
             {
-                self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
+                self.coherence
+                    .record_eager_block_free_var_writeback(&code, &data.params);
             }
         }
-        Ok(Value::array(out))
+        Ok(Value::seq(out))
     }
 
-    /// Zip with short-circuit semantics for `andthen`/`orelse`, which topicalize
-    /// the right operand with the corresponding left value. Args: [op, lhs,
-    /// whole_list_thunk]. The right operand is a single thunk over the whole
-    /// list so that referencing `$_` inside resolves to the topic we set rather
-    /// than an implicit block parameter.
-    pub(super) fn builtin_zip_shortcircuit_topic(
+    /// Run one operand thunk of a short-circuiting metaoperator, with `$_` set
+    /// to `topic` when the operator topicalizes.
+    // Cost: the thunk's own.
+    fn eval_metaop_thunk(
         &mut self,
-        args: &[Value],
+        thunk: Value,
+        topic: Option<&Value>,
     ) -> Result<Value, RuntimeError> {
-        if args.len() != 3 {
-            return Err(RuntimeError::new(
-                "__mutsu_zip_shortcircuit_topic expects op, lhs, thunk",
-            ));
-        }
-        let op = args[0].to_string_value();
-        let left_values = if args[1].is_nil() {
-            vec![Value::NIL]
-        } else {
-            let list = crate::runtime::value_to_list(&args[1]);
-            if list.is_empty() {
-                vec![args[1].clone()]
-            } else {
-                list
-            }
+        let Some(topic) = topic else {
+            return self.eval_call_on_value(thunk, Vec::new());
         };
-        let thunk = args[2].clone();
-        let mut out = Vec::new();
-        let mut thunk_ran = false;
-        for (i, left) in left_values.iter().enumerate() {
-            let needs_rhs = match op.as_str() {
-                "andthen" => crate::runtime::types::value_is_defined(left),
-                "orelse" => !crate::runtime::types::value_is_defined(left),
-                _ => false,
-            };
-            if !needs_rhs {
-                out.push(left.clone());
-                continue;
+        let saved_topic = self.env.get("_").cloned();
+        self.env.insert("_".to_string(), topic.clone());
+        let result = self.eval_call_on_value(thunk, vec![topic.clone()]);
+        match saved_topic {
+            Some(value) => {
+                self.env.insert("_".to_string(), value);
             }
-            thunk_ran = true;
-            let saved_topic = self.env.get("_").cloned();
-            self.env.insert("_".to_string(), left.clone());
-            let result = self.eval_call_on_value(thunk.clone(), vec![left.clone()]);
-            match saved_topic {
-                Some(value) => {
-                    self.env.insert("_".to_string(), value);
-                }
-                None => {
-                    self.env.remove("_");
-                }
+            None => {
+                self.env.remove("_");
             }
-            let rhs_value = result?;
-            // The thunk returns the whole right list; pick element i (zip is 1:1).
-            let rhs_items = crate::runtime::value_to_list(&rhs_value);
-            out.push(rhs_items.into_iter().nth(i).unwrap_or(Value::NIL));
         }
-        // Record the topicalizing thunk's captured-outer writes (`$x = $_`) so the
-        // call site drains them into the caller's locals — same as the
-        // `__mutsu_cross_shortcircuit` carrier (slice 1.9). Without this the write
-        // is lost once the blanket reconcile is removed
-        // (docs/captured-outer-cell-sharing.md §7.1i).
-        if thunk_ran
-            && let ValueView::Sub(data) = thunk.view()
-            && let Some(code) = data.compiled_code.clone()
-        {
-            self.coherence.record_eager_block_free_var_writeback(&code, &data.params);
-        }
-        Ok(Value::array(out))
+        result
     }
 
     /// `<a b c> Zxx (0,1,0)` — zip with a per-element thunked left side.

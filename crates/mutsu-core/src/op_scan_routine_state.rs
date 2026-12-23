@@ -118,6 +118,7 @@ impl CompiledCode {
                 | OpCode::StrNe
                 | OpCode::Concat
                 | OpCode::Itemize
+                | OpCode::ItemizeArg
                 | OpCode::DerefContainer
                 | OpCode::ContainerizePair
                 | OpCode::Return

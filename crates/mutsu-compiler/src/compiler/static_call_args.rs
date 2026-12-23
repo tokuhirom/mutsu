@@ -49,11 +49,10 @@ impl Compiler {
             match arg {
                 Expr::Binary {
                     op: TokenKind::FatArrow,
-                    right,
                     ..
                 } => {
                     nameds += 1;
-                    bare.named &= Self::is_bare_value_arg(right) || self.reads_bare_binding(right);
+                    bare.named &= self.is_bare_named_arg(arg);
                 }
                 Expr::Unary {
                     op: TokenKind::Pipe,
@@ -79,6 +78,14 @@ impl Compiler {
         bare.positional &= positionals > 0;
         bare.named &= nameds > 0;
         bare
+    }
+
+    /// Whether the named argument `arg` (`key => value`) certainly passes a
+    /// value that is in no container.
+    // Cost: O(n), n = size of the value.
+    pub(super) fn is_bare_named_arg(&self, arg: &Expr) -> bool {
+        matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
+            if Self::is_bare_value_arg(right) || self.reads_bare_binding(right))
     }
 
     /// Whether `expr` reads a scalar that is bound to a value rather than held

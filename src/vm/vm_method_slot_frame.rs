@@ -432,6 +432,7 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
             }
             // The value passes through, still the slot's own when it was.
             OpCode::Itemize
+            | OpCode::ItemizeArg
             | OpCode::DerefContainer
             | OpCode::ContainerizePair
             | OpCode::ReadonlyParamCell

@@ -131,12 +131,7 @@ impl Interpreter {
                     )
                 )
             {
-                // The current bytecode isn't threaded into this builtin path,
-                // so pass an empty code: `quanthash_set_weight` then updates
-                // env (and main-alias) only, which is what the post-loop read
-                // of `$b` resolves through here.
-                let code = crate::opcode::CompiledCode::new();
-                self.quanthash_set_weight_elem(&code, &source, &key_elem, &value)?;
+                self.quanthash_set_weight_elem(&source, &key_elem, &value)?;
                 return Ok(Some(value));
             }
             // A reference-valued Pair *binds* its value — rakudo's `Pair`

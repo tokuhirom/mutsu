@@ -63,6 +63,7 @@ impl OpCode {
             | OpCode::Negate
             | OpCode::DerefContainer
             | OpCode::Itemize
+            | OpCode::ItemizeArg
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq

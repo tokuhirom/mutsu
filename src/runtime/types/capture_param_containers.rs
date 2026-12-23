@@ -44,9 +44,7 @@ enum CapturePosition {
     Named,
 }
 
-/// The source descriptor of a named argument whose variable the call site found
-/// to hold no container. No variable name starts with it.
-pub(crate) const BARE_NAMED_SOURCE: &str = "!";
+pub(crate) use crate::opcode::BARE_NAMED_SOURCE;
 
 impl Interpreter {
     /// The value a `|c` capture stores for positional argument `raw_arg`
