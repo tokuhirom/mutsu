@@ -4533,7 +4533,7 @@ impl Interpreter {
                 let _structure = self.chained_root_guard(place, &var_name);
                 self.place_env_get(place, &var_name).and_then(|root| {
                     crate::vm::vm_var_assign_bind_path::subscript_peek_step(
-                        &root,
+                        root,
                         &inner_key,
                         inner_positional,
                     )
