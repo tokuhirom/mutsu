@@ -4,7 +4,7 @@ use Test;
 # A multi-dimensional subscript hands out the element containers to a hyper
 # operator, to a method and to `.=`.
 
-plan 26;
+plan 28;
 
 sub fresh { [[1, 2], [3, 4]] }
 
@@ -77,4 +77,12 @@ sub fresh { [[1, 2], [3, 4]] }
     is-deeply @a, [[8, 2], [7, 4]], 'a Seq assigned to a slice';
     @a[*;1] = (7, 8).map(* + 1);
     is-deeply @a, [[8, 8], [7, 9]], 'and the Seq of a .map';
+}
+
+# A target without element slots is read.
+{
+    my @a = <a b>, <c d>;
+    sub count(\list) { list.elems }
+    is count(@a.map({ $_ })[*;*]), 4, 'a slice of a Seq as an argument';
+    is @a.map({ $_ })[*;1].join(','), 'b,d', 'and as an invocant';
 }

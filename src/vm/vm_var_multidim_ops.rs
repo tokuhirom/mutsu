@@ -276,8 +276,13 @@ impl Interpreter {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = expand_pipe_multidim_dims(dims);
         let target = self.stack.pop().unwrap_or(Value::NIL);
+        if !may_hold_slots(&target) {
+            self.stack.push(target);
+            self.stack.extend(dims);
+            return self.exec_multi_dim_index_op(ndims as u32, is_positional);
+        }
+        let dims = expand_pipe_multidim_dims(dims);
         // Call arguments compile to this opcode too, so the user operator
         // must be consulted here as on the rvalue path.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
@@ -2096,6 +2101,21 @@ impl Interpreter {
         }
         Ok(resolved)
     }
+}
+
+/// Whether a multi-dimensional subscript of `target` may name slots to bind.
+/// Any other value (a Seq, a Match) is read as the rvalue subscript reads it.
+// Cost: O(1).
+fn may_hold_slots(target: &Value) -> bool {
+    target.with_deref(|held| match held.view() {
+        ValueView::Scalar(inner) => may_hold_slots(inner),
+        ValueView::Array(..)
+        | ValueView::Hash(..)
+        | ValueView::Mixin(..)
+        | ValueView::Package(..)
+        | ValueView::Nil => true,
+        _ => false,
+    })
 }
 
 /// Whether an associative multi-dim subscript carries 6.d multislice
