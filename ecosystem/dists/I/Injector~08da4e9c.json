@@ -20,23 +20,22 @@
   "dist": "Injector",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Undeclared routine:",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.19,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/02-test.rakutest",
       "raku": {
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 2.17,
+        "secs": 2.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -57,10 +56,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-22",
+    "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5643697b",
+    "mutsu_commit": "6b9545b8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -71,13 +70,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/I/NJ/INJECTOR/a64c5a894cc53adcad9c17e8c0852cd04a3f6e67.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 10,
     "baseline_files": 1,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 10,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.0.3"
 }

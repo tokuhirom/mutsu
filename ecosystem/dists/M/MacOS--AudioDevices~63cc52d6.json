@@ -7,16 +7,53 @@
     "unresolved": []
   },
   "dist": "MacOS::AudioDevices",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.29,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/00-load.t",
+      "raku": {
+        "nok": 0,
+        "ok": 1,
+        "plan": 1,
+        "secs": 0.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-public-api.t",
+      "raku": {
+        "first_failure": "Cannot locate native library '/System/Library/Frameworks/CoreAudio.framework/CoreAudio': /System/Library/Frameworks/CoreAudio.framework/CoreAudio: cannot open shared object file: No such file or direc",
+        "nok": 0,
+        "ok": 7,
+        "plan": null,
+        "secs": 0.59,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
-    "MacOS::AudioDevices": "An exception X::Undeclared::Symbols occurred while evaluating a BEGIN:"
+    "MacOS::AudioDevices": "ok"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5643697b",
+    "mutsu_commit": "6b9545b8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -27,12 +64,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/M/AC/MACOS_AUDIODEVICES/4c1ab67b22275cb87de533cc2aaf2a1a5251fa34.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 1,
+    "baseline_files": 1,
+    "mutsu_assertions": 1,
+    "parity_files": 1,
     "regressed_files": 0
   },
   "version": "0.1.1"

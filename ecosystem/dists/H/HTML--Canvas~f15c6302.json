@@ -56,25 +56,166 @@
     "unresolved": []
   },
   "dist": "HTML::Canvas",
-  "files": [],
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/00-readme.t",
+      "raku": {
+        "first_failure": "code sample",
+        "nok": 1,
+        "ok": 0,
+        "plan": 6,
+        "secs": 13.64,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/01-basic.t",
+      "raku": {
+        "first_failure": "Cannot locate native library 'libharfbuzz.so': libharfbuzz.so: cannot open shared object file: No such file or directory",
+        "nok": 0,
+        "ok": 5,
+        "plan": 8,
+        "secs": 5.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/cairo-transforms.t",
+      "raku": {
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/deps/Base64__Native/Base64-Native-0.0.11/resources/libraries/base64.dll': /home/runner/.cache/mutsu-ecosystem/deps/Base64__Native/Base",
+        "nok": 0,
+        "ok": 0,
+        "plan": 2,
+        "secs": 4.69,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/direction.t",
+      "raku": {
+        "first_failure": "Type check failed in binding to parameter '$library'; expected IO::Path but got Slip (Empty)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 2.45,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/images.t",
+      "raku": {
+        "first_failure": "Cannot locate native library '/home/runner/.cache/mutsu-ecosystem/deps/Base64__Native/Base64-Native-0.0.11/resources/libraries/base64.dll': /home/runner/.cache/mutsu-ecosystem/deps/Base64__Native/Base",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 4.01,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/path-2d.t",
+      "raku": {
+        "first_failure": "Type check failed in binding to parameter '$library'; expected IO::Path but got Slip (Empty)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 4.18,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/placement.t",
+      "raku": {
+        "first_failure": "Type check failed in binding to parameter '$library'; expected IO::Path but got Slip (Empty)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 4.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/render-pdf-test-sheets.t",
+      "raku": {
+        "first_failure": "completion of image 1",
+        "nok": 11,
+        "ok": 1,
+        "plan": 13,
+        "secs": 6.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "fail"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/render-png-basic.t",
+      "raku": {
+        "first_failure": "Type check failed in binding to parameter '$library'; expected IO::Path but got Slip (Empty)",
+        "nok": 0,
+        "ok": 2,
+        "plan": 14,
+        "secs": 4.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/transforms.t",
+      "raku": {
+        "first_failure": "Type check failed in binding to parameter '$library'; expected IO::Path but got Slip (Empty)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 14,
+        "secs": 2.5,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
-    "HTML::Canvas": "raku_also_fails",
+    "HTML::Canvas": "ok",
     "HTML::Canvas::Gradient": "ok",
     "HTML::Canvas::Graphic": "ok",
     "HTML::Canvas::Image": "ok",
     "HTML::Canvas::ImageData": "ok",
     "HTML::Canvas::Path2D": "ok",
     "HTML::Canvas::Pattern": "ok",
-    "HTML::Canvas::To::Cairo": "raku_also_fails",
-    "HTML::Canvas::To::HTML": "Failed to parse module 'HTML::Canvas::To::HTML': Failed to parse module 'HTML::Canvas': An exception X::Undeclared::Symbols occurred while evaluating a BEGIN:",
+    "HTML::Canvas::To::Cairo": "ok",
+    "HTML::Canvas::To::HTML": "ok",
     "HTML::Canvas::Tracer": "ok"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-22",
+    "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5643697b",
+    "mutsu_commit": "6b9545b8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -85,7 +226,7 @@
     "index": "fez",
     "url": "https://360.zef.pm/H/TM/HTML_CANVAS/3924eb74b38dbad70d080a21a3270826cfcf6fc7.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "no_baseline",
   "totals": {
     "baseline_assertions": 0,
     "baseline_files": 0,

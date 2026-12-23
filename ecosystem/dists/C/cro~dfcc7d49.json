@@ -44,7 +44,80 @@
     "unresolved": []
   },
   "dist": "cro",
-  "files": [],
+  "files": [
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 74,
+        "plan": 74,
+        "secs": 0.19,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/tools-crofile.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 74,
+        "plan": 74,
+        "secs": 0.9,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.16,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/tools-link-editor.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 8,
+        "plan": 8,
+        "secs": 0.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/tools-runner.rakutest",
+      "raku": {
+        "first_failure": "An exception X::Method::NotFound+{X::Comp} occurred while evaluating a BEGIN:",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 5.92,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/tools-services.rakutest",
+      "raku": {
+        "first_failure": "Failed to create directory '/tmp/cro-test-6064192958572385835117698972943540147597' with mode '0o777': Failed to mkdir: read-only file system",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 1.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
     "Cro::Tools::CLI": "ok",
     "Cro::Tools::CroFile": "ok",
@@ -58,20 +131,20 @@
     "Cro::Tools::Serve": "raku_also_fails",
     "Cro::Tools::Services": "ok",
     "Cro::Tools::Template": "ok",
-    "Cro::Tools::Template::Common": "Failed to parse module 'Cro::Tools::Template::Common': Undeclared routine:",
-    "Cro::Tools::Template::HTTPService": "Failed to parse module 'Cro::Tools::Template::HTTPService': Failed to parse module 'Cro::Tools::Template::Common': Undeclared routine:",
-    "Cro::Tools::Template::ReactReduxSPA": "Failed to parse module 'Cro::Tools::Template::ReactReduxSPA': Failed to parse module 'Cro::Tools::Template::HTTPService': Failed to parse module 'Cro::Tools::Template::Common': Undeclared routine:",
-    "Cro::Tools::Template::ZeroMQWorkSinkService": "Failed to parse module 'Cro::Tools::Template::ZeroMQWorkSinkService': Failed to parse module 'Cro::Tools::Template::Common': Undeclared routine:",
-    "Cro::Tools::Template::ZeroMQWorkerService": "Failed to parse module 'Cro::Tools::Template::ZeroMQWorkerService': Failed to parse module 'Cro::Tools::Template::Common': Undeclared routine:",
+    "Cro::Tools::Template::Common": "ok",
+    "Cro::Tools::Template::HTTPService": "ok",
+    "Cro::Tools::Template::ReactReduxSPA": "ok",
+    "Cro::Tools::Template::ZeroMQWorkSinkService": "ok",
+    "Cro::Tools::Template::ZeroMQWorkerService": "ok",
     "Cro::Tools::TemplateLocator": "ok",
     "Cro::Tools::Web": "raku_also_fails"
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-22",
+    "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5643697b",
+    "mutsu_commit": "6b9545b8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -82,12 +155,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/RO/CRO/a5a43185d592498a4f2bc93865c66bed383123fc.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 82,
+    "baseline_files": 2,
+    "mutsu_assertions": 82,
+    "parity_files": 2,
     "regressed_files": 0
   },
   "version": "0.8.10"

@@ -9,22 +9,23 @@
   "dist": "SQL::Abstract",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Ambiguous call to 'render-expression(SQL::Abstract::Renderer::Postgres: )'; these signatures all match:",
         "nok": 0,
-        "ok": 140,
-        "plan": 140,
-        "secs": 1.44,
+        "ok": 14,
+        "plan": null,
+        "secs": 0.53,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 140,
         "plan": 140,
-        "secs": 2.54,
+        "secs": 3.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -41,7 +42,7 @@
     "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5643697b",
+    "mutsu_commit": "6b9545b8",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -52,13 +53,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/S/QL/SQL_ABSTRACT/4642cdd6780e59b40621e2770655901d9b345ffb.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 140,
     "baseline_files": 1,
-    "mutsu_assertions": 140,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 14,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.9"
 }
