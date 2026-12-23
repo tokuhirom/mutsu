@@ -1,17 +1,15 @@
 use Test;
 
-# An unresolved bare word has no RakuAST tree in rakudo (`.AST` throws
-# X::Undeclared::Symbols). mutsu renders it as an argument-less
-# `Call::Name` and keeps it a bare word when lowered, so it evaluates the
-# way the parsed program does (an undeclared-name error, not an unknown call).
+# An unresolved bare word has no RakuAST tree: `.AST` compiles its string, as
+# `EVAL` does, and both throw X::Undeclared::Symbols. A tree built by hand
+# holds the name, and is refused when it is evaluated.
 
-plan 5;
+plan 4;
 
-my $ast = Q|Foo|.AST;
-isa-ok $ast, RakuAST::StatementList, 'a lone unresolved word has an AST';
-my $call = $ast.statements[0].expression;
-isa-ok $call, RakuAST::Call::Name, 'rendered as a Call::Name';
-nok $call.args.defined && $call.args.args.elems, 'with no arguments';
-is $call.name.canonicalize, 'Foo', 'carrying the word';
-throws-like { Q|Foo|.AST.EVAL }, X::Undeclared::Symbols,
-    'EVAL of it reports the undeclared name like a parsed program';
+throws-like { Q|Foo|.AST }, X::Undeclared::Symbols, '.AST of a lone unresolved word',
+    message => /'Foo used at line 1'/;
+throws-like { Q|Foo|.EVAL }, X::Undeclared::Symbols, 'EVAL of it';
+
+my $call = RakuAST::Call::Name.new(name => RakuAST::Name.from-identifier('Foo'));
+is $call.name.canonicalize, 'Foo', 'a call node carries the word';
+throws-like { $call.EVAL }, X::Undeclared::Symbols, 'EVAL of the node reports the undeclared name';
