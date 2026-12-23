@@ -42,9 +42,9 @@ role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
     # of `0.3` for a `Rational[Int,Int]` value. Everything derives from the one
     # division, so `.Int` truncates (Rat semantics) rather than flooring the way
     # a bare `div` on the two attributes would.
-    method Rat { self.numerator / self.denominator }
+    method Rat(Real:D:) { self.numerator / self.denominator }
     method Numeric { self.Rat }
-    method Num { self.Rat.Num }
+    method Num(Rational:D:) { self.Rat.Num }
     method Bridge { self.Rat.Num }
     method Int { self.Rat.Int }
     method Str { self.Rat.Str }

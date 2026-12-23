@@ -446,7 +446,12 @@ impl SortCaller for InterpCaller<'_> {
 
     fn needs_dispatched_cmp(&mut self, item: &Value) -> bool {
         let item = item.deref_container();
-        item.is_proxy_value() || self.0.has_user_stringifier_operand(&item)
+        // An undefined element is compared as `""` with a warning, and `Mu` not
+        // at all (`Interpreter::cmp_value`).
+        item.is_proxy_value()
+            || item.is_package_value()
+            || item.is_nil()
+            || self.0.has_user_stringifier_operand(&item)
     }
 
     fn dispatched_cmp(

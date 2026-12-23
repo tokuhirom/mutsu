@@ -157,6 +157,7 @@ impl Interpreter {
                 // of `capture_var_cell_inner` (notably raw lvalue returns)
                 // have different mutability semantics and must not inherit it.
                 self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);
+                crate::value::name_container_cell(&cell, &source_name);
                 elems.push(cell);
                 continue;
             }
@@ -479,7 +480,9 @@ impl Interpreter {
         inner: Value,
         slot_hint: Option<u32>,
     ) -> Value {
-        self.capture_var_cell_inner(code, name, inner, true, slot_hint)
+        let cell = self.capture_var_cell_inner(code, name, inner, true, slot_hint);
+        crate::value::name_container_cell(&cell, name);
+        cell
     }
 
     pub(super) fn capture_var_cell_inner(

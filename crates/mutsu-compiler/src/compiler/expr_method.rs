@@ -631,7 +631,7 @@ impl Compiler {
 
     /// A receiver whose syntax says nothing about whether its elements are
     /// containers: a plain `$` variable, a sigilless term (a `\it`
-    /// parameter, a constant) or a `.values` call. Its `.map`/`.grep`/`.first` block is not
+    /// parameter, a constant), a list literal or a `.values` call. Its `.map`/`.grep`/`.first` block is not
     /// "site decided" unless it is provably bare, so the run time decides from
     /// the receiver's List-vs-Array identity and, for a `List`, from each
     /// element (#16949: `sub a(\it) { it.map({ --$_ }) }` called with
@@ -642,6 +642,8 @@ impl Compiler {
             target = inner;
         }
         matches!(target, Expr::Var(_) | Expr::BareWord(_))
+            // A literal that mixes variables and values (`($x, 2)`).
+            || matches!(target, Expr::ArrayLiteral(_))
             // A zero-argument `.values` yields containers for a Hash or an
             // Array but the values themselves for a `Map` or a bare-valued
             // hash (#19839): only the run time knows which it got.

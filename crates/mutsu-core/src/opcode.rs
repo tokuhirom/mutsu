@@ -644,8 +644,12 @@ pub struct ForLoopSpec {
     /// bare (see `todo/deep/element-itemization-lost-in-scalar-binding.md` /
     /// ADR-0040), so a runtime test would also mark genuinely writable element
     /// topics (`for @a[0..1]`, `for @a.map(...)`) read-only. A mixed list
-    /// (`for 1, $a`) stays writable, which is lax but never wrong.
+    /// (`for 1, $a`) is judged item by item: see `source_has_bare_items`.
     pub source_items_are_bare: bool,
+    /// The iterable is a list literal with at least one provably bare item
+    /// (`for 1, $a`), so an item that arrives without a container has none: an
+    /// `is rw` parameter refuses it (#23107).
+    pub source_has_bare_items: bool,
     /// Whether the single named loop parameter is *sigilless* (`-> \v`).
     ///
     /// ADR-0045 slice 5 rejects an `is rw` / `<->` bind against a source whose

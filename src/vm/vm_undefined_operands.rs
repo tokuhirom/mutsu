@@ -46,7 +46,7 @@ pub(crate) fn numifies_operands(op: &str) -> bool {
 
 /// `X::Multi::NoMatch` when either operand is `Mu`, which no candidate takes.
 // Cost: O(1).
-pub(super) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
     let is_mu =
         |v: &Value| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu"));
     if is_mu(left) || is_mu(right) {
@@ -249,10 +249,23 @@ impl Interpreter {
             return None;
         }
         let items = crate::runtime::utils::value_to_list_for_receiver(target);
-        if !items.iter().any(is_undefined_operand) {
+        if !items
+            .iter()
+            .any(|v| is_undefined_operand(&v.deref_container()))
+        {
             return None;
         }
-        Some(self.sum_with_undefined(&items))
+        // An element of a named array is named after it (`@a`).
+        let owner = match target.view() {
+            ValueView::Array(data, kind) if kind.is_real_array() => Some(
+                data.descriptor_name
+                    .as_deref()
+                    .unwrap_or("element")
+                    .to_string(),
+            ),
+            _ => None,
+        };
+        Some(self.sum_with_undefined(&items, owner.as_deref()))
     }
 
     /// The routine form, `sum(@a)` / `sum(Any, 1)`.
@@ -280,15 +293,36 @@ impl Interpreter {
         if !args.iter().any(is_undefined_operand) {
             return None;
         }
-        Some(self.sum_with_undefined(args))
+        Some(self.sum_with_undefined(args, None))
     }
 
+    /// Add up `items`, the elements of the array `owner` when it has a name. A
+    /// list literal's element is named after its variable (`($u, 1).sum`).
     // Cost: O(e) additions, e = |items|.
-    fn sum_with_undefined(&mut self, items: &[Value]) -> Result<Value, RuntimeError> {
+    fn sum_with_undefined(
+        &mut self,
+        items: &[Value],
+        owner: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
         list_aggregate::validate_sum_items(items)?;
         let plus = crate::compiled_operator::InfixShape::lower("+");
         let mut total = Value::int(0);
-        for item in items {
+        for element in items {
+            let item = &element.deref_container();
+            let named;
+            let item = if item.is_package_value() {
+                let name = match element.view() {
+                    ValueView::ContainerRef(cell) => {
+                        cell.descriptor_name().map(|name| name.resolve())
+                    }
+                    _ => None,
+                };
+                let name = name.or_else(|| owner.map(str::to_string));
+                named = self.warn_uninitialized_numeric(item.clone(), name)?;
+                &named
+            } else {
+                item
+            };
             // A list or range addend counts as its number of elements.
             let counted;
             let item = if item.is_range() || item.as_list_items().is_some() {

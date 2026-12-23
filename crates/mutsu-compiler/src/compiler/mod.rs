@@ -5454,12 +5454,11 @@ impl Compiler {
             // `Scalar` (`for $x, $y { $_ = 9 }`) keeps the topic writable while
             // any item that is a bare value, an `Array` or a `Hash` has no
             // `Scalar` behind it and makes `$_ = ...` an error at THAT item
-            // (`for $x, 2 { }`, `for @a, @b { }`, `for (@a,) { }`, `for 1, 2
-            // { }`). The mark is one per loop, not per item, so a literal with
-            // a mix answers `true`: raku throws on the bare item either way,
-            // and the only difference is how far the loop got first.
+            // (`for @a, @b { }`, `for (@a,) { }`, `for 1, 2 { }`). The mark is
+            // one per loop, so a mix (`for $x, 2 { }`) answers `false` and the
+            // run time judges each item by whether it is a container (#23107).
             Expr::ArrayLiteral(items) => {
-                !items.is_empty() && items.iter().any(Self::list_literal_item_is_bare)
+                !items.is_empty() && items.iter().all(Self::list_literal_item_is_bare)
             }
             // A `Range` yields immutable endpoints-derived values and never
             // element containers, whatever its endpoints are -- `for $a..$b
@@ -5592,6 +5591,15 @@ impl Compiler {
             ),
             _ => false,
         }
+    }
+
+    /// Whether `iterable` is a list literal with a provably bare item. Unlike
+    /// [`Compiler::for_iterable_yields_bare_items`] it says nothing about the
+    /// other items.
+    // Cost: O(n), n = the literal's items.
+    pub(super) fn list_literal_has_bare_items(iterable: &Expr) -> bool {
+        matches!(iterable.peel_parens(), Expr::ArrayLiteral(items)
+            if items.iter().any(Self::list_literal_item_is_bare))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container

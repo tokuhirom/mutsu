@@ -250,7 +250,12 @@ impl Interpreter {
                 && (data
                     .param_defs
                     .iter()
-                    .any(|pd| pd.sub_signature.is_some() || pd.outer_sub_signature.is_some())
+                    .any(|pd| {
+                        pd.sub_signature.is_some()
+                            || pd.outer_sub_signature.is_some()
+                            // The binder makes the copy, as for `.map`.
+                            || (data.params.len() == 1 && pd.traits.iter().any(|t| t == "copy"))
+                    })
                     || !data.assumed_positional.is_empty()
                 || !data.assumed_named.is_empty()
                 // A body-less routine Sub (plan-derived, ADR-0019 C6e-3)
@@ -529,7 +534,18 @@ impl Interpreter {
                                     plan.param_syms.iter().skip(assumed_count).enumerate()
                                 {
                                     if idx < chunk.len() {
-                                        vm.env_mut().insert_sym_noting(p, chunk[idx].clone());
+                                        let copies = data
+                                            .param_defs
+                                            .get(assumed_count + idx)
+                                            .is_some_and(|pd| {
+                                                pd.traits.iter().any(|t| t == "copy")
+                                            });
+                                        let val = if copies {
+                                            chunk[idx].deref_container()
+                                        } else {
+                                            chunk[idx].clone()
+                                        };
+                                        vm.env_mut().insert_sym_noting(p, val);
                                     }
                                 }
                             }
