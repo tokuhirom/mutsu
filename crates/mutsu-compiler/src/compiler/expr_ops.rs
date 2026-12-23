@@ -403,6 +403,30 @@ impl Compiler {
                     self.code.emit(OpCode::Dup);
                     self.emit_set_named_var(name);
                 }
+                // A slice of a named scalar or hash (`is_named_assign_target`).
+                Expr::Index {
+                    target,
+                    index,
+                    is_positional,
+                    ..
+                } => {
+                    if let Some(name) = self.index_assign_target_name(target) {
+                        let target_slot = self.local_map.get(&name).copied();
+                        self.compile_expr(index);
+                        let name_idx = self.code.add_constant(Value::str(name));
+                        self.emit_index_assign_named(
+                            name_idx,
+                            target_slot,
+                            expr_index_assign_emit::IndexAssignFlags {
+                                is_positional: *is_positional,
+                                index_first: false,
+                                concat_append: false,
+                                element_share: false,
+                            },
+                        );
+                        self.code.mark_compound_store(self.code.ops.len() - 1);
+                    }
+                }
                 // `compile_hyper_assign_through` took every other left side.
                 _ => {}
             }
@@ -740,6 +764,8 @@ impl Compiler {
         if (meta == "X" || meta == "Z")
             && Self::is_meta_assign_op(op)
             && let Expr::ArrayLiteral(targets) = left
+            // Literals alone are no lvalues: the general path refuses them.
+            && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
         {
             self.compile_expr(left);
             self.compile_expr(right);

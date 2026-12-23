@@ -3316,7 +3316,9 @@ impl Interpreter {
                         // is `[[3, 2, 1, 4],]` in rakudo, while the unitemized
                         // `my @u = @a` over a bound one is `[3, 2, 1, 4]`.
                         ValueView::Instance { .. }
-                            if self.instance_decomposes_on_array_assign(&val) =>
+                            if self.instance_decomposes_on_array_assign(&val)
+                                // An `is Hash` one is the list of its pairs.
+                                || val.instance_has_hash_storage() =>
                         {
                             Value::scalar(val)
                         }

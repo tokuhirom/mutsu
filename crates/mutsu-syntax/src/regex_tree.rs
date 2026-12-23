@@ -1901,12 +1901,10 @@ impl Parser {
         Some(backtrack)
     }
 
-    /// `$(EXPR)`, `@(EXPR)`, `%(EXPR)`: an interpolated expression.
-    // Cost: O(n), n = length of the expression.
-    fn parse_contextualized_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
-        let start = self.pos;
-        let sigil = self.chars[start];
-        let open = start + 1;
+    /// The index of the `)` that closes the `(` at `open`, reading strings,
+    /// character classes and escapes over.
+    // Cost: O(n), n = length up to the `)`.
+    fn balanced_parens_end(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
         let mut quote = None;
         let mut end = open;
@@ -1947,6 +1945,16 @@ impl Parser {
         if self.chars.get(end) != Some(&')') {
             return None;
         }
+        Some(end)
+    }
+
+    /// `$(EXPR)`, `@(EXPR)`, `%(EXPR)`: an interpolated expression.
+    // Cost: O(n), n = length of the expression.
+    fn parse_contextualized_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
+        let start = self.pos;
+        let sigil = self.chars[start];
+        let open = start + 1;
+        let end = self.balanced_parens_end(open)?;
         let code: String = self.chars[open + 1..end].iter().collect();
         let (body, _) = if self.in_unit_parse {
             let offset = self.unit_base.map(|base| {
@@ -1993,6 +2001,11 @@ impl Parser {
             self.pos = start;
             return None;
         }
+        // `$.x(1)`: a call with arguments is the contextualizer `$($.x(1))`.
+        let called = self.chars[start + 1] == '.' && self.chars.get(self.pos) == Some(&'(');
+        if called && let Some(close) = self.balanced_parens_end(self.pos) {
+            self.pos = close + 1;
+        }
         let code: String = self.chars[start..self.pos].iter().collect();
         let parsed = if self.in_unit_parse {
             let offset = self.unit_base.map(|base| {
@@ -2015,7 +2028,7 @@ impl Parser {
                 sequential,
                 assertion: false,
                 code: Box::new(RegexCode { code, body }),
-                bare: true,
+                bare: !called,
             },
         ))
     }

@@ -18,6 +18,15 @@ impl Interpreter {
     // Cost: O(e), e = elements of the left side.
     pub(super) fn exec_assign_targets(&mut self, hyper: bool) -> Result<(), RuntimeError> {
         let left = self.stack.pop().unwrap_or(Value::NIL);
+        // `my \x = @a[0, 2]; x X= 5`: the name's cell holds a slice, whose
+        // elements are the targets.
+        let left = if !hyper && left.is_container_ref() && left.is_bound_slice() {
+            left.deref_container()
+        } else {
+            left
+        };
+        // A deferred `.grep` or `.map` runs now: its elements are the targets.
+        self.reify_map_grep_seq(&left)?;
         let targets = match left.view() {
             ValueView::ContainerRef(_)
             | ValueView::HashEntryRef { .. }
@@ -75,7 +84,11 @@ impl Interpreter {
             ThroughSource::Meta => {
                 let results = self.stack.pop().unwrap_or(Value::NIL);
                 let targets = self.stack.pop().unwrap_or(Value::NIL);
-                self.store_through_targets(&targets, &top)?;
+                // An empty right side pairs with nothing: no target is
+                // assigned, not even an immutable one.
+                if !crate::runtime::value_to_list(&results).is_empty() {
+                    self.store_through_targets(&targets, &top)?;
+                }
                 results
             }
             // `[targets, result, right]`: a right side that may be longer than

@@ -229,10 +229,21 @@ pub fn bound_variable(target: &Expr) -> Option<Expr> {
     match target {
         Expr::AssignExpr {
             name,
+            expr,
             is_bind: true,
-            ..
-        } if !name.starts_with('&') => Some(crate::ast::temporize::variable_expr(name)),
+        } if !name.starts_with('&') => Some(bound_container(name, expr)),
         _ => None,
+    }
+}
+
+/// What an assignment to a just-made binding of `name` to `source` writes: the
+/// variable, or the array or hash itself when a scalar name was bound to one
+/// (`(my $c := @b) = 1, 2` stores the list into `@b`).
+// Cost: O(n), n = length of the name.
+fn bound_container(name: &str, source: &Expr) -> Expr {
+    match source {
+        Expr::ArrayVar(_) | Expr::HashVar(_) => source.clone(),
+        _ => crate::ast::temporize::variable_expr(name),
     }
 }
 
@@ -250,11 +261,13 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
         },
         _ => crate::ast::bind_decl::declared(stmt),
     };
-    if let Some(Stmt::VarDecl { name, marks, .. }) = bound
+    if let Some(Stmt::VarDecl {
+        name, expr, marks, ..
+    }) = bound
         && !name.starts_with('&')
         && !marks.sigilless_decl
     {
-        return Some(variable_expr(name));
+        return Some(bound_container(name, expr));
     }
     match stmt {
         Stmt::Ast(node) => match node.as_ref() {

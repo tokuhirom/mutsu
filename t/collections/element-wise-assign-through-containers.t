@@ -3,7 +3,7 @@ use Test;
 # An element-wise assignment (`»+=»`, `X+=`, `Z=`) stores through the
 # containers its left side denotes, whatever expression that is (#23204).
 
-plan 57;
+plan 61;
 
 sub with-array(&code, $expected, $desc) {
     my @a = 1, 2, 3;
@@ -135,4 +135,22 @@ with-array { @^a[1] X+= 1 },             (1, 3, 3),   'an element X+=';
     lives-ok { (1, 2) Z+= () }, 'nothing to assign';
     throws-like { my Int @a = 1, 2; @a.values »=» "x" }, X::TypeCheck::Assignment, 'a typed element »=»';
     throws-like { my Int @a = 1, 2; @a.values X~= "x" }, X::TypeCheck::Assignment, 'a typed element X~=';
+}
+
+# A slice bound to a name holds the containers of missing elements too.
+{
+    my @a = 1;
+    my \x = @a[0, 2];
+    x X= 5;
+    is-deeply @a.raku, '[5, Any, 5]', 'x X= 5 through a bound slice';
+    x[1] = 6;
+    is-deeply @a[2], 6, 'an element of the bound slice';
+    my @b;
+    my \y = @b[1, 2];
+    y[0] = 5;
+    is-deeply @b.raku, '[Any, 5]', 'the first write creates the element';
+    my %h;
+    my \z = %h<a b>;
+    z[0] = 5;
+    is-deeply %h, {a => 5}, 'a missing hash value';
 }

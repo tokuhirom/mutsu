@@ -2,7 +2,7 @@ use Test;
 
 # Forms rakudo accepts that mutsu refused or read as something else (#23182).
 
-plan 57;
+plan 66;
 
 # A heredoc started inside an interpolated closure.
 is "<{q:to/E/}>", "<a\n>", 'heredoc in a closure of a double-quoted string';
@@ -146,6 +146,39 @@ is-deeply (<a b>,).map({ ~("xay" ~~ / <@^w> /) }).List, ('a',), '<@^w>';
 {
     grammar RxGrammar { method x { "q" }; token TOP { $.x } }
     is ~RxGrammar.parse("q"), 'q', "a grammar method's value in a token";
+}
+
+{
+    class RxCall {
+        has $.x = "b";
+        has $.x-y = "c";
+        method arg($a)  { $a }
+        method quant    { "abbc" ~~ / $.x+ / }
+        method called   { "abc" ~~ / $.arg("b") / }
+        method empty    { "abc" ~~ / a $.x() / }
+        method kebab    { "abc" ~~ / $.x-y / }
+        method alt      { "abc".comb(/ $.x | c /) }
+        method subst    { "abc".subst(/ $.x /, "X") }
+        method object   { my $r = rx/ $.x /; "abc" ~~ $r }
+        method text     { "a.x" ~~ / 'a.' x / }
+    }
+    my $o = RxCall.new;
+    is ~$o.quant, 'bb', 'a quantified accessor';
+    is ~$o.called, 'b', 'an accessor call with an argument';
+    is ~$o.empty, 'ab', 'an accessor call with no argument';
+    is ~$o.kebab, 'c', 'a hyphenated accessor name';
+    is $o.alt.join('|'), 'b|c', 'in an alternation';
+    is $o.subst, 'aXc', 'in .subst';
+    is ~$o.object, 'b', 'in a regex object';
+    is ~$o.text, 'a.x', 'a quoted dot stays text';
+}
+{
+    grammar RxSub {
+        method x { "b" }
+        token TOP { a <r> c $(self.x) }
+        token r { $.x+ }
+    }
+    is ~RxSub.parse("abbcb"), 'abbcb', 'self in $( ) and $.x in a subrule';
 }
 
 # Assigning to what a parenthesized binding bound.

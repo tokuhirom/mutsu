@@ -14,3 +14,6 @@ $obj.items Z+= 10, 20;     # updates the attribute
 The left side is evaluated once, a typed element rejects a value of another
 type, and a left element that is no container (`(1, 2) X+= 1`) dies with
 `Cannot modify an immutable Int (1)` instead of being ignored.
+
+A slice bound to a name keeps the containers of missing elements, so
+`my \x = @a[0, 2]; x[1] = 5` creates the element instead of losing the store.

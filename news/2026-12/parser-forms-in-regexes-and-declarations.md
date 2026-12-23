@@ -21,3 +21,6 @@ Three gave wrong results:
 
 A parenthesized list of n elements was copied once per element while parsing, so
 4,000 elements took seconds. It is linear now.
+
+`self` is available in `$( )` and `<{ }>` interpolations of a grammar's rules, and
+`Int() +x` coerces the list it collects.

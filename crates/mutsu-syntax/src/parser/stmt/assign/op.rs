@@ -102,6 +102,13 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
         ) {
             let rest = &input[end..];
             if let Some(rest) = rest.strip_prefix('=') {
+                // `@a.values Zmax= 9`, `Xdiv=`: a metaoperator over an
+                // assignment, unless the whole word is a declared infix.
+                if !crate::parser::stmt::simple::is_user_defined_infix(name)
+                    && parse_meta_compound_assign_op(input).is_some()
+                {
+                    return None;
+                }
                 return Some((rest, name.to_string()));
             }
         }

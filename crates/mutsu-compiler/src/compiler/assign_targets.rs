@@ -7,13 +7,24 @@ use crate::symbol::Symbol;
 
 impl Compiler {
     /// Whether a hyper assignment stores its result into the variable `left`
-    /// names.
+    /// names, or into a slice of one that may hold no element containers to
+    /// store through: an undefined scalar the store makes a hash
+    /// (`my $h; $h<a b> »=» 7`), or a `SetHash`.
     // Cost: O(1).
     pub(super) fn is_named_assign_target(left: &Expr) -> bool {
-        matches!(
-            left,
-            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_)
-        )
+        match left {
+            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_) => true,
+            Expr::Index {
+                target,
+                index,
+                is_positional,
+                ..
+            } => {
+                matches!(target.as_ref(), Expr::Var(_) | Expr::HashVar(_))
+                    && (*is_positional || !matches!(index.as_ref(), Expr::Whatever))
+            }
+            _ => false,
+        }
     }
 
     /// Compile `left` as the containers it denotes, the way the operand of
@@ -21,6 +32,25 @@ impl Compiler {
     /// accessor the attribute's.
     // Cost: O(n), n = size of `left`.
     pub(super) fn compile_assign_targets(&mut self, left: &Expr, hyper: bool) {
+        // `%h{*}` denotes the containers of all the values, as `%h.values` does.
+        if let Expr::Index {
+            target,
+            index,
+            is_positional: false,
+            ..
+        } = left
+            && matches!(index.as_ref(), Expr::Whatever)
+        {
+            let values = Expr::MethodCall {
+                target: target.clone(),
+                name: Symbol::intern("values"),
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            };
+            return self.compile_assign_targets(&values, hyper);
+        }
         let elems_only = std::mem::replace(&mut self.rw_tail_elems_only, false);
         let block = std::mem::replace(&mut self.rw_tail_block, false);
         self.compile_return_rw_arg(left);
