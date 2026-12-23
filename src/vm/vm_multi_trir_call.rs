@@ -17,7 +17,7 @@ use super::*;
 /// Whether a cached multi winner may run on the TRIR tier.
 // Cost: O(1) after the first call.
 #[inline]
-fn multi_trir_enabled() -> bool {
+pub(crate) fn multi_trir_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         !matches!(std::env::var("MUTSU_MULTI_TRIR").ok().as_deref(), Some(v)

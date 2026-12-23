@@ -165,6 +165,9 @@ pub(crate) struct CalleeArgsUsage {
     pub(crate) skip_constraint_recheck: bool,
     /// Where the bind reads the caller's argument-source names from.
     pub(crate) arg_sources: ArgSourcesFrom,
+    /// The call passes only values without a container
+    /// ([`StaticCallSite::bare_args`](crate::runtime::StaticCallSite)).
+    pub(crate) bare_args: bool,
 }
 
 /// Where a bind reads the caller's argument-source names (the variable each
@@ -199,6 +202,8 @@ struct FunctionBindingOptions<'a> {
     skip_constraint_recheck: bool,
     /// See [`CalleeArgsUsage::arg_sources`].
     arg_sources: ArgSourcesFrom,
+    /// See [`CalleeArgsUsage::bare_args`].
+    bare_args: bool,
 }
 
 
@@ -1014,6 +1019,7 @@ impl Interpreter {
                 caller_topic_readonly: false,
                 skip_constraint_recheck: false,
                 arg_sources: ArgSourcesFrom::Pending,
+                bare_args: false,
             },
             &[],
             &[],
@@ -1052,6 +1058,7 @@ impl Interpreter {
             caller_topic_readonly,
             skip_constraint_recheck,
             arg_sources,
+            bare_args,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1067,6 +1074,7 @@ impl Interpreter {
                 caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources,
+                bare_args,
             },
         )
     }
@@ -1106,6 +1114,8 @@ impl Interpreter {
         param_name_syms: &[Symbol],
         (skip_constraint_recheck, caller_topic_readonly): (bool, bool),
     ) -> Result<Vec<(String, String)>, RuntimeError> {
+        // Read before anything the bind runs can make another call.
+        let bare_args = self.dispatch.call_site_bare_args;
         self.bind_function_args_values_inner(
             param_defs,
             params,
@@ -1120,6 +1130,7 @@ impl Interpreter {
                 caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources: ArgSourcesFrom::Pending,
+                bare_args,
             },
         )
     }
@@ -1167,6 +1178,7 @@ impl Interpreter {
             skip_constraint_recheck,
             caller_topic_readonly,
             arg_sources: arg_sources_from,
+            bare_args,
         } = options;
         let owns_args_array = !is_block
             || reads_args_array != Some(false)
@@ -2613,6 +2625,15 @@ impl Interpreter {
                             &lazy_slots,
                             true,
                         )
+                    } else if bare_args && pd.elems_exposed {
+                        // No argument has a container, and the body may
+                        // observe that (#23118).
+                        Value::real_array(
+                            items
+                                .into_iter()
+                                .map(|v| Value::bound_element(self.slurpy_item(v)))
+                                .collect(),
+                        )
                     } else {
                         Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())
                     };
@@ -3313,7 +3334,13 @@ impl Interpreter {
                 // checks `:version($) where .so` even with no `--version` (the topic
                 // is then the `Bool` type object, so `.so` is False and the candidate
                 // is rejected) -- gating this on `found` skipped that case.
-                if pd.where_constraint.is_some() {
+                //
+                // Resolution already ran the clause of the winning multi
+                // candidate on a supplied argument: `skip_constraint_recheck`,
+                // as in `check_positional_param_where_constraint` (a `/regex/`
+                // clause is re-run for its `$/`).
+                let verified = found && skip_constraint_recheck && !pd.where_is_regex_match();
+                if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
                 }

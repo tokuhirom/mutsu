@@ -287,6 +287,7 @@ fn bare_level(name: &str, named: bool, like: &ParamDef) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
         target: ParamTarget::of_name(name),

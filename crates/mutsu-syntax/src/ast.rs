@@ -346,6 +346,12 @@ pub struct ParamDef {
     /// derived by `does_target::mark_does_targets`, not written.
     #[serde(default)]
     pub does_target: bool,
+    /// True for a plain `*@x` whose routine body may write an element of
+    /// `@x`, or hand out an element's container, other than through a use
+    /// that only reads it (#23118); derived by
+    /// `slurpy_elems::mark_exposed_slurpies`, not written.
+    #[serde(default)]
+    pub elems_exposed: bool,
     /// Shape constraint for array parameters, e.g. `@a[3]`, `@a[4,4]`, `@a[*]`, `@a[$n]`.
     pub shape_constraints: Option<Vec<Expr>>,
     /// True when this parameter belongs to a block (pointy/bare), whose
@@ -593,6 +599,7 @@ impl ParamDef {
         ParamDef {
             implicit_invocant: Default::default(),
             does_target: Default::default(),
+            elems_exposed: Default::default(),
             target: Default::default(),
             spans: Default::default(),
             trait_host: Default::default(),
@@ -4069,6 +4076,7 @@ pub mod shaped_decl;
 pub mod sigilless_decl;
 pub mod signature_bind;
 pub mod signature_decl;
+pub mod slurpy_elems;
 pub mod spelled;
 pub mod stable_hash;
 pub mod stub;
@@ -4387,6 +4395,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                 .map(|name| ParamDef {
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
+                    elems_exposed: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
                     trait_host: Default::default(),
@@ -4447,6 +4456,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
                 ParamDef {
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
+                    elems_exposed: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
                     trait_host: Default::default(),
@@ -4483,6 +4493,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
             param_defs.push(ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),

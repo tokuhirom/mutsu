@@ -1147,8 +1147,9 @@ impl StaticArgTypes {
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
     const OWED_ARG_RESULT: u32 = 1 << 30;
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
+    const BARE_ARGS: u32 = 1 << 28;
     const FACT_BITS: u32 =
-        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER;
+        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER | Self::BARE_ARGS;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1223,6 +1224,19 @@ impl StaticArgTypes {
     // Cost: O(1).
     pub fn with_owed_arg_consumer(self) -> Self {
         Self(self.0 | Self::OWED_ARG_CONSUMER)
+    }
+
+    /// The same facts, with the site marked as one that passes only values
+    /// without a container, none of them an `Iterable` (`f(1, $x + 1)`): a
+    /// `*@x` of the callee then holds the bare values (#23118).
+    // Cost: O(1).
+    pub fn with_bare_args(self) -> Self {
+        Self(self.0 | Self::BARE_ARGS)
+    }
+
+    // Cost: O(1).
+    pub fn bare_args(self) -> bool {
+        self.0 & Self::BARE_ARGS != 0
     }
 
     // Cost: O(1).
@@ -6373,6 +6387,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -7759,6 +7774,10 @@ pub struct CompiledCode {
     /// instruction to carry it. The VM reads it with `line_at()` at the points
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
+    ///
+    /// The top bit ([`Self::BARE_ARGS_SITE`]) is a second static fact about a
+    /// method-call instruction, kept here because the call boundary reads this
+    /// entry anyway.
     pub op_lines: Vec<u32>,
     /// The compilation unit `op_lines` belongs to (ADR-0106 Slice 0): the file
     /// whose lines those are. `op_lines` alone answers "instruction 412 is line
@@ -15255,7 +15274,10 @@ impl CompiledCode {
     /// inserts before each statement, and once at a sub/block body's start so
     /// its prologue ops carry the declaration line.
     pub fn set_emit_line(&mut self, line: i64) {
-        self.emit_line = u32::try_from(line).unwrap_or(0);
+        self.emit_line = u32::try_from(line)
+            .ok()
+            .filter(|line| line & Self::BARE_ARGS_SITE == 0)
+            .unwrap_or(0);
     }
 
     /// The source line of the instruction at `ip`, or `None` when this chunk has
@@ -15264,10 +15286,34 @@ impl CompiledCode {
     /// never report line 0.
     #[inline]
     pub fn line_at(&self, ip: usize) -> Option<i64> {
-        match self.op_lines.get(ip) {
-            Some(&0) | None => None,
-            Some(&line) => Some(line as i64),
+        self.line_and_bare_args_at(ip).0
+    }
+
+    /// The bit of an [`Self::op_lines`] entry that marks a method call passing
+    /// only values without a container, the method-call twin of
+    /// [`StaticArgTypes::with_bare_args`] (#23118).
+    const BARE_ARGS_SITE: u32 = 1 << 31;
+
+    /// Mark the instruction just emitted, a method call, as
+    /// [`Self::BARE_ARGS_SITE`].
+    // Cost: O(1).
+    pub fn mark_last_op_bare_args_site(&mut self) {
+        if let Some(entry) = self.op_lines.last_mut() {
+            *entry |= Self::BARE_ARGS_SITE;
         }
+    }
+
+    /// [`Self::line_at`], and whether the instruction is a
+    /// [`Self::BARE_ARGS_SITE`].
+    // Cost: O(1).
+    #[inline]
+    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, bool) {
+        let entry = self.op_lines.get(ip).copied().unwrap_or(0);
+        let line = entry & !Self::BARE_ARGS_SITE;
+        (
+            (line != 0).then_some(i64::from(line)),
+            entry & Self::BARE_ARGS_SITE != 0,
+        )
     }
 
     /// [`Self::line_at`] with the file those lines belong to — the full source
@@ -15282,10 +15328,8 @@ impl CompiledCode {
     #[inline]
     pub fn location_at(&self, ip: usize) -> Option<(Symbol, u32)> {
         let file = self.source_file?;
-        match self.op_lines.get(ip) {
-            Some(&0) | None => None,
-            Some(&line) => Some((file, line)),
-        }
+        let line = self.line_at(ip)?;
+        Some((file, u32::try_from(line).ok()?))
     }
 
     /// Give this chunk — and every chunk nested in it — a source file, for the

@@ -706,7 +706,7 @@ impl Interpreter {
             eligible,
             eligible_when_user_new_declines,
             noarg_user_new_declines: std::sync::OnceLock::new(),
-            new_candidates_type_keyed: std::sync::OnceLock::new(),
+            new_candidates: std::sync::OnceLock::new(),
             named_user_new_declines: Default::default(),
             smiley_rules: std::sync::OnceLock::new(),
             per_class_attrs: std::sync::OnceLock::new(),
@@ -916,11 +916,15 @@ impl Interpreter {
         if !args.iter().all(|a| matches!(a.view(), ValueView::Pair(..))) {
             return self.user_new_declines_uncached(class_name, args);
         }
-        let keyed = *plan.new_candidates_type_keyed.get_or_init(|| {
-            let (_, value_dependent) = self.method_candidate_shape(class_name.as_str(), "new");
-            !value_dependent
-        });
-        let keys = if keyed {
+        let candidates = plan
+            .new_candidates
+            .get_or_init(|| self.new_candidates_of(class_name));
+        // The dispatch runs the value checks itself, once, and falls back to
+        // the default constructor when they all refuse.
+        if candidates.value_checks_decide(args) {
+            return Ok(false);
+        }
+        let keys = if matches!(candidates, super::ctor_user_new::NewCandidates::TypeKeyed) {
             self.multi_arg_type_keys_with_named(args)
         } else {
             None

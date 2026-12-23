@@ -6,13 +6,26 @@ impl Interpreter {
     /// Preserve a scalar variable's cell when it is stored in an immutable
     /// List. The ordinary Index read dereferences the cell, which is right for
     /// values but loses its identity before `.VAR` can reflect it.
-    // Cost: O(1) for a single `Int` index; otherwise as Index.
+    // Cost: O(1) for a single `Int` index, one call more for a `*-N`; otherwise as
+    // Index.
     pub(crate) fn exec_index_var_ref_op(
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
         if is_positional && self.stack.len() >= 2 {
             let n = self.stack.len();
+            // `($u, 1)[*-2].VAR`: the subscript counts from the end of a List
+            // already in hand, so the element is known before the read.
+            if matches!(self.stack[n - 1].view(), ValueView::Sub(_))
+                && let ValueView::Array(items, ArrayKind::List | ArrayKind::ItemList) =
+                    self.stack[n - 2].descalarize().view()
+            {
+                let len = items.len() as i64;
+                let subscript = self.stack[n - 1].clone();
+                if let Some(index) = self.eval_whatever_code_index(&subscript, len) {
+                    self.stack[n - 1] = index;
+                }
+            }
             // A List element holding a container keeps it; so does an
             // Array element bound straight to a value, whose read-only cell
             // stands for "no container" (`.VAR` answers the value, #18566).

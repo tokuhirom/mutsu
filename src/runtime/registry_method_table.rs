@@ -66,7 +66,7 @@ pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) 
 
 /// Whether `def` binds *any* positional parameter to the caller's container —
 /// the registration-time half of the same question, feeding
-/// [`Registry::any_container_binding_method_param`].
+/// [`Registry::container_binding_method_names`].
 pub(crate) fn method_def_binds_container_positionally(def: &MethodDef) -> bool {
     method_positional_params(def).any(|p| p.binds_caller_container() || p.is_does_target())
 }
@@ -211,17 +211,17 @@ impl Registry {
             // the one writer of both, so they cannot disagree.
             crate::runtime::raw_invocant::note_any_raw_invocant_method();
         }
-        self.note_container_binding_methods(defs);
+        self.note_container_binding_methods(name, defs);
     }
 
-    /// Raise [`Registry::any_container_binding_method_param`] if any of `defs`
-    /// declares a container-binding positional parameter (ADR-0067's
-    /// nameless-callee argument producer). Set-only, same argument as above.
-    fn note_container_binding_methods(&mut self, defs: &[MethodDef]) {
-        if !self.any_container_binding_method_param
-            && defs.iter().any(method_def_binds_container_positionally)
-        {
-            self.any_container_binding_method_param = true;
+    /// Add to [`Registry::container_binding_method_names`] the name of each of
+    /// `defs` that declares a container-binding positional parameter
+    /// (ADR-0067's nameless-callee argument producer). Add-only, same argument
+    /// as above.
+    // Cost: O(p), p = parameters of `defs`.
+    fn note_container_binding_methods(&mut self, name: Symbol, defs: &[MethodDef]) {
+        if defs.iter().any(method_def_binds_container_positionally) {
+            self.container_binding_method_names.insert(name);
         }
     }
 
