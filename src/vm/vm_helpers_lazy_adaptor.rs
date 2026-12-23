@@ -82,16 +82,20 @@ fn lazy_segments(v: &Value) -> Option<Vec<Value>> {
 }
 
 /// A list whose last element is `*` (`(1, 2, *)`): Rakudo's zip extends it by
-/// repeating its last real element.
+/// repeating its last real element, or `Any` when it has none (`(*,)`).
+// Cost: O(n), n = elements.
 fn extended_list(v: &Value) -> Option<(Vec<Value>, Value)> {
     let items = match v.view() {
         ValueView::Array(items, kind) if !kind.is_itemized() => items.to_vec(),
         ValueView::Seq(items) => items.to_vec(),
         _ => return None,
     };
-    if items.len() >= 2 && matches!(items.last().map(Value::view), Some(ValueView::Whatever)) {
+    if matches!(items.last().map(Value::view), Some(ValueView::Whatever)) {
         let items = items[..items.len() - 1].to_vec();
-        let fill = items.last().cloned().unwrap_or(Value::NIL);
+        let fill = items
+            .last()
+            .cloned()
+            .unwrap_or_else(|| Value::package(crate::sym!("Any")));
         Some((items, fill))
     } else {
         None
