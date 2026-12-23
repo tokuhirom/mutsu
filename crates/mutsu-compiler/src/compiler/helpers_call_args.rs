@@ -245,6 +245,18 @@ impl Compiler {
         None
     }
 
+    /// Tag the element container a subscript just left on the stack as the
+    /// source of a bind, so the store sees one.
+    // Cost: O(1).
+    fn emit_bind_index_tag(&mut self) {
+        let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
+        let name_idx = self.code.add_constant(Value::str(tmp));
+        self.code.emit(OpCode::WrapVarRef {
+            name_idx,
+            slot: u32::MAX,
+        });
+    }
+
     /// Compile a subscript call argument as the element's container, for the
     /// lvalue chain of a `return-rw` operand (see `rw_return_operand`). This is
     /// the single-dimension twin of the `MultiDimIndexBindRef` argument path
@@ -612,7 +624,7 @@ impl Compiler {
                 let inserted = call_arg_decl
                     .as_ref()
                     .is_some_and(|name| s.call_arg_decl_slots.insert(name.clone()));
-                s.compile_expr(arg);
+                s.compile_arg_expr(arg);
                 if inserted && let Some(name) = call_arg_decl.as_ref() {
                     s.call_arg_decl_slots.remove(name);
                 }
@@ -634,6 +646,23 @@ impl Compiler {
         if !Self::is_named_arg_expr(arg) {
             self.code.emit(OpCode::ContainerizePair);
         }
+    }
+
+    /// Compile the value of the call argument `arg`; a declaration written as
+    /// the argument itself is noted in [`Compiler::anon_scalar_arg`].
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn compile_arg_expr(&mut self, arg: &Expr) {
+        let is_item = std::mem::take(&mut self.anon_scalar_arg_is_item);
+        let declared = match arg {
+            Expr::DoStmt(stmt) if !is_item => match stmt.as_ref() {
+                Stmt::VarDecl { expr, .. } => std::ptr::from_ref(expr) as usize,
+                _ => 0,
+            },
+            _ => 0,
+        };
+        let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
+        self.compile_expr(arg);
+        self.anon_scalar_arg = outer;
     }
 
     /// Check if an expression produces an array value that needs decontainerization
@@ -886,6 +915,11 @@ impl Compiler {
                 ndims: dimensions.len() as u32,
                 is_positional: *is_positional,
             });
+            // `my \x = @a[0; 1]` binds the cell, as the one-dimensional
+            // subscript below does (#23213).
+            if is_bind_target {
+                self.emit_bind_index_tag();
+            }
             return;
         }
         // Inside a `return-rw` operand a single-dimension subscript argument is
@@ -921,7 +955,13 @@ impl Compiler {
         let suppress_pairs =
             !matches!(arg, Expr::PositionalPair(_)) && !Self::is_named_arg_expr(arg);
         self.with_escape(escaping, |c| {
-            c.with_suppress_pair_capture(suppress_pairs, |c| c.compile_expr(arg))
+            c.with_suppress_pair_capture(suppress_pairs, |c| {
+                if is_bind_target {
+                    c.compile_expr(arg);
+                } else {
+                    c.compile_arg_expr(arg);
+                }
+            })
         });
         if inserted && let Some(name) = call_arg_decl.as_ref() {
             self.call_arg_decl_slots.remove(name);
@@ -969,12 +1009,7 @@ impl Compiler {
             // `IndexArgRef` so a callee that binds the caller's container
             // receives the element's own location (ADR-0059 Slice 3, which
             // retired the copy-in/copy-out `__mutsu_index_rw_arg_*` temps).
-            let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
-            let name_idx = self.code.add_constant(Value::str(tmp));
-            self.code.emit(OpCode::WrapVarRef {
-                name_idx,
-                slot: u32::MAX,
-            });
+            self.emit_bind_index_tag();
         } else if is_bind_target
             && let Expr::Var(name) = arg
             && Self::is_package_scalar_name(name)

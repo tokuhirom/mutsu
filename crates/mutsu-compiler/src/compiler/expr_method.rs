@@ -306,7 +306,14 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2
-            && matches!(&args[1], Expr::Var(n) if !n.contains("::"));
+            && matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n));
+        // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
+        // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
+        let list_item_capture = matches!(target, Expr::BareWord(_))
+            && target_name == "List"
+            && name.resolve() == "new"
+            && modifier.is_none()
+            && !quoted;
         let attribute_value_capture = mname == "set_value"
             && modifier.is_none()
             && !quoted
@@ -369,7 +376,9 @@ impl Compiler {
             self.pending_topic_site_block = matches!(mname.as_str(), "map" | "grep" | "first")
                 && Self::is_bare_block_arg(arg)
                 && (immutable_topic_cb || !Self::receiver_topic_decided_at_run_time(target));
+            self.anon_scalar_arg_is_item = list_item_capture;
             self.compile_method_arg_with_escape(arg, arg_esc);
+            self.anon_scalar_arg_is_item = false;
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
@@ -392,6 +401,19 @@ impl Compiler {
                     i as u32,
                     arg,
                 );
+            }
+            if list_item_capture {
+                let source = match arg {
+                    // A readonly parameter holds no container.
+                    Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n) => {
+                        Some(n.clone())
+                    }
+                    Expr::DoStmt(_) => Self::method_arg_decl_slot_name(arg),
+                    _ => None,
+                };
+                if let Some(n) = source {
+                    self.emit_wrap_var_ref(&n);
+                }
             }
             if (pair_value_capture || attribute_value_capture)
                 && i == 1

@@ -234,7 +234,9 @@ impl Interpreter {
         // the builtin funnel does this -- a USER routine must keep receiving
         // an unforced Seq, which is why the pass is gated on the name being a
         // real builtin rather than applied to every call.
-        if Self::is_builtin_function(name) || name == "Map" {
+        if (Self::is_builtin_function(name) && !Self::forwards_to_next_candidate(name))
+            || name == "Map"
+        {
             self.reify_map_grep_seq_args(&args)?;
         }
         crate::trace::trace_log!("call", "call_function: {} ({} args)", name, args.len());
@@ -928,6 +930,11 @@ impl Interpreter {
             // Cost: O(1) amortized (one element decoded or encoded).
             "__mutsu_native_posref_fetch" | "__mutsu_native_posref_store" => self
                 .try_native_pos_ref_routine(name, &args)
+                .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
+            // The FETCH/STORE of a QuantHash's weight (#23213).
+            // Cost: O(1) expected (one entry read or written).
+            "__mutsu_quanthash_elemref_fetch" | "__mutsu_quanthash_elemref_store" => self
+                .try_quanthash_elem_ref_routine(name, &args)
                 .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
             // The FETCH/STORE of a native attribute reference to a CStruct
             // field (#14744).

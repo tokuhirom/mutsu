@@ -289,7 +289,7 @@ impl Interpreter {
         // `.grep(...).map(...)` chain and the callee takes `*@depends`).
         // The RECEIVER is handled separately, by
         // `reify_or_consume_seq_target`.
-        self.reify_map_grep_seq_args(&args)?;
+        self.reify_native_method_seq_args(&target, Symbol::intern(method), &args)?;
         // A plain gather argument of a built-in type's method is read the way
         // Rakudo's method reads it (ADR-11678 §8.3).
         let args = self.method_gather_args(&target, method, args)?;

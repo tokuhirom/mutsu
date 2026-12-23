@@ -1036,6 +1036,15 @@ impl Interpreter {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
             };
+        if bind_mode
+            && let Some(target) = target_slot
+                .and_then(|slot| self.locals.get(slot as usize))
+                .or_else(|| self.place_env_get_sym(place, var_sym))
+            && let Some(refusal) =
+                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional)
+        {
+            return Err(refusal);
+        }
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
         // (#20576). (The associative `$d<k> := v` does vivify.)
@@ -2395,6 +2404,9 @@ impl Interpreter {
                 // parameterised one says what its elements must be -- the same
                 // reduction the single-element store path applies.
                 let slice_constraint = match self.element_store_constraint(decl, &var_name) {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }
@@ -2637,6 +2649,9 @@ impl Interpreter {
                 // stored value against the whole `array[uint8]` spelling
                 // rejected every legal store.
                 let array_elem_constraint = match array_elem_constraint {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }

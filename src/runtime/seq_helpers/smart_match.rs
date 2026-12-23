@@ -1605,6 +1605,11 @@ impl Interpreter {
                 {
                     return true;
                 }
+                if matches!(rhs_base.as_str(), "Array" | "Positional" | "Hash" | "Associative")
+                    && let Some(container) = self.typed_container_behind(left_value)
+                {
+                    return self.smart_match_inner(&container, right, err);
+                }
                 if !left_value.does_check(rhs_base.as_str()) {
                     return false;
                 }

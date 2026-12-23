@@ -19,6 +19,7 @@ use super::vm_spec_exec::{RunEnd, SpecRun};
 use super::vm_spec_run::{SpecResume, SpecStores};
 use super::vm_spec_target::SpecTarget;
 use super::*;
+use crate::ast::ParamDef;
 use crate::runtime::MethodDef;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -32,35 +33,71 @@ pub(crate) struct SubSpec {
 }
 
 #[derive(Debug)]
-struct SubEntry {
+pub(super) struct SubEntry {
     /// The routine's signature in the form the tier reads (`SpecTarget`).
     def: MethodDef,
     package: Symbol,
-    cell: SpecCell,
-    atomic_names: crate::runtime::atomic_names::AtomicNameMask,
+    /// The code is a closure's (`vm_spec_closure`).
+    closure: bool,
+    pub(super) cell: SpecCell,
+    pub(super) atomic_names: crate::runtime::atomic_names::AtomicNameMask,
+}
+
+impl SubSpec {
+    // Cost: O(1).
+    pub(super) fn entry(&self) -> Option<&SubEntry> {
+        self.entry.as_ref()
+    }
 }
 
 impl SubEntry {
     // Cost: O(1).
-    fn target(&self) -> SpecTarget<'_> {
+    pub(super) fn target(&self) -> SpecTarget<'_> {
         SpecTarget {
             def: &self.def,
             owner: self.package,
             receiver: false,
+            closure: self.closure,
         }
+    }
+
+    /// The body of code `cc`, compiled now for `args` when it was not tried
+    /// before; `None` when it is outside the tier.
+    // Cost: O(1); O(n) the first time, n = body ops.
+    pub(super) fn compiled(
+        &self,
+        cc: &CompiledCode,
+        args: &[Value],
+        name: Symbol,
+    ) -> Option<&super::vm_spec_body::SpecBody> {
+        self.cell.get_or_compile(|| {
+            let compiled = super::vm_spec_body::SpecBody::compile(self.target(), cc, cc, args);
+            match &compiled {
+                Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
+                None => {
+                    super::vm_spec_tier::record_declined();
+                    if super::vm_spec_tier::spec_tier_why() {
+                        let kind = if self.closure { "closure" } else { "sub" };
+                        eprintln!("[mutsu spec-tier] declined {kind} {name}");
+                    }
+                }
+            }
+            compiled
+        })
     }
 }
 
-/// The signature of `cf` as the tier reads one.
-// Cost: O(1), a few `Arc` clones and the return type's name.
-fn sub_def(cf: &CompiledFunction) -> MethodDef {
+/// A `MethodDef` with nothing but a signature, for a target that is not a
+/// method.
+// Cost: O(1), its cells and names.
+pub(super) fn tier_def(params: Arc<Vec<String>>, param_defs: Arc<Vec<ParamDef>>) -> MethodDef {
     MethodDef {
         value_prototype: None,
         syms: Default::default(),
-        lexical_package: cf.package_sym(),
+        lexical_package: crate::sym!("GLOBAL"),
         lexical_import_chain: Default::default(),
-        params: cf.params.clone(),
-        param_defs: cf.param_defs.clone(),
+        params,
+        param_defs,
         body: Default::default(),
         is_rw: false,
         is_raw: false,
@@ -69,22 +106,35 @@ fn sub_def(cf: &CompiledFunction) -> MethodDef {
         is_my: false,
         role_origin: None,
         original_role: None,
-        return_type: cf.return_type.clone(),
-        compiled_code: Some(cf.code.clone()),
+        return_type: None,
+        compiled_code: None,
         compiled_fns: None,
         delegation: None,
         is_default: false,
         deprecated_message: None,
         is_submethod: false,
-        is_hidden_from_backtrace: cf.is_hidden_from_backtrace,
+        is_hidden_from_backtrace: false,
         captured_env: None,
         capture_cell: None,
-        source_file: cf.source_file.clone(),
+        source_file: None,
         role_param_bindings: None,
         nested_capture_index: None,
         captured_readonly: None,
         routine_cell: Default::default(),
         augment_epoch: 0,
+    }
+}
+
+/// The signature of `cf` as the tier reads one.
+// Cost: O(1), a few `Arc` clones and the return type's name.
+fn sub_def(cf: &CompiledFunction) -> MethodDef {
+    MethodDef {
+        lexical_package: cf.package_sym(),
+        return_type: cf.return_type.clone(),
+        compiled_code: Some(cf.code.clone()),
+        is_hidden_from_backtrace: cf.is_hidden_from_backtrace,
+        source_file: cf.source_file.clone(),
+        ..tier_def(cf.params.clone(), cf.param_defs.clone())
     }
 }
 
@@ -146,39 +196,14 @@ impl Interpreter {
                 return None;
             }
         }
-        // The process gates a method's body asks (`try_planned_method_spec`).
-        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_rewrapped()
-            || self.types.core_scalar_name_subset
-            || !self.slot_frame_entry_ok(&entry.atomic_names)
-        {
+        if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
         let args: Vec<Value> = given
             .iter()
             .map(|a| super::vm_call_light::arg_binding_value(a).into_owned())
             .collect();
-        let spec = match tried {
-            Some(body) => body?,
-            None => entry.cell.get_or_compile(|| {
-                let compiled = super::vm_spec_body::SpecBody::compile(
-                    entry.target(),
-                    &cf.code,
-                    &cf.code,
-                    &args,
-                );
-                match &compiled {
-                    Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
-                    None => {
-                        super::vm_spec_tier::record_declined();
-                        if super::vm_spec_tier::spec_tier_why() {
-                            eprintln!("[mutsu spec-tier] declined sub {func_name_sym}");
-                        }
-                    }
-                }
-                compiled
-            })?,
-        };
+        let spec = entry.compiled(&cf.code, &args, func_name_sym)?;
         if !spec.args_proved.load(Relaxed) {
             if !self.lean_args_ok(&entry.def, &args) {
                 return None;
@@ -195,6 +220,7 @@ impl Interpreter {
             fns: Some(compiled_fns),
             receiver: &Value::NIL,
             args: &args,
+            upvalues: &[],
         };
         // The body stores into no attribute, so nothing is ever buffered.
         let mut stores = SpecStores::new();
@@ -246,12 +272,55 @@ impl Interpreter {
             entry: self.sub_spec_shape_ok(cf).then(|| SubEntry {
                 def: sub_def(cf),
                 package: cf.package_sym(),
+                closure: false,
                 cell: SpecCell::default(),
                 atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
             }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
         made
+    }
+
+    /// The entry of closure code `cc`, whose leading `params` slots are its
+    /// parameters.
+    // Cost: O(1), a hash probe; O(p + l) to make one, p = parameters,
+    // l = locals.
+    pub(super) fn closure_spec_entry(
+        &mut self,
+        cc: &Arc<CompiledCode>,
+        package: Symbol,
+        params: usize,
+    ) -> Arc<SubSpec> {
+        let generation = self.types.registry_write_generation();
+        let key = Arc::as_ptr(cc) as usize;
+        if let Some(found) = self.caches.spec_subs.get(generation, &key) {
+            return found.clone();
+        }
+        let made = Arc::new(SubSpec {
+            _code: cc.clone(),
+            entry: Some(SubEntry {
+                def: super::vm_spec_closure::closure_def(cc, params),
+                package,
+                closure: true,
+                cell: SpecCell::default(),
+                atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(cc),
+            }),
+        });
+        self.caches.spec_subs.insert(generation, key, made.clone());
+        made
+    }
+
+    /// The process gates a method's body asks (`try_planned_method_spec`).
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn spec_process_gates_ok(
+        &self,
+        atomic_names: &crate::runtime::atomic_names::AtomicNameMask,
+    ) -> bool {
+        super::vm_jit::USER_INFIX_DECLS.load(Relaxed) == 0
+            && !self.dispatch.any_routine_rewrapped()
+            && !self.types.core_scalar_name_subset
+            && self.slot_frame_entry_ok(atomic_names)
     }
 
     /// Whether the light frame of `cf` binds and leaves nothing a compiled

@@ -450,6 +450,10 @@ impl Interpreter {
                     let elements = feed.as_ref().map_or(list_items.len(), |f| f.limit);
                     crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, elements, true)
                 });
+                let mut light = topic_slot
+                    .is_none()
+                    .then(|| vm.light_item_block(&data, code, arity))
+                    .flatten();
                 let mut i = 0usize;
                 let mut stop = false;
                 loop {
@@ -496,6 +500,26 @@ impl Interpreter {
                         if keep {
                             result.push(first);
                             matched.push(i);
+                        }
+                        i += arity;
+                        continue;
+                    }
+                    if let Some(block) = light.as_mut()
+                        && let Some(called) =
+                            vm.light_grep_item(block, &list_items[i..i + arity])
+                    {
+                        let (pred, last) = called?;
+                        let keep = match pred {
+                            Some(pred) if arity == 1 => vm.grep_predicate_verdict(&pred, &first)?,
+                            Some(pred) => vm.eval_predicate_truthy(&pred),
+                            None => false,
+                        };
+                        if keep {
+                            result.push(if arity == 1 { first } else { Value::array(chunk) });
+                            matched.push(i);
+                        }
+                        if last {
+                            break;
                         }
                         i += arity;
                         continue;

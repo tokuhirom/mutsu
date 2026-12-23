@@ -128,6 +128,19 @@ pub(super) fn slice_keys(index: &Value) -> Option<Vec<Value>> {
     }
 }
 
+/// The element type the backing array of an `is Array[T]` instance carries.
+// Cost: O(1).
+fn storage_element_type(attributes: &crate::value::InstanceAttrs) -> Option<String> {
+    let storage = attributes
+        .as_map()
+        .get(crate::symbol::wk::array_storage())
+        .cloned()?;
+    match storage.view() {
+        ValueView::Array(items, _) => items.value_type.clone(),
+        _ => None,
+    }
+}
+
 impl Interpreter {
     /// The Array / Hash that a `:=` or `:delete` on an element of `target`
     /// works on, when `target` is an `is Array` / `is Hash` instance whose
@@ -187,11 +200,10 @@ impl Interpreter {
             return Ok(val);
         };
         let mut values = self.assignment_rhs_values(&val)?.into_iter();
+        let filler = Self::native_fill_for_constraint(storage_element_type(attributes).as_deref());
         let mut assigned = Vec::with_capacity(keys.len());
         for key in &keys {
-            let value = values
-                .next()
-                .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+            let value = values.next().unwrap_or_else(|| filler.clone());
             self.assign_storage_element(attributes, key, value.clone())?;
             assigned.push(value);
         }
@@ -211,6 +223,8 @@ impl Interpreter {
                 position,
             ));
         };
+        let element_type = storage_element_type(attributes);
+        self.check_computed_element_store(element_type.as_deref(), None, &val)?;
         let mut refused = None;
         attributes.with_attr_mut("__mutsu_array_storage", |storage| {
             Self::with_array_storage_mut(storage, |items| {
@@ -218,7 +232,8 @@ impl Interpreter {
                 if at >= old_len {
                     // ADR-0049 slice 5: skipped slots hold the standard gap
                     // marker; `initialized` is what tells them from elements.
-                    items.resize(at + 1, Self::native_fill_for_constraint(None));
+                    let gap = Self::native_fill_for_constraint(element_type.as_deref());
+                    items.resize(at + 1, gap);
                 }
                 // Through an element container a `for` alias or a `:=` bind
                 // holds, like a plain Array's store (#10350); a `Nil` decays to

@@ -364,6 +364,9 @@ impl SpecBody {
                 OpCode::LoadNil => SOp::Nil,
                 OpCode::LoadTrue => SOp::Bool(true),
                 OpCode::LoadFalse => SOp::Bool(false),
+                OpCode::GetUpvalue { index, .. } if target.closure => {
+                    SOp::Upvalue(u16::try_from(*index).ok()?)
+                }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }

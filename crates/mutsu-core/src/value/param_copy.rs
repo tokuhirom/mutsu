@@ -46,7 +46,7 @@ impl Value {
                 if data.declared_type.as_deref() == Some("Map") {
                     data.declared_type = None;
                 }
-                return Value::hash(data);
+                return Value::hash(data).own_element_containers();
             }
             let mut copy = self.copy_for_list_assignment();
             copy.with_hash_mut(|data| Gc::make_mut(data).value_type = None);

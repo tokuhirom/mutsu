@@ -1178,6 +1178,9 @@ impl Interpreter {
                     } else {
                         None
                     };
+                    // The deferral passed its Seqs on unread; the native base
+                    // is the callee that reads them.
+                    self.reify_native_method_seq_args(&invocant, Symbol::intern(&name), &args)?;
                     let bridge = match base {
                         _ if exception_text.is_some() => exception_text,
                         NativeBase::GrammarParse => {
