@@ -74,13 +74,79 @@ pub fn is_chain_op(op: &TokenKind) -> bool {
     }
 }
 
+/// The base operator of a reversed link of a chain (`R<`, kept as
+/// `TokenKind::Ident`: no comparison is spelled with a leading `R`).
+// Cost: O(1).
+pub fn reversed_link(op: &TokenKind) -> Option<&str> {
+    match op {
+        TokenKind::Ident(name) => name.strip_prefix('R'),
+        _ => None,
+    }
+}
+
+/// The operands and links of a comparison, or of a chain of them, that ends an
+/// expression so far; the expression itself when it is something else.
+// Cost: O(1).
+pub fn into_chain(expr: Expr) -> Result<ChainParts, Expr> {
+    let link = |left: Box<Expr>, op, negated, right: Box<Expr>| ChainParts {
+        operands: vec![*left, *right],
+        ops: vec![(op, negated)],
+    };
+    match expr {
+        Expr::ChainedCompare { operands, ops } => Ok(ChainParts { operands, ops }),
+        Expr::Binary {
+            left, op, right, ..
+        } if is_chain_op(&op) => Ok(link(left, op, false, right)),
+        Expr::MetaOp {
+            meta,
+            op,
+            left,
+            right,
+        } if meta == "R" => Ok(link(left, TokenKind::Ident(format!("R{op}")), false, right)),
+        Expr::MetaOp {
+            meta,
+            op,
+            left,
+            right,
+        } if meta == "!" && op.starts_with('R') => {
+            Ok(link(left, TokenKind::Ident(op), true, right))
+        }
+        Expr::Unary {
+            op: TokenKind::Bang,
+            expr,
+            word: false,
+        } if matches!(&*expr, Expr::Binary { op, .. } if is_chain_op(op)) => {
+            let mut parts = into_chain(*expr)?;
+            parts.ops[0].1 = true;
+            Ok(parts)
+        }
+        other => Err(other),
+    }
+}
+
+/// A chain of comparisons taken apart: `ops[i]` links `operands[i]` and
+/// `operands[i + 1]`, and says whether the link is negated.
+pub struct ChainParts {
+    pub operands: Vec<Expr>,
+    pub ops: Vec<(TokenKind, bool)>,
+}
+
 /// Build a single (possibly negated) comparison `left OP right`.
 pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> Expr {
-    let cmp = Expr::Binary {
-        left: Box::new(left),
-        op,
-        right: Box::new(right),
-        form: Default::default(),
+    let cmp = if let Some(base) = reversed_link(&op) {
+        Expr::MetaOp {
+            meta: "R".to_string(),
+            op: base.to_string(),
+            left: Box::new(left),
+            right: Box::new(right),
+        }
+    } else {
+        Expr::Binary {
+            left: Box::new(left),
+            op,
+            right: Box::new(right),
+            form: Default::default(),
+        }
     };
     if negated {
         Expr::Unary {

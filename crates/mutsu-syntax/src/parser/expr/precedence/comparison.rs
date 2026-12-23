@@ -1,5 +1,6 @@
 use super::*;
-use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
+use crate::chain_compare::{ChainParts, into_chain};
+use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
 pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
@@ -9,6 +10,9 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let mut left = Some(left);
     // The last chaining operator, as written: a built-in one takes no adverb.
     let mut chaining: Option<&str> = None;
+    // Whether `left` is a comparison this loop built that starts with a
+    // reversed link.
+    let mut has_reversed = false;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
@@ -27,21 +31,37 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         ) {
             break;
         }
-        if let Some(left) = left.as_mut()
-            && let Some(r2) = reversed_infix(r, left, false, ReverseLevel::Chaining, &|s| {
-                structural_comparison_expr_mode(s, mode)
-            })?
-        {
+        // A reversed comparison takes the value of the comparisons before it,
+        // and the ones after it continue the chain from its right operand:
+        // `1 R< 2 < 3` is `1 R< 2 && 2 < 3`, `3 > 2 R< 1` is `(3 > 2) R< 1`
+        // (#23355).
+        if let Some((r2, link)) = reversed_link(r, mode)? {
+            let before = left.take().expect("left operand");
+            left = Some(match into_chain(link) {
+                Ok(mut link) => {
+                    link.operands[0] = before;
+                    has_reversed = true;
+                    from_chain(link)
+                }
+                Err(other) => other,
+            });
             rest = r2;
             continue;
         }
         let rhs = |s| structural_comparison_expr_mode(s, mode);
         if let Some(r2) = set_relation_tail(r, &mut left, &rhs)? {
             chaining = r.split_whitespace().next();
+            // The set relations keep an application of their own.
+            has_reversed = false;
             rest = r2;
             continue;
         }
-        let (r2, l2) = comparison_tail(rest, left.take().expect("left operand"), mode)?;
+        let before = left.take().expect("left operand");
+        let (r2, l2) = if has_reversed {
+            comparison_after_reversed(rest, before, mode)?
+        } else {
+            comparison_tail(rest, before, mode)?
+        };
         let progressed = r2.len() != rest.len();
         if progressed {
             chaining = super::chain_cmp::chaining_op_spelling(r);
@@ -60,6 +80,59 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         super::chain_cmp::reject_chaining_adverb(rest, op)?;
     }
     Ok((rest, left))
+}
+
+/// A reversed comparison and its right operand at `r`: one link of a chain,
+/// whose left operand is still a placeholder.
+// Cost: O(n), n = length of the operator and operand.
+fn reversed_link(r: &str, mode: ExprMode) -> Result<Option<(&str, Expr)>, PError> {
+    let mut link = Expr::Literal(crate::ast::Literal::NIL);
+    let rest = reversed_infix(
+        r,
+        &mut link,
+        false,
+        &mut Shifted::default(),
+        ReverseLevel::Chaining,
+        &|s| structural_comparison_expr_mode(s, mode),
+    )?;
+    Ok(rest.map(|rest| (rest, link)))
+}
+
+/// The expression of the links in `parts`.
+// Cost: O(1).
+fn from_chain(parts: ChainParts) -> Expr {
+    let ChainParts { mut operands, ops } = parts;
+    if ops.len() > 1 {
+        return Expr::ChainedCompare { operands, ops };
+    }
+    let right = operands.pop().expect("right operand");
+    let left = operands.pop().expect("left operand");
+    let (op, negated) = ops.into_iter().next().expect("one link");
+    crate::chain_compare::make_chain_cmp(left, op, right, negated)
+}
+
+/// [`comparison_tail`] after a comparison that holds a reversed link: the
+/// links it reads join the chain.
+// Cost: as the comparison it parses, plus a copy of the last operand.
+fn comparison_after_reversed(rest: &str, left: Expr, mode: ExprMode) -> PResult<'_, Expr> {
+    let mut parts = match into_chain(left) {
+        Ok(parts) => parts,
+        Err(left) => return comparison_tail(rest, left, mode),
+    };
+    let last = parts.operands.last().expect("last operand").clone();
+    let (r, tail) = comparison_tail(rest, last, mode)?;
+    if r.len() == rest.len() {
+        return Ok((r, from_chain(parts)));
+    }
+    match into_chain(tail) {
+        Ok(tail) => {
+            parts.operands.extend(tail.operands.into_iter().skip(1));
+            parts.ops.extend(tail.ops);
+            Ok((r, from_chain(parts)))
+        }
+        // The tail is no comparison (`~~ *` primes): it applies to the value.
+        Err(_) => comparison_tail(rest, from_chain(parts), mode),
+    }
 }
 
 /// The comparison operators (if any) that follow an already-parsed `left`

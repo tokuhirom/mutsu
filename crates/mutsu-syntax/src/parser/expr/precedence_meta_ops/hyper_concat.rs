@@ -8,7 +8,7 @@ use crate::parser::parse_result::PResult;
 use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
 use super::hyper_spelling::{parse_hyper_func_op, parse_hyper_op};
 use super::meta_bracket::block_newline_terminates;
-use super::reverse_assoc::{ReverseLevel, reversed_infix};
+use super::reverse_assoc::{ReverseLevel, Shifted, reversed_infix};
 
 /// `TARGET »=» VALUE` as written: kept in its RakuAST shape for the conversion
 /// when the target is a literal list of lvalues, lowered at once otherwise
@@ -150,6 +150,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -222,6 +223,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::Concatenation,
             &replication_expr,
         )? {
@@ -266,7 +268,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// Replication: x, xx, o (function composition)
@@ -275,6 +277,7 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = additive_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -290,6 +293,7 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::Replication,
             &additive_expr,
         )? {
@@ -318,5 +322,5 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }

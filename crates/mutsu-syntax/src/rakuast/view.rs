@@ -5045,7 +5045,17 @@ fn view_chained_compare(
             class: RakuAstClass::ApplyInfix,
             fields: vec![
                 node_field(Some("left"), node),
-                node_field(Some("infix"), operator_node(RakuAstClass::Infix, op)),
+                node_field(
+                    Some("infix"),
+                    match op {
+                        crate::token_kind::TokenKind::Ident(name)
+                            if crate::chain_compare::reversed_link(op).is_some() =>
+                        {
+                            super::meta_infix::spelled_infix(name)
+                        }
+                        _ => operator_node(RakuAstClass::Infix, op),
+                    },
+                ),
                 node_field(Some("right"), view_expr(names, &operands[i + 1])?),
             ],
         };

@@ -645,6 +645,18 @@ impl Compiler {
                 return;
             }
 
+            // `but` and `does` are mixins, compiled from the operands' source.
+            if matches!(base, "but" | "does") {
+                let rewritten = Expr::Binary {
+                    left: Box::new(eval_left.clone()),
+                    op: TokenKind::Ident(base.to_string()),
+                    right: Box::new(eval_right.clone()),
+                    form: Default::default(),
+                };
+                self.compile_expr(&rewritten);
+                return;
+            }
+
             if base == "xx" {
                 let thunked = Expr::AnonSub {
                     body: vec![Stmt::Expr(eval_left.clone())],
@@ -757,11 +769,17 @@ impl Compiler {
         // container (raku Lists retain element containers). Compile such
         // operands ref-preserving so the runtime sees `ContainerRef`s.
         let is_identity_op = op == "=:=" || op == "!=:=";
-        if meta == "X" || meta == "Z" {
+        // `a R| b R| c` is one call of `|` with the operands reversed, and
+        // `a RZ b RZ c` one zip.
+        let reversed_list = meta == "R" && Self::is_reversible_list_op(op);
+        if meta == "X" || meta == "Z" || reversed_list {
             // `a X b X c` is `MetaOp(X, MetaOp(X, a, b), c)`: one operand list.
             let mut operands = written_left.flatten_meta_chain(meta, op);
             operands.push(right);
-            if operands.len() > 2 {
+            // A junction operator takes a junction operand as it is, which the
+            // two-operand reversal would thread over.
+            let junction = reversed_list && matches!(op, "|" | "&" | "^");
+            if operands.len() > 2 || junction {
                 for operand in &operands {
                     if is_identity_op {
                         self.compile_meta_identity_operand(operand);
@@ -833,6 +851,19 @@ impl Compiler {
             }
             _ => self.compile_expr(operand),
         }
+    }
+
+    /// Whether `op`, under `R`, takes a chain of operands in one call: the
+    /// junction operators, the set operators and the list forms of `Z` / `X`.
+    // Cost: O(1).
+    fn is_reversible_list_op(op: &str) -> bool {
+        matches!(op, "|" | "&" | "^")
+            || op.starts_with(['Z', 'X'])
+            || matches!(op, "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)")
+            || matches!(
+                op,
+                "\u{222a}" | "\u{2229}" | "\u{2216}" | "\u{2296}" | "\u{228e}" | "\u{228d}"
+            )
     }
 
     /// If `op` is an in-place assignment operator (`+=`, `~=`, `**=`, `min=`, …)

@@ -412,9 +412,34 @@ impl Interpreter {
                     }
                 }
             }
-            // Only `X` and `Z` chain list-associatively, so the compiler
-            // never emits this opcode for another meta-operator.
-            MetaKind::Reduce | MetaKind::Reverse | MetaKind::Negate => {
+            // `a R| b R| c` is `c | b | a`, and `a RZ~ b RZ~ c` is `c Z~ b Z~ a`.
+            MetaKind::Reverse => {
+                operands.reverse();
+                let spelled = op_sym.as_str();
+                let kind = match spelled {
+                    "|" => Some((crate::value::JunctionKind::Any, "infix:<|>")),
+                    "&" => Some((crate::value::JunctionKind::All, "infix:<&>")),
+                    "^" => Some((crate::value::JunctionKind::One, "infix:<^>")),
+                    _ => None,
+                };
+                if let Some((kind, routine)) = kind {
+                    self.stack.extend(operands);
+                    return self.exec_junction_n_op(count, kind, routine);
+                }
+                let list_meta = match spelled.as_bytes().first() {
+                    Some(b'X') => Some(MetaKind::Cross),
+                    Some(b'Z') => Some(MetaKind::Zip),
+                    _ => None,
+                };
+                if let Some(list_meta) = list_meta {
+                    self.stack.extend(operands);
+                    return self.exec_meta_op_nary(list_meta, Symbol::intern(&spelled[1..]), count);
+                }
+                self.combine_row(&crate::value::RowCombine::Infix(op_sym), operands)?
+            }
+            // Only `X`, `Z` and `R` over a list-associative operator chain, so
+            // the compiler never emits this opcode for another meta-operator.
+            MetaKind::Reduce | MetaKind::Negate => {
                 return Err(RuntimeError::new(format!(
                     "Unknown n-ary meta operator: {}",
                     meta.as_str()

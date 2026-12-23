@@ -5,7 +5,10 @@
 //! `1 R- 2 R- 3` is `1 R- (2 R- 3)` (rakudo `0`). A reversed operator also
 //! takes the nearest operand on its left at its own level, so `1 + 2 R- 3` is
 //! `1 + (2 R- 3)`, while a left-associative operator after it groups to the
-//! left as usual (`1 R- 2 + 3` is `(1 R- 2) + 3`).
+//! left as usual (`1 R- 2 + 3` is `(1 R- 2) + 3`) and takes that one
+//! application alone: `1 R- 2 R- 3 + 4` is `1 R- ((2 R- 3) + 4)`. The operands
+//! before it wait in [`Shifted`]. A list-associative operator stays one under
+//! `R`, and mixes with no other (#23355).
 //!
 //! Every precedence layer from `**` to `||` asks [`reversed_infix`] for the
 //! reversed operators of its own [`ReverseLevel`].
@@ -13,7 +16,7 @@
 use super::meta_bracket::{BracketInfix, parse_bracket_infix_op, parse_meta_op};
 use crate::ast::Expr;
 use crate::parser::expr::operators::enrich_expected_error;
-use crate::parser::expr::precedence::non_associative_pair_error;
+use crate::parser::expr::precedence::{non_associative_pair_error, non_list_associative_error};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::stmt::assign::{parse_bracket_meta_assign_op, parse_meta_compound_assign_op};
@@ -147,72 +150,143 @@ fn reversed_op_at(r: &str, level: ReverseLevel) -> Option<Reversed> {
     (ReverseLevel::of(&op) == Some(level)).then_some(Reversed { meta, op, len })
 }
 
+/// The applications of one precedence level whose right operand is still being
+/// read, outermost first: an operator that groups to the right takes the
+/// operand before it and leaves the application around it waiting.
+#[derive(Default)]
+pub struct Shifted(Vec<Expr>);
+
+impl Shifted {
+    /// The whole expression, once its level has read its last operand, `left`.
+    // Cost: O(k), k = waiting applications.
+    pub fn finish(self, left: Expr) -> Expr {
+        self.0.into_iter().rev().fold(left, |right, mut waiting| {
+            if let Some(slot) = right_operand(&mut waiting) {
+                *slot = right;
+            }
+            waiting
+        })
+    }
+
+    /// Leave the application `left` waiting and answer its right operand;
+    /// `left` itself when it is no application.
+    // Cost: O(1) amortized.
+    fn shift(&mut self, mut left: Expr) -> Expr {
+        let Some(slot) = right_operand(&mut left) else {
+            return left;
+        };
+        let right = std::mem::replace(slot, Expr::Literal(crate::ast::Literal::NIL));
+        self.0.push(left);
+        right
+    }
+}
+
+/// The right operand of a binary application.
+// Cost: O(1).
+fn right_operand(expr: &mut Expr) -> Option<&mut Expr> {
+    match expr {
+        Expr::Binary { right, .. } | Expr::MetaOp { right, .. } => Some(right),
+        Expr::InfixFunc { right, .. } if right.len() == 1 => right.first_mut(),
+        // `a !|| b`.
+        Expr::Unary {
+            op: crate::token_kind::TokenKind::Bang,
+            expr,
+            word: false,
+        } if matches!(**expr, Expr::Binary { .. }) => right_operand(expr),
+        _ => None,
+    }
+}
+
 /// Read one reversed operator of `level` at `r` and its right operand, and
-/// fold them into `left`. `built_here` says whether `left` is an application
-/// the calling layer built, not a parenthesized or tighter operand. `None`
-/// when no such operator starts at `r`.
-// Cost: O(n), n = length of the operators and operands read.
+/// apply it to `left`. `built_here` says whether `left` is an application the
+/// calling layer built, not a parenthesized or tighter operand: such an
+/// application keeps waiting in `shifted` when the operator groups to the
+/// right, and the caller ends with [`Shifted::finish`]. `None` when no such
+/// operator starts at `r`.
+// Cost: O(n), n = length of the operator and operand read.
 pub fn reversed_infix<'a>(
     r: &'a str,
     left: &mut Expr,
     built_here: bool,
+    shifted: &mut Shifted,
     level: ReverseLevel,
     operand: &dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
 ) -> Result<Option<&'a str>, PError> {
-    let Some(first) = reversed_op_at(r, level) else {
+    let Some(op) = reversed_op_at(r, level) else {
         return Ok(None);
     };
-    let read_operand = |after: &'a str| {
-        let (after, _) = ws(after)?;
-        operand(after).map_err(|err| {
-            enrich_expected_error(
-                err,
-                "expected expression after reversed operator",
-                after.len(),
-            )
-        })
+    let list = is_list_associative(&op.op);
+    if list {
+        reject_mixed_list_ops(left, built_here, &format!("{}{}", op.meta, op.op))?;
+    }
+    let (after, _) = ws(&r[op.len..])?;
+    let (rest, right) = operand(after).map_err(|err| {
+        enrich_expected_error(
+            err,
+            "expected expression after reversed operator",
+            after.len(),
+        )
+    })?;
+    if level.is_non_associative()
+        && let (after, _) = ws(rest)?
+        && !crate::parser::expr::no_tight_infix_at(after)
+        && let Some(next) = reversed_op_at(after, level)
+    {
+        return Err(non_associative_pair_error(
+            &format!("{}{}", op.meta, op.op),
+            &format!("{}{}", next.meta, next.op),
+        ));
+    }
+    let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
+    *left = if level == ReverseLevel::Power {
+        power_chain(op, written, right)
+    } else if built_here && !list && level.reversed_groups_right() {
+        reversed(op, shifted.shift(written), right)
+    } else {
+        reversed(op, written, right)
     };
-    let (mut rest, mut last) = read_operand(&r[first.len..])?;
-    // Each operand before the last, with the operator after it.
-    let mut pending: Vec<(Expr, Reversed)> = Vec::new();
-    if level.reversed_groups_right() {
-        loop {
-            let (after, _) = ws(rest)?;
-            // No operator of this level, which is tighter than item assignment,
-            // can start here (ADR-19807 stage 1).
-            if crate::parser::expr::no_tight_infix_at(after) {
-                break;
-            }
-            let Some(next) = reversed_op_at(after, level) else {
-                break;
-            };
-            if level.is_non_associative() {
-                return Err(non_associative_pair_error(
-                    &format!("{}{}", first.meta, first.op),
-                    &format!("{}{}", next.meta, next.op),
-                ));
-            }
-            let (after, right) = read_operand(&after[next.len..])?;
-            pending.push((std::mem::replace(&mut last, right), next));
-            rest = after;
-        }
-    }
-    let mut right = last;
-    while let Some((operand, op)) = pending.pop() {
-        right = reversed(op, operand, right);
-    }
-    let chain = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
-    if level == ReverseLevel::Power {
-        *left = power_chain(first, chain, right);
-        return Ok(Some(rest));
-    }
-    *left = attach(
-        chain,
-        built_here && level.reversed_groups_right(),
-        first,
-        right,
-    );
     Ok(Some(rest))
+}
+
+/// Whether the infix `op`, reversed or not, is list-associative.
+// Cost: O(log n + k), n = built-in operator count, k = length of `op`.
+fn is_list_associative(op: &str) -> bool {
+    let op = op.trim_start_matches('R');
+    crate::op_prec::builtin("infix", op).is_some_and(|entries| {
+        entries
+            .iter()
+            .any(|&(key, value)| key == "assoc" && value == "list")
+    })
+}
+
+/// Refuse the list-associative operator spelled `next` after an application of
+/// another operator of its level that the caller built (`1 | 2 R| 3`).
+// Cost: O(k), k = length of the operators.
+fn reject_mixed_list_ops(left: &Expr, built_here: bool, next: &str) -> Result<(), PError> {
+    let previous = match left {
+        _ if !built_here => return Ok(()),
+        Expr::Binary { op, .. } => crate::op_names::token_kind_to_op_name(op),
+        Expr::MetaOp { meta, op, .. } => format!("{meta}{op}"),
+        _ => return Ok(()),
+    };
+    if previous == next {
+        return Ok(());
+    }
+    Err(non_list_associative_error(&previous, next))
+}
+
+/// [`reject_mixed_list_ops`] for the plain operator `next` after a reversed
+/// one (`1 R| 2 | 3`); the layers check their own plain operators.
+// Cost: O(log n + k), as `is_list_associative`.
+pub fn reject_list_op_after_reversed(
+    left: &Expr,
+    built_here: bool,
+    next: &str,
+) -> Result<(), PError> {
+    if matches!(left, Expr::MetaOp { meta, .. } if meta == "R") && is_list_associative(next) {
+        return reject_mixed_list_ops(left, built_here, next);
+    }
+    Ok(())
 }
 
 /// `left R** right`, grouped to the left: the operand of `**` is read with the
@@ -244,28 +318,6 @@ fn power_chain(op: Reversed, left: Expr, right: Expr) -> Expr {
         chain = reversed(op, chain, right);
     }
     chain
-}
-
-/// `left R<op> right`, attached to `chain`, the expression its level has
-/// built so far: a reversed operator binds the operand nearest to it, so when
-/// `chain` is a left-associative application this level made (`1 + 2`), its
-/// right operand is the left one (`1 + (2 R- 3)`).
-// Cost: O(1).
-fn attach(chain: Expr, built_here: bool, op: Reversed, right: Expr) -> Expr {
-    match chain {
-        Expr::Binary {
-            left,
-            op: binary_op,
-            right: inner,
-            form,
-        } if built_here => Expr::Binary {
-            left,
-            op: binary_op,
-            right: Box::new(reversed(op, *inner, right)),
-            form,
-        },
-        other => reversed(op, other, right),
-    }
 }
 
 // Cost: O(1).
