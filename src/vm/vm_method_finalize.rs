@@ -196,7 +196,11 @@ impl Interpreter {
             )
         {
             return (
-                ResolvedReturnSpec::Owned(self.resolve_return_spec_in(def_package, spec)),
+                ResolvedReturnSpec::Owned(self.resolve_return_spec_in(
+                    def_package,
+                    spec,
+                    cf.code.return_written_type.as_deref(),
+                )),
                 None,
                 None,
             );
@@ -205,6 +209,7 @@ impl Interpreter {
             &cf.return_spec_cache,
             (def_package, def_package_sym),
             spec,
+            cf.code.return_written_type.as_deref(),
         )
     }
 
@@ -220,6 +225,7 @@ impl Interpreter {
         cache: &crate::opcode::ReturnSpecCache,
         (def_package, def_package_sym): (&str, Symbol),
         spec: &str,
+        written: Option<&str>,
     ) -> RoutineReturnSpec {
         let generation = self.types.registry_write_generation();
         if let Some(entry) = cache.get(generation, def_package_sym, spec) {
@@ -227,7 +233,8 @@ impl Interpreter {
             // in a debug build instead of silently diverging.
             debug_assert_eq!(
                 &*entry.resolved,
-                self.resolve_return_spec_in(def_package, spec).as_str(),
+                self.resolve_return_spec_in(def_package, spec, written)
+                    .as_str(),
                 "ADR-21102: cached return type of a capture-free routine diverged"
             );
             return (
@@ -236,7 +243,9 @@ impl Interpreter {
                 Some(entry.definite),
             );
         }
-        let resolved: std::sync::Arc<str> = self.resolve_return_spec_in(def_package, spec).into();
+        let resolved: std::sync::Arc<str> = self
+            .resolve_return_spec_in(def_package, spec, written)
+            .into();
         let memo_type = self.declared_type_memo_key(&resolved);
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
@@ -258,7 +267,20 @@ impl Interpreter {
         )
     }
 
-    pub(crate) fn resolve_return_spec_in(&mut self, def_package: &str, spec: &str) -> String {
+    /// The return type `spec` of a routine declared in `def_package`, for a
+    /// check that runs outside the routine's scope. `written` is the type the
+    /// spec names where the routine is declared
+    /// (`CompiledCode::return_written_type`).
+    // Cost: O(1) for a core type; else one owner walk of `def_package`.
+    pub(crate) fn resolve_return_spec_in(
+        &mut self,
+        def_package: &str,
+        spec: &str,
+        written: Option<&str>,
+    ) -> String {
+        if let Some(own) = written.and_then(|written| self.written_type_spelling(written, spec)) {
+            return own;
+        }
         // An enum value of the routine's own package (#21484).
         if let Some(qualified) = self.package_enum_value_spec(def_package, spec) {
             return qualified;

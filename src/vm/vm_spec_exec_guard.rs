@@ -31,23 +31,28 @@ impl Interpreter {
             }
             SOp::NoRwBind(at) => {
                 // The frame's gate (`rw_arg_callee_binds_container`): behind
-                // the program-wide filter, the callee's candidates along its
+                // the per-name filter, the callee's candidates along its
                 // invocant's MRO. One that binds the caller's container needs
                 // the frame's container request.
-                if self.types.registry().any_container_binding_method_param {
-                    let OpCode::MarkRwArgRefContextCallee(mark) = body.ops.get(usize::from(at))?
-                    else {
-                        return None;
-                    };
-                    let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
-                        return None;
-                    };
+                let OpCode::MarkRwArgRefContextCallee(mark) = body.ops.get(usize::from(at))? else {
+                    return None;
+                };
+                let crate::opcode::RwArgCallee::Method { name_idx } = mark.callee else {
+                    return None;
+                };
+                let name = body.const_sym(name_idx);
+                let may_bind = self
+                    .types
+                    .registry()
+                    .container_binding_method_names
+                    .contains(&name);
+                if may_bind {
                     let invocant = stack
                         .peek(usize::try_from(mark.stack_offset).ok()? + 1)?
                         .clone();
                     if self.method_binds_container_at(
                         &invocant,
-                        body.const_sym(name_idx),
+                        name,
                         usize::try_from(mark.positional).ok()?,
                     ) {
                         return None;
@@ -140,7 +145,11 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         if self.caches.plain_method_lane.is_empty()
             || !self.method_site_ic_gates_clear()
-            || super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            || if type_object {
+                super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            } else {
+                super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
+            }
             || crate::sym_in!(
                 method,
                 "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"

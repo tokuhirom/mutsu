@@ -72,6 +72,14 @@ pub(crate) struct StageProgram {
 }
 
 impl StageProgram {
+    /// The winner every call of the stage's key gets (`Some(None)`: a proven
+    /// miss), when no argument value decides it and it is known.
+    // Cost: O(1).
+    #[cfg(debug_assertions)]
+    pub(crate) fn settled(&self) -> Option<&Option<Arc<FunctionDef>>> {
+        self.settled.get()
+    }
+
     /// The candidates the program can pick, in narrowness order: not one the
     /// argument-type key already ruled out.
     // Cost: O(1) to start, O(s) to drain, s = steps.
@@ -275,7 +283,9 @@ impl Interpreter {
             let arg = crate::runtime::types::unwrap_varref_value_for_dispatch(raw);
             match pd.type_constraint.as_deref() {
                 Some(tc) => {
-                    if self.try_resolved_type_capture_name(tc).is_some() {
+                    if self.try_resolved_type_capture_name(tc).is_some()
+                        || self.written_param_constraint(pd, tc).is_some()
+                    {
                         return None;
                     }
                     // A smiley'd subset (`UInt:D`) is still a subset: its

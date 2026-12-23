@@ -1328,11 +1328,15 @@ impl Interpreter {
                                 // See dispatch_what: the `:{...}` shape (no
                                 // declared value type) is Hash[Mu,Mu,Any].
                                 if info.value_type.is_empty() {
-                                    return Ok(Value::str(format!("Hash[Mu,{},Any]", key_type)));
+                                    return Ok(Value::str(format!(
+                                        "Hash[Mu,{},Any]",
+                                        crate::value::type_arg_display_name(key_type)
+                                    )));
                                 }
                                 return Ok(Value::str(format!(
                                     "Hash[{},{}]",
-                                    info.value_type, key_type
+                                    crate::value::type_arg_display_name(&info.value_type),
+                                    crate::value::type_arg_display_name(key_type)
                                 )));
                             } else if info.value_type != "Any" && info.value_type != "Mu" {
                                 return Ok(Value::str(format!(

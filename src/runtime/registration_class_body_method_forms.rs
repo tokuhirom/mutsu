@@ -39,6 +39,7 @@ impl Interpreter {
             sub_param_defs.push(ParamDef { spans: Default::default(), trait_host: Default::default(),
                 implicit_invocant: true,
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 type_capture: None,
                 type_capture_smiley: None,

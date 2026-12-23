@@ -120,6 +120,7 @@ impl Interpreter {
                         &chunk.return_cache,
                         (pkg.as_str(), pkg),
                         &check.spec,
+                        check.written.as_deref(),
                     );
                     let (spec, memo, definite) = &resolved;
                     let fetched = self.fetch_checked_proxy_return(v, false)?;

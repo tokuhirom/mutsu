@@ -592,6 +592,7 @@ impl Compiler {
                         // block-final typed declaration silently loses its type.
                         if let Some(tc) = type_constraint {
                             let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                            let tc_idx = self.written_type_constant(tc_idx);
                             self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                             self.local_types.insert(name.clone(), tc.clone());
                         } else if !*is_our {

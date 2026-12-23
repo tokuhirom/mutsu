@@ -1617,7 +1617,7 @@ impl Interpreter {
                 let key_unconstrained = matches!(key_type.as_str(), "Any" | "Mu");
                 if let ValueView::Array(keys, ..) = index.view() {
                     for k in keys.iter() {
-                        if !key_unconstrained && !self.type_matches_value(&key_type, k) {
+                        if !key_unconstrained && !self.declared_type_matches(&key_type, k) {
                             return Err(
                                 self.typecheck_binding_parameter_failure("key", &key_type, k)
                             );
@@ -1643,7 +1643,7 @@ impl Interpreter {
                     self.stack.push(result);
                     return Ok(());
                 }
-                if !key_unconstrained && !self.type_matches_value(&key_type, &index) {
+                if !key_unconstrained && !self.declared_type_matches(&key_type, &index) {
                     return Err(self.typecheck_binding_parameter_failure("key", &key_type, &index));
                 }
                 let which = self.which_key(&index);
@@ -3942,8 +3942,18 @@ impl Interpreter {
                     .map(|v| match v.view() {
                         // A package-scoped enum is named by its declared name here, as
                         // its own `.^name` and `Array[E]` of a declared container are.
+                        // A lexical type keeps its storage name, which is what
+                        // tells `Array[C]` from the `Array[C]` of another
+                        // scope's `C` (#23149); displays strip it.
                         ValueView::Package(name) => {
-                            crate::value::type_arg_display_name(name.as_str()).into_owned()
+                            let key = name.as_str();
+                            if key.contains('\u{0}')
+                                && crate::value::enum_display_name(key).is_none()
+                            {
+                                key.to_string()
+                            } else {
+                                crate::value::type_arg_display_name(key).into_owned()
+                            }
                         }
                         _ => {
                             let s = v.to_string_value();

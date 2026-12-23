@@ -394,6 +394,7 @@ pub(crate) fn order_unit(stmts: &mut Vec<Stmt>) -> usize {
         prologue.append(stmts);
         *stmts = prologue;
     }
+    crate::runtime::twin_routines::separate(stmts);
     prologue_len
 }
 

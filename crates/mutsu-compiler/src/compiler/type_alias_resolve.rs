@@ -137,6 +137,50 @@ impl Compiler {
         self.code.add_constant(Value::str(resolved))
     }
 
+    /// The constant index of a variable's type constraint text at `tc_idx`
+    /// with every lexical type in it spelled by its registered name, as an
+    /// element type, a key type or a type argument too: what the running
+    /// frame can see under the plain spelling may be another scope's type
+    /// (#23149). `tc_idx` itself when the text names no lexical type.
+    // Cost: O(w * s), w = words of the text, s = scope frames.
+    pub(super) fn written_type_constant(&mut self, tc_idx: u32) -> u32 {
+        let Some(tc) = self
+            .code
+            .constants
+            .get(tc_idx as usize)
+            .and_then(|c| c.as_str())
+        else {
+            return tc_idx;
+        };
+        let is_separator =
+            |c: char| matches!(c, '[' | ']' | '(' | ')' | '{' | '}' | ',' | ';' | ' ');
+        let mut written = String::new();
+        let mut renamed = false;
+        for piece in tc.split_inclusive(is_separator) {
+            let word = piece.trim_end_matches(is_separator);
+            // `C[T]` of a class with its own `^parameterize` is registered as
+            // spelled, so the name being parameterized stays.
+            let parameterized = piece.ends_with('[');
+            match self
+                .written_param_type(word)
+                .filter(|n| !parameterized && n.contains('\u{0}'))
+            {
+                Some(registered) => {
+                    let (base, _) = crate::value::missing_param::strip_type_smiley(word);
+                    written.push_str(registered);
+                    written.push_str(&piece[base.len()..]);
+                    renamed = true;
+                }
+                None => written.push_str(piece),
+            }
+        }
+        if renamed {
+            self.code.add_constant(Value::str(written))
+        } else {
+            tc_idx
+        }
+    }
+
     /// The type a declaration's constraint `tc` names once its `constant`
     /// type alias is settled ([`Self::resolve_type_alias_constraint`]), or
     /// `tc` itself when the alias chain ends at a package-qualified name.

@@ -425,6 +425,8 @@ fn describe_useless(expr: &Expr) -> Option<String> {
         // `$.name` / `@.name` / `%.name` is a method call on `self`
         // (`gather { $.take-subs }` in Test::Describe), never a useless value.
         Expr::Var(n) | Expr::ArrayVar(n) | Expr::HashVar(n) if n.starts_with('.') => None,
+        // Mentioning a placeholder (`{ $^c }`) declares a parameter.
+        Expr::Var(n) | Expr::ArrayVar(n) | Expr::HashVar(n) if n.starts_with(['^', ':']) => None,
         Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => expr.sigiled_var_name(),
         Expr::ArrayLiteral(elems) if elems.is_empty() => Some("()".to_string()),
         Expr::BareWord(s) if is_type_name(s) => Some(s.clone()),

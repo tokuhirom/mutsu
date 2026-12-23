@@ -201,7 +201,7 @@ fn grow(
         if !name.starts_with(['@', '%', '&'])
             && let Some(constraint) = interp.binding_store_constraint(place.code(), &name)
         {
-            match interp.type_matches_value_checked(&constraint, &fresh) {
+            match interp.declared_type_accepts(&constraint, &fresh) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Some(Err(interp.type_check_assignment_failure(

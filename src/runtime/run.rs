@@ -42,9 +42,9 @@ role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
     # of `0.3` for a `Rational[Int,Int]` value. Everything derives from the one
     # division, so `.Int` truncates (Rat semantics) rather than flooring the way
     # a bare `div` on the two attributes would.
-    method Rat { self.numerator / self.denominator }
+    method Rat(Real:D:) { self.numerator / self.denominator }
     method Numeric { self.Rat }
-    method Num { self.Rat.Num }
+    method Num(Rational:D:) { self.Rat.Num }
     method Bridge { self.Rat.Num }
     method Int { self.Rat.Int }
     method Str { self.Rat.Str }
@@ -890,7 +890,13 @@ impl Interpreter {
             }
             Err(err) => {
                 if prologue_len > 0 {
-                    self.run_begin_prologue_only(&body_main[..prologue_len])?;
+                    self.run_begin_prologue_only(&body_main[..prologue_len])
+                        .map_err(|e| {
+                            crate::runtime::undeclared_routines::at_compile_time(
+                                e,
+                                self.current_source_line(),
+                            )
+                        })?;
                 }
                 return Err(err);
             }
@@ -965,7 +971,10 @@ impl Interpreter {
         // phasers nor the rest of program exit run -- the same as the
         // statically detected undeclared-routine error above (#10977).
         if failed_at_begin_time && let Err(e) = body_result {
-            return Err(e);
+            return Err(crate::runtime::undeclared_routines::at_compile_time(
+                e,
+                self.current_source_line(),
+            ));
         }
         // A `when`/`default` succeed that reaches all the way out here has no
         // enclosing topicalizer, bare block, `if` branch, loop body, or sub

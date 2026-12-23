@@ -1820,7 +1820,7 @@ impl Interpreter {
                             self.typed_scalar_nil_seed_value(&name, &constraint)
                         };
                     } else {
-                        if !val.is_nil() && !self.type_matches_value_checked(&constraint, &val)? {
+                        if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
                             // When assigning an unhandled Failure to a typed variable
                             // that can't hold it, explode the Failure first (Raku behavior)
                             if let ValueView::Instance { class_name, .. } = val.view()
@@ -1829,6 +1829,9 @@ impl Interpreter {
                                 && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
                             {
                                 return Err(err);
+                            }
+                            if is_bind_ctx || is_rebind {
+                                return Err(self.type_check_binding_failure(&constraint, &val));
                             }
                             return Err(self.type_check_assignment_failure(
                                 &name,
@@ -8324,7 +8327,9 @@ impl Interpreter {
     /// current line untouched.
     #[inline]
     pub(crate) fn sync_source_line(&mut self, code: &CompiledCode, ip: usize) {
-        if let Some(line) = code.line_at(ip) {
+        let (line, bare_args) = code.line_and_bare_args_at(ip);
+        self.dispatch.call_site_bare_args = bare_args;
+        if let Some(line) = line {
             self.cur_source_line = line;
         }
     }

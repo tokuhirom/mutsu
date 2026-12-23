@@ -30,6 +30,13 @@ impl Interpreter {
                 _ => return None,
             },
         };
+        // A renderer reads through the Proxies its receiver holds, which the
+        // frame's call resolves first.
+        if Self::renders_receiver_elements(method.as_str())
+            && Self::holds_nested_proxy(stack.peek(n)?)
+        {
+            return None;
+        }
         let key = (run.body as *const CompiledCode as usize, u32::from(at));
         // The Pairs of the site's out-of-band named arguments, as the frame
         // builds them before anything reads the arguments.

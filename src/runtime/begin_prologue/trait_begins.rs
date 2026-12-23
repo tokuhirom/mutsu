@@ -7,18 +7,24 @@
 //! every entry. A registry that a trait fills (Test::Fuzz's `is fuzzed`) was
 //! still empty for code that ran before the block.
 //!
-//! So this pass puts a `BEGIN` holding a copy of the declaration right after
+//! So this pass puts a `BEGIN` holding a copy of the declaration right before
 //! each nested `sub` that carries a trait a user `trait_mod:<is>` may handle.
 //! The nested-BEGIN lift runs that copy in the prologue, where its
 //! registration runs the traits and records what they left. The registrations at block entry
 //! replay that record instead of running the traits again
-//! (`Interpreter::replay_nested_sub_traits`).
+//! (`Interpreter::replay_nested_sub_traits`). A `BEGIN` the lift leaves in
+//! place still runs ahead of the declaration, which then replays its record.
+//!
+//! The body of a `BEGIN` runs at BEGIN time already, so a `sub` in one needs
+//! no `BEGIN` of its own: it would run the traits a second time (#23108).
 //!
 //! Package and role bodies are not searched: a role-body sub has its own
 //! once-only record (#18097), and a class body runs at its declaration.
 
 use crate::ast::{Expr, PhaserKind, Stmt};
-use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt_mut, walk_stmts_mut};
+use crate::ast_visit::{
+    Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt_mut, walk_stmts_mut,
+};
 
 struct TraitBegins;
 
@@ -45,6 +51,17 @@ fn user_trait(name: &str) -> bool {
                 | "tighter"
                 | "looser"
         )
+}
+
+/// The routine a `BEGIN` body declares last to run its user traits, as
+/// [`add_trait_begins`] writes one. The traits run on the routine object:
+/// nothing calls its body there.
+// Cost: O(t), t = traits on the declaration.
+pub(super) fn traited_sub(body: &[Stmt]) -> Option<&Stmt> {
+    body.last().filter(|stmt| {
+        matches!(stmt, Stmt::SubDecl { name_expr: None, custom_traits, .. }
+            if custom_traits.iter().any(|(t, _)| user_trait(t)))
+    })
 }
 
 /// The routines the trait arguments name as `&name`.
@@ -142,7 +159,7 @@ impl VisitMut for TraitBegins {
                     bare: false,
                     scope: 0,
                 };
-                body.insert(i + 1, begin);
+                body.insert(i, begin);
                 i += 1;
             }
             i += 1;
@@ -152,7 +169,23 @@ impl VisitMut for TraitBegins {
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         match stmt {
             Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } | Stmt::Package { .. } => {}
+            Stmt::Phaser {
+                kind: PhaserKind::Begin,
+                ..
+            } => {}
             _ => walk_stmt_mut(self, stmt),
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if !matches!(
+            expr,
+            Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                ..
+            }
+        ) {
+            walk_expr_mut(self, expr);
         }
     }
 }

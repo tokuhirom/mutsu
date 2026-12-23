@@ -89,7 +89,7 @@ impl Interpreter {
         spec: &str,
     ) -> String {
         if !cc.return_spec_capture_free {
-            return self.method_effective_return_spec(owner_sym.as_str(), spec);
+            return self.written_method_return_spec(cc, owner_sym, spec);
         }
         let generation = self.types.registry_write_generation();
         if let Some(entry) = cc.return_spec_cache.get(generation, owner_sym, spec) {
@@ -97,13 +97,13 @@ impl Interpreter {
             // in a debug build instead of silently diverging.
             debug_assert_eq!(
                 &*entry.resolved,
-                self.method_effective_return_spec(owner_sym.as_str(), spec)
+                self.written_method_return_spec(cc, owner_sym, spec)
                     .as_str(),
                 "ADR-21102: cached return type of a capture-free method diverged"
             );
             return entry.resolved.to_string();
         }
-        let resolved = self.method_effective_return_spec(owner_sym.as_str(), spec);
+        let resolved = self.written_method_return_spec(cc, owner_sym, spec);
         let memo_type = self.declared_type_memo_key(&resolved);
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:
@@ -119,6 +119,21 @@ impl Interpreter {
             });
         }
         resolved
+    }
+
+    /// [`Self::method_effective_return_spec`], after the type the spec names
+    /// where the method is declared (`CompiledCode::return_written_type`).
+    // Cost: as `method_effective_return_spec`.
+    fn written_method_return_spec(
+        &mut self,
+        cc: &CompiledCode,
+        owner_sym: Symbol,
+        spec: &str,
+    ) -> String {
+        cc.return_written_type
+            .as_deref()
+            .and_then(|written| self.written_type_spelling(written, spec))
+            .unwrap_or_else(|| self.method_effective_return_spec(owner_sym.as_str(), spec))
     }
 
     /// The spec a method's return value is checked against (see the module

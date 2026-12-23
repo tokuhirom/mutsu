@@ -283,7 +283,14 @@ pub struct RuntimeError {
 pub fn expected_type_object(name: &str) -> Value {
     match name {
         "Nil" => Value::Nil,
-        _ => Value::Package(Symbol::intern(name)),
+        _ => {
+            // A type pinned to the outer scope (`CORE::C`) is that type.
+            let own = name
+                .strip_prefix("CORE::")
+                .filter(|own| !own.starts_with("v6"))
+                .unwrap_or(name);
+            Value::Package(Symbol::intern(own))
+        }
     }
 }
 

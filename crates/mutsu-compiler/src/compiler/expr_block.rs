@@ -652,6 +652,7 @@ impl Compiler {
                     {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
                         let tc_idx = self.code.add_constant(Value::str(pre_tc));
+                        let tc_idx = self.written_type_constant(tc_idx);
                         self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                     } else if type_constraint.is_none() && !name.contains("__ANON") {
                         // An UNTYPED expression-position declaration must clear a
@@ -860,6 +861,7 @@ impl Compiler {
                     if let Some(post_tc) = self.expr_decl_settable_constraint(name, type_constraint)
                     {
                         let tc_idx = self.code.add_constant(Value::str(post_tc));
+                        let tc_idx = self.written_type_constant(tc_idx);
                         self.code.emit(OpCode::SetVarType { name_idx, tc_idx });
                     }
                     // Read back the coerced value (SetGlobal coerces list->hash for %)
@@ -1181,6 +1183,7 @@ impl Compiler {
                 {
                     let svt_name_idx = self.code.add_constant(Value::str(name.clone()));
                     let svt_tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                    let svt_tc_idx = self.written_type_constant(svt_tc_idx);
                     self.code.emit(OpCode::SetVarType {
                         name_idx: svt_name_idx,
                         tc_idx: svt_tc_idx,
@@ -1778,6 +1781,7 @@ impl Compiler {
                 upvalue: None,
                 local_slot,
             });
+            self.mark_bare_args_site(args);
         } else {
             self.compile_expr(target);
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
@@ -1832,6 +1836,7 @@ impl Compiler {
                 arg_sources_idx,
                 bare_args,
             });
+            self.mark_bare_args_site(args);
         }
     }
 

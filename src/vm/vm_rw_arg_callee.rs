@@ -35,10 +35,10 @@
 //! `param_defs`.
 //!
 //! One pre-filter is still needed, and only for the method half: resolving a
-//! method costs an MRO walk, so `Registry::any_container_binding_method_param`
-//! (set-only, raised by the same writer that raises slice 3a's raw-invocant
-//! flag) short-circuits it in the overwhelming majority of programs. That flag
-//! is used as a *filter*, never as the answer.
+//! method costs an MRO walk, so `Registry::container_binding_method_names`
+//! (add-only, filled by the same writer that raises slice 3a's raw-invocant
+//! flag) short-circuits it for every method name no such declaration uses. That
+//! set is used as a *filter*, never as the answer.
 
 use super::*;
 use crate::opcode::{RwArgCallee, RwArgCalleeMark};
@@ -96,7 +96,12 @@ impl Interpreter {
                 // is asked BEFORE the stack read and the method-name allocation
                 // for the reason slice 3a measured: most of that gate's cost was
                 // the argument extraction, not the resolve.
-                if !self.types.registry().any_container_binding_method_param {
+                if !self
+                    .types
+                    .registry()
+                    .container_binding_method_names
+                    .contains(&code.const_sym(*name_idx))
+                {
                     // ...but a spurious `false` would silently switch the
                     // feature off, so a debug build re-derives the slow answer
                     // and fails the `t/` suite if a future registration path
@@ -106,7 +111,7 @@ impl Interpreter {
                         let method = code.const_sym(*name_idx);
                         debug_assert!(
                             !self.method_binds_container_at(&invocant, method, positional),
-                            "any_container_binding_method_param is false but {method:?} \
+                            "container_binding_method_names lacks {method:?}, which \
                              binds positional {positional} to a container -- \
                              a writer bypassed note_container_binding_methods"
                         );

@@ -150,6 +150,8 @@ pub struct TrirScope<'a> {
     /// Whether the routine is declared at a compunit's top level
     /// (`CompiledCode::outer_is_unit`).
     pub outer_is_unit: bool,
+    /// See `TrReturnCheck::written`.
+    pub written_return_type: Option<&'a str>,
 }
 
 /// What the routine's lexical scope says of a bareword
@@ -191,6 +193,7 @@ impl<'a> TrirCompiler<'a> {
             cached_return_package,
             bareword_term,
             outer_is_unit,
+            written_return_type,
         } = scope;
         // Under `use fatal` every call result passes through FATALIZE, which
         // the bytecode compiler emits (`OpCode::FatalizeCallResult`) and TRIR
@@ -225,6 +228,7 @@ impl<'a> TrirCompiler<'a> {
                     fast,
                     smiley,
                     cached_package: None,
+                    written: None,
                 });
                 None
             }
@@ -240,6 +244,7 @@ impl<'a> TrirCompiler<'a> {
                     fast: None,
                     smiley: None,
                     cached_package: cached_return_package,
+                    written: written_return_type.map(str::to_string),
                 });
                 None
             }

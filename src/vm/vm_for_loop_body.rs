@@ -481,7 +481,13 @@ impl Interpreter {
         let items: &[Value] = promoted_items.as_deref().unwrap_or(items);
         // A live Array source (`live`, see `ForItemIter::Live`) is read one
         // element per iteration instead of being copied here.
-        let chunked_items: Vec<Value> = if live.is_some() || stream.is_some() {
+        //
+        // A slot-bound multi-parameter loop over a materialized list binds each
+        // batch straight out of `items` (`ForItemIter::Batches`), so no chunk
+        // array is built for it.
+        let multi_slots = matches!(chunk_mode, LoopItemSink::ChunkSlots { .. });
+        let batched = multi_slots && live.is_none() && stream.is_none();
+        let chunked_items: Vec<Value> = if live.is_some() || stream.is_some() || batched {
             Vec::new()
         } else if spec.chunks_items() {
             items
@@ -765,6 +771,7 @@ impl Interpreter {
         );
         let total_items = match live {
             Some(array) => live_array_len(array),
+            None if batched => items.len().div_ceil(arity),
             None => chunked_items.len(),
         };
         // `is copy` loop param (is_rw set, do_writeback suppressed): the param
@@ -839,6 +846,10 @@ impl Interpreter {
                 pending: std::collections::VecDeque::new(),
                 ended: false,
             },
+            (None, None) if batched => ForItemIter::Batches {
+                next: resume_index,
+                total: total_items,
+            },
             (None, None) => {
                 ForItemIter::Owned(chunked_items.into_iter().enumerate().skip(resume_index))
             }
@@ -860,7 +871,6 @@ impl Interpreter {
         );
         // A slot-bound multi-parameter batch binds through `set_loop_item`;
         // its arity error is raised as the body's, as the bind prefix's was.
-        let multi_slots = matches!(chunk_mode, LoopItemSink::ChunkSlots { .. });
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let mut bind_error: Option<RuntimeError> = None;
         // The body's native entry, looked up once rather than per iteration.
@@ -902,9 +912,14 @@ impl Interpreter {
                     &mut self.topic_state,
                     &quanthash_bind_params,
                 );
-                bind_error = self
-                    .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
-                    .err();
+                bind_error = match batched {
+                    true => self
+                        .bind_loop_slots(&mp_syms, chunk_mode, batch_of(items, idx, arity))
+                        .err(),
+                    false => self
+                        .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
+                        .err(),
+                };
                 item
             } else {
                 // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
@@ -1164,9 +1179,15 @@ impl Interpreter {
                     };
                 let aliased =
                     promoted.is_some() || (item_carries_cell && !item_is_quanthash_weight);
-                let bare_buffer_item = (source_value_buffer || spec.source_has_bare_items)
-                    && !aliased
-                    && !item.is_proxy_value();
+                // An element bound to a bare value (`@a[0] := 5`, a `*@x` filled
+                // from literals) has a read-only cell, which is no container to
+                // the program: the item is the value itself.
+                let immutable_element = crate::value::readonly_cells_possible()
+                    && promoted.as_ref().unwrap_or(&item).is_immutable_element();
+                let bare_buffer_item = immutable_element
+                    || ((source_value_buffer || spec.source_has_bare_items)
+                        && !aliased
+                        && !item.is_proxy_value());
                 // The per-item sibling of the compile-time `source_items_are_bare`
                 // rejection above: an `is rw` parameter cannot bind an item that
                 // has no container behind it, and raku fails the bind rather than
@@ -1179,7 +1200,8 @@ impl Interpreter {
                 {
                     let display = for_param_display_name(name);
                     return Err(crate::runtime::utils::parameter_rw_not_container(
-                        &display, &item,
+                        &display,
+                        &item.without_readonly_cell(),
                     ));
                 }
                 // A cell handed out by a container-aware producer (`.values`,
@@ -1198,6 +1220,11 @@ impl Interpreter {
                 rw_writeback = rw_writeback_base && !aliased;
                 writes_back_loop_var = topic_writeback_base && !aliased;
                 let item = promoted.unwrap_or(item);
+                let item = if immutable_element {
+                    item.without_readonly_cell()
+                } else {
+                    item
+                };
                 // `topic_source_var` drives the whole-topic writeback for a scalar
                 // source (`for $x { $_[1] = ... }` writes the mutated `$_` back to
                 // `$x`). For a `.values` loop over a mutable QuantHash the topic is a
@@ -1613,7 +1640,13 @@ impl Interpreter {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
-                            if param_name.is_none() {
+                            if batched {
+                                self.bind_loop_slots(
+                                    &mp_syms,
+                                    chunk_mode,
+                                    batch_of(items, idx, arity),
+                                )?;
+                            } else if param_name.is_none() {
                                 self.set_loop_item(
                                     &mp_syms,
                                     topic_local,
@@ -1832,7 +1865,9 @@ impl Interpreter {
                                 }
                                 (None, _) => items.to_vec(),
                             };
-                            if let Some(slot) = resume_items.get_mut(idx) {
+                            // A batch was read out of `items`, which the list
+                            // continuation holds unchanged.
+                            if !batched && let Some(slot) = resume_items.get_mut(idx) {
                                 *slot = item;
                             }
                             self.async_state.gather_for_loop_resume =
@@ -2147,4 +2182,12 @@ impl crate::runtime::lexical_state::LexicalState {
             None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
         }
     }
+}
+
+/// The elements iteration `idx` of a loop taking `arity` items at a time binds.
+// Cost: O(1).
+#[inline]
+fn batch_of(items: &[Value], idx: usize, arity: usize) -> &[Value] {
+    let start = (idx * arity).min(items.len());
+    &items[start..(start + arity).min(items.len())]
 }
