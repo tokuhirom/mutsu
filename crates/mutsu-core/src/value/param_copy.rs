@@ -43,10 +43,16 @@ impl Value {
                 let mut data = (**gc).clone();
                 data.bare_values = false;
                 data.value_type = None;
+                // A slurpy keeps the caller's containers; the copy has its own.
+                for value in data.map.values_mut() {
+                    if value.is_container_ref() {
+                        *value = value.deref_container();
+                    }
+                }
                 if data.declared_type.as_deref() == Some("Map") {
                     data.declared_type = None;
                 }
-                return Value::hash(data);
+                return Value::hash(data).own_element_containers();
             }
             let mut copy = self.copy_for_list_assignment();
             copy.with_hash_mut(|data| Gc::make_mut(data).value_type = None);

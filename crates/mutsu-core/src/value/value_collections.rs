@@ -97,6 +97,15 @@ impl HashData {
         self.declared_type = None;
     }
 
+    /// Whether some entry of a bare-valued hash is a container of its own: a
+    /// `*%o` keeps the ones the caller passed.
+    // Cost: O(n), n = entries.
+    pub fn holds_container(&self) -> bool {
+        self.map
+            .values()
+            .any(|value| value.is_container_ref() && !value.is_immutable_element())
+    }
+
     /// Whether reading this hash's entries should yield typed (original) keys
     /// rather than plain `Str` keys. Only object hashes (`my %h{KeyType}`,
     /// marked by `key_type`) and hashes coerced from a Set/Bag/Mix (tagged with

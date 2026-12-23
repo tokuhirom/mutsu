@@ -182,6 +182,17 @@ impl Interpreter {
             }
             // An explicit `*%h`'s leftover arguments (`vm_method_named_slurpy`).
             self.promote_method_named_slurpy_args(method_def, &mut args);
+            // `%_<x> = 7` in the body writes the element `|%h` passed.
+            if cc.may_observe_named_slurpy && !self.dispatch.call_slip_hashes.is_empty() {
+                let sources = self.dispatch.pending_call_arg_sources_handle();
+                if let Some(cells) = self.args_with_slip_elements(
+                    &method_def.param_defs,
+                    &args,
+                    sources.as_deref().map(Vec::as_slice),
+                ) {
+                    args = cells;
+                }
+            }
             return self.call_compiled_method_fast(
                 receiver_class_name,
                 owner_sym,
@@ -1792,9 +1803,11 @@ impl Interpreter {
             if pd.is_some_and(crate::vm::vm_method_named_slurpy::method_named_slurpy_light) {
                 named_slurpy_bind = Some(param_values.len());
                 let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, &args);
-                if self.dispatch.call_site_bare_args.named && pd.is_some_and(|pd| pd.elems_exposed)
-                {
-                    crate::runtime::types::bare_named_values(&mut entries);
+                if pd.is_some_and(|pd| pd.elems_exposed) {
+                    crate::runtime::types::bare_named_entries(
+                        &mut entries,
+                        self.dispatch.call_site_bare_args.named,
+                    );
                 }
                 param_values.push_at(
                     idx,
