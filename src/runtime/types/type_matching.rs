@@ -297,6 +297,21 @@ impl Interpreter {
                 return Some(name.to_string());
             }
         }
+        // An object hash's `Value{Key}` (`my T %h{K}`) names two types, one
+        // more for each further dimension.
+        if constraint.ends_with('}')
+            && let Some((value, keys)) = constraint[..constraint.len() - 1].split_once('{')
+        {
+            let resolved = format!(
+                "{}{{{}}}",
+                self.resolved_type_capture_name(value),
+                keys.split(';')
+                    .map(|key| self.resolved_type_capture_name(key.trim()))
+                    .collect::<Vec<_>>()
+                    .join(";")
+            );
+            return (resolved != constraint).then_some(resolved);
+        }
         // One pass answers every structural question the arms below ask: where
         // the first `:`/`(` smiley-or-coercion suffix starts, where the first
         // `[` parameterization opens, and whether the name is package-qualified.
