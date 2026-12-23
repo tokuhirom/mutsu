@@ -13,7 +13,7 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn is_named_assign_target(left: &Expr) -> bool {
         match left {
-            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_) => true,
+            Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) => true,
             Expr::Index {
                 target,
                 index,
@@ -87,6 +87,9 @@ impl Compiler {
             idx
         });
         self.emit_lex_import_meta(op);
+        if base_op != "=" {
+            self.code.note_compound_op(self.code.ops.len());
+        }
         self.code.emit(OpCode::HyperOp {
             op,
             dwim_left,

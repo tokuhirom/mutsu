@@ -30,7 +30,7 @@ fn run(src: &str, envs: &[(&str, &str)]) -> (String, String, bool) {
 }
 
 const FIB: &str =
-    "sub fib($n) { if $n < 2 { return $n } return fib($n - 1) + fib($n - 2); }\nsay fib(18);";
+    "sub fib($n) { if $n < 2 { return $n }; return fib($n - 1) + fib($n - 2); }\nsay fib(18);";
 
 /// Recursive fib: the J1 Tier A target shape (LoadConst / GetLocal / NumLt /
 /// JumpIfFalse / Sub / Add / CallFunc / Return). Output must not depend on
@@ -174,7 +174,7 @@ fn unsupported_opcode_bails_out_cleanly() {
     // A `while` loop compiles to the compound `WhileLoop` opcode, which is
     // outside the Tier A set (loop bodies run through the interpreter until
     // J4 hot-loop entry).
-    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 } return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
+    let src = "sub count($n) { my $i = 0; while $i < $n { $i = $i + 1 }; return $i }\nmy $s = 0;\nfor ^50 { $s = count(3) }\nsay $s;";
     let (off_out, _, off_ok) = run(src, &[("MUTSU_JIT", "off")]);
     let (on_out, on_err, on_ok) = run(
         src,

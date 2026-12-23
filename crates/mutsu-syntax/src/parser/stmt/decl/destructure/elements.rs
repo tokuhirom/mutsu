@@ -10,14 +10,18 @@ use crate::ast::{ParamTrait, SignatureGroup, SignatureVar as DestructureVar};
 
 /// The last `is rw`-style trait of a declarator-list element and the value
 /// of its `is default(EXPR)`.
-pub(super) type ElementTraits = (Option<ParamTrait>, Option<crate::ast::Expr>);
+pub(super) type ElementTraits = (
+    Option<ParamTrait>,
+    Option<crate::ast::Expr>,
+    Option<crate::ast::Expr>,
+);
 
 /// Parse the `is rw` / `is raw` / `is copy` / `is readonly` traits a
 /// declarator-list element may carry (`my ($a is rw, $b) := ...`). An unknown
 /// trait is a compile-time error, as in a parameter declaration; `is rw` on an
 /// `@`/`%` element is refused like rakudo does. Returns the input past the
 /// traits (and trailing whitespace) plus the last trait seen and the
-/// `is default(EXPR)` value.
+/// `is default(EXPR)` value and the `will complain` block.
 pub(super) fn parse_element_traits<'a>(
     input: &'a str,
     declared: &str,
@@ -26,7 +30,16 @@ pub(super) fn parse_element_traits<'a>(
     let mut r = input;
     let mut found = None;
     let mut container_default = None;
-    while let Some(after_is) = keyword("is", r) {
+    let mut complaint = None;
+    loop {
+        if let Some((after, block)) = crate::parser::stmt::will_complain::clause(r, "a variable")? {
+            complaint = Some(block);
+            r = after;
+            continue;
+        }
+        let Some(after_is) = keyword("is", r) else {
+            break;
+        };
         let Ok((after_ws, _)) = ws1(after_is) else {
             break;
         };
@@ -67,7 +80,7 @@ Can only use 'is rw' on a scalar ('$' sigil) parameter, not '{name}'"
         let (after, _) = ws(after_name)?;
         r = after;
     }
-    Ok((r, (found, container_default)))
+    Ok((r, (found, container_default, complaint)))
 }
 
 /// Collect the flattened targets and the source nesting of a declaration group.
@@ -109,6 +122,7 @@ pub(super) fn collect_nested_group_vars<'a>(
                 literal_value: None,
                 param_trait: None,
                 container_default: None,
+                complaint: None,
             });
             members.push(SignatureGroup::Var(vars.len() - 1));
             r = r2;
@@ -134,6 +148,7 @@ pub(super) fn collect_nested_group_vars<'a>(
                     literal_value: None,
                     param_trait: None,
                     container_default: None,
+                    complaint: None,
                 });
                 members.push(SignatureGroup::Var(vars.len() - 1));
                 r = r2;

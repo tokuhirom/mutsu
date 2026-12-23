@@ -46,6 +46,8 @@ pub enum MetaAssignIdentity {
     /// The word infixes `mod` and `div` have no zero-argument candidate: the
     /// call dies with "Too few positionals passed; expected 2 arguments".
     TooFewPositionals,
+    /// `minmax()` is `Inf..-Inf` (`$r minmax= $x`).
+    EmptyMinmax,
     /// `infix:<gcd>()` has no zero-argument meaning.
     NoZeroArgGcd,
     /// `infix:<lcm>()` has none that Rakudo can pick.
@@ -89,6 +91,7 @@ impl MetaAssignIdentity {
             MetaAssignIdentity::NoZeroArgShiftRight => 12,
             MetaAssignIdentity::NoZeroArgDivisible => 13,
             MetaAssignIdentity::NoZeroArgRepeat => 14,
+            MetaAssignIdentity::EmptyMinmax => 15,
         }
     }
 
@@ -128,6 +131,7 @@ impl MetaAssignIdentity {
             12 => MetaAssignIdentity::NoZeroArgShiftRight,
             13 => MetaAssignIdentity::NoZeroArgDivisible,
             14 => MetaAssignIdentity::NoZeroArgRepeat,
+            15 => MetaAssignIdentity::EmptyMinmax,
             _ => MetaAssignIdentity::Zero,
         }
     }

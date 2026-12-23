@@ -48,7 +48,7 @@ plan 9;
     my $done = False;
     my $t1 = Supplier.new;
     my $t2 = Supplier.new;
-    my $s = supply { whenever $t1 { } whenever $t2 { } }
+    my $s = supply { whenever $t1 { }; whenever $t2 { } }
     $s.tap(done => { $done = True });
     $t2.done;
     nok $done, 'not done after only one source is done';

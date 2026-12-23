@@ -2,7 +2,7 @@ use Test;
 
 # Forms rakudo accepts that mutsu refused or read as something else (#23182).
 
-plan 70;
+plan 73;
 
 # A heredoc started inside an interpolated closure.
 is "<{q:to/E/}>", "<a\n>", 'heredoc in a closure of a double-quoted string';
@@ -213,4 +213,17 @@ is-deeply (<a b>,).map({ ~("xay" ~~ / <@^w> /) }).List, ('a',), '<@^w>';
     my class Twice { @ran.push('t'); method m { 6 } } for 1, 2;
     is Twice.m, 6, 'a `my class` under `for` is declared';
     is-deeply @ran, ['t', 't'], 'and its body ran once per item';
+}
+
+# So is a module's and a package's.
+{
+    my @ran;
+    module SkippedModule { @ran.push('m'); our $x = 1 } if 0;
+    package SkippedPackage { @ran.push('p') } unless 1;
+    is-deeply @ran, [], 'a module and a package under a false modifier do not run';
+    module RunModule { @ran.push('m') } for 1, 2;
+    is-deeply @ran, ['m', 'm'], 'a module under `for` runs once per item';
+    module NextLine { @ran.push('n') }
+    if 1 { @ran.push('i') }
+    is-deeply @ran, ['m', 'm', 'n', 'i'], 'a keyword on the next line starts a statement';
 }

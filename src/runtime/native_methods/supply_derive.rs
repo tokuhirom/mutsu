@@ -363,7 +363,9 @@ impl Interpreter {
                     Some("do") => self
                         .call_supply_callback(callable, vec![arg.clone()])
                         .map(|_| Some(arg)),
-                    _ => Ok(self.smart_match_values(&arg, &callable).then_some(arg)),
+                    _ => self
+.try_smart_match(&arg, &callable)
+.map(|keep| keep.then_some(arg)),
                 };
                 // A dying callable quits this stage's supply instead of
                 // unwinding into whatever emitted the value (#18473), and the
@@ -496,7 +498,7 @@ impl Interpreter {
                 self.call_supply_callback(callable, vec![arg.clone()])?;
                 Some(arg)
             }
-            _ => self.smart_match_values(&arg, &callable).then_some(arg),
+            _ => self.try_smart_match(&arg, &callable)?.then_some(arg),
         };
         if let Some(value) = out {
             self.call_sub_value(next, vec![value])?;

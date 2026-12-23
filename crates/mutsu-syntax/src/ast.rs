@@ -3198,6 +3198,9 @@ pub enum Stmt {
         /// Roles composed by a `does Role` clause on the declaration
         /// (`enum Flags does Weird (A => 1)`), in declaration order.
         roles: Vec<String>,
+        /// The block of a `will complain BLOCK` clause ([`will_complain`]).
+        #[serde(default)]
+        complaint: Option<Box<Expr>>,
         /// Language version active when this enum was declared (e.g., "6.c", "6.d", "6.e")
         language_version: String,
         /// Where the name was written (ADR-10723 Stage 2); `None` for a
@@ -4111,6 +4114,7 @@ pub mod var_does;
 pub mod var_marks;
 pub mod var_will;
 mod where_match;
+pub mod will_complain;
 pub use signature_decl::{
     GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
     scope_statements,

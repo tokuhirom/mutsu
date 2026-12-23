@@ -64,11 +64,12 @@ impl Interpreter {
                     .is_none()
             {
                 let nominal = self.attr_type_object_name(&type_constraint);
-                return Err(crate::runtime::utils::definite_type_check_assignment_error(
+                let err = crate::runtime::utils::definite_type_check_assignment_error(
                     &format!("$!{}", attr),
                     &type_constraint,
                     &Value::package(Symbol::intern(&nominal)),
-                ));
+                );
+                return Err(self.with_attribute_complaint(class_name, attr, err));
             }
             return Ok(value);
         }
@@ -79,11 +80,12 @@ impl Interpreter {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
             return self.check_attr_store_where(class_name, attr, value);
         }
-        Err(self.typecheck_assignment_failure(
+        let err = self.typecheck_assignment_failure(
             &type_constraint,
             &value,
             Some(&format!("$!{}", attr)),
-        ))
+        );
+        Err(self.with_attribute_complaint(class_name, attr, err))
     }
 
     /// The attribute's own `where` clause, checked after its type accepted the
@@ -113,7 +115,8 @@ impl Interpreter {
         if self.check_attribute_where_constraint(&pred, &value, scope) {
             return Ok(value);
         }
-        Err(self.type_check_assignment_failure(&format!("$!{}", attr), "<anon>", &value))
+        let err = self.type_check_assignment_failure(&format!("$!{}", attr), "<anon>", &value);
+        Err(self.with_attribute_complaint(class_name, attr, err))
     }
 
     /// Itemize the value a `$`-sigil attribute store is about to commit.

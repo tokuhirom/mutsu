@@ -2,16 +2,6 @@ use super::*;
 use crate::value::ValueMap;
 use std::collections::HashMap as StdHashMap;
 
-/// Public wrapper for `collect_minmax_candidates` usable from builtins crate.
-pub(crate) fn collect_minmax_candidates_pub(value: &Value, out: &mut Vec<Value>) {
-    crate::runtime::builtins_collection_minmax::collect_minmax_candidates(value, out);
-}
-
-/// Public wrapper for `make_inclusive_range_value` usable from builtins crate.
-pub(crate) fn make_inclusive_range_pub(left: Value, right: Value) -> Value {
-    crate::runtime::builtins_collection_minmax::make_inclusive_range_value(left, right)
-}
-
 /// Format the result of `first()` according to adverb flags (:k, :kv, :p).
 pub(crate) fn format_first_result(
     idx: usize,
@@ -426,7 +416,8 @@ impl Interpreter {
             // `__mutsu_word_list` is the word-quoting literal's reserved
             // spelling (see `make_list_expr`): identical behaviour, but a name
             // a user's own `sub list` cannot shadow.
-            "list" | "__mutsu_word_list" => self.builtin_list(args),
+            "list" => self.builtin_list(args),
+            "__mutsu_word_list" => Ok(Self::builtin_word_list(args)),
             "slip" | "Slip" => self.builtin_slip(args),
             "hash" => self.builtin_hash(args),
             "item" => Ok(builtin_item(args)),
