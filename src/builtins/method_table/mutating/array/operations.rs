@@ -508,9 +508,7 @@ fn splice_in_place(
         [start] => matches!(start.view(), ValueView::Int(0)),
         _ => false,
     };
-    if takes_all
-        && let ValueView::Array(node, _) = target.view()
-    {
+    if takes_all && let ValueView::Array(node, _) = target.view() {
         crate::vm::hand_over_before_clear(&node);
     }
     if let Some(removed) = with_array_data(interp, place, target, |items, _| {
