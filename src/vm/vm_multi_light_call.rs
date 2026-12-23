@@ -349,6 +349,7 @@ impl Interpreter {
         super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && !Self::passes_unshared_container_by_name(args)
             && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(cf, args, None)
     }
 
     /// Whether `def`'s binder never reads the call site's argument sources
