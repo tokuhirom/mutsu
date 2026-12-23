@@ -249,6 +249,8 @@ impl Interpreter {
                     true,
                     def.named_fast(idx),
                 )
+                || (crate::vm::vm_named_param_keys::named_arg_value(pd, args).is_none()
+                    && self.omitted_type_default(def, idx).is_some())
         });
         if !named_ok {
             return false;
@@ -426,7 +428,7 @@ impl Interpreter {
             // fast binders' shared named arm writes the attribute and gives
             // the value the frame's local starts from.
             if let Some(pd) = pd.filter(|pd| pd.named) {
-                let (val, _) = self.bind_named_param_fast(
+                let (val, outcome) = self.bind_named_param_fast(
                     owner_sym,
                     method_def,
                     idx,
@@ -439,6 +441,14 @@ impl Interpreter {
                             hint: attr_slots,
                         }),
                 );
+                // The gate admits no other deferred default.
+                let val = match outcome {
+                    super::vm_named_param_bind::NamedParamBind::DeferredDefault => {
+                        super::vm_type_default_param::admitted_type_default(method_def, idx)
+                            .unwrap_or(val)
+                    }
+                    _ => val,
+                };
                 param_values.push_at(idx, (param_name.as_str(), param_syms[idx], val));
                 continue;
             }

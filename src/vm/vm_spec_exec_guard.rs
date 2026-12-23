@@ -147,7 +147,8 @@ impl Interpreter {
     /// The plan of the plain-method lane for a call of `method` on an
     /// instance of `class` (its type object with `type_object`) with `args`,
     /// under the gates the lane's early form asks
-    /// (`try_plain_method_early_lane`); `None` when the lane holds no plan
+    /// (`try_plain_method_early_lane`), or the one a compiled body filed for
+    /// the same call (`spec_call_plan_resolved`); `None` when there is none
     /// for these argument keys.
     // Cost: O(a) to key the arguments, a = arguments.
     pub(super) fn spec_call_plan_by_keys(
@@ -182,12 +183,11 @@ impl Interpreter {
             if type_object {
                 keys.push(super::vm_method_call_plan::type_object_marker());
             }
-            let key = (class, method, keys);
-            let plan = if self.caches.plain_method_lane.contains(&key) {
-                self.method_call_plan_lookup(&key).flatten()
-            } else {
-                None
-            };
+            let mut key = (class, method, keys);
+            if !self.caches.plain_method_lane.contains(&key) {
+                key.2.push(super::vm_spec_call_resolve::spec_args_marker());
+            }
+            let plan = self.method_call_plan_lookup(&key).flatten();
             keys = key.2;
             plan
         } else {

@@ -71,6 +71,11 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashDeclList { .. }
         | SOp::IndexArgCode(_)
         | SOp::HashStore(_)
+        | SOp::SeedSet { .. }
+        | SOp::SlipRefill(_)
+        | SOp::ImportWord { .. }
+        | SOp::IndexRecv(_)
+        | SOp::Itemize
         | SOp::Deopt => true,
         SOp::Call { .. }
         | SOp::CallValue { .. }
@@ -155,6 +160,10 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HashDeclList { .. }
             | SOp::IndexArgCode(_)
             | SOp::HashStore(_)
+            | SOp::SeedSet { .. }
+            | SOp::ImportWord { .. }
+            | SOp::IndexRecv(_)
+            | SOp::SlipRefill(_)
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
     )

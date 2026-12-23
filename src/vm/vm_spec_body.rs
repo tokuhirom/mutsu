@@ -107,6 +107,7 @@ impl SpecBody {
         let mut arrays: Vec<u32> = Vec::new();
         let mut hashes: Vec<u32> = Vec::new();
         let mut seeds: Vec<(u8, u16)> = Vec::new();
+        let mut stored_seeds: u16 = 0;
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -495,6 +496,38 @@ impl SpecBody {
                     SOp::AccessorElemStore(u16::try_from(i).ok()?)
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
+                // `@x = |e` on the run's own copy of an `@` parameter.
+                OpCode::MakeSlip
+                    if let Some(k) = super::vm_spec_body_hash::slip_refill_slot(body, i)
+                        .and_then(|slot| local_index(&declared, slot))
+                        && seeds.iter().any(|(s, _)| *s == k)
+                        && !super::vm_spec_body_hash::loop_reads_local(&ops, k) =>
+                {
+                    width = 3;
+                    SOp::SlipRefill(k)
+                }
+                // `$p = e` on an `is copy` parameter.
+                OpCode::CheckReadOnly(_)
+                    if let Some(OpCode::SetLocal(idx)) = body.ops.get(i + 1)
+                        && let Some(LocalInit::Param(p)) = plan.locals.get(*idx as usize)
+                        && super::vm_spec_body_hash::seed_store_ok(def, *p as usize)
+                        && (declared.contains(idx) || declared.len() < MAX_SPEC_LOCALS) =>
+                {
+                    let param = u16::try_from(*p).ok()?;
+                    let k = match local_index(&declared, *idx) {
+                        Some(k) => k,
+                        None => {
+                            declared.push(*idx);
+                            loop_params.push(*idx);
+                            let k = local_index(&declared, *idx)?;
+                            seeds.push((k, param));
+                            k
+                        }
+                    };
+                    stored_seeds |= 1 << k;
+                    width = 2;
+                    SOp::SeedSet { k, param }
+                }
                 // `$!a = e`: the readonly check of a private scalar attribute,
                 // which a method's own attributes never fail (`$!a` is
                 // writable in its class), then its store.
@@ -711,6 +744,7 @@ impl SpecBody {
                 .filter_map(|s| local_index(&declared, *s))
                 .fold(0u16, |m, k| m | (1 << k)),
             seeds: seeds.into_boxed_slice(),
+            stored_seeds,
         })
     }
 

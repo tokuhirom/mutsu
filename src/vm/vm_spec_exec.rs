@@ -279,6 +279,16 @@ impl Interpreter {
                 .map(|(_, slot)| slot)
                 .map(|(slot, v)| (*slot, v.clone()))
                 .collect(),
+            seed_stores: run
+                .spec
+                .local_slots
+                .iter()
+                .zip(locals.iter())
+                .enumerate()
+                // `Nil` is only ever the bound value (`SOp::SeedSet`).
+                .filter(|(k, (_, v))| run.spec.stored_seeds & (1 << k) != 0 && !v.is_nil())
+                .map(|(_, (slot, v))| (*slot, v.clone()))
+                .collect(),
             drain,
             typed_decls: run
                 .spec
@@ -508,6 +518,18 @@ impl Interpreter {
                 stack.pop()?;
                 *locals.get_mut(usize::from(k))? = v;
             }
+            SOp::ImportWord { chain, name } => {
+                stack.push(self.smartmatch_rhs_word_type(body, name, Some(chain))?)?;
+            }
+            SOp::SeedSet { k, param } => {
+                let v = self.spec_seed_store(run, usize::from(param), stack.peek(0)?)?;
+                stack.pop()?;
+                *locals.get_mut(usize::from(k))? = v;
+            }
+            SOp::SlipRefill(k) => {
+                self.spec_slip_refill(locals.get(usize::from(k))?, stack.peek(0)?)?;
+                stack.pop()?;
+            }
             SOp::TempSet(k) => {
                 let v = stack.peek(0)?;
                 if v.is_container_ref() || v.is_varref() || v.is_proxy_value() {
@@ -632,11 +654,20 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(v)?;
             }
-            SOp::Index | SOp::IndexKey => {
+            SOp::Itemize => {
+                let v = Self::itemize_value(stack.peek(0)?.clone());
+                stack.set_top(v)?;
+            }
+            SOp::IndexRecv(_)
+                if crate::runtime::raw_invocant::any_raw_invocant_method_possible() =>
+            {
+                return None;
+            }
+            SOp::Index | SOp::IndexKey | SOp::IndexRecv(_) => {
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };
-                let positional = matches!(op, SOp::Index);
+                let positional = matches!(op, SOp::Index | SOp::IndexRecv(true));
                 let v = match self.spec_index(target, index, positional) {
                     Some(v) => v,
                     None if positional => return None,

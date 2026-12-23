@@ -210,7 +210,11 @@ pub(super) fn lean_plain_named_ok(
         && pd.shape_constraints.is_none()
         && crate::vm::vm_call_eligibility::named_traits_fast_ok(pd)
         && match def.named_fast(idx) {
-            Some(plan) => pd.default.is_none() || plan.fill.is_some(),
+            Some(plan) => {
+                pd.default.is_none()
+                    || plan.fill.is_some()
+                    || super::vm_type_default_param::type_default_site(def, idx).is_some()
+            }
             None => pd.default.is_none() && pd.type_constraint.is_none(),
         }
 }

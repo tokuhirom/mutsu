@@ -27,6 +27,62 @@ impl Interpreter {
         Some(v)
     }
 
+    /// The value `$p = v` puts into `is copy` parameter `idx`: a plain value
+    /// or object its type admits. `None` for any other, `Nil` included (it
+    /// resets the parameter to its default).
+    // Cost: O(1).
+    pub(super) fn spec_seed_store(
+        &self,
+        run: &SpecRun<'_>,
+        idx: usize,
+        v: &Value,
+    ) -> Option<Value> {
+        let v = v.deref_container();
+        let plain = v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some();
+        (plain
+            && !v.is_nil()
+            && run
+                .plan
+                .def
+                .named_fast(idx)
+                .is_none_or(|plan| plan.accepts(&v)))
+        .then_some(v)
+    }
+
+    /// `@x = |src` into the run's own Array `target`: the elements of a plain
+    /// List or Array, none of which the slip or the store would change.
+    // Cost: O(n), n = elements.
+    pub(super) fn spec_slip_refill(&self, target: &Value, src: &Value) -> Option<()> {
+        if self.threads.shared_vars_active
+            || self.io.is_thread_clone()
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        let old = super::vm_array_reassign_lane::plain_array_node(target)?;
+        let src = src.deref_container();
+        let ValueView::Array(new, _) = src.view() else {
+            return None;
+        };
+        if new.is_lazy()
+            || new.composition.is_composed()
+            || !new
+                .iter()
+                .all(|v| v.is_inert_scalar_store_payload() && !v.is_nil())
+            || !super::vm_list_assign_contents::list_assign_plain(&new, Some(&old))
+        {
+            return None;
+        }
+        if !crate::gc::Gc::ptr_eq(&new, &old) {
+            drop(crate::vm::vm_var_assign_ops::array_inplace_reassign(
+                &old,
+                &new,
+                crate::value::ArrayKind::Array,
+            ));
+        }
+        Some(())
+    }
+
     /// A call of the values chain at body op `at` (`values_chain`) through
     /// the collection lanes the frame's call asks first. `None`, with the
     /// receiver on the stack as the frame expects it, when they decline.

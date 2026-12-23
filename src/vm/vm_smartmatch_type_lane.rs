@@ -113,7 +113,7 @@ impl Interpreter {
     /// import chain `chain_idx`, if any) evaluates to at this site, when it
     /// is a type name that resolves without running code.
     // Cost: as `smartmatch_rhs_type`.
-    fn smartmatch_rhs_word_type(
+    pub(super) fn smartmatch_rhs_word_type(
         &self,
         code: &CompiledCode,
         name_idx: u32,
