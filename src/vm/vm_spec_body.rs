@@ -29,7 +29,8 @@ use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
-    LoopShape, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape, loop_param_local_ok,
+    LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
+    loop_param_local_ok, while_shape, while_test,
 };
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
@@ -133,6 +134,18 @@ impl SpecBody {
                 let next = close_loop(&mut loops, l, (depth, ops.len()))?;
                 ops.push(next);
                 src_ip.push(at);
+            }
+            // The end of a `while` condition: its test, then the body.
+            if let Some((l, _)) = open_loop
+                && let LoopSource::While { cond_end } = loops.get(l)?.source
+                && cond_end as usize == i
+            {
+                ops.push(while_test(&ops, &loops, l, depth)?);
+                // A stop here continues the frame with the condition.
+                src_ip.push(at - 1);
+                depth -= 1;
+                let end = loops.get(l)?.body_end as usize;
+                at_target.push((end, depth));
             }
             let op = &body.ops[i];
             // `$/.values[k]`: three body ops as one.
@@ -301,6 +314,29 @@ impl SpecBody {
                         end: 0,
                         takes,
                     }
+                }
+                OpCode::WhileLoop { .. }
+                    if open_loop.is_none()
+                        && !skip.contains(&i)
+                        && loops.len() < MAX_SPEC_LOOPS
+                        && let Some((cond_end, end)) = while_shape(body, i)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < end) =>
+                {
+                    let l = loops.len();
+                    loops.push(SpecLoop {
+                        loop_ip: u32::from(at),
+                        body_end: u32::try_from(end).ok()?,
+                        param: 0,
+                        arrays: 0,
+                        restore: false,
+                        depth: u8::try_from(depth).ok()?,
+                        first: u16::try_from(ops.len() + 1).ok()?,
+                        next: 0,
+                        source: LoopSource::While { cond_end },
+                    });
+                    open_loop = Some((l, end));
+                    *in_loop = Some(i);
+                    SOp::WhileStart(u8::try_from(l).ok()?)
                 }
                 OpCode::RestoreForParam if open_loop.is_some_and(|(_, end)| end == i) => {
                     let (l, _) = open_loop.take()?;
@@ -624,6 +660,7 @@ impl SpecBody {
                 OpCode::Return if depth == 1 => SOp::Ret,
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
+                _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
                 // `make`'s argument marker: `make` binds its argument raw,
                 // and the value is all a compiled `Make` takes.
                 _ if folds_into_make(body, op, (i, match_param)) => {

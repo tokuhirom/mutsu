@@ -3,6 +3,7 @@
 //! own operators answer without a coercion, a junction or an overflow scope.
 //! A user `infix` keeps every compiled body out (`USER_INFIX_DECLS`).
 
+use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_ops::DivOp;
 use super::*;
 use crate::builtins::arith::{RatOp, plain_rat_small};
@@ -44,6 +45,25 @@ pub(super) fn rat_arith(op: u8, a: &Value, b: &Value) -> Option<Value> {
         _ => return None,
     };
     plain_rat_small(a, b, op)
+}
+
+/// `a cmp b` with at least one plain Rat, the other a Rat or Int, exactly.
+/// `None` for any other operands, or a Rat with a zero denominator.
+// Cost: O(1).
+pub(super) fn rat_cmp(cmp: NumCmp, a: &Value, b: &Value) -> Option<bool> {
+    let (an, ad, bn, bd) = crate::builtins::arith::plain_rat_pair(a, b)?;
+    if ad <= 0 || bd <= 0 {
+        return None;
+    }
+    let order = (i128::from(an) * i128::from(bd)).cmp(&(i128::from(bn) * i128::from(ad)));
+    Some(match cmp {
+        NumCmp::Eq => order.is_eq(),
+        NumCmp::Ne => order.is_ne(),
+        NumCmp::Lt => order.is_lt(),
+        NumCmp::Le => order.is_le(),
+        NumCmp::Gt => order.is_gt(),
+        NumCmp::Ge => order.is_ge(),
+    })
 }
 
 /// Two numbers of which at least one is a Num, as Nums.

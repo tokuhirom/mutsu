@@ -220,6 +220,33 @@ impl Interpreter {
             op => op,
         };
         match op {
+            SOp::ForStart { l, .. } | SOp::WhileStart(l)
+                if self.spec_loop_is_kernels(run, l, stack) =>
+            {
+                // The frame's loop op enters the kernel: a stop, not a bail,
+                // so that the ops before the loop do not run again.
+                if *effected || self.commit_spec_stores(run.body, run.receiver, stores) {
+                    *effected = true;
+                }
+                None
+            }
+            SOp::WhileStart(l) => {
+                if self.async_state.gather_for_loop_resume.is_some() {
+                    return None;
+                }
+                lr.enter(l, (0, 0));
+                Some(Step::Next)
+            }
+            SOp::WhileTest(l) => {
+                let go = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
+                stack.pop()?;
+                if go {
+                    return Some(Step::Next);
+                }
+                let next = spec.loops.get(usize::from(l))?.next;
+                lr.leave();
+                Some(Step::Jump(next + 1))
+            }
             SOp::ForStart { l, end, .. } => self
                 .spec_for_start(spec, lr, (l, end, pc), stack, locals)
                 .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?))),
@@ -231,6 +258,14 @@ impl Interpreter {
             SOp::ForNext { l, body } => {
                 #[cfg(feature = "jit")]
                 spec.count_native_iteration();
+                crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
+                if self.spec_while_is_kernels(run, l, lr) {
+                    // The frame's loop goes on from its condition, natively.
+                    if *effected || self.commit_spec_stores(run.body, run.receiver, stores) {
+                        *effected = true;
+                    }
+                    return None;
+                }
                 lr.next(spec, (l, body, pc), locals)
                     .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
@@ -255,12 +290,16 @@ impl Interpreter {
         let (ip, for_resume) =
             match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip) {
                 Some((mut state, loop_ip, depth)) if depth <= items.len() => {
-                    if let crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                    | crate::value::ForLoopResumeState::List { body_stack, .. } = &mut state
+                    let own = items.split_off(depth);
+                    if let Some(
+                        crate::value::ForLoopResumeState::IntRange { body_stack, .. }
+                        | crate::value::ForLoopResumeState::List { body_stack, .. }
+                        | crate::value::ForLoopResumeState::CStyleLoop { body_stack, .. },
+                    ) = &mut state
                     {
-                        *body_stack = items.split_off(depth);
+                        *body_stack = own;
                     }
-                    (loop_ip, Some(state))
+                    (loop_ip, state)
                 }
                 _ => (ip, None),
             };
@@ -560,9 +599,13 @@ impl Interpreter {
                 stack.set_top(r)?;
             }
             SOp::NumCmp(cmp) => {
-                let r = kv::num_cmp(cmp, &KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?)?;
+                let (a, b) = (stack.peek(1)?, stack.peek(0)?);
+                let r = match super::vm_spec_exec_arith::rat_cmp(cmp, a, b) {
+                    Some(holds) => Value::truth(holds),
+                    None => kv::num_cmp(cmp, &KV::of(a)?, &KV::of(b)?)?.into_value(),
+                };
                 stack.pop()?;
-                stack.set_top(r.into_value())?;
+                stack.set_top(r)?;
             }
             SOp::StrEq(negate) => {
                 let r = kv::str_eq(&KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?, negate)?;
@@ -699,6 +742,8 @@ impl Interpreter {
             }
             // Run by `run_spec_body` itself (they step its loop state).
             SOp::ForStart { .. }
+            | SOp::WhileStart(_)
+            | SOp::WhileTest(_)
             | SOp::ForNext { .. }
             | SOp::ForLast(_)
             | SOp::AttrIndex { .. } => return None,
@@ -719,6 +764,15 @@ impl Interpreter {
             SOp::New { at, arity } => {
                 return self.spec_new(run, (at, arity), stack, stores, effected);
             }
+            SOp::CallSub { at, arity } => {
+                return self.spec_call_sub(run, (at, arity), stack, stores, effected);
+            }
+            SOp::CallPure { at, arity } => {
+                let v = self.spec_call_pure(run, at, stack.top(usize::from(arity))?)?;
+                stack.truncate(stack.len - usize::from(arity));
+                stack.push(v)?;
+            }
+            SOp::ValueArg(at) => self.spec_value_arg(run, at)?,
             SOp::CallValue { at, arity } => {
                 return self.spec_call_value(run, (at, arity), stack, stores, effected);
             }
