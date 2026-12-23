@@ -180,6 +180,9 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
+                // The value form of `with %h<a> { ... }`: the condition tagged
+                // the element the topic writes back to.
+                let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
                 // An lvalue container *element* topic (`do given @a[i]`, which
                 // `.=Int with @a[i]` desugars to — see modifier.rs) aliases
                 // that element rw, same as the statement-position Given arm
@@ -203,7 +206,7 @@ impl Compiler {
                 let mut tagged_source = false;
                 if let Some((container, index, is_positional)) = element_source {
                     if let Expr::Index { target, .. } = topic {
-                        self.compile_expr(target);
+                        self.compile_element_topic_root(target);
                     }
                     self.compile_expr(index);
                     let container_idx = self.code.add_constant(Value::str(container));
@@ -252,7 +255,7 @@ impl Compiler {
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
-                    self.alloc_topic_slot(body, topic_readonly)
+                    self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
                     && !Self::branch_declares_block_local(body)
@@ -517,6 +520,22 @@ impl Compiler {
                     .rev()
                     .find_map(|(t, a)| (t == "default").then_some(a.as_ref()))
                     .flatten();
+                // A computed Nil (`f(my Int $x is default(3) = g())`) stands for
+                // the default, but the type check would turn it into the type
+                // object, which the slot then keeps, and so would
+                // registering the type. Do both on the value the default trait
+                // leaves instead. A coercion type converts in
+                // the check, so it keeps the check before the store.
+                let check_after_default = decl_slot.is_some()
+                    && default_trait_expr.is_some()
+                    && !*is_state
+                    && !*is_our
+                    && !is_constant_decl
+                    && !name.starts_with(['@', '%', '&'])
+                    && *bind != Some(crate::ast::bind_decl::BindKind::Scalar)
+                    && type_constraint
+                        .as_ref()
+                        .is_some_and(|tc| !tc.contains('(') && !self.is_native_type_constraint(tc));
                 let mark_explicit_local_init = decl_slot.is_some()
                     && *has_initializer
                     && (preapply_default || !custom_traits.iter().any(|(t, _)| t == "default"));
@@ -705,6 +724,7 @@ impl Compiler {
                             tc_idx,
                             Some(name_idx),
                             has_initializer,
+                            false,
                             false,
                         ));
                     }
@@ -936,6 +956,18 @@ impl Compiler {
                         self.compile_expr(&Self::any_type_object_expr());
                     } else if let Some(native_default) = native_default.as_ref() {
                         self.compile_expr(native_default);
+                    } else if decl_slot.is_some()
+                        && type_constraint.is_some()
+                        && !*is_our
+                        && !*is_state
+                        && !name.starts_with(['@', '%', '&'])
+                        && matches!(expr, Expr::Literal(lit) if lit.is_nil())
+                        && let Some(default) = default_trait_expr
+                    {
+                        // `f(my Int $x is default(42))`: as the statement form,
+                        // the slot starts with the default. A Nil store would
+                        // turn into the type object before the trait applies.
+                        self.compile_expr(default);
                     } else if Self::is_scalar_bind_decl(name, *bind)
                         && matches!(expr, Expr::MethodCall { .. })
                     {
@@ -1007,7 +1039,7 @@ impl Compiler {
                             // TypeCheck wraps the value on the stack for native types
                             let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
                             self.code
-                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
+                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false, false));
                             // Now Dup the wrapped value and store
                             self.code.emit(OpCode::Dup);
                             if mark_explicit_local_init {
@@ -1034,7 +1066,11 @@ impl Compiler {
                                 // subset's `where` predicate against Nil.
                                 let name_idx2 = self.code.add_constant(Value::str(name.clone()));
                                 let tc_idx = self.code.add_constant(Value::str(tc.clone()));
-                                self.emit_set_var_type(name, name_idx2, tc_idx, false);
+                                // As in the statement form, a default trait's
+                                // type is registered after the default (below).
+                                if decl_slot.is_none() || default_trait_expr.is_none() {
+                                    self.emit_set_var_type(name, name_idx2, tc_idx, false);
+                                }
                                 if mark_explicit_local_init {
                                     self.code.emit(OpCode::MarkExplicitInitializerContext);
                                 }
@@ -1110,7 +1146,7 @@ impl Compiler {
                                             tc_idx,
                                             Some(var_name_idx),
                                         ));
-                                    } else {
+                                    } else if !check_after_default {
                                         // Reached only when `expr` is not a Nil
                                         // literal (see `is_nil_literal` above),
                                         // so this is always a genuine explicit
@@ -1119,6 +1155,7 @@ impl Compiler {
                                             tc_idx,
                                             Some(var_name_idx),
                                             true,
+                                            false,
                                             false,
                                         ));
                                     }
@@ -1186,6 +1223,7 @@ impl Compiler {
                 if !name.starts_with('@')
                     && !name.starts_with('%')
                     && !anonymous_scalar
+                    && !check_after_default
                     && let Some(tc) = type_constraint
                 {
                     let svt_name_idx = self.code.add_constant(Value::str(name.clone()));
@@ -1218,7 +1256,12 @@ impl Compiler {
                     let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
                     self.code.emit(OpCode::WrapTypedContainer(tc_idx));
                 } else if anonymous_scalar && type_constraint.is_none() && !is_constant_decl {
-                    self.code.emit(OpCode::WrapScalar);
+                    // See `Compiler::anon_scalar_arg`.
+                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
+                        self.code.emit(OpCode::Itemize);
+                    } else {
+                        self.code.emit(OpCode::WrapScalar);
+                    }
                 } else if anonymous_scalar
                     && !is_constant_decl
                     && let Some(tc) = type_constraint
@@ -1300,6 +1343,19 @@ impl Compiler {
                 if !anonymous_scalar && (scalar_default || container_trait) {
                     self.code.emit(OpCode::Pop);
                     self.emit_get_named_var(name);
+                    if check_after_default && let Some(tc) = type_constraint {
+                        let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                        self.emit_set_var_type(name, name_idx, tc_idx, false);
+                        let var_name_idx = self.code.add_constant(Value::str(format!("${name}")));
+                        self.code.emit(OpCode::TypeCheck(
+                            tc_idx,
+                            Some(var_name_idx),
+                            *has_initializer,
+                            false,
+                            // The default is applied, so a Nil was replaced.
+                            false,
+                        ));
+                    }
                 }
             }
             Stmt::Expr(inner_expr) => {
@@ -1754,7 +1810,7 @@ impl Compiler {
                 } else {
                     // An inline `my $x` argument (`&f(my $x)`, `&f :k(my $x)`)
                     // takes a real lexical slot, as in a plain sub call.
-                    self.with_call_arg_decl_slot(arg, |s| s.compile_expr(arg));
+                    self.with_call_arg_decl_slot(arg, |s| s.compile_arg_expr(arg));
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(
@@ -1823,7 +1879,7 @@ impl Compiler {
                         },
                     );
                 } else {
-                    self.compile_expr(arg);
+                    self.compile_arg_expr(arg);
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(

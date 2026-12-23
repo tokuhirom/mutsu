@@ -27,6 +27,7 @@ pub(in crate::runtime) fn native_method_shim(
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
                 elems_exposed: Default::default(),
+                elems_slipped: Default::default(),
                 target: Default::default(),
                 type_capture: None,
                 type_capture_smiley: None,

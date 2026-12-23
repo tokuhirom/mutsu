@@ -5,6 +5,7 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
@@ -5588,7 +5589,9 @@ pub enum OpCode {
     /// active `use variables :D/:U` rather than written in the source, which
     /// rakudo's `X::Syntax::Variable::MissingInitializer` reports as
     /// `implicit` (`":D by pragma"`).
-    TypeCheck(u32, Option<u32>, bool, bool),
+    /// The third `bool` lets a `Nil` pass unchecked: the declaration has an
+    /// `is default` trait, which replaces it with the default after the store.
+    TypeCheck(u32, Option<u32>, bool, bool, bool),
 
     /// Like TypeCheck, but for `:=` binds to a typed scalar. On a type
     /// mismatch this raises X::TypeCheck::Binding (e.g. `my Str $x := 3`)
@@ -6476,6 +6479,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -9538,6 +9542,12 @@ pub struct ArgSourceDecode {
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
+    /// The variables written `|%h` or `|$h`: argument position, name, slot.
+    pub slip_sources: Vec<(usize, String, Option<u32>)>,
+    /// The named arguments read from `$_` or a sigilless term
+    /// (`f(x => $_)`): position and variable. Such a variable may hold no
+    /// container, which is known only when the call runs.
+    pub named_maybe_bare: Vec<(usize, crate::symbol::Symbol)>,
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
@@ -13729,6 +13739,11 @@ impl CompiledCode {
                     self.constants.get(idx as usize).map(Value::view)
             {
                 for item in items.iter() {
+                    // A slipped variable (`[TRUE, source]`) is read, never
+                    // written through its own container.
+                    if arg_descriptor::arg_source_entry_is_slip(item) {
+                        continue;
+                    }
                     // Entries are `Str(name)` or `Pair(name, Int(slot))`; a
                     // named argument wraps its descriptor as
                     // `[FALSE, descriptor]` (`add_arg_sources_constant`), and
@@ -16830,6 +16845,10 @@ pub struct NamedParamBind {
     /// is not and the default may run after every parameter is bound
     /// ([`crate::opcode::default_prologue_scan::light_named_default_deferrable`]).
     pub deferred: bool,
+    /// The type is a coercion (`Real() :$value`): the light path serves only
+    /// a call whose value for it is already of the target type
+    /// ([`crate::opcode::inline_param_admission`]).
+    pub coerces: bool,
 }
 
 /// A compiled function body (SubDecl compiled to bytecode).
@@ -17159,7 +17178,7 @@ impl FastParamCheck {
     /// [`Self::Nominal`] for `pd`, or `None` unless it is a plain positional
     /// `$` parameter (no twigil, trait, default, `where`, capture or
     /// sub-signature) typed with a name that is not a core type, with or
-    /// without `:D`. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
+    /// without `:D`, or with a core type [`inline_param_admission`] answers for. A `:U` / `:_` keeps the general binder (ADR-22584 §2.2):
     /// the instance memo answers only for instances, which are all definite.
     // Cost: O(|name|).
     pub fn nominal_of_param(pd: &ParamDef) -> Option<Self> {
@@ -17200,7 +17219,11 @@ impl FastParamCheck {
             })
             && !crate::known_types::is_known_type_constraint(tc)
             && !crate::native_types::is_native_int_type(tc);
-        (plain_param && plain_name).then(|| Self::Nominal {
+        // A core type the argument's shape answers for is admitted per call
+        // like a user type (`light_nominal_args_admitted`).
+        let admitted_name =
+            plain_name || inline_param_admission::InlineParamAdmission::of(spelling).is_some();
+        (plain_param && admitted_name).then(|| Self::Nominal {
             name_sym: Symbol::intern(tc),
         })
     }
@@ -17775,8 +17798,20 @@ impl CompiledFunction {
                 .to_string();
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
-            let fill_from_slot = crate::ast::default_reads_earlier_positional(&self.param_defs, pd)
-                .and_then(slot_of);
+            let fill_from_slot = crate::ast::default_reads_earlier_param(&self.param_defs, pd)
+                // An earlier named one must hold its final value when this
+                // default is read: not one the prologue fills in later.
+                .filter(|earlier| {
+                    !earlier.named
+                        || params
+                            .iter()
+                            .zip(self.param_defs.iter())
+                            .any(|(bind, def)| {
+                                std::ptr::eq(def, *earlier)
+                                    && matches!(bind, LightParamBind::Named(n) if !n.deferred)
+                            })
+                })
+                .and_then(|earlier| slot_of(&earlier.name));
             let mut alias_keys = Vec::new();
             let mut alias_binds = Vec::new();
             if let Some(ref sub_params) = pd.sub_signature {
@@ -17859,6 +17894,10 @@ impl CompiledFunction {
                 deferred: deferrable && fill.is_none() && fill_from_slot.is_none(),
                 fill,
                 fill_from_slot,
+                coerces: pd
+                    .type_constraint
+                    .as_deref()
+                    .is_some_and(|tc| inline_param_admission::identity_coercion_base(tc).is_some()),
             }));
         }
         self.named_call_plan = Some(Box::new(NamedCallPlan {
@@ -18068,7 +18107,16 @@ impl CompiledFunction {
         self.param_fast_types = self
             .param_defs
             .iter()
-            .map(|pd| FastParamCheck::of_param(pd).or_else(|| FastParamCheck::nominal_of_param(pd)))
+            .map(|pd| {
+                FastParamCheck::of_param(pd)
+                    .or_else(|| FastParamCheck::nominal_of_param(pd))
+                    // A named `Real() :$v`: the light named bind takes only
+                    // a value of the target type (`NamedParamBind::coerces`).
+                    .or_else(|| {
+                        let tc = pd.type_constraint.as_deref().filter(|_| pd.named)?;
+                        FastParamCheck::of_identity_coercion(tc)
+                    })
+            })
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
         let (return_fast_type, return_smiley) = Self::return_fast_plan(self.return_type.as_deref());

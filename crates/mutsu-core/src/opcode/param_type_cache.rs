@@ -13,6 +13,9 @@ use std::sync::Arc;
 pub struct ParamTypeKey {
     pub resolved: Arc<str>,
     pub memo: Option<(Symbol, bool)>,
+    /// Set when the constraint means the core type of that name here and an
+    /// argument's shape can answer it.
+    pub inline: Option<super::inline_param_admission::InlineParamAdmission>,
 }
 
 /// Per parameter index, its [`ParamTypeKey`]; `None` for an untyped

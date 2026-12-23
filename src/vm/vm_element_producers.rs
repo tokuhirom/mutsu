@@ -343,8 +343,11 @@ impl Interpreter {
                 // mutable element containers to expose either. Its producer
                 // must leave raw values raw; otherwise merely asking for
                 // `.pairs` changes `:a` into `:a(Bool::True)`.
-                if data.declared_type.as_deref() == Some("Map") || data.bare_values {
+                if data.declared_type.as_deref() == Some("Map") {
                     return None;
+                }
+                if data.bare_values {
+                    return bare_hash_containers(&data, method);
                 }
             }
             _ => return None,
@@ -382,6 +385,30 @@ impl Interpreter {
         }
         Some(Value::seq_element_containers(out))
     }
+}
+
+/// `.values`, `.kv` or `.pairs` of a bare-valued hash that holds a container:
+/// a `*%o` keeps the caller's (`f(:$x)`, `f(|%h)`), and a loop over it writes
+/// there. A bare value among them stays read-only. `None` when every value is
+/// bare.
+// Cost: O(n), n = entries.
+fn bare_hash_containers(data: &crate::value::HashData, method: &str) -> Option<Value> {
+    if !data.holds_container() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(data.len() * 2);
+    for (key, value) in data.iter() {
+        let value = Value::bound_element(value.clone());
+        match method {
+            "values" => out.push(value),
+            "pairs" => out.push(Value::value_pair(
+                data.typed_key(key),
+                value.without_readonly_cell(),
+            )),
+            _ => out.extend([data.typed_key(key), value]),
+        }
+    }
+    Some(Value::seq_element_containers(out))
 }
 
 /// One element's own container for a hash key, for a source that reads a

@@ -21,6 +21,9 @@ impl Interpreter {
     ///
     /// Anything else -- an accessor returning a copy, a computed container, an
     /// argumented accessor -- is left to that general path.
+    ///
+    /// With `bind` (`$obj.h<k> := $x`, a Hash only) `value` is the cell that
+    /// becomes the element.
     // Cost: O(1) expected for an accessor named as its attribute; O(a), a =
     // the instance's attributes, when the method is named apart from it.
     pub(super) fn store_accessor_element_in_place(
@@ -30,6 +33,7 @@ impl Interpreter {
         current: &Value,
         index: &Value,
         value: &Value,
+        bind: bool,
     ) -> Result<bool, RuntimeError> {
         let instance_cell;
         let mixin_node;
@@ -87,7 +91,7 @@ impl Interpreter {
                     // SAFETY: aliased in-place mutation of a shared container;
                     // see `gc_contents_mut`. No borrow into the map is live.
                     let data = unsafe { crate::value::gc_contents_mut(&cur) };
-                    Value::hash_insert_through(&mut data.map, which, value.clone());
+                    store_hash_element(&mut data.map, which, value.clone(), bind);
                 } else {
                     // The same key the general path stores under: a bare type
                     // object coerces to "" with its warning.
@@ -97,12 +101,12 @@ impl Interpreter {
                         index.to_string_value()
                     };
                     let data = unsafe { crate::value::gc_contents_mut(&cur) };
-                    Value::hash_insert_through(&mut data.map, key, value.clone());
+                    store_hash_element(&mut data.map, key, value.clone(), bind);
                 }
                 Ok(true)
             }
             (ValueView::Array(cur, _), ValueView::Array(attr, _))
-                if crate::gc::Gc::ptr_eq(&cur, &attr) =>
+                if !bind && crate::gc::Gc::ptr_eq(&cur, &attr) =>
             {
                 let Ok(idx) = usize::try_from(crate::runtime::to_int(index)) else {
                     return Ok(false);
@@ -226,7 +230,7 @@ impl Interpreter {
                 return None;
             }
         }
-        match self.store_accessor_element_in_place(target, &method, &current, index, value) {
+        match self.store_accessor_element_in_place(target, &method, &current, index, value, false) {
             Ok(true) => Some(Ok(value.clone())),
             Ok(false) => None,
             Err(e) => Some(Err(e)),
@@ -275,5 +279,16 @@ impl Interpreter {
             .accessor_elem_constraint
             .insert((class, method), (generation, aliases, answer.clone()));
         answer
+    }
+}
+
+/// Store `value` under `key`: into the element's container, or with `bind` as
+/// the element's container.
+// Cost: O(1) expected.
+fn store_hash_element(map: &mut crate::value::ValueMap, key: String, value: Value, bind: bool) {
+    if bind {
+        map.insert(key, value);
+    } else {
+        Value::hash_insert_through(map, key, value);
     }
 }

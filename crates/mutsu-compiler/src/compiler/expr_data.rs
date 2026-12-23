@@ -506,8 +506,13 @@ impl Compiler {
                     body_end: 0,
                     site_id,
                 });
+                // As a `:=` source (`$x := BEGIN { ...; $q }`) the body's tail
+                // hands out its container by itself.
+                let is_bind_source = self.rw_tail_branch;
                 self.compile_block_inline(body);
-                self.emit_begin_tail_container(body);
+                if !is_bind_source {
+                    self.emit_begin_tail_container(body);
+                }
                 self.code.patch_body_end(idx);
             }
             _ => self.compile_block_inline(body),
@@ -698,7 +703,7 @@ impl Compiler {
                 // indices in their normal left-to-right order; the path opcode
                 // performs the chained read and records the path, under the
                 // root's name, for writeback.
-                self.compile_expr(root);
+                self.compile_element_topic_root(root);
                 for (path_index, _) in &path {
                     self.compile_subscript_index(path_index);
                 }
@@ -712,7 +717,7 @@ impl Compiler {
                 return;
             }
             if path_matches {
-                self.compile_expr(root);
+                self.compile_element_topic_root(root);
                 self.compile_subscript_index(index);
                 let container_idx = self.code.add_constant(Value::str(container));
                 self.code.emit(OpCode::TagElementSource {
