@@ -9,8 +9,9 @@ my class Box {
     }
 }
 
-throws-like { Box.new }, X::Attribute::Required, name => '$!value',
-    'required attribute error is preserved with ::?CLASS:D: BUILD signature';
+# The omitted argument assigns `Any` to the attribute, which the type refuses.
+throws-like { Box.new }, X::TypeCheck::Assignment, symbol => '$!value',
+    'an omitted argument is refused with ::?CLASS:D: BUILD signature';
 
 lives-ok { Box.new(value => 42) },
     'constructor works when required value is provided';

@@ -948,12 +948,20 @@ impl Compiler {
                             .and_then(|tc| self.native_default_expr_for_constraint(tc))
                     })
                     .flatten();
+                    let is_code_bind = matches!(
+                        bind,
+                        Some(
+                            crate::ast::bind_decl::BindKind::Scalar
+                                | crate::ast::bind_decl::BindKind::Code
+                        )
+                    );
                     if is_our_redecl_nil {
                         let qualified = self.qualify_variable_name(name);
                         let idx = self.code.add_constant(Value::str(qualified));
                         self.code.emit(OpCode::GetOurVar(idx));
                     } else if name.starts_with('&')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
+                        && !is_code_bind
                     {
                         // An uninitialized `&`-sigil var (`(my &)` / `(my &foo)`)
                         // defaults to the Callable type object, not Any/Nil.
@@ -994,6 +1002,20 @@ impl Compiler {
                         self.compile_call_arg(expr);
                     } else {
                         self.compile_expr(expr);
+                    }
+                    if type_constraint.is_none()
+                        && (*has_initializer
+                            || is_code_bind
+                            || !Self::is_synthesized_decl_default(expr))
+                    {
+                        let store = if is_constant_decl {
+                            CodeVarStore::Constant
+                        } else if is_code_bind {
+                            CodeVarStore::Bind
+                        } else {
+                            CodeVarStore::Assign
+                        };
+                        self.emit_code_var_check(name, expr, store);
                     }
                     if *is_our {
                         self.code.emit(OpCode::Dup); // for return value

@@ -425,6 +425,20 @@ impl Compiler {
                 Self::alloc_sub_signature_locals(&mut sub_compiler, outer_params);
             }
         }
+        // A routine without a signature takes `*@_` / `*%_` when it reads them
+        // (`compiled_routine_metadata`). The blocks after its first read see
+        // its variable, as in an anonymous routine.
+        if params.is_empty() && param_defs.is_empty() {
+            let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+            if positional {
+                sub_compiler.declare_param("@_");
+                sub_compiler.implicit_underscore = true;
+            }
+            if named {
+                sub_compiler.declare_param("%_");
+                sub_compiler.implicit_named_underscore = true;
+            }
+        }
         // A method may have an ordinary parameter spelled `$self` in addition
         // to its implicit invocant. The source parser keeps the signature name
         // sigil-less for introspection, while expression parsing preserves the

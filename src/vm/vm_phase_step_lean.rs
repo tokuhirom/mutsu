@@ -127,11 +127,14 @@ impl Interpreter {
     // the arguments after that.
     pub(crate) fn phase_step_lean_args_ok(
         &mut self,
+        owner: Symbol,
         def: &crate::runtime::MethodDef,
         pargs: &PhaseStepArgs<'_>,
+        cell: &crate::value::InstanceAttrs,
     ) -> bool {
         if pargs.cell_has_alias
             || crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(def, pargs.args)
+            || !self.attributive_args_fit(owner, def, pargs.args, cell)
         {
             return false;
         }
@@ -177,7 +180,8 @@ impl Interpreter {
         } = plan;
         let cc = def.compiled_code.as_ref()?;
         let args = pargs.args;
-        if !self.phase_step_lean_args_ok(def, pargs) {
+        let attrs = Self::self_instance_attrs(inv)?;
+        if !self.phase_step_lean_args_ok(owner, def, pargs, &attrs) {
             return None;
         }
         #[cfg(debug_assertions)]

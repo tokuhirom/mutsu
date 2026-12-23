@@ -614,6 +614,27 @@ impl Compiler {
             self.code.emit(OpCode::StartPrefix);
             return;
         }
+        // A `start` reading the `@_` / `%_` around it is that block too.
+        if *name == crate::sym!("start")
+            && let [arg @ Expr::AnonSubParams { params, .. }] = args
+            && let Some((body, block)) = crate::ast::start_block_body(arg)
+        {
+            if !block {
+                self.note_implicit_slurpy_reads(body);
+            }
+            if params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+                let block = Expr::AnonSub {
+                    body: body.to_vec(),
+                    is_rw: false,
+                    is_raw: false,
+                    is_block: true,
+                    doc: Default::default(),
+                };
+                self.compile_call_arg_with_escape(&block, true);
+                self.code.emit(OpCode::StartPrefix);
+                return;
+            }
+        }
         // A `my &f` binding visible right here SHADOWS any package/registry
         // routine of the same name, so the bare-name call must reach the
         // binding — exactly as `&f(...)` does. Without this, `my &f = ...; f(1)`
@@ -959,6 +980,7 @@ impl Compiler {
                     Expr::Var(_)
                         | Expr::ArrayVar(_)
                         | Expr::HashVar(_)
+                        | Expr::CodeVar(_)
                         | Expr::Whatever
                         | Expr::Index { .. }
                         | Expr::MultiDimIndex { .. }
@@ -1052,6 +1074,8 @@ impl Compiler {
                         Expr::ArrayVar(rest.to_string())
                     } else if let Some(rest) = vn.strip_prefix('%') {
                         Expr::HashVar(rest.to_string())
+                    } else if let Some(rest) = vn.strip_prefix('&') {
+                        Expr::CodeVar(rest.to_string())
                     } else {
                         Expr::Var(vn.clone())
                     };
@@ -1061,7 +1085,7 @@ impl Compiler {
                 };
                 let start = self.code.ops.len();
                 match target {
-                    Expr::Var(var_name) => {
+                    Expr::Var(var_name) | Expr::CodeVar(var_name) => {
                         if seen_slurpy {
                             let nil_idx = self.code.add_constant(Value::NIL);
                             self.code.emit(OpCode::LoadConst(nil_idx));
@@ -1076,7 +1100,20 @@ impl Compiler {
                                 is_positional: true,
                             });
                         }
-                        self.emit_assign_local_or_name(var_name);
+                        if matches!(target, Expr::CodeVar(_)) {
+                            let name = format!("&{var_name}");
+                            // The value is an element of the list, so nothing
+                            // is known of it here.
+                            let item = Expr::Var(snap_name.clone());
+                            self.emit_code_var_check(
+                                &name,
+                                &item,
+                                crate::opcode::CodeVarStore::Assign,
+                            );
+                            self.emit_assign_local_or_name(&name);
+                        } else {
+                            self.emit_assign_local_or_name(var_name);
+                        }
                         self.code.emit(OpCode::Pop);
                         offset += 1;
                     }
@@ -1280,6 +1317,8 @@ impl Compiler {
                             Expr::ArrayVar(rest.to_string())
                         } else if let Some(rest) = vn.strip_prefix('%') {
                             Expr::HashVar(rest.to_string())
+                        } else if let Some(rest) = vn.strip_prefix('&') {
+                            Expr::CodeVar(rest.to_string())
                         } else {
                             Expr::Var(vn.clone())
                         }

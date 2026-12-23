@@ -216,12 +216,9 @@ impl Interpreter {
         let cell_val = attributes.promote_attr_to_rw_result(key.as_str());
         // A typed attribute's constraint travels with the cell, so a write
         // through the returned container type-checks exactly like `$obj.v = x`.
-        if !already_cell
-            && let ValueView::ContainerRef(cell) = cell_val.view()
-            && let Some(tc) = self.attr_container_type_constraint(class_name.as_str(), attr)
-            && !matches!(tc.as_str(), "Mu" | "Any")
-        {
-            crate::value::register_container_constraint(&cell, &tc);
+        if !already_cell && let ValueView::ContainerRef(cell) = cell_val.view() {
+            let tc = self.attr_container_type_constraint(class_name.as_str(), attr);
+            self.register_attr_cell_constraint(&cell, class_name.as_str(), attr, tc.as_deref());
         }
         // So does its `is default`: a `Nil` stored through the container
         // resets to it (#18755). A per-owner copy is the owner's declaration.
@@ -232,6 +229,30 @@ impl Interpreter {
             self.register_attr_cell_default(&cell, &decl_class, attr);
         }
         Some(cell_val)
+    }
+
+    /// Give the cell promoted from `$!attr` of `class` the attribute's type
+    /// and `where` clause, and its name for the message of a refused store.
+    // Cost: O(m), m = classes in the MRO of `class`.
+    fn register_attr_cell_constraint(
+        &mut self,
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        class: &str,
+        attr: &str,
+        type_constraint: Option<&str>,
+    ) {
+        let ty = type_constraint.filter(|tc| !matches!(*tc, "Mu" | "Any"));
+        let name = || format!("$!{attr}");
+        if let Some((pred, scope)) = self.class_attr_where_constraint(class, attr, '$') {
+            let check = crate::value::CellWhere {
+                pred,
+                package: scope.package,
+                unit: scope.unit,
+            };
+            crate::value::register_container_where(cell, ty.unwrap_or("Any"), Some(&name()), check);
+        } else if let Some(ty) = ty {
+            crate::value::register_container_constraint_named(cell, ty, &name());
+        }
     }
 
     /// [`Self::try_promote_attr_container_named`] for a `self` that is a
@@ -273,7 +294,7 @@ impl Interpreter {
             if let Some(tc) = self.get_attr_type_constraint(&owner, attr)
                 && !matches!(tc.as_str(), "Mu" | "Any")
             {
-                crate::value::register_container_constraint(&cell, &tc);
+                crate::value::register_container_constraint_named(&cell, &tc, &format!("$!{attr}"));
             }
             // A role is no class, so its declaration is read directly
             // rather than up an MRO (`register_attr_cell_default`).
@@ -411,13 +432,13 @@ impl Interpreter {
         // A typed rw attribute's constraint travels with the cell, so a later
         // write through the container (`$ref = v`, `f() = v`) type-checks
         // exactly like `$obj.x = v` does.
-        if let ValueView::ContainerRef(cell) = cell_val.view()
-            && let Some(tc) = type_constraint.as_ref()
-            && !matches!(tc.as_str(), "Mu" | "Any")
-        {
-            crate::value::register_container_constraint(&cell, tc);
-        }
         if let ValueView::ContainerRef(cell) = cell_val.view() {
+            self.register_attr_cell_constraint(
+                &cell,
+                class_name,
+                method,
+                type_constraint.as_deref(),
+            );
             self.register_attr_cell_default(&cell, class_name, method);
         }
         if let Some(msg) = self.types.class_attribute_deprecated(class_name, method) {

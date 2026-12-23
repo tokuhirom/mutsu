@@ -146,6 +146,7 @@ impl Interpreter {
                         crate::value::register_container_where(
                             &copy,
                             &c.ty,
+                            c.assign_to.as_deref(),
                             c.where_check.as_deref().cloned().expect("where_check"),
                         );
                     }

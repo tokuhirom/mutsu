@@ -63,7 +63,7 @@ plan 14;
 # must NOT trip the not-found guard (regression: open.t/main.t).
 {
     lives-ok {
-        for (a => 1,) -> (:key(&*OPEN), :value($*PATH)) { my $x = $*PATH }
+        for ({ 2 } => 1,) -> (:key(&*OPEN), :value($*PATH)) { my $x = $*PATH }
     }, 'destructured dynamic-twigil signature param binds without throwing';
 }
 
