@@ -126,4 +126,14 @@ is @named.^name, 'Array[Str(Any)]', 'a variable names its element type in full';
     is omitted, 0, 'an omitted one is empty';
 }
 
+# An alias of a native type starts at zero, and unboxes like the type.
+{
+    my constant Alias = int64;
+    my class Aliased { has Alias $.i }
+    is Aliased.new.i, 0, 'an attribute of an aliased native type starts at zero';
+    is Aliased.bless.i, 0, 'and through bless';
+    is Aliased.new(i => 3).i, 3, 'it takes an integer';
+    dies-ok { Aliased.new(i => Int) }, 'and refuses a type object';
+}
+
 done-testing;

@@ -3,7 +3,7 @@ use Test;
 # A native variable stores the native value its initializer or assignment boxes
 # and refuses a value that boxes another kind (#23382).
 
-plan 33;
+plan 35;
 
 sub refusal(&code) { try code(); $! ?? $!.message !! 'nothing' }
 
@@ -87,3 +87,11 @@ $text = $both;
 is $text.raku, '"3"', 'str = IntStr, own frame';
 try $text = $int;
 is $!.message, 'This type cannot unbox to a native string: P6opaque, Int', 'str = Int, own frame';
+
+# what a raw routine returns is still in its container
+sub same($x is raw) is raw { $x }
+my $word = "a";
+my str $from-raw = same($word);
+is $from-raw, 'a', 'a str initialized with a container';
+my int $int-from-raw = same(my $ = 5);
+is $int-from-raw, 5, 'an int initialized with a container';
