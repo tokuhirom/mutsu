@@ -135,6 +135,19 @@ sub refused(&code, $message, $desc) {
     dies-ok { Aliased.new(i => Int) }, 'and refuses a type object';
 }
 
+# An assignment through an accessor converts as one inside the class does.
+{
+    my class Coerces { has Int() $.any is rw; has Int(Str) $.text is rw }
+    my $c = Coerces.new;
+    $c.any = "5";
+    isa-ok $c.any, Int, 'an accessor of a coercion type converts';
+    $c.text = "6";
+    isa-ok $c.text, Int, 'and one with a source type';
+    $c.any = "abc";
+    isa-ok $c.any, Failure, 'a failed conversion is stored as a Failure';
+    $c.any.so;
+}
+
 # The container a conversion makes keeps the attribute's `is default` value.
 {
     my class Defaults {

@@ -77,11 +77,27 @@ impl Interpreter {
             }
             return Ok(value);
         }
+        // A coercion type converts what is stored (`has Int() $.x is rw`). The
+        // Failure a conversion answers is stored as it is, as a variable of the
+        // type holds it.
+        let coerces =
+            attr_sigil == '$' && crate::runtime::types::is_coercion_constraint(&type_constraint);
+        if coerces && crate::runtime::types::is_failure_value(&value) {
+            return Ok(value);
+        }
         // The declaration recorded a lexical type by its storage name, so a
         // plain spelling is the package's type, whatever `my` type of that
         // spelling the storing scope declares (#23111).
         if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
+            let value = if coerces {
+                self.try_coerce_value_for_constraint(&type_constraint, value)?
+            } else {
+                value
+            };
+            if coerces && crate::runtime::types::is_failure_value(&value) {
+                return Ok(value);
+            }
             return self.check_attr_store_where(class_name, attr, attr_sigil, value);
         }
         let err = self.typecheck_assignment_failure(

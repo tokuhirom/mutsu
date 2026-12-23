@@ -61,6 +61,10 @@ impl Interpreter {
             let registry = self.types.registry();
             let mut found = None;
             for owner in mro.iter() {
+                // A class's own `only` method replaces the proto a role gave it.
+                if registry.declares_only_method_itself(*owner, method_sym) {
+                    break;
+                }
                 if let Some(f) = registry.method_entry_proto_sym(*owner, method_sym) {
                     found = Some((*owner, f));
                     break;

@@ -3,7 +3,7 @@ use Test;
 # A coercion into an enum that has no such value answers a Failure with an
 # X::Enum::NoValue, as calling the enum does (#23389).
 
-plan 14;
+plan 17;
 
 enum Num2 <A B>;
 enum Txt (:C("current row"), :D("x"));
@@ -57,4 +57,17 @@ sub is-no-value($failure, $type, $value, $what) {
     multi f(Num2(Int) $e) { 'enum' }
     multi f(Str $s) { 'text' }
     is f(7), 'enum', 'the candidate is the one of the coercion';
+}
+
+# A candidate is chosen by the type of the argument, whether or not the
+# conversion then works.
+{
+    my class Plain { }
+    multi number(Rat(Str) $r) { $r.^name }
+    multi number(Any $x) { 'any' }
+    is number('abc'), 'Failure', 'a conversion that answers a Failure';
+    is number('1.5'), 'Rat', 'and one that works';
+    multi plain(Plain(Str) $p) { 'plain' }
+    multi plain(Any $x) { 'any' }
+    dies-ok { plain('abc') }, 'an impossible conversion dies';
 }
