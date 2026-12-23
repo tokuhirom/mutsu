@@ -202,7 +202,8 @@ impl Interpreter {
     /// Make the class under construction inherit from `pun_name`, the pun of
     /// the plain role its header names with `is` (`class C is R`, #20633):
     /// the header's `R` parent becomes the pun class. A hidden role
-    /// (`role R is hidden`) hides its pun, and with it the pun's roles.
+    /// (`role R is hidden`; of a role group, the candidate the header selects)
+    /// hides its pun, and with it the pun's roles.
     // Cost: O(p), p = the class's header parents.
     pub(super) fn inherit_role_pun(
         &mut self,
@@ -210,6 +211,7 @@ impl Interpreter {
         parent: &str,
         resolved_parent: &str,
         pun_name: &str,
+        role_is_hidden: bool,
     ) {
         let parents = &mut cx.class_def.parents;
         if let Some(slot) = parents
@@ -220,12 +222,6 @@ impl Interpreter {
         } else if !parents.iter().any(|p| p == pun_name) {
             parents.push(pun_name.to_string());
         }
-        let role_is_hidden = plain_role_pun_source(pun_name).is_some_and(|role| {
-            self.types.registry()
-                .roles
-                .get(role)
-                .is_some_and(|role_def| role_def.is_hidden)
-        });
         if role_is_hidden {
             self.types.registry_mut()
                 .hidden_classes

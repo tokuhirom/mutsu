@@ -241,7 +241,13 @@ impl Interpreter {
                     && let Some(pun_name) =
                         self.inherited_role_pun(&resolved_parent_name, base_role_name, pre_args, &resolved)?
                 {
-                    self.inherit_role_pun(cx, parent, &resolved_parent_name, &pun_name);
+                    self.inherit_role_pun(
+                        cx,
+                        parent,
+                        &resolved_parent_name,
+                        &pun_name,
+                        resolved.0.is_hidden,
+                    );
                     continue;
                 }
                 self.compose_role_into_class(
