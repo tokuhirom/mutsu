@@ -870,11 +870,14 @@ pub(crate) struct ResolutionCaches {
     /// method)`, tagged with the registry write generation it was found under
     /// (`Interpreter::lookup_proto_method`).
     pub(crate) proto_method_lookup: rustc_hash::FxHashMap<(Symbol, Symbol), ProtoMethodFound>,
-    /// Whether a call of a method through the `proto` a class's MRO finds
-    /// may take the ordinary multi dispatch, by `(class, method)`, tagged
+    /// How a call of a method through the `proto` a class's MRO finds
+    /// proceeds, by `(class, method)`, tagged
     /// with the registry write generation it was decided under
-    /// (`Interpreter::proto_method_is_transparent`).
-    pub(crate) proto_method_transparent: rustc_hash::FxHashMap<(Symbol, Symbol), (u64, bool)>,
+    /// (`Interpreter::proto_method_call`).
+    pub(crate) proto_method_calls: rustc_hash::FxHashMap<
+        (Symbol, Symbol),
+        (u64, crate::runtime::proto_method_lookup::ProtoMethodCall),
+    >,
     /// The registry-and-core-tables half of the instance type-check memo's
     /// admission, by `(type spelling, :D admitted)`, valid for the registry
     /// write generation in the first field

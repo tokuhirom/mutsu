@@ -294,23 +294,7 @@ impl Interpreter {
             {
                 return Ok(enum_value);
             }
-            // Return a Failure wrapping X::Enum::NoValue (lazy exception, like Raku)
-            let value_str = first.to_string_value();
-            let msg = format!("No value '{}' found in enum {}", value_str, enum_name);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("message".to_string(), Value::str(msg));
-            attrs.insert(
-                "type".to_string(),
-                Value::package(Symbol::intern(enum_name)),
-            );
-            attrs.insert("value".to_string(), first);
-            let ex = Value::make_instance(crate::sym!("X::Enum::NoValue"), attrs);
-            let mut failure_attrs = std::collections::HashMap::new();
-            failure_attrs.insert("exception".to_string(), ex);
-            return Ok(Value::make_instance(
-                crate::sym!("Failure"),
-                failure_attrs,
-            ));
+            return Ok(enum_no_value_failure(enum_name, first));
         }
         // Calling a type with a written type name names a coercion type
         // (`Str(Any)`, `Child(Parent)`), even when the type declares `CALL-ME`
@@ -853,7 +837,31 @@ impl Interpreter {
         }
         // Skip the head and its `::` separator.
         let rest = Symbol::intern(&name[head.as_str().len() + 2..]);
-        Some(qualified(pkg, rest).as_str().to_string())
+        let real = qualified(pkg, rest);
+        if !pkg.as_str().contains('\0') && self.names_package_beside_alias(name_sym, real, head) {
+            return None;
+        }
+        Some(real.as_str().to_string())
+    }
+
+    /// Whether `name` names a declared package under `head`, or a member of
+    /// one, that its rewrite `real` through the alias `head` does not: a class
+    /// `D::JSON` imported as `JSON` leaves the module `JSON::Fast` its name
+    /// (#23391).
+    // Cost: O(d) package probes, d = depth of `name`.
+    fn names_package_beside_alias(&self, name: Symbol, real: Symbol, head: Symbol) -> bool {
+        use crate::qualified::package_parent;
+        let (mut written, mut rewritten) = (Some(name), Some(real));
+        while let (Some(w), Some(r)) = (written, rewritten) {
+            if w == head {
+                return false;
+            }
+            if self.is_declared_package(w.as_str()) {
+                return !self.is_declared_package(r.as_str());
+            }
+            (written, rewritten) = (package_parent(w), package_parent(r));
+        }
+        false
     }
 
     /// `pkg::short` where `pkg` is a package that resolves as a type only under
@@ -1260,4 +1268,26 @@ impl Interpreter {
         }
         None
     }
+}
+
+/// The `Failure` a coercion into the enum `enum_name` answers for a `value`
+/// none of its variants has (`E(7)`, `my E() $e = 7`).
+// Cost: O(n), n = length of the value's string form.
+pub(crate) fn enum_no_value_failure(enum_name: &str, value: Value) -> Value {
+    let msg = format!(
+        "No value '{}' found in enum {}",
+        value.to_string_value(),
+        enum_name
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg));
+    attrs.insert(
+        "type".to_string(),
+        Value::package(Symbol::intern(enum_name)),
+    );
+    attrs.insert("value".to_string(), value);
+    let ex = Value::make_instance(crate::sym!("X::Enum::NoValue"), attrs);
+    let mut failure_attrs = std::collections::HashMap::new();
+    failure_attrs.insert("exception".to_string(), ex);
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }

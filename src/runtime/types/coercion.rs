@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::builtins_operators_fallback::enum_no_value_failure;
 use crate::value::ValueView;
 use num_traits::ToPrimitive;
 
@@ -342,9 +343,10 @@ impl Interpreter {
             .as_deref()
             .and_then(|key| self.types.registry().enum_types.get(key).cloned());
         if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
-            && let Some(enum_value) = self.coerce_to_enum_variant(key, &variants, value.clone())
         {
-            return Ok(enum_value);
+            return Ok(self
+                .coerce_to_enum_variant(key, &variants, value.clone())
+                .unwrap_or_else(|| enum_no_value_failure(key, value)));
         }
         if base_target == "Hash"
             && let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value)

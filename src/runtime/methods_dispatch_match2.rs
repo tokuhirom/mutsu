@@ -220,7 +220,7 @@ impl Interpreter {
             return Ok(Value::truth(all));
         }
         let items = Self::value_to_list(&target);
-        self.reduce_items(callable, items)
+        self.reduce_list(callable, items)
     }
 
 
