@@ -929,6 +929,10 @@ pub(crate) struct ResolutionCaches {
     /// associative known, bit3 associative answer)`. Version 0 is "never
     /// computed" (table versions start at 1).
     pub(crate) user_subscript_routine_gate: std::cell::Cell<(u64, u8)>,
+    /// The function table's version, valid for the registry write generation it
+    /// was read under: `(generation, version)`, generation 0 for "never read"
+    /// (generations start at 1). See `Interpreter::functions_version_lock_free`.
+    pub(crate) functions_version_memo: std::cell::Cell<(u64, u64)>,
     /// Whether every user `postcircumfix:<[ ]>` routine in the function table
     /// rejects a plain built-in list by the nominal type of its first
     /// positional parameter, per list kind, valid for the table version it was
