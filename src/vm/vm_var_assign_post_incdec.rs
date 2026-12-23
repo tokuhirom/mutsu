@@ -306,6 +306,9 @@ impl Interpreter {
         return_new: bool,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional {
+            self.refuse_word_subscript_on_top(code, name_idx, slot)?;
+        }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // The variable's name as a `Symbol`, taken once from the chunk's
         // constant-symbol table rather than re-interned by each of the probes

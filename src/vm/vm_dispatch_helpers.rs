@@ -153,8 +153,8 @@ impl Interpreter {
         // identity, where two uninitialized `Any` scalars would wrongly match).
         if normalized_op == "=:=" || normalized_op == "!=:=" {
             let cell_result = match (left.view(), right.view()) {
-                (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => {
-                    Some(crate::gc::Gc::ptr_eq(&x, &y))
+                (ValueView::ContainerRef(_), ValueView::ContainerRef(_)) => {
+                    Some(Self::operands_are_one_container(&left, &right))
                 }
                 // A RakuAST node is an immutable reference object: a `my sub f is
                 // raw { $*CU }` hands back the dynamic variable's cell, which is

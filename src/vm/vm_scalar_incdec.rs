@@ -274,6 +274,15 @@ impl Interpreter {
             self.stack.push(k.result(old, new));
             return Ok(());
         }
+        if let Some((bare_name, depth)) = crate::compiler::Compiler::parse_callers_prefix(name) {
+            let cascade = crate::compiler::Compiler::callers_name_cascades(&bare_name);
+            let raw_val = loan_env!(self, get_callers_var(&bare_name, depth, cascade))?;
+            let old = Self::normalize_incdec_source(raw_val.into_deref());
+            let new = self.incdec_step(k, &old)?;
+            loan_env!(self, set_callers_var(&bare_name, depth, new.clone()))?;
+            self.stack.push(k.result(old, new));
+            return Ok(());
+        }
         // `++$n` on a read-only parameter (non-`is rw`/`is copy`) is an
         // X::Multi::NoMatch in Raku: the operator requires a mutable argument.
         self.check_named_incdec_readonly(code, name, name_sym, k.routine_name())?;

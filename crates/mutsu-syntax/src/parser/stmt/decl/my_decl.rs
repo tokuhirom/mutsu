@@ -82,8 +82,9 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
     // `my $x // 5`, `my $s ?? 1 !! 2`. Leave the statement to the expression
     // parser, which reads the declarator as a term, as it does inside parens.
     let after = rest.trim_start_matches([' ', '\t']);
+    // So does a comma, which makes the statement a list (`my $x, my $y`).
     if matches!(&stmt, Stmt::VarDecl { has_initializer: false, .. })
-        && infix_follows_declarator(after)
+        && (infix_follows_declarator(after) || ws(after)?.0.starts_with(','))
         // A leftward feed into the declaration stays a declaration statement.
         && !after.starts_with("<==")
     {

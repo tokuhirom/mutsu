@@ -1199,6 +1199,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod pseudo_stash_store;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;

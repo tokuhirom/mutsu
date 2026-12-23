@@ -146,9 +146,7 @@ impl Interpreter {
             let right = self
                 .call_site_source_cell(1)
                 .unwrap_or_else(|| right.unwrap_varref());
-            let same = crate::value::identity::container_identity_identical(
-                left, right,
-            );
+            let same = Self::operands_are_one_container(left, right);
             return Ok(Value::truth(same == (op == "=:=")));
         }
         if args.len() == 2

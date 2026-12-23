@@ -56,6 +56,7 @@ mod caller_implicit_bind;
 mod caller_frame_flush;
 mod runtime_caller_env;
 mod runtime_callers_var;
+mod caller_var_store;
 mod caller_outer_lookup;
 mod caller_scope_routines;
 pub(crate) mod runtime_class_query;

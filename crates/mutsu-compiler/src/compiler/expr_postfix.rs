@@ -53,6 +53,8 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        let scope_target = self.scope_name_step_target(expr);
+        let expr = scope_target.as_ref().unwrap_or(expr);
         if let Some(var) = Self::temp_call_var(expr) {
             // `(temp $c)++`: `temp $c` temporizes `$c` (saved for restoration at
             // scope exit) and yields it as an lvalue, so `++` post-increments the
@@ -164,6 +166,8 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        let scope_target = self.scope_name_step_target(expr);
+        let expr = scope_target.as_ref().unwrap_or(expr);
         if let Some(var) = Self::temp_call_var(expr) {
             // `(temp $c)--`: temporize `$c` then post-decrement it (see the
             // `(temp $c)++` case above).

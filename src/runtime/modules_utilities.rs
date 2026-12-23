@@ -22,6 +22,7 @@ pub(crate) mod world_decl_lock;
 pub(crate) mod stack_id;
 pub(crate) mod unbounded_range;
 mod undeclared_names;
+pub(crate) mod dynamic_postdeclaration;
 pub(crate) mod experimental_pragma;
 pub(crate) mod undeclared_routines;
 mod unicode;

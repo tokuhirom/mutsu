@@ -184,6 +184,12 @@ impl Compiler {
         } else {
             parts
         };
+        // `for @CALLER::d` aliases the caller's elements (#23397).
+        let caller_elements = super::pseudo_stash_store::caller_variable_as_subscript(parts.iterable);
+        let parts = match &caller_elements {
+            Some(iterable) => ForParts { iterable, ..parts },
+            None => parts,
+        };
         // `for (my $q = 7) {...}` loops over the declared variable itself.
         let declared;
         let parts = if let Some((decl, name)) = Self::for_declared_scalar_source(parts.iterable) {

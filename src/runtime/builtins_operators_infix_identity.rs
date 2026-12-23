@@ -22,7 +22,7 @@ impl Interpreter {
         let sources = self.dispatch.pending_call_arg_sources()?;
         if let (Some(left), Some(right)) =
             (self.call_site_source_cell(0), self.call_site_source_cell(1))
-            && crate::value::identity::container_identity_identical(left, right)
+            && Self::operands_are_one_container(left, right)
         {
             return Some(true);
         }

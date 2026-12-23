@@ -1962,6 +1962,19 @@ impl Interpreter {
         }
     }
 
+    /// `=:=` of two operands that arrived as values: the same container, a
+    /// binding cell standing for the one it is bound to. A container is never
+    /// a plain value.
+    // Cost: O(c), c = binding cells chained in front of the value cells.
+    pub(crate) fn operands_are_one_container(left: &Value, right: &Value) -> bool {
+        match (left.view(), right.view()) {
+            (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) => {
+                crate::gc::Gc::ptr_eq(&Self::value_cell_of(&x), &Self::value_cell_of(&y))
+            }
+            _ => crate::value::identity::container_identity_identical(left, right),
+        }
+    }
+
     pub(super) fn box_captured_lexicals(
         &mut self,
         code: &CompiledCode,

@@ -4035,6 +4035,9 @@ impl Interpreter {
         inner_positional: bool,
         target_slot: Option<u32>,
     ) -> Result<(), RuntimeError> {
+        if inner_positional {
+            self.refuse_word_subscript_on_top(code, name_idx, target_slot)?;
+        }
         // A target variable still holding a deferred vivification token has no
         // container at either level yet; walk-create the whole chain instead of
         // resolving the token to `Any` and dropping the write.
@@ -5722,6 +5725,9 @@ impl Interpreter {
             ValueView::Array(arr, _) => arr.items().iter().map(|v| v.truthy()).collect(),
             _ => Vec::new(),
         };
+        if flags_for_token.first() == Some(&true) {
+            self.refuse_word_subscript_on_top(code, name_idx, target_slot)?;
+        }
         if !flags_for_token.is_empty()
             && let Some(result) =
                 self.try_deferred_token_index_assign(code, name_idx, &flags_for_token)
