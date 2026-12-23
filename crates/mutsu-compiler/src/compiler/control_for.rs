@@ -120,6 +120,27 @@ impl Compiler {
         matches!(dim, Expr::Whatever | Expr::ArrayLiteral(_)) || Self::for_index_is_slice(dim)
     }
 
+    /// The declaration and the name of the scalar that a loop's source declares
+    /// (`for (my $q = 7) {...}`, `for my $ = 7 {...}`): the loop's one item is
+    /// that variable's container.
+    // Cost: O(p), p = the parentheses around the source.
+    fn for_declared_scalar_source(iterable: &Expr) -> Option<(&Stmt, &String)> {
+        let Expr::DoStmt(stmt) = iterable.peel_parens() else {
+            return None;
+        };
+        match stmt.as_ref() {
+            Stmt::VarDecl {
+                name,
+                is_state: false,
+                is_our: false,
+                constant: None,
+                bind: None,
+                ..
+            } if !name.starts_with(['@', '%', '&']) => Some((stmt.as_ref(), name)),
+            _ => None,
+        }
+    }
+
     /// Compile a `for` construct in either position.
     ///
     /// Statement callers must have run the statement-level source desugars
@@ -134,6 +155,18 @@ impl Compiler {
             rewritten = body;
             ForParts {
                 body: &rewritten,
+                ..parts
+            }
+        } else {
+            parts
+        };
+        // `for (my $q = 7) {...}` loops over the declared variable itself.
+        let declared;
+        let parts = if let Some((decl, name)) = Self::for_declared_scalar_source(parts.iterable) {
+            self.compile_stmt(decl);
+            declared = Expr::Var(name.clone());
+            ForParts {
+                iterable: &declared,
                 ..parts
             }
         } else {

@@ -1,6 +1,6 @@
 use Test;
 
-plan 8;
+plan 12;
 
 # An inline declaration inside a list literal denotes the freshly-declared
 # variable's own container, so a subscript store through the list writes
@@ -30,6 +30,24 @@ plan 8;
 {
     (my $w)[0] = 42;
     is $w, 42, 'an uninitialized inline declaration is still writable';
+}
+
+{
+    my @called;
+    sub f($n) { @called.push($n); $n }
+    my $x = 1;
+    (f(1), $x, f(2))[1] = 5;
+    is $x, 5, 'a variable among calls is written';
+    is-deeply @called, [1, 2], 'and the calls around it still run';
+}
+
+{
+    (my $x = 1, 7, my $y = 2)[0, 2] = 8, 9;
+    is "$x $y", '8 9', 'a slice writes the variables it declares';
+    my $p;
+    my $q = 0;
+    ($p, $q++)[0,] = 4,;
+    is "$p $q", '4 1', 'a slice runs the elements it does not write';
 }
 
 # What must keep failing: a genuine literal element still refuses the store.
