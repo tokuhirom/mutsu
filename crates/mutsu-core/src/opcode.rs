@@ -2,7 +2,7 @@ pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
 mod capture_free_closure;
-mod compound_store_sites;
+pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod named_fast;
