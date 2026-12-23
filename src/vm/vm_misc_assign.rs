@@ -1385,6 +1385,11 @@ impl Interpreter {
             && Self::is_dollar_variable_name(&source_name)
             && slot_hint.is_some_and(|hint| code.locals.get(hint as usize) == Some(&source_name))
             && crate::vm::vm_run_loop::topic_holds_scalar(&inner)
+            // An `is Array` / `is Hash` instance is itemized by the value the
+            // routine returns, not by its cell.
+            && !crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&inner)
+            // The caller's `use fatal` check looks at the value itself.
+            && !(self.module.lexical_fatal_mode && Self::is_failure_value(&inner))
         {
             let cell = self.capture_rw_arg_cell(code, &source_name, inner, slot_hint);
             self.register_slot_cell_constraint(code, slot_hint, &cell, &source_name);

@@ -3,7 +3,7 @@ use Test;
 # An instance of `class A is Array[Int]` checks its elements as the
 # parameterized parent does, and is a Positional[Int] (#23265).
 
-plan 34;
+plan 41;
 
 class Ints is Array[Int] { }
 class SubInts is Ints { }
@@ -69,3 +69,22 @@ throws-like { my $i = Ints.new(1, 2); $i[* - 1] := 5 }, X::Bind::Slice,
     'a bind to a Whatever index names the class', message => 'Cannot bind to Ints slice';
 throws-like { my @a = 1, 2; @a[* - 1] := 5 }, X::Bind::Slice,
     'and Array for a plain array', message => 'Cannot bind to Array slice';
+
+# Assigning to an @ or % variable of the class stores into its instance.
+{
+    my @a is Ints = 1, 2;
+    is @a.WHAT.raku, 'Ints', 'a variable of the class holds an instance';
+    @a = 3, 4, 5;
+    is @a.WHAT.raku, 'Ints', 'and keeps it when it is assigned to';
+    is @a.elems, 3, 'with the new elements';
+    throws-like { @a = 1, 'x' }, X::TypeCheck::Assignment, 'which are checked',
+        message => /'expected Int but got Str'/;
+    my @p is Plain = 1;
+    @p = 2, 3;
+    is @p.WHAT.raku, 'Plain', 'the same for an unparameterized parent';
+    my %h is Counts = a => 1;
+    %h = b => 2;
+    is-deeply %h<b>, 2, 'a hash variable of a class';
+    throws-like { %h = b => 'x' }, X::TypeCheck::Assignment, 'checks its values',
+        message => /'expected Int but got Str'/;
+}

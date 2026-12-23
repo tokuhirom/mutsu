@@ -250,12 +250,13 @@ impl Interpreter {
     }
 
     /// Whether the type object serves the element store itself: a type with
-    /// its own `ASSIGN-POS`/`ASSIGN-KEY`, or a mutable quant hash.
+    /// its own `ASSIGN-POS`, `ASSIGN-KEY` or `BIND-KEY`, or a mutable quant hash.
     // Cost: O(1) amortized (a memoized method lookup).
     fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
         let base = type_name.split('[').next().unwrap_or(type_name);
         MUTABLE_QUANT_HASHES.contains(&base)
             || self.has_user_method(type_name, store_protocol(positional))
+            || (!positional && self.has_user_method(type_name, "BIND-KEY"))
     }
 
     /// The container a store through the type object `type_name` makes, and

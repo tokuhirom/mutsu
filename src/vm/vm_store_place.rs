@@ -478,7 +478,17 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        self.vivify_typed_scalar_at_top(code, name_idx, target_slot, is_positional)?;
+        // `$s[0] := v` is the type object's own `BIND-POS`, which vivifies
+        // nothing.
+        let binds_position = is_positional
+            && self
+                .stack
+                .iter()
+                .nth_back(1)
+                .is_some_and(Self::is_bind_index_value);
+        if !binds_position {
+            self.vivify_typed_scalar_at_top(code, name_idx, target_slot, is_positional)?;
+        }
         // The value of an element bind is what was bound (#18260).
         let bound = self.nested_bind_expression_value(1);
         // A private aggregate attribute's slot is refreshed from the cell and
