@@ -7,3 +7,7 @@
   keys and values checked and coerced as in any other declaration (#23288).
 - A hash with `is default` that a closure captures keeps the default when the
   whole hash is assigned (#23288).
+- Anonymous containers of one expression no longer share a default or their
+  elements: in `(my % is default(42) = o => 768), (my % is default(Nil))` the
+  second hash is empty, and each of `(my @ is default(3)), (my @ is default(4) = 1, 2)`
+  keeps its own default.
