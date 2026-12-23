@@ -831,6 +831,7 @@ mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;
+mod vm_spec_closure;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
 pub(crate) use vm_spec_sub::SubSpec;

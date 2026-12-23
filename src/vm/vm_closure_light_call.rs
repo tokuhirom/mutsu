@@ -44,6 +44,7 @@
 //! takes the untyped entry.
 
 use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
+use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
 use crate::value::LightCallLegacy;
@@ -513,6 +514,23 @@ impl Interpreter {
         self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
 
+        // The specializing tier's body, when the closure has one (ADR-23196
+        // C2): before there is a frame, or inside it for a body that calls.
+        // A run it stopped continues in the frame below.
+        let params = shape.params as usize;
+        let spec = self.try_closure_spec(data, cc, params, compiled_fns, false);
+        let mut spec_resume = None;
+        let mut spec_framed = false;
+        match spec {
+            ClosureSpec::Done(result) => {
+                self.locals.pop_frame(locals_base);
+                return self.check_light_return(data, result);
+            }
+            ClosureSpec::Stopped(resume) => spec_resume = Some(resume),
+            ClosureSpec::NeedsFrame => spec_framed = true,
+            ClosureSpec::Declined => {}
+        }
+
         // A body with a `my` gets what a light routine call gives its own
         // (`call_compiled_function_positional_light`): an env tier the
         // declaration's by-name clears stay in, a readonly scope that journals
@@ -553,10 +571,22 @@ impl Interpreter {
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut ip = 0;
+            if spec_framed {
+                match self.try_closure_spec(data, cc, params, compiled_fns, true) {
+                    ClosureSpec::Done(result) => {
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                    ClosureSpec::Stopped(resume) => spec_resume = Some(resume),
+                    ClosureSpec::NeedsFrame | ClosureSpec::Declined => {}
+                }
+            }
+            let resumed = spec_resume.is_some();
+            let mut ip = super::vm_spec_run::apply_spec_resume(self, cc, spec_resume.take());
             let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
             while ip < cc.ops.len() {
                 let step = if ip == 0
+                    && !resumed
                     && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
                 {
                     ip = cc.ops.len();
@@ -600,8 +630,17 @@ impl Interpreter {
             saved_line,
             entry_given_depth,
         );
-        // The return spec `closure_light_admits` let through, checked as the
-        // untyped entry's finalizer checks it, once the caller's state is back.
+        self.check_light_return(data, result)
+    }
+
+    /// The return spec `closure_light_admits` let through, checked as the
+    /// untyped entry's finalizer checks it, once the caller's state is back.
+    // Cost: O(1), an env probe, plus the check of a spec there is.
+    fn check_light_return(
+        &mut self,
+        data: &crate::value::SubData,
+        result: Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
             Some(spec) => match self.light_return_spec(spec) {
                 Some(spec) => self.finalize_return_with_known_spec(result, spec, false, None),
