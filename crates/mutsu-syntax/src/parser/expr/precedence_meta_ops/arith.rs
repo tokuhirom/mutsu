@@ -85,10 +85,9 @@ pub(super) fn try_bracket_op_at_level(
     level: &OpPrecedence,
 ) -> Option<(String, String, usize)> {
     // Try R[op], Z[op], X[op]
-    // Skip Z/X meta-ops — they need list-infix comma handling
+    // Skip the list infixes (`Z`, `X`, `RZ+`) — they need list-infix comma handling
     if let Some((meta, op, len)) = parse_meta_op(input)
-        && meta != "Z"
-        && meta != "X"
+        && !crate::rakuast::list_infix::is_list_infix_meta(&meta, &op)
     {
         let full_op = format!("{}{}", meta, op);
         if std::mem::discriminant(&classify_base_op(&full_op)) == std::mem::discriminant(level) {
@@ -107,7 +106,9 @@ pub(super) fn try_bracket_op_at_level(
                     return Some((String::new(), op.clone(), *len));
                 }
             }
-            BracketInfix::MetaOp(meta, op, len) if meta != "Z" && meta != "X" => {
+            BracketInfix::MetaOp(meta, op, len)
+                if !crate::rakuast::list_infix::is_list_infix_meta(meta, op) =>
+            {
                 let full_op = format!("{}{}", meta, op);
                 if std::mem::discriminant(&classify_base_op(&full_op))
                     == std::mem::discriminant(level)

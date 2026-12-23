@@ -3551,6 +3551,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::MarkValuesReadContext => {
+                self.mark_values_read();
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::MarkLvalueInvocantRefContext(method_name_idx) => {
                 // ADR-0067's E6 producer: only a raw-invocant callee can consume
                 // the container this asks for, so ask slice 3a's filter first.
@@ -4413,6 +4418,17 @@ impl Interpreter {
             OpCode::Dup => {
                 let val = self.stack.last().unwrap().clone();
                 self.stack.push(val);
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::ReplaceBelow(n) => {
+                let value = self.stack.pop();
+                let entry = self.stack.iter_mut().nth_back(*n as usize - 1);
+                if let (Some(value), Some(entry)) = (value, entry)
+                    && !entry.is_container_ref()
+                {
+                    *entry = value;
+                }
                 *ip += 1;
             }
             // Cost: see `Interpreter::list_assign_source`.

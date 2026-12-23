@@ -863,6 +863,11 @@ impl Interpreter {
                 return Ok(());
             }
 
+            let front = self.light_map_front(&data, arity, &mut src, slot, out)?;
+            let Some(start) = front else {
+                return Ok(());
+            };
+
             // Compile once, reuse VM for every iteration (and reuse a cached
             // compile across repeated calls to this same closure literal —
             // see `compile_loop_block_cached`). `return` inside this block
@@ -952,7 +957,7 @@ impl Interpreter {
                 let mut light = (topic_slot.is_none() && !has_next_phaser)
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
-                let mut i = 0usize;
+                let mut i = start;
                 let mut by_last = false;
                 // Parameters the body reads only through its slots (#22907):
                 // seeded there instead of bound in the env by name.

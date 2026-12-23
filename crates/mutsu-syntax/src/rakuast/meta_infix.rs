@@ -89,7 +89,7 @@ fn meta_of(class: RakuAstClass) -> Option<&'static str> {
 /// `==` for the `!==` of `R!==`, `X` over `==` for `RX==`), or `None` when `op`
 /// is an infix of its own (`!=`, `Z`, a user's `Xyz`).
 // Cost: O(k), k = length of `op`.
-fn nested_meta(op: &str) -> Option<(&'static str, &str)> {
+pub(super) fn nested_meta(op: &str) -> Option<(&'static str, &str)> {
     if crate::core_infix_names::rakudo_declares_infix(op) {
         return None;
     }

@@ -496,7 +496,13 @@ impl Interpreter {
             && !constraint.is_empty()
             && constraint.starts_with(char::is_uppercase)
         {
-            for value in map.values() {
+            // A `Nil` is what the hash's own containers reset to, the type
+            // object of the value type (#23288).
+            let nil_value = self.nominal_element_type_object(constraint);
+            for value in map.values_mut() {
+                if value.deref_container().is_nil() {
+                    *value = nil_value.clone();
+                }
                 if !self.declared_type_accepts(constraint, value)? {
                     return Err(self.typecheck_assignment_failure(constraint, value, None));
                 }

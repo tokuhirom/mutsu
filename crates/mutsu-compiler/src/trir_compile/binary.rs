@@ -64,6 +64,10 @@ impl TrirCompiler<'_> {
         if matches!(op, TokenKind::AndAnd | TokenKind::OrOr) {
             return self.compile_short_circuit(*op == TokenKind::AndAnd, left, right);
         }
+        if crate::compiler::late_writes::has_late_write(&[left, right]) {
+            self.note_decline(|| format!("the right operand of {op:?} writes the left one"));
+            return None;
+        }
         // `=:=` between two operands that are never containers (a zen
         // slice, a literal, `True`/`False`) is object identity: the bytecode
         // compiler's `ContainerEq(0)` (ADR-20992 B.6). Any operand that names
