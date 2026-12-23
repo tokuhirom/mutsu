@@ -20,7 +20,7 @@ use crate::ast::ParamDef;
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
-const SNAPSHOT: &str = include_str!("../builtins/rakudo_method_candidates.txt");
+const SNAPSHOT: &str = mutsu_core::rakudo_data::METHOD_CANDIDATES;
 
 /// Marks a synthetic built-in candidate in [`MethodDef::role_origin`].
 const BUILTIN_MARK: &str = "\0builtin-candidate";

@@ -13,7 +13,9 @@ pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
 /// Whether a default-order sort over `items` must leave the pure
 /// [`compare_values`] fast path: an object element may define its own
 /// `Str`/`Stringy`, an element is a `Proxy` whose `FETCH` must run before
-/// comparison, or an undefined element compares with a warning (see `sort_items_generic`). Pure layers decline and let the
+/// comparison, an undefined element compares with a warning (see
+/// `sort_items_generic`), or an element is a List whose elements still have
+/// to be pulled. Pure layers decline and let the
 /// interpreter decide.
 // Cost: O(e), e = elements (one tag probe each).
 pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>) -> bool {
@@ -23,6 +25,7 @@ pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>)
             || value.is_package_value()
             || value.is_nil()
             || matches!(value.view(), ValueView::Instance { .. })
+            || value.holds_unread_list()
     })
 }
 

@@ -115,6 +115,16 @@ impl<'a> RakudoInstanceEqv<'a> {
 }
 
 impl EqvInstanceHook for RakudoInstanceEqv<'_> {
+    // Cost: the pull of the list.
+    fn reify_list(&mut self, list: &Value) {
+        if self.error.is_none()
+            && let ValueView::Seq(body) = list.view()
+            && let Err(err) = self.interp.reify_seq_body(&body)
+        {
+            self.error = Some(err);
+        }
+    }
+
     // Only a multi dispatcher's `.raku` is compared: it is its proto's, which
     // spells neither an id nor a package, so two dispatchers reached from
     // different packages are `eqv` when their protos read the same. A plain

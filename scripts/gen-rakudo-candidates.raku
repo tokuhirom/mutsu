@@ -13,7 +13,7 @@
 # (a multi method contributes one row per candidate, an `only` method one).
 # `signature` is `Signature.raku` as Rakudo prints it. Regenerate with
 #
-#   raku scripts/gen-rakudo-candidates.raku > src/builtins/rakudo_candidates.txt
+#   raku scripts/gen-rakudo-candidates.raku > crates/mutsu-core/src/rakudo_data/rakudo_candidates.txt
 #
 # whenever the vendored Rakudo moves.
 
@@ -39,7 +39,7 @@ for CORE::.keys.sort -> $k {
     emit(('sub', $k.substr(1)), $r);
 }
 
-my $tables = $*PROGRAM.parent.parent.add('src/builtins/rakudo_method_tables.txt');
+my $tables = $*PROGRAM.parent.parent.add('crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt');
 my @owners = $tables.lines.grep(*.starts-with('declared' ~ "\t")).map(*.split("\t")[1]).unique.sort;
 for @owners -> $owner {
     my $type := try ::($owner);

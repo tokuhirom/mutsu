@@ -165,9 +165,18 @@ pub(crate) struct CalleeArgsUsage {
     pub(crate) skip_constraint_recheck: bool,
     /// Where the bind reads the caller's argument-source names from.
     pub(crate) arg_sources: ArgSourcesFrom,
-    /// The call passes only values without a container
+    /// The arguments that are values without a container
     /// ([`StaticCallSite::bare_args`](crate::runtime::StaticCallSite)).
-    pub(crate) bare_args: bool,
+    pub(crate) bare_args: crate::opcode::BareArgs,
+}
+
+/// Put each value of a `*%x` that is in no container in a read-only cell, so
+/// that the body cannot assign it, as rakudo binds a bare value (#23158).
+// Cost: O(n), n = entries.
+pub(crate) fn bare_named_values(items: &mut ValueMap) {
+    for value in items.values_mut() {
+        *value = Value::bound_element(std::mem::replace(value, Value::NIL));
+    }
 }
 
 /// Where a bind reads the caller's argument-source names (the variable each
@@ -203,7 +212,7 @@ struct FunctionBindingOptions<'a> {
     /// See [`CalleeArgsUsage::arg_sources`].
     arg_sources: ArgSourcesFrom,
     /// See [`CalleeArgsUsage::bare_args`].
-    bare_args: bool,
+    bare_args: crate::opcode::BareArgs,
 }
 
 
@@ -1019,7 +1028,7 @@ impl Interpreter {
                 caller_topic_readonly: false,
                 skip_constraint_recheck: false,
                 arg_sources: ArgSourcesFrom::Pending,
-                bare_args: false,
+                bare_args: crate::opcode::BareArgs::NONE,
             },
             &[],
             &[],
@@ -1653,7 +1662,15 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::array(positional_args[positional_idx..].to_vec()),
+                    Value::array(if bare_args.positional {
+                        positional_args[positional_idx..]
+                            .iter()
+                            .cloned()
+                            .map(Value::bound_element)
+                            .collect()
+                    } else {
+                        positional_args[positional_idx..].to_vec()
+                    }),
                 );
             }
             // An implicit placeholder signature has a named slurpy only when
@@ -1691,6 +1708,9 @@ impl Interpreter {
                     if !consumed_named.contains(&key) {
                         leftover_named.insert(key, val);
                     }
+                }
+                if bare_args.named {
+                    bare_named_values(&mut leftover_named);
                 }
                 self.env
                     .insert("%_".to_string(), Value::hash_bare_values(leftover_named));
@@ -1790,7 +1810,16 @@ impl Interpreter {
                 // borrow; `None` for every other shape (→ plain Array as before).
                 let single_seq = if remaining_positional.len() == 1 {
                     match unwrap_varref_value(remaining_positional[0].clone()).view() {
-                        ValueView::Seq(arr) => Some(arr.clone()),
+                        // A List view (`$seq.list`) is a List argument.
+                        ValueView::Seq(arr)
+                            if pd.sigilless
+                                || !matches!(
+                                    arr.view(),
+                                    crate::value::SeqView::List | crate::value::SeqView::ItemList
+                                ) =>
+                        {
+                            Some(arr.clone())
+                        }
                         _ => None,
                     }
                 } else {
@@ -2216,6 +2245,9 @@ impl Interpreter {
                             hash_items.insert(k.clone(), kept);
                         }
                     }
+                    if bare_args.named && pd.elems_exposed {
+                        bare_named_values(&mut hash_items);
+                    }
                     let mut slurpy_value = Value::hash_bare_values(hash_items);
                     // `*%h is copy` owns a fresh Hash of element containers,
                     // like any other `%` copy (`Value::into_param_copy`).
@@ -2625,7 +2657,7 @@ impl Interpreter {
                             &lazy_slots,
                             true,
                         )
-                    } else if bare_args && pd.elems_exposed {
+                    } else if bare_args.positional && pd.elems_exposed {
                         // No argument has a container, and the body may
                         // observe that (#23118).
                         Value::real_array(

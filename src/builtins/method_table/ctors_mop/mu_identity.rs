@@ -260,6 +260,16 @@ fn clone(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>>
         | ValueView::ValuePair(..) => {
             crate::builtins::method_table::collection_clone::container_clone(target).map(Ok)
         }
+        // A List view of a Seq (`$seq.list`) clones as a List: its elements
+        // never change, so the copy shares them.
+        ValueView::Seq(items)
+            if matches!(
+                items.view(),
+                crate::value::SeqView::List | crate::value::SeqView::ItemList
+            ) =>
+        {
+            Some(Ok(target.clone()))
+        }
         ValueView::Seq(items) => Some(Ok(Value::seq(items.to_vec()))),
         // A RakuAST node is copied; its children are shared.
         ValueView::RakuAst(node) => Some(Ok(Value::rakuast(Box::new(node.clone())))),

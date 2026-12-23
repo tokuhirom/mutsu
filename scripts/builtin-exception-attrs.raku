@@ -1,9 +1,9 @@
 #!/usr/bin/env raku
-# Regenerates src/runtime/builtin_exception_attrs.tsv: the attributes each of
+# Regenerates crates/mutsu-core/src/rakudo_data/builtin_exception_attrs.tsv: the attributes each of
 # rakudo's built-in exception classes (`Exception`, `X::*`, `CX::*`) declares
 # itself (`.^attributes(:local)`), in declaration order.
 #
-#   raku scripts/builtin-exception-attrs.raku > src/runtime/builtin_exception_attrs.tsv
+#   raku scripts/builtin-exception-attrs.raku > crates/mutsu-core/src/rakudo_data/builtin_exception_attrs.tsv
 #
 # One row per attribute that construction binds (an accessor or `is built`):
 # `Class<TAB>sigil<TAB>name<TAB>public<TAB>default<TAB>build`, where `public`

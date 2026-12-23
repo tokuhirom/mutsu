@@ -1791,13 +1791,14 @@ impl Interpreter {
             // promoted them (`vm_method_named_slurpy`).
             if pd.is_some_and(crate::vm::vm_method_named_slurpy::method_named_slurpy_light) {
                 named_slurpy_bind = Some(param_values.len());
+                let mut entries = Self::method_named_slurpy_entries(&method_def.param_defs, &args);
+                if self.dispatch.call_site_bare_args.named && pd.is_some_and(|pd| pd.elems_exposed)
+                {
+                    crate::runtime::types::bare_named_values(&mut entries);
+                }
                 param_values.push_at(
                     idx,
-                    (
-                        binding_name,
-                        binding_sym,
-                        Self::implicit_method_named_slurpy(&method_def.param_defs, &args),
-                    ),
+                    (binding_name, binding_sym, Value::hash_bare_values(entries)),
                 );
                 continue;
             }

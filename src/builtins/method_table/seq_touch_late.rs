@@ -95,6 +95,7 @@ pub(super) fn list(
     }
     if body.is_map_grep_source() && body.is_empty() {
         body.mark_cache_requested();
+        crate::value::live_lists::register(body);
         return Some(Ok(Value::seq_list_view(body)));
     }
     if body.has_deferred_source() {
@@ -176,25 +177,32 @@ pub(super) fn pos_gather(
     body.is_gather_source().then(|| Ok(target.clone()))
 }
 
-/// `.List` (and Rakudo's `Seq.values`, which is `.list`) on a gather: a List
-/// that keeps pulling its coroutine (ADR-11678 §2.4). A cached gather
+/// `.List` (and Rakudo's `Seq.values`, which is `.list`) on a gather or a
+/// not-yet-run `.map`/`.grep`: a List that keeps pulling its source
+/// (ADR-11678 §2.4, #23156). A cached one
 /// (`.cache`, a subscript, `?`) stays readable: its List is a List view over
 /// the same core, which keeps pulling as it is read. A List view is already
 /// that List (an outer dispatch layer converted it).
 // Cost: O(1).
-pub(super) fn list_gather(
+pub(super) fn list_view(
     _: &mut Interpreter,
     target: &Value,
     body: &Arc<SeqBody>,
     _: &TouchCtx,
 ) -> Option<Result<Value, RuntimeError>> {
-    if let Some(view) = body.take_gather_as_list() {
+    if let Some(view) = body
+        .take_gather_as_list()
+        .or_else(|| body.take_map_grep_as_list())
+    {
         return Some(Ok(Value::seq_body(view)));
     }
-    if body.is_gather_source() && body.is_cached() {
+    if (body.is_gather_source() || body.is_map_grep_source()) && body.is_cached() {
         return Some(Ok(match body.view() {
             crate::value::SeqView::List | crate::value::SeqView::ItemList => target.clone(),
-            _ => Value::seq_body(body.as_list_view()),
+            _ => {
+                crate::value::live_lists::register(body);
+                Value::seq_body(body.as_list_view())
+            }
         }));
     }
     None

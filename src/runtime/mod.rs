@@ -1828,9 +1828,9 @@ pub(crate) struct StaticCallSite {
     /// The call's result is a positional argument of the enclosing call
     /// ([`crate::opcode::StaticArgTypes::owed_arg_result`], ADR-20111).
     pub(crate) owed_arg_result: bool,
-    /// Every argument is a value without a container
+    /// The arguments that are values without a container
     /// ([`crate::opcode::StaticArgTypes::with_bare_args`], #23118).
-    pub(crate) bare_args: bool,
+    pub(crate) bare_args: crate::opcode::BareArgs,
 }
 
 impl StaticCallSite {
@@ -1869,7 +1869,7 @@ impl StaticCallSite {
             value_only_result: false,
             owed_arg_result: false,
             // A TRIR site passes only variables.
-            bare_args: false,
+            bare_args: crate::opcode::BareArgs::NONE,
         }
     }
 
@@ -2422,6 +2422,11 @@ static EVAL_UNIT_PARENTS: std::sync::LazyLock<
     std::sync::RwLock<rustc_hash::FxHashMap<Symbol, Symbol>>,
 > = std::sync::LazyLock::new(|| std::sync::RwLock::new(rustc_hash::FxHashMap::default()));
 
+/// Set once [`EVAL_UNIT_PARENTS`] holds an entry. Most programs never `EVAL`,
+/// and an arithmetic op with a user candidate somewhere in the program walks
+/// the unit chain on every execution (#23198): this answers it without a lock.
+static ANY_EVAL_UNIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The unit key for the main script. A routine body carries `source_file =
 /// None` when it was AOT-compiled and `Some(program_path)` when it was
 /// compiled on the fly from the same script, so both normalise to this.
@@ -2470,12 +2475,19 @@ pub(crate) fn bump_unit_scope_epoch() {
 pub(crate) fn note_eval_unit_parent(unit: Symbol, parent: Symbol) {
     if let Ok(mut map) = EVAL_UNIT_PARENTS.write() {
         map.insert(unit, parent);
+        ANY_EVAL_UNIT.store(true, std::sync::atomic::Ordering::Release);
     }
     bump_unit_scope_epoch();
 }
 
 /// The compilation unit an `EVAL` unit was compiled inside, if `unit` is one.
+// Cost: O(1): one atomic load while the process has recorded no EVAL unit,
+// then a read lock and a hash lookup.
+#[inline]
 pub(crate) fn eval_unit_parent(unit: Symbol) -> Option<Symbol> {
+    if !ANY_EVAL_UNIT.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
     EVAL_UNIT_PARENTS.read().ok()?.get(&unit).copied()
 }
 

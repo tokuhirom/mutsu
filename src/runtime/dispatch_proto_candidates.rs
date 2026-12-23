@@ -23,19 +23,61 @@ impl Interpreter {
         &mut self,
         name: &str,
     ) -> Vec<(String, Arc<FunctionDef>)> {
-        let prefix = format!("{}/", name);
         let base_keys = self.fn_keys_for_base(name);
+        self.qualified_multi_candidates_over(name, Some(&base_keys))
+    }
+
+    /// [`Self::qualified_multi_candidates`] over `keys`, a superset of the
+    /// family's registry keys, or over every key when it is `None`.
+    // Cost: O(k + c log c), k = keys walked, c = candidates.
+    fn qualified_multi_candidates_over(
+        &self,
+        name: &str,
+        keys: Option<&[Symbol]>,
+    ) -> Vec<(String, Arc<FunctionDef>)> {
+        let prefix = format!("{}/", name);
         let registry = self.types.routines();
-        let mut candidates: Vec<(String, Arc<FunctionDef>)> = base_keys
-            .iter()
-            .filter_map(|k| registry.functions.get(k).map(|def| (k.as_str(), def)))
-            .filter(|(ks, _)| ks.starts_with(&prefix))
-            .map(|(ks, def)| (ks.to_string(), def.clone()))
-            .collect();
+        let mut candidates: Vec<(String, Arc<FunctionDef>)> = Vec::new();
+        let mut push = |key: &Symbol, def: &Arc<FunctionDef>| {
+            if key.as_str().starts_with(&prefix) {
+                candidates.push((key.as_str().to_string(), def.clone()));
+            }
+        };
+        match keys {
+            Some(keys) => {
+                for key in keys {
+                    if let Some(def) = registry.functions.get(key) {
+                        push(key, def);
+                    }
+                }
+            }
+            None => {
+                for (key, def) in registry.functions.iter_materialized() {
+                    push(key, def);
+                }
+            }
+        }
         drop(registry);
         crate::runtime::wrap_tables::retain_derived_family(&mut candidates, |(_, def)| def);
         self.sort_candidates_by_specificity(&mut candidates);
         candidates
+    }
+
+    /// The candidates of a gather, one entry per declaration (an exported
+    /// candidate is registered under more than one key).
+    // Cost: O(c^2) fingerprint compares, c = candidates.
+    fn one_per_body(gathered: Vec<(String, Arc<FunctionDef>)>) -> Vec<Arc<FunctionDef>> {
+        let mut seen_fps = Vec::new();
+        gathered
+            .into_iter()
+            .filter_map(|(_, def)| {
+                let fp = def.body_fingerprint();
+                (!seen_fps.contains(&fp)).then(|| {
+                    seen_fps.push(fp);
+                    def
+                })
+            })
+            .collect()
     }
 
     /// Collect ALL multi dispatch candidates for a function name, regardless of
@@ -56,6 +98,18 @@ impl Interpreter {
         // `captured_candidates_are_live` runs it on every call of a dispatcher
         // value, where the full walk was O(registry) per call.
         let indexed = self.peek_fn_keys_for_base(name);
+        // `&M::f` of an `our proto`: the family's own package names it, so
+        // the value captures the candidates a qualified call ranks (#23187).
+        if crate::qualified::is_qualified_str(name)
+            && !self.types.qualified_name_hidden_here(name)
+        {
+            let own = Self::one_per_body(
+                self.qualified_multi_candidates_over(name, indexed.as_deref()),
+            );
+            if !own.is_empty() {
+                return own;
+            }
+        }
         match indexed {
             Some(keys) => self.multi_candidates_over(name, Some(&keys)),
             None => self.multi_candidates_over(name, None),
@@ -91,18 +145,7 @@ impl Interpreter {
         // dispatcher (#22901). Gather them the way the qualified call ranked
         // them, one entry per candidate.
         if crate::qualified::is_qualified_str(name) {
-            let mut seen_fps = Vec::new();
-            return self
-                .qualified_multi_candidates(name)
-                .into_iter()
-                .filter_map(|(_, def)| {
-                    let fp = def.body_fingerprint();
-                    (!seen_fps.contains(&fp)).then(|| {
-                        seen_fps.push(fp);
-                        def
-                    })
-                })
-                .collect();
+            return Self::one_per_body(self.qualified_multi_candidates(name));
         }
         let keys = self.fn_keys_for_base(name);
         self.multi_candidates_over(name, Some(&keys))
@@ -172,8 +215,25 @@ impl Interpreter {
         // not the core list builtin of the same name.
         if let Some(proto) = self.resolve_proto_function(name) {
             let owner = proto.package;
-            if !packages.contains(&owner) {
-                packages.insert(0, owner);
+            match packages.iter().position(|pkg| *pkg == owner) {
+                // An enclosing package's own `proto` starts a family: the
+                // family another `proto` starts further out is not part of it
+                // (`module M { proto f(|) {*}; ... }` beside a mainline `f`).
+                Some(at) => {
+                    let registry = self.types.routines();
+                    let outer = packages[at + 1..].iter().position(|pkg| {
+                        dispatch_key::qualified_lookup(pkg.as_str(), name).is_some_and(|key| {
+                            registry
+                                .proto_functions
+                                .get(&key)
+                                .is_some_and(|def| def.package == *pkg)
+                        })
+                    });
+                    if let Some(outer) = outer {
+                        packages.truncate(at + 1 + outer);
+                    }
+                }
+                None => packages.insert(0, owner),
             }
         }
         let mut seen_fps = Vec::new();

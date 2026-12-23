@@ -25,7 +25,7 @@ struct Entry {
 
 type Table = FxHashMap<&'static str, FxHashMap<&'static str, Entry>>;
 
-static TSV: &str = include_str!("builtin_method_sigs.tsv");
+static TSV: &str = mutsu_core::rakudo_data::METHOD_SIGS;
 
 // Cost: O(r), r = rows of the table, once per process.
 fn table() -> &'static Table {

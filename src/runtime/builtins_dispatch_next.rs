@@ -874,7 +874,26 @@ impl Interpreter {
                 if let ValueView::Sub(data) = next.view() {
                     self.dispatch.wrap_skip_once = Some(data.id);
                 }
-                let result = self.call_sub_value(next, call_args)?;
+                // `callwith(...)` gives the next wrapper those arguments: its
+                // own `callsame` passes them on, not the original call's.
+                let frame_at = self.dispatch.wrap_dispatch_stack.len().saturating_sub(1);
+                let outer_args = is_override
+                    .then(|| self.dispatch.wrap_dispatch_stack.last_mut())
+                    .flatten()
+                    .map(|frame| {
+                        (
+                            std::mem::replace(&mut frame.args, call_args.clone()),
+                            frame.arg_sources.take(),
+                        )
+                    });
+                let result = self.call_sub_value(next, call_args);
+                if let Some((args, sources)) = outer_args
+                    && let Some(frame) = self.dispatch.wrap_dispatch_stack.get_mut(frame_at)
+                {
+                    frame.args = args;
+                    frame.arg_sources = sources;
+                }
+                let result = result?;
                 if tail_call {
                     return Err(RuntimeError::return_signal(result));
                 }

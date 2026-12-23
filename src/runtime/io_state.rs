@@ -11,6 +11,10 @@ pub(crate) struct IoState {
     /// `io_handles` (③後段/④; see `docs/vm-output-ownership.md`). Access through
     /// the `output_sink()` / `output_sink_mut()` guarded accessors.
     pub(crate) output_sink: Arc<RwLock<OutputSink>>,
+    /// Whether this is a thread clone's state. Fixed at construction, and equal
+    /// to the sink's own `is_thread_clone`: kept here because every generic
+    /// `@`/`%` read asks, and must not lock the sink for it (#23198).
+    is_thread_clone: bool,
     pub(crate) warn_output: String,
     pub(crate) warn_suppression_depth: usize,
     /// `control_handlers.len()` recorded at each active `push_warn_suppression`
@@ -71,6 +75,7 @@ impl IoState {
     pub(crate) fn new() -> Self {
         Self {
             output_sink: Arc::new(RwLock::new(OutputSink::new())),
+            is_thread_clone: false,
             warn_output: String::new(),
             warn_suppression_depth: 0,
             warn_suppression_boundaries: Vec::new(),
@@ -85,6 +90,13 @@ impl IoState {
             newline_mode: NewlineMode::Lf,
             encoding_registry: crate::runtime::runtime_encoding::shared_builtin_encodings(),
         }
+    }
+
+    /// Whether this interpreter is a thread clone (see the field).
+    // Cost: O(1), one field read.
+    #[inline]
+    pub(crate) fn is_thread_clone(&self) -> bool {
+        self.is_thread_clone
     }
 
     /// The spawned thread's copy: it writes through the parent's shared
@@ -131,6 +143,7 @@ impl IoState {
         };
         Self {
             output_sink: thread_output_sink,
+            is_thread_clone: true,
             warn_output: String::new(),
             warn_suppression_depth: 0,
             warn_suppression_boundaries: Vec::new(),

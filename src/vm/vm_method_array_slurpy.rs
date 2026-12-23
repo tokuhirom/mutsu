@@ -96,7 +96,7 @@ impl Interpreter {
     /// `elems_exposed` is the parameter's `ParamDef::elems_exposed`: with it,
     /// a call that passes only bare values gives bare elements (#23118).
     pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], elems_exposed: bool) -> Value {
-        let bare = elems_exposed && self.dispatch.call_site_bare_args;
+        let bare = elems_exposed && self.dispatch.call_site_bare_args.positional;
         let mut items = Vec::with_capacity(args.len());
         for arg in args {
             let arg = arg.unwrap_varref();

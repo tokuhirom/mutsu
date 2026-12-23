@@ -31,6 +31,10 @@ pub(crate) struct MultiLightWinner {
     /// only while the same proto is the visible one, and its value gate
     /// holds (#22600).
     pub(crate) proto: Option<Arc<ProtoGuard>>,
+    /// The compilation unit of the call that recorded it. The key names a
+    /// package, which several units can share, each with a family of its own
+    /// under the name; an owned winner serves only calls from this one.
+    pub(crate) caller_unit: Symbol,
 }
 
 /// A `{*}` proto a cached multi winner was resolved through: the proto that
@@ -929,6 +933,10 @@ pub(crate) struct ResolutionCaches {
     /// associative known, bit3 associative answer)`. Version 0 is "never
     /// computed" (table versions start at 1).
     pub(crate) user_subscript_routine_gate: std::cell::Cell<(u64, u8)>,
+    /// The function table's version, valid for the registry write generation it
+    /// was read under: `(generation, version)`, generation 0 for "never read"
+    /// (generations start at 1). See `Interpreter::functions_version_lock_free`.
+    pub(crate) functions_version_memo: std::cell::Cell<(u64, u64)>,
     /// Whether every user `postcircumfix:<[ ]>` routine in the function table
     /// rejects a plain built-in list by the nominal type of its first
     /// positional parameter, per list kind, valid for the table version it was
