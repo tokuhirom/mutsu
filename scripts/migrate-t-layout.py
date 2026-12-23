@@ -204,6 +204,7 @@ OVERRIDES: dict[str, str] = {
     # still land one level short.
     "multi-where-slurpy-hash": "routines/dispatch",
     # Same `slurp` substring: this is about what a `*@x` parameter binds.
+    "slurpy-of-bare-values-more-calls": "routines/signature",
     "slurpy-param-of-bare-values": "routines/signature",
     "star-array-flattens-hash": "routines/signature",
     # The `(receiver kind, method)` table that lets a plain aggregate/Str skip
