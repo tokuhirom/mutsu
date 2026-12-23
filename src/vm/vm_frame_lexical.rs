@@ -324,6 +324,8 @@ impl Interpreter {
                 .any(|a| matches!(a.view(), ValueView::Pair(..) | ValueView::ValuePair(..)));
         let args = if self.in_lvalue_assignment {
             args
+        } else if let Some(def) = &target.def {
+            self.auto_fetch_proxy_args_for_params(&def.param_defs, args)?
         } else {
             self.auto_fetch_proxy_args(args)?
         };

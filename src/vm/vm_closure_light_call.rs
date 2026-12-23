@@ -44,9 +44,11 @@
 //! takes the untyped entry.
 
 use super::vm_closure_light_def_bind::{light_def_arg_is_object, light_def_arg_is_plain_value};
+use super::vm_spec_closure::ClosureSpec;
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
 use crate::value::LightCallLegacy;
+use std::borrow::Cow;
 
 /// How a qualifying call's arguments bind (`try_call_closure_light`).
 #[derive(Clone, Copy)]
@@ -61,6 +63,15 @@ enum LightBind<'a> {
     /// A single-`*` WhateverCode's topic parameter `_`, bound as the argument
     /// is (#13286).
     Topic,
+}
+
+/// A call `closure_light_admits` let through.
+struct LightAdmission<'a> {
+    bind: LightBind<'a>,
+    /// The captured variables by upvalue index (`light_upvalues`).
+    upvalues: Cow<'a, [Option<Value>]>,
+    /// The closure has a return spec, to check on the way out.
+    returns: bool,
 }
 
 impl Interpreter {
@@ -86,10 +97,12 @@ impl Interpreter {
             .is_some_and(|sources| {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
-        let bind = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
+        let admitted = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
         let base =
-            self.bind_closure_light(bind, args.len(), cc.locals.len(), |_, i| args[i].clone())?;
-        Some(self.run_closure_light(data, cc, shape, base, compiled_fns))
+            self.bind_closure_light(admitted.bind, args.len(), cc.locals.len(), |_, i| {
+                args[i].clone()
+            })?;
+        Some(self.run_closure_light(data, cc, shape, &admitted, base, compiled_fns))
     }
 
     /// The `CallOnValue` door: the target is `stack[start - 1]` and the
@@ -172,7 +185,7 @@ impl Interpreter {
         };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
         let param_syms = data.param_name_syms();
-        let bind = self.closure_light_admits(
+        let admitted = self.closure_light_admits(
             &data,
             &cc,
             shape,
@@ -181,7 +194,7 @@ impl Interpreter {
             sources_any,
         )?;
         if spread.is_some()
-            && let LightBind::Def(params) = bind
+            && let LightBind::Def(params) = admitted.bind
             && params
                 .iter()
                 .any(|p| p.bind() == crate::vm::ScalarParamBind::Keep)
@@ -190,9 +203,11 @@ impl Interpreter {
         }
         let base = match &spread {
             Some(args) => {
-                self.bind_closure_light(bind, args.len(), cc.locals.len(), |_, i| args[i].clone())?
+                self.bind_closure_light(admitted.bind, args.len(), cc.locals.len(), |_, i| {
+                    args[i].clone()
+                })?
             }
-            None => self.bind_closure_light(bind, arity, cc.locals.len(), |me, i| {
+            None => self.bind_closure_light(admitted.bind, arity, cc.locals.len(), |me, i| {
                 me.stack[start + i].clone()
             })?,
         };
@@ -204,7 +219,7 @@ impl Interpreter {
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
         guard.module.lexical_fatal_mode = data.captured_fatal_mode;
-        let result = guard.run_closure_light(&data, &cc, shape, base, compiled_fns);
+        let result = guard.run_closure_light(&data, &cc, shape, &admitted, base, compiled_fns);
         drop(guard);
         self.current_unit = saved_unit;
         Some(result)
@@ -249,13 +264,13 @@ impl Interpreter {
     /// Whether the call qualifies, and how its arguments bind. Reads only.
     fn closure_light_admits<'p>(
         &self,
-        data: &crate::value::SubData,
+        data: &'p crate::value::SubData,
         cc: &CompiledCode,
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
         args: &[Value],
         sources_any: bool,
-    ) -> Option<LightBind<'p>> {
+    ) -> Option<LightAdmission<'p>> {
         // Per-process latches the slot read and the upvalue read consult by
         // name once set, and the lvalue context a `GetLocal` serves a
         // container for.
@@ -289,15 +304,11 @@ impl Interpreter {
                 return None;
             }
         }
-        for index in shape.upvalues.iter() {
-            if !matches!(data.upvalues.get(*index as usize), Some(Some(_))) {
-                return None;
-            }
-        }
+        let upvalues = self.light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
         for &(index, name_idx) in shape.code_var_upvalues.iter() {
-            let Some(Some(callee)) = data.upvalues.get(index as usize) else {
+            let Some(Some(callee)) = upvalues.get(index as usize) else {
                 return None;
             };
             let callee = callee.clone().into_deref();
@@ -346,13 +357,10 @@ impl Interpreter {
         // the enclosing routine) applies to the block's value: a core type
         // spec is checked after the light body as the untyped entry checks
         // it (`light_return_spec`); any other spec takes that entry.
-        if data
-            .env
-            .get_sym(crate::symbol::well_known::return_type())
-            .is_some_and(|spec| self.light_return_spec(spec).is_none())
-        {
-            return None;
-        }
+        let returns = match data.env.get_sym(crate::symbol::well_known::return_type()) {
+            Some(spec) if self.light_return_spec(spec).is_none() => return None,
+            spec => spec.is_some(),
+        };
         let bind = if param_syms.light_bindable {
             LightBind::Legacy
         } else {
@@ -434,7 +442,11 @@ impl Interpreter {
                 )
             }),
         };
-        admitted.then_some(bind)
+        admitted.then_some(LightAdmission {
+            bind,
+            upvalues,
+            returns,
+        })
     }
 
     /// Whether every frame-lexical call of the light body resolves without a
@@ -502,6 +514,7 @@ impl Interpreter {
         data: &crate::gc::Gc<crate::value::SubData>,
         cc: &CompiledCode,
         shape: &LightClosureShape,
+        admitted: &LightAdmission<'_>,
         locals_base: crate::runtime::locals::CallerFrame,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
@@ -512,6 +525,34 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
         self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
+
+        // The specializing tier's body, when the closure has one (ADR-23196
+        // C2): before there is a frame, or inside it for a body that calls.
+        // A run it stopped continues in the frame below.
+        let params = shape.params as usize;
+        let upvalues = &admitted.upvalues;
+        // One expression over the parameters and captures is left to the
+        // bytecode JIT, which runs the whole body in this frame for less than
+        // the tier's own entry costs.
+        let tiered = shape.declares(cc)
+            || !shape.lexical_calls.is_empty()
+            || !shape.code_var_upvalues.is_empty();
+        let spec = if tiered {
+            self.try_closure_spec(data, cc, upvalues, params, compiled_fns, false)
+        } else {
+            ClosureSpec::Declined
+        };
+        let mut spec_resume = None;
+        let mut spec_framed = false;
+        match spec {
+            ClosureSpec::Done(result) => {
+                self.locals.pop_frame(locals_base);
+                return self.check_light_return(data, admitted.returns, result);
+            }
+            ClosureSpec::Stopped(resume) => spec_resume = Some(resume),
+            ClosureSpec::NeedsFrame => spec_framed = true,
+            ClosureSpec::Declined => {}
+        }
 
         // A body with a `my` gets what a light routine call gives its own
         // (`call_compiled_function_positional_light`): an env tier the
@@ -530,7 +571,7 @@ impl Interpreter {
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
         let saved_upvalues = (!shape.upvalues.is_empty())
-            .then(|| std::mem::replace(&mut self.upvalues, data.upvalues.clone()));
+            .then(|| std::mem::replace(&mut self.upvalues, upvalues.to_vec()));
         let routine_base = self.routine_stack_len();
         // The frame the full entry pushes: a pointy block's carries the
         // marker `&?ROUTINE` skips, a WhateverCode's its own name.
@@ -552,11 +593,24 @@ impl Interpreter {
         // included (as the positional light call does).
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
+        let entry_call_depth = self.call_frames.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut ip = 0;
+            if spec_framed {
+                match self.try_closure_spec(data, cc, upvalues, params, compiled_fns, true) {
+                    ClosureSpec::Done(result) => {
+                        self.stack.push(result?);
+                        return Ok(());
+                    }
+                    ClosureSpec::Stopped(resume) => spec_resume = Some(resume),
+                    ClosureSpec::NeedsFrame | ClosureSpec::Declined => {}
+                }
+            }
+            let resumed = spec_resume.is_some();
+            let mut ip = super::vm_spec_run::apply_spec_resume(self, cc, spec_resume.take());
             let polls = crate::vm::vm_poll::DispatchPolls::enter(cc);
             while ip < cc.ops.len() {
                 let step = if ip == 0
+                    && !resumed
                     && let Some(r) = crate::vm::vm_jit::try_enter(self, cc, compiled_fns, polls)
                 {
                     ip = cc.ops.len();
@@ -579,6 +633,7 @@ impl Interpreter {
             Ok(Ok(())) => Ok(Value::NIL),
             Ok(Err(e)) => Err(e),
             Err(payload) => {
+                self.unwind_call_frames_to(entry_call_depth);
                 self.finish_closure_light_env(cc, caller_env);
                 self.finish_closure_light(
                     saved_stack_depth,
@@ -600,8 +655,22 @@ impl Interpreter {
             saved_line,
             entry_given_depth,
         );
-        // The return spec `closure_light_admits` let through, checked as the
-        // untyped entry's finalizer checks it, once the caller's state is back.
+        self.check_light_return(data, admitted.returns, result)
+    }
+
+    /// The return spec `closure_light_admits` let through, checked as the
+    /// untyped entry's finalizer checks it, once the caller's state is back.
+    // Cost: O(1) without a spec (`returns` false); else an env probe and the
+    // check.
+    fn check_light_return(
+        &mut self,
+        data: &crate::value::SubData,
+        returns: bool,
+        result: Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        if !returns {
+            return result;
+        }
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
             Some(spec) => match self.light_return_spec(spec) {
                 Some(spec) => self.finalize_return_with_known_spec(result, spec, false, None),

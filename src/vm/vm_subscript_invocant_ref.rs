@@ -231,6 +231,7 @@ impl Interpreter {
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)
                 .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))
+                .or_else(|| self.take_element_reference(mark.is_positional))
         {
             // Scoped to ONE subscript dispatch; consume it here too so producing
             // a cell instead cannot leak the suppression onto the next one.
