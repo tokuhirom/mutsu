@@ -120,6 +120,12 @@ impl Interpreter {
         if let Some(info) = info {
             val = self.tag_container_metadata(val, info);
         }
+        // The hash keeps its own default, which the new contents do not carry.
+        if self.container_default(&val).is_none()
+            && let Some(default) = self.container_default(old)
+        {
+            val = self.tag_container_default(val, default);
+        }
         Ok(val)
     }
 
