@@ -838,6 +838,17 @@ impl Interpreter {
             // rather than clobber the variable. (Rakudo rejects a *direct*
             // `$obj[0] = v` here with "Cannot modify an immutable ..."; that is
             // a separate gap — this path cannot tell the two apart.)
+            // A Match answers its captures as values.
+            if cls == "Match"
+                && slice_keys.is_none()
+                && !self.stack.last().is_some_and(Self::is_bind_index_value)
+            {
+                let val = self.stack.pop().unwrap_or(Value::NIL);
+                let assigned =
+                    self.assign_through_value_accessor(&target, at_method, &[idx_arg], val, false)?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
             let unsubscripted = self.object_without_subscripts(&target);
             if unsubscripted && self.stack.last().is_some_and(Self::is_bind_index_value) {
                 return Err(RuntimeError::typed(
@@ -1090,15 +1101,23 @@ impl Interpreter {
         // guard in `exec_index_assign_expr_named_op` does; and look THROUGH the
         // `Scalar`/`ContainerRef` wrapper, or the predicate would see the
         // container rather than the value it holds.
+        // An `@` name is a container of the other protocol for a key.
         if !bind_mode
-            && !var_name.starts_with(['@', '%'])
+            && !var_name.starts_with('%')
+            && !(is_positional && var_name.starts_with('@'))
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize))
                 .cloned()
                 .or_else(|| self.place_get_sym(place, &var_name, var_sym))
                 .map(|v| v.deref_container().descalarize().clone())
             && crate::runtime::types::value_is_defined(&target)
-            && let Some(err) = self.scalar_subscript_protocol_error(&target, is_positional)
+            && let Some(err) = if is_positional && is_keyed_container(&target) {
+                // A Hash or a QuantHash is not Positional: index 0 is the
+                // variable that holds it.
+                Some(RuntimeError::assignment_ro_value(target.clone()))
+            } else {
+                self.scalar_subscript_protocol_error(&target, is_positional)
+            }
         {
             // rakudo's `Any.ASSIGN-POS` stores through `AT-POS`, and a defined
             // scalar's `AT-POS(0)` is its own container: `$x[0] = v` assigns
@@ -4649,23 +4668,33 @@ impl Interpreter {
         // An object in the element (`@a[0]<k> = v`, `%h<o>[1] = v`) serves the
         // outer subscript itself; the walk below would replace it with a fresh
         // container.
-        if !is_bind_value
-            && let Some(object) = self
-                .place_env_get_sym(place, var_sym)
-                .and_then(|root| {
-                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
-                        root,
-                        &inner_key,
-                        inner_positional,
-                    )
-                })
-                .filter(|element| {
-                    matches!(
-                        element.deref_container().descalarize().view(),
-                        ValueView::Instance { .. } | ValueView::Mixin(..)
-                    )
-                })
+        let element = if is_bind_value {
+            None
+        } else {
+            self.place_env_get_sym(place, var_sym).and_then(|root| {
+                crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                    root,
+                    &inner_key,
+                    inner_positional,
+                )
+            })
+        };
+        if !outer_positional
+            && let Some(refused) = element
+                .as_ref()
+                .and_then(|element| self.element_key_store_refusal(element))
         {
+            return Err(refused);
+        }
+        if let Some(object) = element.filter(|element| {
+            matches!(
+                element.deref_container().descalarize().view(),
+                ValueView::Instance { .. }
+                    | ValueView::Mixin(..)
+                    | ValueView::Enum { .. }
+                    | ValueView::Sub(_)
+            )
+        }) {
             if let Some(stored) =
                 self.assign_through_object_location(&object, &outer_idx, &val, outer_positional)
             {
@@ -6454,6 +6483,11 @@ hash.insert(
                         result?;
                         continue;
                     }
+                    if !is_positional
+                        && let Some(refused) = self.element_key_store_refusal(&cur_val)
+                    {
+                        return Err(refused);
+                    }
                 }
                 let val = if is_bind_value {
                     let container = unsafe { (*current).clone() };
@@ -7673,6 +7707,15 @@ pub(crate) fn scalar_slot_position(
             "0..0",
         ))),
     }
+}
+
+/// Whether `value` is an Associative container that is not Positional.
+// Cost: O(1).
+fn is_keyed_container(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    )
 }
 
 /// Whether `value` is a scalar numeric or string value, which does neither

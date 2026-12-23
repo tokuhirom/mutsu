@@ -93,17 +93,20 @@ impl Interpreter {
     }
 
     /// Whether `target` is an object whose class has no subscript method: a
-    /// plain user object, or one of the core classes that hold a single value.
+    /// plain user object, an enum value, a routine, or one of the core classes
+    /// that hold a single value.
     /// rakudo's `Any` answers its subscripts: no key, and itself at index 0.
     // Cost: O(m), m = classes in the MRO.
     pub(crate) fn object_without_subscripts(&mut self, target: &Value) -> bool {
-        let ValueView::Instance { class_name, .. } = target.view() else {
-            return false;
+        let class_name = match target.view() {
+            ValueView::Enum { .. } | ValueView::Sub(_) => return true,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return false,
         };
         let class = class_name.as_str();
         if matches!(
             class,
-            "Instant" | "Duration" | "Date" | "DateTime" | "IO::Path" | "Version"
+            "Instant" | "Duration" | "Date" | "DateTime" | "IO::Path" | "Version" | "Exception"
         ) {
             return true;
         }
@@ -134,6 +137,18 @@ impl Interpreter {
             ]
             .iter()
             .any(|method| self.has_user_method_including_role(class, method))
+    }
+
+    /// The refusal of a key store into `element`, a defined value that is not
+    /// Associative. `None` for anything else.
+    // Cost: O(m), m = classes in an object's MRO; else O(1).
+    pub(crate) fn element_key_store_refusal(&mut self, element: &Value) -> Option<RuntimeError> {
+        let element = element.deref_container();
+        let element = element.descalarize();
+        if !crate::runtime::types::value_is_defined(element) {
+            return None;
+        }
+        self.scalar_subscript_protocol_error(element, false)
     }
 
     /// "Type A does not support associative indexing."
