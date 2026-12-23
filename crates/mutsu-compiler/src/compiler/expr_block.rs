@@ -1349,6 +1349,8 @@ impl Compiler {
                             Some(var_name_idx),
                             *has_initializer,
                             false,
+                            // The default is applied, so a Nil was replaced.
+                            false,
                         ));
                     }
                 }
