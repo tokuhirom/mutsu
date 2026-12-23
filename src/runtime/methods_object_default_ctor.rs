@@ -136,7 +136,11 @@ impl Interpreter {
                 // what the no-initializer form holds — not `Nil`.
                 // An `is default(...)` value wins (`has $.d is default(5) = Nil`
                 // holds 5), as for any `Nil` store into the attribute.
-                Some(lit_val) if lit_val.is_nil() => {
+                // A container is assigned the `Nil` as any other value.
+                Some(lit_val)
+                    if lit_val.is_nil()
+                        && (attr.default_is_seed || !matches!(sigil, '@' | '%')) =>
+                {
                     let seeded = if *sigil == '$'
                         && self
                             .class_attribute_default_with_role_fallback(cn_resolved, attr_name)
@@ -151,9 +155,21 @@ impl Interpreter {
                 // Fast path: a literal default needs no evaluation or binding.
                 // The interpreter stores it without a type check, so we do too.
                 Some(lit_val) => {
+                    let lit_val = match self.attr_assignment_source(
+                        cn_resolved,
+                        attr_name,
+                        *sigil,
+                        lit_val.into_owned(),
+                    ) {
+                        Ok(val) => val,
+                        Err(e) => {
+                            eval_error = Some(e);
+                            break;
+                        }
+                    };
                     let val = Self::itemize_attr_store_value(
                         *sigil,
-                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil),
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val, *sigil),
                     );
                     if attr.default_is_seed {
                         attrs.insert_seed(attr_sym, val);
@@ -206,7 +222,11 @@ impl Interpreter {
                         &attrs,
                         crate::runtime::attr_build_defaults::AttrDeclScope::of(attr),
                     );
-                    let val = match result.and_then(|val| self.list_attr_value(val, *sigil)) {
+                    let val = match result
+                        .and_then(|val| self.list_attr_value(val, *sigil))
+                        .and_then(|val| {
+                            self.attr_assignment_source(cn_resolved, attr_name, *sigil, val)
+                        }) {
                         Ok(val) => val,
                         Err(e) => {
                             eval_error = Some(e);

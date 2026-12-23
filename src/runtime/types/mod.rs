@@ -1386,6 +1386,22 @@ impl Interpreter {
         } else {
             value
         };
+        // The role an `@`, `%` or `&` sigil stands for holds for a default as
+        // for a supplied argument.
+        let sigil_role = match pd.name.as_bytes().first() {
+            Some(b'@') => Some("Positional"),
+            Some(b'%') => Some("Associative"),
+            Some(b'&') => Some("Callable"),
+            _ => None,
+        };
+        if pd.type_constraint.is_none()
+            && let Some(role) = sigil_role
+            && !self.type_matches_value(role, &value)
+        {
+            return Err(self
+                .typecheck_binding_parameter_failure(&param_display_name(pd), role, &value)
+                .with_parameter_object(pd, Some(&*self)));
+        }
         if let Some(constraint) = &pd.type_constraint
             && !crate::qualified::is_type_capture(constraint)
             && !self.param_value_matches_constraint(&pd.name, constraint, &value)

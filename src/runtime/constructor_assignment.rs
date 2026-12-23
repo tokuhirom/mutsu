@@ -62,7 +62,13 @@ impl Interpreter {
                     Err(_) => continue,
                 }
             } else {
-                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value.clone(), attr.sigil)
+                // An error is raised when the argument is stored.
+                let Ok(value) =
+                    self.attr_assignment_source(cn_resolved, &attr.name, attr.sigil, value.clone())
+                else {
+                    continue;
+                };
+                crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, attr.sigil)
             };
             // A coercion-typed attribute (`has Str() $.x`) coerces a
             // provided value through its target type, as `.new` does.
@@ -157,6 +163,7 @@ impl Interpreter {
         let coerced = if let Some(type_name) = is_type {
             self.coerce_value_to_is_type(&type_name, sigil, value)?
         } else {
+            let value = self.attr_assignment_source(class_key, key, sigil, value)?;
             let coerced =
                 crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil);
             // A `%`-sigil attribute bound to a non-Hash

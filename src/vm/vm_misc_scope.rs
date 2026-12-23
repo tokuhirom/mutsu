@@ -352,7 +352,8 @@ impl Interpreter {
         };
         let decl = self.local_store_decl(code, slot);
         if empty
-            || (self.decl_type_constraint(decl, name).is_none()
+            || (!init_val.is_nil()
+                && self.decl_type_constraint(decl, name).is_none()
                 && self.decl_hash_key_constraint(decl, name).is_none())
         {
             return Ok(init_val);

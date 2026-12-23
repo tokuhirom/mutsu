@@ -94,6 +94,10 @@ impl Interpreter {
                         {
                             return None;
                         }
+                        // So is an error, or a `Nil` to replace.
+                        if super::attr_assignment_source::needs_attr_type(&val, sigil_of(key)) {
+                            return None;
+                        }
                         // Coerce exactly as the interpreter's shared helper does
                         // (List/Range -> Array, array-of-Pairs -> Hash, …).
                         let coerced =

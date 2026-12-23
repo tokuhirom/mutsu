@@ -1084,6 +1084,8 @@ impl Interpreter {
                 // declaration's default or its type object.
                 let value =
                     self.check_attr_store_type(class_name.as_str(), method, attr_sigil, value)?;
+                let value =
+                    self.attr_assignment_source(class_name.as_str(), method, attr_sigil, value)?;
                 let value = if matches!(attr_sigil, '@' | '%') {
                     self.own_seq_for_store(value, attr_sigil)?
                 } else {

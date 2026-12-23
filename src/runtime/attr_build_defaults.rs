@@ -321,7 +321,7 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
+                self.attr_initial_value(class_key, &d.name, d.sigil, val)?
             } else if d.default_is_seed
                 && attr_type_constraints
                     .get(&d.name)
@@ -334,7 +334,7 @@ impl Interpreter {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
                 if let Some(lit_val) = arg.literal() {
-                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
+                    self.attr_initial_value(class_key, &d.name, d.sigil, lit_val.into_owned())?
                 } else {
                     let attrs = cell.to_map();
                     let val = self.eval_attr_default_expr(
@@ -369,7 +369,7 @@ impl Interpreter {
                     {
                         let _ = memo.set(val.clone());
                     }
-                    crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
+                    self.attr_initial_value(class_key, &d.name, d.sigil, val)?
                 }
             } else {
                 continue;

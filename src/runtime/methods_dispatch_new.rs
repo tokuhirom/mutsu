@@ -637,7 +637,7 @@ impl Interpreter {
                     });
                 let built = self.call_sub_value(build, vec![early, attr_type])?;
                 let built = self.list_attr_value(built, *sigil)?;
-                crate::runtime::methods_signature::coerce_attr_value_by_sigil(built, *sigil)
+                self.attr_initial_value(cn_resolved, attr_name, *sigil, built)?
             } else if !is_deferred
                 && let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
             {
@@ -645,7 +645,7 @@ impl Interpreter {
                 // defaults like Int(0)) don't need interpretation. A `Nil`
                 // initializer (`has $.n = Nil`) resets the Scalar to its
                 // default, as `.new` does.
-                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), *sigil);
+                let val = self.attr_initial_value(cn_resolved, attr_name, *sigil, lit_val.into_owned())?;
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -698,7 +698,7 @@ impl Interpreter {
                 {
                     let _ = cell.set(val.clone());
                 }
-                let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, *sigil);
+                let val = self.attr_initial_value(cn_resolved, attr_name, *sigil, val)?;
                 if *sigil == '$' && val.is_nil() {
                     self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                 } else {
@@ -853,7 +853,9 @@ impl Interpreter {
                             // `self.bless(|%args)` is used by a custom `new`.
                             self.coerce_value_to_is_type(type_name, sigil, value.clone())?
                         } else {
-                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value.clone(), sigil)
+                            let value =
+                                self.attr_assignment_source(cn_resolved, key, sigil, value.clone())?;
+                            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil)
                         };
                         let coerced = match plan.attr_constraints[i].as_ref() {
                             Some(tc)

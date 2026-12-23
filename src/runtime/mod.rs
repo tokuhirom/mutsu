@@ -2,6 +2,7 @@ use crate::symbol::Symbol;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
+mod attr_assignment_source;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;

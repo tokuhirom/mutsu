@@ -383,7 +383,10 @@ impl Interpreter {
                     && !value.is_lazy_list_value()
                     && !value.is_junction_value()
             }
-            '@' => matches!(value.view(), ValueView::Array(..)),
+            '@' => {
+                matches!(value.view(), ValueView::Array(..))
+                    && !super::attr_assignment_source::needs_attr_type(&value, '@')
+            }
             // A `&` attribute stores the code object as given.
             '&' => !value.is_nil() && !value.is_junction_value(),
             _ => matches!(value.view(), ValueView::Hash(_)),

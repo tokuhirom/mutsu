@@ -47,7 +47,5 @@ throws-like 'my %h = "a", "b", "c"', X::Hash::Store::OddNumber,
     my $s = { y => 7 }; my %h = $s;
     is %h<y>, 7, 'a hash held in a scalar assigns';
 }
-{
-    my %h = Nil;
-    is %h.elems, 0, 'assigning Nil yields an empty hash';
-}
+throws-like 'my %h = Nil', X::Hash::Store::OddNumber,
+    'a Nil is one element too', message => /'Only saw: Nil'/;
