@@ -154,7 +154,7 @@ is odd-sum(0), '0/0', 'a loop that never runs';
 sub sum-to(Int $n) { my $i = 0; my $s = 0; while $i < $n { $s = $s + $i; $i = $i + 1 }; $s }
 sum-to(5) for ^WARM;
 is sum-to(1000), 499500, 'a long loop';
-is sum-to(127) + sum-to(128) + sum-to(129), 8001 + 8128 + 8256, 'around the kernel threshold';
+is (31, 32, 33, 34).map({ sum-to($_) }).join(' '), '465 496 528 561', 'around the kernel threshold';
 
 sub stops(Int $n) {
     my $i = 0; my @out;

@@ -27,6 +27,10 @@ use crate::runtime::call_site::CallSite;
 /// to the frame ~1.5 us).
 const KERNEL_LOOP_TRIPS: i64 = 128;
 
+/// The same for a `while`, whose length shows only as it runs: fewer, since
+/// the iterations before the hand-over are lost.
+const KERNEL_WHILE_TRIPS: i64 = 32;
+
 /// The built-in functions a compiled body calls directly on plain numbers:
 /// each is a pure function of them.
 // Cost: O(1).
@@ -354,7 +358,7 @@ impl Interpreter {
         use super::vm_spec_body_loop::LoopSource;
         run.spec.loops.get(usize::from(l)).is_some_and(|lp| {
             matches!(lp.source, LoopSource::While { .. })
-                && lr.counters[usize::from(l)].0 == KERNEL_LOOP_TRIPS
+                && lr.counters[usize::from(l)].0 == KERNEL_WHILE_TRIPS
                 && loop_has_kernel(run.body, lp.loop_ip)
         })
     }
