@@ -440,6 +440,36 @@ impl Interpreter {
             .map_or(Value::NIL, |role| Value::package(Symbol::intern(&role))))
     }
 
+    /// `C.^hidden`: 1 for a class declared `is hidden`, else 0.
+    // Cost: O(1).
+    pub(crate) fn mop_hidden(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let hidden = args.first().is_some_and(|invocant| {
+            let name = self.mop_receiver_owner(invocant);
+            self.types.registry().is_hidden_class(&name)
+        });
+        Ok(Value::int(i64::from(hidden)))
+    }
+
+    /// `C.^hides`: the parents `C` was declared with `hides`, in source order.
+    // Cost: O(p), p = parents of the class.
+    pub(crate) fn mop_hides(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let Some(invocant) = args.first() else {
+            return Ok(Value::array(Vec::new()));
+        };
+        let name = self.mop_receiver_owner(invocant);
+        let registry = self.types.registry();
+        let hidden = registry
+            .classes
+            .get(&name)
+            .map(|class| class.parents.iter())
+            .into_iter()
+            .flatten()
+            .filter(|parent| registry.is_hidden_defer_parent(&name, parent.as_ref()))
+            .map(|parent| Value::package(Symbol::intern(parent.as_ref())))
+            .collect();
+        Ok(Value::array(hidden))
+    }
+
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
     pub(crate) fn mop_roles(&mut self, args: Vec<Value>) -> Result<Value, RuntimeError> {
         self.dispatch_classhow_roles(&args)

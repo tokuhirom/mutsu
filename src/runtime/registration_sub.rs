@@ -215,6 +215,14 @@ pub(crate) fn registration_identity(def: &FunctionDef) -> u64 {
 }
 
 impl Interpreter {
+    /// Whether a routine trait no handler takes is an error now: in the
+    /// program and in an `EVAL`. While a module loads, its handler may not be
+    /// registered yet, so the trait is skipped.
+    // Cost: O(1).
+    fn reports_unknown_traits(&self) -> bool {
+        self.module.module_load_stack.is_empty()
+            || self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
+    }
 
     /// Re-register the routine at `fq_sym` as a new clone when a run-time
     /// wrap is on the current one, or a `&name` value of it was handed out ([`crate::runtime::dispatch_state::DispatchState::unwrapped_clone_of`]).
@@ -2274,11 +2282,7 @@ impl Interpreter {
                     if trait_name == "test-assertion" {
                         continue;
                     }
-                    // In EVAL context, report the error. Outside EVAL
-                    // (e.g. module loading), silently skip unknown traits
-                    // because the handler may not be visible yet.
-                    let in_eval = self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy());
-                    if in_eval {
+                    if self.reports_unknown_traits() {
                         return Err(RuntimeError::new(format!(
                             "Can't use unknown trait 'is' -> '{}' in sub declaration.",
                             trait_name
@@ -2410,13 +2414,11 @@ impl Interpreter {
                     // candidate, so every OTHER unknown routine trait silently
                     // no-op'd instead of raising `X::Comp::Trait::Unknown`).
                     // `test-assertion` keeps its exemption (mutsu's parser
-                    // already recorded its builtin meaning) and the `in_eval`
-                    // gate mirrors the sibling branch above -- outside EVAL
-                    // (plain module loading) a handler may simply not be
-                    // registered yet, so stay silent there as before.
+                    // already recorded its builtin meaning) and the gate
+                    // is the sibling branch's above.
                     Err(e) if Self::is_trait_mod_no_candidate(&e) => {
                         if trait_name != "test-assertion"
-                            && self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
+                            && self.reports_unknown_traits()
                         {
                             return Err(RuntimeError::new(format!(
                                 "Can't use unknown trait 'is' -> '{}' in sub declaration.",
