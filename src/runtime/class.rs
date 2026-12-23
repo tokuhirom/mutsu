@@ -353,11 +353,6 @@ impl Interpreter {
             let Some(defs) = registry.user_method_overloads(class_name, &method_name) else {
                 continue;
             };
-            // Submethods (like BUILD, TWEAK) from multiple roles do not conflict —
-            // they are accumulated and all called during construction. Skip them.
-            if defs.iter().all(|d| d.is_submethod) {
-                continue;
-            }
             // Check non-multi methods. Public and private methods that share a
             // base name live in separate namespaces (dispatch filters on privacy),
             // so a public `foo` from one role and a private `!foo` from another do
@@ -373,31 +368,18 @@ impl Interpreter {
                     .collect();
                 let class_defined_non_multi = non_multi.iter().any(|d| d.role_origin.is_none());
                 if !class_defined_non_multi {
-                    let mut conflicting_roles = Vec::new();
-                    let mut seen_origins = Vec::new();
+                    let mut seen: Vec<&MethodDef> = Vec::new();
                     for def in &non_multi {
-                        let Some(role_name) = &def.role_origin else {
-                            continue;
-                        };
-                        // Use original_role for diamond detection: if two methods
-                        // trace back to the same original role, they are not in conflict.
-                        let origin = def.original_role.as_ref().unwrap_or(role_name);
-                        if seen_origins.contains(origin) {
-                            continue;
-                        }
-                        seen_origins.push(origin.clone());
-                        if !conflicting_roles.contains(role_name) {
-                            conflicting_roles.push(role_name.clone());
+                        if !seen.iter().any(|other| same_role_declaration(def, other)) {
+                            seen.push(def);
                         }
                     }
-                    if conflicting_roles.len() > 1 {
-                        conflicting_roles.reverse();
-                        return Err(RuntimeError::new(format!(
-                            "X::Role::Composition::Conflict: Method '{}' must be resolved by class {} because it exists in multiple roles ({})",
-                            method_name,
+                    if seen.len() > 1 {
+                        return Err(crate::runtime::types::unresolved_method_error(
+                            &method_name,
                             class_name,
-                            conflicting_roles.join(", "),
-                        )));
+                            &conflicting_role_names(&seen),
+                        ));
                     }
                 }
             }
@@ -426,6 +408,7 @@ impl Interpreter {
                     // Using `role_origin` (the immediate composition source) instead
                     // would wrongly see it as `(S, R)` and demand resolution.
                     let mut roles_for_sig: Vec<String> = Vec::new();
+                    let mut same_sig: Vec<&MethodDef> = vec![def_a];
                     let mut class_resolves = def_a.role_origin.is_none();
                     if let Some(r) = def_a.original_role.as_ref().or(def_a.role_origin.as_ref())
                         && !roles_for_sig.contains(r)
@@ -439,6 +422,7 @@ impl Interpreter {
                             if def_b.role_origin.is_none() {
                                 class_resolves = true;
                             }
+                            same_sig.push(def_b);
                             if let Some(r) =
                                 def_b.original_role.as_ref().or(def_b.role_origin.as_ref())
                                 && !roles_for_sig.contains(r)
@@ -466,12 +450,27 @@ impl Interpreter {
                         roles_for_sig.retain(|role| !shadowed_sources.contains(role));
                     }
                     if roles_for_sig.len() > 1 && !class_resolves {
-                        return Err(RuntimeError::new(format!(
-                            "X::Role::Composition::Conflict: Method '{}' must be resolved by class {} because it exists in multiple roles ({})",
-                            method_name,
+                        same_sig.retain(|def| {
+                            def.original_role
+                                .as_ref()
+                                .or(def.role_origin.as_ref())
+                                .is_some_and(|role| roles_for_sig.contains(role))
+                        });
+                        // The signature shown is that of the role named first.
+                        let within_one_role = same_sig
+                            .iter()
+                            .all(|def| def.role_origin == same_sig[0].role_origin);
+                        let shown = if within_one_role {
+                            same_sig[0]
+                        } else {
+                            same_sig[same_sig.len() - 1]
+                        };
+                        return Err(crate::runtime::types::unresolved_multi_error(
+                            &method_name,
                             class_name,
-                            roles_for_sig.join(", "),
-                        )));
+                            shown,
+                            &conflicting_role_names(&same_sig),
+                        ));
                     }
                 }
             }
@@ -524,6 +523,42 @@ impl Interpreter {
 
 }
 
+/// Whether two composed methods are one role's declaration reaching the class
+/// twice (a diamond, or the same role named twice). The same role composed with
+/// other arguments (`does R[1] does R[2]`) is another declaration.
+fn same_role_declaration(a: &MethodDef, b: &MethodDef) -> bool {
+    let origin = |def: &MethodDef| def.original_role.clone().or_else(|| def.role_origin.clone());
+    origin(a) == origin(b)
+        && (a.original_role.is_some()
+            || b.original_role.is_some()
+            || a.role_param_bindings == b.role_param_bindings)
+}
+
+/// The roles a conflict message names for `defs`: those the class composes,
+/// last first, or -- when one of them brought every candidate -- the roles that
+/// one composed them from, in order.
+fn conflicting_role_names(defs: &[&MethodDef]) -> Vec<String> {
+    let display = |name: Option<&String>| {
+        crate::value::user_facing_type_name(name.map_or("", String::as_str)).into_owned()
+    };
+    let mut composed: Vec<&MethodDef> = Vec::new();
+    for def in defs {
+        if !composed.iter().any(|other| {
+            other.role_origin == def.role_origin
+                && other.role_param_bindings == def.role_param_bindings
+        }) {
+            composed.push(def);
+        }
+    }
+    if composed.len() > 1 {
+        composed.iter().rev().map(|def| display(def.role_origin.as_ref())).collect()
+    } else {
+        defs.iter()
+            .map(|def| display(def.original_role.as_ref().or(def.role_origin.as_ref())))
+            .collect()
+    }
+}
+
 /// Whether two multi-method candidates whose positional type signatures
 /// match are nonetheless distinguished by value-level constraints: a
 /// differing literal parameter (`multi method f(1)` vs `f(3)`) or a
@@ -531,7 +566,7 @@ impl Interpreter {
 /// different roles into one candidate set instead of demanding the class
 /// resolve a conflict (`where` equality is undecidable, so any `where` is
 /// treated as distinguishing).
-fn multi_constraints_distinguish(a: &MethodDef, b: &MethodDef) -> bool {
+pub(super) fn multi_constraints_distinguish(a: &MethodDef, b: &MethodDef) -> bool {
     let positionals = |def: &MethodDef| -> Vec<(Option<Value>, bool)> {
         def.param_defs
             .iter()

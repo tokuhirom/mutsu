@@ -177,7 +177,7 @@ impl Interpreter {
                 .unwrap_or_else(|| "unknown".to_string());
             let _ = existing;
             cx.role_def.attribute_conflicts.push((
-                attr_name_str.clone(),
+                format!("{}!{attr_name_str}", decl.sigil),
                 cx.name.to_string(),
                 parent_role,
             ));

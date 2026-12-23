@@ -22,11 +22,6 @@ pub(crate) fn is_parametric_builtin_type_name(name: &str) -> bool {
             // parametric, and threw X::NotParametric.
             | "array"
             | "Hash"
-            | "Map"
-            | "List"
-            | "Slip"
-            | "Seq"
-            | "Range"
             | "Set"
             | "Bag"
             | "Mix"
@@ -46,6 +41,101 @@ pub(crate) fn is_parametric_builtin_type_name(name: &str) -> bool {
             | "Positional"
             | "Associative"
             | "Iterable"
+            | "Callable"
+            | "Rational"
+            | "Numeric"
+            | "Real"
+            | "Stringy"
+            | "Setty"
+            | "Baggy"
+            | "Mixy"
+            | "QuantHash"
+    )
+}
+
+/// The built-in types that take no type argument: `Int[0]` and `Seq[Int]`
+/// are X::NotParametric in rakudo.
+// Cost: O(1).
+pub(crate) fn is_non_parametric_builtin_type_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Any"
+            | "Mu"
+            | "Cool"
+            | "Int"
+            | "UInt"
+            | "Num"
+            | "Rat"
+            | "FatRat"
+            | "Complex"
+            | "Str"
+            | "Bool"
+            | "IntStr"
+            | "NumStr"
+            | "RatStr"
+            | "ComplexStr"
+            | "Allomorph"
+            | "Pair"
+            | "Map"
+            | "List"
+            | "Slip"
+            | "Seq"
+            | "HyperSeq"
+            | "RaceSeq"
+            | "Range"
+            | "Capture"
+            | "Junction"
+            | "Order"
+            | "Unicode"
+            | "Version"
+            | "Regex"
+            | "Match"
+            | "Grammar"
+            | "Code"
+            | "Block"
+            | "WhateverCode"
+            | "Routine"
+            | "Sub"
+            | "Method"
+            | "Submethod"
+            | "Macro"
+            | "Signature"
+            | "Parameter"
+            | "Attribute"
+            | "Variable"
+            | "Scalar"
+            | "Proxy"
+            | "Whatever"
+            | "HyperWhatever"
+            | "ObjAt"
+            | "ValueObjAt"
+            | "Label"
+            | "Failure"
+            | "Exception"
+            | "Backtrace"
+            | "Date"
+            | "DateTime"
+            | "Instant"
+            | "Duration"
+            | "Promise"
+            | "Supply"
+            | "Supplier"
+            | "Channel"
+            | "Tap"
+            | "Cancellation"
+            | "Thread"
+            | "Lock"
+            | "Lock::Async"
+            | "Semaphore"
+            | "ThreadPoolScheduler"
+            | "Proc"
+            | "Proc::Async"
+            | "IO::Path"
+            | "IO::Handle"
+            | "IO::CatHandle"
+            | "IO::Special"
+            | "IO::Socket::INET"
+            | "IO::Notification"
     )
 }
 
@@ -196,7 +286,9 @@ impl Interpreter {
         !is_parametric_builtin_type_name(name)
             && !self.types.is_role(name)
             && !self.is_container_subclass(name)
-            && (self.types.has_class(name) || self.is_declared_package(name))
+            && (is_non_parametric_builtin_type_name(name)
+                || self.types.has_class(name)
+                || self.is_declared_package(name))
     }
 
     /// The element type a `$`-sigil variable's declared constraint implies for

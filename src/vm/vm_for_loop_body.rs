@@ -1012,7 +1012,13 @@ impl Interpreter {
                 // `X::TypeCheck::Binding::Parameter` here, so build that directly
                 // from the per-iteration `item` before it's ever bound.
                 // (todo/tickets/for-loop-multi-param-types-unenforced.md)
-                let mut item = item;
+                // A missing element (`for (%h<x>,)`) is a container the first
+                // write creates.
+                let mut item = if item.is_hash_entry_ref_value() {
+                    item.into_container_ref()
+                } else {
+                    item
+                };
                 // An `@` parameter binds as a signature's `@` does: the
                 // itemization of an element the loop yields belongs to the
                 // source, not to the binding, and a Seq binds through
@@ -1234,10 +1240,9 @@ impl Interpreter {
                 // the whole-topic writeback here.
                 //
                 // A bare (scalar) source names the topic's container only while it
-                // holds this item: `for $m<list> { ... }` stages the subscript in
-                // a `__for_scalar_elem_src_*` scalar that holds the whole flattening
-                // list, and a `$_` captured as an argument there (`f($p, $_) = v`)
-                // must stay the element, not box the list (TOML::Thumb, #19609).
+                // holds this item: when it holds a list the loop flattens, a `$_`
+                // captured as an argument there (`f($p, $_) = v`) must stay the
+                // element, not box the list (TOML::Thumb, #19609).
                 self.topic_state.topic_source_var =
                     if writes_back_topic && !(spec.values_mode && source_mutable_quant) {
                         container_binding

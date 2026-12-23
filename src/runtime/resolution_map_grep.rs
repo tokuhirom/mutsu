@@ -173,10 +173,18 @@ pub(crate) fn bind_loop_topic(
     }
 }
 
-/// Refuse to bind an item without a container to an `is rw` parameter.
-// Cost: O(t), t = traits of the parameter.
-fn check_rw_loop_param(pd: &crate::ast::ParamDef, item: &Value) -> Result<(), RuntimeError> {
-    if item.is_container_ref()
+/// Refuse to bind an item without a container to an `is rw` parameter: an
+/// element bound to a bare value (#23158), and with `refuse_plain` any item
+/// that is not a container.
+// Cost: O(1) for an item that is neither; O(t) otherwise, t = traits of the
+// parameter.
+pub(crate) fn check_rw_loop_param(
+    pd: &crate::ast::ParamDef,
+    item: &Value,
+    refuse_plain: bool,
+) -> Result<(), RuntimeError> {
+    let bare = item.is_readonly_cell();
+    if (!bare && (!refuse_plain || item.is_container_ref()))
         || item.is_proxy_value()
         || pd.name.starts_with(['@', '%', '&'])
         || !pd.traits.iter().any(|t| t == "rw")
@@ -185,7 +193,7 @@ fn check_rw_loop_param(pd: &crate::ast::ParamDef, item: &Value) -> Result<(), Ru
     }
     Err(crate::runtime::utils::parameter_rw_not_container(
         &crate::runtime::types::param_display_name(pd),
-        item,
+        &item.deref_container(),
     ))
 }
 
@@ -986,9 +994,7 @@ impl Interpreter {
                                 let bound = match data.param_defs.get(assumed_count) {
                                     Some(pd) => {
                                         vm.check_amp_loop_param(pd, &item)?;
-                                        if refuse_bare_rw {
-                                            check_rw_loop_param(pd, &item)?;
-                                        }
+                                        check_rw_loop_param(pd, &item, refuse_bare_rw)?;
                                         vm.itemize_plain_scalar_param(pd, item.clone())
                                     }
                                     None if !p.starts_with(['@', '%', '&', '\\']) => {
@@ -1035,9 +1041,7 @@ impl Interpreter {
                                     let bound = match data.param_defs.get(assumed_count + idx) {
                                         Some(pd) => {
                                             vm.check_amp_loop_param(pd, &item)?;
-                                            if refuse_bare_rw {
-                                                check_rw_loop_param(pd, &item)?;
-                                            }
+                                            check_rw_loop_param(pd, &item, refuse_bare_rw)?;
                                             vm.itemize_plain_scalar_param(pd, item)
                                         }
                                         None if !p.starts_with(['@', '%', '&', '\\']) => {
@@ -1419,7 +1423,10 @@ impl Interpreter {
                     if let Some(p) = data.params.first() {
                         // `-> $v` grep/first param: item binding, like map.
                         let bound = match data.param_defs.first() {
-                            Some(pd) => vm.itemize_plain_scalar_param(pd, call_item.clone()),
+                            Some(pd) => {
+                                check_rw_loop_param(pd, &call_item, false)?;
+                                vm.itemize_plain_scalar_param(pd, call_item.clone())
+                            }
                             None if !p.starts_with(['@', '%', '&', '\\']) => {
                                 Self::itemize_scalar_store(p, call_item.clone())
                             }

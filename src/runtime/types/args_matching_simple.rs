@@ -159,7 +159,7 @@ impl Interpreter {
             Some(saved) => self.env.insert_sym(topic, saved),
             None => self.env.remove_sym(topic),
         };
-        verdict.is_ok_and(|v| v.truthy())
+        verdict.is_ok_and(|v| self.eval_truthy(&v))
     }
 
     /// Match a method candidate of plain nominal positionals on the argument

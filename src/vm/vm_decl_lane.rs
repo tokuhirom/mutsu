@@ -359,11 +359,13 @@ impl Interpreter {
         // -- committed: from here the store cannot fall back --
         let v = self.stack.pop().unwrap_or(Value::NIL);
         // The `$` container's itemization, as the plain store lane applies
-        // it (an inert scalar is its own itemization).
+        // it (an inert scalar is its own itemization). The
+        // subscript temporary of a compound assignment (`@a[0, 1] += 1`) is
+        // no `$` variable to the program: the name half keeps its list a slice.
         let v = if v.is_inert_scalar_store_payload() {
             v
         } else {
-            Self::itemize_scalar_store_value(v)
+            Self::itemize_scalar_store(name, v)
         };
         self.mark_ctx.consume_for_store();
         // The declaration steps the generic store runs unconditionally.

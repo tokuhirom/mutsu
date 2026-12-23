@@ -8,6 +8,7 @@
 //! for it (`Interpreter::imported_amp_over_inherited`).
 
 use super::Compiler;
+use crate::ast::Expr;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -145,5 +146,25 @@ impl Compiler {
                 }
             });
         }
+        self.enclosing_imported_terms
+            .extend(origin.type_term_names.iter().cloned());
+    }
+
+    /// Record which of the enclosing terms this closure reads name a type (an
+    /// imported term, a `constant` of a type), for
+    /// [`Self::seed_enclosing_terms_from`].
+    // Cost: O(f), f = the closure's free variables.
+    pub(super) fn record_type_term_reads(&mut self) {
+        let mut names = std::collections::HashSet::new();
+        for sym in &self.code.free_var_syms {
+            sym.with_str(|key| {
+                if let Some(term) = crate::term_names::term_spelling(key)
+                    && self.bareword_names_type(&Expr::BareWord(term.to_string()))
+                {
+                    names.insert(term.to_string());
+                }
+            });
+        }
+        self.code.type_term_names = names;
     }
 }

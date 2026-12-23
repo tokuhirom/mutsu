@@ -76,7 +76,7 @@ pub fn interpolate_string_content_with_modes(
             rest = after;
             continue;
         }
-        if interpolate_vars && let Some(r) = try_interpolate_var(rest, &mut parts, &mut current) {
+        if interpolate_vars && let Some(r) = interpolate_var(rest, &mut parts, &mut current)? {
             rest = r;
             continue;
         }

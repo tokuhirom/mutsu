@@ -260,6 +260,38 @@ pub enum QuotedMethodName {
     Dynamic(Expr),
 }
 
+/// [`parse_quoted_method_name`] where a call must follow: rakudo stops the
+/// parse on a quoted name with no parenthesized arguments (`$s.'uc'`).
+// Cost: O(n), n = length of the quoted name.
+pub fn parse_called_quoted_method_name(
+    input: &str,
+) -> Result<Option<(&str, QuotedMethodName)>, crate::parser::PError> {
+    match parse_quoted_method_name(input) {
+        Some((rest, _)) if !quoted_method_call_follows(rest) => {
+            Err(quoted_method_needs_arguments())
+        }
+        parsed => Ok(parsed),
+    }
+}
+
+/// Whether `rest`, the text after a quoted method name, may start its call.
+// Cost: O(1).
+pub fn quoted_method_call_follows(rest: &str) -> bool {
+    rest.starts_with(['(', '\\']) || rest.starts_with(".(")
+}
+
+/// rakudo's refusal of a quoted method name without arguments.
+pub fn quoted_method_needs_arguments() -> crate::parser::PError {
+    const COMPLAINT: &str = "Quoted method name requires parenthesized arguments. \
+         If you meant to concatenate two strings, use '~'.";
+    let text = || crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string());
+    let error = crate::ast::compile_error::CompileError::make_exception(
+        "X::Comp::AdHoc",
+        &[("message", text()), ("payload", text())],
+    );
+    crate::parser::PError::fatal_with_exception(COMPLAINT.to_string(), Box::new(error))
+}
+
 pub fn parse_quoted_method_name(input: &str) -> Option<(&str, QuotedMethodName)> {
     if input.starts_with('\'') {
         // Single-quoted: no interpolation

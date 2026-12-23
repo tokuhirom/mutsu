@@ -59,7 +59,7 @@ impl Interpreter {
             "..^" => self.exec_make_range_excl_op(),
             "^.." => self.exec_make_range_excl_start_op(),
             "^..^" => self.exec_make_range_excl_both_op(),
-            "but" => self.exec_but_mixin_op(code),
+            "but" => self.exec_but_mixin_op(code, false),
             "unicmp" => self.exec_unicmp_op(),
             "coll" => self.exec_coll_op(),
             "?|" => {

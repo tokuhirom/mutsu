@@ -39,6 +39,17 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The Array `depth` entries below the stack top becomes the List of its
+    /// elements' containers (`OpCode::ArrayElementCells`).
+    // Cost: O(e), e = elements.
+    pub(super) fn exec_array_element_cells_op(&mut self, depth: usize) {
+        let at = self.stack.len() - 1 - depth;
+        let operand = self.stack[at].clone().into_deref().into_descalarized();
+        if let Some(cells) = Self::array_element_cells(&operand) {
+            self.stack[at] = Value::array(cells);
+        }
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.

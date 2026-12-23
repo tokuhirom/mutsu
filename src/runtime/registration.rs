@@ -167,29 +167,36 @@ impl Interpreter {
             // same-named methods from different roles still collide.
             dedup_method_candidates(&mut stubs);
             dedup_method_candidates(&mut concrete);
+            let mixes_only_and_multi = |is_private: bool| {
+                let mut family = concrete
+                    .iter()
+                    .filter(|def| def.is_private == is_private && def.delegation.is_none());
+                let first = family.next().map(|def| def.is_multi);
+                family.any(|def| Some(def.is_multi) != first)
+            };
+            if concrete.iter().any(|def| def.role_origin.is_some())
+                && (mixes_only_and_multi(false) || mixes_only_and_multi(true))
+            {
+                return Err(RuntimeError::typed_msg(
+                    "X::Comp::AdHoc",
+                    crate::runtime::types::only_and_multi_message(&method_name, class_name),
+                ));
+            }
             if !stubs.is_empty() {
                 for required in &stubs {
                     let matching: Vec<&MethodDef> = concrete
                         .iter()
-                        .filter(|candidate| method_signatures_match(required, candidate))
+                        .filter(|candidate| {
+                            // A required `multi` wants a `multi`.
+                            (!required.is_multi
+                                || candidate.is_multi
+                                || candidate.delegation.is_some())
+                                && method_signatures_match(required, candidate)
+                        })
                         .collect();
                     let local_matches = matching.len();
-                    if local_matches > 1 {
-                        // If the class itself provides a concrete method (role_origin is None),
-                        // it resolves the conflict — no error needed.
-                        let class_provides = matching.iter().any(|m| m.role_origin.is_none());
-                        // A non-multi stub is satisfied by a multi dispatch set
-                        // (`method f(Int) { ... }` by `multi method f(Int)` +
-                        // `multi method f(16)`): several multi candidates
-                        // are one implementation, not competing ones.
-                        let multi_set = !required.is_multi && matching.iter().all(|m| m.is_multi);
-                        if !class_provides && !multi_set {
-                            return Err(RuntimeError::new(format!(
-                                "X::Role::Composition::Conflict: multiple candidates for required method '{}'",
-                                method_name
-                            )));
-                        }
-                    }
+                    // More than one implementation is judged as any other
+                    // conflict (`detect_unresolved_role_method_conflicts`).
                     if local_matches == 0 {
                         // rakudo satisfies a role's required NON-MULTI method by
                         // NAME — the stub's signature is advisory, not enforced
@@ -828,14 +835,22 @@ fn dedup_method_candidates(defs: &mut Vec<MethodDef>) {
     // arguments (`does R[Str] does R[Int]`) shares the body Arc but keeps a
     // distinct signature, so it survives too -- only a true diamond duplicate
     // (same body *and* same signature) is collapsed.
-    let mut seen: std::collections::HashSet<(*const Vec<Stmt>, Vec<String>)> =
-        std::collections::HashSet::new();
-    defs.retain(|def| {
-        seen.insert((
-            std::sync::Arc::as_ptr(&def.body),
-            method_positional_signature(def),
-        ))
-    });
+    // So does a method whose own role was composed with other arguments
+    // (`role R[$n] { method m { $n } }` as `R[1]` and `R[2]`): two methods.
+    let mut kept: Vec<MethodDef> = Vec::with_capacity(defs.len());
+    for def in std::mem::take(defs) {
+        let duplicate = kept.iter().any(|other| {
+            std::sync::Arc::ptr_eq(&other.body, &def.body)
+                && method_positional_signature(other) == method_positional_signature(&def)
+                && (other.original_role.is_some()
+                    || def.original_role.is_some()
+                    || other.role_param_bindings == def.role_param_bindings)
+        });
+        if !duplicate {
+            kept.push(def);
+        }
+    }
+    *defs = kept;
 }
 
 pub(super) fn method_positional_signature(def: &MethodDef) -> Vec<String> {
