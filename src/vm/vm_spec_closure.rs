@@ -117,11 +117,21 @@ impl Interpreter {
         if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
-        let args: Vec<Value> = self.locals.iter().take(params).cloned().collect();
-        let spec = entry.compiled(cc, &args, data.name)?;
+        let spec = entry.compiled(cc, self.locals.get(..params)?, data.name)?;
         if tried.is_none() && !framed && (spec.calls() || !spec.kind_memos.is_empty()) {
             return Some(ClosureSpec::NeedsFrame);
         }
+        // The run owns the arguments; the frame gets them back when it has to
+        // go on with the body.
+        let mut few = [const { Value::NIL }; 4];
+        let mut many = Vec::new();
+        let args: &mut [Value] = if params <= few.len() {
+            &mut few[..params]
+        } else {
+            many.resize(params, Value::NIL);
+            &mut many
+        };
+        args.swap_with_slice(self.locals.get_mut(..params)?);
         let run = SpecRun {
             spec,
             target: entry.target(),
@@ -129,7 +139,7 @@ impl Interpreter {
             body: cc,
             fns: Some(compiled_fns),
             receiver: &Value::NIL,
-            args: &args,
+            args,
             upvalues,
         };
         // The body stores into no attribute, so nothing is ever buffered.
@@ -142,6 +152,9 @@ impl Interpreter {
             }
             RunEnd::Err(e) => ClosureSpec::Done(Err(e)),
             RunEnd::Bail | RunEnd::Stop(_) => {
+                if let Some(slots) = self.locals.get_mut(..params) {
+                    args.swap_with_slice(slots);
+                }
                 // Only a bail counts toward giving up, as for a method.
                 if bailed
                     && !super::vm_spec_tier::spec_stress()
