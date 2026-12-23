@@ -3,7 +3,7 @@ use Test;
 # An invocant written as a type alone constrains the call (#23423): mutsu kept
 # it only with a `:D` or `:U`.
 
-plan 13;
+plan 20;
 
 my class Base { }
 my class Derived is Base {
@@ -37,3 +37,24 @@ is HasName.who, 'HasName', 'a role as the invocant type';
 my method plus(Int: ) { self + 1 }
 is 3.&plus, 4, 'a method called as .&m';
 dies-ok { "a".&plus }, 'on another type';
+
+# A Junction argument is matched with its own parameter, not the invocant.
+my class Whole {
+    method typed(Whole: Mu $x) { $x.^name }
+    method named(Whole $s: Mu $x) { $x.^name }
+    method threaded(Whole: $x) { $x.^name }
+    proto method p(Whole: Mu $x) {*}
+    multi method p(Whole: Mu $x) { $x.^name }
+    multi method m(Whole: $x) { 'any' }
+    multi method m(Whole: Junction $x) { 'junction' }
+    has $.x;
+    method new(Whole: Mu $x) { self.bless(:$x) }
+}
+is Whole.typed(1|2), 'Junction', 'Mu after a type-only invocant';
+is Whole.named(1|2), 'Junction', 'Mu after a named invocant';
+is Whole.threaded(1|2).raku, 'any("Int", "Int")', 'an Any parameter is threaded';
+is Whole.p(1|2), 'Junction', 'a proto with an invocant type';
+is Whole.m(1|2), 'junction', 'a multi with a Junction candidate';
+is Whole.new(1|2).x.^name, 'Junction', 'a constructor';
+is (Any but role { multi method w(Any: $) { 'any' }; multi method w(Any: Junction $) { 'junction' } }).w(1|2),
+    'junction', 'a mixed-in role';
