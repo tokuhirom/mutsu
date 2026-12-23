@@ -202,6 +202,7 @@ mod match_vars;
 mod meta_infix;
 mod method_assign_decl;
 mod modifier_lower;
+pub use modifier_lower::is_compile_time_declaration;
 mod multidim_splat;
 mod name_colonpairs;
 pub mod name_parts;

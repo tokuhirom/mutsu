@@ -145,7 +145,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     // handoff the modifier's keyword is reported as an unexpected second term.
     let (r, first) = {
         let (after_ws, _) = ws(r)?;
-        match crate::parser::primary::container::try_inline_modifier(after_ws, first.clone()) {
+        match crate::parser::primary::container::try_inline_modifier(after_ws, || first.clone()) {
             Some(result) => result?,
             None => (r, first),
         }

@@ -152,7 +152,9 @@ pub fn interpreter_version() -> String {
     // 132: a parameter records the declaration its written type names (#23111).
     // 133: `TrParam` gained `bind` (#23186).
     // 134: an attribute group's members keep their own types and traits (#23182).
-    const CACHE_FORMAT_VERSION: u32 = 134;
+    // 136: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
+    // `names_only`, a regex interpolation gained `bare` (#23182).
+    const CACHE_FORMAT_VERSION: u32 = 136;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

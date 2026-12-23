@@ -2903,9 +2903,12 @@ pub enum Stmt {
         module: String,
     },
     /// `import Module :tag;` — import exports from an already-declared/loaded module.
+    /// `arg` holds the positional arguments (`import M <&f>`): an `import`
+    /// runs no `sub EXPORT`, so with no tag beside them nothing is imported.
     Import {
         module: String,
         tags: Vec<String>,
+        arg: Option<Expr>,
     },
     Block(Vec<Stmt>),
     /// A step of a lifted variable-trait application on the declared variable

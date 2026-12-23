@@ -186,7 +186,22 @@ pub fn try_interpolate_var<'a>(
             parts.push(expr);
             return Some(var_rest);
         }
-        // $(...) expression interpolation
+        // `$(...)` is the item contextualizer it is outside a string.
+        if next == '('
+            && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
+        {
+            if !current.is_empty() {
+                parts.push(Expr::Literal(literal_str(std::mem::take(current))));
+            }
+            // A postfix chain continues the interpolation, as after a
+            // `$name`: `"$(1, 2)[0]"`, `"$(@a).elems()"`.
+            let (expr, after) = parse_postcircumfix_index(after, expr);
+            let (expr, after) = try_parse_interp_call(after, expr);
+            let (expr, after) = try_parse_interp_method_call(after, expr);
+            parts.push(expr);
+            return Some(after);
+        }
+        // Contents the term parser declines.
         if next == '(' {
             let after_dollar = &rest[1..];
             // Find matching closing paren
@@ -244,7 +259,7 @@ pub fn try_interpolate_var<'a>(
         // An itemizer (`"$()"`, `"$[1, 2]"`), a RakuDoc variable (`"$=pod"`)
         // and a slang's (`"$~MAIN"`): the terms they are outside a string.
         let after_twigil = &rest[1 + next.len_utf8()..];
-        if (matches!(next, '(' | '[')
+        if (next == '['
             || (next == '='
                 && ["pod", "finish", "data"]
                     .iter()

@@ -5454,9 +5454,12 @@ pub enum OpCode {
     /// `import Module :TAGS`: import the exports of an already-loaded module.
     /// Stack: `[] → []`. Operands as [`Self::UseModule`]; runs the runtime
     /// `import_module`.
+    /// `names_only` marks `import M ARGS` without a tag, which imports
+    /// nothing from a module that has to exist.
     ImportModule {
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     },
     /// `no Module` / `no pragma`. Stack: `[] → []`. The operand is the
     /// constant-pool index of the name; the runtime `no_module` switches a

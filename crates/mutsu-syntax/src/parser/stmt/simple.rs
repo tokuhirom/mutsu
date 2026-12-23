@@ -117,7 +117,7 @@ pub use slang_modes::{
 pub(in crate::parser::stmt) use control_stmts::block_is_operand;
 pub(in crate::parser) use control_stmts::{
     block_stmt, catch_stmt, control_stmt, die_stmt, goto_stmt, known_call_stmt, last_stmt,
-    next_stmt, phaser_stmt, redo_stmt, return_stmt, take_stmt,
+    next_stmt, phaser_stmt, phaser_term, redo_stmt, return_stmt, take_stmt,
 };
 pub(super) use io_stmts::{note_stmt, print_stmt, put_stmt, say_stmt};
 

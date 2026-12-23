@@ -207,9 +207,13 @@ pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
 /// assigned (`(temp $x)`, `(temp @a)`, `(let %h<k>)`), which answers the
 /// container it saved: the statement to run first, and the variable or
 /// element an assignment to it then writes, as the statement form
-/// `temp $x += 2` lowers. Any other target comes back unchanged.
+/// `temp $x += 2` lowers. A binding (`(my $c := @b)`, `($c := @b)`) answers the
+/// container it bound in the same way. Any other target comes back unchanged.
 // Cost: O(1).
 pub fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
+    if let Some(variable) = bound_variable(&target) {
+        return Ok((Stmt::Expr(target), variable));
+    }
     let Expr::DoStmt(stmt) = target else {
         return Err(target);
     };
@@ -219,11 +223,39 @@ pub fn temporized_lvalue(target: Expr) -> Result<(Stmt, Expr), Expr> {
     }
 }
 
+/// The variable of a binding expression, `$c := @b`.
+// Cost: O(n), n = length of the name.
+pub fn bound_variable(target: &Expr) -> Option<Expr> {
+    match target {
+        Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } if !name.starts_with('&') => Some(crate::ast::temporize::variable_expr(name)),
+        _ => None,
+    }
+}
+
 /// The variable or element a `temp`/`let` statement with nothing assigned
-/// saves, in its parsed (`Temporize`) or lowered (`Stmt::Let`) form.
+/// saves, in its parsed (`Temporize`) or lowered (`Stmt::Let`) form, or the
+/// variable a declaration binds.
 // Cost: O(1) besides cloning the element expression.
 pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
     use crate::ast::temporize::{Assigned, Target, variable_expr};
+    // `my $c := @b`, as parsed or expanded.
+    let bound = match stmt {
+        Stmt::Ast(node) => match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::BindDecl(decl) => Some(decl.as_ref()),
+            _ => None,
+        },
+        _ => crate::ast::bind_decl::declared(stmt),
+    };
+    if let Some(Stmt::VarDecl { name, marks, .. }) = bound
+        && !name.starts_with('&')
+        && !marks.sigilless_decl
+    {
+        return Some(variable_expr(name));
+    }
     match stmt {
         Stmt::Ast(node) => match node.as_ref() {
             crate::ast::parsed::ParsedStmt::Temporize(t) if matches!(t.assigned, Assigned::No) => {

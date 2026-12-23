@@ -166,7 +166,7 @@ fn parse_array_element(input: &str) -> PResult<'_, Expr> {
     let (rest, expr) = expression(input)?;
     let (after_ws, _) = ws(rest)?;
     if let Some(result) =
-        crate::parser::primary::container::meta_ops::try_inline_modifier(after_ws, expr.clone())
+        crate::parser::primary::container::meta_ops::try_inline_modifier(after_ws, || expr.clone())
     {
         let (r, modified) = result?;
         // A statement modifier consumes a trailing `;` (statement terminator) and

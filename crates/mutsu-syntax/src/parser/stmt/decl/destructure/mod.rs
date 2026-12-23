@@ -229,6 +229,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     {
         return Err(PError::expected_at("end of declaration", rest));
     }
+    let before_end = rest;
     let rest = if statement {
         let (rest, _) = ws(rest)?;
         opt_char(rest, ';').0
@@ -249,6 +250,13 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         group_traits,
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
+    // `my ($x, $y) if 1;`: the modifier governs the declared list's value.
+    if statement
+        && tail.is_none()
+        && crate::parser::stmt::modifier::is_stmt_modifier_keyword(before_end)
+    {
+        return parse_statement_modifier(before_end, stmt);
+    }
     match tail {
         Some(tail) => Ok((
             rest,

@@ -137,7 +137,7 @@ impl QuoteFlags {
         if rest.starts_with('{') {
             let (after, inner) = self
                 .interp_closure()
-                .then(|| parse_braced_interpolation(rest))
+                .then(|| crate::parser::primary::string::parse_braced_interpolation(rest))
                 .flatten()?;
             return super::string::parse_closure_part(inner.trim()).map(|_| after);
         }
@@ -165,7 +165,7 @@ impl QuoteFlags {
     }
 
     /// Whether closure interpolation is active.
-    fn interp_closure(&self) -> bool {
+    pub fn interp_closure(&self) -> bool {
         self.closure || self.qq_mode
     }
 
@@ -364,7 +364,8 @@ pub(in crate::parser) fn process_content_with_flags(
         // same helper the `"..."` parser uses.
         if flags.interp_closure()
             && rest.starts_with('{')
-            && let Some((after, inner)) = parse_braced_interpolation(rest)
+            && let Some((after, inner)) =
+                crate::parser::primary::string::parse_braced_interpolation(rest)
             && let Some(expr) = super::string::parse_closure_part(inner.trim())
         {
             if !current.is_empty() {
@@ -721,27 +722,6 @@ fn try_interpolate_with_flags<'a>(
         return try_interpolate_function(rest, parts, current);
     }
 
-    None
-}
-
-/// Parse braced interpolation: find matching {} with nesting support.
-fn parse_braced_interpolation(input: &str) -> Option<(&str, &str)> {
-    if !input.starts_with('{') {
-        return None;
-    }
-    let mut depth = 0usize;
-    for (idx, ch) in input.char_indices() {
-        if ch == '{' {
-            depth += 1;
-        } else if ch == '}' {
-            depth -= 1;
-            if depth == 0 {
-                let inner = &input[1..idx];
-                let after = &input[idx + 1..];
-                return Some((after, inner));
-            }
-        }
-    }
     None
 }
 

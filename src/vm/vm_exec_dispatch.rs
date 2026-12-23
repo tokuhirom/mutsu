@@ -7619,9 +7619,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(x), x = exported symbols re-aliased per execution. Rakudo: O(1) at run time -- see #22227.
-            OpCode::ImportModule { name_idx, tags_idx } => {
+            OpCode::ImportModule {
+                name_idx,
+                tags_idx,
+                names_only,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_import_module_op(code, *name_idx, *tags_idx)?;
+                self.exec_import_module_op(code, *name_idx, *tags_idx, *names_only)?;
                 *ip += 1;
             }
             // Cost: O(1) for a pragma; O(x) to unimport a module, x = its exported symbols.

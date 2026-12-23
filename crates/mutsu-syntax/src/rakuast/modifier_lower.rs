@@ -30,7 +30,8 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
     // anyway; the modifier only governs evaluating the statement's (sunk)
     // value, so its operand still runs (#10257). A block-form phaser is the
     // same: it is installed, and runs, whatever the modifier says (#18148).
-    if let Stmt::SubDecl { .. } | Stmt::Phaser { .. } = stmt {
+    // So are a package, an enum and a subset: `class D { } if 0` declares D.
+    if is_compile_time_declaration(&stmt) || matches!(stmt, Stmt::Phaser { .. }) {
         let value = lower(Modified {
             stmt: Box::new(Stmt::Expr(Expr::Literal(crate::ast::Literal::NIL))),
             condition,
@@ -60,6 +61,20 @@ pub fn lower(node: Modified) -> Result<Stmt, ParseFailure> {
         stmt = loop_modifier(modifier, stmt);
     }
     Ok(stmt)
+}
+
+/// Whether `stmt` declares something the compiler installs, which a statement
+/// modifier cannot hold back.
+// Cost: O(1).
+pub fn is_compile_time_declaration(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::SubDecl { .. }
+            | Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::EnumDecl { .. }
+            | Stmt::SubsetDecl { .. }
+    )
 }
 
 /// Whether `stmt` is an attribute declaration: one alone, a list of them, or

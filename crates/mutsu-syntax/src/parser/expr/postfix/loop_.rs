@@ -1240,15 +1240,11 @@ fn postfix_expr_loop_from<'a>(
             //   a decimal-point error: "Decimal point must be followed by digit".
             // - Otherwise `. ++` / `. --` is the obsolete Perl 5 postfix form.
             let after_dot_raw = &rest[1..];
-            let dot_target_is_numeric_literal = matches!(
+            //   Only an integer can take a decimal point: `1.5. abs` and
+            //   `½.=abs` are method calls (#23182).
+            let dot_target_is_integer_literal = matches!(
                 expr,
-                Expr::Literal(ref lit) if matches!(
-                    lit.view(),
-                    crate::ast::LitView::Int(_)
-                        | crate::ast::LitView::Num(_)
-                        | crate::ast::LitView::Rat(..)
-                        | crate::ast::LitView::Complex(..),
-                )
+                Expr::Literal(ref lit) if matches!(lit.view(), crate::ast::LitView::Int(_))
             );
             // `<digit>.` with nothing after the dot that could ever begin a
             // postfix construct (end of input, a statement/expression
@@ -1271,7 +1267,7 @@ fn postfix_expr_loop_from<'a>(
             // well and becomes an X::Comp::Group.
             // A dot after whitespace (`1 . abs`) is the dotty infix, never a
             // decimal point.
-            if dot_target_is_numeric_literal && !pending_dotty {
+            if dot_target_is_integer_literal && !pending_dotty {
                 let ident_start =
                     |s: &str| s.starts_with(crate::parser::helpers::is_raku_identifier_start);
                 let after_ws = after_dot_raw.trim_start_matches([' ', '\t']);
@@ -1300,7 +1296,7 @@ fn postfix_expr_loop_from<'a>(
                 }
             }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
-                if dot_target_is_numeric_literal && !pending_dotty {
+                if dot_target_is_integer_literal && !pending_dotty {
                     return Err(illegal_decimal_point_error());
                 }
                 let trimmed = after_dot_raw.trim_start_matches([' ', '\t']);

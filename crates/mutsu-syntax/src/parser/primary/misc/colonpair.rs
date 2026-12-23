@@ -21,7 +21,7 @@ use crate::symbol::Symbol;
 /// unchanged (no modifier follows) or it wrapped in the modifier.
 fn colonpair_paren_value_tail(input: &str, value: Expr) -> PResult<'_, Expr> {
     let (rest, _) = ws(input)?;
-    match crate::parser::primary::container::try_inline_modifier(rest, value.clone()) {
+    match crate::parser::primary::container::try_inline_modifier(rest, || value.clone()) {
         Some(result) => {
             let (rest, modified) = result?;
             let (rest, _) = ws(rest)?;

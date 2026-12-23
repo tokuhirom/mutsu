@@ -147,21 +147,40 @@ pub(in crate::parser::primary) fn closure_end_in_place(rest: &str) -> Option<usi
     after.starts_with('}').then(|| rest.len() - after.len())
 }
 
+/// The `{ … }` closure `input` starts with: the text after it and its body.
+// Cost: O(n), n = length of `input` up to the closure's end; O(length of
+// `input`) when the closure holds a quote, a regex or a comment.
 pub fn parse_braced_interpolation(input: &str) -> Option<(&str, &str)> {
     if !input.starts_with('{') {
         return None;
     }
+    let split = |close: usize| (&input[close + 1..], &input[1..close]);
     let mut depth = 0usize;
+    let mut plain = true;
     for (idx, ch) in input.char_indices() {
-        if ch == '{' {
-            depth += 1;
-        } else if ch == '}' {
-            depth -= 1;
-            if depth == 0 {
-                let inner = &input[1..idx];
-                let after = &input[idx + 1..];
-                return Some((after, inner));
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 && plain {
+                    return Some(split(idx));
+                }
+                if depth == 0 {
+                    // A brace inside a quote, a comment or a regex of the
+                    // closure is text (`qq[{ '}' }]`), so read it as code.
+                    let chars: Vec<char> = input[1..].chars().collect();
+                    let close = crate::regex_code_nested::code_block_body_len(&chars)
+                        .map_or(idx, |len| {
+                            1 + chars[..len].iter().map(|c| c.len_utf8()).sum::<usize>()
+                        });
+                    return Some(split(close));
+                }
             }
+            '\'' | '"' | '/' | '#' | '‘' | '“' | '„' | '‚' | '’' | '”' | '｢' | '\\' =>
+            {
+                plain = false;
+            }
+            _ => {}
         }
     }
     None

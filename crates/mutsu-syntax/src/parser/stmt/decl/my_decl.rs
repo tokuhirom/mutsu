@@ -478,7 +478,11 @@ fn my_decl_hoisting<'a>(
     // `()` immediately after the variable name is the reserved shape syntax
     // (`my @a()`, `my &a()`), not a valid declaration. A real declaration has
     // `=`/`:=`/`;`/`[`/a trait here instead.
-    if rest.starts_with('(') && (is_array || is_code || is_hash) {
+    // `my @z (|)= 1` is the set operator's assignment, which has whitespace
+    // before it and is no list of parameters.
+    let set_operator =
+        !tight && crate::parser::expr::precedence_meta_ops::starts_with_set_infix_op(rest);
+    if rest.starts_with('(') && !set_operator && (is_array || is_code || is_hash) {
         let (kind, instead) = if is_code {
             ("routine", " (maybe use :() to declare a longname?)")
         } else if is_array {

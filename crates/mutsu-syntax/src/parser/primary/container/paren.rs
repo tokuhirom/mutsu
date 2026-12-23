@@ -292,7 +292,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         }
     }
     // Check for inline statement modifier: ($_ with data), (expr if cond), etc.
-    if let Some(result) = try_inline_modifier(input, first.clone()) {
+    if let Some(result) = try_inline_modifier(input, || first.clone()) {
         let (rest, modified) = result?;
         return after_modified_statement(rest, Vec::new(), modified, false);
     }
@@ -370,6 +370,7 @@ fn paren_sections_tail(
     mut saw_semicolon: bool,
 ) -> PResult<'_, Expr> {
     let mut input_rest = input_rest;
+    let mut folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
     loop {
         let (input, _) = ws(input_rest)?;
         // Space-separated colonpairs form a list without commas: (:$a :$b),
@@ -401,7 +402,7 @@ fn paren_sections_tail(
         // multi-item one, which used to die with "',' or ';' in parenthesized
         // list".
         if !items.is_empty()
-            && let Some(result) = try_inline_modifier(input, finalize_paren_list(items.clone()))
+            && let Some(result) = try_inline_modifier(input, || finalize_paren_list(items.clone()))
         {
             let (rest, modified) = result?;
             return after_modified_statement(rest, sections, modified, saw_semicolon);
@@ -412,6 +413,7 @@ fn paren_sections_tail(
             let (rest, sequence) =
                 super::meta_ops::build_sequence_from_seeds(input, std::mem::take(&mut items))?;
             items.push(sequence);
+            folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
             input_rest = rest;
             continue;
         }
@@ -423,6 +425,7 @@ fn paren_sections_tail(
             // `({ 1 }` and `.b)` on the next line: the `}` ended a statement.
             saw_semicolon = true;
             sections.push(std::mem::take(&mut items));
+            folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
             let (r, next) = expression_no_sequence(input)?;
             items.push(next);
             input_rest = r;
@@ -451,7 +454,7 @@ fn paren_sections_tail(
             input = take_empty_statements(input, &mut sections)?;
         }
         if !items.is_empty()
-            && let Some(result) = try_inline_modifier(input, finalize_paren_list(items.clone()))
+            && let Some(result) = try_inline_modifier(input, || finalize_paren_list(items.clone()))
         {
             let (rest, modified) = result?;
             return after_modified_statement(rest, sections, modified, saw_semicolon);
@@ -469,11 +472,16 @@ fn paren_sections_tail(
             input_rest = input;
             continue;
         }
-        let sigil = items
+        // The sigil the items of this section leave, folding in only the items
+        // added since the last element.
+        let (seen, sigil) = match folded {
+            (seen, sigil) if sep == ',' => (seen, sigil),
+            _ => (0, crate::ast::left_sigil::LeftSigil::Unset),
+        };
+        let sigil = items[seen..]
             .iter()
-            .fold(crate::ast::left_sigil::LeftSigil::Unset, |sigil, e| {
-                crate::ast::left_sigil::after(sigil, e)
-            });
+            .fold(sigil, crate::ast::left_sigil::after);
+        folded = (items.len(), sigil);
         let (input, next) =
             crate::ast::left_sigil::inherit(input, sigil, || expression_no_sequence(input))?;
         items.push(next);

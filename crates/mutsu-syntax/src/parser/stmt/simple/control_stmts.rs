@@ -477,7 +477,17 @@ pub fn control_stmt(input: &str) -> PResult<'_, Stmt> {
 
 /// Parse phasers: BEGIN, END, etc.
 pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
-    let (rest, (bare, stmt)) = unmodified_phaser(input)?;
+    phaser_with_modifier(input, false)
+}
+
+/// A phaser where a term goes: an infix after its block takes it as the left
+/// operand (`POST { 1 } and 1`).
+pub fn phaser_term(input: &str) -> PResult<'_, Stmt> {
+    phaser_with_modifier(input, true)
+}
+
+fn phaser_with_modifier(input: &str, as_term: bool) -> PResult<'_, Stmt> {
+    let (rest, (bare, stmt)) = unmodified_phaser(input, as_term)?;
     // `LEAVE .close with 1 if 1`: the statement took the first modifier, the
     // phaser takes the next. After a `;` a new statement starts.
     if bare && input[..input.len() - rest.len()].trim_end().ends_with(';') {
@@ -497,13 +507,13 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
 /// The modifier lowering keeps the phaser beside the modifier over an empty
 /// statement. A bare-form phaser's statement already took its own modifier
 /// (`BEGIN say "x" for ^2`).
-fn unmodified_phaser(input: &str) -> PResult<'_, (bool, Stmt)> {
+fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     // `DOC BEGIN`/`DOC CHECK`/`DOC INIT`: a statement prefix over a phaser
     // that only `--doc` runs.
     if let Some(r) = keyword("DOC", input) {
         let (r, _) = ws1(r)?;
         let (r, (bare, phaser)) =
-            super::begin_at_parse::with_doc_phaser_parse(|| unmodified_phaser(r))?;
+            super::begin_at_parse::with_doc_phaser_parse(|| unmodified_phaser(r, as_term))?;
         if !matches!(
             phaser,
             Stmt::Phaser {
@@ -591,7 +601,7 @@ fn unmodified_phaser(input: &str) -> PResult<'_, (bool, Stmt)> {
         // `INIT { 1 } andthen 2`, `BEGIN { 1 } == 1`: the phaser is the
         // infix's left operand, which the expression statement reads (#22962,
         // #23182). Decided before a `BEGIN` runs, which must happen once.
-        if block_is_operand(after) {
+        if !as_term && block_is_operand(after) {
             return Err(PError::expected("statement (phaser is an infix operand)"));
         }
         (after, body)

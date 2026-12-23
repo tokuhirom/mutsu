@@ -324,7 +324,14 @@ fn bare_block_body(expr: &Expr) -> Option<Vec<Stmt>> {
 
 /// Try to parse an inline statement modifier inside parenthesized expression.
 /// Handles: ($_ with data), (expr if cond), (expr for list), etc.
-pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a, Expr>> {
+///
+/// `statement` builds the modified expression, asked for only when a modifier
+/// keyword is there: a list asks before every element, and a copy of the list
+/// each time made a long one quadratic (#23182).
+pub fn try_inline_modifier(
+    input: &str,
+    statement: impl FnOnce() -> Expr,
+) -> Option<PResult<'_, Expr>> {
     use crate::parser::stmt::modifier::{
         is_stmt_modifier_after_trailing_comma, parse_statement_modifier,
     };
@@ -341,6 +348,7 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
     // Under `if` / `unless` / `given` / `with` / `without` / `when` rakudo
     // leaves a block in expression position uncalled -- `({ 42 } if 1)` is the
     // Block itself -- so it stays a term there.
+    let expr = statement();
     let runs_block = keyword("for", input).is_some()
         || keyword("while", input).is_some()
         || keyword("until", input).is_some();

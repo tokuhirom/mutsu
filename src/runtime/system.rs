@@ -239,7 +239,7 @@ impl Interpreter {
                     loaded.insert(module.as_str());
                     Prerun::Drop
                 }
-                Stmt::Import { module, .. } if loaded.contains(module.as_str()) => Prerun::Keep,
+                Stmt::Import { module, arg: None, .. } if loaded.contains(module.as_str()) => Prerun::Keep,
                 // Adds its path now so the loads after it resolve; the unit's
                 // own run finds the path at the front and adds nothing.
                 // The search path is in place before the `use` statements after
@@ -320,7 +320,7 @@ impl Interpreter {
         for (idx, ((stmt, how), set_id)) in stmts.into_iter().zip(plan).zip(set_ids).enumerate() {
             match (&stmt, how) {
                 (_, Prerun::No) => {}
-                (Stmt::Import { module, tags }, _) => {
+                (Stmt::Import { module, tags, .. }, _) => {
                     self.import_module(module, tags)
                         .map_err(|err| self.module.in_place_use_error(module, err))?;
                 }

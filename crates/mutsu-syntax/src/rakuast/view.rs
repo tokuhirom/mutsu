@@ -253,7 +253,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         Stmt::Use { .. } => super::use_stmt::view_use_stmt(names, stmt).map(Some),
         // `need Module;` / `import Module :tag;`.
         Stmt::Need { module } => Ok(Some(super::use_stmt::view_need(module))),
-        Stmt::Import { module, tags } => Ok(Some(super::use_stmt::view_import(module, tags))),
+        Stmt::Import { module, tags, arg } => {
+            super::use_stmt::view_import(names, module, tags, arg.as_ref()).map(Some)
+        }
         Stmt::No { module, arg: None } if super::use_stmt::is_pragma_name(module) => {
             Ok(Some(super::use_stmt::view_no(module)))
         }
@@ -4516,12 +4518,7 @@ pub(super) fn parameter(
     let implicit_invocant = pd.implicit_invocant;
     let user_traits: Vec<&str> = pd.traits.iter().map(String::as_str).collect();
     let refusal = if pd.literal_value.is_some()
-        && (pd.named
-            || pd.slurpy
-            || pd.onearg
-            || pd.default.is_some()
-            || pd.where_constraint.is_some()
-            || !user_traits.is_empty())
+        && (pd.named || pd.slurpy || pd.onearg || !user_traits.is_empty())
     {
         Some("literal-value parameter with more than a value")
     } else if user_traits.iter().any(|t| !is_parameter_trait_name(t)) {

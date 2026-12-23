@@ -791,6 +791,9 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     || r2.as_bytes()[1] == b'&'))
             || r2.starts_with(':')
             || r2.starts_with('|')
+            || r2
+                .strip_prefix('+')
+                .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
             || r2.starts_with('\\')
         {
             type_constraint = Some(tc);
@@ -868,6 +871,19 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         rest = r;
     }
 
+    // `Int() +x`: the single-argument slurpy coerced as a whole. A plain type
+    // (`Int +x`) is accepted and constrains nothing, as in rakudo (#23182).
+    if let Some(tc) = &type_constraint
+        && !named
+        && rest
+            .strip_prefix('+')
+            .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+    {
+        let (r, mut p) = parse_single_param_inner(rest)?;
+        p.type_constraint = Some(tc.clone());
+        return Ok((r, p));
+    }
+
     // Typed capture parameter, e.g. `Capture |cap`
     if type_constraint.is_some() && rest.starts_with('|') {
         let (r, mut p) = parse_single_param(rest)?;
@@ -942,6 +958,14 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             )
         });
         p.literal_value = Some(v);
+        let (after_lit, constraint) = super::where_constraint::parse_optional_where(after_lit)?;
+        p.where_constraint = constraint;
+        if super::helpers::starts_param_default(after_lit) {
+            let (r, _) = ws(&after_lit[1..])?;
+            let (r, default) = super::helpers::parse_param_default_expr(r)?;
+            p.default = Some(default);
+            return Ok((r, p));
+        }
         return Ok((after_lit, p));
     }
 
