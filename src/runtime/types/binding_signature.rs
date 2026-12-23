@@ -270,7 +270,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -278,7 +278,7 @@ impl Interpreter {
                 r
             }
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true).map(|v| v.truthy())
+                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, true)
@@ -321,7 +321,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -420,7 +420,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, value);
                 let r = self
                     .eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy());
+                    .and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -432,7 +432,7 @@ impl Interpreter {
             // `where .method: args` is equivalent to `where { .method: args }`.
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
                 self.eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy())
+                    .and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
@@ -1896,6 +1896,9 @@ impl Interpreter {
                     .collect();
                 let items = if remaining_positional.len() == 1 {
                     let single = unwrap_varref_value(remaining_positional[0].clone());
+                    // A bare Array/Hash subclass instance holds the argument
+                    // list; another iterable object is one element (#23220).
+                    let single = Self::bare_subclass_storage(&single).unwrap_or(single);
                     // ADR-0058: a lone `.map`/`.grep` argument is a Seq whose
                     // callback has not run, and the `Seq` arm below reads its
                     // elements through pure code, which cannot pull -- so
@@ -1950,6 +1953,12 @@ impl Interpreter {
                             | ValueView::GenericRange { .. } => {
                                 // A single iterable argument is used as the argument
                                 // list: a finite range flattens to its elements.
+                                let mut items = Vec::new();
+                                flatten_into_slurpy(std::slice::from_ref(&single), &mut items);
+                                items
+                            }
+                            // A bare Hash is the list of its pairs.
+                            ValueView::Hash(_) if !single.hash_is_itemized() => {
                                 let mut items = Vec::new();
                                 flatten_into_slurpy(std::slice::from_ref(&single), &mut items);
                                 items
@@ -2191,7 +2200,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -2635,6 +2644,15 @@ impl Interpreter {
                             ValueView::Hash(..) if !arg.hash_is_itemized() => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }
+                            // So does a bare object that iterates (#23220).
+                            ValueView::Instance { .. } => {
+                                match self.iterable_instance_list(&arg)? {
+                                    Some(list) => {
+                                        flatten_into_slurpy(&[list], &mut items);
+                                    }
+                                    None => items.push(arg.clone()),
+                                }
+                            }
                             _ => {
                                 items.push(arg.clone());
                             }
@@ -2689,7 +2707,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);

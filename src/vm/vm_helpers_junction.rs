@@ -80,13 +80,10 @@ impl Interpreter {
             let bool_val = match_result.truthy();
             return Ok(Value::truth(!bool_val));
         }
-        // When RHS is the Junction type object, don't auto-thread LHS.
-        // $junction ~~ Junction should return True (a Junction isa Junction).
-        // Also applies to Mu (the supertype of Junction).
         if matches!(left.view(), ValueView::Junction { .. })
-            && matches!(right.view(), ValueView::Package(name) if crate::sym_in!(name, "Junction" | "Mu"))
+            && let Some(answer) = self.junction_topic_match(&left, &right)?
         {
-            return self.smart_match_op(left, right, rhs_is_match_regex);
+            return Ok(Value::truth(answer));
         }
         // Helper: check if a value is a regex (for junction collapse decisions)
         let is_regex_value = |v: &Value| {
@@ -97,34 +94,9 @@ impl Interpreter {
                     | ValueView::Routine { is_regex: true, .. }
             )
         };
-        if let (
-            ValueView::Junction {
-                kind: left_kind,
-                values: _,
-            },
-            ValueView::Junction {
-                kind: right_kind,
-                values: right_values,
-            },
-        ) = (left.view(), right.view())
-            && crate::vm::vm_helpers_lazy::thread_right_first(&left_kind, &right_kind)
-        {
-            let results: Result<Vec<Value>, RuntimeError> = right_values
-                .iter()
-                .cloned()
-                .map(|v| {
-                    self.eval_smartmatch_with_junctions_ex(
-                        left.clone(),
-                        v,
-                        false,
-                        rhs_is_match_regex,
-                    )
-                })
-                .collect();
-            // Smartmatch collapses junctions to Bool
-            let junction = Value::junction(right_kind, results?);
-            return Ok(Value::truth(junction.truthy()));
-        }
+        // A junction topic threads first, whatever the matcher is: the matcher
+        // junction's `ACCEPTS` binds its topic as `Any`, so
+        // `any(1,2) ~~ all(1,2)` is False.
         if let ValueView::Junction { kind, values } = left.view() {
             // When RHS is a non-junction regex and LHS is a junction,
             // return the Junction of Match/Nil results without collapsing.

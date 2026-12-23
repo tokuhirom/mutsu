@@ -630,6 +630,7 @@ impl Interpreter {
                             // nested gather, a `.map`) as empty: pull what it
                             // will descend into first.
                             self.touch_flat_operand(&elem)?;
+                            let elem = self.iterable_instance_list(&elem)?.unwrap_or(elem);
                             let mut out = Vec::new();
                             crate::builtins::flat_val(&elem, &mut out, true);
                             out

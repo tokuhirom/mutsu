@@ -86,9 +86,7 @@ fn allomorph_value_to_f64(v: &Value) -> Option<f64> {
         ValueView::Num(f) => Some(f),
         ValueView::Rat(n, d) if d != 0 => Some(crate::value::rat_to_f64(n, d)),
         ValueView::FatRat(n, d) if d != 0 => Some(crate::value::rat_to_f64(n, d)),
-        ValueView::BigRat(n, d) if !d.is_zero() => {
-            Some(n.to_f64().unwrap_or(0.0) / d.to_f64().unwrap_or(1.0))
-        }
+        ValueView::BigRat(n, d) if !d.is_zero() => Some(crate::value::bigrat_to_f64(n, d)),
         ValueView::Complex(r, _) => Some(r),
         ValueView::Bool(b) => Some(if b { 1.0 } else { 0.0 }),
         ValueView::Mixin(inner, _) => allomorph_value_to_f64(inner),

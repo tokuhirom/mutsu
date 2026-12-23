@@ -134,7 +134,7 @@ impl Interpreter {
             if let Some(var_name) = call.target_var {
                 self.env.insert_through(
                     var_name.to_string(),
-                    Value::instance_sharing_cell(&attributes, class_name, inst_id),
+                    Value::instance_sharing_cell(&attributes, class_name, inst_id).with_itemization_of(call.target),
                 );
             }
             return Some(Ok(call.value.clone()));
@@ -156,7 +156,7 @@ impl Interpreter {
         if let Some(var_name) = call.target_var {
             self.env.insert_through(
                 var_name.to_string(),
-                Value::instance_sharing_cell(&attributes, class_name, inst_id),
+                Value::instance_sharing_cell(&attributes, class_name, inst_id).with_itemization_of(call.target),
             );
         }
         Some(Ok(call.value.clone()))

@@ -224,7 +224,7 @@ fn real_part(value: &Value) -> Option<f64> {
         ValueView::Num(f) => f,
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => crate::value::rat_to_f64(n, d),
         ValueView::BigRat(n, d) if !num_traits::Zero::is_zero(d) => {
-            crate::builtins::arith::bigint_ratio_to_f64(n, d)
+            crate::value::bigrat_to_f64(n, d)
         }
         ValueView::Complex(re, _) => re,
         _ => return None,
@@ -248,7 +248,7 @@ fn round_real(x: f64, scale: f64, scale_val: &Value) -> f64 {
     match scale_val.view() {
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => k * n as f64 / d as f64,
         ValueView::BigRat(n, d) if !num_traits::Zero::is_zero(d) => {
-            k * crate::builtins::arith::bigint_ratio_to_f64(n, d)
+            k * crate::value::bigrat_to_f64(n, d)
         }
         _ => k * scale,
     }

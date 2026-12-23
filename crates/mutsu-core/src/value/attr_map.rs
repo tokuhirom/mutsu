@@ -185,6 +185,8 @@ pub struct ClassLayout {
     /// subclass (`array_storage` / `hash_storage`); see
     /// [`Self::declares_container_storage`].
     container_storage: bool,
+    /// Whether the class does `Iterable`; see [`Self::is_iterable`].
+    iterable: bool,
 }
 
 impl ClassLayout {
@@ -197,6 +199,21 @@ impl ClassLayout {
             self.store_kinds = kinds.into_boxed_slice();
         }
         self
+    }
+
+    /// This layout, of a class that does `Iterable` or not.
+    // Cost: O(1).
+    pub fn with_iterable(mut self, iterable: bool) -> Self {
+        self.iterable = iterable;
+        self
+    }
+
+    /// Whether an instance iterates in list context, so that a `$` container
+    /// around it makes a difference (`f($obj)` against `f(OBJ.new)`).
+    // Cost: O(1).
+    #[inline]
+    pub fn is_iterable(&self) -> bool {
+        self.iterable
     }
 
     /// The store kind of declared slot `slot`; `Decline` when none was set.
@@ -234,6 +251,7 @@ impl ClassLayout {
         Self {
             id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             container_storage,
+            iterable: false,
             keys: ordered.into_boxed_slice(),
             index,
             qualified_bares,

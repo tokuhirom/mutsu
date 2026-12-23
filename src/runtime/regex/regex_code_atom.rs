@@ -99,7 +99,7 @@ impl Interpreter {
                     &matched_so_far,
                     false,
                 );
-                let result = outcome.value.map(|v| v.truthy()).unwrap_or(false);
+                let result = outcome.value.is_some_and(|v| interp.eval_truthy(&v));
                 let pass = if *negated { !result } else { result };
                 break 'run if pass {
                     let mut new_caps = code_ran_delta(outcome.writes, outcome.published_match);
