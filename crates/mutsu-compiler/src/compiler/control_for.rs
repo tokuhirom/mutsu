@@ -653,8 +653,11 @@ impl Compiler {
                     // A slurpy binds a fresh list of the chunk's leftovers, not
                     // an element of it, so there is nothing to write back
                     // through: `for @a <-> $a, *@r { $a = ... }` must write back
-                    // only `$a`.
-                    if params_def.get(i).is_some_and(|d| d.is_variadic()) {
+                    // only `$a`. An `is copy` parameter owns its container.
+                    if params_def
+                        .get(i)
+                        .is_some_and(|d| d.is_variadic() || d.traits.iter().any(|t| t == "copy"))
+                    {
                         return String::new();
                     }
                     let per_param_rw = kv_mode
@@ -675,7 +678,13 @@ impl Compiler {
         } else {
             Vec::new()
         };
-        let source_var_names = Self::for_iterable_var_names(iterable);
+        // An `is copy` parameter owns its container: nothing is written back
+        // (`rw_param_names` leaves out such a one of several parameters).
+        let source_var_names = if has_copy && params.is_empty() {
+            Vec::new()
+        } else {
+            Self::for_iterable_var_names(iterable)
+        };
         let source_var_locals = self.for_source_var_locals(&source_var_names);
         let source_container_local = Self::for_iterable_source_name(iterable).and_then(|name| {
             let name = self.placeholder_name_for(&name).unwrap_or(name);
@@ -809,6 +818,7 @@ impl Compiler {
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
                 body_declares_routines: Self::stmts_declare_routines(&loop_body),
                 source_items_are_bare: self.receiver_provably_yields_bare_items(iterable),
+                source_has_bare_items: Self::list_literal_has_bare_items(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: has_raw && !has_rw && !has_copy,
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(

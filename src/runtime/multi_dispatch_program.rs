@@ -72,6 +72,14 @@ pub(crate) struct StageProgram {
 }
 
 impl StageProgram {
+    /// The winner every call of the stage's key gets (`Some(None)`: a proven
+    /// miss), when no argument value decides it and it is known.
+    // Cost: O(1).
+    #[cfg(debug_assertions)]
+    pub(crate) fn settled(&self) -> Option<&Option<Arc<FunctionDef>>> {
+        self.settled.get()
+    }
+
     /// The candidates the program can pick, in narrowness order: not one the
     /// argument-type key already ruled out.
     // Cost: O(1) to start, O(s) to drain, s = steps.
