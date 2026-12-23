@@ -143,6 +143,21 @@ impl SeqBody {
         Some(std::mem::replace(&mut state.source, SeqSource::Taken))
     }
 
+    /// The Array whose unread `.values` view this body is, and whether the view
+    /// hands out the elements' containers, leaving the body `Taken`: a `.rotor`
+    /// or `.batch` of the view reads the Array itself as it is pulled. `None`
+    /// for every other body.
+    // Cost: O(1).
+    pub fn take_viewed_array(&self) -> Option<(Value, bool)> {
+        use crate::value::{ListGen, PureCursor};
+        match self.take_array_values_source()? {
+            SeqSource::Pure(PureCursor::List(ListGen::Positional { array, cells, .. })) => {
+                Some((array, cells))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether [`SeqBody::take_array_values_source`] would answer a source.
     // Cost: O(1).
     pub fn has_array_values_source(&self) -> bool {
