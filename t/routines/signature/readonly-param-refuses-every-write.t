@@ -109,5 +109,17 @@ is $x, 4, '... after a `do` block that binds the name';
 $value = do given 5 -> $x { $x };
 $x = 5;
 is $x, 5, '... after a `do given`';
+try { if 1 -> $x { my $z := $x; die } }
+$x = 6;
+is $x, 6, '... after an exception left the `if`';
+try { my $x := 5; 7 }
+is $x, 6, '... after a `try` that binds the name (read)';
+$x = 7;
+is $x, 7, '... after a `try` that binds the name';
+{ my $x := 5; die; CATCH { default { is $x, 5, 'a CATCH sees the name its block binds' } } }
+$x = 8;
+is $x, 8, '... after a block with a CATCH';
+try my $prefixed := 3;
+is $prefixed, 3, 'a `try` without a block declares in the enclosing scope';
 
 done-testing;

@@ -1356,6 +1356,18 @@ impl Compiler {
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
         let is_bare_block = std::mem::take(&mut self.next_try_is_bare_block);
+        // A name bound to a value (`{ my $x := 3 }`) is readonly by name, for
+        // whatever reads it: the block's exit puts an enclosing `$x` back. The
+        // scope lies around the whole region, whose handlers read the name too.
+        let binding_scope = (is_bare_block
+            && !super::require_stubs::is_prefix_try_body(body)
+            && super::body_scans::marks_readonly(body))
+        .then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,
@@ -1368,7 +1380,6 @@ impl Compiler {
             resume_safe,
             control_handles_take,
             is_bare_block,
-            drops_marks: false,
             traps,
             decay_failure,
         });
@@ -1616,17 +1627,6 @@ impl Compiler {
         }
         // Patch body_end and jump targets.
         self.code.patch_try_body_end(try_idx);
-        // `try STATEMENT` has no block: what it declares outlives it.
-        let blockless = traps && matches!(body, [Stmt::Expr(Expr::DoStmt(_))]);
-        if !blockless {
-            let end = self.code.ops.len();
-            let marks = !crate::op_scan_index::BlockRangeFacts::scan(&self.code, try_idx + 1, end)
-                .marked_decls
-                .is_empty();
-            if let OpCode::TryCatch { drops_marks, .. } = &mut self.code.ops[try_idx] {
-                *drops_marks = marks;
-            }
-        }
         if catch_stmts.is_some() {
             let (start, end) = match &self.code.ops[try_idx] {
                 OpCode::TryCatch {
@@ -1664,6 +1664,9 @@ impl Compiler {
         self.code.patch_jump(jump_end);
         if let Some(j) = jump_after_catch {
             self.code.patch_jump(j);
+        }
+        if let Some(idx) = binding_scope {
+            self.code.patch_block_local_body_end(idx);
         }
         self.pop_dynamic_scope_lexical(saved);
     }

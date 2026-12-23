@@ -5250,12 +5250,6 @@ pub enum OpCode {
         /// such a block is a callframe and contributes an anonymous backtrace
         /// frame while executing inside it.
         is_bare_block: bool,
-        /// True when the region declares a name it also marks readonly
-        /// (`try { my $x := 3 }`, a pointy parameter of an inlined branch).
-        /// The marks go by name, so the region's exit takes them back. The
-        /// blockless `try my $x := 3` declares in the enclosing scope and
-        /// leaves this false.
-        drops_marks: bool,
         /// True only for a genuine `try` block/expression, which *traps*: an
         /// exception no handler matched is swallowed into `$!`. The same opcode
         /// is also emitted as an implicit wrapper around any block or routine

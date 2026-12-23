@@ -260,6 +260,42 @@ pub(super) fn rebinds_topic(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Finds a readonly mark (`my $x := 5`, the parameter of `if EXPR -> $x`)
+/// outside nested code objects, inlined branches included.
+#[derive(Default)]
+struct ReadonlyMarkScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ReadonlyMarkScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::MarkReadonly(..) => self.found = true,
+            Stmt::Phaser { .. } | Stmt::DocPhaser(_) => {}
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !self.found && !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether `stmts` marks a name readonly. See [`ReadonlyMarkScan`].
+// Cost: O(n), n = size of `stmts` outside nested code objects.
+pub(super) fn marks_readonly(stmts: &[Stmt]) -> bool {
+    let mut scan = ReadonlyMarkScan::default();
+    walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
 /// Finds a plain lexical `my` declared in the scanned branch's own scope — at
 /// statement level or inside an expression (`foo(my $x = 5)`) — or a lexically
 /// scoped type (`my class`, `my package`, `my role`, `my subset`). `state`, `our` and
