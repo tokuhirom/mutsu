@@ -31,7 +31,11 @@ impl Interpreter {
             let items = MapGrepItems::Chain(crate::value::MapGrepChain::new(Vec::new(), source));
             return Ok((Some(items), target));
         }
-        if !body.has_map_grep_stream_source() {
+        if chain && let Some(source) = body.take_array_values_source() {
+            let items = MapGrepItems::Chain(crate::value::MapGrepChain::new(Vec::new(), source));
+            return Ok((Some(items), target));
+        }
+        if !body.has_map_grep_stream_source() && !body.has_array_values_source() {
             return Ok((None, target));
         }
         if chain && let Some((prefix, source)) = body.take_map_grep_stream_source() {

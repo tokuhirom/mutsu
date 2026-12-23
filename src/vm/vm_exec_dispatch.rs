@@ -5472,6 +5472,15 @@ impl Interpreter {
                     ));
                 *ip += 1;
             }
+            // Cost: O(1), O(n) for a Buf of n elements.
+            OpCode::ForBufElements => {
+                let source = self.stack.pop().unwrap_or(Value::NIL);
+                if let Some(elements) = self.element_reference(&source, &Value::WHATEVER, true) {
+                    self.stack.pop();
+                    self.stack.push(elements);
+                }
+                *ip += 1;
+            }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).
             OpCode::HyperSlice(adverb) => {
                 self.exec_hyper_slice_op(*adverb)?;

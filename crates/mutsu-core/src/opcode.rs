@@ -3949,6 +3949,11 @@ pub enum OpCode {
     /// name for an "uninitialized value" warning, read by the compiler only.
     /// Stack: `[v] → [list]`
     ForElementSource(Option<u32>),
+    /// The list a writing loop over `$b.list` / `@$b` / `$b[]` iterates when
+    /// `$b` holds a `Buf`: references to its elements in place of their values.
+    /// Any other source keeps the list that was read.
+    /// Stack: `[list, source] → [list]`
+    ForBufElements,
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),

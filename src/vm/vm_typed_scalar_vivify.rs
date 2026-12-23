@@ -104,6 +104,11 @@ impl Interpreter {
         let held_name = |held: &Value| {
             held.with_deref(|v| match v.view() {
                 ValueView::Package(type_name) => Some(type_name.resolve()),
+                // A missing element reads as the default of its container.
+                ValueView::HashEntryRef { .. } => match v.hash_entry_read().view() {
+                    ValueView::Package(type_name) => Some(type_name.resolve()),
+                    _ => None,
+                },
                 _ => None,
             })
         };
@@ -172,11 +177,28 @@ impl Interpreter {
                 Some(slot) => self.locals.get(slot as usize).cloned(),
                 None => self.get_env_with_main_alias(&name),
             };
-            if let Some(held) = held
+            if let Some(held) = &held
                 && matches!(held.view(), ValueView::ContainerRef(cell)
                     if crate::value::lookup_cell_constraint_unless_trivial(&cell).is_some())
             {
-                return self.vivify_typed_cell(&held, positional, None);
+                return self.vivify_typed_cell(held, positional, None);
+            }
+            // A missing element (`$_[0] = 1 for $s<a b>`): the container is
+            // made in the element, not in the variable bound to it.
+            let token = held.map(|held| match held.view() {
+                ValueView::ContainerRef(cell) => cell.load(),
+                _ => held,
+            });
+            if let Some(token) = token.filter(Value::is_hash_entry_ref_value)
+                && let Some(terminal) = self.entry_terminal(&token)?
+            {
+                let (container, _) = self.vivified_container(type_name, positional)?;
+                let cell =
+                    self.materialize_entry_cell(&terminal, container.itemize_for_element_store())?;
+                let element = Value::container_ref(cell);
+                self.set_env_with_main_alias(&name, element.clone());
+                self.write_local_slot_or_name(code, target_slot, &name, element);
+                return Ok(());
             }
         }
         let (container, own) = self.vivified_container(type_name, positional)?;
