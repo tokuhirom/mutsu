@@ -1001,7 +1001,7 @@ impl Compiler {
 
     /// Whether `target` is a bareword only the runtime can tell from a type.
     // Cost: O(1) expected.
-    fn bareword_names_type(&self, target: &Expr) -> bool {
+    pub(super) fn bareword_names_type(&self, target: &Expr) -> bool {
         let Expr::BareWord(name) = target else {
             return target.is_type_literal();
         };

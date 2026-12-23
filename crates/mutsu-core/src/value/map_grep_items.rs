@@ -98,6 +98,12 @@ impl MapGrepChain {
         }
     }
 
+    /// Run `f` over the upstream source, which must not run user code.
+    // Cost: `f`'s cost.
+    pub(crate) fn with_source<R>(&self, f: impl FnOnce(&mut crate::value::SeqSource) -> R) -> R {
+        f(&mut self.lock().source)
+    }
+
     /// Pull more upstream elements through `pull` (which advances the
     /// upstream source and reports whether it ran dry) and append them.
     /// Returns how many arrived. The source is out of the lock while `pull`

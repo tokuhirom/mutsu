@@ -2,7 +2,7 @@ use Test;
 
 # rakudo 2026.11 is the reference (#23159).
 
-plan 87;
+plan 90;
 
 sub dies-with($code, $type, $message, $desc = $code) {
     try EVAL $code;
@@ -132,3 +132,17 @@ throws-like 'Any[0]', X::NotParametric, 'Any cannot be parameterized by an index
 throws-like 'Any[1..3]', X::NotParametric, 'nor by a range';
 is EVAL(Q<Array.[0]>.AST).^name, 'Array', 'the tree of a dotted subscript reads an element';
 like Q<Array.[0]>.AST.raku, /ApplyPostfix/, 'and is a postfix';
+
+# `.map` compiles its block a second time, inline: a term that names a type in
+# the program names it there, too.
+{
+    use NativeCall;
+    my @types = int16, int32;
+    is @types.map({ Pointer[$_].^name }).join(' '),
+        'NativeCall::Types::Pointer[int16] NativeCall::Types::Pointer[int32]',
+        'an imported type is parameterized in a .map block';
+    is @types.map(-> $t { my &f = { Pointer[$t].^name }; f() }).tail,
+        'NativeCall::Types::Pointer[int32]', 'and in a closure of one';
+    constant A = Array;
+    is (Int,).map({ A[$_].^name }).head, 'Array[Int]', 'a constant of a type is, too';
+}

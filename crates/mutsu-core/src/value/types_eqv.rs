@@ -38,6 +38,10 @@ pub trait EqvInstanceHook {
         None
     }
 
+    /// Pull a List that reifies as it is read (`$seq.list`) before the walk
+    /// reads its elements. Pulling runs user code, so the pure walk cannot.
+    fn reify_list(&mut self, _list: &Value) {}
+
     /// Whether two attribute values the structural walk found different are
     /// still `eqv` the way Rakudo's default `.raku` sees them: that rendering
     /// reads each attribute by its `.raku`, so two distinct type objects that
@@ -138,6 +142,11 @@ impl Value {
         ) && !seen.containers.insert((a, b))
         {
             return true;
+        }
+        for operand in [self, other] {
+            if operand.is_unread_list() {
+                seen.hook.reify_list(operand);
+            }
         }
         // ADR-0038 S2: `.cache` on a not-yet-reified `Seq` hands back a SECOND
         // handle over the same body tagged `SeqView::List`. That handle
