@@ -5,7 +5,7 @@
 use super::SubTraits;
 use crate::ast::routine_trait::{RoutineTrait, TraitArgument};
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{VisitMut, walk_stmts_mut};
+use crate::ast_visit::{VisitMut, walk_stmt_mut, walk_stmts_mut};
 use crate::parser::stmt::class::stmt_also_is;
 
 /// Move every `also TRAIT` statement written in a nested block of `body` to
@@ -35,6 +35,19 @@ impl VisitMut for TakeAlso<'_> {
             }
         }
         walk_stmts_mut(self, body);
+    }
+
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        // `also does` stays a statement of the type it is written in.
+        if !matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::AugmentClass { .. }
+                | Stmt::Package { .. }
+        ) {
+            walk_stmt_mut(self, stmt);
+        }
     }
 }
 
