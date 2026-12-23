@@ -252,7 +252,7 @@ impl Interpreter {
         self.stack.push(callable);
         self.stack.extend(args);
         let empty_fns = CompiledFns::default();
-        let fns = run.plan.def.compiled_fns.as_deref().unwrap_or(&empty_fns);
+        let fns = run.fns.unwrap_or(&empty_fns);
         let r = self.exec_call_on_value_op(
             run.body,
             u32::from(arity),

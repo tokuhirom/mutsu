@@ -48,19 +48,19 @@ use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
 impl SpecBody {
-    /// The compiled body of the slot-frame method `def` (declared by `owner`,
-    /// compiled as `cc`) whose slot body is `body`, specialized for the
+    /// The compiled body of the routine `target` (compiled as `cc`) whose
+    /// frame runs `body`, specialized for the
     /// arguments `args`; `None` when an op is outside what S2 compiles. The
     /// loops starting at the body ops in `skip` are left to the frame;
     /// `in_loop` is the loop being compiled when the compile fails.
     // Cost: O(n), n = body ops, once per plan.
     pub(super) fn compile_once(
-        def: &crate::runtime::MethodDef,
+        target: super::vm_spec_target::SpecTarget<'_>,
         (cc, body): (&CompiledCode, &CompiledCode),
-        owner: Symbol,
         args: &[Value],
         (skip, in_loop): (&[usize], &mut Option<usize>),
     ) -> Option<Self> {
+        let def = target.def;
         let n = body.ops.len();
         let ret = spec_return_of(def)?;
         if n == 0 || n > MAX_SPEC_OPS {
@@ -69,7 +69,7 @@ impl SpecBody {
             }
             return None;
         }
-        let plan = def.frame_plan(owner, cc);
+        let plan = def.frame_plan(target.owner, cc);
         let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
         // An action's `method m($/)`: its one positional is `$/`.
         let match_param = def
@@ -357,7 +357,9 @@ impl SpecBody {
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
                     }
-                    LocalInit::Invocant => SOp::SelfValue,
+                    LocalInit::Invocant if target.receiver => SOp::SelfValue,
+                    // The rest reads the receiver's attributes.
+                    _ if !target.receiver => return None,
                     _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                         SOp::Attr(*idx)
                     }

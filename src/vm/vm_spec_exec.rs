@@ -21,11 +21,15 @@ use super::*;
 /// What one run is over.
 pub(super) struct SpecRun<'a> {
     pub(super) spec: &'a SpecBody,
-    pub(super) plan: &'a super::vm_method_call_plan::MethodCallPlan,
+    pub(super) target: super::vm_spec_target::SpecTarget<'a>,
     /// The method's own code (its return check) and the code the body was
     /// compiled from (its constants, attribute sites and call sites).
     pub(super) cc: &'a CompiledCode,
     pub(super) body: &'a CompiledCode,
+    /// The routine's own nested routines, which its calls resolve in.
+    pub(super) fns: Option<&'a CompiledFns>,
+    /// The invocant; `Nil` for a target without one, whose body has no op
+    /// that reads it.
     pub(super) receiver: &'a Value,
     pub(super) args: &'a [Value],
 }
@@ -106,7 +110,7 @@ impl Interpreter {
                         let Some(v) = stack.peek(0).cloned() else {
                             return RunEnd::Bail;
                         };
-                        match self.spec_return_value(spec, run.plan, run.cc, v) {
+                        match self.spec_return_value(spec, run.target, run.cc, v) {
                             Some(v) => return RunEnd::Value(v),
                             None => break,
                         }
@@ -130,7 +134,7 @@ impl Interpreter {
                 Some(Step::Next) => pc += 1,
                 Some(Step::Jump(t)) => pc = usize::from(t),
                 Some(Step::Ret(v)) => {
-                    match self.spec_return_value(spec, run.plan, run.cc, v.clone()) {
+                    match self.spec_return_value(spec, run.target, run.cc, v.clone()) {
                         Some(v) => return RunEnd::Value(v),
                         None => {
                             // Back on the stack for the frame's own `return`.
@@ -161,8 +165,8 @@ impl Interpreter {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!(
                             "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?}",
-                            run.plan.owner,
-                            run.plan.def.params,
+                            run.target.owner,
+                            run.target.def.params,
                             spec.ops.get(pc)
                         );
                     }
@@ -324,7 +328,7 @@ impl Interpreter {
                 }
                 let arg = i_args.last()?;
                 // A Match (an action's `$/`) binds as itself.
-                if let Some(v) = self.spec_aggregate_param(run.plan.def.as_ref(), i, arg) {
+                if let Some(v) = self.spec_aggregate_param(run.target.def, i, arg) {
                     stack.push(v)?;
                 } else if arg.is_inert_scalar_store_payload()
                     || arg.plain_instance_class().is_some()
@@ -334,7 +338,7 @@ impl Interpreter {
                 } else {
                     // Bound as the frame binds it (a list in its
                     // read-only Scalar).
-                    let v = self.spec_param_bound(run.plan.def.as_ref(), i, arg)?;
+                    let v = self.spec_param_bound(run.target.def, i, arg)?;
                     stack.push(v)?;
                 }
             }
