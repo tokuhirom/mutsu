@@ -218,6 +218,15 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
+        // element's container creates it, and `$x`'s, on its first write.
+        let undefined_root = self.stack.len() >= 2
+            && super::vm_given_topic_alias::holds_undefined_container(
+                &self.stack[self.stack.len() - 2],
+            );
+        if undefined_root && self.index_arg_callee_binds_container(code, mark) {
+            return self.exec_index_autovivify_lazy_op(true, mark.is_positional);
+        }
         if self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)

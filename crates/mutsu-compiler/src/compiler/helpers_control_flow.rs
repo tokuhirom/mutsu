@@ -552,12 +552,14 @@ impl Compiler {
             self.push_local_scope();
         }
         let mut deferred_container_decl = None;
+        let mut has_element_source_capture = false;
         if let Some(var_name) = binding_var {
             let (read_expr, deferred) = self.compile_if_binding_decl(var_name, cond);
             deferred_container_decl = deferred;
             self.compile_expr(&read_expr);
         } else {
-            self.compile_expr(cond);
+            has_element_source_capture =
+                self.with_element_capture(then_branch, cond, |c| c.compile_expr(cond));
         }
         if needs_cond_value {
             // Duplicate condition for @_ / the placeholder (bare if blocks
@@ -582,6 +584,7 @@ impl Compiler {
         // Value position changes nothing about the branch being a block literal
         // re-cloned per execution — see `OpCode::ResetStateLocals`.
         let then_state_reset = self.emit_branch_state_reset(then_branch, is_statement_modifier);
+        self.with_element_tag_pending = has_element_source_capture;
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
                 c.compile_phaser_block_scope(then_branch, PhaserBlockResult::Push);
@@ -590,12 +593,18 @@ impl Compiler {
                 c.compile_stmts_value(then_branch);
             }
         });
+        self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
         if let Some(saved) = saved_args {
             self.emit_if_args_restore(saved);
         }
         let jump_end = self.code.emit(OpCode::Jump(0));
         self.code.patch_jump(jump_else);
+        // As in `compile_if_construct`: an untaken `with %h<k> { }` drops the
+        // tag, which only a topicalizing `else` consumes.
+        if has_element_source_capture && !matches!(else_branch, [Stmt::Given { .. }]) {
+            self.code.emit(OpCode::ClearElementSource);
+        }
         if needs_cond_value {
             // Pop leftover duplicated condition on the false branch.
             self.code.emit(OpCode::Pop);

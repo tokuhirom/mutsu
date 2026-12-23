@@ -1750,6 +1750,18 @@ impl Interpreter {
                     // parameter or topic bound to an element or a variable):
                     // the Nil decays to that container's default (#9831).
                     val = def;
+                } else if !val.is_nil() && name == "_" && !raw_mode && !is_bind_ctx && !is_rebind {
+                    self.check_topic_attribute_type(&val)?;
+                } else if val.is_nil()
+                    && name == "_"
+                    && !raw_mode
+                    && !is_bind_ctx
+                    && !is_rebind
+                    && let Some(ty) = self.topic_cell_type()
+                {
+                    // `$_` is a typed variable's container: the Nil resets that
+                    // variable to its type object.
+                    val = self.typed_scalar_nil_seed_value_with_base(&ty, Some(&ty));
                 }
                 // Hoisted from the write-throughs below, which read it too: an
                 // expression-position `my` declares a NEW variable, so it is
@@ -2462,7 +2474,7 @@ impl Interpreter {
                         let inner = arc.load();
                         if !name.starts_with(['@', '%'])
                             && matches!(inner.view(), ValueView::HashEntryRef { .. })
-                            && let Some(terminal) = inner.hash_entry_terminal()
+                            && let Some(terminal) = self.entry_terminal(&inner)?
                         {
                             let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                             arc.store(Value::container_ref(cell));
@@ -2543,7 +2555,7 @@ impl Interpreter {
                         && !name.starts_with('%')
                         && let Some(token) = self.env().get(&name).cloned()
                         && matches!(token.view(), ValueView::HashEntryRef { .. })
-                        && let Some(terminal) = token.hash_entry_terminal()
+                        && let Some(terminal) = self.entry_terminal(&token)?
                     {
                         let cell = self.materialize_entry_cell(&terminal, val.clone())?;
                         self.set_env_with_main_alias(&name, Value::container_ref(cell));
@@ -5547,6 +5559,12 @@ impl Interpreter {
                 // Read the element value `container[index]` and push it as the
                 // topic, reusing the standard index op so all container shapes
                 // (Array/Hash/ContainerRef/typed) are handled uniformly.
+                if self.push_vivifying_element_topic(&[(index.clone(), positional)])? {
+                    self.topic_state.element_source = Some((container, vec![(index, positional)]));
+                    *ip += 1;
+                    return Ok(());
+                }
+                self.topic_state.element_topic_cell = None;
                 self.stack.push(index.clone());
                 self.exec_index_op_with_positional(positional)?;
                 self.topic_state.element_source = Some((container, vec![(index, positional)]));
@@ -5571,6 +5589,16 @@ impl Interpreter {
                     }
                 }
 
+                let path: Vec<_> = indices
+                    .iter()
+                    .cloned()
+                    .zip(positionals.iter().copied())
+                    .collect();
+                if self.push_vivifying_element_topic(&path)? {
+                    self.topic_state.element_source = Some((container, path));
+                    *ip += 1;
+                    return Ok(());
+                }
                 // The root container sits below the indices (see
                 // `TagElementSource`).
                 let mut current = self.stack.pop().unwrap_or(Value::NIL);
@@ -5581,17 +5609,13 @@ impl Interpreter {
                     current = self.stack.pop().unwrap_or(Value::NIL);
                 }
                 self.stack.push(current);
-                self.topic_state.element_source = Some((
-                    container,
-                    indices
-                        .into_iter()
-                        .zip(positionals.iter().copied())
-                        .collect(),
-                ));
+                self.topic_state.element_topic_cell = None;
+                self.topic_state.element_source = Some((container, path));
                 *ip += 1;
             }
             // Cost: O(1).
             OpCode::ClearElementSource => {
+                self.topic_state.element_topic_cell = None;
                 self.topic_state.element_source = None;
                 *ip += 1;
             }

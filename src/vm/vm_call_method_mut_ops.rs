@@ -757,6 +757,11 @@ impl Interpreter {
             && let Some(held) = self.vivify_bound_entry_variable(code, target_name)
         {
             held
+        } else if target.is_package_value()
+            && crate::builtins::method_table::appends_elements(method)
+            && !target_name.is_empty()
+        {
+            self.vivify_append_receiver(code, target_name_idx, target)?
         } else {
             target
         };

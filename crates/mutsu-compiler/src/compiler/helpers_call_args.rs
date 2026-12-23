@@ -1207,6 +1207,7 @@ impl Compiler {
         let OpCode::Index { is_positional } = self.code.ops[last] else {
             return;
         };
+        self.defer_undefined_arg_root(arg, last);
         let line = self.code.op_lines[last];
         self.code.ops[last] = OpCode::IndexArgRef(Box::new(crate::opcode::IndexArgRefMark {
             mark: crate::opcode::RwArgCalleeMark {
@@ -1514,6 +1515,49 @@ impl Compiler {
                 }
                 _ => return,
             }
+        }
+    }
+
+    /// Read the root of the subscript argument `arg` (`f($x<a>)`), whose
+    /// `Index` is op `last`, as its container while it still holds `Any`: a
+    /// parameter that binds the element then creates it in `$x` on the first
+    /// write. Only an index that cannot read `$x` itself qualifies, so the
+    /// nearest read of the slot before `last` is the root's.
+    // Cost: O(k), k = ops of the index expression.
+    fn defer_undefined_arg_root(&mut self, arg: &Expr, last: usize) {
+        let Expr::Index { target, index, .. } = arg else {
+            return;
+        };
+        let Expr::Var(name) = target.as_ref() else {
+            return;
+        };
+        let index_is_apart = match index.as_ref() {
+            Expr::Literal(_) => true,
+            Expr::Var(other) => other != name,
+            _ => false,
+        };
+        if !index_is_apart || !Self::is_plain_lexical_name(name) {
+            return;
+        }
+        let Some(slot) = self.local_map.get(name.as_str()).copied() else {
+            return;
+        };
+        if let Some(root) = self.code.ops[..last]
+            .iter_mut()
+            .rev()
+            .take(3)
+            .find(|op| matches!(op, OpCode::GetLocal(s) if *s == slot))
+        {
+            *root = OpCode::GetLocalDeferred(slot);
+        }
+    }
+
+    /// Compile the root variable of an element topic (`given $x<a>`): a plain
+    /// scalar still holding `Any` is read as its container, which a write
+    /// through `$_` vivifies.
+    pub(super) fn compile_element_topic_root(&mut self, root: &Expr) {
+        if !matches!(root, Expr::Var(_)) || !self.emit_bind_chain_raw_target(root) {
+            self.compile_expr(root);
         }
     }
 

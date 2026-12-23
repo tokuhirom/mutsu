@@ -4490,33 +4490,13 @@ impl Interpreter {
             }
         }
 
-        // If the outer hash has a value type constraint, nested autovivification
-        // would need to create a Hash value which won't match the constraint
-        // (e.g. `my Int %h; %h<z><t> = 3` should die because %h<z> can't be a Hash).
-        if var_name.starts_with('%')
-            && let Some(constraint) = self.decl_type_constraint(decl, &var_name)
-        {
-            let inner_value = if outer_positional {
-                Value::real_array(Vec::new())
-            } else {
-                Value::hash(ValueMap::default())
-            };
-            if !loan_env!(self, declared_type_matches(&constraint, &inner_value)) {
-                return Err(RuntimeError::new(format!(
-                    "Type check failed in assignment to {var_name}; expected {constraint} but got {} (autovivification)",
-                    if outer_positional { "Array" } else { "Hash" }
-                )));
-            }
-        }
-
-        // The array twin of the check above. `my Int @a; @a[0][1] = 5` must die
-        // for the same reason -- descending a second subscript through an
+        // `my Int @a; @a[0][1] = 5` must die: descending a second subscript through an
         // element that does not exist autovivifies an Array/Hash *into* that
         // element, and a typed container refuses it. mutsu silently accepted it
         // and left `[[(Int) 5]]` where raku throws "Type check failed for an
         // element of @a[0]; expected Int but got Array ([])".
         //
-        // Unlike the hash check above, this one reads the constraint off the
+        // This reads the constraint off the
         // CONTAINER (`ArrayData::value_type`) rather than off the variable's
         // declaration, so it fires for any root that reaches this op -- a `my`
         // array, a `:=`-bound alias, or the shared array an attribute accessor
@@ -4529,6 +4509,24 @@ impl Interpreter {
         {
             return Err(err);
         }
+        let val = if is_bind_value {
+            val
+        } else {
+            let inner = {
+                let _structure = self.chained_root_guard(place, &var_name);
+                self.place_env_get(place, &var_name).and_then(|root| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        &root,
+                        &inner_key,
+                        inner_positional,
+                    )
+                })
+            };
+            match inner {
+                Some(inner) => self.typed_leaf_value(&inner, val)?,
+                None => val,
+            }
+        };
 
         // Autovivify the root. A declared-but-undefined scalar (`my $x;` holds
         // the `Any` type object) needs this just as much as a wholly absent
@@ -4643,7 +4641,11 @@ impl Interpreter {
                     };
                     // Container identity (§3): write through a shared node.
                     let arr = crate::value::gc_data_mut(outer_arr);
-                    Self::autoviv_resize_tracking(arr, inner_i, native_fill.clone())?;
+                    Self::autoviv_resize_tracking(
+                        arr,
+                        inner_i,
+                        Self::missing_slot_fill(arr, &native_fill),
+                    )?;
                     // A Buf/Blob-shaped Instance in the slot (`@a[0]` holding a
                     // `Buf[uint64]`) carries its element storage in a shared
                     // attribute cell, not as a raw Array/Hash payload, so the
@@ -4786,7 +4788,11 @@ impl Interpreter {
                                     // shared inner node (a `ContainerRef` cell
                                     // alias, a by-value holder).
                                     let inner = crate::value::gc_data_mut(inner_arr);
-                                    Self::autoviv_resize_tracking(inner, j, native_fill.clone())?;
+                                    Self::autoviv_resize_tracking(
+                                        inner,
+                                        j,
+                                        Self::missing_slot_fill(inner, &native_fill),
+                                    )?;
                                     inner
                                         .assign_elem(j, val.clone(), *kind, row_nominal_fallback)
                                         .map_err(|native| {
@@ -5127,6 +5133,116 @@ impl Interpreter {
         }
     }
 
+    /// What fills the slots a store past the end of `arr` skips: the array's
+    /// default or element type object, or the native zero of the store's own
+    /// variable.
+    // Cost: O(|ty|), ty = the element type's name.
+    fn missing_slot_fill(arr: &crate::value::ArrayData, native_fill: &Value) -> Value {
+        let typed = arr
+            .value_type
+            .as_deref()
+            .is_some_and(|ty| !crate::runtime::native_types::is_native_array_element_type(ty));
+        if typed || arr.stored_default().is_some() {
+            arr.array_hole_value()
+        } else {
+            native_fill.clone()
+        }
+    }
+
+    /// The declared element type of an `Array`/`Hash`, `None` when it accepts
+    /// anything.
+    // Cost: O(1) plus a copy of the type's name.
+    fn container_element_type(container: &Value) -> Option<String> {
+        container
+            .with_deref(|v| match v.view() {
+                ValueView::Array(arr, _) => arr.value_type.clone(),
+                ValueView::Hash(map) => map.value_type.clone(),
+                _ => None,
+            })
+            .filter(|ty| !matches!(ty.as_str(), "Any" | "Mu"))
+    }
+
+    /// The refusal of a deeper chained store that would make a plain container
+    /// in a missing element whose declared type takes none
+    /// (`my Int %h; %h<a><b><c> = 1`).
+    // Cost: O(1) for an untyped container; else one type check.
+    fn untyped_descent_refusal(
+        &mut self,
+        container: &Value,
+        var_name: &str,
+        key: &str,
+        positional: bool,
+        next_positional: bool,
+    ) -> Option<RuntimeError> {
+        let ty = Self::container_element_type(container)?;
+        let existing =
+            crate::vm::vm_var_assign_bind_path::subscript_peek_step(container, key, positional);
+        if existing.is_some_and(|v| !crate::value::is_container_hole(&v))
+            || Self::fresh_typed_element(&ty, next_positional).is_some()
+        {
+            return None;
+        }
+        let probe = if next_positional {
+            Value::real_array(Vec::new())
+        } else {
+            Value::hash(ValueMap::default())
+        };
+        if loan_env!(self, declared_type_matches(&ty, &probe)) {
+            return None;
+        }
+        let slot = if positional {
+            format!("{var_name}[{key}]")
+        } else {
+            format!("{var_name}{{'{key}'}}")
+        };
+        Some(self.type_check_element_failure(&slot, &ty, &probe))
+    }
+
+    /// The value a chained store puts in an element of `container`, checked
+    /// against the container's element type (`@a[0][1] = 'x'` where `@a[0]` is
+    /// an `Array[Int]`).
+    // Cost: O(1) for an untyped container; else one type check.
+    fn typed_leaf_value(&mut self, container: &Value, val: Value) -> Result<Value, RuntimeError> {
+        let Some(ty) = Self::container_element_type(container) else {
+            return Ok(val);
+        };
+        if val.is_nil() {
+            return Ok(val);
+        }
+        let val = if ty.ends_with(')') {
+            self.try_coerce_value_for_constraint(&ty, val)?
+        } else {
+            val
+        };
+        if self.declared_type_accepts(&ty, &val)? {
+            Ok(val)
+        } else {
+            Err(self.typecheck_assignment_failure(&ty, &val, None))
+        }
+    }
+
+    /// The container a chained store vivifies in a missing element whose type
+    /// is `ty`: an `Array[Int]` element is made as one. `None` when `ty` is no
+    /// parameterized `Array`/`Hash` of the kind the next subscript needs.
+    // Cost: O(|ty|).
+    pub(crate) fn fresh_typed_element(ty: &str, positional: bool) -> Option<Value> {
+        let wanted = if positional { "Array[" } else { "Hash[" };
+        if !ty.starts_with(wanted) || ty.contains(',') {
+            return None;
+        }
+        let fresh = Self::fresh_autoviv_container(positional);
+        Self::tag_element_value_type_in_place(fresh.descalarize(), ty);
+        Some(fresh)
+    }
+
+    /// [`Self::fresh_typed_element`], or a plain container for an element
+    /// without such a type.
+    // Cost: O(|ty|).
+    fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
+        ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
+            .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
+    }
+
     pub(crate) fn fresh_autoviv_container(positional: bool) -> Value {
         // A brand-new autovivified row tracks its gaps from birth
         // (`real_array_unassigned`, an empty `initialized` set), so a slot the
@@ -5383,6 +5499,26 @@ impl Interpreter {
         }
         drop(root);
         drop(structure);
+        // `my Hash[Hash[Int]] $s; $s<a><b> = 1` makes the element's own type.
+        if let Some(made) = Self::fresh_typed_element(&ty, outer_positional) {
+            let mut root = self.place_env_get(place, var_name)?.deref_container();
+            let stored = root
+                .with_array_mut(|arc, _| {
+                    let i = inner_key.parse::<usize>().unwrap_or_default();
+                    let arr = crate::value::gc_data_mut(arc);
+                    let hole = Value::package(Symbol::intern(&ty));
+                    Self::autoviv_resize_tracking(arr, i, hole)?;
+                    arr.store_element(i, made.clone());
+                    Ok(())
+                })
+                .or_else(|| {
+                    root.with_hash_mut(|arc| {
+                        crate::value::gc_data_mut(arc).insert(inner_key.to_string(), made.clone());
+                        Ok(())
+                    })
+                });
+            return stored.and_then(Result::err);
+        }
         let probe = if outer_positional {
             Value::real_array(Vec::new())
         } else {
@@ -5977,13 +6113,23 @@ impl Interpreter {
             if level < depth - 1 {
                 // Intermediate level: autovivify and descend
                 let next_positional = positional_flags[level + 1];
+                let container = unsafe { (*current).clone() };
+                if let Some(err) = self.untyped_descent_refusal(
+                    &container,
+                    &var_name,
+                    key,
+                    is_positional,
+                    next_positional,
+                ) {
+                    return Err(err);
+                }
                 unsafe {
                     let cur = &mut *current;
                     if let Some(next) =
                         cur.with_array_mut(|arr_arc, _| -> Result<*mut Value, RuntimeError> {
                             if let Ok(i) = key.parse::<usize>() {
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
+                                Self::autoviv_resize_tracking(arr, i, Self::missing_slot_fill(arr, &native_fill))?;
                                 // A defined non-container value in the slot is
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
@@ -6018,9 +6164,10 @@ impl Interpreter {
                                 if needs_viv {
                                     binding_creates_path = true;
                                     // A fresh container is never `Nil`.
-                                    arr.store_element(
+                                    let element_type = arr.value_type.clone();
+arr.store_element(
                                         i,
-                                        Self::fresh_autoviv_container(next_positional),
+                                        Self::fresh_element_container(element_type.as_deref(), next_positional),
                                     );
                                 }
                                 // The descent's next level is this slot itself
@@ -6040,9 +6187,10 @@ impl Interpreter {
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
-                            hash.insert(
+                            let element_type = hash.value_type.clone();
+hash.insert(
                                 key.clone(),
-                                Self::fresh_autoviv_container(next_positional),
+                                Self::fresh_element_container(element_type.as_deref(), next_positional),
                             );
                         }
                         hash.get_mut(key.as_str()).unwrap() as *mut Value
@@ -6121,9 +6269,10 @@ impl Interpreter {
                                         Value::package(crate::symbol::wk::any()),
                                     )?;
                                     // A fresh container is never `Nil`.
-                                    arr.store_element(
+                                    let element_type = arr.value_type.clone();
+arr.store_element(
                                         i,
-                                        Self::fresh_autoviv_container(next_positional),
+                                        Self::fresh_element_container(element_type.as_deref(), next_positional),
                                     );
                                     // The descent's next level is this slot.
                                     arr.elem_slot_raw(i)
@@ -6139,9 +6288,10 @@ impl Interpreter {
                             current = next?;
                         } else if let Some(next) = cur.with_hash_mut(|hash_arc| {
                             let hash = crate::value::gc_data_mut(hash_arc);
-                            hash.insert(
+                            let element_type = hash.value_type.clone();
+hash.insert(
                                 key.clone(),
-                                Self::fresh_autoviv_container(next_positional),
+                                Self::fresh_element_container(element_type.as_deref(), next_positional),
                             );
                             hash.get_mut(key.as_str()).unwrap() as *mut Value
                         }) {
@@ -6166,6 +6316,24 @@ impl Interpreter {
                         continue;
                     }
                 }
+                let val = if is_bind_value {
+                    val.clone()
+                } else {
+                    // The check may run a `where` block, which may move the slot
+                    // `current` points at: the store goes on from an owned
+                    // handle on the same container.
+                    let container = unsafe { (*current).clone() };
+                    match Self::container_element_type(&container) {
+                        Some(_) => {
+                            let checked = self.typed_leaf_value(&container, val.clone())?;
+                            object_step_containers.push(Box::new(container));
+                            current =
+                                &mut **object_step_containers.last_mut().unwrap() as *mut Value;
+                            checked
+                        }
+                        None => val.clone(),
+                    }
+                };
                 // Final level: assign the value. When binding, install the
                 // shared cell *directly* (replacing any prior leaf), rather than
                 // writing through it — a fresh `:=` rebinds the element to the
@@ -6210,7 +6378,11 @@ impl Interpreter {
                                     return Err(immutable_list_refusal(arr_arc, *kind, i));
                                 }
                                 let arr = crate::value::gc_data_mut(arr_arc);
-                                Self::autoviv_resize_tracking(arr, i, native_fill.clone())?;
+                                Self::autoviv_resize_tracking(
+                                    arr,
+                                    i,
+                                    Self::missing_slot_fill(arr, &native_fill),
+                                )?;
                                 if is_bind_value {
                                     // A bind is not a store: a bound `Nil`
                                     // stays, so this is a raw slot write.
