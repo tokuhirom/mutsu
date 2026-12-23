@@ -180,12 +180,18 @@ impl Interpreter {
             // container (rakudo: `@a.first(*>1).VAR` is a `Scalar` and
             // `my $x := @a.first(...)` binds into `@a`), as `.head` does; the
             // `:k`/`:kv`/`:p` forms and a `List`/`Seq` answer values.
+            // The scan hands the container over itself, which is no longer the
+            // array's own once the matcher assigned the array (#23222).
             if !(has_k || has_kv || has_p)
                 && let ValueView::Array(_, kind) = target.view()
                 && !kind.is_immutable_list()
-                && let Some(cell) = target.array_slot_ref(idx, true)
             {
-                return Ok(cell);
+                if value.is_container_ref() {
+                    return Ok(value);
+                }
+                if let Some(cell) = target.array_slot_ref(idx, true) {
+                    return Ok(cell);
+                }
             }
             // A `.map`/`.grep` Seq holds the cells its callback returned; the
             // matched element's own cell is the answer (#17094).

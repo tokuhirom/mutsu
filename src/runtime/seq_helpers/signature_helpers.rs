@@ -214,7 +214,7 @@ impl Interpreter {
         // is True because both are `Str` (Cro's route matcher does exactly this
         // check through `$handler.signature.ACCEPTS($cap)`).
         if let Some(literal) = &param.literal_value
-            && candidate != literal
+            && candidate.deref_container() != *literal
         {
             return false;
         }
@@ -249,7 +249,8 @@ impl Interpreter {
                 param_defs: None,
                 binder: None,
             };
-            if !self.signature_accepts_value(candidate, &sub) {
+            let pair = pair_capture(candidate);
+            if !self.signature_accepts_value(pair.as_ref().unwrap_or(candidate), &sub) {
                 return false;
             }
         }
@@ -263,9 +264,10 @@ impl Interpreter {
     /// function with no interpreter access, so it can only reflect an
     /// instance's raw attributes (the correct behavior for the *default*
     /// `Capture`); this runs the user override first when one exists, and
-    /// falls back to the original value otherwise.
+    /// falls back to the original value otherwise. The container a
+    /// captured variable arrives in (`\($obj)`) is looked through.
     pub(in crate::runtime) fn coerce_via_user_capture(&mut self, value: &Value) -> Value {
-        let unwrapped = value.unwrap_varref();
+        let unwrapped = value.unwrap_varref().deref_container();
         if let ValueView::Instance { class_name, .. } = unwrapped.view() {
             let class_name = class_name.resolve();
             if self.types.class_has_user_method(&class_name, "Capture")
@@ -275,7 +277,7 @@ impl Interpreter {
                 return captured;
             }
         }
-        unwrapped.clone()
+        unwrapped
     }
 
     /// `Signature.ACCEPTS(Capture)` / `Capture ~~ Signature`. A `where`
@@ -445,6 +447,22 @@ impl Interpreter {
         }
         true
     }
+}
+
+/// The Capture a sub-signature destructures a `Pair` through: its `key` and
+/// `value`. `None` for any other value.
+// Cost: O(1).
+fn pair_capture(value: &Value) -> Option<Value> {
+    let held = value.unwrap_varref().deref_container();
+    let (key, value) = match held.view() {
+        ValueView::Pair(key, value) => (Value::str(key.clone()), value.clone()),
+        ValueView::ValuePair(key, value) => (key.clone(), value.clone()),
+        _ => return None,
+    };
+    let mut named = ValueMap::default();
+    named.insert("key".to_string(), key);
+    named.insert("value".to_string(), value);
+    Some(Value::capture(Vec::new(), named))
 }
 
 pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
