@@ -81,7 +81,20 @@ impl Interpreter {
         // via a nested sub call) — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        let end_marker = stamped
+            .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
+            .flatten();
+        // `next` and `last` in the body are handled below.
+        let loop_handler =
+            stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
+        // A `die` in the body is the supply's failure: no `CATCH` around the
+        // code that emitted or tapped sees it (as in the block body below).
+        let hidden_catch_handlers =
+            stamped.then(|| std::mem::take(&mut self.control.catch_handlers));
         let res = self.call_supply_callback(tap, args);
+        if let Some(handlers) = hidden_catch_handlers {
+            self.control.catch_handlers = handlers;
+        }
         let res = res.and_then(|value| {
             // Tap callbacks are invoked for their side effects; their return
             // value is discarded by the supply machinery.  Sink a deferred
@@ -92,6 +105,7 @@ impl Interpreter {
             self.sink_discarded_call_value(&value)?;
             Ok(value)
         });
+        drop(loop_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }
@@ -108,6 +122,16 @@ impl Interpreter {
             // its preceding `$emitter.done()` statement already ran, so just
             // absorb the signal; nothing further to call.
             (Err(err), ..) if err.is_supply_body_done() => Ok(Value::NIL),
+            // `next` leaves the body, `last` ends this `whenever` (#23401).
+            (Err(err), true, _) if err.is_next() && err.label.is_none() => Ok(Value::NIL),
+            (Err(err), true, _)
+                if err.is_last() && err.label.is_none() && end_marker.is_some() =>
+            {
+                if let Some(marker) = end_marker {
+                    self.end_whenever_by_last(&marker)?;
+                }
+                Ok(Value::NIL)
+            }
             (Err(err), true, Some(e)) if err.is_react_done() => {
                 self.call_method_with_values(e, "done", vec![])?;
                 Ok(Value::NIL)
@@ -188,11 +212,27 @@ impl Interpreter {
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }
+        // `next` leaves a `whenever` body and `last` ends that `whenever`
+        // (#23401). The act loop still sees the `last`, and retires.
+        let end_marker = stamped
+            .then(|| crate::runtime::whenever_end::whenever_end_marker_of(&tap))
+            .flatten();
+        let loop_handler = stamped.then(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
         let res = self.call_sub_value(tap, args);
+        drop(loop_handler);
         if emitter.is_some() {
             self.async_state.active_supply_emitters.pop();
         }
-        res
+        match res {
+            Err(err) if stamped && err.is_next() && err.label.is_none() => Ok(Value::NIL),
+            Err(err) if err.is_last() && err.label.is_none() => {
+                if let Some(marker) = end_marker {
+                    self.end_whenever_by_last(&marker)?;
+                }
+                Err(err)
+            }
+            res => res,
+        }
     }
 
 
@@ -1084,7 +1124,10 @@ impl Interpreter {
             // The react loop's `whenever` dispatch: the body is a block, so a
             // `return` in it unwinds to the enclosing routine instead of being
             // caught at the callback boundary.
+            // The body's failure is the block's: hide the tapper's `CATCH`.
+            let hidden = std::mem::take(&mut this.control.catch_handlers);
             let res = this.call_react_callback(&cb, args);
+            this.control.catch_handlers = hidden;
             drop(_react_done_handler);
             let mut emitted = this
                 .async_state

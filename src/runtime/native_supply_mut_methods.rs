@@ -681,6 +681,20 @@ impl Interpreter {
                                     inner_attrs.as_map().get(crate::sym!("supplier_id")).map(Value::view)
                             {
                                 let supplier_id = sid as u64;
+                                // This whenever's LAST phasers and its place in
+                                // the block's done group, run once: when the
+                                // source is done or when the body runs `last`.
+                                let mut end_cbs =
+                                    crate::runtime::react_whenever::value_array_items(&arr[2])
+                                        .unwrap_or_default();
+                                end_cbs.extend(done_group_marker.clone());
+                                let (stamped, end_marker) =
+                                    crate::runtime::whenever_end::stamp_whenever_end(
+                                        &body_cb,
+                                        arr[4].as_int().unwrap_or_default() as u64,
+                                        end_cbs,
+                                    );
+                                body_cb = stamped;
                                 // ADR-0028 Slice 2: this registration bypasses
                                 // the `"tap"|"act"` chokepoint entirely (it
                                 // calls `register_supplier_tap` directly), so
@@ -695,11 +709,66 @@ impl Interpreter {
                                         None,
                                         0.0,
                                     );
-                                // Swap the collection this `whenever` started when
-                                // it ran for the real tap, with no emission in
-                                // between (#18524); its values reach the body
-                                // once the block's own tap is wired, below.
-                                let collected = {
+                                // Raku serializes all `whenever` handlers of one
+                                // supply block ("only in one whenever block at a
+                                // time"). Tag this source trigger with the block's
+                                // emitter id so a cross-thread emit into it holds
+                                // the block's serialize lock while the handler runs.
+                                crate::runtime::native_methods::set_supplier_serialize_group(
+                                    supplier_id,
+                                    emitter_supplier_id,
+                                );
+                                // Register the outer tap callback on the emitter
+                                // so that `$emitter.emit(val)` inside the body
+                                // forwards values to the outer tap subscriber.
+                                // Only register once even with multiple whenevers.
+                                // This comes before the source's tap: a value
+                                // another thread emits as soon as the source is
+                                // tapped runs the body at once, and what the body
+                                // emits must find the outer tap (#23271).
+                                let mut outer_tap_id = None;
+                                if !outer_tap_registered
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
+                                {
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
+                                        &attrs,
+                                        emitter_supplier_id,
+                                        &tap_cb,
+                                        delay_seconds,
+                                    );
+                                    outer_tap_registered = true;
+                                    outer_tap_id = last_supplier_tap_id(emitter_supplier_id);
+                                }
+                                let collected = if inner_attrs
+                                    .as_map()
+                                    .contains_key(crate::sym!("preserving"))
+                                {
+                                    // Supplier::Preserving source: replay the
+                                    // backlog buffered before this whenever
+                                    // subscribed, and tap the source only once it
+                                    // is drained. An emission that found a tap
+                                    // before the replay would count the whole
+                                    // backlog as delivered (#23271).
+                                    loop {
+                                        for v in supplier_take_preserved_backlog(supplier_id) {
+                                            self.call_supply_tap(body_cb.clone(), vec![v])?;
+                                        }
+                                        if register_supplier_tap_if_drained(supplier_id, || {
+                                            register_supplier_tap(
+                                                supplier_id,
+                                                wrapped_body_cb.clone(),
+                                                0.0,
+                                            )
+                                        }) {
+                                            break;
+                                        }
+                                    }
+                                    Vec::new()
+                                } else {
+                                    // Swap the collection this `whenever` started
+                                    // when it ran for the real tap, with no
+                                    // emission in between (#18524); its values
+                                    // reach the body below.
                                     let _gate = emit_gate();
                                     let collected = arr
                                         .get(4)
@@ -739,35 +808,11 @@ impl Interpreter {
                                         ]));
                                     }
                                 }
-                                // Raku serializes all `whenever` handlers of one
-                                // supply block ("only in one whenever block at a
-                                // time"). Tag this source trigger with the block's
-                                // emitter id so a cross-thread emit into it holds
-                                // the block's serialize lock while the handler runs.
-                                crate::runtime::native_methods::set_supplier_serialize_group(
-                                    supplier_id,
-                                    emitter_supplier_id,
-                                );
-                                // Register the outer tap callback on the emitter
-                                // so that `$emitter.emit(val)` inside the body
-                                // forwards values to the outer tap subscriber.
-                                // Only register once even with multiple whenevers.
-                                if !outer_tap_registered
-                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
-                                {
-                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
-                                        &attrs,
-                                        emitter_supplier_id,
-                                        &tap_cb,
-                                        delay_seconds,
-                                    );
-                                    outer_tap_registered = true;
-                                    if let Some(tid) = last_supplier_tap_id(emitter_supplier_id) {
-                                        upstream_taps.push(Value::array(vec![
-                                            Value::int(emitter_supplier_id as i64),
-                                            Value::int(tid as i64),
-                                        ]));
-                                    }
+                                if let Some(tid) = outer_tap_id {
+                                    upstream_taps.push(Value::array(vec![
+                                        Value::int(emitter_supplier_id as i64),
+                                        Value::int(tid as i64),
+                                    ]));
                                 }
                                 // A scheduler-driven `Supply.interval` source is
                                 // ticked by its Scheduler's `.cue`, which a plain
@@ -807,17 +852,8 @@ impl Interpreter {
                                         ));
                                     }
                                 }
-                                // Supplier::Preserving source: replay the backlog
-                                // buffered before this whenever subscribed (after
-                                // the outer tap is wired, so the body's `emit`
-                                // reaches the subscriber).
-                                if inner_attrs.as_map().contains_key(crate::sym!("preserving")) {
-                                    for v in supplier_take_preserved_backlog(supplier_id) {
-                                        self.call_supply_callback(body_cb.clone(), vec![v])?;
-                                    }
-                                }
                                 for v in collected {
-                                    self.call_supply_callback(body_cb.clone(), vec![v])?;
+                                    self.call_supply_tap(body_cb.clone(), vec![v])?;
                                 }
                                 // A non-live source can carry values seeded next
                                 // to its supplier (`Supply.merge` of a live and
@@ -829,9 +865,7 @@ impl Interpreter {
                                         inner_attrs.as_map().get(crate::sym!("values")).map(Value::view)
                                 {
                                     for v in seeded.iter() {
-                                        self.call_supply_callback(
-                                            body_cb.clone(),
-                                            vec![v.clone()])?;
+                                        self.call_supply_tap(body_cb.clone(), vec![v.clone()])?;
                                     }
                                 }
                                 // ADR-0031: the tap's `quit =>` is registered
@@ -839,21 +873,6 @@ impl Interpreter {
                                 // per-source here — this supplier_id is the
                                 // whenever's own QUIT phaser home (below), a
                                 // different concern.
-                                // Register the whenever's own LAST phaser
-                                // callbacks (arr[2]) as done callbacks on the
-                                // inner supplier, BEFORE the group marker, so
-                                // that when the inner supplier signals done the
-                                // LAST blocks run first. Their `emit` routes to
-                                // the supply block's emitter (and out to the
-                                // outer tap) just like the main body's emit.
-                                if let ValueView::Array(last_arr, ..) = arr[2].view() {
-                                    for last_cb in last_arr.iter() {
-                                        register_supplier_done_callback(
-                                            supplier_id,
-                                            last_cb.clone(),
-                                        );
-                                    }
-                                }
                                 // Register the whenever's own QUIT phaser
                                 // callbacks (arr[3]) as whenever-quit handlers.
                                 // On quit they run before the downstream quit
@@ -867,11 +886,12 @@ impl Interpreter {
                                         );
                                     }
                                 }
-                                // Register done callback: use the group marker
-                                // so done only fires when ALL whenevers complete.
-                                if let Some(ref marker) = done_group_marker {
-                                    register_supplier_done_callback(supplier_id, marker.clone());
-                                }
+                                // The end marker runs the LAST phasers first
+                                // (their `emit` routes to the supply block's
+                                // emitter just like the body's), then the group
+                                // marker, so the block's done only fires when ALL
+                                // whenevers complete.
+                                register_supplier_done_callback(supplier_id, end_marker);
                                 // This source's `.on-close` callbacks run when
                                 // the block stops listening to it, which is
                                 // whenever the block ends: a tap close, a
@@ -959,18 +979,17 @@ impl Interpreter {
                                 // done-group marker: when the channel closes they
                                 // fire, exactly as the supplier-backed and chained
                                 // on-demand sources do.
-                                let mut done_chain: Vec<Value> =
-                                    crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
-                                if let Some(ref marker) = done_group_marker {
-                                    done_chain.push(marker.clone());
-                                }
-                                let chain_done_cb = match done_chain.len() {
-                                    0 => None,
-                                    1 => done_chain.pop(),
-                                    _ => Some(crate::runtime::native_supply_methods::make_supply_done_chain(done_chain)),
-                                };
+                                let mut end_cbs =
+                                    crate::runtime::react_whenever::value_array_items(&arr[2])
+                                        .unwrap_or_default();
+                                end_cbs.extend(done_group_marker.clone());
+                                let (body_cb, end_marker) =
+                                    crate::runtime::whenever_end::stamp_whenever_end(
+                                        &body_cb,
+                                        arr[4].as_int().unwrap_or_default() as u64,
+                                        end_cbs,
+                                    );
                                 let driver = self.fork_for_callback();
-                                let body_cb = body_cb.clone();
                                 let close_flag = rx.close_flag();
                                 let close_id = register_act_loop_close(close_flag.clone());
                                 act_loop_close_ids.push(Value::int(close_id as i64));
@@ -989,7 +1008,7 @@ impl Interpreter {
                                 // the tap callback captures is in flight
                                 // (`decl_gate`).
                                 crate::runtime::native_methods::ActLoop {
-                                    done_cb: chain_done_cb,
+                                    done_cb: Some(end_marker),
                                     close: Some((close_id, close_flag)),
                                     is_lines,
                                     line_chomp,
@@ -1039,28 +1058,24 @@ impl Interpreter {
                                 }
                                 let last_cbs = crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
                                 let quit_cbs = crate::runtime::react_whenever::value_array_items(&arr[3]).unwrap_or_default();
-                                let mut tap_args = vec![body_cb.clone()];
                                 // The inner tap's done fires this whenever's LAST
                                 // phasers AND decrements the enclosing supply's
                                 // done group (this source counts toward
                                 // `whenever_supplier_count`), so the outer done
                                 // only fires when every source completes — and a
                                 // live chained pipeline keeps the supply open.
-                                let mut done_chain: Vec<Value> = last_cbs.clone();
-                                if let Some(ref marker) = done_group_marker {
-                                    done_chain.push(marker.clone());
-                                }
-                                match done_chain.len() {
-                                    0 => {}
-                                    1 => tap_args.push(Value::pair(
-                                        "done".to_string(),
-                                        done_chain.pop().unwrap(),
-                                    )),
-                                    _ => tap_args.push(Value::pair(
-                                        "done".to_string(),
-                                        crate::runtime::native_supply_methods::make_supply_done_chain(done_chain),
-                                    )),
-                                }
+                                let mut end_cbs = last_cbs;
+                                end_cbs.extend(done_group_marker.clone());
+                                let (body_cb, end_marker) =
+                                    crate::runtime::whenever_end::stamp_whenever_end(
+                                        &body_cb,
+                                        arr[4].as_int().unwrap_or_default() as u64,
+                                        end_cbs,
+                                    );
+                                let mut tap_args = vec![
+                                    body_cb,
+                                    Value::pair("done".to_string(), end_marker),
+                                ];
                                 // The inner tap's quit is registered
                                 // UNCONDITIONALLY, exactly like `done_chain`
                                 // above: an unhandled quit from a chained
@@ -1130,6 +1145,25 @@ impl Interpreter {
                                 // outer tap on the emitter, the emissions were
                                 // dispatched live during the replay, so the
                                 // captured copies are discarded.
+                                // The outer tap comes first, so what the body emits
+                                // arrives before its LAST phasers run.
+                                if !outer_tap_registered
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
+                                {
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
+                                        &attrs,
+                                        emitter_supplier_id,
+                                        &tap_cb,
+                                        delay_seconds,
+                                    );
+                                    outer_tap_registered = true;
+                                    if let Some(tid) = last_supplier_tap_id(emitter_supplier_id) {
+                                        upstream_taps.push(Value::array(vec![
+                                            Value::int(emitter_supplier_id as i64),
+                                            Value::int(tid as i64),
+                                        ]));
+                                    }
+                                }
                                 let last_cbs = crate::runtime::react_whenever::value_array_items(&arr[2]).unwrap_or_default();
                                 let quit_cbs = crate::runtime::react_whenever::value_array_items(&arr[3]).unwrap_or_default();
                                 // ADR-0031 Decision B (Slice 2): materialize
