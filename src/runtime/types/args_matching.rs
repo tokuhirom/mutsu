@@ -1569,6 +1569,9 @@ impl Interpreter {
     pub(crate) fn written_type_spelling(&self, registered: &str, constraint: &str) -> Option<String> {
         let (base, smiley) = strip_type_smiley(constraint);
         if !crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+            // Asked of the registry too, whose generation the callers that
+            // cache this answer key it by.
+            || !self.types.registry().has_lexical_type_key_for(base)
             || !self.has_type_direct(registered)
             || (crate::runtime::types::any_type_capture_seen()
                 && self.has_type_capture_binding(base))
