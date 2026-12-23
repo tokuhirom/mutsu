@@ -180,6 +180,16 @@ impl Interpreter {
                         attrs.insert(attr_sym, val);
                     }
                 }
+                // An alias of a native type (`constant T = int64; has T $.i`)
+                // spells its seed as a type name, but a native slot starts at
+                // zero.
+                None if attr.default_is_seed
+                    && let Some(zero) = attr_type_constraint
+                        .as_deref()
+                        .and_then(crate::runtime::methods_object::native_scalar_default) =>
+                {
+                    attrs.insert_seed(attr_sym, zero);
+                }
                 // A seed default already evaluated for this class (see
                 // `NativeCtorPlan::seed_defaults`).
                 None if attr.default_is_seed

@@ -637,7 +637,8 @@ impl Interpreter {
                     });
                 let built = self.call_sub_value(build, vec![early, attr_type])?;
                 let built = self.list_attr_value(built, *sigil)?;
-                self.attr_initial_value(cn_resolved, attr_name, *sigil, built)?
+                // What the closure returns is the container, a SetHash included.
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(built, *sigil)
             } else if !is_deferred
                 && let Some(lit_val) = default
                     .as_ref()

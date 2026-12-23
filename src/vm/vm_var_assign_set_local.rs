@@ -1925,7 +1925,8 @@ impl Interpreter {
                 // bound container must conform to a typed-hash variable's
                 // declared value type: `my Int %h := <untyped hash>` dies
                 // because the RHS is `Hash[Any,Any]`, not `Associative[Int]`.
-                self.check_hash_bind_value_type(name, &raw_popped)?;
+                let decl = self.local_store_decl(code, idx);
+                self.check_hash_bind_value_type(decl, name, &raw_popped)?;
                 raw_popped
             } else if is_constant {
                 // `constant %x` preserves Associative containers (Hash, Bag, Set, Mix, Pair).

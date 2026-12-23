@@ -59,8 +59,12 @@ impl Interpreter {
     /// mutsu tracks a hash's element type via `container_type_metadata`; a
     /// plain/coerced hash has no metadata, so its value type defaults to `Mu`,
     /// which only conforms to an `Any`/`Mu`-typed target.
+    ///
+    /// `decl` is the slot that declares the variable, when the store holds one:
+    /// the hash in it knows the declared key type.
     pub(crate) fn check_hash_bind_value_type(
         &mut self,
+        decl: StoreDecl<'_>,
         name: &str,
         value: &Value,
     ) -> Result<(), RuntimeError> {
@@ -73,7 +77,7 @@ impl Interpreter {
         };
         // `my %h{Int}` declares its elements `Any`, so a variable that got its
         // key type from what it was bound to has no constraint of its own.
-        if let Some(key_type) = loan_env!(self, var_hash_key_constraint(name)) {
+        if let Some(key_type) = self.decl_hash_key_constraint(decl, name) {
             return self.check_object_hash_bind(name, &constraint, &key_type, value);
         }
         // Only enforce for a plain value-type constraint (`my Int %h`). Skip

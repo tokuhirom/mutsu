@@ -321,7 +321,8 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                self.attr_initial_value(class_key, &d.name, d.sigil, val)?
+                // What the closure returns is the container, a SetHash included.
+                crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
             } else if d.default_is_seed
                 && attr_type_constraints
                     .get(&d.name)

@@ -286,7 +286,10 @@ impl Interpreter {
                 _ => None,
             };
             let (map, saved_original_keys) = match converted.as_ref().map(Value::view) {
-                Some(ValueView::Hash(converted)) => (converted, converted.original_keys.clone()),
+                Some(ValueView::Hash(converted)) => {
+                    let keys = converted.original_keys.clone();
+                    (converted, keys)
+                }
                 _ => (map, saved_original_keys),
             };
             let mut coerced_map = crate::value::user_key_map::with_capacity(map.len());

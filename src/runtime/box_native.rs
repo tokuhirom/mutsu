@@ -280,6 +280,15 @@ impl crate::runtime::type_state::TypeState {
         if self.constraint_is_user_subset(base) {
             return None;
         }
+        // What a routine returned may still be in its container.
+        let held;
+        let val = match val.view() {
+            ValueView::ContainerRef(_) | ValueView::Scalar(_) | ValueView::VarRef { .. } => {
+                held = val.unwrap_varref().deref_container().into_descalarized();
+                &held
+            }
+            _ => val,
+        };
         if let Some(refused) = unbox_type_object_error(val, what) {
             return Some(Err(refused));
         }

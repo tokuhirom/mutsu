@@ -1413,7 +1413,7 @@ impl Interpreter {
                     // copy that later writes through the source never reached.
                     let raw_val = raw_val.into_deref().deitemize_for_sigil_bind();
                     self.check_associative_bind_value(&name, &raw_val, trait_init)?;
-                    self.check_hash_bind_value_type(&name, &raw_val)?;
+                    self.check_hash_bind_value_type(None, &name, &raw_val)?;
                     raw_val
                 } else if name.starts_with('%') {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first

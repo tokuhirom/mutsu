@@ -30,12 +30,15 @@ impl Interpreter {
             .get_attr_type_constraint(class, attr)
             .filter(|constraint| converts_contents(constraint, sigil))
             .filter(|_| self.types.attribute_is_type_in_mro(class, attr).is_none());
+        // The keys of a plain Hash are strings, whatever built it.
+        let value = match converting {
+            Some(_) => without_key_objects(value.deref_container()),
+            None => value,
+        };
         let value = self.attr_source_items(class, attr, sigil, value)?;
         let Some(constraint) = converting else {
             return Ok(value);
         };
-        // The keys of a plain Hash are strings, whatever built it.
-        let value = without_key_objects(value.deref_container());
         let value = crate::runtime::methods_signature::coerce_attr_value_by_sigil(value, sigil);
         let owner = Some(Symbol::intern(class));
         self.converted_attr_contents(owner, attr, sigil, &constraint, value)
