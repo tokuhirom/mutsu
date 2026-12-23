@@ -431,7 +431,7 @@ impl Interpreter {
                 && !is_positional
                 && let Some(cells) = hash_slice_cells(&resolved, &index)
             {
-                self.stack.push(Value::array(cells));
+                self.stack.push(Value::array(cells).with_bound_slice_flag());
                 return Ok(());
             }
             if !matches!(resolved.view(), ValueView::Array(..))
