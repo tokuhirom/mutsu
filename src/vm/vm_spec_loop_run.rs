@@ -16,7 +16,7 @@ impl Interpreter {
         loops: &[SpecLoop],
         (locals, lr): (&[Value], &LoopRun),
         ip: usize,
-    ) -> Option<(crate::value::ForLoopResumeState, usize, usize)> {
+    ) -> Option<(Option<crate::value::ForLoopResumeState>, usize, usize)> {
         // The innermost running loop around `ip`; an outer one around it
         // would have to resume too, which the state's `inner` chain does
         // not carry here: a body nests no loops (`SpecBody::compile`).
@@ -27,6 +27,19 @@ impl Interpreter {
         }
         let (current, end_val) = lr.counters[usize::from(l)];
         let code_id = run_body.ops.as_ptr() as usize;
+        if let LoopSource::While { cond_end } = lp.source {
+            // In the condition, or past the body: the frame's loop starts
+            // over with the condition, which has no effect.
+            let in_body = ip >= cond_end as usize && ip < lp.body_end as usize;
+            let state = in_body.then(|| crate::value::ForLoopResumeState::CStyleLoop {
+                inner: None,
+                in_body: true,
+                site: (code_id, lp.loop_ip as usize),
+                resume_body_ip: Some(ip),
+                body_stack: Vec::new(),
+            });
+            return Some((state, lp.loop_ip as usize, usize::from(lp.depth)));
+        }
         let state = if !lp.source.counts() {
             // The iteration at `current` resumes (`next_index`), as the
             // frame's own loop records a body that stopped mid-iteration. Its
@@ -81,7 +94,7 @@ impl Interpreter {
                 inner: None,
             }
         };
-        Some((state, lp.loop_ip as usize, usize::from(lp.depth)))
+        Some((Some(state), lp.loop_ip as usize, usize::from(lp.depth)))
     }
 }
 
@@ -137,7 +150,7 @@ impl LoopRun {
     }
 
     // Cost: O(1).
-    fn enter(&mut self, l: u8, counter: (i64, i64)) {
+    pub(super) fn enter(&mut self, l: u8, counter: (i64, i64)) {
         self.counters[usize::from(l)] = counter;
         self.active = Some(l);
         self.guard = Some(crate::runtime::loop_handler_depth::LoopHandlerGuard::new());
@@ -161,6 +174,10 @@ impl LoopRun {
         let lp = spec.loops.get(usize::from(l))?;
         let (cur, end) = *self.counters.get(usize::from(l))?;
         let next = cur + 1;
+        if matches!(lp.source, LoopSource::While { .. }) {
+            self.counters.get_mut(usize::from(l))?.0 = next;
+            return Some(usize::from(body));
+        }
         let at = usize::from(lp.param);
         let item = if next >= end {
             None
@@ -244,6 +261,7 @@ impl Interpreter {
         let at = usize::from(lp.param);
         let top = stack.peek(0)?;
         let (first, counter) = match lp.source {
+            LoopSource::While { .. } => return None,
             LoopSource::Upto => {
                 let end = top.as_int()?;
                 ((end > 0).then(|| Value::int(0)), (0, end))

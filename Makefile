@@ -192,6 +192,9 @@ check-prims:
 # opcode has no arm, or when two groups claim one.
 check-exec-route:
 	python3 scripts/gen-exec-route.py --check
+# The site's internals manifest is parsed out of the same Rust sources; a
+# source shape its regexes miss used to show only in wasm-e2e and on Pages.
+	python3 scripts/gen-internals-manifest.py --check
 
 # The bench series' allocation counts are read out of callgrind's own output
 # (#8959), and that parse fails by UNDERCOUNTING silently: an allocator whose

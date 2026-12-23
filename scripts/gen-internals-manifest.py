@@ -29,6 +29,7 @@ test, so the published pages always describe the commit they were built from:
 
     python3 scripts/gen-internals-manifest.py            # write the JSON
     python3 scripts/gen-internals-manifest.py --summary  # also print gaps
+    python3 scripts/gen-internals-manifest.py --check    # parse only (make check-exec-route)
 
 The parsers are deliberately line-based and keyed on the files' fixed layout
 (variants at 4-space indent inside the enum, dispatch arms at 12-space indent
@@ -285,11 +286,12 @@ def parse_kinds() -> list[dict]:
     for arm in re.finditer(r"((?:\|?\s*Kind::\w+\s*)+)=>\s*\{?\s*(arc|gc|weak)_op::<(.+?)>\(bits", body, re.S):
         for name in re.findall(r"Kind::(\w+)", arm.group(1)):
             storage[name] = (arm.group(2), re.sub(r"crate::(?:value::|rakuast::)?", "", " ".join(arm.group(3).split())))
-    # an arm that matches on `op` (e.g. `Kind::Instance => match op { ...
+    # an arm that matches on `op` (e.g. `Kind::A | Kind::B => match op { ...
     # PayloadOp::CloneBump => gc_op::<T>(bits, op), }`): the bump arm names
     # the storage.
-    for arm in re.finditer(r"Kind::(\w+)\s*=>\s*match op\s*\{[^}]*?(arc|gc|weak)_op::<(.+?)>\(bits", body, re.S):
-        storage.setdefault(arm.group(1), (arm.group(2), re.sub(r"crate::(?:value::|rakuast::)?", "", " ".join(arm.group(3).split()))))
+    for arm in re.finditer(r"((?:\|?\s*Kind::\w+\s*)+)=>\s*match op\s*\{[^}]*?(arc|gc|weak)_op::<(.+?)>\(bits", body, re.S):
+        for name in re.findall(r"Kind::(\w+)", arm.group(1)):
+            storage.setdefault(name, (arm.group(2), re.sub(r"crate::(?:value::|rakuast::)?", "", " ".join(arm.group(3).split()))))
     free_m = re.search(r"macro_rules! payload_free_kinds \{.*?\n\}", text, re.S)
     free = set(re.findall(r"Kind::(\w+)", free_m.group(0))) if free_m else set()
     for k in kinds:
@@ -420,6 +422,8 @@ def main() -> int:
         for p in problems:
             print(f"gen-internals-manifest: {p}", file=sys.stderr)
         return 1
+    if "--check" in sys.argv[1:]:
+        return 0
     write_json("opcodes.json", opcodes)
     write_json("types.json", types)
 

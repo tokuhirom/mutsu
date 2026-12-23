@@ -2,7 +2,10 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
-use crate::opcode::{CompiledCode, FrameLexicalRef, OpCode, RwArgCallee};
+use crate::opcode::{
+    CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
+    RwArgCallee,
+};
 
 /// A closure body the light call can run, and what the call must supply.
 #[derive(Debug, Clone)]
@@ -45,9 +48,21 @@ pub struct LightClosureShape {
     /// for that argument (`Interpreter::list_row_front_row`), which the
     /// call then runs through (`try_list_row_front`).
     pub param_method_sites: Box<[(u32, u32)]>,
+    /// The leading local slots, one per parameter. The slots after them are
+    /// the `my` scalars the body declares.
+    pub params: u32,
 }
 
 impl LightClosureShape {
+    /// Whether the body declares a `my`. Such a body needs an env tier of its
+    /// own: a declaration clears what the names around it hold under its
+    /// name, which without one would be the caller's variable.
+    // Cost: O(1).
+    #[inline]
+    pub fn declares(&self, cc: &CompiledCode) -> bool {
+        self.params as usize != cc.locals.len()
+    }
+
     /// The shape of `cc`'s body, or `None` when the light call cannot run it.
     // Cost: O(n + l + a), n = ops, l = locals, a = the call sites' argument
     // descriptors.
@@ -83,8 +98,9 @@ impl LightClosureShape {
         {
             return None;
         }
-        // Every local is a parameter (checked per call against the signature),
-        // and every read of one is the plain slot read.
+        // Every local is a parameter (checked per call against the signature)
+        // or a `my` scalar the body declares, and every read of one is the
+        // plain slot read.
         for (i, name) in cc.locals.iter().enumerate() {
             if name.is_empty() || name.starts_with('!') || !cc.local_read_plain(i) {
                 return None;
@@ -97,6 +113,10 @@ impl LightClosureShape {
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
         let mut param_method_sites = Vec::new();
+        // The slots declared so far, those an op named while they were not,
+        // and the furthest target of the forward jumps so far.
+        let (mut declared, mut undeclared) = (0u64, 0u64);
+        let mut jump_target = 0usize;
         let mut lexical_call = |name_idx: u32| -> bool {
             match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
@@ -118,9 +138,59 @@ impl LightClosureShape {
                 OpCode::GetBareWord(idx) if cc.const_sym(*idx).with_str(plain_bare_word) => {
                     bare_words.push(*idx);
                 }
-                OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {}
-                OpCode::GetLocalDeferred(idx) if (*idx as usize) < cc.locals.len() => {
+                OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {
+                    undeclared |= (1u64 << idx) & !declared;
+                }
+                OpCode::GetLocalDeferred(idx)
+                    if (*idx as usize) < cc.locals.len() && declared & (1u64 << idx) == 0 =>
+                {
+                    undeclared |= 1u64 << idx;
                     deferred_slots |= 1u64 << idx;
+                }
+                // `my $x`, when the slot is its only home. One a jump can pass
+                // over leaves a slot nothing prepared, so it declines.
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    shadows_by_name: false,
+                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound,
+                } if ip >= jump_target
+                    && cc.env_free_decl_static(*slot as usize)
+                        & (ENV_FREE_DECL_OK | ENV_FREE_DECL_LEAN_TERM)
+                        == ENV_FREE_DECL_OK
+                    && names_slot(cc, *name_idx, *slot) =>
+                {
+                    declared |= 1u64 << slot;
+                }
+                OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)
+                    if slot_in(declared, *slot) => {}
+                OpCode::CheckReadOnly(name_idx)
+                    if matches!(cc.ops.get(ip + 1), Some(OpCode::SetLocal(slot))
+                        if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot)) => {}
+                // Names the source of the store that follows, for an array's
+                // sake; the store reads no variable by it.
+                OpCode::MarkArrayShareSource(_)
+                    if matches!(
+                        cc.ops.get(ip + 1),
+                        Some(
+                            OpCode::SetLocalDecl { .. }
+                                | OpCode::SetLocal(_)
+                                | OpCode::CheckReadOnly(_)
+                        )
+                    ) => {}
+                // A declared scalar as the body's value: its container is
+                // handed out.
+                OpCode::WrapVarRef { name_idx, slot }
+                    if slot_in(declared, *slot)
+                        && names_slot(cc, *name_idx, *slot)
+                        && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}
+                OpCode::CaptureVarCell
+                    if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
+                OpCode::Jump(target) | OpCode::JumpIfFalse(target) | OpCode::JumpIfTrue(target) => {
+                    jump_target = jump_target.max(*target as usize);
                 }
                 // A call whose callee is resolved without a name (a
                 // frame-lexical routine, a code value) and whose arguments
@@ -179,6 +249,7 @@ impl LightClosureShape {
                     ..
                 } if (*slot as usize) < cc.locals.len()
                     && ip > 0
+                    && declared & (1u64 << slot) == 0
                     && matches!(cc.ops[ip - 1], OpCode::GetLocal(s) if s == *slot)
                     && !cc.const_sym(*name_idx).with_str(|n| n == "VAR") =>
                 {
@@ -187,6 +258,16 @@ impl LightClosureShape {
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
+        }
+        // The parameters are the leading slots, and a declared slot is read
+        // only after its declaration.
+        let params = if declared == 0 {
+            cc.locals.len() as u32
+        } else {
+            declared.trailing_zeros()
+        };
+        if declared.count_ones() + params != cc.locals.len() as u32 || undeclared & declared != 0 {
+            return None;
         }
         upvalues.sort_unstable();
         upvalues.dedup();
@@ -198,6 +279,7 @@ impl LightClosureShape {
             bare_words: bare_words.into_boxed_slice(),
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
             param_method_sites: param_method_sites.into_boxed_slice(),
+            params,
         })
     }
 
@@ -249,9 +331,6 @@ impl LightClosureShape {
                 | OpCode::BitShiftLeft
                 | OpCode::BitShiftRight
                 | OpCode::IntBitNeg
-                | OpCode::Jump(_)
-                | OpCode::JumpIfFalse(_)
-                | OpCode::JumpIfTrue(_)
                 | OpCode::Dup
                 | OpCode::Pop
                 // A plain parameter handed out as the body's value (#17134).
@@ -276,6 +355,18 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
+}
+
+/// Whether `slots` holds `slot`.
+// Cost: O(1).
+fn slot_in(slots: u64, slot: u32) -> bool {
+    slot < 64 && slots & (1u64 << slot) != 0
+}
+
+/// Whether the name constant `name_idx` is local `slot`'s own name.
+// Cost: O(1) (interned symbols).
+fn names_slot(cc: &CompiledCode, name_idx: u32, slot: u32) -> bool {
+    cc.local_sym(slot as usize) == Some(cc.const_sym(name_idx))
 }
 
 /// Whether a call site's argument descriptor names no variable source and no

@@ -94,6 +94,9 @@ pub(crate) struct SpecBody {
     /// Per named parameter bound at entry into a `my` of the run
     /// (`vm_spec_body_hash`): the `my`'s index and the parameter's.
     pub(super) seeds: Box<[(u8, u16)]>,
+    /// Bit `k`: the body stores into the scalar parameter held in its `my`
+    /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
+    pub(super) stored_seeds: u16,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -179,6 +182,14 @@ pub(super) enum IndexFrom {
     Const(u16),
 }
 
+/// The operator of a `Divide`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DivOp {
+    Div,
+    IntDiv,
+    Pow,
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -219,6 +230,8 @@ pub(super) enum SOp {
     Decont,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
+    /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
     /// `eq` (`false`) or `ne` (`true`) of two plain strings.
@@ -290,6 +303,20 @@ pub(super) enum SOp {
     /// `CallOnValue` at body op `at`: call the value under `arity` bare
     /// arguments with them (an effect).
     CallValue { at: u16, arity: u8 },
+    /// `CallFunc` at body op `at` with `arity` positional arguments: the
+    /// routine the name's light-call cache holds (an effect).
+    CallSub { at: u16, arity: u8 },
+    /// The same for a built-in numeric function (`pure_builtin`) of plain
+    /// numbers, which no routine of the program hides.
+    CallPure { at: u16, arity: u8 },
+    /// `WrapVarRef` of an argument of the `CallFunc` at body op `at`: its
+    /// callee binds the value, so the value goes as it is.
+    ValueArg(u16),
+    /// `WhileLoop`: the loop runs from here.
+    WhileStart(u8),
+    /// The end of the condition of loop `l`: pop it, and leave the loop when
+    /// it is false.
+    WhileTest(u8),
     /// `Class.new(k => v, ...)` at body op `at`, every one of its `arity`
     /// arguments named, through the construction lanes (an effect).
     New { at: u16, arity: u8 },
@@ -397,6 +424,21 @@ pub(super) enum SOp {
     /// `my %h = k => v, ...` of the `n` Pairs on top of the stack into the
     /// body's `my` `k`.
     HashDeclList { k: u8, n: u8 },
+    /// `@a[$i].m` / `%h{$k}.m`'s receiver (`IndexInvocantRef`): the element's
+    /// value, while no method takes its invocant raw. The field: `[ ]`.
+    IndexRecv(bool),
+    /// `Itemize`: the value as one item.
+    Itemize,
+    /// The type a bare word of constant `name` names behind import chain
+    /// `chain` (`LexImportCall`, `GetBareWord`): the site's remembered type.
+    ImportWord { chain: u32, name: u32 },
+    /// `$p = e` on an `is copy` scalar parameter `param`, which the run holds
+    /// in its `my` `k`: a value its type admits, but not `Nil` (the store
+    /// would reset it).
+    SeedSet { k: u8, param: u16 },
+    /// `@x = |e` (`MakeSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
+    /// `@` `k`: a plain Array's elements, refilled in place.
+    SlipRefill(u8),
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `%h{key} = v` (key, value) into the body's own `%` `k`.

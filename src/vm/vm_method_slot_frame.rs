@@ -750,7 +750,7 @@ impl Interpreter {
         call: &super::vm_method_lean_frame::LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
-        resume: Option<super::vm_spec_run::SpecResume>,
+        resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
@@ -764,7 +764,7 @@ impl Interpreter {
         call: &super::vm_method_lean_frame::LeanMethodCall<'_>,
         args: Vec<Value>,
         base: Value,
-        resume: Option<super::vm_spec_run::SpecResume>,
+        resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         crate::guard_native_stack!(
             self,

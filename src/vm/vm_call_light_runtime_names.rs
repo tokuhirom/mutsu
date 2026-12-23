@@ -18,7 +18,7 @@ impl Interpreter {
     // d = env tiers walked to find each.
     pub(super) fn light_runtime_name_writes(
         &mut self,
-        cf: &CompiledFunction,
+        is_callee_local: impl Fn(Symbol) -> bool,
     ) -> Vec<(Symbol, Value)> {
         if self.coherence.pending_runtime_name_writes.is_empty() {
             return Vec::new();
@@ -27,7 +27,7 @@ impl Interpreter {
         // binding, so it is not carried any further.
         self.coherence
             .pending_runtime_name_writes
-            .retain(|n| !cf.is_callee_local_sym(Symbol::intern(n)));
+            .retain(|n| !is_callee_local(Symbol::intern(n)));
         self.coherence
             .pending_runtime_name_writes
             .iter()
@@ -69,7 +69,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         caller_env: Option<crate::env::Env>,
     ) {
-        let carried = self.light_runtime_name_writes(cf);
+        let carried = self.light_runtime_name_writes(|sym| cf.is_callee_local_sym(sym));
         match caller_env {
             Some(caller_env) => *self.env_mut() = caller_env,
             None => {

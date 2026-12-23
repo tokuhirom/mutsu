@@ -441,6 +441,12 @@ pub(crate) struct ResolutionCaches {
     /// different routines in two packages (`PkgA::which` vs `PkgB::which`), and
     /// a name-only key made whichever package called first answer for both.
     pub(crate) pos_light_call_cache: GenCache<(Symbol, Symbol), PosLightTarget>,
+    /// Whether a built-in function's name is hidden by no routine for a call
+    /// from this package (`vm_spec_sub_call`).
+    pub(crate) spec_builtin_names: GenCache<(Symbol, Symbol), bool>,
+    /// The specializing tier's entry of each settled sub, by the address of
+    /// its code, under the registry write generation (`vm_spec_sub`).
+    pub(crate) spec_subs: GenCache<usize, std::sync::Arc<crate::vm::SubSpec>>,
     /// The `fn_resolve_gen` the current [`Interpreter::pos_light_ic_epoch`] was
     /// issued under. The direct-mapped `call_ic` slots carry no generation of
     /// their own, so a generation change retires them all by bumping the epoch

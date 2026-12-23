@@ -3002,13 +3002,8 @@ impl Interpreter {
                         if (pd.name.starts_with('@') || pd.name.starts_with('%'))
                             && !pd.name[1..].starts_with(['!', '.'])
                             && pd.traits.iter().any(|t| t == "copy")
-                            && matches!(
-                                bound_value.view(),
-                                ValueView::Array(..) | ValueView::Hash(..)
-                            )
                         {
-                            bound_value =
-                                bound_value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                            bound_value = self.param_container_copy(&pd.name, bound_value)?;
                             bound_value.stamp_descriptor_name("element");
                         }
                         if self.named_scalar_container_share_eligible(pd)
@@ -3275,9 +3270,8 @@ impl Interpreter {
                     // default and the next call sees corrupted units.
                     if (pd.name.starts_with('@') || pd.name.starts_with('%'))
                         && pd.traits.iter().any(|trait_name| trait_name == "copy")
-                        && matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..))
                     {
-                        value = value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                        value = self.param_container_copy(&pd.name, value)?;
                         value.stamp_descriptor_name("element");
                     }
                     if let Some((sig_params, sig_ret)) = &pd.code_signature
@@ -4186,12 +4180,12 @@ impl Interpreter {
                             value = value.deref_container();
                         }
                         // A `@`-sigil copy is a fresh, mutable, untyped Array
-                        // whatever the argument was (`Value::into_param_copy`).
+                        // whatever the argument was (`param_container_copy`).
                         // A `$` copy gets a fresh Scalar around the SAME Array or
                         // Hash, as rakudo does: `sub f($x is copy) { $x.push(9) }`
                         // reaches the caller's array (#15649).
                         if pd.name.starts_with('@') || pd.name.starts_with('%') {
-                            value = value.into_param_copy(pd.name.chars().next().unwrap_or('$'));
+                            value = self.param_container_copy(&pd.name, value)?;
                         }
                         // The copy is a fresh container: its descriptor name is
                         // "element" in rakudo, not the source variable's name the
@@ -4199,26 +4193,6 @@ impl Interpreter {
                         // `@x` reports "element", never "@x").
                         if pd.name.starts_with('@') || pd.name.starts_with('%') {
                             value.stamp_descriptor_name("element");
-                        }
-                        if pd.name.starts_with('@')
-                            && let ValueView::Seq(body) = value.view()
-                            && !body.is_lazy()
-                        {
-                            let body = std::sync::Arc::clone(&body);
-                            // A Seq argument reaches here as its cached `List`
-                            // view (`seq_list_view`, bound like `.cache`); the
-                            // copy is a fresh mutable Array of its elements,
-                            // as `my @c = $seq` makes (`mutation(Bool.pick xx
-                            // $n)` in Algorithm::Evolutionary::Simple).
-                            value = Value::real_array(self.reify_seq_body(&body)?);
-                        } else if pd.name.starts_with('@')
-                            && let ValueView::LazyList(list) = value.view()
-                            && !list.is_genuinely_lazy()
-                        {
-                            // A finite `gather` arrives as a LazyList; the copy
-                            // is its elements in a fresh Array, as above.
-                            let list = crate::gc::Gc::clone(&list);
-                            value = Value::real_array(self.force_lazy_list_vm(&list)?);
                         }
                     }
                     // An attributive array parameter is the attribute's list
@@ -4819,7 +4793,10 @@ impl Interpreter {
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
                     let value = self.eval_param_default(pd, default_expr)?;
-                    let value = self.checked_default_param_value(pd, value)?;
+                    let mut value = self.checked_default_param_value(pd, value)?;
+                    if pd.traits.iter().any(|t| t == "copy") {
+                        value = self.param_container_copy(&pd.name, value)?;
+                    }
                     // `sub f($x where { ... } = 3)`: the post-constraint applies
                     // to the default too (rakudo rejects the reverse spelling,
                     // `$x = 3 where { ... }`, at compile time).
