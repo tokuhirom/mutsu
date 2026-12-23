@@ -38,7 +38,7 @@ pub(super) fn nominal_name(tc: &str) -> Option<&str> {
     let end = tc.find(['(', '[', '{']).unwrap_or(tc.len());
     let base = crate::type_smiley::strip_type_smiley(tc[..end].trim());
     let plain = !base.is_empty()
-        && base.split("::").all(|segment| {
+        && crate::qualified::text_segments(base).all(|segment| {
             segment.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && segment
                     .chars()
