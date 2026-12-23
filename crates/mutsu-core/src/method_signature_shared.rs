@@ -159,6 +159,15 @@ fn implicit_method_positional_slurpy_param() -> ParamDef {
     }
 }
 
+/// Whether `body` reads `@_` outside every nested block, which would take the
+/// read as a parameter of its own.
+// Cost: O(n), n = size of `body` outside nested blocks.
+pub fn reads_own_bare_args(body: &[Stmt]) -> bool {
+    crate::ast::collect_unattached_placeholders(body)
+        .iter()
+        .any(|ph| ph == "@_")
+}
+
 /// Detect whether a signature-less method body reads a bare `@_` directly
 /// (not nested inside a `do {}`, which `Compiler::compile_do_block_expr`
 /// already rejects separately). Unlike a `sub`, Raku methods never get an
@@ -180,7 +189,7 @@ pub fn needs_direct_positional_placeholder_die(
     body: &[Stmt],
     effective_param_defs: &mut Vec<ParamDef>,
 ) -> bool {
-    let (use_positional, _) = auto_signature_uses(body);
+    let use_positional = reads_own_bare_args(body);
     needs_direct_positional_placeholder_die_from_flag(
         original_param_defs_is_empty,
         use_positional,
