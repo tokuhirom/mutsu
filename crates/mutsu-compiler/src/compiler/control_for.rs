@@ -430,7 +430,8 @@ impl Compiler {
         {
             // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
             // same for a slice of anything else that holds elements (#23213).
-            self.compile_expr(target);
+            let cells = super::list_item_cells::containers_source(target);
+            self.compile_expr(cells.as_ref().unwrap_or(target));
             self.compile_expr(index);
             self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
                 is_positional,
@@ -458,7 +459,7 @@ impl Compiler {
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
             let cells = writes_items
-                .then(|| super::for_source_cells::containers_source(&normalized_iterable))
+                .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();
             self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
             if writes_items {

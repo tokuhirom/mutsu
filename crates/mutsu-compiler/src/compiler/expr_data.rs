@@ -665,6 +665,10 @@ impl Compiler {
         // `tail_raw_receiver`); only this subscript's own receiver does.
         let raw_receiver = std::mem::take(&mut self.tail_raw_receiver);
         let is_terminal = use_autovivify && self.bind_terminal;
+        let cells = (is_terminal && is_positional)
+            .then(|| super::list_item_cells::containers_source(target))
+            .flatten();
+        let target = cells.as_ref().unwrap_or(target);
         let lazy_op = if is_terminal {
             OpCode::IndexAutovivifyLazyTerminal {
                 is_positional,

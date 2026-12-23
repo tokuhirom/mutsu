@@ -3,7 +3,7 @@ use Test;
 # Methods that hand out an Array's elements hand out their containers, so a
 # loop over the result writes the Array.
 
-plan 32;
+plan 43;
 
 sub after(&code, **@items) { my @a = @items; code(@a); @a }
 
@@ -11,7 +11,7 @@ is-deeply after({ .++ for @^a.rotate(1) }, 1, 2, 3), [2, 3, 4], 'rotate';
 is-deeply after({ $_ = 9 for @^a.rotate(1).head(2) }, 1, 2, 3), [1, 9, 9], 'rotate, head';
 is-deeply after({ .++ for @^a.skip(1) }, 1, 2, 3), [1, 3, 4], 'skip';
 is-deeply after({ .++ for @^a.unique }, 1, 1, 2), [2, 1, 3], 'unique';
-is-deeply after({ .++ for @^a.squish }, 1, 5, 5), [2, 6, 6], 'squish';
+is-deeply after({ .++ for @^a.squish }, 1, 5, 7), [2, 6, 8], 'squish';
 is-deeply after({ .++ for @^a.Slip }, 1, 2), [2, 3], 'Slip';
 is-deeply after({ .++ for @^a.lazy }, 1, 2), [2, 3], 'lazy';
 is-deeply after({ .++ for @^a.toggle(* < 2) }, 1, 2), [2, 2], 'toggle';
@@ -65,3 +65,16 @@ throws-like { my @a = 1, 2; .++ for @a.map(-> $y { $y }) }, Exception, 'a readon
     for @a.map({ @order.push("map $_"); $_ }) { @order.push("body $_"); $_ = 0 }
     is-deeply @order, ['map 1', 'body 1', 'map 2', 'body 2', 'map 3', 'body 3'], 'the map stays lazy';
 }
+
+# The same lists as the target of a subscript used as an lvalue.
+is-deeply after({ @^a.skip(1)[0] = 9 }, 1, 2, 3), [1, 9, 3], 'skip(1)[0] = 9';
+is-deeply after({ (@^a.skip(1))[0] = 9 }, 1, 2, 3), [1, 9, 3], '(skip(1))[0] = 9';
+is-deeply after({ @^a.map({ $_ })[0] = 9 }, 1, 2), [9, 2], 'map({ $_ })[0] = 9';
+is-deeply after({ @^a.rotate(1)[0] = 9 }, 1, 2, 3), [1, 9, 3], 'rotate(1)[0] = 9';
+is-deeply after({ @^a.unique[0] = 9 }, 1, 2), [9, 2], 'unique[0] = 9';
+is-deeply after({ @^a.skip(1)[0, 1] = 8, 9 }, 1, 2, 3), [1, 8, 9], 'a slice';
+is-deeply after({ @^a.skip(1)[0]++ }, 1, 2, 3), [1, 3, 3], 'postfix ++';
+is-deeply after({ ++@^a.unique[1] }, 1, 2, 3), [1, 3, 3], 'prefix ++';
+is-deeply after({ @^a.skip(1)[0] += 5 }, 1, 2, 3), [1, 7, 3], '+=';
+is-deeply after({ my $x := @^a.skip(1)[0]; $x = 9 }, 1, 2, 3), [1, 9, 3], ':=';
+is-deeply after({ $_ = 9 for @^a.skip(1)[0, 1] }, 1, 2, 3), [1, 9, 9], 'a loop over a slice';

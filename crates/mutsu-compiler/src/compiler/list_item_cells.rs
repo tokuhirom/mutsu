@@ -1,10 +1,11 @@
-//! The source of a `for` loop that may write its items: `.++ for
-//! @a.rotate(1)`, `.++ for @a.map({ $_ })`.
+//! A list a program writes the items of: the source of a `for` loop
+//! (`.++ for @a.rotate(1)`, `.++ for @a.map({ $_ })`) or the target of a
+//! subscript used as an lvalue (`@a.skip(1)[0] = 9`).
 //!
 //! In rakudo every method that hands an element out hands out its container,
-//! so such a loop writes the array. Most of mutsu's rows for these methods take
-//! the elements' values, which is all a reader needs. For the writing loop the
-//! source is rewritten to run the same methods over the element containers:
+//! so such a write reaches the array. Most of mutsu's rows for these methods take
+//! the elements' values, which is all a reader needs. For a write the
+//! list is rewritten to run the same methods over the element containers:
 //!
 //! * the array at the bottom of the chain is read as `@a.values`, whose items
 //!   are the containers, and the methods in between keep the items they get;
@@ -40,23 +41,24 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             if !args_fit || !(takes_values(method) || keeps_containers(method)) {
                 return None;
             }
-            let source = root_of(target)?;
-            let new_target = match source {
-                // The rows that already read the containers of a variable.
-                Root::Array if !takes_values(method) => None,
-                Root::Array if matches!(target.as_ref(), Expr::ArrayVar(_)) => {
+            check_root(target)?;
+            let new_target = match target.peel_parens() {
+                // The other rows already read the containers of a variable.
+                Expr::ArrayVar(_) => takes_values(method).then(|| {
                     let cells = call_method((**target).clone(), "values");
                     // A Seq is not rotated in place of its Array: a List is.
-                    Some(if method == "rotate" {
+                    if method == "rotate" {
                         call_method(cells, "List")
                     } else {
                         cells
-                    })
-                }
+                    }
+                }),
                 _ => containers_source(target),
             };
+            // A `.map` block that computes its value hands out no container,
+            // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map", [block]) => container_block(block).map(|block| vec![block]),
+                ("map", [block]) => Some(vec![container_block(block)?]),
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -83,14 +85,10 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
                 ("map", [block, list]) if is_block(block) => {
-                    root_of(list)?;
-                    let new_block = container_block(block);
+                    check_root(list)?;
                     let new_list = containers_arg(list);
-                    if new_block.is_none() && new_list.is_none() {
-                        return None;
-                    }
                     vec![
-                        new_block.unwrap_or_else(|| block.clone()),
+                        container_block(block)?,
                         new_list.unwrap_or_else(|| list.clone()),
                     ]
                 }
@@ -115,7 +113,7 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             else {
                 return None;
             };
-            root_of(inner)?;
+            check_root(inner)?;
             let defs: Vec<&ParamDef> = param_def.iter().chain(params_def.iter()).collect();
             let body = container_body(body, &defs, *rw_block)?;
             let mut stmt = stmt.clone();
@@ -136,22 +134,34 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
     }
 }
 
-/// What a chain of calls reads its items from.
-enum Root {
-    Array,
-    /// A hash, whose Pairs carry the containers, or a list literal, which
-    /// holds the containers of its variables.
-    Containers,
+/// The subscript `element` with its target rewritten by [`containers_source`].
+// Cost: O(n), n = AST nodes of `element`.
+pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
+    let Expr::Index {
+        target,
+        index,
+        is_positional: true,
+        spelling,
+    } = element
+    else {
+        return None;
+    };
+    Some(Expr::Index {
+        target: Box::new(containers_source(target)?),
+        index: index.clone(),
+        is_positional: true,
+        spelling: *spelling,
+    })
 }
 
-/// The bottom of the call chain `expr`, when every call in it keeps the items
-/// it gets.
+/// `Some` when every call of the chain `expr` keeps the items it gets, and its
+/// bottom holds containers: an Array, a hash, whose Pairs carry them, or a list
+/// literal, which holds those of its variables.
 // Cost: O(d), d = length of the chain.
-fn root_of(expr: &Expr) -> Option<Root> {
+fn check_root(expr: &Expr) -> Option<()> {
     match expr {
-        Expr::ArrayVar(_) => Some(Root::Array),
-        Expr::HashVar(_) | Expr::ArrayLiteral(_) => Some(Root::Containers),
-        Expr::Grouped(inner) => root_of(inner),
+        Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::ArrayLiteral(_) => Some(()),
+        Expr::Grouped(inner) => check_root(inner),
         Expr::MethodCall {
             target,
             name,
@@ -162,10 +172,7 @@ fn root_of(expr: &Expr) -> Option<Root> {
         } if (keeps_containers(name.as_str()) || takes_values(name.as_str()))
             && (name.as_str() != "sort" || args.is_empty()) =>
         {
-            root_of(target).map(|root| match target.peel_parens() {
-                Expr::ArrayVar(_) => root,
-                _ => Root::Containers,
-            })
+            check_root(target)
         }
         _ => None,
     }
@@ -187,6 +194,7 @@ fn keeps_containers(method: &str) -> bool {
         method,
         "values"
             | "list"
+            | "List"
             | "Seq"
             | "grep"
             | "head"

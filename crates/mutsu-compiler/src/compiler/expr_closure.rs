@@ -745,6 +745,13 @@ impl Compiler {
             self.compile_expr_index_assign(&target, index, value, outer_positional, spelling);
             return;
         }
+        if outer_positional
+            && !matches!(value, Expr::IndexBindValue(_))
+            && let Some(cells) = super::list_item_cells::containers_source(target)
+        {
+            self.compile_expr_index_assign(&cells, index, value, outer_positional, spelling);
+            return;
+        }
         let original_target = target;
         let target = target.peel_parens();
         if self.emit_lexical_stash_bind(target, index, value) {
