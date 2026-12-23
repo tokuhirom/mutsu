@@ -969,6 +969,9 @@ impl Compiler {
                 self.compile_expr(target);
             }
             let single_read = self.code.ops.len() == read_at + 1;
+            let target_kind = is_positional
+                .then(|| self.subscript_target_kind(target, read_at))
+                .flatten();
             self.compile_subscript_index(index);
             // `Array[Int]`: only the runtime knows whether the bareword is a
             // type, whose subscript parameterizes it (#19881, #23159). An
@@ -988,6 +991,9 @@ impl Compiler {
                 self.emit_lex_import_subscript(is_positional);
                 let index_at = self.code.ops.len();
                 self.code.emit(OpCode::Index { is_positional });
+                if let Some(kind) = target_kind {
+                    self.code.note_subscript_target(index_at, kind);
+                }
                 if fusable_target && single_read {
                     self.code
                         .upvalue_index_candidates

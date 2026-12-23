@@ -385,6 +385,7 @@ fn is_type_declaration(stmt: &Stmt) -> bool {
 /// the reordering a module's top level gets; the mainline and EVAL get it as
 /// part of `phasers::reorder_phasers`. Returns the prologue's length.
 pub(crate) fn order_unit(stmts: &mut Vec<Stmt>) -> usize {
+    crate::ast::prefix_phaser_decls::hoist(stmts);
     lift_nested_exports(stmts);
     // A trailing `FIRST` statement gives its block a value (#23004).
     crate::ast::first_tail::hoist_tail_first_below(stmts);

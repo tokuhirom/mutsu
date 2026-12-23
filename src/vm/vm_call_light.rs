@@ -242,6 +242,21 @@ impl Interpreter {
         // including a Rust panic unwind through the body loop below.
         let _mark_context_guard = crate::vm::vm_call_state_guard::MarkContextGuard::new(self);
         self.record_cf_deprecation(cf);
+        // The specializing tier's body, when the routine has one (ADR-23196
+        // C1). A run it stopped continues in the frame below.
+        let mut spec_resume = None;
+        if let Some(done) = self.try_sub_spec(
+            cf,
+            args_base,
+            (
+                compiled_fns,
+                func_name_sym,
+                site.static_args.value_only_result,
+            ),
+            &mut spec_resume,
+        ) {
+            return done;
+        }
         let saved_unit = self.enter_compilation_unit(cf);
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
@@ -1249,6 +1264,10 @@ impl Interpreter {
             let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
             let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
             let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+            let resumed = spec_resume.is_some();
+            if resumed {
+                ip = super::vm_spec_run::apply_spec_resume(self, &cf.code, spec_resume.take());
+            }
             let mut result = Ok(());
             let mut explicit_return: Option<Value> = None;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -1263,6 +1282,7 @@ impl Interpreter {
                 // threads through the same match arms below.
                 let step = if ip == 0
                     && !is_task_root
+                    && !resumed
                     && let Some(r) =
                         crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
                 {

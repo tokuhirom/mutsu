@@ -14,7 +14,7 @@ impl Interpreter {
     /// `None` when that value sits in a container only a frame can alias.
     // Cost: O(a) plus O(n) for an `@` copy, a = arguments, n = elements.
     pub(super) fn spec_seed_param(&mut self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
-        let def = run.plan.def.as_ref();
+        let def = run.target.def;
         let pd = def.param_defs.get(idx)?;
         if !pd.named {
             let inv = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
@@ -27,7 +27,8 @@ impl Interpreter {
             return super::vm_light_aggregate_params::copied_array_arg_admitted(arg)
                 .then(|| super::vm_light_aggregate_params::copied_array_value(arg.clone()));
         }
-        let (v, outcome) = self.bind_named_param_fast(run.plan.owner, def, idx, pd, run.args, None);
+        let (v, outcome) =
+            self.bind_named_param_fast(run.target.owner, def, idx, pd, run.args, None);
         if !matches!(outcome, super::vm_named_param_bind::NamedParamBind::Plain)
             || v.is_varref()
             || v.is_proxy_value()
@@ -53,7 +54,7 @@ impl Interpreter {
         (plain
             && !v.is_nil()
             && run
-                .plan
+                .target
                 .def
                 .named_fast(idx)
                 .is_none_or(|plan| plan.accepts(&v)))

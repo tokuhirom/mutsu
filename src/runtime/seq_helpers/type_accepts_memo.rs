@@ -106,14 +106,15 @@ impl Interpreter {
         })
     }
 
-    /// The answer for the built-in scalar `left` matched against the type
-    /// object `type_name` that [`Self::remember_scalar_type_match`] stored:
+    /// The answer for the built-in scalar or plain built-in container `left`
+    /// ([`Self::builtin_container_kind`]) matched against the type object
+    /// `type_name` that [`Self::remember_scalar_type_match`] stored:
     /// the smartmatch type lane gives it without running the smartmatch
     /// protocol, whose generic checks cost ~3k instructions per
     /// `$str ~~ Positional` ahead of the same memo probe (#17876).
     // Cost: O(1) expected: one memo probe.
     pub(crate) fn remembered_scalar_type_match(&self, left: &Value, type_name: Symbol) -> Option<bool> {
-        let kind = Self::builtin_scalar_kind(left)?;
+        let kind = Self::builtin_scalar_kind(left).or_else(|| Self::builtin_container_kind(left))?;
         self.remembered_type_check(&(kind, type_name, MemoCheck::ScalarSmartmatch))
     }
 
@@ -122,12 +123,29 @@ impl Interpreter {
     /// give up front, when nothing in the smartmatch protocol answers before
     /// the type check: the type is not a class or role the program registered
     /// (whose type object may carry a user `ACCEPTS`, #17594). The memo
-    /// admits no subset, enum or native type in the first place. A registry
-    /// write (an `augment`, a new class) drops the mark with the memo.
+    /// admits no subset, enum or native type in the first place. A plain
+    /// built-in container is marked the same way, when the protocol's nominal
+    /// type arm is what answered `matched` for it (the arm's witness): more of
+    /// the arms before that one take a list or a hash. A registry write (an
+    /// `augment`, a new class) drops the mark with the memo.
     // Cost: O(1) expected: one memo probe and two registry probes.
-    pub(crate) fn remember_scalar_type_match(&mut self, left: &Value, type_name: Symbol) {
-        let Some(kind) = Self::builtin_scalar_kind(left) else {
-            return;
+    pub(crate) fn remember_scalar_type_match(
+        &mut self,
+        left: &Value,
+        type_name: Symbol,
+        matched: bool,
+    ) {
+        let kind = match Self::builtin_scalar_kind(left) {
+            Some(kind) => kind,
+            None => match Self::builtin_container_kind(left) {
+                Some(kind)
+                    if self.caches.type_lane_witness.take() == Some((type_name, matched))
+                        && self.types.class_type_checks.is_empty() =>
+                {
+                    kind
+                }
+                _ => return,
+            },
         };
         let Some(hit) = self.remembered_type_check(&(kind, type_name, MemoCheck::ScalarAccepts))
         else {
