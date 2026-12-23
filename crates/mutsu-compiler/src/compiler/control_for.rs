@@ -491,7 +491,18 @@ impl Compiler {
                     && !super::for_topic_alias::topic_alias_unobservable(body);
             self.slip_elements_copied =
                 !writes_items && matches!(normalized_iterable.peel_parens(), Expr::ArrayLiteral(_));
-            let cells = writes_items
+            let writes_cut_list = !writes_items
+                && super::list_item_cells::cuts_lists(&normalized_iterable)
+                && (param.as_deref().is_some_and(|p| {
+                    super::list_item_cells::writes_element_of(body, p.trim_start_matches('@'))
+                }) || param_def
+                    .as_ref()
+                    .and_then(|def| def.sub_signature.as_ref())
+                    .is_some_and(|defs| {
+                        defs.iter()
+                            .any(|def| def.traits.iter().any(|t| t == "rw" || t == "raw"))
+                    }));
+            let cells = (writes_items || writes_cut_list)
                 .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();
             self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));

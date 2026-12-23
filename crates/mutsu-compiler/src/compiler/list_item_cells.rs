@@ -17,6 +17,7 @@
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast_visit::{Visit, walk_expr};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -91,6 +92,12 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
                 call
             })
         }
+        // One of the Lists `.rotor` and `.batch` cut: `@a.rotor(2)[0][1] = 9`.
+        Expr::Index {
+            target,
+            is_positional: true,
+            ..
+        } if cuts_lists(target) => element_of_containers(iterable),
         // A user's routine of the same name is an `Expr::UserRoutineCall`.
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
@@ -194,8 +201,68 @@ fn check_root(expr: &Expr) -> Option<()> {
 fn takes_values(method: &str) -> bool {
     matches!(
         method,
-        "map" | "unique" | "squish" | "rotate" | "skip" | "Slip" | "lazy" | "toggle"
+        "map"
+            | "unique"
+            | "squish"
+            | "rotate"
+            | "skip"
+            | "Slip"
+            | "lazy"
+            | "toggle"
+            | "rotor"
+            | "batch"
     )
+}
+
+/// Whether the items of the chain `expr` are Lists `.rotor` or `.batch` cut from
+/// the items of an array.
+// Cost: O(d), d = length of the chain.
+pub(super) fn cuts_lists(expr: &Expr) -> bool {
+    match expr.peel_parens() {
+        Expr::MethodCall { target, name, .. } => match name.as_str() {
+            "rotor" | "batch" => true,
+            method => (keeps_containers(method) || takes_values(method)) && cuts_lists(target),
+        },
+        _ => false,
+    }
+}
+
+/// Whether `body` steps or assigns an element of the variable `name`, given
+/// without its sigil (`$p[0]++`, `@p[1] = 9`).
+// Cost: O(n), n = AST nodes of the body.
+pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
+    struct Writes<'a> {
+        name: &'a str,
+        found: bool,
+    }
+    impl Writes<'_> {
+        fn is_element(&self, expr: &Expr) -> bool {
+            matches!(expr.peel_parens(), Expr::Index { .. }) && self.is_named(expr)
+        }
+        fn is_named(&self, expr: &Expr) -> bool {
+            matches!(expr.index_root(), Expr::Var(n) | Expr::ArrayVar(n) if n == self.name)
+        }
+    }
+    impl<'ast> Visit<'ast> for Writes<'_> {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.found |= match expr {
+                Expr::IndexAssign { target, .. } => self.is_named(target),
+                Expr::CompoundAssign { target, .. } => self.is_element(target),
+                Expr::Unary { op, expr: e, .. } | Expr::PostfixOp { op, expr: e } => {
+                    matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && self.is_element(e)
+                }
+                _ => false,
+            };
+            if !self.found {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut writes = Writes { name, found: false };
+    for stmt in body {
+        writes.visit_stmt(stmt);
+    }
+    writes.found
 }
 
 /// Whether `expr` is an array variable, also through the methods that answer
