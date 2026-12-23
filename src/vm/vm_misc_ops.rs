@@ -96,67 +96,6 @@ pub(super) fn is_parameterized_core_type(name: &str) -> bool {
     false
 }
 
-/// Compute the (lo, hi) bounds of a value for use in `minmax` reduction.
-/// For scalars: returns (v, v).
-/// For arrays/lists: returns (min_element, max_element), recursing into elements.
-/// For ranges: returns (start, end).
-///
-/// Single authoritative impl shared by the Interpreter's `minmax` reduction and the
-/// interpreter's `apply_reduction_op` `minmax` arm (which delegates here).
-pub(crate) fn minmax_bounds_of_value(v: &Value) -> (Value, Value) {
-    match v.view() {
-        ValueView::Range(a, b)
-        | ValueView::RangeExcl(a, b)
-        | ValueView::RangeExclStart(a, b)
-        | ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b)),
-        ValueView::GenericRange { start, end, .. } => ((**start).clone(), (**end).clone()),
-        ValueView::Array(items, _) => {
-            if items.is_empty() {
-                (Value::NIL, Value::NIL)
-            } else {
-                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
-                for item in items.iter().skip(1) {
-                    let (item_lo, item_hi) = minmax_bounds_of_value(item);
-                    if crate::runtime::compare_values(&item_lo, &lo) < 0 {
-                        lo = item_lo;
-                    }
-                    if crate::runtime::compare_values(&item_hi, &hi) > 0 {
-                        hi = item_hi;
-                    }
-                }
-                (lo, hi)
-            }
-        }
-        ValueView::Seq(items) => {
-            if items.is_empty() {
-                (Value::NIL, Value::NIL)
-            } else {
-                let (mut lo, mut hi) = minmax_bounds_of_value(&items[0]);
-                for item in items.iter().skip(1) {
-                    let (item_lo, item_hi) = minmax_bounds_of_value(item);
-                    if crate::runtime::compare_values(&item_lo, &lo) < 0 {
-                        lo = item_lo;
-                    }
-                    if crate::runtime::compare_values(&item_hi, &hi) > 0 {
-                        hi = item_hi;
-                    }
-                }
-                (lo, hi)
-            }
-        }
-        // An undefined value takes no part: the bounds of an empty list.
-        _ if super::vm_undefined_operands::is_undefined_operand(v) => {
-            (Value::num(f64::INFINITY), Value::num(f64::NEG_INFINITY))
-        }
-        // A variable among the operands contributes its value, not its
-        // container: `($a, $b) minmax 1` is a Range of values.
-        _ => {
-            let value = v.deref_container();
-            (value.clone(), value)
-        }
-    }
-}
-
 impl Interpreter {
     pub(super) fn reduction_op_associativity(&self, op: &str) -> ReductionAssoc {
         let names = crate::compiled_operator::infix_names(op);
@@ -205,7 +144,7 @@ impl Interpreter {
             }
         }
         if is_builtin_reduction_op(op) {
-            return None;
+            return self.replaced_builtin_infix(op);
         }
         // `infix:<op>` / `&infix:<op>` / `&op` are derived from `op`, so they
         // are built once per operator rather than once per reduction step.
@@ -243,6 +182,43 @@ impl Interpreter {
             return Some(callable);
         }
         None
+    }
+
+    /// The routine that stands in for the built-in operator `op`: an only sub
+    /// `infix:<op>` in scope, or the operator's own routine once it was
+    /// wrapped. `None` for a multi, whose candidates join the built-in ones
+    /// and are ranked per operand pair (`eval_infix_leaf`).
+    // Cost: O(1) when no `infix` is declared or wrapped; else a code variable
+    // lookup.
+    fn replaced_builtin_infix(&mut self, op: &str) -> Option<Value> {
+        let wrapped = crate::value::RoutineCell::any_rewrapped();
+        if !wrapped
+            && self.dispatch.lexical_operator_scopes.is_empty()
+            && self.dispatch.user_declared_infix_ops.is_empty()
+        {
+            return None;
+        }
+        let infix = crate::compiled_operator::infix_names(op).infix.as_str();
+        if wrapped {
+            let handle = self
+                .dispatch
+                .wraps
+                .read()
+                .handle_routines
+                .get(infix)
+                .cloned();
+            if let Some(handle) = handle
+                && let ValueView::Sub(data) = handle.view()
+                && self.has_wrap_chain(&data)
+            {
+                return Some(handle);
+            }
+        }
+        if !self.user_infix_override(infix) || self.has_multi_candidates_cached(infix) {
+            return None;
+        }
+        let callable = loan_env!(self, resolve_code_var(infix));
+        matches!(callable.view(), ValueView::Sub(_) | ValueView::WeakSub(_)).then_some(callable)
     }
 
     /// When a `[[&op]]` reduction's callable is really a BUILTIN infix routine

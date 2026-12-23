@@ -290,6 +290,11 @@ impl Compiler {
                 let mut left_operand = Some(current);
                 for operand in operands.into_iter().rev() {
                     self.compile_expr(operand);
+                    // Only the first operator of the chain has a variable on
+                    // its left; the others have the previous one's result.
+                    if let Some(first) = left_operand {
+                        self.reread_late_written_left(first, operand);
+                    }
                     // The lexical-import marker (if any) comes first: the names
                     // are keyed by the index of the op itself.
                     self.emit_lex_import_builtin_op(&opcode);
@@ -871,6 +876,7 @@ impl Compiler {
                 },
                 other => {
                     self.compile_expr(right);
+                    self.reread_late_written_left(left, right);
                     other
                 }
             };
@@ -912,6 +918,7 @@ impl Compiler {
         {
             self.compile_expr(left);
             self.compile_expr(right);
+            self.reread_late_written_left(left, right);
             self.emit_lex_import_infix(name);
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             self.code.emit(OpCode::InfixFunc {
@@ -922,6 +929,7 @@ impl Compiler {
         } else {
             self.compile_expr(left);
             self.compile_expr(right);
+            self.reread_late_written_left(left, right);
             let op_name = super::helpers::token_kind_to_op_name(op);
             self.emit_lex_import_infix(&op_name);
             let name_idx = self.code.add_constant(Value::str(op_name));

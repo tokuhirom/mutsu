@@ -747,6 +747,18 @@ impl Interpreter {
             return done;
         }
 
+        // A core routine that no implementation took, for the number of its
+        // arguments, exists all the same (#23218).
+        if let Some(arity) = crate::builtins::rakudo_protos::proto_arity(name) {
+            let given = args
+                .iter()
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .count();
+            if !arity.takes(given) {
+                return Err(RuntimeError::new(arity.mismatch_message(given)));
+            }
+        }
+
         let suggestions = self.types.suggest_routine_names(name);
         Err(RuntimeError::undeclared_routine_symbols(
             name,

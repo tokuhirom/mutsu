@@ -134,12 +134,19 @@ pub fn walk_signature_var<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, var: &'ast S
         literal_value,
         param_trait: _,
         container_default,
+        complaint,
     } = var;
     v.visit_name(name, NameKind::VarDecl);
     names(v, per_var_type_constraint.iter(), NameKind::Type);
-    for expr in [default, where_constraint, literal_value, container_default]
-        .into_iter()
-        .flatten()
+    for expr in [
+        default,
+        where_constraint,
+        literal_value,
+        container_default,
+        complaint,
+    ]
+    .into_iter()
+    .flatten()
     {
         v.visit_expr(expr);
     }

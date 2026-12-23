@@ -15,6 +15,17 @@
 use super::*;
 
 impl Interpreter {
+    /// `OpCode::MarkValuesReadContext`: the `.values` call that follows is
+    /// only read. The request is made for a plain Hash alone, whose call
+    /// always reaches the lane below, so it cannot outlive that call.
+    // Cost: O(1).
+    pub(super) fn mark_values_read(&mut self) {
+        let hash = self.stack.last().is_some_and(|target| {
+            target.dispatch_shape() == Some(crate::value::DispatchShape::Hash)
+        });
+        self.values_read().set(hash);
+    }
+
     /// The element view `name` of the receiver on the stack top, or `None`
     /// to run the full path. Takes the receiver off the stack only when it
     /// answers. The caller has refused a modifier, a quoted name and argument
@@ -24,6 +35,7 @@ impl Interpreter {
         &mut self,
         name: super::vm_call_method_ops::MethodName<'_>,
     ) -> Option<Result<Value, RuntimeError>> {
+        let values_only = self.values_read().take();
         if !super::vm_element_producers::views_elements(name.raw)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
@@ -47,10 +59,25 @@ impl Interpreter {
             Ok(false) => {}
             Ok(true) | Err(_) => return None,
         }
-        let produced = match self.try_element_container_producer(&target, name.raw, &[]) {
-            Ok(Some(produced)) => Ok(produced),
-            Ok(None) => return None,
-            Err(e) => Err(e),
+        // A loop that only reads the values takes the pure row's answer: the
+        // hash keeps its elements unpromoted (#22888).
+        let read = if values_only {
+            crate::builtins::method_table::invoke_owner_pure(&["Map"], &target, name.sym)
+        } else {
+            None
+        };
+        let outcome = if read.is_some() {
+            "view-lane-read"
+        } else {
+            "view-lane"
+        };
+        let produced = match read {
+            Some(read) => read,
+            None => match self.try_element_container_producer(&target, name.raw, &[]) {
+                Ok(Some(produced)) => Ok(produced),
+                Ok(None) => return None,
+                Err(e) => Err(e),
+            },
         };
         self.stack.pop();
         // The full path consumes an accessor-ref request (a `for` source asks
@@ -59,7 +86,7 @@ impl Interpreter {
         self.dispatch.call_arg_source_slots.clear();
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.method_dispatch_pure = true;
-        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", "view-lane");
+        crate::vm::vm_stats::record_dispatch_entry_outcome("callmethod", outcome);
         Some(produced)
     }
 }

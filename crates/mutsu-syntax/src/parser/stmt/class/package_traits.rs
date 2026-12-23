@@ -17,6 +17,16 @@ pub struct PackageTraits {
 pub fn parse_package_is_traits(input: &str) -> PResult<'_, PackageTraits> {
     let mut rest = input;
     let mut parsed = PackageTraits::default();
+    // Rakudo takes the clause on a module and nothing ever reads it: a module
+    // is no type a check can fail against.
+    if let Some(after) = crate::parser::stmt::will_complain::header_clause(
+        rest,
+        "a module",
+        &mut parsed.source,
+        None,
+    )? {
+        rest = after;
+    }
     while let Some(after_is) = keyword("is", rest) {
         let (after_is, _) = ws1(after_is)?;
         let (after_name, name) = qualified_ident(after_is)?;

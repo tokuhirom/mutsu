@@ -154,6 +154,48 @@ impl Compiler {
         }
     }
 
+    /// [`Self::note_coercion_receiver`] for the routine call `name(ARG)` about
+    /// to be emitted. These are the routines whose candidate reads its argument
+    /// as `x.Numeric`, the container kept; `floor` and `log` take it by value.
+    // Cost: O(1), a scan of a constant list.
+    pub(super) fn note_numifying_call(&mut self, name: &str, args: &[Expr]) {
+        if let [arg] = args
+            && matches!(
+                name,
+                "abs"
+                    | "sign"
+                    | "sqrt"
+                    | "sin"
+                    | "cos"
+                    | "tan"
+                    | "sec"
+                    | "cosec"
+                    | "cotan"
+                    | "sinh"
+                    | "cosh"
+                    | "tanh"
+                    | "sech"
+                    | "cosech"
+                    | "cotanh"
+                    | "asin"
+                    | "acos"
+                    | "atan"
+                    | "asec"
+                    | "acosec"
+                    | "acotan"
+                    | "asinh"
+                    | "acosh"
+                    | "atanh"
+                    | "asech"
+                    | "acosech"
+                    | "acotanh"
+            )
+        {
+            let operand = self.interpolation_part_name(arg.peel_parens());
+            self.code.note_interp_part_names(vec![operand]);
+        }
+    }
+
     /// [`Self::note_coercion_receiver`] for `@a>>.Str`: its receivers are the
     /// elements of the array or hash variable `target`.
     pub(super) fn note_hyper_coercion_receiver(
@@ -184,8 +226,8 @@ impl Compiler {
         }
     }
 
-    /// Record the operand names of the numeric infix `opcode` about to be
-    /// emitted. `left` is `None` when the left operand is the result of the
+    /// Record the operand names of the infix `opcode` about to be emitted, when
+    /// it numifies or stringifies its operands' containers. `left` is `None` when the left operand is the result of the
     /// previous op in a flattened chain (`$a + $b + $c`).
     pub(super) fn note_numeric_operands(
         &mut self,
@@ -212,6 +254,15 @@ impl Compiler {
                 | OpCode::DivisibleBy
                 | OpCode::NotDivisibleBy
                 | OpCode::Spaceship
+                | OpCode::Cmp
+                | OpCode::Leg
+                | OpCode::StrEq
+                | OpCode::StrNe
+                | OpCode::StrLt
+                | OpCode::StrLe
+                | OpCode::StrGt
+                | OpCode::StrGe
+                | OpCode::StringRepeat
         ) {
             return;
         }

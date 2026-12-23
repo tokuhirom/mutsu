@@ -65,6 +65,11 @@ impl TrirCompiler<'_> {
         // The receiver of a value-only method is read for its value, so a
         // sigilless parameter (`text.NFD`) is as safe here as it is as an
         // `nqp::` operand: no container travels anywhere.
+        let operands: Vec<&Expr> = args.iter().collect();
+        if crate::compiler::late_writes::has_late_write(&operands) {
+            self.note_decline(|| format!("an argument of .{name} writes an earlier one"));
+            return None;
+        }
         let tk = self.compile_nqp_operand(target)?;
         self.coerce(tk, TrKind::Obj)?;
         for a in args {

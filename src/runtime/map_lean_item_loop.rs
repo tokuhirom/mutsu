@@ -31,6 +31,8 @@ pub(super) struct LeanMapRun<'a> {
     pub compiled_fns: &'a CompiledFns,
     pub declares_routines: bool,
     pub topic_slot: usize,
+    /// The element to start from.
+    pub start: usize,
     pub consumed_base: usize,
     pub produced_base: usize,
     /// The callback's vouched and owned captures, set on the frame once.
@@ -107,7 +109,7 @@ impl Interpreter {
         self.frame_authoritative = run.authoritative.to_vec();
         self.frame_owned = run.owned.to_vec();
         let mut params = Vec::new();
-        let mut i = 0usize;
+        let mut i = run.start;
         while !src.satisfied(result, run.produced_base) && src.has(i + 1) {
             *consumed = run.consumed_base + i + 1;
             let topic = super::resolution_map_grep::unobservable_topic(&src.buf[i]);

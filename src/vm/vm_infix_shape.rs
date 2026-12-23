@@ -16,6 +16,35 @@ use super::*;
 use crate::compiled_operator::{InfixRef, InfixShape, MetaLayer};
 
 impl Interpreter {
+    /// The left operand an assignment metaoperator gives `op`: `left`, or for
+    /// an undefined one what `op` answers for no arguments.
+    // Cost: O(1).
+    pub(super) fn assign_start(
+        &mut self,
+        op: InfixRef<'_>,
+        left: &Value,
+    ) -> Result<Value, RuntimeError> {
+        if op.split_first().is_some() || !super::vm_arith_ops::is_meta_assign_undefined(left) {
+            return Ok(left.clone());
+        }
+        let leaf = op.canonical();
+        if let Some(start) = runtime::reduction_identity_opt(leaf) {
+            return Ok(start);
+        }
+        let name = if leaf.contains(['<', '>']) {
+            format!("infix:«{leaf}»")
+        } else {
+            format!("infix:<{leaf}>")
+        };
+        if matches!(leaf, "div" | "mod") || self.user_infix_override(&name) {
+            return super::vm_arith_ops::seed_meta_assign_identity(
+                Value::NIL,
+                Some(crate::token_kind::MetaAssignIdentity::TooFewPositionals),
+            );
+        }
+        Err(RuntimeError::no_zero_arg_meaning(&name))
+    }
+
     /// Apply an infix operator, given as its source spelling, to two values.
     ///
     /// The spelling is decoded once here; a caller with an element loop should
@@ -49,6 +78,10 @@ impl Interpreter {
             );
         };
         match layer {
+            MetaLayer::Assign => {
+                let start = self.assign_start(inner, left)?;
+                self.eval_infix_shape(inner, &start, right)
+            }
             // `R op`: apply the inner operator with the operands swapped.
             MetaLayer::Reverse => self.eval_infix_shape(inner, right, left),
             // `!op` (`X!~~`): the inner operator's result, negated.

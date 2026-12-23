@@ -420,6 +420,15 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
             rest = r;
             continue;
         }
+        if let Some((r, block)) = super::super::will_complain::clause(rest, "a subset")? {
+            custom_traits.push(crate::ast::routine_trait::will_entry(
+                crate::ast::will_complain::COMPLAIN,
+                block,
+            ));
+            clauses = clauses.saturating_add(1);
+            rest = r;
+            continue;
+        }
         if let Some(r) = keyword("is", rest) {
             let is_start = rest;
             let (r, _) = ws1(r)?;

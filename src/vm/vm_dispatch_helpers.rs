@@ -25,6 +25,16 @@ impl Interpreter {
         // junction split below. A user `infix:<op>` candidate for an object
         // operand still wins first, as it does for the numeric family.
         let canonical = op.canonical();
+        // A user `infix:<op>` runs for `Z`, `X`, hyper and reduction steps as
+        // it does for the plain infix (#23247).
+        if !(self.dispatch.lexical_operator_scopes.is_empty()
+            && self.dispatch.user_declared_infix_ops.is_empty())
+        {
+            let infix = crate::compiled_operator::infix_names(canonical).infix;
+            if let Some(v) = self.try_user_infix(infix.as_str(), left, right)? {
+                return Ok(v);
+            }
+        }
         if Self::is_comparison_family_op(canonical) {
             if value_needs_stringy_bridge(left)
                 || value_needs_stringy_bridge(right)

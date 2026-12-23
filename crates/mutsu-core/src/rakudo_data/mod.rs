@@ -8,6 +8,9 @@
 /// The routine candidates of Rakudo's core (`scripts/gen-rakudo-candidates.raku`).
 pub const CANDIDATES: &str = include_str!("rakudo_candidates.txt");
 
+/// The signatures of its core routines' dispatchers (`scripts/gen-rakudo-protos.raku`).
+pub const PROTOS: &str = include_str!("rakudo_protos.txt");
+
 /// The candidates of its multi methods (`scripts/gen-rakudo-method-candidates.raku`).
 pub const METHOD_CANDIDATES: &str = include_str!("rakudo_method_candidates.txt");
 
