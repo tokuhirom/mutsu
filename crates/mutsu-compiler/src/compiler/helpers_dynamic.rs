@@ -54,6 +54,8 @@ pub(super) struct LexicalScopeSnapshot {
     /// for a push that owns no declarations.
     local_types: Option<std::collections::HashMap<String, String>>,
     class_names_current_scope: std::collections::HashSet<String>,
+    type_names_current_scope:
+        std::collections::HashMap<(String, String), super::type_redeclaration::TypeDeclKind>,
     lexical_class_names_current_scope: std::collections::HashSet<String>,
     qualified_class_names_current_scope: std::collections::HashSet<String>,
     accessed_dynamic_vars: std::collections::HashSet<String>,
@@ -122,6 +124,7 @@ impl Compiler {
             // Likewise a same-named class inside an inner block shadows rather
             // than redeclares the outer one.
             class_names_current_scope: std::mem::take(&mut self.class_names_current_scope),
+            type_names_current_scope: std::mem::take(&mut self.type_names_current_scope),
             lexical_class_names_current_scope: std::mem::take(
                 &mut self.lexical_class_names_current_scope,
             ),
@@ -187,6 +190,7 @@ impl Compiler {
             self.local_types = local_types;
         }
         self.class_names_current_scope = saved.class_names_current_scope;
+        self.type_names_current_scope = saved.type_names_current_scope;
         self.lexical_class_names_current_scope = saved.lexical_class_names_current_scope;
         self.qualified_class_names_current_scope = saved.qualified_class_names_current_scope;
         // A transparent push (see `push_dynamic_scope_lexical`) never touched

@@ -91,6 +91,7 @@ mod proxy_store;
 pub(crate) use builtins_multidim_subscript::PositionalMissing;
 mod builtins_operators_coerce;
 mod builtins_operators_fallback;
+pub(crate) mod type_invocation;
 mod failure_subclass;
 mod method_defer_lazy_where;
 mod reified_kind;

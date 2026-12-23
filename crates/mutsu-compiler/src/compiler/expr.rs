@@ -450,6 +450,8 @@ impl Compiler {
                     && !self.names_sigilless_binding(name)
                     && !self.names_term_constant(name)
                     && self.names_lexical_code_var(name)
+                    // `class Foo {}; my &Foo = ...`: the bare word is the type.
+                    && !super::compile_inputs::is_user_declared_type(name)
                 {
                     self.compile_expr(&Expr::Call {
                         name: Symbol::intern(name),
@@ -928,7 +930,10 @@ impl Compiler {
             // `Array[Int].new(1, 2)`. The parser represents the former as a
             // call-on an indexed type expression, so route it through the
             // existing typed aggregate constructor path.
-            Expr::CallOn { target, args } if Self::is_parameterized_aggregate_type_expr(target) => {
+            Expr::CallOn { target, args }
+                if Self::is_parameterized_aggregate_type_expr(target)
+                    && !self.sole_arg_names_a_type(args) =>
+            {
                 self.compile_expr(&Expr::MethodCall {
                     target: target.clone(),
                     name: Symbol::intern("new"),

@@ -62,7 +62,8 @@ pub(crate) use binding_signature::param_display_name;
 pub(crate) use binding_signature::bare_named_entries;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
-    coerce_impossible_error, diagnostic_type_name, is_coercion_constraint, parse_coercion_type,
+    coerce_impossible_error, coercion_method_absent, diagnostic_type_name, is_coercion_constraint,
+    is_failure_value, parse_coercion_type,
 };
 pub(crate) use native_backed_class::box_native_backing;
 pub(crate) use role_candidate::role_candidate_type_name;

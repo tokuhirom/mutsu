@@ -3,7 +3,7 @@ use crate::value::ValueView;
 use num_traits::ToPrimitive;
 
 /// Check if a Value is a Failure instance.
-fn is_failure_value(value: &Value) -> bool {
+pub(crate) fn is_failure_value(value: &Value) -> bool {
     crate::value::failure_class::is_failure_value(value)
 }
 
@@ -271,10 +271,7 @@ impl Interpreter {
             && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {
             let coerced = self.call_coercion_method(value.clone(), &method)?;
-            if self.type_matches_value(base_target, &coerced) {
-                return Ok(coerced);
-            }
-            return Err(coerce_impossible_error(target, &value));
+            return self.checked_coercion(base_target, target, &value, &method, coerced);
         }
         // A `%?RESOURCES` entry answers `.IO` natively, so `IO()` coerces it
         // to the IO::Path of its file (`sub f(IO() $css)` given `%?RESOURCES<x.css>`).
@@ -304,10 +301,7 @@ impl Interpreter {
             && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {
             let coerced = self.call_coercion_method(value.clone(), &method)?;
-            if self.type_matches_value(base_target, &coerced) {
-                return Ok(coerced);
-            }
-            return Err(coerce_impossible_error(target, &value));
+            return self.checked_coercion(base_target, target, &value, &method, coerced);
         }
         // A value already boxed by `coerce_into_builtin_inheriting_class`
         // (`class CM is Str {}; CM('x')`) re-coerces from its own backing
@@ -370,10 +364,7 @@ impl Interpreter {
             if is_failure_value(&coerced) {
                 return Ok(coerced);
             }
-            if self.type_matches_value(base_target, &coerced) {
-                return Ok(coerced);
-            }
-            return Err(coerce_impossible_error(target, &value));
+            return self.checked_coercion(base_target, target, &value, base_target, coerced);
         }
         // Buf/Blob (and their typed variants) are native types with no
         // registry::classes entry, so the user-class `new` fallback below
@@ -414,10 +405,13 @@ impl Interpreter {
                 vec![coerce_arg.clone()],
             ) {
                 Ok(coerced) => {
-                    if self.type_matches_value(&remapped_base_target, &coerced) {
-                        return Ok(coerced);
-                    }
-                    return Err(coerce_impossible_error(target, &value));
+                    return self.checked_coercion(
+                        &remapped_base_target,
+                        target,
+                        &value,
+                        "COERCE",
+                        coerced,
+                    );
                 }
                 // An exception the method itself throws propagates (#13077);
                 // only "no such COERCE / no matching candidate" falls through.
@@ -447,9 +441,12 @@ impl Interpreter {
                     "new",
                     vec![coerce_arg],
                 )
-                && self.type_matches_value(&remapped_base_target, &coerced)
+                // A native constructor that builds something else is no
+                // coercion method.
+                && (self.types.class_declares_user_new(&remapped_base_target)
+                    || self.type_matches_value(&remapped_base_target, &coerced))
             {
-                return Ok(coerced);
+                return self.checked_coercion(&remapped_base_target, target, &value, "new", coerced);
             }
         }
         if let Some(coerced) = self.coerce_into_builtin_inheriting_class(base_target, &value) {
@@ -470,10 +467,13 @@ impl Interpreter {
                 Err(err) if !coerce_method_absent(&err) => return Err(err),
                 Err(_) => return Err(coerce_impossible_error(target, &value)),
             };
-            if self.type_matches_value(&remapped_base_target, &coerced) {
-                return Ok(coerced);
-            }
-            return Err(coerce_impossible_error(target, &value));
+            return self.checked_coercion(
+                &remapped_base_target,
+                target,
+                &value,
+                "COERCE",
+                coerced,
+            );
         }
         if let Some(coerced) = self.coerce_into_builtin_inheriting_role(base_target, &value) {
             return coerced;
@@ -605,10 +605,7 @@ impl Interpreter {
                     &format!("{base}()"),
                     intermediate.clone(),
                 )?;
-                if self.type_matches_value(&resolved_target, &coerced) {
-                    return Ok(coerced);
-                }
-                return Err(coerce_impossible_error(target, &intermediate));
+                return self.checked_coercion(&resolved_target, target, &intermediate, &base, coerced);
             }
             // Rakudo runs a user target's `COERCE`/`new` with `$*COERCION-TYPE`
             // bound to the coercion type itself (`C1(Any)`, not `C1`) — roast
@@ -672,20 +669,25 @@ impl Interpreter {
 /// Whether `err` says the `COERCE` method has no candidate for the value (or
 /// does not exist), as opposed to an exception the method body threw.
 fn coerce_method_absent(err: &RuntimeError) -> bool {
+    coercion_method_absent(err, "COERCE")
+}
+
+/// [`coerce_method_absent`] for the coercion method `method`.
+pub(crate) fn coercion_method_absent(err: &RuntimeError, method: &str) -> bool {
     if err.is_multi_no_match() {
         return true;
     }
-    // Only `COERCE` itself being missing counts: a method the body calls that
+    // Only the method itself being missing counts: a method the body calls that
     // does not exist (`self.new` reaching a FALLBACK that dies with
     // X::Method::NotFound for another name) is the body's own exception and
     // propagates, as on rakudo.
     if err.is_method_not_found() {
-        return err.is_method_not_found_for("COERCE");
+        return err.is_method_not_found_for(method);
     }
     if let Some(ex) = err.exception.as_deref()
         && let ValueView::Instance { class_name, .. } = ex.view()
     {
-        // A binding failure is the COERCE call's own signature rejecting the
+        // A binding failure is the coercion call's own signature rejecting the
         // value (a submethod `COERCE(Numeric:D $v)` given an Array): no
         // acceptable candidate, not an exception the body threw.
         return class_name.as_str() == "X::TypeCheck::Binding::Parameter";

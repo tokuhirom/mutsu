@@ -2395,6 +2395,7 @@ impl Compiler {
                     self.register_late_import_fallback(*name);
                 }
                 let static_arg_types = self.static_arg_types(args);
+                self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity: args.len() as u32,
@@ -2592,6 +2593,7 @@ impl Compiler {
                 }
                 if named_entries.is_empty() {
                     let static_arg_types = self.static_arg_types(args);
+                    self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
