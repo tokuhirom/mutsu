@@ -451,6 +451,9 @@ impl Interpreter {
         // the interpreter's runtime package no matter how the walk ended.
         self.lexicals.nested_capture_owners.pop();
         self.types.pop_enum_scope();
+        if walk_result.is_err() {
+            self.forget_hoisted_class_subs(body_plan);
+        }
         self.set_current_package(cx.saved_package.clone());
         if let Err(e) = walk_result {
             // Mirror the class_own_attrs/BUILD-TWEAK early-return precedent
