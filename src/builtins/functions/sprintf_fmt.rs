@@ -58,9 +58,15 @@ pub(crate) fn native_sprintf(args: &[Value], z_mode: bool) -> Option<Result<Valu
     // reached here and silently rendered its base — the same "tested
     // `ValueView::Instance`, forgot `ValueView::Mixin`" split that made
     // `join`/`~`/interpolation skip a mixin's `Str`.
+    // Any other value a numeric directive meets (`Bool`, `Complex`, a list) is
+    // asked for its number there as well.
     if actual_args
         .iter()
         .any(|a| matches!(a.view(), ValueView::Package(_) | ValueView::Mixin(..)))
+        || (!actual_args.iter().all(runtime::sprintf::formats_natively) || fmt.contains('c'))
+            && runtime::sprintf::sprintf_arg_specs(&fmt)
+                .iter()
+                .any(|(_, spec)| !matches!(spec, 's' | 'S' | '*'))
     {
         return None;
     }

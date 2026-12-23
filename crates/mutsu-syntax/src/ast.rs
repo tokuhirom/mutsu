@@ -4169,6 +4169,18 @@ pub fn is_anonymous_param_name(name: &str) -> bool {
         || name == "%__ANON_HASH__"
 }
 
+/// Rakudo's name for an anonymous variable (`$`, `@`, `%`), which the parser
+/// gives a placeholder name; `None` for any other expression.
+// Cost: O(1).
+pub fn anonymous_variable_name(expr: &Expr) -> Option<&'static str> {
+    match expr {
+        Expr::Var(n) if n.starts_with("__ANON_STATE#") => Some("unnamed $ variable"),
+        Expr::ArrayVar(n) if n.starts_with("__ANON_ARRAY") => Some("unnamed @ variable"),
+        Expr::HashVar(n) if n.starts_with("__ANON_HASH") => Some("unnamed % variable"),
+        _ => None,
+    }
+}
+
 impl Expr {
     /// [`Expr::constant_value`] as a literal: a host value becomes a host
     /// literal.

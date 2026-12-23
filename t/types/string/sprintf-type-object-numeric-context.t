@@ -19,9 +19,9 @@ is (quietly sprintf("%d|%d", Int, 5)),"0|5",      'mixed type-object / value';
 # Concrete values are unaffected (and do NOT warn).
 is sprintf("%d", 42),   "42", 'concrete Int still renders';
 
-# A user `.Int` dispatches even for the type object (no warning).
-class C { method Int { 7 } }
-is sprintf("%d", C),  "7", 'user .Int on a type object dispatches (no warning)';
+# A type object is asked for `.Numeric`, whatever the directive (#23399).
+class C { method Numeric { 7 } }
+is sprintf("%d", C),  "7", 'user .Numeric on a type object dispatches (no warning)';
 
 # The numeric-context warning is actually emitted, with the right wording
 # (no "Methods .^name..." suffix — that is string-context only).
