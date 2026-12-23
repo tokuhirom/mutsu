@@ -213,6 +213,7 @@ impl Interpreter {
             | OpCode::Pop
             | OpCode::PopBlockFrame
             | OpCode::PushBlockFrame
+            | OpCode::ReplaceBelow(..)
             | OpCode::SeqToList
             | OpCode::SinkPopAssign
             | OpCode::StartPrefix

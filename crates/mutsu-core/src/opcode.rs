@@ -3054,6 +3054,13 @@ pub enum OpCode {
     /// short-circuit operator (tested and kept), a `given`/`with` topic
     /// that also binds a placeholder.
     Dup,
+    /// Pop `v` and put it in place of the `n`th entry from the top of what is
+    /// left: `ReplaceBelow(2)` is `[a, b, v] → [v, b]`. An entry that is a
+    /// container already shows every later write and stays.
+    ///
+    /// Emitted after the operands of a call or operator whose later operand
+    /// writes the variable an earlier one read (#23322).
+    ReplaceBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
