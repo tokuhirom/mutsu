@@ -92,7 +92,7 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
 /// `my $x // 5`, `my $c .. 2`, `my $c.()`, `my $c ∪= 2`, `my $c eq 2`,
 /// `my $c R+= 2` (#22962).
 // Cost: O(w), w = bytes of the leading word.
-fn infix_follows_declarator(after: &str) -> bool {
+pub(in crate::parser::stmt) fn infix_follows_declarator(after: &str) -> bool {
     if after.starts_with([
         '/', '?', '|', '&', '+', '-', '*', '~', '<', '>', '!', '^', '%', '.', '»', '«',
     ]) {
@@ -318,12 +318,18 @@ fn my_decl_hoisting<'a>(
     if let Some(after_colon) = rest.strip_prefix(':')
         && after_colon.starts_with('(')
     {
-        return parse_destructuring_decl(after_colon, is_state, is_our, type_constraint);
+        return parse_destructuring_decl(
+            after_colon,
+            is_state,
+            is_our,
+            type_constraint,
+            apply_modifier,
+        );
     }
 
     // Destructuring: my ($a, $b) = expr  or  my Int:D ($x = 5)
     if rest.starts_with('(') {
-        return parse_destructuring_decl(rest, is_state, is_our, type_constraint);
+        return parse_destructuring_decl(rest, is_state, is_our, type_constraint, apply_modifier);
     }
 
     // Parse variable
@@ -464,12 +470,19 @@ fn my_decl_hoisting<'a>(
     };
     register_term_symbol_from_decl_name(&term_decl_name);
 
+    // A shape is written tight against the name: the block of
+    // `given my %h { ... }` is not one.
+    let tight = !rest.starts_with(char::is_whitespace);
     let (rest, _) = ws(rest)?;
 
     // `()` immediately after the variable name is the reserved shape syntax
     // (`my @a()`, `my &a()`), not a valid declaration. A real declaration has
     // `=`/`:=`/`;`/`[`/a trait here instead.
-    if rest.starts_with('(') && (is_array || is_code || is_hash) {
+    // `my @z (|)= 1` is the set operator's assignment, which has whitespace
+    // before it and is no list of parameters.
+    let set_operator =
+        !tight && crate::parser::expr::precedence_meta_ops::starts_with_set_infix_op(rest);
+    if rest.starts_with('(') && !set_operator && (is_array || is_code || is_hash) {
         let (kind, instead) = if is_code {
             ("routine", " (maybe use :() to declare a longname?)")
         } else if is_array {
@@ -491,6 +504,7 @@ fn my_decl_hoisting<'a>(
 
     // Parse hash key-type parameterization: %h{Str}, %h{Int}, ...
     let (rest, hash_key_constraint) = if is_hash
+        && tight
         && rest.starts_with('{')
         && !rest.starts_with("{{")
         && let Some(end) = rest.find('}')

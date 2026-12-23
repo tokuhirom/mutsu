@@ -38,8 +38,10 @@ pub fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, Expr)>> 
                 return Err(PError::expected("closing '>' in trait value"));
             }
         } else if rest.starts_with('(') {
-            let after = skip_balanced_parens(rest);
-            let body = rest[1..rest.len() - after.len() - 1].trim();
+            let Some((body, after)) = crate::parser::helpers::parenthesized(rest) else {
+                return Err(PError::expected("closing ')' in trait value"));
+            };
+            let body = body.trim();
             // An empty `()` and anything the expression parser cannot consume
             // whole keep the old literal-text behaviour rather than failing the
             // whole declaration.
@@ -128,8 +130,10 @@ pub fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>, ()>) 
     if !input.starts_with('(') {
         return (input, Ok(None));
     }
-    let after = skip_balanced_parens(input);
-    let content = input[1..input.len() - after.len() - 1].trim();
+    let Some((content, after)) = crate::parser::helpers::parenthesized(input) else {
+        return (input, Err(()));
+    };
+    let content = content.trim();
     if content.is_empty() {
         return (
             after,
@@ -867,7 +871,10 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             class_is_rw = true;
             rw_also = true;
             false
-        } else if let Some(parent_name) = stmt_also_is_parent(stmt) {
+        } else if let Some(applied) = stmt_also_is_trait(stmt) {
+            custom_traits.push(applied);
+            false
+        } else if let Some((parent_name, args)) = stmt_also_is_parent(stmt) {
             // `also is Inner` names the type this body declares, not an outer
             // type of the same name.
             let parent_name = if nested_types.contains(&parent_name) {
@@ -878,8 +885,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
+                &mut parent_args,
                 &mut implicit_grammar_parent,
-                parent_name,
+                (parent_name, args),
             );
             false
         } else {
@@ -899,7 +907,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     // Record `is export` operator methods so `import ClassName` teaches the
     // parser the new operator symbols (`method infix:<as> is export` makes `as`
     // a usable infix in code parsed after the `import`).
-    let exported_ops = super::export_scan::extract_exported_operator_methods(&body);
+    // Its `is export` subs are importable as a module's are.
+    let mut exported_ops = super::export_scan::extract_exported_operator_methods(&body);
+    exported_ops.extend(super::export_scan::extract_exported_subs(&body));
     if !exported_ops.is_empty() {
         super::super::simple::register_inline_module_exports(&name, exported_ops);
     }
@@ -1024,15 +1034,31 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     // so read a full `::`-qualified identifier — a bare `ident` would stop at the
     // first `::`, taking only the first segment as the parent and leaving the rest
     // as a stray term (Config::TOML / Crane / Node::Ethereum::RLP exception trees).
-    let (rest, trait_name) = qualified_ident(rest)?;
+    let (rest, mut trait_name) = qualified_ident(rest)?;
+    let (rest, args) = if rest.starts_with('[') {
+        let (rest, suffix) = parse_optional_bracket_suffix(rest)?;
+        trait_name.push_str(suffix);
+        (rest, parse_bracket_arg_exprs(suffix).unwrap_or_default())
+    } else if rest.starts_with(['(', '<']) {
+        let mut traits = Vec::new();
+        let (rest, ()) = parse_custom_is_trait(rest, &trait_name, &mut Vec::new(), &mut traits)?;
+        (
+            rest,
+            traits.into_iter().filter_map(|(_, arg)| arg).collect(),
+        )
+    } else {
+        (rest, Vec::new())
+    };
     let (rest, _) = ws(rest)?;
     let (rest, _) = opt_char(rest, ';');
+    let mut right = vec![Expr::BareWord(trait_name)];
+    right.extend(args);
     Ok((
         rest,
         Stmt::Expr(Expr::InfixFunc {
             name: "is".to_string(),
             left: Box::new(Expr::BareWord("also".to_string())),
-            right: vec![Expr::BareWord(trait_name)],
+            right,
             modifier: None,
         }),
     ))

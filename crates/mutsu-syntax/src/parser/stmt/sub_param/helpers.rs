@@ -121,6 +121,17 @@ pub struct SubsigTail {
     pub default: Option<Expr>,
 }
 
+impl SubsigTail {
+    /// Set what the tail says on the parameter it follows.
+    // Cost: O(1).
+    pub fn apply(self, p: &mut ParamDef) {
+        p.traits = self.traits;
+        p.trait_args = self.trait_args;
+        p.where_constraint = self.where_constraint;
+        p.default = self.default;
+    }
+}
+
 /// Parse whatever follows a parameter's sub-signature.
 ///
 /// A parameter may carry a sub-signature *and* a post-constraint at once —
@@ -305,6 +316,12 @@ pub fn literal_constrains_param(rest: &str) -> bool {
         && chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
 }
 
+/// Whether `rest` starts a parameter's default value.
+// Cost: O(1).
+pub fn starts_param_default(rest: &str) -> bool {
+    rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>")
+}
+
 pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Literal)> {
     fn finish<'a>(lit_rest: &'a str, expr: &Expr) -> Option<(&'a str, crate::ast::Literal)> {
         let v = crate::parser::stmt::sub::literal_value_from_expr(expr)?;
@@ -312,6 +329,9 @@ pub fn parse_literal_param_value(input: &str) -> Option<(&str, crate::ast::Liter
         let at_param_end = after_lit.starts_with([')', ',', ';', ']', '{'])
             || after_lit.starts_with("-->")
             || after_lit.is_empty()
+            // `1 where 1`, `1 = 1` (#23182).
+            || crate::parser::stmt::keyword("where", after_lit).is_some()
+            || starts_param_default(after_lit)
             // The literal constrains the parameter that follows it
             // (`'multi' :$multiness!`, #20466).
             || (after_lit.len() < lit_rest.len() && literal_constrains_param(after_lit));

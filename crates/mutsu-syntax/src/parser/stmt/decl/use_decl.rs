@@ -114,6 +114,10 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         super::super::simple::restore_worries();
     }
 
+    if module == "fatal" {
+        super::super::simple::set_fatal_pragma();
+    }
+
     // `use newline :lf|:cr|:crlf` uses a colonpair argument and must be preserved.
     if module == "newline" && rest.starts_with(':') && !rest.starts_with("::") {
         let (rest, arg) = super::super::super::primary::colonpair_expr(rest)?;
@@ -870,7 +874,7 @@ fn parse_use_attributes_pragma(input: &str) -> PResult<'_, Stmt> {
     Ok(result)
 }
 
-/// Parse `import Module [:TAG ...];`
+/// Parse `import Module [:TAG ...] [ARGS];`
 pub(in crate::parser::stmt) fn import_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("import", input).ok_or_else(|| PError::expected("import statement"))?;
     let (rest, _) = ws1(rest)?;
@@ -895,12 +899,20 @@ pub(in crate::parser::stmt) fn import_stmt(input: &str) -> PResult<'_, Stmt> {
         rest = r;
     }
     let (rest, _) = ws(rest)?;
+    let (rest, arg) = if at_statement_end(rest) {
+        (rest, None)
+    } else {
+        let (rest, arg) = crate::parser::stmt::parse_comma_or_expr(rest)?;
+        (ws(rest)?.0, Some(arg))
+    };
     let (rest, _) = opt_char(rest, ';');
     // Register exported operators from inline modules at parse time
     // so that custom infix operators are recognized in expression parsing.
-    super::super::simple::import_inline_module_exports(&module);
-    super::super::simple::register_import_tags(&module, &tags);
-    Ok((rest, Stmt::Import { module, tags }))
+    if arg.is_none() || !tags.is_empty() {
+        super::super::simple::import_inline_module_exports(&module);
+        super::super::simple::register_import_tags(&module, &tags);
+    }
+    Ok((rest, Stmt::Import { module, tags, arg }))
 }
 
 /// Parse `need Module;` — load module without importing its exports.

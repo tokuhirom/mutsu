@@ -33,6 +33,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     is_state: bool,
     is_our: bool,
     type_constraint: Option<String>,
+    statement: bool,
 ) -> PResult<'_, Stmt> {
     let (rest, (mut vars, group_shape, has_nested_group)) =
         match written_group(input, &type_constraint) {
@@ -202,6 +203,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     // No assignment. A loose word-logical (`my ($a, $b) andthen ...`) binds
     // looser than the declaration, with the declared variables, as a list, as
     // its left operand.
+    let declared_end = rest;
     let (rest, _) = ws(rest)?;
     let seed = Expr::ArrayLiteral(
         vars.iter()
@@ -224,8 +226,25 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     } else {
         (rest, None)
     };
-    let (rest, _) = ws(rest)?;
-    let (rest, _) = opt_char(rest, ';');
+    // `my ($a, $b).say`, `my ($a, $b) Z= 1, 2`: the declaration is the leading
+    // term of an expression statement, which reads it as such (#23182).
+    if statement
+        && tail.is_none()
+        && !rest.is_empty()
+        && !rest.starts_with([';', '}', ')', ']', ',', ':', '{'])
+        && !crate::parser::stmt::modifier::is_stmt_modifier_keyword(rest)
+    {
+        return Err(PError::expected_at("end of declaration", rest));
+    }
+    let before_end = rest;
+    let rest = if statement {
+        let (rest, _) = ws(rest)?;
+        opt_char(rest, ';').0
+    } else if tail.is_some() {
+        rest
+    } else {
+        declared_end
+    };
     let decl = SignatureDecl {
         vars,
         group_shape,
@@ -238,6 +257,13 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         group_traits,
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
+    // `my ($x, $y) if 1;`: the modifier governs the declared list's value.
+    if statement
+        && tail.is_none()
+        && crate::parser::stmt::modifier::is_stmt_modifier_keyword(before_end)
+    {
+        return parse_statement_modifier(before_end, stmt);
+    }
     match tail {
         Some(tail) => Ok((
             rest,

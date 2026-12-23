@@ -1281,6 +1281,20 @@ impl StaticArgTypes {
     }
 }
 
+/// What [`OpCode::AssignThroughTargets`] finds on the stack.
+#[derive(Debug, Clone, Copy, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ThroughSource {
+    /// `[targets, result] → [result]`: a hyper operator.
+    Hyper,
+    /// `[targets, result, right] → [slots]`: a compound hyper operator whose
+    /// right side sets the length (`«+=«`) and may cycle the targets, each
+    /// step applying the operator to the updated slot.
+    Cycled(Symbol),
+    /// `[targets, results, mutated] → [results]`: `X` or `Z`.
+    Meta,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -5078,6 +5092,18 @@ pub enum OpCode {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
     },
+    /// Settle the left side of an element-wise assignment that is not a plain
+    /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,
+    /// before the operator reads them. Stack: `[left] → [targets]`. `hyper`
+    /// keeps an `Array` or a `Hash` as the structure a hyper operator descends
+    /// into; `X`/`Z` get a flat List of containers.
+    // Cost: O(e), e = elements of the left side.
+    AssignTargets { hyper: bool },
+    /// Store an element-wise assignment's results through the targets
+    /// [`Self::AssignTargets`] settled, leaving the expression's value. See
+    /// [`ThroughSource`] for the stack each source takes.
+    // Cost: O(r), r = leaves of the result.
+    AssignThroughTargets(ThroughSource),
 
     // -- List-associative n-ary MetaOp (X/Z chained: `a X b X c`) --
     // Pops `count` operands off the stack and combines them in a single
@@ -5506,9 +5532,12 @@ pub enum OpCode {
     /// `import Module :TAGS`: import the exports of an already-loaded module.
     /// Stack: `[] → []`. Operands as [`Self::UseModule`]; runs the runtime
     /// `import_module`.
+    /// `names_only` marks `import M ARGS` without a tag, which imports
+    /// nothing from a module that has to exist.
     ImportModule {
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     },
     /// `no Module` / `no pragma`. Stack: `[] → []`. The operand is the
     /// constant-pool index of the name; the runtime `no_module` switches a

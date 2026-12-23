@@ -218,7 +218,15 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
         }
         Stmt::LanguageVersion { version: _ } => {}
         Stmt::Need { module: _ } => {}
-        Stmt::Import { module: _, tags: _ } => {}
+        Stmt::Import {
+            module: _,
+            tags: _,
+            arg,
+        } => {
+            if let Some(e) = arg {
+                v.visit_expr_mut(e);
+            }
+        }
         Stmt::VarTrait { name: _, op } => {
             if let VarTraitOp::Apply { arg: Some(arg), .. } = op {
                 v.visit_expr_mut(arg);

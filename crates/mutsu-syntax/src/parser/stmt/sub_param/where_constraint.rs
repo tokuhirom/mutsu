@@ -6,8 +6,13 @@ use crate::token_kind::TokenKind;
 
 pub fn parse_where_constraint_expr(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(input)?;
-    if r.starts_with('{') {
-        let (r, body) = crate::parser::primary::parse_block_body(r)?;
+    if r.starts_with('{')
+        && let (after, body) = crate::parser::primary::parse_block_body(r)?
+        // `where { $_ > 4 } | { $_ < 0 }`, `where { ... }.so`: the block is an
+        // operand of a longer expression (#23182).
+        && !block_is_operand(after)
+    {
+        let r = after;
         if stmts_lead_with_whatever(&body) {
             return Err(malformed_double_closure_error());
         }
@@ -26,6 +31,16 @@ pub fn parse_where_constraint_expr(input: &str) -> PResult<'_, Expr> {
     // signature `$x where <constraint> = <default>`, the `=` introduces the
     // parameter default, not an assignment to the constraint expression.
     crate::parser::expr::expression_no_assign(input)
+}
+
+/// Whether an operator or a postfix follows a block, on its line.
+// Cost: O(w), w = bytes of the leading word.
+fn block_is_operand(after: &str) -> bool {
+    let next = after.trim_start_matches([' ', '\t']);
+    !next.starts_with("->")
+        && !next.starts_with("--")
+        && !(next.starts_with('.') && next.len() < after.len())
+        && crate::parser::stmt::decl::infix_follows_declarator(next)
 }
 
 /// An optional `where` clause after a sigilless parameter name (`\N where
@@ -194,6 +209,8 @@ pub fn stmts_lead_with_whatever(stmts: &[Stmt]) -> bool {
 
 fn stmt_leads_with_whatever(stmt: &Stmt) -> bool {
     match stmt {
+        // `{ * }` returns a `Whatever`: there is nothing to curry.
+        Stmt::Expr(Expr::Whatever | Expr::HyperWhatever) => false,
         Stmt::Expr(expr)
         | Stmt::Return(expr)
         | Stmt::Take(expr, _)

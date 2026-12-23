@@ -1631,6 +1631,9 @@ impl Parser {
     }
 
     fn parse_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
+        if self.chars.get(self.pos + 1) == Some(&'.') {
+            return self.parse_twigil_interpolation(sequential);
+        }
         self.pos += 1; // '$'
         // `$^a`: a placeholder parameter of the enclosing block.
         if self.consume_if('^') {
@@ -1652,6 +1655,9 @@ impl Parser {
     }
 
     fn parse_array_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
+        if matches!(self.chars.get(self.pos + 1), Some('.' | '^')) {
+            return self.parse_twigil_interpolation(sequential);
+        }
         // `@$ref`: the array a scalar holds.
         if self.chars.get(self.pos + 1) == Some(&'$') {
             let start = self.pos;
@@ -1895,12 +1901,10 @@ impl Parser {
         Some(backtrack)
     }
 
-    /// `$(EXPR)`, `@(EXPR)`, `%(EXPR)`: an interpolated expression.
-    // Cost: O(n), n = length of the expression.
-    fn parse_contextualized_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
-        let start = self.pos;
-        let sigil = self.chars[start];
-        let open = start + 1;
+    /// The index of the `)` that closes the `(` at `open`, reading strings,
+    /// character classes and escapes over.
+    // Cost: O(n), n = length up to the `)`.
+    fn balanced_parens_end(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
         let mut quote = None;
         let mut end = open;
@@ -1941,6 +1945,16 @@ impl Parser {
         if self.chars.get(end) != Some(&')') {
             return None;
         }
+        Some(end)
+    }
+
+    /// `$(EXPR)`, `@(EXPR)`, `%(EXPR)`: an interpolated expression.
+    // Cost: O(n), n = length of the expression.
+    fn parse_contextualized_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
+        let start = self.pos;
+        let sigil = self.chars[start];
+        let open = start + 1;
+        let end = self.balanced_parens_end(open)?;
         let code: String = self.chars[open + 1..end].iter().collect();
         let (body, _) = if self.in_unit_parse {
             let offset = self.unit_base.map(|base| {
@@ -1967,6 +1981,54 @@ impl Parser {
                 sequential,
                 assertion: false,
                 code: Box::new(RegexCode { code, body }),
+                bare: false,
+            },
+        ))
+    }
+
+    /// `$.x`, `@.x`, `$^w`, `@^w`: a variable whose twigil makes its value the
+    /// result of an expression (an accessor call, a placeholder parameter).
+    /// `None` (position unchanged) for any other text.
+    // Cost: O(n), n = length of the name.
+    fn parse_twigil_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
+        let start = self.pos;
+        let sigil = self.chars[start];
+        if !matches!(sigil, '$' | '@') || !matches!(self.chars.get(start + 1), Some('.' | '^')) {
+            return None;
+        }
+        self.pos = start + 2;
+        if self.parse_variable_name().is_none() {
+            self.pos = start;
+            return None;
+        }
+        // `$.x(1)`: a call with arguments is the contextualizer `$($.x(1))`.
+        let called = self.chars[start + 1] == '.' && self.chars.get(self.pos) == Some(&'(');
+        if called && let Some(close) = self.balanced_parens_end(self.pos) {
+            self.pos = close + 1;
+        }
+        let code: String = self.chars[start..self.pos].iter().collect();
+        let parsed = if self.in_unit_parse {
+            let offset = self.unit_base.map(|base| {
+                base + self.chars[..start]
+                    .iter()
+                    .map(|c| c.len_utf8())
+                    .sum::<usize>()
+            });
+            crate::parser::parse_nested_block_fragment(&code, offset)
+        } else {
+            crate::parser::parse_fragment(&code)
+        };
+        let Ok((body, _)) = parsed else {
+            self.pos = start;
+            return None;
+        };
+        Some(RegexNode::Extension(
+            RegexExtension::ContextualizedInterpolation {
+                sigil,
+                sequential,
+                assertion: false,
+                code: Box::new(RegexCode { code, body }),
+                bare: !called,
             },
         ))
     }
@@ -2138,6 +2200,8 @@ impl Parser {
         self.pos += 1; // '~'
         self.skip_whitespace();
         let goal = self.parse_atom(stops, false)?;
+        // The goal may be quantified too (`a ~ b* % "," a`).
+        let goal = self.parse_quantified_tail(goal)?;
         let before = self.pos;
         self.skip_whitespace();
         let goal = spaced(goal, self.pos != before);

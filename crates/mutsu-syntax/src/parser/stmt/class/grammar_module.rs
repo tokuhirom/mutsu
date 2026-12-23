@@ -334,12 +334,16 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
     body.retain(|stmt| {
-        if let Some(parent_name) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
+            custom_traits.push(applied);
+            false
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
+                &mut parent_args,
                 &mut implicit_grammar_parent,
-                parent_name,
+                parent,
             );
             false
         } else {

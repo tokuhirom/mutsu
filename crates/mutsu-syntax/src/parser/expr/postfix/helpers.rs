@@ -21,6 +21,10 @@ pub fn colonpair_adverb_follows(input: &str) -> bool {
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if c.is_ascii_alphabetic() || c == '_' => true,
+        // `:8degree` — a number colonpair (`.race:8degree:200batch`).
+        Some('0'..='9') => rest
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .starts_with(crate::parser::helpers::is_raku_identifier_start),
         // `:!name` — a negated boolean colonpair. Require an identifier char to
         // follow so a stray `:!` (prefix `!`) is not mistaken for an adverb.
         Some('!') => chars.next().is_some_and(|c| c.is_alphabetic() || c == '_'),

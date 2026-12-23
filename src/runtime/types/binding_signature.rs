@@ -2063,6 +2063,16 @@ impl Interpreter {
                     // =:= @x[0]` False (rakudo).
                     Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())
                 };
+                // `Int() +x` coerces the collected list as one value: `f("a", 4)`
+                // binds 2. A plain type (`Int +x`) is not checked, as in rakudo.
+                let slurpy_value = match pd.type_constraint.as_deref() {
+                    Some(constraint)
+                        if pd.sigilless && super::coercion::is_coercion_constraint(constraint) =>
+                    {
+                        self.try_coerce_value_for_constraint(constraint, slurpy_value)?
+                    }
+                    _ => slurpy_value,
+                };
                 if pd.sigilless {
                     // Sigilless single-argument rule slurpy (`+foo`): bind a
                     // read-only List under the bare name, with no `@` sigil.

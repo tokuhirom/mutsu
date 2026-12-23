@@ -15,6 +15,32 @@ use super::predicates::{
     is_literal_expr, is_pseudo_package, starts_with_postfix_ambiguous_term, starts_with_term_token,
 };
 use crate::rakuast::{callable_lvalue_assign_expr, indirect_symbol_bind};
+/// Whether an infix looser than a method call continues the expression at
+/// `rest`, the text after a complete `.=method` call (`$a.=abs ?? 1 !! 2`,
+/// `$a .= abs + 1`): neither the end of the statement, a postfix, a statement
+/// modifier nor a word logical, which the statement forms read themselves.
+// Cost: O(w), w = the whitespace before the next token.
+pub(in crate::parser) fn infix_follows_call(rest: &str) -> bool {
+    let Ok((after, _)) = ws(rest) else {
+        return false;
+    };
+    let spaced = after.len() < rest.len();
+    let Some(next) = after.chars().next() else {
+        return false;
+    };
+    match next {
+        '?' | '+' | '-' | '*' | '/' | '~' | '%' | '^' | '=' | '&' | '|' => true,
+        '<' | '>' | '!' => spaced && !after.starts_with("!!"),
+        _ => {
+            spaced
+                && next.is_alphabetic()
+                && !rest[..rest.len() - after.len()].contains('\n')
+                && !is_stmt_modifier_keyword(after)
+                && crate::parser::expr::parse_word_logical_op(after).is_none()
+        }
+    }
+}
+
 /// Whether the `.=method` at the start of a statement is the whole
 /// statement (up to a modifier); a logical infix after it (`.=new andthen
 /// .=new`, `.=succ && 1`) leaves it to the expression parser, whose topic-method term has the form.
@@ -29,12 +55,13 @@ fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
     if r.starts_with(['(', ':']) {
         return true;
     }
-    let Ok((r, _)) = ws(r) else {
+    let rest = r;
+    let Ok((r, _)) = ws(rest) else {
         return true;
     };
-    // A symbolic logical infix (`.=succ && 1`, `|| 1`, `// 1`, `^^ 1`) also
+    // A symbolic infix (`.=succ && 1`, `// 1`, `?? 1 !! 2`, `+ 1`) also
     // continues the expression (#22807).
-    if r.starts_with("&&") || r.starts_with("||") || r.starts_with("//") || r.starts_with("^^") {
+    if infix_follows_call(rest) {
         return false;
     }
     crate::parser::expr::parse_word_logical_op(r).is_none()
@@ -87,15 +114,6 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             call,
         ));
         return parse_statement_modifier(rest, stmt);
-    }
-
-    if let Ok((rest, expr)) = crate::parser::primary::string::qx_string(input)
-        // A postfix chain on the qx result (`qx`pwd`.chomp.IO`) must parse as
-        // one expression — without this guard the shortcut consumed only the
-        // qx call and `.chomp` became a separate $_-method statement.
-        && !rest.starts_with('.')
-    {
-        return parse_statement_modifier(rest, Stmt::Expr(expr));
     }
 
     let (rest, expr) = match expression(input) {
@@ -227,55 +245,6 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
             "Unexpected block in infix position (missing statement control word before the expression?)".to_string(),
             rest,
         ));
-    }
-    if let Some(stripped) = rest
-        .strip_prefix("\u{00BB}.=")
-        .or_else(|| rest.strip_prefix(">>.="))
-    {
-        let (stripped, _) = ws(stripped)?;
-        let (r, method_name) = take_while1(stripped, |c: char| {
-            c.is_alphanumeric() || c == '_' || c == '-'
-        })
-        .map_err(|err| PError {
-            messages: merge_expected_messages(
-                "expected method name after hyper '.='",
-                &err.messages,
-            ),
-            remaining_len: err.remaining_len.or(Some(stripped.len())),
-            exception: None,
-        })?;
-        let method_name = method_name.to_string();
-        let (r, method_args) = if r.starts_with('(') {
-            let (r, _) = parse_char(r, '(')?;
-            let (r, _) = ws(r)?;
-            let (r, args) = parse_call_arg_list(r)?;
-            let (r, _) = ws(r)?;
-            let (r, _) = parse_char(r, ')')?;
-            (r, args)
-        } else {
-            (r, Vec::new())
-        };
-        let make_rhs = |target: Expr| Expr::HyperMethodCall {
-            target: Box::new(target),
-            name: Symbol::intern(&method_name),
-            args: method_args.clone(),
-            modifier: None,
-            quoted: false,
-        };
-        // The typed `.=` node over the hyper call; its lowering writes each
-        // result back through a variable or (index bound once) an element.
-        match expr {
-            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Index { .. } => {
-                let call = make_rhs(expr.clone());
-                let stmt = Stmt::Expr(crate::parser::stmt::assign::written_dotty_assignment(
-                    expr, call,
-                ));
-                return parse_statement_modifier(r, stmt);
-            }
-            _ => {
-                return Err(PError::expected("assignable expression before hyper '.='"));
-            }
-        }
     }
     if matches!(expr, Expr::Index { .. } | Expr::MultiDimIndex { .. }) && rest.starts_with(":=") {
         let rest = &rest[2..];

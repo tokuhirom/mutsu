@@ -2,8 +2,8 @@ pub mod container;
 // Re-exported so other parser subtrees (e.g. crate::parser::expr postfix
 // parsing) can build the same X::Comp::FailGoal for unterminated brackets.
 pub use container::fail_goal_error_at;
-pub use container::spelled_subscript_index_expr;
 pub use container::{lift_list_infix_in_arg_list, try_parse_sequence_arg_list};
+pub use container::{spelled_subscript_index_expr, word_list_end};
 // Exposed for declarator trait-argument sugar (`is TraitName<a b>`), which
 // reuses the same `<...>` word-list parser as ordinary term position.
 pub use container::angle_list;
@@ -39,7 +39,7 @@ thread_local! {
     static PRIMARY_MEMO_STATS_TLS: RefCell<MemoStats> = RefCell::new(MemoStats::default());
     /// Original source pointer, length and newline index, set at parse_program
     /// start for $?LINE computation.
-    static ORIGINAL_SOURCE: RefCell<SourceOrigin> = const { RefCell::new(SourceOrigin::EMPTY) };
+    static ORIGINAL_SOURCE: RefCell<SourceOrigin> = const { RefCell::new(SourceOrigin::empty()) };
     /// Leaked string regions from heredoc parsing.
     /// Used to compute correct line numbers when the parser operates on leaked strings
     /// that are outside the original source buffer.
@@ -190,6 +190,9 @@ struct SourceOrigin {
     /// The buffer's text, for a slang host matching at a place in it
     /// ([`unit_text_at`]).
     text: Option<std::sync::Arc<str>>,
+    /// The routine names `text` declares anywhere
+    /// ([`unit_declares_routine`]), read on first use.
+    routine_names: std::cell::OnceCell<std::rc::Rc<std::collections::HashSet<String>>>,
     /// The unit's key for routine declaration sites ([`routine_site`]): a
     /// stable hash of the unit's text, the enclosing unit's for a copy of a
     /// fragment of it, 0 (no site) for text of an unknown place.
@@ -198,17 +201,21 @@ struct SourceOrigin {
 
 impl SourceOrigin {
     /// No source recorded yet. `const` so the thread-local needs no lazy init.
-    const EMPTY: Self = Self {
-        ptr: 0,
-        len: 0,
-        newlines: None,
-        attempts: None,
-        attempt_base: None,
-        span_base: SpanBase::Unit,
-        line_base: 0,
-        text: None,
-        unit_site: 0,
-    };
+    // Cost: O(1).
+    const fn empty() -> Self {
+        Self {
+            ptr: 0,
+            len: 0,
+            newlines: None,
+            attempts: None,
+            attempt_base: None,
+            span_base: SpanBase::Unit,
+            line_base: 0,
+            text: None,
+            routine_names: std::cell::OnceCell::new(),
+            unit_site: 0,
+        }
+    }
 
     fn newlines(&self) -> &[usize] {
         self.newlines.as_deref().unwrap_or(&[])
@@ -234,6 +241,21 @@ struct LeakedRegion {
     /// before the jump and the text after it (see [`source_offset`]).
     before_src: usize,
     after_src: usize,
+}
+
+/// Whether the buffer being parsed declares a routine `name`, before or after
+/// the place being parsed.
+// Cost: O(1); O(n) once per buffer, n = its length.
+fn unit_declares_routine(name: &str) -> bool {
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        origin.text.as_deref().is_some_and(|text| {
+            origin
+                .routine_names
+                .get_or_init(|| ident::listop_head::declared_routine_names(text).into())
+                .contains(name)
+        })
+    })
 }
 
 /// The text of the buffer being parsed and the character offset of `input`
@@ -323,6 +345,7 @@ pub(super) fn set_original_source(source: &str) {
             span_base,
             line_base: PENDING_LINE_BASE.with(|p| p.take()).unwrap_or(0),
             text: Some(std::sync::Arc::from(source)),
+            routine_names: std::cell::OnceCell::new(),
             unit_site,
         };
     });
@@ -1170,7 +1193,7 @@ fn is_special_numish_literal(source: &str) -> bool {
 // Cost: O(1).
 pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
     unit.take(&PRIMARY_MEMO_TLS, HashMap::default());
-    unit.take(&ORIGINAL_SOURCE, SourceOrigin::EMPTY);
+    unit.take(&ORIGINAL_SOURCE, SourceOrigin::empty());
     unit.take(&LEAKED_REGIONS, Vec::new());
     unit.take_cell(&PENDING_SPAN_BASE, None);
     unit.take_cell(&PENDING_LINE_BASE, None);

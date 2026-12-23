@@ -160,6 +160,10 @@ pub fn interpreter_version() -> String {
     //      gained `type_term_names`.
     // 139: `ForElementSource` (#23183).
     // 140: a compound store site says what the store does (#23183).
+    // 141: an attribute group's members keep their own types and traits (#23182).
+    // 142: `OpCode::AssignTargets` and `AssignThroughTargets` (#23204).
+    // 143: `Stmt::Import` gained `arg`, `OpCode::ImportModule` gained
+    // `names_only`, a regex interpolation gained `bare` (#23182).
     // 144: `EnumDecl` and `SignatureVar` gained `complaint` (#23262).
     const CACHE_FORMAT_VERSION: u32 = 144;
     // The exe mtime cannot change while this process runs, so stat it once —

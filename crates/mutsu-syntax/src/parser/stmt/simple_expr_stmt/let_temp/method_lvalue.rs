@@ -14,7 +14,8 @@ enum Invocant {
     /// A variable, or `self` (`var_name`), with whether it was the `$.attr`
     /// spelling.
     Var { var_name: String, attribute: bool },
-    /// An element (`@a[0].n`): the object it holds is what is saved on.
+    /// An element (`@a[0].n`) or an accessor (`$d.a.n`): the object it holds is
+    /// what is saved on.
     Element(Expr),
     /// A type object (`Type.^meta`), named by its type.
     Type(String),
@@ -30,7 +31,7 @@ impl Invocant {
                 attribute,
             });
         }
-        if matches!(invocant, Expr::Index { .. }) {
+        if matches!(invocant, Expr::Index { .. } | Expr::MethodCall { .. }) {
             return Some(Invocant::Element(invocant.clone()));
         }
         type_object_invocant_name(invocant)

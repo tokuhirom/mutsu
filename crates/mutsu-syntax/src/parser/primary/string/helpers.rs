@@ -191,7 +191,7 @@ pub fn count_repeated_bracket(input: &str, ch: char) -> usize {
 
 /// Read delimited content from input. Handles bracket-style and symmetric delimiters.
 pub fn read_delimited_content<'a>(input: &'a str, escape_backslash: bool) -> PResult<'a, &'a str> {
-    read_delimited_content_interpolating(input, escape_backslash, false)
+    read_delimited_content_interpolating(input, escape_backslash, None)
 }
 
 /// As [`read_delimited_content`], but tells the repeated-delimiter scan whether
@@ -199,8 +199,9 @@ pub fn read_delimited_content<'a>(input: &'a str, escape_backslash: bool) -> PRe
 pub fn read_delimited_content_interpolating<'a>(
     input: &'a str,
     escape_backslash: bool,
-    is_qq: bool,
+    interpolation: Option<&crate::parser::primary::quote_adverbs::QuoteFlags>,
 ) -> PResult<'a, &'a str> {
+    let is_qq = interpolation.is_some();
     let rest = input.trim_start();
     let delim_char = rest
         .chars()
@@ -231,7 +232,11 @@ pub fn read_delimited_content_interpolating<'a>(
     }
     // Non-bracket delimiter
     let after_open = &rest[delim_char.len_utf8()..];
-    let end = if escape_backslash {
+    let end = if let Some(flags) = interpolation {
+        interpolating_content_end(after_open, delim_char, &|rest| {
+            flags.interpolation_end(rest)
+        })
+    } else if escape_backslash {
         find_unescaped(after_open, delim_char)
     } else {
         after_open.find(delim_char)
@@ -268,15 +273,49 @@ pub fn quote_delimiters(input: &str) -> Option<(char, char)> {
 pub fn find_unescaped(s: &str, delim: char) -> Option<usize> {
     let mut chars = s.char_indices();
     while let Some((i, ch)) = chars.next() {
-        if ch == '\\' {
-            chars.next(); // skip escaped character
-            continue;
-        }
         if ch == delim {
             return Some(i);
         }
+        if ch == '\\' {
+            chars.next(); // skip escaped character
+        }
     }
     None
+}
+
+/// The end of an interpolating quote's content: the first unescaped `delim`
+/// outside an interpolation (`qq|{$_ || ''}|`, `qq/$a.b(/a/)/`, `qq/$//`), as
+/// rakudo, which parses each interpolation in place, finds it. `atom` reads one
+/// interpolation and answers what follows it. A text no such `delim` ends takes
+/// the first unescaped one.
+// Cost: O(n), n = the bytes of the content, plus one read of each interpolation
+// it holds.
+pub fn interpolating_content_end<'a>(
+    s: &'a str,
+    delim: char,
+    atom: &dyn Fn(&'a str) -> Option<&'a str>,
+) -> Option<usize> {
+    let naive = find_unescaped(s, delim)?;
+    if !s[..naive].contains(['$', '@', '%', '&', '{']) {
+        return Some(naive);
+    }
+    let mut rest = s;
+    while let Some(ch) = rest.chars().next() {
+        if ch == delim {
+            return Some(s.len() - rest.len());
+        }
+        rest = match ch {
+            '\\' => {
+                let escaped = &rest[1..];
+                &escaped[escaped.chars().next().map_or(0, char::len_utf8)..]
+            }
+            '$' | '@' | '%' | '&' | '{' => atom(rest)
+                .filter(|after| after.len() < rest.len())
+                .unwrap_or(&rest[1..]),
+            _ => &rest[ch.len_utf8()..],
+        };
+    }
+    Some(naive)
 }
 
 /// Process escape sequences in q-string content for a given delimiter.

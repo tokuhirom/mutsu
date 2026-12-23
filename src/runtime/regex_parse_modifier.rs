@@ -277,12 +277,36 @@ impl Interpreter {
                 i += 2;
                 continue;
             }
+            // `<$.x>`: the accessor's value read as a pattern, `<{ $.x }>`.
+            if ch == '<'
+                && !quotes.inside_any(&chars, i)
+                && let Some(end) = accessor_interp_end(&chars, i + 1)
+                && chars.get(end) == Some(&'>')
+            {
+                out.push_str("<{");
+                out.extend(chars[i + 1..end].iter());
+                out.push_str("}>");
+                i = end + 1;
+                continue;
+            }
             if ch == '<' && !quotes.inside_any(&chars, i) {
                 out.push(ch);
                 let rest = &chars[i + 1..];
                 let consumed = super::regex_parse_core::scan_angle_assertion_consumed(rest);
                 out.extend(rest.iter().take(consumed));
                 i += 1 + consumed;
+                continue;
+            }
+            // `$.x`, `@.x`, `$.x(1)`: a call on `self`, made where the cursor
+            // reaches it: the contextualizer `$($.x)` (#23182).
+            if !quotes.inside_any(&chars, i)
+                && let Some(end) = accessor_interp_end(&chars, i)
+            {
+                out.push(ch);
+                out.push('(');
+                out.extend(chars[i..end].iter());
+                out.push(')');
+                i = end;
                 continue;
             }
             // A `$name` the parse entry points hoisted as a match-time lexical
@@ -614,10 +638,10 @@ impl Interpreter {
                         continue;
                     }
                 }
-                // `@*name`: the `*` twigil stays part of the name, as its
-                // env key spells it.
+                // `@*name`, `@^name`: the twigil stays part of the name, as
+                // its env key spells it.
                 let twigil = usize::from(
-                    chars.get(j) == Some(&'*')
+                    matches!(chars.get(j), Some('*' | '^'))
                         && chars
                             .get(j + 1)
                             .is_some_and(|c| c.is_alphabetic() || *c == '_'),
@@ -932,6 +956,33 @@ fn matching_close(chars: &[char], open: usize, closer: char) -> Option<usize> {
         }
     }
     None
+}
+
+/// The index just past the accessor call `$.name`, `@.name` or `$.name(...)`
+/// that starts at `chars[i]`; `None` when none does.
+// Cost: O(n), n = the call's length.
+fn accessor_interp_end(chars: &[char], i: usize) -> Option<usize> {
+    if !matches!(chars.get(i), Some('$' | '@')) || chars.get(i + 1) != Some(&'.') {
+        return None;
+    }
+    let starts_name = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic() || *c == '_');
+    if !starts_name(chars.get(i + 2)) {
+        return None;
+    }
+    let mut j = i + 3;
+    while let Some(c) = chars.get(j) {
+        let joins = matches!(c, '-' | '\'') && starts_name(chars.get(j + 1));
+        if !(c.is_alphanumeric() || *c == '_' || joins) {
+            break;
+        }
+        j += 1;
+    }
+    if chars.get(j) == Some(&'(')
+        && let Some(close) = super::regex::regex_code_interp::code_interp_close(chars, j)
+    {
+        return Some(close + 1);
+    }
+    Some(j)
 }
 
 #[cfg(test)]

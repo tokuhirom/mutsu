@@ -1599,7 +1599,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
     let ClassTraits {
         mut parents,
         does_parents,
-        parent_args,
+        mut parent_args,
         is_rw: class_is_rw,
         is_hidden,
         hidden_parents,
@@ -1609,7 +1609,13 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
     prepend_trusts(&mut body, trusts);
     let mut body_parents = Vec::new();
     for parent in super::role::take_also_is_parents(&mut body) {
-        crate::parser::push_also_is_parent(&mut parents, &mut body_parents, &mut false, parent);
+        crate::parser::push_also_is_parent(
+            &mut parents,
+            &mut body_parents,
+            &mut parent_args,
+            &mut false,
+            parent,
+        );
     }
     let class_is_rw = super::also_rw::take(&mut body) || class_is_rw;
     let repr = match node.fields.iter().find(|f| f.name == Some("repr")) {
@@ -1807,7 +1813,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     let ClassTraits {
         mut parents,
         does_parents,
-        parent_args,
+        mut parent_args,
         is_rw,
         is_hidden,
         hidden_parents,
@@ -1831,6 +1837,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         crate::parser::push_also_is_parent(
             &mut parents,
             &mut body_parents,
+            &mut parent_args,
             &mut implicit_grammar_parent,
             parent,
         );

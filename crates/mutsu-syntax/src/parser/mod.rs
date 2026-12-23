@@ -1355,6 +1355,9 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         // surface it as line/column so the CLI/`is_run` render the
         // ===SORRY!=== snippet with the offending line.
         if let Some(consumed) = e.consumed_from(source.len()) {
+            // A failure in text the parser copied (an unescaped quote body)
+            // counts from the end of the copy.
+            let consumed = source.floor_char_boundary(consumed);
             let tail = &source[consumed..];
             let near_offset = consumed + leading_ws_bytes(tail);
             let (line_num, col_num) = line_col_at_offset(source, near_offset);
@@ -1411,6 +1414,7 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         return err;
     }
     if let Some(consumed) = e.consumed_from(source.len()) {
+        let consumed = source.floor_char_boundary(consumed);
         let tail = &source[consumed..];
         let near_offset = consumed + leading_ws_bytes(tail);
         let (line_num, col_num) = line_col_at_offset(source, near_offset);
