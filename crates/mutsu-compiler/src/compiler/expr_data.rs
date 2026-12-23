@@ -1130,7 +1130,7 @@ impl Compiler {
     /// one (`$!h<a b>`, `$obj.h<a>`), so that a write to the element creates the
     /// collection in an attribute that still holds `Any`.
     // Cost: O(1).
-    fn emit_attribute_container_target(&mut self, target: &Expr) {
+    pub(super) fn emit_attribute_container_target(&mut self, target: &Expr) {
         match target {
             Expr::Var(name) => {
                 if let Some(attr) = Self::rw_tail_attribute_name(name) {

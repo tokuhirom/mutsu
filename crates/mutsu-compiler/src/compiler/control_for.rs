@@ -486,7 +486,10 @@ impl Compiler {
             // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
             // same for a slice of anything else that holds elements (#23213).
             let cells = super::list_item_cells::containers_source(target);
-            self.compile_expr(cells.as_ref().unwrap_or(target));
+            match &cells {
+                Some(cells) => self.compile_expr(cells),
+                None => self.compile_slice_loop_root(target),
+            }
             self.compile_expr(index);
             self.code.emit(OpCode::IndexAutovivifyLazyTerminal {
                 is_positional,

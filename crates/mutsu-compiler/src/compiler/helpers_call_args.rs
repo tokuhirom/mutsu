@@ -1612,6 +1612,28 @@ impl Compiler {
         }
     }
 
+    /// Compile what a writing loop slices (`for $s[0, 1]`, `for %h<x>[0, 1]`): a
+    /// scalar still holding `Any`, or an element that does not exist, is read as
+    /// its location, so that the loop's writes create the containers on the way.
+    // Cost: O(n), n = nodes of `root`.
+    pub(super) fn compile_slice_loop_root(&mut self, root: &Expr) {
+        match root.peel_parens() {
+            inner @ Expr::Index { .. } => {
+                let saved_av = std::mem::replace(&mut self.scalar_bind_autovivify, true);
+                let saved_terminal = std::mem::replace(&mut self.bind_terminal, false);
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, false);
+                self.compile_expr(inner);
+                self.scalar_bind_autovivify = saved_av;
+                self.bind_terminal = saved_terminal;
+                self.raw_list_elem_terminal = saved_raw;
+            }
+            _ => {
+                self.compile_element_topic_root(root);
+                self.emit_attribute_container_target(root);
+            }
+        }
+    }
+
     /// ADR-0067's subscript-receiver producer: swap the just-compiled receiver's
     /// trailing `Index` for [`OpCode::IndexInvocantRef`], so `@a[0].mut` /
     /// `%h<a>.mut` can hand the element's own container to a callee that binds
