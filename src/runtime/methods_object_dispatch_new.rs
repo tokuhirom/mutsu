@@ -1929,7 +1929,8 @@ impl Interpreter {
                         && attr_type_constraint
                             .as_deref()
                             .is_some_and(|tc| {
-                                tc.contains('[') && !tc.contains('(')
+                                crate::runtime::methods_object::native_scalar_default(tc).is_some()
+                                    || tc.contains('[') && !tc.contains('(')
                                     || self.package_type_spelling(tc).is_some()
                             })
                     {

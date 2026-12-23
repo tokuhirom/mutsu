@@ -657,6 +657,14 @@ impl Interpreter {
                 }
             } else if !is_deferred
                 && attr.default_is_seed
+                && let Some(zero) = attr_type_constraint
+                    .as_deref()
+                    .and_then(crate::runtime::methods_object::native_scalar_default)
+            {
+                // An alias of a native type spells its seed as a type name.
+                zero
+            } else if !is_deferred
+                && attr.default_is_seed
                 && let Some(seed) = plan.seed_defaults.get(i).and_then(|m| m.get())
             {
                 // The parser's synthesized type-object default (`has Str $.x`)
