@@ -1771,8 +1771,10 @@ impl Interpreter {
         // leaf, where the positional `@a[0;1] = [1,2,3]` (and 6.e's
         // single-element associative subscript) stores the whole array.
         if (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi) {
+            // The values are read before the first store: `@a[*;0] = @a[*;0].reverse`
+            // assigns the containers it reads from.
             let values: Vec<Value> = if let ValueView::Array(items, ..) = value.view() {
-                items.iter().cloned().collect()
+                items.iter().map(Value::deref_container).collect()
             } else {
                 vec![value]
             };
