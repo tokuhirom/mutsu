@@ -3543,6 +3543,10 @@ impl Compiler {
                     // operand won, at run time (#20102).
                     let choice_topic =
                         !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
+                    // `given @a[0; 1]` and `given $o.list[0]` alias the element
+                    // the subscript names through its own container (#23213).
+                    let element_ref_topic =
+                        !is_copy_topic && !alias_unobservable && self.is_element_loop_source(topic);
                     match topic {
                         _ if choice_topic => self.compile_choice_topic(topic),
                         Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
@@ -3562,6 +3566,7 @@ impl Compiler {
                             self.compile_expr(topic);
                             self.mark_trailing_method_call_as_accessor_ref();
                         }
+                        _ if element_ref_topic => self.compile_element_reference(topic),
                         _ => self.compile_expr(topic),
                     }
                     // `given my $x = EXPR` (a scalar declaration used as the topic)
@@ -3651,6 +3656,7 @@ impl Compiler {
                     // the tag the chosen branch left (or cleared).
                     topic_readonly = !is_copy_topic
                         && !choice_topic
+                        && !element_ref_topic
                         && !matches!(topic, Expr::Var(name) if !self.with_value_temps.contains(name))
                         && topic_decl_scalar.is_none()
                         && !(scalar_assignment_topic && tagged_source);

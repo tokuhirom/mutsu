@@ -253,6 +253,22 @@ impl Interpreter {
             }
             let npb = match pb {
                 crate::opcode::LightParamBind::Named(npb) => npb,
+                crate::opcode::LightParamBind::NamedSlurpy { slot, needs_env } => {
+                    let pd = &cf.param_defs[i];
+                    let val = super::vm_light_named_slurpy::light_named_slurpy_value(
+                        plan,
+                        args,
+                        named_spec,
+                        pd.elems_exposed && site.static_args.bare_args.named,
+                    );
+                    let sym = match cf.param_name_syms.get(i) {
+                        Some(&sym) => sym,
+                        None => Symbol::intern(&pd.name),
+                    };
+                    self.bind_light_aggregate_constraint(&pd.name, sym, &val);
+                    bind_value!(*slot, *needs_env, val);
+                    continue;
+                }
                 crate::opcode::LightParamBind::Positional(ppb) => {
                     // Advance past named args — in-band Pairs and out-of-band
                     // spec positions — plus the synthetic callsite-line marker
@@ -680,21 +696,10 @@ impl Interpreter {
             }
         }
         // A named argument no parameter answers to is an error, as in the
-        // general binder (eligibility excludes a slurpy hash, which would take
-        // it): `sub f(:$a) {}; f(:b(1))` dies in Rakudo with "Unexpected named
-        // argument 'b' passed". An empty key (`'' => v` out of a hash) binds
+        // general binder (a slurpy hash took it): `sub f(:$a) {}; f(:b(1))`
+        // dies in Rakudo with "Unexpected named argument 'b' passed". An empty key (`'' => v` out of a hash) binds
         // nothing and is ignored there too.
-        if bind_err.is_none() {
-            let known = |key: &str| {
-                plan.params.iter().any(|pb| match pb {
-                    crate::opcode::LightParamBind::Named(n) => {
-                        n.match_key == key
-                            || n.alias_keys.iter().any(|k| k == key)
-                            || n.outer_alias_keys.iter().any(|k| k == key)
-                    }
-                    crate::opcode::LightParamBind::Positional(_) => false,
-                })
-            };
+        if bind_err.is_none() && !plan.named_slurpy {
             let unknown = named_spec
                 .into_iter()
                 .flat_map(|s| s.entries.iter().map(|e| e.key.as_ref()))
@@ -705,7 +710,7 @@ impl Interpreter {
                     ValueView::Pair(k, _) if !Self::is_callsite_line_marker(a) => Some(k.as_str()),
                     _ => None,
                 }))
-                .find(|k| !k.is_empty() && !known(k))
+                .find(|k| !k.is_empty() && !plan.takes_named(k))
                 .map(str::to_string);
             if let Some(key) = unknown {
                 bind_err = Some(RuntimeError::new(format!(

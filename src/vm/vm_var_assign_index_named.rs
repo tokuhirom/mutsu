@@ -1036,6 +1036,15 @@ impl Interpreter {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
             };
+        if bind_mode
+            && let Some(target) = target_slot
+                .and_then(|slot| self.locals.get(slot as usize))
+                .or_else(|| self.place_env_get_sym(place, var_sym))
+            && let Some(refusal) =
+                crate::vm::vm_element_reference::element_bind_refusal(target, is_positional)
+        {
+            return Err(refusal);
+        }
         // `$a[i] := v` on a `$` holding a type object: `Any.BIND-POS` wants a
         // defined invocant, so rakudo dies instead of vivifying an Array
         // (#20576). (The associative `$d<k> := v` does vivify.)

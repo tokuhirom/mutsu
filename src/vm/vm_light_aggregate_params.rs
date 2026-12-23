@@ -316,7 +316,8 @@ pub(super) fn named_light_aggregate_args_admitted(
             && !Interpreter::is_callsite_line_marker(arg)
     });
     for (i, pd) in cf.param_defs.iter().enumerate() {
-        if pd.named {
+        // A `*%o` takes no positional (`vm_light_named_slurpy`).
+        if pd.named || pd.slurpy {
             continue;
         }
         let arg = positionals.next();

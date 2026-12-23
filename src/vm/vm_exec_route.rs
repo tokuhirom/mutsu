@@ -234,6 +234,7 @@ impl Interpreter {
             | OpCode::LexImportInfix { .. }
             | OpCode::LexImportMeta { .. }
             | OpCode::MakeArray(..)
+            | OpCode::MakeArrayOfRefs(..)
             | OpCode::MakeCapture(..)
             | OpCode::MakeHash(..)
             | OpCode::MakeHashFromPairs(..)

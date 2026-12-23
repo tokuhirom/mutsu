@@ -3227,7 +3227,7 @@ impl Interpreter {
             }
             // Cost: O(e), e = elements of the list-assignment RHS (snapshotted by value).
             OpCode::DecontListElems => {
-                self.exec_decont_list_elems_op();
+                self.exec_decont_list_elems_op()?;
                 *ip += 1;
             }
             // Cost: O(1).
@@ -4779,6 +4779,14 @@ impl Interpreter {
             OpCode::MakeArray(n) => {
                 // A user-overloaded list-associative `infix:<,>` intercepts the
                 // bare value-list before it becomes a List.
+                self.fetch_element_refs_on_top(*n);
+                if !self.try_comma_overload(*n)? {
+                    self.exec_make_array_op(code, *n, false)?;
+                }
+                *ip += 1;
+            }
+            // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
+            OpCode::MakeArrayOfRefs(n) => {
                 if !self.try_comma_overload(*n)? {
                     self.exec_make_array_op(code, *n, false)?;
                 }
@@ -4786,6 +4794,7 @@ impl Interpreter {
             }
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
+                self.fetch_element_refs_on_top(*n);
                 self.exec_make_array_op(code, *n, true)?;
                 *ip += 1;
             }
@@ -5550,8 +5559,14 @@ impl Interpreter {
                 // topic, reusing the standard index op so all container shapes
                 // (Array/Hash/ContainerRef/typed) are handled uniformly.
                 self.stack.push(index.clone());
-                self.exec_index_op_with_positional(positional)?;
-                self.topic_state.element_source = Some((container, vec![(index, positional)]));
+                if let Some(reference) = self.take_element_reference(positional) {
+                    // The topic writes the element itself.
+                    self.stack.push(reference);
+                    self.topic_state.element_source = None;
+                } else {
+                    self.exec_index_op_with_positional(positional)?;
+                    self.topic_state.element_source = Some((container, vec![(index, positional)]));
+                }
                 *ip += 1;
             }
             // Cost: O(k + d), k = path length (one index op per level, each its own cost),
@@ -5576,20 +5591,34 @@ impl Interpreter {
                 // The root container sits below the indices (see
                 // `TagElementSource`).
                 let mut current = self.stack.pop().unwrap_or(Value::NIL);
-                for (index, positional) in indices.iter().zip(positionals.iter().copied()) {
+                let last = indices.len().saturating_sub(1);
+                let mut is_reference = false;
+                for (at, (index, positional)) in
+                    indices.iter().zip(positionals.iter().copied()).enumerate()
+                {
                     self.stack.push(current);
                     self.stack.push(index.clone());
+                    if at == last
+                        && let Some(reference) = self.take_element_reference(positional)
+                    {
+                        current = reference;
+                        is_reference = true;
+                        break;
+                    }
                     self.exec_index_op_with_positional(positional)?;
                     current = self.stack.pop().unwrap_or(Value::NIL);
                 }
                 self.stack.push(current);
-                self.topic_state.element_source = Some((
-                    container,
-                    indices
-                        .into_iter()
-                        .zip(positionals.iter().copied())
-                        .collect(),
-                ));
+                // A topic that is the element's own container writes it itself.
+                self.topic_state.element_source = (!is_reference).then(|| {
+                    (
+                        container,
+                        indices
+                            .into_iter()
+                            .zip(positionals.iter().copied())
+                            .collect(),
+                    )
+                });
                 *ip += 1;
             }
             // Cost: O(1).
@@ -8349,7 +8378,7 @@ impl Interpreter {
                 is_temp,
                 is_positional,
             } => {
-                self.exec_let_save_elem_op(*is_temp, *is_positional, false);
+                self.exec_let_save_elem_op(*is_temp, *is_positional, false)?;
                 *ip += 1;
             }
             // Cost: O(1) for one key; O(k) for a slice, k = its keys.
@@ -8357,7 +8386,7 @@ impl Interpreter {
                 is_temp,
                 is_positional,
             } => {
-                self.exec_let_save_elem_op(*is_temp, *is_positional, true);
+                self.exec_let_save_elem_op(*is_temp, *is_positional, true)?;
                 *ip += 1;
             }
             // Cost: O(k) plus the body, k = let/temp saves resolved at block exit.
