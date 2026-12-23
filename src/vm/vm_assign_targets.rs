@@ -199,9 +199,11 @@ fn is_same_cell(a: &Value, b: &Value) -> bool {
 /// not one value for the container.
 // Cost: O(1).
 fn descends_together(held: &Value, result: &Value) -> bool {
-    match (held.view(), result.view()) {
-        (ValueView::Array(..), ValueView::Array(..) | ValueView::Seq(_)) => true,
-        (ValueView::Hash(_), ValueView::Hash(_)) => true,
-        _ => false,
-    }
+    matches!(
+        (held.view(), result.view()),
+        (
+            ValueView::Array(..),
+            ValueView::Array(..) | ValueView::Seq(_)
+        ) | (ValueView::Hash(_), ValueView::Hash(_))
+    )
 }
