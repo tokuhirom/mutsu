@@ -443,9 +443,9 @@ fn roots(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
         Ok(number) => number,
         Err(failure) => return Some(Ok(failure)),
     };
-    Some(Ok(crate::builtins::methods_narg::compute_roots(
+    Some(crate::builtins::methods_narg::compute_roots(
         &number, &args[0],
-    )))
+    ))
 }
 
 /// `Int.expmod($exponent, $modulus)`.

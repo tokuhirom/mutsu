@@ -10,6 +10,7 @@ pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
+mod topic_param_code;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -2237,6 +2238,12 @@ pub enum OpCode {
     /// identity. Consumed (and unconditionally cleared) at CallMethod entry, so
     /// it cannot leak past the one dispatch it was emitted for.
     MarkAccessorRefContext,
+    /// Emitted immediately before the `CallMethod` of a `.values` call whose
+    /// result only a loop reads, one that cannot tell an element's container
+    /// from its value (`for %h.values { $sum += $_ }`). A plain Hash on top
+    /// of the stack then answers with its values, instead of promoting every
+    /// element to a shared cell (#22888). Any other receiver is left alone.
+    MarkValuesReadContext,
     /// Emitted immediately before the `CallMethod`/`CallMethodMut` of an
     /// explicit zero-argument `.list` call (not the `@$s` contextualizer, which
     /// reaches the VM as the same method name). When the invocant on top of the
@@ -9317,6 +9324,10 @@ pub struct CompiledCode {
     /// (#8335, `light_closure_shape`); settled on the first call.
     pub light_closure_shape:
         std::sync::OnceLock<Option<crate::light_closure_shape::LightClosureShape>>,
+    /// The twin of a `{ ... $_ ... }` block that reads its topic from a slot
+    /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
+    /// over the block, `None` when the block is not one to run that way.
+    pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10382,6 +10393,7 @@ impl CompiledCode {
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
+            topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),

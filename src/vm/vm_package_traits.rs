@@ -20,6 +20,10 @@ impl Interpreter {
             },
         };
         let name = crate::vm::vm_value_helpers::const_str(code, trait_idx);
+        if crate::ast::will_complain::is_entry(name) {
+            self.declare_type_complaint(package, argument);
+            return Ok(());
+        }
         let known_type = self.has_type(name)
             || self.types.has_class(name)
             || self.types.has_role(name)

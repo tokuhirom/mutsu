@@ -79,6 +79,10 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr_do_stmt(&mut self, stmt: &Stmt) {
+        if let Some((bare, block)) = crate::ast::will_complain::split(stmt) {
+            self.compile_complaining_decl_value(&bare, &block);
+            return;
+        }
         let rewritten = Self::is_feed_modifier(stmt)
             .then(|| self.hoist_feed_sinks(stmt))
             .flatten();

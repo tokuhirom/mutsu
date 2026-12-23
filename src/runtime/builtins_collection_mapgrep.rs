@@ -41,7 +41,7 @@ impl Interpreter {
         // pairs, not four times over four Ints — which is what makes
         // `Digest::RIPEMD`'s `map -> [&a,$b,@c,$d] {...}, (...), (...)` bind.
         let single_arg_rule = args.len() <= 2;
-        for (idx, arg) in args.iter().skip(1).enumerate() {
+        for arg in args.iter().skip(1) {
             // ADR-0054 S2: a `Slip` ALWAYS flattens into a slurpy list
             // context, regardless of `single_arg_rule` -- see the identical
             // note in `builtin_grep`.
@@ -53,15 +53,6 @@ impl Interpreter {
                 list_items.push(arg.clone());
                 continue;
             }
-            // Check if this argument came from a $ variable (itemized container).
-            // Scalar variables don't have a sigil prefix in arg_sources, while
-            // @array and %hash variables start with '@' and '%' respectively.
-            let is_itemized = arg_sources
-                .get(idx + 1)
-                .and_then(|entry| entry.as_ref())
-                .is_some_and(|name| {
-                    !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
-                });
             // A `Seq` always flattens as a map list argument, even from a
             // scalar `$` source (`my $s = (1,2,3).Seq; map {...}, $s` iterates
             // its three elements in Rakudo) — a Seq is a sequence, not an
@@ -69,11 +60,8 @@ impl Interpreter {
             // must iterate the IO::Path entries, not the whole Seq.
             if let ValueView::Seq(items) = arg.view() {
                 list_items.extend(items.iter().cloned());
-            } else if !is_itemized && crate::runtime::utils::is_shaped_array(arg) {
+            } else if crate::runtime::utils::is_shaped_array(arg) {
                 list_items.extend(crate::runtime::utils::shaped_array_leaves(arg));
-            } else if is_itemized {
-                // Itemized containers (from $ variables) are NOT flattened
-                list_items.push(arg.clone());
             } else {
                 match arg.view() {
                     // An itemized array/list value (`$[...]` / `$(...)`, e.g. a

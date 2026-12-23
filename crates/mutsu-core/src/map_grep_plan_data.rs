@@ -103,6 +103,9 @@ pub struct MapGrepPlanSlot {
     /// Whether the callback can take the native rw map loop at all
     /// (`native_rw_map_block_shape`), keyed by the callback's address.
     pub native_rw_candidate: Option<(usize, bool)>,
+    /// Whether the callback, keyed by its address, runs through the light map
+    /// front (`vm/vm_light_map_front`), as far as this Seq has seen.
+    pub light_front: Option<(usize, bool)>,
     /// Whether the Seq can be pulled a chunk at a time
     /// (`map_grep_pullable_by_prefix`) — a function of the Seq's callback and
     /// mode, which never change.

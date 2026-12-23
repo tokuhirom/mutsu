@@ -33,7 +33,7 @@ impl Interpreter {
             let word = Value::str(segment.clone());
             // `:where` selects which words are transformed (default: all).
             let selected = match &where_matcher {
-                Some(m) => self.smart_match(&word, m),
+                Some(m) => self.try_smart_match(&word, m)?,
                 None => true,
             };
             if !selected {

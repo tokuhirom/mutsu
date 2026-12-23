@@ -696,24 +696,17 @@ impl Interpreter {
             // `.constraints` closure) keeps the carrier, which knows to bind
             // a bare block's `$_`.
             (_, ValueView::Sub(data)) => {
-                let func = right.clone();
-                if data.compiled_code.is_none() {
-                    if let Ok(result) = self.call_sub_value(func.clone(), vec![left.clone()])
-                    {
-                        return self.match_answer_truth(Ok(result), err);
-                    }
-                    return match self.call_sub_value(func, vec![]) {
-                        Ok(result) => self.match_answer_truth(Ok(result), err),
-                        Err(_) => false,
-                    };
-                }
-                if let Ok(result) = self.vm_call_on_value(func.clone(), vec![left.clone()], None) {
-                    return self.match_answer_truth(Ok(result), err);
-                }
-                match self.vm_call_on_value(func, vec![], None) {
-                    Ok(result) => self.match_answer_truth(Ok(result), err),
-                    Err(_) => false,
-                }
+                let args = if data.takes_topic() {
+                    vec![left.clone()]
+                } else {
+                    Vec::new()
+                };
+                let answer = if data.compiled_code.is_none() {
+                    self.call_sub_value(right.clone(), args)
+                } else {
+                    self.vm_call_on_value(right.clone(), args, None)
+                };
+                self.match_answer_truth(answer, err)
             }
             (ValueView::Junction { kind, values }, _) => match self.junction_topic_match(left, right) {
                 Err(e) => {
@@ -915,19 +908,13 @@ impl Interpreter {
                     return false;
                 }
                 // Fallback: call as sub
-                let func = right.clone();
-                match self.call_sub_value(func, vec![left.clone()]) {
-                    Ok(result) => self.match_answer_truth(Ok(result), err),
-                    Err(_) => false,
-                }
+                let answer = self.call_sub_value(right.clone(), vec![left.clone()]);
+                self.match_answer_truth(answer, err)
             }
             // Built-in routines used as callables in smartmatch
             (_, ValueView::Routine { .. }) => {
-                let func = right.clone();
-                match self.call_sub_value(func, vec![left.clone()]) {
-                    Ok(result) => self.match_answer_truth(Ok(result), err),
-                    Err(_) => false,
-                }
+                let answer = self.call_sub_value(right.clone(), vec![left.clone()]);
+                self.match_answer_truth(answer, err)
             }
             // :nth(...) and ordinal forms (:1st, :2nd, :3rd, :4th, ...)
             (_, ValueView::RegexWithAdverbs(a)) if a.nth.is_some() => {

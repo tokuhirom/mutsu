@@ -818,18 +818,16 @@ fn parse_variable_traits<'a>(
     // Parse one or more `will <phaser> { ... }` traits
     let mut will_phasers: Vec<(crate::ast::PhaserKind, Vec<Stmt>)> = Vec::new();
     while let Some(after_will) = keyword("will", rest) {
-        let (r, _) = ws1(after_will)?;
-        let (r, phaser_name) = ident(r)?;
-        // `will complain { ... }` (`use experimental :will-complain`) gives the
-        // message of a failed type check; the parser takes the block and the
-        // message stays the default one (#22962).
-        if phaser_name == "complain" {
-            let (r, _) = ws(r)?;
-            let (r, _complaint) = super::super::block(r)?;
-            let (r2, _) = ws(r)?;
-            rest = r2;
+        if let Some((r, block)) = super::super::will_complain::clause(rest, "a variable")? {
+            custom_traits.push(crate::ast::routine_trait::will_entry(
+                crate::ast::will_complain::COMPLAIN,
+                block,
+            ));
+            rest = r;
             continue;
         }
+        let (r, _) = ws1(after_will)?;
+        let (r, phaser_name) = ident(r)?;
         let phaser_kind = match crate::ast::var_will::phase_kind(&phaser_name) {
             Some(kind) => kind,
             None => {

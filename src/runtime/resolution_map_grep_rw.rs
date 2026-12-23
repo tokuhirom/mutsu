@@ -217,6 +217,10 @@ impl Interpreter {
                 .then(|| data.param_defs.get(data.assumed_positional.len()))
                 .flatten()
                 .filter(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"));
+            let front = self.light_map_front(&data, arity, src, slot, out)?;
+            let Some(start) = front else {
+                return Ok(());
+            };
             let PullOut {
                 produced: result,
                 consumed,
@@ -328,7 +332,7 @@ impl Interpreter {
                     .and_then(|slot| {
                         crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.buf.len(), false)
                     });
-                let mut i = 0usize;
+                let mut i = start;
                 let mut by_last = false;
                 // B1 (ADR-22833 Amendment 2): an env-untouched body takes the
                 // lean per-item loop, which shares this loop's item arms.
@@ -340,6 +344,7 @@ impl Interpreter {
                         compiled_fns,
                         declares_routines,
                         topic_slot,
+                        start,
                         consumed_base,
                         produced_base,
                         authoritative: block_authoritative,

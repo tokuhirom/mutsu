@@ -92,12 +92,14 @@ fn pair(
     let answer = match topic.view() {
         ValueView::Hash(_) | ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => interp
             .call_method_with_values(topic.clone(), "AT-KEY", vec![key])
-            .map(|found| interp.smart_match(&found, &value)),
+            .and_then(|found| interp.try_smart_match(&found, &value)),
         // A positional `Pair` topic (`:42a ~~ :42a`): the keys and the values
         // smartmatch.
         ValueView::ValuePair(topic_key, topic_value) => {
             let (topic_key, topic_value) = (topic_key.clone(), topic_value.clone());
-            Ok(interp.smart_match(&topic_key, &key) && interp.smart_match(&topic_value, &value))
+            interp
+                .try_smart_match(&topic_key, &key)
+                .and_then(|same_key| Ok(same_key && interp.try_smart_match(&topic_value, &value)?))
         }
         _ => interp
             .call_method_with_values(topic.clone(), &key.to_string_value(), Vec::new())

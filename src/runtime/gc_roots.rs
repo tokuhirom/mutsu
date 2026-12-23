@@ -279,6 +279,12 @@ impl Interpreter {
             visit_opt(visitor, &def.predicate_closure);
             visit_opt(visitor, &def.refinement);
         }
+        for block in self.types.registry().type_complaints.values() {
+            visitor.visit_value(block);
+        }
+        for block in self.types.registry().attribute_complaints.values() {
+            visitor.visit_value(block);
+        }
         for fallbacks in self.types.method_fallbacks.values() {
             for (cond, calc) in fallbacks {
                 visitor.visit_value(cond);
