@@ -352,6 +352,18 @@ impl Interpreter {
                     stack.set_top(Value::int(n))?;
                     return Some(Step::Next);
                 }
+                // `.Str` of a string is the string; a list holding a Proxy
+                // renders through its FETCH, which the frame runs.
+                if name == crate::sym!("Str") {
+                    let v = target.clone();
+                    if v.is_str_value() {
+                        return (!self.native_lever_a_user_override_sym(&v, name))
+                            .then_some(Step::Next);
+                    }
+                    if Self::holds_nested_proxy(&v) {
+                        return None;
+                    }
+                }
                 // A pure built-in method of a list (`@!stack.tail`): the
                 // row the frame's own call remembered, with no effect.
                 if let Some(v) = self.list_row_front_value(run.body, usize::from(at), target) {
@@ -681,7 +693,7 @@ impl Interpreter {
             }
             // The frame runs the op.
             SOp::Deopt => return None,
-            SOp::AttrPush(_) | SOp::AttrClear(_) => {
+            SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;
             }
             SOp::AttrHashAssign(k) => {
