@@ -241,6 +241,15 @@ impl Interpreter {
             _ => None,
         };
         let current = deref_lvalue_value(current);
+        let current = if is_bind {
+            current
+        } else {
+            let positional = matches!(index.view(), ValueView::Int(_) | ValueView::Sub(_));
+            self.vivify_accessor_container(&target, &method, &method_args, &current, positional)?
+                .map_or(current, deref_lvalue_value)
+        };
+        // `$b.items[*-1] = v` on an `is Array` instance.
+        let index = self.storage_store_index(index, &current);
         let mut source_install = None;
         let bound_cell = if is_bind && matches!(current.view(), ValueView::Hash(_)) {
             Some(Value::container_ref(self.bind_key_source_cell(

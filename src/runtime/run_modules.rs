@@ -585,6 +585,7 @@ impl Interpreter {
         };
         self.control.module_load_order.push(order);
         let result = self.load_module_inner(module, None);
+        self.settle_infix_decls();
         self.control.module_load_order.pop();
         self.control.module_end_reservation = saved_reservation;
         result.map(|_precompiled| ())
@@ -676,6 +677,7 @@ impl Interpreter {
         let func_keys_before: HashSet<Symbol> = self.types.routines().functions.keys_materialized().copied().collect();
         let proto_keys_before = std::sync::Arc::clone(&self.types.routines().proto_functions);
         let result = self.load_module_inner(module, Some((source_path, None, repo_root)));
+        self.settle_infix_decls();
         self.module.suppress_exports = saved_suppress;
         self.module.loading_without_import = saved_no_import;
         if result.is_ok() {

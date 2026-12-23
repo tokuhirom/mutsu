@@ -1,6 +1,6 @@
 use crate::token_kind::TokenKind;
 
-use super::super::helpers::{could_start_var_name, is_ident_char};
+use super::super::helpers::is_ident_char;
 use super::super::parse_result::{PError, merge_expected_messages};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,7 +395,7 @@ fn parse_multiplicative_op_plain(r: &str) -> Option<(MultiplicativeOp, usize)> {
         Some((MultiplicativeOp::Mul, 1))
     } else if r.starts_with('/') && !r.starts_with("//") && !r.starts_with("/=") {
         Some((MultiplicativeOp::Div, 1))
-    } else if r.starts_with('%') && !r.starts_with("%%") && !could_start_var_name(&r[1..]) {
+    } else if r.starts_with('%') && !r.starts_with("%%") && !r.starts_with("%=") {
         Some((MultiplicativeOp::Mod, 1))
     } else if r.starts_with("%%") && (!r.starts_with("%%=") || r.starts_with("%%==")) {
         // `%%=` is the assignment metaoperator; the lvalue reaches it.
@@ -550,6 +550,13 @@ pub(super) enum FeedOp {
 }
 
 pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize)> {
+    // `sub term:<|AB|>`: the longer declared term wins over a prefix `|`.
+    if !input.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && crate::parser::stmt::simple::match_user_declared_term_symbol(input)
+            .is_some_and(|(_, len, _)| len > 2)
+    {
+        return None;
+    }
     let next_non_ws = |s: &str| s.trim_start().chars().next();
     let starts_hyper_prefix_marker = |s: &str| s.starts_with('\u{00AB}') || s.starts_with("<<");
     let starts_user_prefix_op = |s: &str| {
@@ -573,6 +580,9 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || matches!(c, '‘' | '‚' | '’' | '“' | '„' | '”' | '｢')
             || c == '/'
             || c == '*'
+            // A radix literal or a pair: `-:16<ff>`, `+:x` (#23182).
+            || c == ':'
+            || c == '\u{221E}'
             || c.is_ascii_digit()
             || crate::ucd::numeric::unicode_decimal_digit_value(c).is_some()
             || c.is_alphabetic()
@@ -587,7 +597,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
     // it the leading `+`/`-` fell through to numeric-literal parsing (#9324).
     let starts_another_prefix = |s: &str| {
         let s = s.trim_start();
-        s.starts_with('\u{269B}') || parse_prefix_unary_op(s).is_some()
+        s.starts_with(['\u{269B}', '^']) || parse_prefix_unary_op(s).is_some()
     };
     // A word infix operator's own name (`eq`, `and`, `div`, ...) can never be
     // a term, so `!!eq`/`!!and`/`!!div` are illegal ("doubled prefix:<!>",
@@ -647,7 +657,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || starts_user_prefix_op(&input[1..])
             || starts_another_prefix(&input[1..])
             || glued_slip(&input[1..])
-            || (matches!(next_non_ws(&input[1..]), Some(c) if unary_term_start(c) || c == '.' || c == '\u{221E}')))
+            || (matches!(next_non_ws(&input[1..]), Some(c) if unary_term_start(c) || c == '.')))
     // topic call / ∞
     {
         Some((PrefixUnaryOp::Negate, 1))
@@ -662,7 +672,7 @@ pub(super) fn parse_prefix_unary_op(input: &str) -> Option<(PrefixUnaryOp, usize
             || starts_user_prefix_op(&input[1..])
             || starts_another_prefix(&input[1..])
             || glued_slip(&input[1..])
-            || matches!(next_non_ws(&input[1..]), Some(c) if unary_term_start(c) || c == '.' || c == '\u{221E}'))
+            || matches!(next_non_ws(&input[1..]), Some(c) if unary_term_start(c) || c == '.'))
     {
         Some((PrefixUnaryOp::Positive, 1))
     } else if input.starts_with("~^") {

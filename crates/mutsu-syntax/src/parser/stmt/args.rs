@@ -291,8 +291,7 @@ fn parse_remaining_call_args_inner(input: &str) -> PResult<'_, Vec<CallArg>> {
             let (after_colon, _) = ws(after_colon)?;
             if after_colon.starts_with(';')
                 || after_colon.is_empty()
-                || after_colon.starts_with('}')
-                || after_colon.starts_with(')')
+                || after_colon.starts_with(['}', ')', ']'])
             {
                 return Ok((after_colon, args));
             }
@@ -319,7 +318,7 @@ fn parse_remaining_call_args_inner(input: &str) -> PResult<'_, Vec<CallArg>> {
         let (r, _) = parse_char(r, ',')?;
         let (r, _) = ws(r)?;
         // Check for end
-        if r.starts_with(';') || r.is_empty() || r.starts_with('}') || r.starts_with(')') {
+        if r.starts_with(';') || r.is_empty() || r.starts_with(['}', ')', ']']) {
             return Ok((r, args));
         }
         if is_stmt_modifier_keyword(r) {
@@ -758,8 +757,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
         let assign_is_arg_boundary = rest_ws.is_empty()
             || rest_ws.starts_with(',')
             || rest_ws.starts_with(';')
-            || rest_ws.starts_with('}')
-            || rest_ws.starts_with(')')
+            || rest_ws.starts_with(['}', ')', ']'])
             || is_stmt_modifier_keyword(rest_ws)
             || (rest_ws.starts_with(':') && !rest_ws.starts_with("::"));
         // In call-argument context, prefer the assign parse that stops at a comma

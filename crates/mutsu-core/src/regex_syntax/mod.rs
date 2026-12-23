@@ -67,6 +67,11 @@ pub fn skip_opaque_var_ref(chars: &mut std::iter::Peekable<std::str::Chars>) {
             {
                 chars.next();
             }
+            // `$.x(1)`: the accessor call's arguments.
+            if c == '.' && chars.peek() == Some(&'(') {
+                chars.next();
+                skip_balanced(chars, '(', ')');
+            }
         }
         Some(c) if c.is_alphabetic() || c == '_' => loop {
             while chars

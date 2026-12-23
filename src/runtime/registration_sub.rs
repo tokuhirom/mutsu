@@ -938,7 +938,7 @@ impl Interpreter {
             if is_new || !files.is_empty() {
                 files.insert(unit);
             }
-            crate::vm::vm_jit::note_user_infix_decl();
+            self.note_infix_decl(multi, param_defs);
         }
         // A plain (non-multi) `sub name` supersedes any earlier empty-signature
         // proto of the same name (e.g. an EVAL-scoped `proto bar {*}` followed
@@ -2610,6 +2610,10 @@ impl Interpreter {
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
         is_lexical_hoist: bool,
     ) -> Result<(), RuntimeError> {
+        if name.starts_with("infix:<") {
+            // The dispatcher itself may answer for any operands.
+            self.note_infix_decl(false, &[]);
+        }
         let key = self.current_package_qualified(name).to_string();
         // `our proto sub f(|) {*}` makes the whole multi a package symbol. Its
         // candidates are declared bare (`multi sub f(...)`) and each of those
@@ -2785,6 +2789,10 @@ impl Interpreter {
         body: &[Stmt],
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
     ) -> Result<(), RuntimeError> {
+        if name.starts_with("infix:<") {
+            // The dispatcher itself may answer for any operands.
+            self.note_infix_decl(false, &[]);
+        }
         let key = format!("GLOBAL::{}", name);
         if self
             .types.routines()

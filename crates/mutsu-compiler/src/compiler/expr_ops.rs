@@ -311,6 +311,10 @@ impl Compiler {
             self.compile_expr(&assign_call);
             return;
         }
+        if is_assign_op && !Self::is_named_assign_target(left) {
+            self.compile_hyper_assign_through(base_op, left, right, dwim_left, dwim_right);
+            return;
+        }
         if is_assign_op {
             let merge_into_array = dwim_left && !dwim_right && matches!(left, Expr::ArrayVar(_));
             if merge_into_array {
@@ -399,14 +403,13 @@ impl Compiler {
                     self.code.emit(OpCode::Dup);
                     self.emit_set_named_var(name);
                 }
+                // A slice of a named scalar or hash (`is_named_assign_target`).
                 Expr::Index {
                     target,
                     index,
                     is_positional,
                     ..
                 } => {
-                    // For slice hyper-assign like @a[0..2] >>~=>> "x",
-                    // compile an IndexAssign to write the hyper result back.
                     if let Some(name) = self.index_assign_target_name(target) {
                         let target_slot = self.local_map.get(&name).copied();
                         self.compile_expr(index);
@@ -423,11 +426,9 @@ impl Compiler {
                         );
                         self.code.mark_compound_store(self.code.ops.len() - 1);
                     }
-                    // For complex targets without a simple name, leave result on stack.
                 }
-                _ => {
-                    // For other complex lvalues, leave the result on the stack.
-                }
+                // `compile_hyper_assign_through` took every other left side.
+                _ => {}
             }
         } else {
             self.compile_expr(left);
@@ -763,6 +764,8 @@ impl Compiler {
         if (meta == "X" || meta == "Z")
             && Self::is_meta_assign_op(op)
             && let Expr::ArrayLiteral(targets) = left
+            // Literals alone are no lvalues: the general path refuses them.
+            && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
         {
             self.compile_expr(left);
             self.compile_expr(right);
@@ -784,6 +787,21 @@ impl Compiler {
             self.compile_expr(&assign_call);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(result_idx));
+            return;
+        }
+        // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
+        // containers the operator assigns through (#23204).
+        if (meta == "X" || meta == "Z") && (op == "=" || Self::is_meta_assign_op(op)) {
+            self.compile_assign_targets(left, false);
+            self.code.emit(OpCode::Dup);
+            self.compile_expr(right);
+            self.code.emit(OpCode::MetaOpAssign {
+                meta: meta_kind,
+                op: Symbol::intern(op),
+            });
+            self.code.emit(OpCode::AssignThroughTargets(
+                crate::opcode::ThroughSource::Meta,
+            ));
             return;
         }
         // List-associative chaining for X/Z: `a X b X c` is a single n-ary

@@ -472,6 +472,7 @@ impl Interpreter {
                         // For single-star slurpy (*@), flatten list arguments but preserve
                         // itemized Arrays ($[...] / .item) as single positional values.
                         let mut items = Vec::new();
+                        let mut lazy_slots = Vec::new();
                         let remaining = remaining_args(p);
                         for arg in &remaining {
                             let arg = unwrap_varref_value(arg.clone());
@@ -488,15 +489,19 @@ impl Interpreter {
                                 _ => arg,
                             };
                             if !pd.double_slurpy {
-                                if let ValueView::Array(arr, kind) = arg.view()
-                                    && !kind.is_itemized()
-                                {
-                                    items.extend(arr.iter().cloned());
+                                self.pull_argument_seq(&arg, true)?;
+                                self.pull_nested_slurpy_seqs(&arg, false)?;
+                                if super::slurpy_lazy::collect_lazy_slurpy_arg(
+                                    &arg,
+                                    &mut items,
+                                    &mut lazy_slots,
+                                ) {
                                     continue;
                                 }
                                 if matches!(
                                     arg.view(),
-                                    ValueView::Range(..)
+                                    ValueView::Array(..)
+                                        | ValueView::Range(..)
                                         | ValueView::RangeExcl(..)
                                         | ValueView::RangeExclStart(..)
                                         | ValueView::RangeExclBoth(..)
@@ -521,7 +526,11 @@ impl Interpreter {
                                 arg
                             });
                         }
-                        Some(Value::real_array(items))
+                        Some(if lazy_slots.is_empty() {
+                            Value::real_array(items)
+                        } else {
+                            Self::lazy_literal_with_slipped_tail(items, &lazy_slots, true)
+                        })
                     }
                 } else if pd.name.starts_with('@') || pd.name.starts_with('%') {
                     arg_idx.and_then(|idx| args.get(idx).cloned().map(unwrap_varref_value))

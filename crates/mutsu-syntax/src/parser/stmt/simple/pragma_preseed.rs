@@ -1,5 +1,21 @@
 use super::*;
 
+/// Note `use fatal` for the rest of the current scope.
+// Cost: O(1).
+pub fn set_fatal_pragma() {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.fatal_pragma = true;
+        }
+    });
+}
+
+/// Whether `use fatal` is in effect where the parse stands.
+// Cost: O(1).
+pub fn fatal_pragma() -> bool {
+    SCOPES.with(|s| s.borrow().last().is_some_and(|scope| scope.fatal_pragma))
+}
+
 pub fn set_attributes_pragma(smiley: &str) {
     SCOPES.with(|s| {
         if let Some(current) = s.borrow_mut().last_mut() {

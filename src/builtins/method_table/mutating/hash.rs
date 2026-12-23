@@ -121,9 +121,9 @@ fn push_or_append(
     } else {
         args
     };
-    // What the type error names: the variable, or `%_` for a hash with none.
+    // What the type error names: the variable; a hash with none is a `$` container.
     let name = place.name().map(str::to_string);
-    let shown = name.clone().unwrap_or_else(|| "%_".to_string());
+    let shown = name.clone().unwrap_or_else(|| "$".to_string());
     // The declared constraints: the hash's own metadata is authoritative (it
     // travels with the container), the variable's is the fallback.
     let var_key = name

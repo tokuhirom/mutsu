@@ -754,7 +754,143 @@ impl Interpreter {
         {
             return Ok(());
         }
-        self.reify_map_grep_seq_args(args)
+        self.reify_native_method_seq_args(target, method_sym, args)
+    }
+
+    /// [`Self::reify_map_grep_seq_args`] for a method that no user class
+    /// declares. A constructor stores a named argument's Seq in a `$`
+    /// attribute unread, as rakudo does (`E.new(v => @a.map(&f))` runs `f`
+    /// when `.v` is read, #23266), and so do `Pair.new` and `%h.push`; every
+    /// other method reads the elements through pure code.
+    // Cost: O(1) for arguments that hold no Seq or lazy list, else as
+    // `reify_map_grep_seq_args`, plus O(a * n) for a constructor, n = the
+    // class's attributes.
+    pub(crate) fn reify_native_method_seq_args(
+        &mut self,
+        target: &Value,
+        method_sym: Symbol,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let holds_seq = |arg: &Value| match arg.view() {
+            ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => {
+                v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value())
+            }
+            _ => arg.is_seq_value() || arg.is_lazy_list_value(),
+        };
+        if !args.iter().any(holds_seq) {
+            return Ok(());
+        }
+        let method = method_sym.as_str();
+        match target.view() {
+            ValueView::Package(name) if method == "new" && name == crate::sym!("Pair") => Ok(()),
+            ValueView::Package(class_name) if matches!(method, "new" | "bless") => {
+                self.reify_ctor_seq_args(class_name, args)
+            }
+            ValueView::ParametricRole { base_name, .. } if method == "new" => {
+                self.reify_ctor_seq_args(base_name, args)
+            }
+            ValueView::Instance { class_name, .. }
+                if matches!(method, "new" | "bless" | "clone") =>
+            {
+                self.reify_ctor_seq_args(class_name, args)
+            }
+            ValueView::Hash(_) if matches!(method, "push" | "unshift") => {
+                // The value of a pushed Pair becomes one element.
+                for arg in args.iter().filter(|arg| !arg.is_any_pair_value()) {
+                    self.reify_map_grep_seq_args(std::slice::from_ref(arg))?;
+                }
+                Ok(())
+            }
+            _ => self.reify_map_grep_seq_args(args),
+        }
+    }
+
+    /// Whether the function `name` hands its arguments to another candidate,
+    /// whose own call pulls the Seqs it reads.
+    // Cost: O(1).
+    pub(crate) fn forwards_to_next_candidate(name: &str) -> bool {
+        matches!(name, "nextwith" | "callwith" | "samewith")
+    }
+
+    /// Whether `method` on `target` constructs an object that keeps a named
+    /// argument's Seq unread; [`Self::reify_native_method_seq_args`] has pulled
+    /// the ones its `@` and `%` attributes read.
+    // Cost: O(1) expected (a cached plan).
+    pub(crate) fn constructor_keeps_seqs(&mut self, target: &Value, method: &str) -> bool {
+        let ValueView::Package(name) = target.view() else {
+            return false;
+        };
+        match method {
+            "new" if name == crate::sym!("Pair") => true,
+            "new" | "bless" => {
+                self.types.registry().roles.contains_key(name.as_str())
+                    || self.native_ctor_plan(name).attrs_fully_known
+            }
+            _ => false,
+        }
+    }
+
+    /// Pull the Seq arguments that constructing (or cloning) a `class_name`
+    /// reads: those an `@` or `%` attribute is filled from. A class with a
+    /// built-in base may read any of them.
+    // Cost: O(a * n), a = arguments, n = the class's attributes, plus the
+    // pulls; as `reify_map_grep_seq_args` for a built-in base.
+    pub(crate) fn reify_ctor_seq_args(
+        &mut self,
+        class_name: Symbol,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let reads = |attrs: &[crate::runtime::ClassAttributeDef]| {
+            attrs
+                .iter()
+                .filter(|attr| attr.sigil != '$')
+                .map(|attr| attr.name.clone())
+                .collect::<Vec<_>>()
+        };
+        // `R.new` / `R[Int].new` constructs the role's pun.
+        let bare = class_name.as_str().split('[').next().unwrap_or_default();
+        let role = {
+            let registry = self.types.registry();
+            // A role with a class parent (`role R is Hash`) constructs that.
+            let only_roles = || {
+                registry.role_parents_of(bare).iter().all(|parent| {
+                    let parent = parent.split('[').next().unwrap_or_default();
+                    registry.roles.contains_key(parent)
+                })
+            };
+            registry
+                .roles
+                .get(bare)
+                .filter(|_| only_roles())
+                .map(|role| reads(&role.attributes))
+        };
+        let known = match role {
+            Some(names) => Some(names),
+            None => {
+                let plan = self.native_ctor_plan(class_name);
+                plan.attrs_fully_known.then(|| reads(&plan.class_attrs))
+            }
+        };
+        for arg in args {
+            let unread = match (&known, arg.view()) {
+                (Some(names), ValueView::Pair(key, _)) => {
+                    !names.iter().any(|name| name == key.as_str())
+                }
+                _ => false,
+            };
+            if unread {
+                continue;
+            }
+            self.reify_map_grep_seq_args(std::slice::from_ref(arg))?;
+            // The attribute copies the elements, those of a List view of a
+            // gather (`(gather {...}).List`) included.
+            if let ValueView::Pair(_, inner) = arg.view()
+                && Self::is_gather_seq(inner)
+            {
+                self.reify_gather_seq(inner)?;
+            }
+        }
+        Ok(())
     }
 
     // Cost: O(a), a = arguments; tag probes only, unless an argument (or a

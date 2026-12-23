@@ -349,12 +349,29 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 end = super::interp_content::closure_end_in_place(rest).unwrap_or(0);
             }
             if end > 0 {
+                // The body of a heredoc the closure starts follows the line
+                // the closure is on (`"{q:to/E/}"`), outside its braces.
+                let pulled = crate::parser::stmt::class::token_heredoc::pull_closure_heredocs(
+                    &rest[1..end],
+                    &rest[end + 1..],
+                );
+                if let Some((code, tail)) = pulled
+                    && let Ok(Some(block)) =
+                        crate::parser::primary::string::parse_interpolation_block(Box::leak(
+                            code.into_boxed_str(),
+                        ))
+                {
+                    parts.push(block);
+                    rest = tail;
+                    continue;
+                }
                 let block_src = rest[1..end].trim();
                 // DoStmt(Block) for scope isolation — block-local `my` doesn't
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
-                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)?;
+                let parsed = crate::parser::primary::string::parse_interpolation_block(block_src)
+                    .map_err(|error| error.within(rest, block_src))?;
                 if parsed.is_none() {
                     // The body did not parse as sliced at the brace that
                     // matched by count. rakudo parses the closure in place,
@@ -534,13 +551,30 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 }
             }
             if end > 0 {
+                // The body of a heredoc the closure starts follows the line
+                // the closure is on (`"{q:to/E/}"`), outside its braces.
+                let pulled = crate::parser::stmt::class::token_heredoc::pull_closure_heredocs(
+                    &rest[1..end],
+                    &rest[end + 1..],
+                );
+                if let Some((code, tail)) = pulled
+                    && let Ok(Some(block)) =
+                        crate::parser::primary::string::parse_interpolation_block(Box::leak(
+                            code.into_boxed_str(),
+                        ))
+                {
+                    parts.push(block);
+                    rest = tail;
+                    continue;
+                }
                 let block_src = rest[1..end].trim();
                 // DoStmt(Block) for scope isolation — block-local `my` doesn't
                 // leak, and a bare `$` is a `state` of THIS block (see
                 // `parse_interpolation_block`). An empty `{ }` is still a block
                 // (rakudo: `Block`, and `Nil` in string context).
                 if let Some(block) =
-                    crate::parser::primary::string::parse_interpolation_block(block_src)?
+                    crate::parser::primary::string::parse_interpolation_block(block_src)
+                        .map_err(|error| error.within(rest, block_src))?
                 {
                     // Where the block is written: the statement its terms
                     // belong to in the RakuAST view.

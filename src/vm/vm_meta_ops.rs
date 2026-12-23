@@ -255,6 +255,8 @@ impl Interpreter {
         // and decode its shape once for every pair below.
         let base_op = &op[..op.len() - 1];
         let op_shape = crate::compiled_operator::InfixShape::lower(base_op);
+        // `X=` / `Z=`: each pair stores the right value itself.
+        let plain = base_op.is_empty();
 
         // A scalar left operand (`$a X[+=] @b`) folds into a single cell; a
         // list-like left (`@a`) keeps its per-element cells.
@@ -280,7 +282,11 @@ impl Interpreter {
             // first left cell before advancing to the next.
             for cell in left_cells.iter_mut() {
                 for r in &right_list {
-                    let v = self.eval_infix_shape(op_shape.as_ref(), cell, r)?;
+                    let v = if plain {
+                        r.clone()
+                    } else {
+                        self.eval_infix_shape(op_shape.as_ref(), cell, r)?
+                    };
                     *cell = v.clone();
                     results.push(v);
                 }
@@ -289,7 +295,11 @@ impl Interpreter {
             // Zip: element-wise up to the shorter length.
             let n = left_cells.len().min(right_list.len());
             for i in 0..n {
-                let v = self.eval_infix_shape(op_shape.as_ref(), &left_cells[i], &right_list[i])?;
+                let v = if plain {
+                    right_list[i].clone()
+                } else {
+                    self.eval_infix_shape(op_shape.as_ref(), &left_cells[i], &right_list[i])?
+                };
                 left_cells[i] = v.clone();
                 results.push(v);
             }

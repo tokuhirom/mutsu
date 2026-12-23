@@ -807,35 +807,26 @@ impl Compiler {
                     }
             )
         {
-            // A Whatever index is always positional, so the sliced container is
-            // an Array. `type` and `message` mirror what rakudo's exception
-            // carries (`X::Bind::Slice.new(type => Array).message` is
-            // "Cannot bind to Array slice").
+            // `type` is the class of what is subscripted, which the message
+            // names too (`Cannot bind to Array slice`).
             self.compile_expr(&Expr::Call {
                 name: Symbol::intern("die"),
                 args: vec![Expr::MethodCall {
                     target: Box::new(Expr::BareWord("X::Bind::Slice".to_string())),
                     name: Symbol::intern("new"),
-                    args: vec![
-                        Expr::Binary {
-                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "type".to_string(),
-                            ))),
-                            op: TokenKind::FatArrow,
-                            right: Box::new(Expr::BareWord("Array".to_string())),
-                            form: Default::default(),
-                        },
-                        Expr::Binary {
-                            left: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "message".to_string(),
-                            ))),
-                            op: TokenKind::FatArrow,
-                            right: Box::new(Expr::Literal(crate::ast::Literal::str(
-                                "Cannot bind to Array slice".to_string(),
-                            ))),
-                            form: Default::default(),
-                        },
-                    ],
+                    args: vec![Expr::Binary {
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str("type".to_string()))),
+                        op: TokenKind::FatArrow,
+                        right: Box::new(Expr::MethodCall {
+                            target: Box::new(target.clone()),
+                            name: Symbol::intern("WHAT"),
+                            args: Vec::new(),
+                            modifier: None,
+                            quoted: false,
+                            sugar: false,
+                        }),
+                        form: Default::default(),
+                    }],
                     modifier: None,
                     quoted: false,
                     sugar: false,

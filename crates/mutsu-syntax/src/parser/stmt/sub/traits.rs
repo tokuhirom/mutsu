@@ -273,15 +273,14 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             }
             // Parse optional parenthesized trait args: is export(:DEFAULT), is equiv(&prefix:<+>)
             if r.starts_with('(') {
-                let before_parens = r;
-                r = skip_balanced_parens(r);
+                let Some((paren_content, after)) = crate::parser::helpers::parenthesized(r) else {
+                    return Err(PError::expected("closing ')' of a trait argument"));
+                };
+                r = after;
                 // `is rw()`: an empty argument list is no argument (#22962).
-                source_argument_required = !before_parens[1..before_parens.len() - r.len() - 1]
-                    .trim()
-                    .is_empty();
+                source_argument_required = !paren_content.trim().is_empty();
                 if trait_name == "DEPRECATED" {
                     // Extract the deprecation message from parenthesized form
-                    let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
                     // A message that is not a string literal (`$msg`, a call) is
                     // evaluated when the routine is declared: the expression
                     // travels with the trait instead of its source text.
@@ -324,7 +323,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     // Extract the reference operator from parenthesized form.
                     // Traits apply in order, so a later precedence trait
                     // replaces an earlier one, as in rakudo.
-                    let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
                     let ref_op = paren_content.trim().to_string();
                     // A term naming the routine (`is tighter(T)`) names it by
                     // the value it computes at parse time (#21262).
@@ -334,7 +332,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     precedence_trait = Some((trait_name.to_string(), ref_op));
                 } else if trait_name == "assoc" {
                     // `is assoc('non')` / `is assoc("left")` — parenthesized string form
-                    let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
                     let value = paren_content.trim();
                     let value = if (value.starts_with('\'') && value.ends_with('\''))
                         || (value.starts_with('"') && value.ends_with('"'))
@@ -349,7 +346,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     )));
                 } else {
                     // For custom traits, parse the parenthesized content as an expression
-                    let paren_content = &before_parens[1..before_parens.len() - r.len() - 1];
                     let paren_content = paren_content.trim();
                     if !paren_content.is_empty()
                         && let Ok((after, expr)) = expression(paren_content)

@@ -397,6 +397,11 @@ impl Interpreter {
         } else {
             index
         };
+        // An `is Array` / `is Hash` instance's elements live in its storage.
+        let protocol = if is_positional { "AT-POS" } else { "AT-KEY" };
+        let target = self
+            .storage_behind_subscript(&target, is_positional, protocol)
+            .unwrap_or(target);
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).
@@ -2765,15 +2770,22 @@ impl Interpreter {
             // A `WhateverCode` position (`$o[*-1]`) on a user Positional is
             // computed against its `.elems`, whether the class lists its keys or
             // only answers AT-POS (Trie's `$t[*-1]`).
-            (ValueView::Instance { class_name, .. }, ValueView::Sub(_))
-                if is_positional
-                    && ((self.type_matches_value("Positional", &target)
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Sub(_),
+            ) if is_positional
+                && (attributes.contains_key(crate::symbol::wk::array_storage())
+                    || (self.type_matches_value("Positional", &target)
                         && (self.has_user_method_including_role(class_name.as_str(), "keys")
                             || self.has_user_method_including_role(
                                 class_name.as_str(),
                                 "AT-POS",
                             )))
-                        || self.is_iterator_sequence_instance(&target)) =>
+                    || self.is_iterator_sequence_instance(&target)) =>
             {
                 // A `Sequence` class's `elems` is the delegate's, which reads
                 // its iterator; `call_method_with_values` reaches it.

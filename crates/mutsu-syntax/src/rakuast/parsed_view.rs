@@ -134,9 +134,14 @@ pub(super) fn parsed_node(
         ParsedStmt::ImmediateCall { decl, args } => {
             statement_expression(super::immediate_call::view_node(names, decl, args)?)
         }
-        ParsedStmt::AttributeGroup(attributes) => {
-            statement_expression(super::attribute_group::to_signature(names, attributes)?)
-        }
+        ParsedStmt::AttributeGroup {
+            common_type,
+            members,
+        } => statement_expression(super::attribute_group::to_signature(
+            names,
+            common_type.as_deref(),
+            members,
+        )?),
         ParsedStmt::AttributeColonArglist(attributes) => {
             super::attribute_group::view_colon(names, attributes)?
         }

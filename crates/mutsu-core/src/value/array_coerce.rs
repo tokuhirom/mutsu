@@ -320,6 +320,10 @@ fn coerce_to_array_inner(value: Value) -> Value {
         {
             Value::real_array(value_to_list(&value))
         }
+        // An `is Hash` instance is the list of its pairs, as a Hash is (#23204).
+        ValueView::Instance { .. } if value.instance_has_hash_storage() => {
+            Value::real_array(value_to_list(&value))
+        }
         // A WalkList assigned to an `@` variable flattens to its candidate
         // closures, so `my @cands = $x.WALK(...)` yields the per-level candidates.
         ValueView::Instance {

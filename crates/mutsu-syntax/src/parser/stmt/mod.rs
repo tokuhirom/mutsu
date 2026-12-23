@@ -318,20 +318,6 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
         return cached;
     }
     let anon_states_before = simple::current_scope_anon_state_count();
-    if (input.starts_with("qx") || input.starts_with("qqx"))
-        && let Ok((rest, expr)) = crate::parser::primary::string::qx_string(input)
-        // A postfix chain on the qx result (`qx`pwd`.chomp.IO`) must parse as
-        // one expression statement — without this guard the shortcut consumed
-        // only the qx call and `.chomp` became a separate $_-method statement.
-        && !rest.starts_with('.')
-    {
-        let mut result = parse_statement_modifier(rest, Stmt::Expr(expr));
-        if let Ok((_, stmt)) = &mut result {
-            place_modified_body(input, stmt);
-        }
-        STMT_MEMO.store(input, &result);
-        return result;
-    }
     // A slang's own `statement-control` productions compete ahead of the
     // built-in ones (ADR-15762 §2.1).
     if let Some(result) = simple::statement_control_hook(input) {
@@ -399,7 +385,9 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
             }
         }
     };
-    let mut result = result.and_then(|(rest, stmt)| routine_decl_modifier(rest, stmt));
+    let mut result = result
+        .and_then(|(rest, stmt)| routine_decl_modifier(rest, stmt))
+        .map(|parsed| declaration_as_operand(input, parsed));
     if let Ok((rest, stmt)) = &mut result {
         place_modified_body(input, stmt);
         crate::parser::decl_doc::attach_stmt(input, rest, stmt);
@@ -470,13 +458,33 @@ fn place_modified_body(input: &str, stmt: &mut Stmt) {
     }
 }
 
-/// `sub a() { } given 3`: a statement modifier on the same line as a routine
-/// declaration. The declaration itself is compile-time and happens anyway; the
+/// `class D { } == 1;`: a package, enum or subset declaration is a term, so an
+/// infix after it on its line makes the statement an expression.
+// Cost: O(w), w = whitespace after the declaration; O(n) more, n = length of
+// the statement, when something other than its end follows on the line.
+fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a str, Stmt) {
+    let (rest, stmt) = &parsed;
+    let after = rest.trim_start_matches([' ', '\t']);
+    let ends = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', ')', ']', '#']);
+    if ends
+        || matches!(stmt, Stmt::SubDecl { .. })
+        || !crate::rakuast::is_compile_time_declaration(stmt)
+    {
+        return parsed;
+    }
+    match simple::expr_stmt(input) {
+        Ok((tail, whole)) if tail.len() < after.len() => (tail, whole),
+        _ => parsed,
+    }
+}
+
+/// `sub a() { } given 3`: a statement modifier on the same line as a routine,
+/// package, enum or subset declaration. The declaration itself is compile-time and happens anyway; the
 /// modifier only governs evaluating the statement's (sunk) value, so its
 /// condition or topic still runs. Left unparsed, the modifier keyword became a
 /// statement of its own (#10257).
 fn routine_decl_modifier(rest: &str, stmt: Stmt) -> PResult<'_, Stmt> {
-    if !matches!(stmt, Stmt::SubDecl { .. }) {
+    if !crate::rakuast::is_compile_time_declaration(&stmt) {
         return Ok((rest, stmt));
     }
     same_line_modifier(rest, stmt)

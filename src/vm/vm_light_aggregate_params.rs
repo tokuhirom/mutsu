@@ -135,6 +135,43 @@ impl Interpreter {
         false
     }
 
+    /// Replace the surplus arguments of a call to a routine with trailing
+    /// slurpies ([`crate::opcode::FastParamCheck::light_trailing_slurpies`]),
+    /// `stack[args_base..]`, by the containers the slurpies bind: one Array of
+    /// the flattened surplus for `*@r`, an empty Hash for `*%o` (a call with a
+    /// named argument never takes the light bind). Each is fresh, so the bind
+    /// then treats it like a container passed to a plain `@r`/`%o`.
+    ///
+    /// [`positional_light_aggregate_args_admitted`] admitted the arguments.
+    /// `bare_args` is the call site's `BareArgs::positional`.
+    // Cost: O(e), e = elements of the packed Array.
+    #[inline(never)]
+    pub(super) fn pack_light_slurpies(
+        &mut self,
+        cf: &CompiledFunction,
+        args_base: usize,
+        bare_args: bool,
+    ) {
+        let Some(first) = cf.param_defs.iter().position(|pd| pd.slurpy) else {
+            return;
+        };
+        let start = args_base + first;
+        debug_assert!(
+            start <= self.stack.len()
+                && light_slurpy_args_admitted(&cf.param_defs[first], &self.stack[start..]),
+            "a light bind was handed slurpy arguments its dispatch site did not check"
+        );
+        for pd in &cf.param_defs[first..] {
+            let container = if pd.name.starts_with('@') {
+                let surplus = self.stack.split_off(start);
+                self.bind_array_slurpy(&surplus, bare_args && pd.elems_exposed)
+            } else {
+                Value::hash_bare_values(crate::value::ValueMap::default())
+            };
+            self.stack.push(container);
+        }
+    }
+
     /// A light-bound plain `@x`/`%x` carries its constraint in the callee's
     /// scope, which exists only once the frame's parameters are in its env:
     /// run after `insert_fast_param_values_by_name`.
@@ -212,6 +249,11 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
     while mask != 0 {
         let i = mask.trailing_zeros() as usize;
         mask &= mask - 1;
+        // The slurpies end the signature.
+        if cf.param_defs[i].slurpy {
+            return Interpreter::positional_light_argc(args) >= i
+                && light_slurpy_args_admitted(&cf.param_defs[i], &args[i..]);
+        }
         let Some(arg) = args.get(i) else {
             return false;
         };
@@ -225,6 +267,34 @@ fn aggregate_args_admitted_masked(cf: &CompiledFunction, args: &[Value]) -> bool
         }
     }
     true
+}
+
+/// Whether `cf` has a `*@r` that binds differently when the call site passes
+/// only bare values (`ParamDef::elems_exposed`, #23118). An entry that does
+/// not know its call site's `BareArgs` leaves such a routine to the general
+/// binder.
+// Cost: O(1) without a `@`/`%` parameter, else O(p), p = parameters.
+pub(crate) fn light_slurpy_needs_bare_args(cf: &CompiledFunction) -> bool {
+    cf.aggregate_positional_params != 0
+        && cf
+            .param_defs
+            .iter()
+            .any(|pd| pd.slurpy && pd.elems_exposed && pd.name.starts_with('@'))
+}
+
+/// Whether [`crate::runtime::Interpreter::pack_light_slurpies`] may pack
+/// `surplus`, the arguments from the first trailing slurpy `pd` on: only
+/// values the method binder's slurpy lane flattens without running code
+/// (`array_slurpy_args_light`). A `Pair` keeps the general binder, and so does
+/// any surplus of a signature that has only a `*%o`.
+// Cost: O(s + e), s = surplus arguments, e = elements of their arrays.
+fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> bool {
+    let takes_positionals = pd.name.starts_with('@');
+    surplus.iter().all(|arg| {
+        Interpreter::is_callsite_line_marker(arg)
+            || (takes_positionals && !arg.unwrap_varref().is_string_pair_value())
+    }) && (!takes_positionals
+        || crate::vm::vm_method_array_slurpy::array_slurpy_args_light(0, surplus))
 }
 
 /// [`positional_light_aggregate_args_admitted`] for a call of the named
@@ -246,7 +316,8 @@ pub(super) fn named_light_aggregate_args_admitted(
             && !Interpreter::is_callsite_line_marker(arg)
     });
     for (i, pd) in cf.param_defs.iter().enumerate() {
-        if pd.named {
+        // A `*%o` takes no positional (`vm_light_named_slurpy`).
+        if pd.named || pd.slurpy {
             continue;
         }
         let arg = positionals.next();

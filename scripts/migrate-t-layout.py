@@ -206,6 +206,8 @@ OVERRIDES: dict[str, str] = {
     # Same `slurp` substring: this is about what a `*@x` parameter binds.
     "slurpy-of-bare-values-more-calls": "routines/signature",
     "slurpy-param-of-bare-values": "routines/signature",
+    "sub-slurpy-light-call": "routines/call",
+    "sub-named-slurpy-light-call": "routines/call",
     "star-array-flattens-hash": "routines/signature",
     # The `(receiver kind, method)` table that lets a plain aggregate/Str skip
     # the native-dispatch probe gauntlet (#8888) is interpreter dispatch

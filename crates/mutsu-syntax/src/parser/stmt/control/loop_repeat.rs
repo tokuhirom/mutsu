@@ -47,6 +47,18 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
                     },
                 ));
             }
+            // `my $x := 5`, `state $x++`: the declaration is an operand, read
+            // by the expression parser (#23182).
+            if !rest.starts_with([',', ';', ')']) {
+                let (rest, expr) = loop_item_expr(input)?;
+                return Ok((
+                    rest,
+                    match expr {
+                        Expr::DoStmt(decl) if matches!(*decl, Stmt::VarDecl { .. }) => *decl,
+                        other => Stmt::Expr(other),
+                    },
+                ));
+            }
             return Ok((
                 rest,
                 Stmt::VarDecl {
@@ -73,8 +85,20 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
         return statement(input);
     }
     // Fall back to expression statement (also non-comma-consuming)
-    let (rest, expr) = expression(input)?;
+    let (rest, expr) = loop_item_expr(input)?;
     Ok((rest, Stmt::Expr(expr)))
+}
+
+/// One comma-separated expression of a C-style loop header, a binding
+/// (`$x := 2`) included.
+// Cost: that of the expression, twice for a binding.
+fn loop_item_expr(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = expression(input)?;
+    let (tail, _) = ws(rest)?;
+    if tail.starts_with(":=") || tail.starts_with("::=") {
+        return crate::parser::stmt::assign::try_parse_assign_expr(input);
+    }
+    Ok((rest, expr))
 }
 
 /// Build a typed X::Syntax::Malformed error for a bad C-style loop spec.
@@ -261,13 +285,13 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
         let (rest, step) = if rest.starts_with(')') {
             (rest, None)
         } else {
-            let (mut r, first) = expression(rest)?;
+            let (mut r, first) = loop_item_expr(rest)?;
             let mut exprs = vec![first];
             loop {
                 let (r2, _) = ws(r)?;
                 if let Some(r2_after_comma) = r2.strip_prefix(',') {
                     let (r2, _) = ws(r2_after_comma)?;
-                    let (r2, e) = expression(r2)?;
+                    let (r2, e) = loop_item_expr(r2)?;
                     exprs.push(e);
                     r = r2;
                 } else {

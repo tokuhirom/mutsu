@@ -125,6 +125,32 @@ impl Interpreter {
     }
 
 
+    /// Run `f` with `self` bound to a cursor of the grammar `pkg` at `pos` when
+    /// `code` reads `self` (`$.x`, `$(self.x)`), as a code block of the rule
+    /// sees it (`regex_code_block_atom`). Outside a grammar the regex already
+    /// sees the `self` around it.
+    // Cost: O(1) when `code` does not read `self`; else `new_grammar_cursor`'s.
+    pub(in crate::runtime) fn with_code_interp_self<R>(
+        &mut self,
+        code: &str,
+        chars: &[char],
+        pos: usize,
+        pkg: Symbol,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let mark = (super::regex_code_atom::code_needs_self(code)
+            && self.class_is_grammar(pkg.as_str()))
+        .then(|| {
+            let cursor = self.new_grammar_cursor(chars, pos, pkg);
+            self.begin_scoped_invocant(cursor)
+        });
+        let result = f(self);
+        if let Some(mark) = mark {
+            self.end_scoped_fixtures(mark);
+        }
+        result
+    }
+
     /// The pattern a [`RegexAtom::CodeInterp`] atom matches at `pos`: its code
     /// run once, where the cursor reaches it ([`Self::regex_code_interp_pattern`]),
     /// and the result parsed. `None` when the code
@@ -198,14 +224,16 @@ impl Interpreter {
         pkg: Symbol,
         ignore_case: bool,
     ) -> Vec<(usize, RegexCaptures)> {
-        let Some(source) = self.regex_code_interp_pattern(
-            code,
-            list,
-            as_regex,
-            current_caps,
-            chars,
-            ignore_case,
-        ) else {
+        let Some(source) = self.with_code_interp_self(code, chars, pos, pkg, |interp| {
+            interp.regex_code_interp_pattern(
+                code,
+                list,
+                as_regex,
+                current_caps,
+                chars,
+                ignore_case,
+            )
+        }) else {
             return Vec::new();
         };
         let Some(parsed) = self.parse_regex(&source) else {

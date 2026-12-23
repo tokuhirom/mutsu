@@ -51,6 +51,7 @@ pub(crate) mod quanthash_elem_ref;
 pub(crate) mod nqp_attr;
 pub(crate) mod nqp_backing;
 mod nqp_create;
+mod typed_container_subclass;
 mod nqp_create_iteration_buffer;
 mod nqp_descriptor;
 pub(crate) mod nqp_scalar_descriptor;
