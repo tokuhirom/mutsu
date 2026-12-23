@@ -641,6 +641,9 @@ impl Interpreter {
                 crate::vm::vm_misc_typed_range::parse_range_string_endpoint(&text)?
             }
             _ if value.is_numeric() => value,
+            ValueView::Pair(..) | ValueView::ValuePair(..) => {
+                return Err(crate::runtime::numeric_no_match_error("Pair"));
+            }
             _ => runtime::coerce_to_numeric(value),
         };
         if let Some(err) =

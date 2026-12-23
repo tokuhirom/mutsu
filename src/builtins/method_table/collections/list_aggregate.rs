@@ -202,24 +202,35 @@ fn int_range_sum(start: Option<i64>, end: Option<i64>, raw_end: i64) -> Value {
     Value::from_bigint((start + end) * n / 2)
 }
 
-/// Whether `value` is a type object or `Nil`, which `+` warns about or refuses.
-// Cost: O(1).
-fn is_undefined_addend(value: &Value) -> bool {
-    let undefined = |v: &Value| v.is_package_value() || v.is_nil();
-    undefined(value) || (value.is_container_ref() && undefined(&value.deref_container()))
+/// Whether adding `value` needs more than the pure arithmetic: a type object
+/// or `Nil`, which `+` warns about or refuses, an object, which numifies
+/// through its own method, a value with no number at all, or a string that
+/// does not parse as one.
+// Cost: O(1); O(t) for a string of t bytes.
+pub(crate) fn is_dispatched_addend(value: &Value) -> bool {
+    let dispatched = |v: &Value| {
+        v.is_package_value()
+            || v.is_nil()
+            || matches!(v.view(), ValueView::Instance { .. })
+            || crate::runtime::utils::has_no_number(v)
+            || matches!(v.view(), ValueView::Str(s)
+                if crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none())
+    };
+    dispatched(value) || (value.is_container_ref() && dispatched(&value.deref_container()))
 }
 
-/// Whether summing the array or list `target` adds an undefined value. An
+/// Whether summing the array or list `target` adds a value that is not a plain
+/// number ([`is_dispatched_addend`]). An
 /// element that was never assigned (`my @a; @a[2] = 1`) is skipped without a
 /// warning, as in rakudo, and so is any slot of a shaped array.
 // Cost: O(e), e = elements.
-pub(crate) fn has_undefined_addend(target: &Value) -> bool {
+pub(crate) fn has_dispatched_addend(target: &Value) -> bool {
     let ValueView::Array(items, ..) = target.view() else {
         return false;
     };
     items.shape.is_none()
         && items.iter().enumerate().any(|(i, v)| {
-            is_undefined_addend(v)
+            is_dispatched_addend(v)
                 && items
                     .initialized
                     .as_ref()
@@ -236,7 +247,7 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
     match target.view() {
         ValueView::Array(items, ..) => {
             // `Interpreter::undefined_aggregate` folds these: the addend warns.
-            if has_undefined_addend(target) {
+            if has_dispatched_addend(target) {
                 return None;
             }
             if items
@@ -252,18 +263,6 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                     },
                 );
                 return Some(result);
-            }
-            if let Err(err) = validate_sum_items(&items) {
-                return Some(Err(err));
-            }
-            // A plain `Match` numifies through its text (`Match.Numeric` is
-            // `self.Str.Numeric`): a non-numeric one makes the sum a Failure.
-            if let Some(failure) = items
-                .iter()
-                .filter(|item| item.match_str_value().is_some())
-                .find_map(crate::runtime::utils::str_numeric_operand_failure)
-            {
-                return Some(Ok(failure));
             }
             Some(
                 items
@@ -356,7 +355,7 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             let list_target = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum")
                 .unwrap_or_else(|| target.clone());
             let items = crate::runtime::utils::value_to_list_for_receiver(&list_target);
-            if items.iter().any(is_undefined_addend) {
+            if items.iter().any(is_dispatched_addend) {
                 return None;
             }
             if items
@@ -372,9 +371,6 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                     },
                 ));
             }
-            if let Err(err) = validate_sum_items(&items) {
-                return Some(Err(err));
-            }
             Some(
                 items
                     .into_iter()
@@ -382,34 +378,6 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
             )
         }
     }
-}
-
-/// Validate elements before the arithmetic fold, whose primitive numeric
-/// coercion is intentionally more permissive for some non-numeric values.
-// Cost: O(e + t), e = elements, t = bytes in numeric strings parsed.
-pub(crate) fn validate_sum_items(items: &[Value]) -> Result<(), RuntimeError> {
-    for item in items {
-        if matches!(item.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
-            return Err(crate::runtime::numeric_no_match_error("Pair"));
-        }
-        if let ValueView::Str(s) = item.view()
-            && crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none()
-        {
-            let reason = "base-10 number must begin with valid digits or '.'".to_string();
-            let msg = format!("Cannot convert string '{}' to number: {}", *s, reason);
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("source".to_string(), Value::str(s.to_string()));
-            attrs.insert("reason".to_string(), Value::str(reason));
-            attrs.insert("pos".to_string(), Value::int(0));
-            attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
-            attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let ex = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(ex));
-            return Err(err);
-        }
-    }
-    Ok(())
 }
 
 /// Return the lazy sequence of permutations of a List or Array.

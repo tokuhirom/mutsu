@@ -82,13 +82,12 @@ fn lazy_segments(v: &Value) -> Option<Vec<Value>> {
 }
 
 /// The elements before the `*` of a list whose last element is one
-/// (`(1, 2, *)`): Rakudo's zip extends it by repeating its last real element.
+/// (`(1, 2, *)`): Rakudo's zip extends it by repeating its last real element,
+/// or `Any` when it has none (`(*,)`).
 // Cost: O(1) unless `items` is such a list, then O(n), n = its length.
 fn elements_before_star(items: &[Value]) -> Option<Vec<Value>> {
     match items {
-        [rest @ .., last] if !rest.is_empty() && matches!(last.view(), ValueView::Whatever) => {
-            Some(rest.to_vec())
-        }
+        [rest @ .., last] if matches!(last.view(), ValueView::Whatever) => Some(rest.to_vec()),
         _ => None,
     }
 }
@@ -102,7 +101,10 @@ fn extended_list(v: &Value) -> Option<(Vec<Value>, Value)> {
         ValueView::Seq(items) => elements_before_star(&items),
         _ => None,
     }?;
-    let fill = items.last().cloned().unwrap_or(Value::NIL);
+    let fill = items
+        .last()
+        .cloned()
+        .unwrap_or_else(|| Value::package(crate::sym!("Any")));
     Some((items, fill))
 }
 

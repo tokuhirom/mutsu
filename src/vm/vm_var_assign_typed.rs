@@ -906,7 +906,13 @@ impl Interpreter {
     // Cost: O(n), n = numeric digits or string characters for a primitive;
     // otherwise the receiver's method dispatch and succ implementation.
     pub(crate) fn increment_value_smart(&mut self, val: &Value) -> Result<Value, RuntimeError> {
-        if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+        if matches!(
+            val.view(),
+            ValueView::Array(..)
+                | ValueView::Hash(_)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+        ) {
             return Err(crate::runtime::did_you_mean::method_not_found(
                 "succ",
                 &crate::value::what_type_name(val),
@@ -1083,7 +1089,13 @@ impl Interpreter {
     // Cost: O(n), n = numeric digits or string characters for a primitive;
     // otherwise the receiver's method dispatch and pred implementation.
     pub(crate) fn decrement_value_smart(&mut self, val: &Value) -> Result<Value, RuntimeError> {
-        if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+        if matches!(
+            val.view(),
+            ValueView::Array(..)
+                | ValueView::Hash(_)
+                | ValueView::Pair(..)
+                | ValueView::ValuePair(..)
+        ) {
             return Err(crate::runtime::did_you_mean::method_not_found(
                 "pred",
                 &crate::value::what_type_name(val),
