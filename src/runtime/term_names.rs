@@ -33,7 +33,7 @@ impl Interpreter {
     /// blocks' lexicals, and to the package store — what a routine sees once
     /// the body that declared the constant has exited. Callers resolving a
     /// bareword that may also name a type check the type first (see
-    /// `push_bare_word_value`).
+    /// `push_bare_word_value_in`).
     // Cost: O(1) expected, plus O(p) for the module-scope probe, p = packages the running routine could belong to.
     pub(crate) fn term_binding(&self, name: &str) -> Option<Value> {
         if name.is_empty() || name.starts_with(['$', '@', '%', '&', TERM_PREFIX]) {
