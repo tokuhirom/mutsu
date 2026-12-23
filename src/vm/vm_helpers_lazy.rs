@@ -412,9 +412,7 @@ impl Interpreter {
     // pull of its source, n = elements.
     pub(crate) fn itemized_seq_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
         let body = match index.view() {
-            ValueView::Seq(body)
-                if matches!(body.view(), SeqView::ItemSeq | SeqView::ItemList) =>
-            {
+            ValueView::Seq(body) if matches!(body.view(), SeqView::ItemSeq | SeqView::ItemList) => {
                 Arc::clone(&body)
             }
             ValueView::ContainerRef(_) => {
