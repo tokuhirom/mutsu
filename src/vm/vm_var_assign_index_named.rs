@@ -4210,6 +4210,8 @@ impl Interpreter {
                         }
                     }
                 }
+                // A `.map(...).List` the accessor returned may be unread yet.
+                self.reify_unread_lists(&inner)?;
                 let idx_u = crate::runtime::to_int(&outer_idx) as usize;
                 let elem = match inner.view() {
                     ValueView::Array(items, _) => items.get(idx_u).cloned(),
@@ -4217,7 +4219,7 @@ impl Interpreter {
                     ValueView::Slip(items) => items.get(idx_u).cloned(),
                     _ => None,
                 };
-                if let Some(elem) = elem
+                if let Some(elem) = &elem
                     && let ValueView::Proxy { storer, .. } = elem.view()
                 {
                     if storer.is_nil() {
@@ -4226,6 +4228,30 @@ impl Interpreter {
                     self.call_sub_value(storer.clone(), vec![elem.clone(), val.clone()])?;
                     self.stack.push(val);
                     return Ok(());
+                }
+                // A List's elements are writable only through a container of
+                // their own.
+                let is_list = match inner.descalarize().view() {
+                    ValueView::Array(_, kind) => matches!(
+                        kind,
+                        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+                    ),
+                    ValueView::Seq(body) => matches!(
+                        body.view(),
+                        crate::value::SeqView::List | crate::value::SeqView::ItemList
+                    ),
+                    _ => false,
+                };
+                if is_list
+                    && outer_positional
+                    && elem.as_ref().is_some_and(|elem| {
+                        !matches!(
+                            elem.view(),
+                            ValueView::Scalar(_) | ValueView::ContainerRef(_)
+                        )
+                    })
+                {
+                    return Err(RuntimeError::assignment_ro_value(inner.descalarize().clone()));
                 }
                 // ADR-0067 slice 4: an `is rw` accessor handed back the element's
                 // LOCATION. Descend into it and store there, instead of falling

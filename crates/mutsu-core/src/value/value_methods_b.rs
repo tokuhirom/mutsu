@@ -170,6 +170,7 @@ impl Value {
                 // rebuilt array stored back here, and `$obj.d[1]:exists` must
                 // stay False, as for `@a[2] = 1` (#17778).
                 let new_initialized = src_items.initialized.clone();
+                crate::value::live_lists::hand_over_copy(&dst_arc);
                 // SAFETY: aliased in-place mutation of a shared container; see
                 // `gc_contents_mut`. No borrow into the items is live across
                 // the replacement.
@@ -208,6 +209,7 @@ impl Value {
                     return true;
                 }
                 let new_items = src_items.items().to_vec();
+                crate::value::live_lists::hand_over_copy(&dst_arc);
                 let data = unsafe { crate::gc::gc_contents_mut(&dst_arc) };
                 data.clear_native_storage();
                 *data.items_mut() = new_items;

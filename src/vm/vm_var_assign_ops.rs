@@ -1314,8 +1314,17 @@ fn array_inplace_reassign_inner(
     let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
     // A live `for` loop over this node keeps the elements it started with,
     // as rakudo's iterator keeps the storage the assignment replaced (#22125).
-    if super::vm_for_source_detach::live_loops_running() {
-        super::vm_for_source_detach::hand_over_old_contents(old_gc, old_data, kind);
+    // So does an unread `@a.map(...).List` (#23156).
+    let loops = super::vm_for_source_detach::live_loops_running();
+    let lists = crate::value::live_lists::any_registered();
+    if loops || lists {
+        let old = Value::array_with_kind(crate::gc::Gc::new(old_data), kind);
+        if lists {
+            crate::value::live_lists::hand_over(old_gc, &old);
+        }
+        if loops {
+            super::vm_for_source_detach::hand_over_old_contents(old_gc, old);
+        }
     }
     Value::array_with_kind(old_gc.clone(), kind)
 }
