@@ -1641,19 +1641,20 @@ pub fn register_container_constraint(
     });
 }
 
-/// Like [`register_container_constraint`], and the cell also enforces `check`,
-/// an attribute's `where` clause.
+/// Like [`register_container_constraint_named`], and the cell also enforces
+/// `check`, the `where` clause of the attribute `name`.
 // Cost: O(1).
 pub fn register_container_where(
     cell: &crate::gc::Gc<crate::value::ContainerCell>,
     type_name: &str,
+    name: Option<&str>,
     check: CellWhere,
 ) {
     CELL_METADATA_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
     cell.set_constraint(CellConstraint {
         ty: type_name.to_string(),
         element_of: None,
-        assign_to: None,
+        assign_to: name.map(str::to_string),
         where_check: Some(std::sync::Arc::new(check)),
         hook: None,
     });
