@@ -282,8 +282,9 @@ impl Interpreter {
         );
         let only = spec.and_then(|spec| {
             let cf = self.named_light_callee(name, fns)?;
-            self.named_light_admits(run.body, cf, stack.top(n)?, (spec, sources))
-                .then_some((cf, spec))
+            (!super::vm_light_named_slurpy::has_light_named_slurpy(cf)
+                && self.named_light_admits(cf, stack.top(n)?, spec))
+            .then_some((cf, spec))
         });
         if only.is_none() && !self.has_multi_candidates_cached_sym(name) {
             return None;

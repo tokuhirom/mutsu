@@ -6,6 +6,3 @@ loop for the block. Short maps gain the most.
 
 Storing a little past the end of an untyped array (`my @p; @p[3] = 1`) is now
 done in place by the fast store.
-
-Parsing no longer classifies every core operator name at each position where a
-symbolic infix may start, about 12 million instructions a run.

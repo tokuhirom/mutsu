@@ -1,4 +1,4 @@
-//! `<seq>.join` / `.sum` / `.flat` / `.any` (and the other junction makers)
+//! `<seq>.join` / `.sum` / `.flat` / `.Array` / `.any` (and the other junction makers)
 //! with no arguments, and `<seq>.flat(:hammer)`, on a plain `Seq` (#22833).
 //!
 //! A small `.map` hands back a deferred `Seq`, and the consumer that follows
@@ -125,7 +125,7 @@ impl Interpreter {
 /// `Seq`'s elements through its native row alone.
 // Cost: O(1), a short name compare.
 fn consumes_plainly(method: &str) -> bool {
-    matches!(method, "join" | "sum" | "flat") || makes_junction(method)
+    matches!(method, "join" | "sum" | "flat" | "Array") || makes_junction(method)
 }
 
 /// The methods that make a junction of the receiver's elements.
