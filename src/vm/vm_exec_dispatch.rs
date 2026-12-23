@@ -5607,6 +5607,7 @@ impl Interpreter {
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
                         ValueView::Array(arc, _) => {
+                            super::vm_for_source_detach::hand_over_before_clear(&arc);
                             // SAFETY: aliased in-place clear of a shared container;
                             // see `gc_contents_mut`.
                             unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
@@ -5628,6 +5629,7 @@ impl Interpreter {
                 if let Some(slot) = self.find_local_slot(code, name) {
                     match self.locals[slot].view() {
                         ValueView::Array(arc, _) => {
+                            super::vm_for_source_detach::hand_over_before_clear(&arc);
                             // SAFETY: aliased in-place clear; see `gc_contents_mut`.
                             unsafe { crate::value::gc_contents_mut(&arc).clear_items() };
                         }
