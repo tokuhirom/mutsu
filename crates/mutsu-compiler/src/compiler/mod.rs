@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ArgSupply, AssignOp, CallArg, Expr, PhaserKind, Stmt, make_anon_sub};
 use crate::opcode::{
-    CompiledCode, CompiledFns, CompiledFunction, DeclReset, OpCode, WhenMatcherKind,
+    CodeVarStore, CompiledCode, CompiledFns, CompiledFunction, DeclReset, OpCode, WhenMatcherKind,
 };
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -3699,6 +3699,20 @@ impl Compiler {
         }
     }
 
+    /// Hand `sub` the terms a `use` bound that are visible here.
+    // Cost: O(t), t = imported terms in scope.
+    fn inherit_imported_terms(&self, sub: &mut Compiler) {
+        sub.enclosing_imported_terms.extend(
+            self.imported_terms
+                .iter()
+                .chain(self.enclosing_imported_terms.iter())
+                .filter(|name| {
+                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
+                })
+                .cloned(),
+        );
+    }
+
     fn inherit_enclosing_scopes(&self, sub: &mut Compiler) {
         for op in &self.lexical_infix_ops {
             if !sub.lexical_infix_ops.contains(op) {
@@ -3709,15 +3723,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
-        sub.enclosing_imported_terms.extend(
-            self.imported_terms
-                .iter()
-                .chain(self.enclosing_imported_terms.iter())
-                .filter(|name| {
-                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
-                })
-                .cloned(),
-        );
+        self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
@@ -4388,6 +4394,64 @@ impl Compiler {
         }
     }
 
+    /// The initializer of the `i`th name of `my (...) = LIST` as an expression
+    /// that is `Nil` past the end of the list: the staging array reads `Any`
+    /// there, which is no reset for a `&` variable.
+    // Cost: O(1).
+    fn destructured_element_or_nil(expr: &Expr) -> Option<Expr> {
+        let Expr::Index { target, index, .. } = expr else {
+            return None;
+        };
+        let (Expr::ArrayVar(name), Expr::Literal(lit)) = (target.as_ref(), index.as_ref()) else {
+            return None;
+        };
+        if name != "__destructure_tmp__" || !matches!(lit.view(), crate::ast::LitView::Int(_)) {
+            return None;
+        }
+        Some(Expr::Ternary {
+            cond: Box::new(Expr::Binary {
+                left: index.clone(),
+                op: TokenKind::Lt,
+                right: target.clone(),
+                form: crate::ast::BinaryForm::Infix,
+            }),
+            then_expr: Box::new(expr.clone()),
+            else_expr: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
+        })
+    }
+
+    /// Emit the check that an untyped `&` variable is given a Callable, before
+    /// the store of the value on top of the stack. Nothing for a value that is
+    /// written as code.
+    // Cost: O(1).
+    fn emit_code_var_check(&mut self, name: &str, rhs: &Expr, store: CodeVarStore) {
+        // The value of a `proto method` term is `Mu` while its class is being
+        // built, where rakudo has the method.
+        let is_proto_method_term = matches!(rhs, Expr::DoStmt(stmt)
+            if matches!(**stmt, Stmt::ProtoDecl { is_method: true, .. }));
+        if !name.starts_with('&')
+            || is_proto_method_term
+            // An accessor call checks its own argument.
+            || name.starts_with("&.")
+            // A stash entry (`OUR::<&f> := 42`) holds anything.
+            || name[1..]
+                .split_once("::")
+                .is_some_and(|(package, _)| crate::compile_shared::is_pseudo_package_name(package))
+            || matches!(
+                rhs,
+                Expr::AnonSub { .. }
+                    | Expr::AnonSubParams { .. }
+                    | Expr::Lambda { .. }
+                    | Expr::CodeVar(_)
+            )
+        {
+            return;
+        }
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code
+            .emit(OpCode::CheckCodeVarValue { name_idx, store });
+    }
+
     fn emit_set_named_var(&mut self, name: &str) {
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::SetLocal(slot));
@@ -5026,6 +5090,17 @@ impl Compiler {
 
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
+        // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
+        // (`BareArgs::named`), so each one that is bare says so itself.
+        let some_named_container = args.iter().any(|arg| {
+            matches!(
+                arg,
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    ..
+                }
+            ) && !self.is_bare_named_arg(arg)
+        });
         for arg in args {
             if Self::is_slip_interpolation_arg(arg) {
                 // ADR-0054 S1/S2 (third entry shape): a `|EXPR` position
@@ -5078,6 +5153,8 @@ impl Compiler {
                     }
                     _ => Value::str(name),
                 }
+            } else if some_named_container && self.is_bare_named_arg(arg) {
+                Value::str_from(crate::opcode::BARE_NAMED_SOURCE)
             } else {
                 Value::NIL
             };

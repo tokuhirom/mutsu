@@ -125,7 +125,7 @@ impl Interpreter {
     }
 }
 
-/// The Hash a `*%o` binds for a call [`light_named_slurpy_args_admitted`] let
+/// The Hash a `*%o` binds for a call [`Interpreter::light_named_slurpy_args_admitted`] let
 /// through. `exposed` (`ParamDef::elems_exposed`) makes the values that are in
 /// no container read-only elements, all of them when the call passes
 /// `all_bare` ([`crate::runtime::types::bare_named_entries`]).

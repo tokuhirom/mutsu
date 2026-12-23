@@ -128,7 +128,7 @@ impl Compiler {
         // A statement modifier has no block, so its `@_` is the routine's own.
         let needs_at_underscore = binding_var.is_none()
             && !is_statement_modifier
-            && Self::body_uses_legacy_args(then_branch);
+            && self.branch_takes_own_args(cond, then_branch);
         let bind_cond_placeholders = binding_var.is_none() && !is_statement_modifier;
         let binds_cond_placeholder =
             bind_cond_placeholders && Self::inlined_body_binds_supplied_value(then_branch);
@@ -269,8 +269,10 @@ impl Compiler {
             } else {
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
+                self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
                 self.rw_tail_branch = rw_branch;
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
+                self.with_element_tag_pending = false;
                 self.patch_nested_block_state_reset(else_state_reset);
             }
             self.code.patch_jump(jump_end);

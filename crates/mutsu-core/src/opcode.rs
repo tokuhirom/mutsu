@@ -1298,6 +1298,15 @@ pub enum ThroughSource {
     Meta,
 }
 
+/// How [`OpCode::CheckCodeVarValue`]'s value reaches the variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum CodeVarStore {
+    Assign,
+    Bind,
+    Constant,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -1637,6 +1646,11 @@ pub enum OpCode {
     /// Load the value of an `our`-scoped variable from the persistent our_vars store.
     /// Falls back to Nil if not found. Used for `our` redeclarations without initializer.
     GetOurVar(u32),
+    /// Check the value about to be stored into an untyped `&` variable, which
+    /// holds a Callable (`my &f = 5` dies). A `Nil` an assignment stores
+    /// becomes what the variable resets to. Emitted only where the compiler
+    /// does not see that the value is code.
+    CheckCodeVarValue { name_idx: u32, store: CodeVarStore },
     /// Coerce top-of-stack value to a List (ArrayKind::List).
     /// Used for `constant @x = ...` where the @-sigil should produce a List, not an Array.
     CoerceToList,
@@ -2071,6 +2085,9 @@ pub enum OpCode {
     /// item in list context. Emitted when `$` variable values are used inside
     /// `ArrayLiteral` or assigned to `@`/`%` targets.
     Itemize,
+    /// [`OpCode::Itemize`] for a `$.attr` call argument: the accessor's own
+    /// container, handed out when the parameter binds one, stays as it is.
+    ItemizeArg,
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.
@@ -2606,13 +2623,6 @@ pub enum OpCode {
         /// parentheses really does answer `True` there — so the check is on the
         /// syntactic shape, not on whether the RHS happens to read the topic.
         rhs_is_bare_topic: bool,
-        /// True when the RHS is written as an `Int` or `Num` literal (`~~ 2`,
-        /// `~~ -2`, `~~ 2e0`). Rakudo compiles that match as a numeric
-        /// comparison against the topic's `.Numeric(:fail-or-nil)`, so a
-        /// topic with no defined `Numeric` (a `Block`, a `Pair`, a plain
-        /// object) dies and a `Failure` topic throws, where the same match
-        /// against a variable answers `False` (#16750).
-        rhs_numeric_literal: bool,
     },
     /// Scalarize a multi-match regex result: Nil -> 0, Positional -> elems, Match -> 1.
     ScalarizeRegexMatchResult,
@@ -16709,6 +16719,11 @@ pub const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 /// binds the caller's container (#20421). Over-approximating across the
 /// names, as across a `multi`'s candidates.
 pub const RWARG_NAMED: u32 = u32::MAX - 1;
+
+/// The source descriptor of a named argument that holds no container: one the
+/// compiler judged so in a call with other named arguments, or a variable the
+/// call site found bound to a value. No variable name starts with it.
+pub const BARE_NAMED_SOURCE: &str = "!";
 
 /// Out-of-band named-argument spec for a `CallFuncNamed` site: which of the
 /// call's stack values are named-arg values, and under which keys.

@@ -672,7 +672,7 @@ fn fat_arrow_result(is_bareword: bool, pair: Expr) -> Expr {
     // layer sees the trailing `=>`.  Re-associate the arrow into the rightmost
     // loose-logical operand so `condition or $x = $x => 1` becomes
     // `condition or ($x = ($x => 1))`, matching Raku's precedence.
-    let pair = reassociate_fat_arrow(pair);
+    let pair = key_of_reversed_pair(reassociate_fat_arrow(pair));
     if !matches!(
         &pair,
         Expr::Binary {
@@ -887,22 +887,86 @@ pub(in crate::parser) fn parse_fat_arrow_value(input: &str) -> PResult<'_, Expr>
     // Fat arrow (=>) has lower precedence than ternary (??!!),
     // so the RHS should be parsed at ternary level.
     let (rest, value) = ternary(input)?;
+    fat_arrow_tail(rest, value)
+}
+
+/// `key`, or the pair it is the key of when a `=>` follows at `rest`.
+// Cost: O(n), n = length of the value.
+fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
     let (r, _) = ws(rest)?;
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, right) = parse_fat_arrow_value(r)?;
-        return Ok((
-            r,
-            Expr::Binary {
-                left: Box::new(value),
-                op: TokenKind::FatArrow,
-                right: Box::new(right),
-                form: Default::default(),
-            },
-        ));
+    if !r.starts_with("=>") || r.starts_with("==>") {
+        return Ok((rest, key));
     }
-    Ok((rest, value))
+    let (r, _) = ws(&r[2..])?;
+    let (r, right) = parse_fat_arrow_value(r)?;
+    Ok((
+        r,
+        key_of_reversed_pair(Expr::Binary {
+            left: Box::new(key),
+            op: TokenKind::FatArrow,
+            right: Box::new(right),
+            form: Default::default(),
+        }),
+    ))
+}
+
+/// `R=>` groups to the left at the level of `=>`: `1 => 2 R=> 3` is
+/// `(1 => 2) R=> 3`, so a pair whose value was read as `2 R=> 3` is the left
+/// operand of the `R=>` instead (#23355).
+// Cost: O(k), k = `R=>` operators in the value.
+fn key_of_reversed_pair(pair: Expr) -> Expr {
+    fn is_reversed_pair(expr: &Expr) -> bool {
+        matches!(expr, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>")
+    }
+    /// The first operand of a chain of `R=>`; `None` when `expr` is none.
+    fn first_operand(expr: &mut Expr) -> Option<&mut Expr> {
+        if !is_reversed_pair(expr) {
+            return None;
+        }
+        let mut at = expr;
+        while is_reversed_pair(at) {
+            let Expr::MetaOp { left, .. } = at else {
+                return None;
+            };
+            at = left;
+        }
+        Some(at)
+    }
+    let Expr::Binary {
+        left: key,
+        op: TokenKind::FatArrow,
+        right: mut value,
+        form,
+    } = pair
+    else {
+        return pair;
+    };
+    // A pair there is one this function already moved (`1 => 2 => 3 R=> 4`).
+    let moves = first_operand(&mut value).is_some_and(|first| {
+        !matches!(
+            first,
+            Expr::Binary {
+                op: TokenKind::FatArrow,
+                ..
+            }
+        )
+    });
+    if moves && let Some(first) = first_operand(&mut value) {
+        let inner = std::mem::replace(first, Expr::Literal(crate::ast::Literal::NIL));
+        *first = Expr::Binary {
+            left: key,
+            op: TokenKind::FatArrow,
+            right: Box::new(inner),
+            form,
+        };
+        return *value;
+    }
+    Expr::Binary {
+        left: key,
+        op: TokenKind::FatArrow,
+        right: value,
+        form,
+    }
 }
 
 pub(in crate::parser) fn term_expr(input: &str) -> PResult<'_, Expr> {

@@ -2152,7 +2152,8 @@ impl Interpreter {
                     } else {
                         format!("@{}", pd.name)
                     };
-                    self.bind_param_value(&key, slurpy_value.clone());
+                    let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                    self.bind_param_value(&key, assigned);
                     self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                 }
                 // `+@a where ...` / `+a where ...` (WhereList): the constraint
@@ -2427,7 +2428,8 @@ impl Interpreter {
                         } else {
                             Value::real_array(items)
                         };
-                        self.bind_param_value(&key, slurpy_value.clone());
+                        let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                        self.bind_param_value(&key, assigned);
                         self.env.insert(key.clone(), slurpy_value.clone());
                         self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                     }
@@ -2457,7 +2459,8 @@ impl Interpreter {
                         break;
                     }
                     if !pd.name.is_empty() {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -2795,7 +2798,8 @@ impl Interpreter {
                         } else {
                             format!("@{}", pd.name)
                         };
-                        self.bind_param_value(&key, slurpy_value.clone());
+                        let assigned = self.attributive_param_value(&key, slurpy_value.clone())?;
+                        self.bind_param_value(&key, assigned);
                         self.bind_param_type_constraint(&key, pd.assignment_type_constraint());
                     }
                     // Check where constraint for slurpy params
@@ -2841,17 +2845,6 @@ impl Interpreter {
                 }
             } else if pd.named || pd.name.starts_with(':') {
                 // Look for a matching named argument (Pair) in args
-                // Rakudo does not enforce a named parameter's nominal or
-                // callable-return constraint when it follows a positional
-                // slurpy. This is observable with `sub f(*@items, Callable
-                // :&by)`: the named callback is intentionally accepted as
-                // an unconstrained value. A `where` constraint remains an
-                // explicit runtime check and therefore keeps the normal
-                // binding path.
-                let enforce_named_constraints = pd.where_constraint.is_some()
-                    || !param_defs[..param_idx]
-                        .iter()
-                        .any(|candidate| candidate.slurpy);
                 let match_key = if pd.name.starts_with(':') {
                     &pd.name[1..]
                 } else if let Some(rest) = pd
@@ -2889,8 +2882,7 @@ impl Interpreter {
                     if let ValueView::Pair(key, val) = arg.view()
                         && key == match_key
                     {
-                        if enforce_named_constraints
-                            && let Some((sig_params, sig_ret)) = &pd.code_signature
+                        if let Some((sig_params, sig_ret)) = &pd.code_signature
                             && !code_signature_matches_value(self, sig_params, sig_ret, val)
                         {
                             let expected = signature_constraint_for_error(sig_params);
@@ -2954,60 +2946,58 @@ impl Interpreter {
                         // f(x => "no")` silently bound the mismatched Str.
                         // Checked against the raw passed value, before any
                         // container-sharing/rw promotion below.
-                        if enforce_named_constraints {
-                            bound_value = self.check_and_coerce_param_type(
-                                &named_alias_type_check_param(pd),
-                                bound_value,
-                                None,
-                                None,
-                                skip_constraint_recheck,
-                                false,
-                            )?;
-                            // An untyped `:@x` is implicitly `Positional`, as its
-                            // positional counterpart is: `f(:x(Mu))` and `f(:x(5))`
-                            // fail to bind instead of leaving `@x` a scalar.
-                            if pd.type_constraint.is_none()
-                                && pd.name.starts_with('@')
-                                && !pd.slurpy
-                                && !self.type_matches_value("Positional", &bound_value)
-                            {
-                                return Err(self
-                                    .typecheck_binding_parameter_failure(
-                                        &param_display_name(pd),
-                                        "Positional",
-                                        &bound_value,
-                                    )
-                                    .with_parameter_object(pd, Some(&*self)));
-                            }
-                            // An untyped `:&x` is implicitly `Callable`, as its
-                            // positional counterpart is: `f(e => {})` (an empty
-                            // Hash) and `f(e => 42)` fail to bind.
-                            if pd.type_constraint.is_none()
-                                && pd.name.starts_with('&')
-                                && !pd.slurpy
-                                && !self.type_matches_value("Callable", &bound_value)
-                            {
-                                return Err(self
-                                    .typecheck_binding_parameter_failure(
-                                        &param_display_name(pd),
-                                        "Callable",
-                                        &bound_value,
-                                    )
-                                    .with_parameter_object(pd, Some(&*self)));
-                            }
-                            // An untyped routine `:$x` is implicitly `Any`, as
-                            // its positional counterpart is (#10878).
-                            if crate::opcode::FastParamCheck::implicitly_any(pd)
-                                && !self.light_arg_is_any(&bound_value)
-                            {
-                                return Err(self
-                                    .typecheck_binding_parameter_failure(
-                                        &param_display_name(pd),
-                                        "Any",
-                                        &bound_value,
-                                    )
-                                    .with_parameter_object(pd, Some(&*self)));
-                            }
+                        bound_value = self.check_and_coerce_param_type(
+                            &named_alias_type_check_param(pd),
+                            bound_value,
+                            None,
+                            None,
+                            skip_constraint_recheck,
+                            false,
+                        )?;
+                        // An untyped `:@x` is implicitly `Positional`, as its
+                        // positional counterpart is: `f(:x(Mu))` and `f(:x(5))`
+                        // fail to bind instead of leaving `@x` a scalar.
+                        if pd.type_constraint.is_none()
+                            && pd.name.starts_with('@')
+                            && !pd.slurpy
+                            && !self.type_matches_value("Positional", &bound_value)
+                        {
+                            return Err(self
+                                .typecheck_binding_parameter_failure(
+                                    &param_display_name(pd),
+                                    "Positional",
+                                    &bound_value,
+                                )
+                                .with_parameter_object(pd, Some(&*self)));
+                        }
+                        // An untyped `:&x` is implicitly `Callable`, as its
+                        // positional counterpart is: `f(e => {})` (an empty
+                        // Hash) and `f(e => 42)` fail to bind.
+                        if pd.type_constraint.is_none()
+                            && pd.name.starts_with('&')
+                            && !pd.slurpy
+                            && !self.type_matches_value("Callable", &bound_value)
+                        {
+                            return Err(self
+                                .typecheck_binding_parameter_failure(
+                                    &param_display_name(pd),
+                                    "Callable",
+                                    &bound_value,
+                                )
+                                .with_parameter_object(pd, Some(&*self)));
+                        }
+                        // An untyped routine `:$x` is implicitly `Any`, as
+                        // its positional counterpart is (#10878).
+                        if crate::opcode::FastParamCheck::implicitly_any(pd)
+                            && !self.light_arg_is_any(&bound_value)
+                        {
+                            return Err(self
+                                .typecheck_binding_parameter_failure(
+                                    &param_display_name(pd),
+                                    "Any",
+                                    &bound_value,
+                                )
+                                .with_parameter_object(pd, Some(&*self)));
                         }
                         // A named hash parameter (`:%params`) collects the
                         // entries nested in its named argument into a Hash.
@@ -3072,8 +3062,7 @@ impl Interpreter {
                         }
                         // An untyped `:%x` is implicitly `Associative`; checked
                         // once a lone Pair has been collected into a Hash above.
-                        if enforce_named_constraints
-                            && pd.type_constraint.is_none()
+                        if pd.type_constraint.is_none()
                             && pd.name.starts_with('%')
                             && !pd.slurpy
                             && !pd.double_slurpy
@@ -3276,7 +3265,8 @@ impl Interpreter {
                             // `f(v => [1,2])` binds `$v` as `$[1, 2]`); rw
                             // cells pass through untouched.
                             let bound_value = self.itemize_plain_scalar_param(pd, bound_value.clone());
-                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), bound_value);
+                            let assigned = self.attributive_param_value(binding_name, bound_value)?;
+                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -3318,18 +3308,14 @@ impl Interpreter {
                                 // The alias's declared type applies whichever
                                 // of its names the caller used: `Int :l(:$level)`
                                 // rejects `level => "foo"` as it does `l => "foo"`.
-                                let inner_val = if enforce_named_constraints {
-                                    self.check_and_coerce_param_type(
+                                let inner_val = self.check_and_coerce_param_type(
                                         &named_alias_type_check_param(pd),
                                         inner_val,
                                         None,
                                         None,
                                         skip_constraint_recheck,
                                         false,
-                                    )?
-                                } else {
-                                    inner_val
-                                };
+                                    )?;
                                 // Rename param: bind only the leaf variable, not
                                 // the param's own name (see the primary-match
                                 // branch above).
@@ -3386,7 +3372,8 @@ impl Interpreter {
                     if let Some(captured_name) = pd.captured_type_name() {
                         self.bind_type_capture(captured_name, &value);
                         if !pd.name.is_empty() && !is_rename {
-                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                            let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                            self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -3394,7 +3381,8 @@ impl Interpreter {
                             );
                         }
                     } else if !pd.name.is_empty() && !is_rename {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_param_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -3443,7 +3431,8 @@ impl Interpreter {
                     // A named alias binds only its leaf variable (below); skip
                     // binding the parameter's own name in that form.
                     if !pd.named_alias {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value.clone());
+                        let assigned = self.attributive_omitted_value(binding_name, value.clone())?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -4838,7 +4827,8 @@ impl Interpreter {
                             }
                             _ => value,
                         };
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_param_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         // Judged on what the bind actually stored: it may still
                         // re-home the value (an object hash's key type).
                         // A body that applies `does` to the parameter
@@ -4913,7 +4903,8 @@ impl Interpreter {
                         // supplied argument: `sub f($a = [])` binds `$[]`, a
                         // single subscript key rather than a slice.
                         let value = self.itemize_plain_scalar_param(pd, value);
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_param_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),
@@ -4985,7 +4976,8 @@ impl Interpreter {
                         true,
                     )?;
                     if !pd.name.is_empty() {
-                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), value);
+                        let assigned = self.attributive_omitted_value(binding_name, value)?;
+                        self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
                             pd_name_sym(),

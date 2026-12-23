@@ -350,6 +350,20 @@ pub(crate) fn enhance_binding_error(
         if failed_has_default {
             return err;
         }
+        // So does the default of a parameter the call passes nothing for
+        // (`sub f(@a = Nil) {}; f`).
+        let positional_args = args
+            .iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .count();
+        let default_failed = param_defs
+            .iter()
+            .filter(|pd| pd.named)
+            .chain(param_defs.iter().filter(|pd| !pd.named).skip(positional_args))
+            .any(|pd| pd.default.is_some() && pd.name == failing);
+        if default_failed {
+            return err;
+        }
         // Likewise a mismatch on an `is rw` parameter: rakudo defers it to
         // the binder (`Type check failed in binding to parameter ...`).
         let failed_is_rw = param_defs

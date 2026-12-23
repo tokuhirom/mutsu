@@ -386,10 +386,16 @@ impl Compiler {
                         is_our: false,
                         constant: None,
                         bind: None,
+                        marks,
                         ..
                     } if rw_branch && Self::is_plain_lexical_name(name) => {
                         self.compile_stmt(stmt);
-                        self.compile_return_rw_arg(&Expr::Var(name.clone()));
+                        // `my \a = my \b = 3`: `b` is a term, not `$b` (#23368).
+                        self.compile_return_rw_arg(&if marks.sigilless_decl {
+                            Expr::BareWord(name.clone())
+                        } else {
+                            Expr::Var(name.clone())
+                        });
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
@@ -686,6 +692,20 @@ impl Compiler {
                                         false,
                                     ));
                                 }
+                            }
+                            if type_constraint.is_none()
+                                && (*has_initializer
+                                    || bind.is_some()
+                                    || !Self::is_synthesized_decl_default(expr))
+                            {
+                                let store = if constant.is_some() {
+                                    CodeVarStore::Constant
+                                } else if bind.is_some() {
+                                    CodeVarStore::Bind
+                                } else {
+                                    CodeVarStore::Assign
+                                };
+                                self.emit_code_var_check(name, expr, store);
                             }
                             self.code.emit(OpCode::Dup);
                             if readonly_marked_names.contains(&name.as_str()) {

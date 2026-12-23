@@ -931,6 +931,17 @@ impl Interpreter {
                             return Err(e);
                         }
                     };
+                    let raw = match self.class_attr_assignment_source(
+                        attr.type_constraint.as_deref(),
+                        *sigil,
+                        raw,
+                    ) {
+                        Ok(raw) => raw,
+                        Err(e) => {
+                            self.end_scoped_fixtures(fixtures_mark);
+                            return Err(e);
+                        }
+                    };
                     crate::runtime::methods_signature::coerce_attr_value_by_sigil(raw, *sigil)
                 } else {
                     // Default value based on sigil: @ -> [], % -> {}, $ -> the

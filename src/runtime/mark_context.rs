@@ -50,6 +50,7 @@ pub(crate) mod bit {
     pub(crate) const SIGILLESS_STORE: u16 = 1 << 12;
     pub(crate) const BOUND_VALUE: u16 = 1 << 13;
     pub(crate) const VALUES_READ: u16 = 1 << 14;
+    pub(crate) const ITEM_ARG_CONTAINER: u16 = 1 << 15;
 }
 
 /// The whole mark-context flag family in one allocation.
@@ -327,6 +328,14 @@ impl crate::runtime::Interpreter {
     #[inline]
     pub(crate) fn accessor_ref(&self) -> MarkFlag<'_> {
         MarkFlag::new(&self.mark_ctx.flags, bit::ACCESSOR_REF)
+    }
+
+    /// Whether the parameter the next `$.attr` argument goes to binds a
+    /// container. Set or cleared by every `MarkRwArgRefContext*` op, and
+    /// consumed by the `ItemizeArg` after the accessor call.
+    #[inline]
+    pub(crate) fn item_arg_container(&self) -> MarkFlag<'_> {
+        MarkFlag::new(&self.mark_ctx.flags, bit::ITEM_ARG_CONTAINER)
     }
 
     /// Set by `MarkValuesReadContext`, with a plain Hash on top of the stack,
