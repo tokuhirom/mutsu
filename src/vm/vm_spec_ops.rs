@@ -182,6 +182,14 @@ pub(super) enum IndexFrom {
     Const(u16),
 }
 
+/// The operator of a `Divide`.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum DivOp {
+    Div,
+    IntDiv,
+    Pow,
+}
+
 /// One op of a compiled body, over a value stack.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SOp {
@@ -222,6 +230,8 @@ pub(super) enum SOp {
     Decont,
     /// `+`, `-` or `*` on two plain numbers (`b'+'`, `b'-'`, `b'*'`).
     Arith(u8),
+    /// `/`, `div` or `**` on two plain numbers (`vm_spec_exec_arith`).
+    Divide(DivOp),
     /// A numeric comparison of two plain numbers.
     NumCmp(NumCmp),
     /// `eq` (`false`) or `ne` (`true`) of two plain strings.

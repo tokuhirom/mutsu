@@ -546,9 +546,18 @@ impl Interpreter {
                 stack.set_top(v)?;
             }
             SOp::Arith(sym) => {
-                let r = kv::arith(sym, &KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?)?;
+                let (a, b) = (stack.peek(1)?, stack.peek(0)?);
+                let r = match (KV::of(a), KV::of(b)) {
+                    (Some(x), Some(y)) => kv::arith(sym, &x, &y)?.into_value(),
+                    _ => super::vm_spec_exec_arith::rat_arith(sym, a, b)?,
+                };
                 stack.pop()?;
-                stack.set_top(r.into_value())?;
+                stack.set_top(r)?;
+            }
+            SOp::Divide(op) => {
+                let r = super::vm_spec_exec_arith::divide(op, stack.peek(1)?, stack.peek(0)?)?;
+                stack.pop()?;
+                stack.set_top(r)?;
             }
             SOp::NumCmp(cmp) => {
                 let r = kv::num_cmp(cmp, &KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?)?;

@@ -38,7 +38,7 @@ use super::vm_spec_body_shape::{
     plain_scalar_name, stack_effect,
 };
 use super::vm_spec_body_typed::{TypedScope, deopt_join, local_decl, transparent_block, typed_op};
-use super::vm_spec_ops::MAX_SPEC_OPS;
+use super::vm_spec_ops::{DivOp, MAX_SPEC_OPS};
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
 };
@@ -588,6 +588,9 @@ impl SpecBody {
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),
+                OpCode::Div => SOp::Divide(DivOp::Div),
+                OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
+                OpCode::Pow => SOp::Divide(DivOp::Pow),
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
                 OpCode::NumLt => SOp::NumCmp(NumCmp::Lt),

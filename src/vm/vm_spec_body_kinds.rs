@@ -25,6 +25,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::LocalSet(_)
         | SOp::Decont
         | SOp::Arith(_)
+        | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrEq(_)
         | SOp::Not
@@ -108,6 +109,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Accessor(..)
             | SOp::NoArrayShare
             | SOp::Arith(_)
+            | SOp::Divide(_)
             | SOp::NumCmp(_)
             | SOp::StrEq(_)
             | SOp::Not
