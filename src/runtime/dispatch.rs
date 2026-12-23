@@ -530,10 +530,11 @@ fn dispatch_visible_params_from(param_defs: &[ParamDef]) -> Vec<&ParamDef> {
     // into the subsignature for dispatch purposes.
     if visible.len() == 1 {
         let p = visible[0];
-        // A named capture `|c(...)` is a sigilless slurpy param; an anonymous
-        // capture `|(...)` is recorded as a `__subsig__` param.  Both carry
-        // the real dispatch parameters in their subsignature.
-        let is_capture_subsig = (p.slurpy && p.sigilless) || p.is_parens();
+        // A named capture `|c(...)` and an anonymous one `|(...)` are sigilless
+        // slurpies carrying the real dispatch parameters in their
+        // subsignature. `($a, $b)` is one positional parameter that takes its
+        // argument apart, and ranks as that (#23279).
+        let is_capture_subsig = p.slurpy && p.sigilless;
         if is_capture_subsig
             && p.type_constraint.is_none()
             && p.literal_value.is_none()
