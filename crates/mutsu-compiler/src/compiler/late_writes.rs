@@ -60,14 +60,17 @@ impl WriteScan {
 /// array or a hash.
 // Cost: O(|name|).
 fn operand_key(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Var(name) => Some(name.clone()),
+    let read = match expr {
         // The read half of `$x += v`.
         Expr::Unary {
             op: TokenKind::MetaAssignIdentity(_),
             expr,
             ..
-        } => operand_key(expr),
+        } => expr.as_ref(),
+        _ => expr,
+    };
+    match read {
+        Expr::Var(name) => Some(name.clone()),
         Expr::ArrayVar(name) => Some(format!("@{name}")),
         Expr::HashVar(name) => Some(format!("%{name}")),
         _ => None,
@@ -126,6 +129,17 @@ impl<'ast> Visit<'ast> for WriteScan {
             _ => {}
         }
     }
+}
+
+/// Whether `expr` is `Type.new(...)` over plain variables other than `self`: a
+/// constructor of another object, which has no way to write an attribute of
+/// this one.
+// Cost: O(a), a = arguments.
+fn constructs_from_variables(expr: &Expr) -> bool {
+    matches!(expr, Expr::MethodCall { target, name, args, .. }
+        if *name == crate::sym!("new")
+            && matches!(target.as_ref(), Expr::BareWord(class) if class != "self")
+            && args.iter().all(Compiler::cannot_write_variables))
 }
 
 /// Whether the text of one of `exprs` writes the variable `key`.
@@ -251,9 +265,10 @@ impl Compiler {
         writes_directly(&key, later)
             || (key != "_"
                 && self.captured_writes.contains(&key)
-                && later
-                    .iter()
-                    .any(|operand| !Self::cannot_write_variables(operand)))
+                && later.iter().any(|operand| {
+                    !Self::cannot_write_variables(operand)
+                        && !(key.starts_with(['!', '.']) && constructs_from_variables(operand))
+                }))
     }
 }
 

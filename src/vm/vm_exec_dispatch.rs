@@ -4418,10 +4418,12 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::ReplaceBelow(n) => {
-                let value = self.stack.pop().unwrap();
-                let at = self.stack.len() - *n as usize;
-                if !self.stack[at].is_container_ref() {
-                    self.stack[at] = value;
+                let value = self.stack.pop();
+                let entry = self.stack.iter_mut().nth_back(*n as usize - 1);
+                if let (Some(value), Some(entry)) = (value, entry)
+                    && !entry.is_container_ref()
+                {
+                    *entry = value;
                 }
                 *ip += 1;
             }
