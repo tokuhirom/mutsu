@@ -129,6 +129,7 @@ impl Interpreter {
         &mut self,
         run: &SpecRun<'_>,
         at: u16,
+        fns: &CompiledFns,
     ) -> Option<(Arc<CompiledFunction>, Symbol, Symbol)> {
         #[cfg(feature = "jit")]
         {
@@ -142,11 +143,11 @@ impl Interpreter {
             };
             self.sync_world_wraps();
             self.sync_world_tokens();
-            self.light_cache_callee(run.body, *name_idx, *arg_sources_idx, run.fns?)
+            self.light_cache_callee(run.body, *name_idx, *arg_sources_idx, fns)
         }
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (run, at);
+            let _ = (run, at, fns);
             None
         }
     }
@@ -160,7 +161,8 @@ impl Interpreter {
         {
             return Some(());
         }
-        let (cf, ..) = self.spec_sub_callee(run, at)?;
+        let no_fns = CompiledFns::default();
+        let (cf, ..) = self.spec_sub_callee(run, at, run.fns.unwrap_or(&no_fns))?;
         (!cf.has_rw_positional_param && !cf.has_sigilless_positional_param).then_some(())
     }
 
@@ -245,8 +247,10 @@ impl Interpreter {
         {
             return None;
         }
-        let fns = run.fns?;
-        let (cf, name, package) = self.spec_sub_callee(run, at)?;
+        // A method without nested routines has no table, as in its frame.
+        let no_fns = CompiledFns::default();
+        let fns = run.fns.unwrap_or(&no_fns);
+        let (cf, name, package) = self.spec_sub_callee(run, at, fns)?;
         let args = stack.top(n)?;
         if cf.param_defs.is_empty()
             || cf.has_rw_positional_param
