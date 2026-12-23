@@ -242,6 +242,7 @@ impl Interpreter {
             for item in items {
                 self.reify_map_grep_seq(&item)?;
                 self.reify_gather_seq(&item)?;
+                let item = self.iterable_instance_list(&item)?.unwrap_or(item);
                 match item.view() {
                     // `.flatmap` is `.map(...).flat`: a mapper result flattens
                     // all the way down, itemized sublists aside.

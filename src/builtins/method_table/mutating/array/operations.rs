@@ -61,8 +61,9 @@ pub(super) fn grow(
         ));
     }
     // The one Seq `append` / `prepend` iterates is consumed by it.
+    let one_arg = matches!(op, Op::Append | Op::Prepend) && args.len() == 1;
     let owned;
-    let args = if matches!(op, Op::Append | Op::Prepend) && args.len() == 1 {
+    let args = if one_arg {
         owned = [interp.own_seq_for_store(args[0].clone(), '@')?];
         &owned[..]
     } else {
@@ -84,6 +85,7 @@ pub(super) fn grow(
             ValueView::LazyList(ll) if ll.is_finite_cat_pull() => {
                 interp.force_lazy_list_vm(&ll).map(Value::array)
             }
+            _ if one_arg => interp.list_subclass_operand(arg),
             _ => Ok(arg.clone()),
         })
         .collect::<Result<_, _>>()?;

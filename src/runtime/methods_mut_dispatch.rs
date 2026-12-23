@@ -667,7 +667,7 @@ impl Interpreter {
                 let delegate = if is_method_based {
                     let source_method = attr_var_name.trim_start_matches('&').to_string();
                     let invocant_val =
-                        Value::instance_sharing_cell(&attributes, class_name, target_id);
+                        Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
                     self.call_method_with_values(invocant_val, &source_method, Vec::new())?
                 } else {
                     attributes
@@ -752,7 +752,7 @@ impl Interpreter {
                     let mut updated = attributes.to_map();
                     updated.insert(attr_key.to_string(), updated_delegate);
                     let written =
-                        Value::write_back_sharing(&attributes, class_name, updated, target_id);
+                        Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target);
                     if !self.store_invocant_by_name(target_var, &written) {
                         self.env.insert_through(target_var.to_string(), written);
                     }
@@ -796,7 +796,7 @@ impl Interpreter {
                         // The delta commit already landed in the shared cell, so
                         // rebinding the name is all that is left (no second write
                         // of a whole map, which is what lost concurrent updates).
-                        let shared = Value::instance_sharing_cell(&attributes, class_name, target_id);
+                        let shared = Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
                         if !self.store_invocant_by_name(target_var, &shared) {
                             self.env.insert_through(target_var.to_string(), shared);
                         }
@@ -857,7 +857,7 @@ impl Interpreter {
                     let updated_clone = attributes.to_map();
                     self.env.insert(
                         target_var.to_string(),
-                        Value::instance_sharing_cell(&attributes, class_name, target_id),
+                        Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target),
                     );
                     if result.is_proxy_value()
                         && self.should_fetch_returned_proxy(class_name.as_str(), method)
@@ -883,7 +883,7 @@ impl Interpreter {
                 )?;
                 let updated_clone = updated.clone();
                 attributes.commit_attrs(updated);
-                let shared = Value::instance_sharing_cell(&attributes, class_name, target_id);
+                let shared = Value::instance_sharing_cell(&attributes, class_name, target_id).with_itemization_of(&target);
                 if !self.store_invocant_by_name(target_var, &shared) {
                     self.env.insert_through(target_var.to_string(), shared);
                 }
