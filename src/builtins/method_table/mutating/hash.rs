@@ -241,14 +241,14 @@ fn typed_push(
     for (i, (k, v)) in kv_pairs.iter().enumerate() {
         if let Some(kc) = &key_constraint
             && !matches!(kc.as_str(), "" | "Any" | "Mu")
-            && !interp.type_matches_value_checked(kc, k)?
+            && !interp.declared_type_accepts(kc, k)?
         {
             return Err(interp.typecheck_binding_parameter_failure("key", kc, k));
         }
         if let Some(vc) = &value_constraint
             && !matches!(vc.as_str(), "" | "Any" | "Mu")
         {
-            if !matches!(v.view(), ValueView::Nil) && !interp.type_matches_value_checked(vc, v)? {
+            if !matches!(v.view(), ValueView::Nil) && !interp.declared_type_accepts(vc, v)? {
                 return Err(interp.type_check_element_failure(shown, vc, v));
             }
             // A typed Hash-valued append merges two nested hashes, so it does
@@ -269,7 +269,7 @@ fn typed_push(
                     }
                     _ => Value::real_array(vec![ex.clone(), v.clone()]),
                 };
-                if !interp.type_matches_value_checked(vc, &resulting)? {
+                if !interp.declared_type_accepts(vc, &resulting)? {
                     return Err(interp.type_check_element_failure(shown, vc, &resulting));
                 }
             }

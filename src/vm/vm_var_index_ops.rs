@@ -1617,7 +1617,7 @@ impl Interpreter {
                 let key_unconstrained = matches!(key_type.as_str(), "Any" | "Mu");
                 if let ValueView::Array(keys, ..) = index.view() {
                     for k in keys.iter() {
-                        if !key_unconstrained && !self.type_matches_value(&key_type, k) {
+                        if !key_unconstrained && !self.declared_type_matches(&key_type, k) {
                             return Err(
                                 self.typecheck_binding_parameter_failure("key", &key_type, k)
                             );
@@ -1643,7 +1643,7 @@ impl Interpreter {
                     self.stack.push(result);
                     return Ok(());
                 }
-                if !key_unconstrained && !self.type_matches_value(&key_type, &index) {
+                if !key_unconstrained && !self.declared_type_matches(&key_type, &index) {
                     return Err(self.typecheck_binding_parameter_failure("key", &key_type, &index));
                 }
                 let which = self.which_key(&index);

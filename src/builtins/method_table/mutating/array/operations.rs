@@ -439,7 +439,7 @@ pub(super) fn splice(
         && !matches!(constraint.as_str(), "" | "Any" | "Mu")
     {
         for v in &replacement {
-            if !interp.type_matches_value_checked(&constraint, v)? {
+            if !interp.declared_type_accepts(&constraint, v)? {
                 let declared = interp
                     .types
                     .container_type_metadata(&target)
