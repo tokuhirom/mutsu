@@ -207,12 +207,14 @@ impl Interpreter {
                 args.to_vec(),
             ));
         }
+        let one_arg = args.len() == 1;
         let args = args
             .iter()
             .map(|arg| match arg.view() {
                 ValueView::LazyList(ll) if ll.is_finite_cat_pull() => {
                     self.force_lazy_list_vm(&ll).map(Value::array)
                 }
+                _ if one_arg => self.list_subclass_operand(arg),
                 _ => Ok(arg.clone()),
             })
             .collect::<Result<Vec<_>, _>>()?;

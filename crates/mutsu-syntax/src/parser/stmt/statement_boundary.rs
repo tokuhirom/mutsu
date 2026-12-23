@@ -82,7 +82,8 @@ pub(super) fn routine_expression_continuation<'a>(
     rest: &'a str,
     stmt: Stmt,
 ) -> PResult<'a, Stmt> {
-    if !matches!(stmt, Stmt::SubDecl { .. }) || has_statement_separator(rest) {
+    if !matches!(stmt, Stmt::SubDecl { .. } | Stmt::Phaser { .. }) || has_statement_separator(rest)
+    {
         return Ok((rest, stmt));
     }
     let next = rest.trim_start_matches([' ', '\t']);

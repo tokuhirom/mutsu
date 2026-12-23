@@ -128,10 +128,10 @@ pub(crate) struct ModuleVisibility {
     /// compunit's `$P::x` names a GLOBAL package of its own
     /// (`runtime::unmerged_package_vars`).
     pub(crate) lexical_package_units: std::sync::Arc<rustc_hash::FxHashMap<Symbol, Symbol>>,
-    /// #11351: the error (message, exception) of a BEGIN-time preload whose
+    /// #11351: the error of a BEGIN-time preload whose
     /// module body died, by module name, for the in-place `use` to report
     /// (`runtime::module_preload_failure`).
-    pub(crate) failed_preloads: std::sync::Arc<HashMap<String, (String, Option<Value>)>>,
+    pub(crate) failed_preloads: std::sync::Arc<HashMap<String, crate::runtime::module_preload_failure::FailedPreload>>,
 }
 
 impl Interpreter {

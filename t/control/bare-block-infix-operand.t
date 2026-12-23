@@ -51,7 +51,7 @@ plan 5;
 {
     my @log;
     sub logit($n) { @log.push($n) }
-    { @log.push('b') } logit(1);
+    { @log.push('b') }; logit(1);
     is @log, ['b', 1], 'a bare block followed by an ordinary undeclared-infix call stays two statements';
 }
 

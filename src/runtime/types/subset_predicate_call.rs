@@ -25,8 +25,8 @@ impl Interpreter {
         } else {
             self.call_sub_value(callable, vec![arg])
         };
-        match called {
-            Ok(v) => v.truthy(),
+        match called.and_then(|v| self.eval_truthy_result(&v)) {
+            Ok(truth) => truth,
             Err(e) => {
                 super::type_matching::record_subset_where_fail(why, e);
                 false

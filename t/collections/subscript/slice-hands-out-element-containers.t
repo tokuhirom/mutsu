@@ -8,48 +8,37 @@ use Test;
 # producer 2: `for @a[0..1] { $_ = 5 }` silently dropped the write, where the
 # plain-array `for` (which writes back by source name) did not.
 #
-# The POSITIONAL half is PARKED and its rows are `todo`-marked. Handing out the
-# array's own element containers from a positional slice corrupts
-# `Text::CSV`'s `csv(in => $aoa.iterator, out => $fno)`: every row of `$aoa`
-# becomes `IterationEnd`, which its whitelisted `t/90_csv.t` catches (test 503,
-# "AOA parse out"). Measured on a clean run with nothing else building --
-# the ASSOCIATIVE half and everything else in this file is unaffected and
-# ships. See the ticket's section B for the split.
+# `Text::CSV`'s t/90_csv.t ("AOA parse out") depends on the positional half too.
 
 plan 16;
 
 {
     my @a = 1, 2, 3;
     for @a[0..1] { $_ = 5 }
-    todo 'positional-slice element containers are parked (Text::CSV 90_csv.t)';
     is-deeply @a, [5, 5, 3], 'for over a Range slice writes through';
 }
 
 {
     my @a = 1, 2, 3;
     for @a[0, 1] { $_ = 5 }
-    todo 'positional-slice element containers are parked (Text::CSV 90_csv.t)';
     is-deeply @a, [5, 5, 3], 'for over a comma-list slice writes through';
 }
 
 {
     my @a = 1, 2, 3;
     for @a[^2] { $_ = 5 }
-    todo 'positional-slice element containers are parked (Text::CSV 90_csv.t)';
     is-deeply @a, [5, 5, 3], 'for over an exclusive-Range slice writes through';
 }
 
 {
     my @a = 1, 2, 3;
     @a[0..1].map({ $_ = 5 }).eager;
-    todo 'positional-slice element containers are parked (Text::CSV 90_csv.t)';
     is-deeply @a, [5, 5, 3], '.map over a slice writes through';
 }
 
 {
     my @a = 1, 2, 3;
     @a[0, 2].grep({ $_ = 5 }).eager;
-    todo 'positional-slice element containers are parked (Text::CSV 90_csv.t)';
     is-deeply @a, [5, 2, 5], '.grep over a slice writes through';
 }
 

@@ -2,6 +2,7 @@ mod range_helpers;
 mod regex_captures;
 mod role_type;
 mod dateish_accepts;
+mod junction_topic;
 mod seq_arithmetic;
 mod signature_binder;
 mod signature_helpers;

@@ -8,6 +8,7 @@
 //! [`RefGuard`]s (never dropped), pointee references are derived from the raw
 //! payload address.
 
+use super::peek_typed::{word_is_instance, word_is_kind};
 use super::*;
 
 // The kind sets of the scalar read/store tag predicates below, as masks
@@ -104,7 +105,7 @@ const ASSOCIATIVE_VIEW_KINDS: u128 = kind_mask(&[
     Kind::MixMut,
 ]);
 
-const INSTANCE_VIEW_KINDS: u128 = kind_mask(&[Kind::Instance, Kind::Match]);
+const INSTANCE_VIEW_KINDS: u128 = kind_mask(&[Kind::Instance, Kind::InstanceItemized, Kind::Match]);
 
 const RATIONAL_VIEW_KINDS: u128 = kind_mask(&[Kind::Rat, Kind::FatRat, Kind::BigRat]);
 
@@ -125,6 +126,7 @@ const IS_NEVER_ARRAY_SHARE_SOURCE_KINDS: u128 = kind_mask(&[
     Kind::RangeExclStart,
     Kind::RangeExclBoth,
     Kind::Instance,
+    Kind::InstanceItemized,
 ]);
 
 /// Borrow the pointee of an `Arc`-kind word.
@@ -421,6 +423,13 @@ impl NanBox {
         matches!(classify(self.0.get()), Classified::Kind(Kind::HashItemized))
     }
 
+    /// Whether this word is an itemized `Instance` (the
+    /// `instance_is_itemized` probe).
+    #[inline]
+    pub(in crate::value) fn is_instance_itemized(&self) -> bool {
+        word_is_kind(self.0.get(), Kind::InstanceItemized)
+    }
+
     /// Whether this word is a raw nqp `VMArray` (ADR-12666).
     #[inline]
     pub(in crate::value) fn is_vm_array(&self) -> bool {
@@ -439,7 +448,7 @@ impl NanBox {
     pub(in crate::value) fn is_boot_scalar_box(&self) -> bool {
         let bits = self.0.get();
         match classify(bits) {
-            Classified::Kind(Kind::Instance) => {
+            Classified::Kind(Kind::Instance | Kind::InstanceItemized) => {
                 // SAFETY: Instance words carry a `Gc<InstanceAttrs>`.
                 let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
                 let class = attrs.class_name();
@@ -466,7 +475,7 @@ impl NanBox {
         };
         match classify(bits) {
             Classified::Kind(Kind::VmArray | Kind::VmHash) => true,
-            Classified::Kind(Kind::Instance) => {
+            Classified::Kind(Kind::Instance | Kind::InstanceItemized) => {
                 // SAFETY: Instance words carry a `Gc<InstanceAttrs>`.
                 let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
                 is_boot(attrs.class_name())
@@ -858,7 +867,7 @@ impl NanBox {
     /// Whether this word is an `Instance` (not a `Mixin`) — a pure tag probe.
     #[inline]
     pub(in crate::value) fn is_instance(&self) -> bool {
-        matches!(classify(self.0.get()), Classified::Kind(Kind::Instance))
+        word_is_instance(self.0.get())
     }
 
     /// Whether this word is a string-keyed `Pair` — a pure tag probe (the
@@ -1180,7 +1189,7 @@ impl NanBox {
             Classified::Kind(Kind::RakuAst) => Some(DispatchShape::RakuAstNode),
             // A built-in class's own instance: its class name is the shape's.
             // A user subclass has another name, so it has none.
-            Classified::Kind(Kind::Instance) => {
+            Classified::Kind(Kind::Instance | Kind::InstanceItemized) => {
                 let bits = self.0.get();
                 // SAFETY: Instance words carry a `Gc<InstanceAttrs>`.
                 let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
@@ -1310,7 +1319,8 @@ impl NanBox {
     }
 
     /// Whether this word is one of the kinds ADR-0040's element store itemizes
-    /// (`Value::needs_element_itemization`) — a pure tag probe.
+    /// (`Value::needs_element_itemization`) — a tag probe, plus one read of an
+    /// object's layout.
     ///
     /// It must stay a tag probe: the store-side scans call it on every element
     /// of a freshly built aggregate, and `view()` on a lazy `Match` *forces*
@@ -1334,7 +1344,7 @@ impl NanBox {
                     | Kind::RangeExclBoth
                     | Kind::GenericRange
             )
-        )
+        ) || (word_is_kind(self.0.get(), Kind::Instance) && self.is_iterable_instance())
     }
 
     /// Whether this word could possibly be, or be hiding, a list that
@@ -1489,7 +1499,7 @@ impl NanBox {
                 }
                 // A lazy Match presents as an Instance through `view()`, so
                 // variant comparisons group it with Instance.
-                Kind::Match => VARIANT_KIND_BASE + Kind::Instance as u8,
+                Kind::Match | Kind::InstanceItemized => VARIANT_KIND_BASE + Kind::Instance as u8,
                 other => VARIANT_KIND_BASE + other as u8,
             },
         }
@@ -1695,7 +1705,7 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
             Kind::Channel => ValueView::Channel(RefGuard::from_reconstructed(SharedChannel {
                 inner: take_gc(bits),
             })),
-            Kind::Instance => {
+            Kind::Instance | Kind::InstanceItemized => {
                 let attrs = peek_gc::<InstanceAttrs>(bits);
                 ValueView::Instance {
                     class_name: attrs.class_name(),

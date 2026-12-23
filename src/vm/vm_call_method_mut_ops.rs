@@ -1572,6 +1572,7 @@ impl Interpreter {
                             let result = result?;
                             let updated_instance = self.write_back_array_storage_instance(
                                 target_name,
+                                &target,
                                 &inst_class,
                                 &attributes,
                                 inst_id,
@@ -1660,6 +1661,7 @@ impl Interpreter {
                         // Update the instance with the new storage
                         self.write_back_array_storage_instance(
                             target_name,
+                            &target,
                             &inst_class,
                             &attributes,
                             inst_id,
@@ -1888,11 +1890,12 @@ impl Interpreter {
     }
 
     /// Rebuild an `is Array`-backed instance with its `__mutsu_array_storage`
-    /// attribute replaced by `storage` and write it back into `target_name`.
-    /// Shared by the Interpreter-native mutator fast path and the interpreter fallback.
+    /// attribute replaced by `storage` and write it back into `target_name`,
+    /// `$`-held as `held` was. Shared by the Interpreter-native mutator fast path and the interpreter fallback.
     fn write_back_array_storage_instance(
         &mut self,
         target_name: &str,
+        held: &Value,
         inst_class: &Symbol,
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
         inst_id: u64,
@@ -1911,9 +1914,10 @@ impl Interpreter {
             inst_id,
         );
         // Through the shared cell, not over it: see `Env::insert_through`.
-        if !self.store_invocant_by_name(target_name, &updated_instance) {
+        let stored = updated_instance.clone().with_itemization_of(held);
+        if !self.store_invocant_by_name(target_name, &stored) {
             self.env_mut()
-                .insert_through(target_name.to_string(), updated_instance.clone());
+                .insert_through(target_name.to_string(), stored);
         }
         updated_instance
     }

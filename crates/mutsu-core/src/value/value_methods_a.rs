@@ -993,6 +993,47 @@ impl Value {
         }
     }
 
+    /// Whether this is a `$`-held instance of an `Iterable` class: one item in
+    /// list context, where the bare instance iterates (#23220). Per-holder, like
+    /// [`Self::hash_is_itemized`].
+    // Cost: O(1).
+    pub fn instance_is_itemized(&self) -> bool {
+        self.0.is_instance_itemized()
+    }
+
+    /// Whether this is an instance that iterates in list context, so that
+    /// [`Self::with_instance_itemized`] can mark it as one item.
+    // Cost: O(1).
+    pub fn is_iterable_instance(&self) -> bool {
+        self.0.is_iterable_instance()
+    }
+
+    /// Return this value with its instance itemization flag set to `itemized`,
+    /// over the same object. Any value but an iterable instance is unchanged.
+    // Cost: O(1).
+    pub fn with_instance_itemized(self, itemized: bool) -> Self {
+        if itemized == self.instance_is_itemized() || !self.is_iterable_instance() {
+            return self;
+        }
+        match self.into_repr() {
+            ValueRepr::Instance { attributes, .. } if itemized => {
+                Value(super::nanbox::NanBox::from_itemized_instance(attributes))
+            }
+            other => Value::from_repr(other),
+        }
+    }
+
+    /// This object as the same holder keeps it: `$`-held when `held`, the
+    /// value the holder had before a write rebuilt it, was.
+    // Cost: O(1).
+    pub fn with_itemization_of(self, held: &Value) -> Self {
+        if held.instance_is_itemized() {
+            self.with_instance_itemized(true)
+        } else {
+            self
+        }
+    }
+
     /// Build a `Gc<HashData>` from a map or `HashData`. Lets call sites that
     /// constructed `Value::Hash(crate::gc::Gc::new(x))` keep their shape as
     /// `Value::Hash(Value::hash_arc(x))` while the variant moved to `HashData`.
@@ -1103,6 +1144,7 @@ impl Value {
             // A raw BOOT scalar box is its high-level value once it is an
             // element (#12881).
             ValueView::Instance { .. } if self.is_boot_scalar_box() => self.hllize_for_binding(),
+            ValueView::Instance { .. } => self.with_instance_itemized(true),
             _ => self,
         }
     }
@@ -1181,6 +1223,9 @@ impl Value {
             }
             ValueView::Hash(_) if self.hash_is_itemized() => self.with_hash_itemized(false),
             ValueView::Slip(_) if self.slip_is_itemized() => self.with_slip_itemized(false),
+            ValueView::Instance { .. } if self.instance_is_itemized() => {
+                self.with_instance_itemized(false)
+            }
             // A Seq carries its itemization on its handle (the `ItemSeq` /
             // `ItemList` views `itemize_for_element_store` tags): the bare
             // handle reads the same reification core. Without this arm
@@ -1223,7 +1268,7 @@ impl Value {
     pub fn deitemize_for_sigil_bind(self) -> Value {
         // Scalar leaves and plain instances carry no item flag (the `_` arm):
         // answer from the tag (ADR-22594).
-        if self.is_scalar_leaf() || self.0.is_instance() {
+        if self.is_scalar_leaf() || (self.0.is_instance() && !self.instance_is_itemized()) {
             return self;
         }
         match self.view() {
@@ -1252,6 +1297,9 @@ impl Value {
             }
             ValueView::Hash(_) if self.hash_is_itemized() => self.with_hash_itemized(false),
             ValueView::Slip(_) if self.slip_is_itemized() => self.with_slip_itemized(false),
+            ValueView::Instance { .. } if self.instance_is_itemized() => {
+                self.with_instance_itemized(false)
+            }
             _ => self,
         }
     }

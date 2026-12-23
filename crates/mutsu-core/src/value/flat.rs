@@ -63,6 +63,7 @@ pub fn deitemize_flat_operand(v: &Value) -> Value {
             Value::array_with_kind(items.clone(), kind.decontainerize())
         }
         ValueView::Scalar(inner) => (*inner).clone(),
+        ValueView::Instance { .. } => v.clone().with_instance_itemized(false),
         // A `$`-held Seq (`ItemSeq`/`ItemList` view) un-itemizes too:
         // `$s.flat` / `flat($s)` descend into it, while the same Seq as an
         // element of a list stays single (see `flat_val`).
