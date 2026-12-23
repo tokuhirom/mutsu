@@ -1,8 +1,8 @@
 use Test;
 
-# `++` and `--` on an element of `$_` write the container the topicalizer was
+# A write to an element of `$_`, `++` and `--` included, writes the container the topicalizer was
 # given, also when nothing else in the block reads `$_` by name.
-plan 24;
+plan 29;
 
 { my %h = a => 1; given %h { .<a>++ }; is-deeply %h, {a => 2}, 'given, .<a>++' }
 { my %h = a => 1; given %h { .<b>++ }; is-deeply %h, {a => 1, b => 1}, 'given, a new key' }
@@ -36,3 +36,8 @@ plan 24;
     $c.m for ^2;
     is-deeply $c.h, {n => 2}, 'an attribute';
 }
+{ my %h; given %h { .<x><y> = 1 }; is-deeply %h, {x => {y => 1}}, 'a store to a nested element' }
+{ my %h; given %h { .<x><z> += 2 }; is-deeply %h, {x => {z => 2}}, 'a compound store to a nested element' }
+{ my %h; given %h { .<p>[1] = 3 }; is %h<p>[1], 3, 'a store to a nested Array element' }
+{ my @a = [1, 2], [3, 4]; given @a { .[1][0] = 9 }; is-deeply @a, [[1, 2], [9, 4]], 'a store two levels deep' }
+{ my @l = {a => {b => 1}}, {a => {b => 5}}; .<a><b> = 0 for @l; is-deeply @l, [{a => {b => 0}}, {a => {b => 0}}], 'for, a nested element' }
