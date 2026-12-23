@@ -1,0 +1,333 @@
+//! Subs and `multi` candidates in the specializing tier (ADR-23196 C1).
+//!
+//! The positional light bind (`vm_call_light`) asks [`Interpreter::try_sub_spec`]
+//! once it knows which routine runs and before it builds a frame. A routine
+//! whose type feedback has settled is compiled once, as a method's body is
+//! (`SpecBody::compile`), for a [`SpecTarget`] with no receiver. A run that
+//! bails left the arguments where they were, and the light frame runs the
+//! call; a run that stops hands that frame the state to continue from
+//! (`SpecResume`).
+//!
+//! The compiled routine is cached per interpreter under the address of its
+//! code, which the entry keeps alive, and under the registry write
+//! generation: a declaration, a later `multi` candidate or a wrap retires it.
+//! The entry is not a plan per call site, as a method's is: resolution has
+//! already picked the routine, so there is nothing about the site to record.
+
+use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, SpecCell};
+use super::vm_spec_exec::{RunEnd, SpecRun};
+use super::vm_spec_run::{SpecResume, SpecStores};
+use super::vm_spec_target::SpecTarget;
+use super::*;
+use crate::runtime::MethodDef;
+use std::sync::atomic::Ordering::Relaxed;
+
+/// One routine's entry in `ResolutionCaches::spec_subs`.
+#[derive(Debug)]
+pub(crate) struct SubSpec {
+    /// Keeps the code alive, so its address names no other routine.
+    _code: Arc<CompiledCode>,
+    /// `None`: the routine's shape is outside the tier.
+    entry: Option<SubEntry>,
+}
+
+#[derive(Debug)]
+struct SubEntry {
+    /// The routine's signature in the form the tier reads (`SpecTarget`).
+    def: MethodDef,
+    package: Symbol,
+    cell: SpecCell,
+    atomic_names: crate::runtime::atomic_names::AtomicNameMask,
+}
+
+impl SubEntry {
+    // Cost: O(1).
+    fn target(&self) -> SpecTarget<'_> {
+        SpecTarget {
+            def: &self.def,
+            owner: self.package,
+            receiver: false,
+        }
+    }
+}
+
+/// The signature of `cf` as the tier reads one.
+// Cost: O(1), a few `Arc` clones and the return type's name.
+fn sub_def(cf: &CompiledFunction) -> MethodDef {
+    MethodDef {
+        value_prototype: None,
+        syms: Default::default(),
+        lexical_package: cf.package_sym(),
+        lexical_import_chain: Default::default(),
+        params: cf.params.clone(),
+        param_defs: cf.param_defs.clone(),
+        body: Default::default(),
+        is_rw: false,
+        is_raw: false,
+        is_private: false,
+        is_multi: false,
+        is_my: false,
+        role_origin: None,
+        original_role: None,
+        return_type: cf.return_type.clone(),
+        compiled_code: Some(cf.code.clone()),
+        compiled_fns: None,
+        delegation: None,
+        is_default: false,
+        deprecated_message: None,
+        is_submethod: false,
+        is_hidden_from_backtrace: cf.is_hidden_from_backtrace,
+        captured_env: None,
+        capture_cell: None,
+        source_file: cf.source_file.clone(),
+        role_param_bindings: None,
+        nested_capture_index: None,
+        captured_readonly: None,
+        routine_cell: Default::default(),
+        augment_epoch: 0,
+    }
+}
+
+impl Interpreter {
+    /// The specialized run of the light call of `cf` on the arguments
+    /// `stack[args_base..]`. `Some`: the call's result, its arguments
+    /// consumed. `None`: the light frame runs the call on the arguments,
+    /// which are still there, from the start or from `resume`.
+    // Cost: O(n), n = body ops, plus the calls it makes; the first run after
+    // the feedback settles adds the O(n) compile.
+    #[inline]
+    pub(super) fn try_sub_spec(
+        &mut self,
+        cf: &CompiledFunction,
+        args_base: usize,
+        (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
+        resume: &mut Option<Box<SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        #[cfg(feature = "jit")]
+        let settled = cf.code.jit.spec.settled();
+        #[cfg(not(feature = "jit"))]
+        let settled = false;
+        if !settled || !super::vm_spec_tier::spec_tier_enabled() {
+            return None;
+        }
+        self.try_settled_sub_spec(
+            cf,
+            args_base,
+            (compiled_fns, func_name_sym, value_only_result),
+            resume,
+        )
+    }
+
+    fn try_settled_sub_spec(
+        &mut self,
+        cf: &CompiledFunction,
+        args_base: usize,
+        (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
+        resume: &mut Option<Box<SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let sub = self.sub_spec_entry(cf);
+        let entry = sub.entry.as_ref()?;
+        let given = &self.stack[args_base..];
+        if given.len() != cf.param_defs.len() {
+            return None;
+        }
+        let tried = entry.cell.get();
+        if let Some(body) = tried {
+            let spec = body?;
+            if spec.disabled.load(Relaxed) {
+                return None;
+            }
+            if !spec.entry_tuple.iter().zip(given).all(|(kind, arg)| {
+                crate::opcode::spec_profile::observed_kind(
+                    &super::vm_call_light::arg_binding_value(arg),
+                ) == *kind
+            }) {
+                super::vm_spec_tier::record_tuple_miss();
+                return None;
+            }
+        }
+        // The process gates a method's body asks (`try_planned_method_spec`).
+        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+            || self.dispatch.any_routine_rewrapped()
+            || self.types.core_scalar_name_subset
+            || !self.slot_frame_entry_ok(&entry.atomic_names)
+        {
+            return None;
+        }
+        let args: Vec<Value> = given
+            .iter()
+            .map(|a| super::vm_call_light::arg_binding_value(a).into_owned())
+            .collect();
+        let spec = match tried {
+            Some(body) => body?,
+            None => entry.cell.get_or_compile(|| {
+                let compiled = super::vm_spec_body::SpecBody::compile(
+                    entry.target(),
+                    &cf.code,
+                    &cf.code,
+                    &args,
+                );
+                match &compiled {
+                    Some(body) => super::vm_spec_tier::record_specialization(body.guard_count()),
+                    None => {
+                        super::vm_spec_tier::record_declined();
+                        if super::vm_spec_tier::spec_tier_why() {
+                            eprintln!("[mutsu spec-tier] declined sub {func_name_sym}");
+                        }
+                    }
+                }
+                compiled
+            })?,
+        };
+        if !spec.args_proved.load(Relaxed) {
+            if !self.lean_args_ok(&entry.def, &args) {
+                return None;
+            }
+            if spec.kinds_fix_arg_gate() && self.param_types_fix_arg_gate(&entry.def) {
+                spec.args_proved.store(true, Relaxed);
+            }
+        }
+        let run = SpecRun {
+            spec,
+            target: entry.target(),
+            cc: &cf.code,
+            body: &cf.code,
+            fns: Some(compiled_fns),
+            receiver: &Value::NIL,
+            args: &args,
+        };
+        // The body stores into no attribute, so nothing is ever buffered.
+        let mut stores = SpecStores::new();
+        // A type name in the body means what it does in the routine's unit.
+        let end = if spec.calls() || !spec.kind_memos.is_empty() {
+            self.run_sub_spec_framed(cf, func_name_sym, value_only_result, &run, &mut stores)
+        } else {
+            self.run_spec_body(&run, &mut stores)
+        };
+        let bailed = matches!(end, RunEnd::Bail);
+        let done = match end {
+            RunEnd::Value(v) => {
+                super::vm_spec_tier::record_entry();
+                Ok(v)
+            }
+            RunEnd::Err(e) => Err(e),
+            RunEnd::Bail | RunEnd::Stop(_) => {
+                // Only a bail counts toward giving up, as for a method.
+                if bailed
+                    && !super::vm_spec_tier::spec_stress()
+                    && spec.bail_streak.fetch_add(1, Relaxed) + 1 >= MAX_SPEC_BAIL_STREAK
+                {
+                    spec.disabled.store(true, Relaxed);
+                }
+                super::vm_spec_tier::record_deopt(super::vm_spec_tier::DeoptReason::Unhandled);
+                if let RunEnd::Stop(r) = end {
+                    *resume = Some(r);
+                }
+                return None;
+            }
+        };
+        spec.bail_streak.store(0, Relaxed);
+        self.stack.truncate(args_base);
+        Some(done)
+    }
+
+    /// The routine's entry, made on the first ask under this registry write
+    /// generation.
+    // Cost: O(1), a hash probe; O(p + l) to make one, p = parameters,
+    // l = locals.
+    fn sub_spec_entry(&mut self, cf: &CompiledFunction) -> Arc<SubSpec> {
+        let generation = self.types.registry_write_generation();
+        let key = Arc::as_ptr(&cf.code) as usize;
+        if let Some(found) = self.caches.spec_subs.get(generation, &key) {
+            return found.clone();
+        }
+        let made = Arc::new(SubSpec {
+            _code: cf.code.clone(),
+            entry: self.sub_spec_shape_ok(cf).then(|| SubEntry {
+                def: sub_def(cf),
+                package: cf.package_sym(),
+                cell: SpecCell::default(),
+                atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
+            }),
+        });
+        self.caches.spec_subs.insert(generation, key, made.clone());
+        made
+    }
+
+    /// Whether the light frame of `cf` binds and leaves nothing a compiled
+    /// body does not reproduce: parameters as a lean method frame binds them,
+    /// no container result, no inner routine to register, no attribute read.
+    // Cost: O(p + l), p = parameters, l = locals.
+    fn sub_spec_shape_ok(&self, cf: &CompiledFunction) -> bool {
+        !cf.is_rw
+            && !cf.is_raw
+            && !cf.is_cached
+            && !cf.uses_return_rw
+            && !cf.keeps_returned_proxy
+            && !cf.has_rw_positional_param
+            && !cf.has_sigilless_positional_param
+            && !cf.has_inner_subs
+            && !cf.declares_inner_routines
+            && cf.deprecated_info.is_none()
+            && cf.code.is_routine
+            && (0..cf.code.locals.len()).all(|i| cf.code.local_attr_key(i).is_none())
+            && cf.param_defs.iter().all(|pd| {
+                super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true)
+                    && !pd.slurpy
+                    && !pd.is_invocant
+                    && pd.type_constraint.as_deref().is_none_or(|tc| {
+                        let class = tc.strip_suffix(":D").unwrap_or(tc);
+                        class == "UInt"
+                            || super::vm_method_lean_shapes::lean_type_ok(tc)
+                            || self.types.is_lean_nominal_class(class)
+                    })
+            })
+    }
+
+    /// Run a body that calls: under the routine's unit, package and pragma,
+    /// with the routine frame its callees see, as the light frame does.
+    // Cost: the body's.
+    fn run_sub_spec_framed(
+        &mut self,
+        cf: &CompiledFunction,
+        func_name_sym: Symbol,
+        value_only_result: bool,
+        run: &SpecRun<'_>,
+        stores: &mut SpecStores,
+    ) -> RunEnd {
+        let saved_unit = self.enter_compilation_unit(cf);
+        let saved_line = self.cur_source_line;
+        let saved_package = self.enter_routine_package(cf);
+        let saved_pragmas = self.save_pragma_state();
+        self.module.lexical_fatal_mode = cf.captured_fatal_mode;
+        let code = Arc::as_ptr(&cf.code) as usize;
+        self.push_routine_with_visibility(
+            cf.package_sym(),
+            func_name_sym,
+            self.current_source_line(),
+            self.executing_source_file_sym(),
+            cf.source_file_sym(),
+            cf.is_hidden_from_backtrace,
+            code,
+            cf.code.outer_is_unit,
+        );
+        self.bind_lexsub_call_cells(code, func_name_sym, None);
+        if value_only_result {
+            self.mark_top_frame_value_only_result();
+        }
+        // As the light frame: a panic in the body restores the caller's
+        // state before it unwinds to an enclosing `try`.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.run_spec_body(run, stores)
+        }));
+        self.pop_routine();
+        self.restore_pragma_state(saved_pragmas);
+        self.leave_routine_package(saved_package);
+        self.cur_source_line = saved_line;
+        self.current_unit = saved_unit;
+        match outcome {
+            Ok(end) => end,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+}

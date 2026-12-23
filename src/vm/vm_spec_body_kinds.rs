@@ -25,6 +25,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::LocalSet(_)
         | SOp::Decont
         | SOp::Arith(_)
+        | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrEq(_)
         | SOp::Not
@@ -76,9 +77,14 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
         | SOp::Itemize
+        | SOp::CallPure { .. }
+        | SOp::ValueArg(_)
         | SOp::Deopt => true,
         SOp::Call { .. }
         | SOp::CallValue { .. }
+        | SOp::CallSub { .. }
+        | SOp::WhileStart(_)
+        | SOp::WhileTest(_)
         | SOp::CallAttrCode { .. }
         | SOp::New { .. }
         | SOp::Make { .. }
@@ -108,6 +114,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Accessor(..)
             | SOp::NoArrayShare
             | SOp::Arith(_)
+            | SOp::Divide(_)
             | SOp::NumCmp(_)
             | SOp::StrEq(_)
             | SOp::Not
@@ -116,6 +123,11 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::JumpIfTrue(_)
             | SOp::Call { .. }
             | SOp::CallValue { .. }
+            | SOp::CallSub { .. }
+            | SOp::CallPure { .. }
+            | SOp::ValueArg(_)
+            | SOp::WhileStart(_)
+            | SOp::WhileTest(_)
             | SOp::CallAttrCode { .. }
             | SOp::New { .. }
             | SOp::PosArg
