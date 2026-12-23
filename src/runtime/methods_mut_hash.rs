@@ -2,150 +2,57 @@ use super::*;
 use crate::value::ValueMap;
 
 impl Interpreter {
-    /// Collect key-value pairs from Hash.push/append arguments.
-    /// Arguments can be Pair values or alternating key, value flat lists. A
-    /// key left without a value is dropped and sets `trailing`, for the
-    /// caller's `Trailing item in Hash.push` warning (#21718).
-    // Cost: O(n), n = the arguments' elements.
+    /// The pairs `Hash.push`/`append`'s `args` name, by string key; `trailing`
+    /// is set when a key is left without a value ([`Self::hash_push_collect_pairs_kv`]).
+    // Cost: O(n), n = the elements the arguments list.
     pub(crate) fn hash_push_collect_pairs(
         args: Vec<Value>,
         trailing: &mut bool,
     ) -> Vec<(String, Value)> {
-        let mut pairs = Vec::new();
-        let mut iter = args.into_iter().peekable();
-        while let Some(arg) = iter.next() {
-            // A Pair read from a `$` variable (`my $p = a => 1; %h.push(($p,))`)
-            // arrives in its container; look through it.
-            let arg = arg.deref_container().into_descalarized();
-            match arg.view() {
-                // Named-flavour Pairs are named arguments at the call boundary,
-                // not entries for Hash.push/append's positional `+new` capture.
-                // Positional Pair data is represented by ValuePair below.
-                ValueView::Pair(..) => {}
-                ValueView::ValuePair(k, v) => {
-                    pairs.push((k.to_string_value(), v.clone()));
-                }
-                ValueView::Array(items, ..) => {
-                    // Recursively collect pairs from array elements
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
-                    pairs.extend(inner_pairs);
-                }
-                ValueView::Seq(items) => {
-                    // A Seq/Slip of pairs (e.g. from `%h.push: %x.invert`) is
-                    // flattened like an array, not stringified as one key.
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
-                    pairs.extend(inner_pairs);
-                }
-                ValueView::Slip(items) => {
-                    // A Seq/Slip of pairs (e.g. from `%h.push: %x.invert`) is
-                    // flattened like an array, not stringified as one key.
-                    let inner_pairs = Self::hash_push_collect_pairs(items.to_vec(), trailing);
-                    pairs.extend(inner_pairs);
-                }
-                ValueView::Hash(h) => {
-                    for (k, v) in h.iter() {
-                        pairs.push((k.clone(), v.clone()));
-                    }
-                }
-                // A `Stash` is a `Map` of its symbols (`%h.append(Pkg::)`, CompUnit::Util's
-                // `%sym.append($EXPORT<DEFAULT>.WHO)`).
-                ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } if crate::value::types::is_stash_class_name(class_name.as_str())
-                    && attributes
-                        .as_map()
-                        .get(crate::sym!("symbols"))
-                        .is_some_and(|v| matches!(v.view(), ValueView::Hash(_))) =>
-                {
-                    if let Some(symbols) = attributes.as_map().get(crate::sym!("symbols"))
-                        && let ValueView::Hash(h) = symbols.view()
-                    {
-                        for (k, v) in h.iter() {
-                            pairs.push((k.clone(), v.clone()));
-                        }
-                    }
-                }
-                _ => {
-                    // Alternating key, value
-                    let Some(val) = iter.next() else {
-                        *trailing = true;
-                        break;
-                    };
-                    pairs.push((arg.to_string_value(), val));
-                }
-            }
-        }
-        pairs
+        Self::hash_push_collect_pairs_kv(args, trailing)
+            .into_iter()
+            .map(|(key, value)| (key.to_string_value(), value))
+            .collect()
     }
 
-    /// Like [`Self::hash_push_collect_pairs`] but preserves the original key *value*
-    /// (not its stringification), so typed object hashes can type-check the key
-    /// and store it under its `.WHICH` key. The first element of each tuple is
-    /// the key value, the second the value.
-    // Cost: O(n), n = the arguments' elements.
+    /// The `(key, value)` pairs `Hash.push`/`append`'s `args` name, each key as
+    /// the value it is, so an object hash can check it and store it under its
+    /// `.WHICH`.
+    ///
+    /// The methods take `+values`: one argument is listed, unless it is an
+    /// item, and several are the elements themselves. A `Pair` element is an
+    /// entry; any other is a key, whose value is the element after it,
+    /// whatever that is. `trailing` is set when there is none.
+    // Cost: O(n), n = the elements the arguments list.
     pub(crate) fn hash_push_collect_pairs_kv(
         args: Vec<Value>,
         trailing: &mut bool,
     ) -> Vec<(Value, Value)> {
-        let mut pairs = Vec::new();
-        let mut iter = args.into_iter().peekable();
-        while let Some(arg) = iter.next() {
+        // A named-flavour Pair is a named argument at the call boundary, not
+        // one of the positional `+values`.
+        let mut args: Vec<Value> = args
+            .into_iter()
+            .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+            .collect();
+        if let [only] = args.as_slice()
+            && let Some(listed) = hash_push_single_argument(only)
+        {
+            args = listed;
+        }
+        let mut pairs = Vec::with_capacity(args.len());
+        let mut elements = args.into_iter();
+        while let Some(element) = elements.next() {
             // A Pair read from a `$` variable (`my $p = a => 1; %h.push(($p,))`)
             // arrives in its container; look through it.
-            let arg = arg.deref_container().into_descalarized();
-            match arg.view() {
-                // See hash_push_collect_pairs: named arguments are not part of
-                // the positional `+new` capture.
-                ValueView::Pair(..) => {}
-                ValueView::ValuePair(k, v) => {
-                    pairs.push((k.clone(), v.clone()));
-                }
-                ValueView::Array(items, ..) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
-                }
-                ValueView::Seq(items) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
-                }
-                ValueView::Slip(items) => {
-                    pairs.extend(Self::hash_push_collect_pairs_kv(items.to_vec(), trailing));
-                }
-                ValueView::Hash(h) => {
-                    for (k, v) in h.map.iter() {
-                        let key = h
-                            .original_keys
-                            .as_ref()
-                            .and_then(|o| o.get(k).cloned())
-                            .unwrap_or_else(|| Value::str(k.clone()));
-                        pairs.push((key, v.clone()));
-                    }
-                }
-                ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } if crate::value::types::is_stash_class_name(class_name.as_str())
-                    && attributes
-                        .as_map()
-                        .get(crate::sym!("symbols"))
-                        .is_some_and(|v| matches!(v.view(), ValueView::Hash(_))) =>
-                {
-                    if let Some(symbols) = attributes.as_map().get(crate::sym!("symbols"))
-                        && let ValueView::Hash(h) = symbols.view()
-                    {
-                        for (k, v) in h.map.iter() {
-                            pairs.push((Value::str(k.clone()), v.clone()));
-                        }
-                    }
-                }
-                _ => {
-                    let Some(val) = iter.next() else {
-                        *trailing = true;
-                        break;
-                    };
-                    pairs.push((arg.clone(), val));
-                }
+            let bare = element.deref_container().into_descalarized();
+            if let ValueView::ValuePair(key, value) = bare.view() {
+                pairs.push((key.clone(), value.clone()));
+            } else if let ValueView::Pair(key, value) = bare.view() {
+                pairs.push((Value::str(key.to_string()), value.clone()));
+            } else if let Some(value) = elements.next() {
+                pairs.push((bare, value));
+            } else {
+                *trailing = true;
             }
         }
         pairs
@@ -257,5 +164,47 @@ impl Interpreter {
             return;
         }
         Self::hash_push_insert(hash, key, value, is_push);
+    }
+}
+
+/// The elements of `arg`, the one argument of a `+values` slurpy, or `None`
+/// for an item, which is one element itself.
+// Cost: O(n), n = its elements.
+fn hash_push_single_argument(arg: &Value) -> Option<Vec<Value>> {
+    if matches!(arg.view(), ValueView::Scalar(_)) || arg.container_ref_is_itemized() {
+        return None;
+    }
+    let arg = arg.deref_container();
+    match arg.view() {
+        ValueView::Array(items, kind) => (!kind.is_itemized()).then(|| items.to_vec()),
+        ValueView::Seq(_) if arg.is_item_seq() => None,
+        ValueView::Seq(items) => Some(items.to_vec()),
+        ValueView::Slip(items) => Some(items.to_vec()),
+        ValueView::Hash(_) if arg.hash_is_itemized() => None,
+        ValueView::Hash(h) => Some(
+            h.iter()
+                .map(|(key, value)| h.typed_pair(key, value.clone()))
+                .collect(),
+        ),
+        // A `Stash` is a `Map` of its symbols (`%h.append(Pkg::)`, CompUnit::Util's
+        // `%sym.append($EXPORT<DEFAULT>.WHO)`).
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } if crate::value::types::is_stash_class_name(class_name.as_str()) => {
+            let symbols = attributes.as_map().get(crate::sym!("symbols")).cloned()?;
+            hash_push_single_argument(&symbols)
+        }
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. }
+        | ValueView::Set(..)
+        | ValueView::Bag(..)
+        | ValueView::Mix(..)
+        | ValueView::LazyList(_) => Some(crate::runtime::utils::value_to_list(&arg)),
+        _ => None,
     }
 }

@@ -530,6 +530,33 @@ impl ParamDef {
         self.target == ParamTarget::Parens
     }
 
+    /// The parameter `True` / `False` written where a type goes: a `Bool` the
+    /// argument is then smartmatched against, which `True` always passes and
+    /// `False` never does.
+    // Cost: O(1).
+    pub fn bool_literal(value: bool) -> Self {
+        let mut p = Self::type_only();
+        p.type_constraint = Some("Bool".to_string());
+        p.where_constraint = Some(Box::new(Expr::Literal(Literal::truth(value))));
+        p
+    }
+
+    /// The name a [`Self::bool_literal`] parameter was written as.
+    // Cost: O(1).
+    pub fn bool_literal_name(&self) -> Option<&'static str> {
+        if !self.is_type_only() || self.type_constraint.as_deref() != Some("Bool") {
+            return None;
+        }
+        let Some(Expr::Literal(literal)) = self.where_constraint.as_deref() else {
+            return None;
+        };
+        match literal.view() {
+            LitView::Bool(true) => Some("True"),
+            LitView::Bool(false) => Some("False"),
+            _ => None,
+        }
+    }
+
     /// The parameter a bare type is: `sub f(Int)` binds nothing.
     // Cost: O(1).
     pub fn type_only() -> Self {

@@ -251,9 +251,6 @@ impl Interpreter {
         if constraint == "Routine" && matches!(value_type, "Sub" | "Method" | "Routine") {
             return true;
         }
-        if constraint == "Variable" && matches!(value_type, "Scalar" | "Array" | "Hash" | "Sub") {
-            return true;
-        }
         // Exception hierarchy: the X::* types are subtypes of Exception, but
         // for the few whose catalogue row descends from `Any` directly.
         if constraint == "Exception"

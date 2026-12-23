@@ -230,6 +230,10 @@ impl Interpreter {
             }
         }
 
+        if let Some(all) = self.call_mixin_method_all(&target, method, args.clone())? {
+            return Ok(all);
+        }
+
         // Built-in (non-Instance) target: one native handler, but `.+`/`.*`
         // (and the hyper `».+`/`».*`, which reach this via
         // `call_method_all_with_temp_target`) must yield one result per MRO level

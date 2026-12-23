@@ -4148,6 +4148,19 @@ impl Interpreter {
                             value = Value::real_array(self.force_lazy_list_vm(&list)?);
                         }
                     }
+                    // An attributive array parameter is the attribute's list
+                    // assignment, which takes the elements of a Seq.
+                    if (pd.name.starts_with("@!") || pd.name.starts_with("@."))
+                        && matches!(value.view(), ValueView::Seq(_))
+                    {
+                        value = self.own_seq_for_store(value, '@')?;
+                        if let ValueView::Seq(body) = value.view()
+                            && !body.is_lazy()
+                        {
+                            let body = std::sync::Arc::clone(&body);
+                            value = Value::real_array(self.reify_seq_body(&body)?);
+                        }
+                    }
                     // A sigiled parameter (`$obj`) is a fresh binding of the
                     // bare name `obj` in this frame, so the readonly marker a
                     // caller's sigilless `\obj` left in the inherited env

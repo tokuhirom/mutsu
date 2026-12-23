@@ -26,6 +26,8 @@ fn has_decl_list(
 ) -> PResult<'_, Stmt> {
     let (mut rest, _) = parse_char(input, '(')?;
     let mut stmts = Vec::new();
+    // Where each attribute's name is written, for the worries about its traits.
+    let mut declared = Vec::new();
     loop {
         let (r, _) = ws(rest)?;
         rest = r;
@@ -33,6 +35,7 @@ fn has_decl_list(
             rest = &rest[1..];
             break;
         }
+        declared.push(rest);
         // Parse sigil
         let sigil = rest.as_bytes().first().copied().unwrap_or(0);
         if sigil != b'$' && sigil != b'@' && sigil != b'%' {
@@ -124,26 +127,30 @@ fn has_decl_list(
         {
             if let Some(r) = keyword("rw", r) {
                 // Apply `is rw` to all attributes in the list
-                for stmt in &mut stmts {
+                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
                     if let Stmt::HasDecl {
                         is_rw, trait_order, ..
                     } = stmt
                     {
-                        *is_rw = true;
+                        if std::mem::replace(is_rw, true) {
+                            super::duplicate_trait::warn("rw", declared);
+                        }
                         trait_order.push(AttrTrait::Rw);
                     }
                 }
                 rest = r;
             } else if let Some(r) = keyword("readonly", r) {
                 // Apply `is readonly` to all attributes in the list
-                for stmt in &mut stmts {
+                for (stmt, declared) in stmts.iter_mut().zip(&declared) {
                     if let Stmt::HasDecl {
                         is_readonly,
                         trait_order,
                         ..
                     } = stmt
                     {
-                        *is_readonly = true;
+                        if std::mem::replace(is_readonly, true) {
+                            super::duplicate_trait::warn("readonly", declared);
+                        }
                         trait_order.push(AttrTrait::Readonly);
                     }
                 }
@@ -158,7 +165,7 @@ fn has_decl_list(
                         .strip_prefix(')')
                         .ok_or_else(|| PError::expected("closing paren in is default"))?;
                     // Apply the default to all attributes in the list
-                    for stmt in &mut stmts {
+                    for (stmt, declared) in stmts.iter_mut().zip(&declared) {
                         if let Stmt::HasDecl {
                             default,
                             is_default,
@@ -168,7 +175,9 @@ fn has_decl_list(
                         } = stmt
                         {
                             *default = Some(default_expr.clone());
-                            *is_default = Some(default_expr.clone());
+                            if is_default.replace(default_expr.clone()).is_some() {
+                                super::duplicate_trait::warn("default", declared);
+                            }
                             *default_is_trait = true;
                             trait_order.push(AttrTrait::Default);
                         }
@@ -478,6 +487,7 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
     let mut hash_key_type: Option<String> = None;
     let mut hash_key_type_expr = None;
 
+    let declared = rest;
     let sigil = rest.as_bytes().first().copied().unwrap_or(0);
     let (rest, _) = if sigil == b'$' || sigil == b'@' || sigil == b'%' || sigil == b'&' {
         (&rest[1..], ())
@@ -636,9 +646,13 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
                 _ => Some(AttrTrait::Custom),
             });
             if trait_name == "rw" {
-                is_rw = true;
+                if std::mem::replace(&mut is_rw, true) {
+                    super::duplicate_trait::warn("rw", declared);
+                }
             } else if trait_name == "readonly" {
-                is_readonly = true;
+                if std::mem::replace(&mut is_readonly, true) {
+                    super::duplicate_trait::warn("readonly", declared);
+                }
             } else if trait_name == "default" {
                 // `is default(expr)` — set the attribute's default value
                 let (r_ws, _) = ws(r)?;
@@ -649,7 +663,9 @@ fn has_decl_as(input: &str, term: bool) -> PResult<'_, Stmt> {
                     let inner = inner
                         .strip_prefix(')')
                         .ok_or_else(|| PError::expected("closing paren in is default"))?;
-                    is_default_trait = Some(default_expr);
+                    if is_default_trait.replace(default_expr).is_some() {
+                        super::duplicate_trait::warn("default", declared);
+                    }
                     let (r2, _) = ws(inner)?;
                     rest = r2;
                     continue;

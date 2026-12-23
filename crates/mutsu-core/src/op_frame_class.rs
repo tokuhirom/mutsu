@@ -372,6 +372,7 @@ impl OpCode {
             | OpCode::MakeArray(..)
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)
+            | OpCode::MakeRealArrayOfVar { .. }
             | OpCode::MakeHash(..)
             | OpCode::MakeHashFromPairs(..)
             | OpCode::Say(..)

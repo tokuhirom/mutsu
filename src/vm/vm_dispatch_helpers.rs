@@ -1026,8 +1026,17 @@ impl Interpreter {
                 // A lexically imported family is its captured candidates: the
                 // proto the name reaches here may be another module's (the
                 // program's `use Y` beside a module's `use X`, #20433).
-                let own_proto =
-                    !Self::is_lexical_family_dispatcher(data) && self.has_proto_cached(&name);
+                // So may a family of a module's own that a routine of it handed
+                // out (#23099), which marks nothing: there the captured
+                // candidates have to be the ones the name reaches.
+                let own_proto = !Self::is_lexical_family_dispatcher(data)
+                    && self.has_proto_cached(&name)
+                    && (!self.module.operator_has_import_scope(&name)
+                        || Self::captured_dispatch_candidates(data).is_none_or(|captured| {
+                            captured.is_empty()
+                                || self.captured_candidates_are_live_memo(&name, &captured)
+                                || self.captured_candidates_are_live_subset(&name, &captured)
+                        }));
                 if own_proto
                     && let Some(result) = self.vm_try_run_nontrivial_proto_body(
                         &name,

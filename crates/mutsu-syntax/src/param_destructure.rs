@@ -430,7 +430,7 @@ pub fn destructure_binds(
                 index: Box::new(Expr::Literal(crate::ast::Literal::int(
                     positional_index as i64,
                 ))),
-                is_positional: false,
+                is_positional: true,
                 spelling: Default::default(),
             };
             let element_expr = apply_coercion(sub, element_expr);

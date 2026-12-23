@@ -28,6 +28,12 @@ pub const LATE_IMPORT_MARK: &str = "\u{1}late-import";
 /// for those.
 pub const BLOCK_VARS_MARK: &str = "\u{1}vars:";
 
+/// Separates a lexical import set id's import list from the earlier `use`s of
+/// the same block that may import a routine of the same name
+/// (`Compiler::with_earlier_uses`): a multi family both modules export is one
+/// family there, so the set is another one than the same `use` fills alone.
+pub const AFTER_USES_MARK: &str = "\u{1}after:";
+
 /// Marks the id of a lexical import set an `EVAL`'d unit's top-level `use`
 /// fills (`Compiler::enter_eval_unit_lexical_uses`). Each `EVAL` is a
 /// compilation of its own, so such a `use` is never replayed

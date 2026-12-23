@@ -139,7 +139,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             r2
         } else if r2.starts_with('{') || r2.starts_with(',') || r2.starts_with("-->") {
             // Type-only parameter in pointy block (e.g., `-> True { }`, `-> Int { }`)
-            let tc_for_bool = if tc == "True" || tc == "False" {
+            let mut p = if tc == "True" || tc == "False" {
                 super::super::super::add_parse_warning(
                     format!(
                         "Potential difficulties:\n    Literal values in signatures are smartmatched against and smartmatch with `{}` will always {}. Use the `where` clause instead.",
@@ -148,12 +148,12 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     ),
                     crate::parser::primary::current_line_number(input),
                 );
-                "Bool".to_string()
+                ParamDef::bool_literal(tc == "True")
             } else {
-                tc
+                let mut p = ParamDef::type_only();
+                p.type_constraint = Some(tc);
+                p
             };
-            let mut p = ParamDef::type_only();
-            p.type_constraint = Some(tc_for_bool);
             p.block_param = true;
             return Ok((r2, p));
         } else {

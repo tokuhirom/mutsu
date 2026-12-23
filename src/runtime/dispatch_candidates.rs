@@ -173,6 +173,12 @@ impl Interpreter {
         if sub == sup {
             return true;
         }
+        if self.role_or_enum_conforms(sub, sup) {
+            self.caches
+                .type_conformance
+                .note_opaque_answer(sub, sup, true);
+            return true;
+        }
         // Inside a ranking scope the relation between two plain classes is a
         // memoised set lookup (see `type_conformance`); debug builds check it
         // against the general walk.
@@ -197,6 +203,20 @@ impl Interpreter {
         answer
     }
 
+    /// The two conformances no class hierarchy records: rakudo answers `True`
+    /// to `~~ Cool` for every role's type object, so `R $a` is narrower than
+    /// `Cool $a` (#23098), and an enum type does `Enumeration`.
+    // Cost: O(1) unless `sup` is one of the two names, then a registry probe.
+    fn role_or_enum_conforms(&self, sub: Symbol, sup: Symbol) -> bool {
+        if sup == crate::sym!("Cool") {
+            sub.with_str(|sub| self.types.has_role(sub))
+        } else if sup == crate::sym!("Enumeration") {
+            sub.with_str(|sub| self.resolve_enum_type_key(sub).is_some())
+        } else {
+            false
+        }
+    }
+
     // Cost: O(h), h = the hierarchy walk of `type_hierarchy_distance`.
     pub(super) fn nominal_type_conforms_general(&self, sub: Symbol, sup: Symbol) -> bool {
         if sub == sup {
@@ -207,23 +227,27 @@ impl Interpreter {
         // Compared as interned symbols: this runs ~25k times per Red
         // `^create`, and each `with_str` test was a string read plus compare.
         let (any, mu) = (crate::symbol::wk::any(), crate::symbol::wk::mu());
-        if sup == mu || (sup == any && sub != mu) {
+        // `Junction` is a `Mu` that is no `Any`.
+        if sup == mu || (sup == any && sub != mu && sub != crate::sym!("Junction")) {
             return true;
         }
         if sub == any || sub == mu {
             return false;
         }
-        // Only the three numeric roles have a core ancestor list.
-        if (sub == crate::symbol::wk::rational_role()
-            || sub == crate::symbol::wk::real_role()
-            || sub == crate::symbol::wk::numeric_role())
-            && sub.with_str(|sub| {
-                sup.with_str(|sup| {
-                    crate::builtin_types::ancestry::builtin_role_ancestors(sub).contains(&sup)
-                })
+        if sub.with_str(|sub| {
+            sup.with_str(|sup| {
+                crate::builtin_types::ancestry::builtin_role_ancestors(sub).contains(&sup)
             })
-        {
+        }) {
             return true;
+        }
+        // A composed type (`constant S = Str but R`) is what its parts are,
+        // and no other type is one.
+        if let Some((base, roles)) = super::multi_type_walk::composed_type_parts(sub)
+            && !sub.with_str(|name| self.has_type_direct(name))
+        {
+            return self.nominal_type_conforms(base, sup)
+                || roles.iter().any(|&role| self.nominal_type_conforms(role, sup));
         }
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
@@ -771,6 +795,7 @@ impl Interpreter {
     ) -> (usize, RankProfile) {
         let owner = WalkOwner {
             package: def.package,
+            class: None,
         };
         self.params_type_distance_profile(args, &crate::runtime::dispatch::dispatch_visible_params(def), owner)
     }
@@ -1230,7 +1255,7 @@ fn candidate_has_typed_named_param(def: &Arc<FunctionDef>) -> bool {
 /// Raku source spells these `buf8`/`blob8`; `.^name` and the catalog
 /// render them parameterized (`Buf[uint8]`). Anything else is returned
 /// unchanged.
-fn catalog_buf_type_name(name: &str) -> &str {
+pub(super) fn catalog_buf_type_name(name: &str) -> &str {
     match name {
         "buf8" => "Buf[uint8]",
         "buf16" => "Buf[uint16]",

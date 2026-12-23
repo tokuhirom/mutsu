@@ -36,17 +36,44 @@ pub fn builtin_type_is_a(type_name: &str, ancestor: &str) -> bool {
     info.mro.contains(&ancestor) || builtin_type_has_role(info.name, ancestor)
 }
 
-/// The roles a bare builtin ROLE name composes, nearest first. The catalog
-/// has rows only for classes, so a role used as a type constraint
-/// (`Rational`, `Real`) has no chain of its own.
+/// The types a bare builtin ROLE name conforms to besides `Any` and `Mu`,
+/// nearest first. The catalog has rows only for classes, so a role used as a
+/// type constraint (`Rational`, `Setty`) has no chain of its own.
 // Cost: O(1).
 pub fn builtin_role_ancestors(role: &str) -> &'static [&'static str] {
     match role {
-        // Rakudo answers `Rational ~~ Cool` (and `Real`, `Numeric`) with True,
-        // so a user `Cool` parameter is wider than the core `Rational` one.
+        // Rakudo answers `~~ Cool` with True for every role type object
+        // (`Rational`, `Positional`, a user role), so a `Cool` parameter is
+        // wider than one typed by a role.
         "Rational" => &["Real", "Numeric", "Cool"],
         "Real" => &["Numeric", "Cool"],
-        "Numeric" => &["Cool"],
+        "Mixy" => &["Baggy", "QuantHash", "Associative", "Cool"],
+        "Setty" | "Baggy" => &["QuantHash", "Associative", "Cool"],
+        "QuantHash" => &["Associative", "Cool"],
+        "Sequence" => &["PositionalBindFailover", "Cool"],
+        "Buf" => &["Blob", "Positional", "Stringy", "Cool"],
+        "Blob" => &["Positional", "Stringy", "Cool"],
+        "X::OS" => &["Exception", "Cool"],
+        "X::IO" => &["X::OS", "Cool"],
+        "X::Syntax" => &["X::Comp", "Cool"],
+        "Numeric"
+        | "Stringy"
+        | "Positional"
+        | "Associative"
+        | "Iterable"
+        | "Callable"
+        | "Iterator"
+        | "Enumeration"
+        | "Dateish"
+        | "IO"
+        | "Scheduler"
+        | "Distribution"
+        | "PositionalBindFailover"
+        | "Systemic"
+        | "Encoding" => &["Cool"],
+        // Classes whose role the catalog and the class table do not record.
+        "ThreadPoolScheduler" | "CurrentThreadScheduler" => &["Scheduler"],
+        "ForeignCode" => &["Callable"],
         _ => &[],
     }
 }

@@ -56,6 +56,11 @@ impl Interpreter {
             return Ok(());
         }
 
+        if !is_positional && let Some(result) = self.keyless_multi_dim_read(&target, &dims) {
+            self.stack.push(result);
+            return Ok(());
+        }
+
         // A role-punned Positional value is represented as a Mixin and does
         // not expose its storage to the ordinary array-walking reader.  Its
         // AT-POS method is the source of truth, including for a DataFrame-like

@@ -369,7 +369,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             custom_traits,
             written,
         },
-    ) = header::parse(rest)?;
+    ) = header::parse(name_start, rest)?;
     rest = after_header;
 
     // A role can refer to itself from its own methods. Register its name before
