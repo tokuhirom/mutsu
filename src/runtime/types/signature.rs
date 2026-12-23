@@ -755,7 +755,7 @@ fn sub_signature_matches_value_unbound(
     value: &Value,
 ) -> Result<bool, RuntimeError> {
     let value = interpreter.coerce_via_user_capture(value);
-    interpreter.reify_unread_lists(&value.unwrap_varref())?;
+    interpreter.reify_unread_lists(value.unwrap_varref())?;
     let value = &object_as_public_capture(interpreter, sub_params, value);
     let mut positional = positional_values_from_unpack_target(value);
     // A `Pair` element of a list is a named part of that list's Capture
