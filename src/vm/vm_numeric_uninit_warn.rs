@@ -198,6 +198,8 @@ impl Interpreter {
         let Some(operand) = self.stack.iter().rev().nth(below) else {
             return false;
         };
+        // A variable argument of a call carries its name beside the value.
+        let operand = operand.as_varref().map_or(operand, |(_, value, _)| value);
         let is_type_object = if operand.is_container_ref() {
             is_type_object(&operand.deref_container())
         } else {

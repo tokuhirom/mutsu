@@ -691,7 +691,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
     ))
 }
 
-pub use super::package_block::{package_decl, package_decl_my};
+pub use super::package_block::{module_stmt, package_decl, package_decl_my, package_stmt};
 pub use super::package_traits::parse_package_is_traits;
 
 #[cfg(test)]

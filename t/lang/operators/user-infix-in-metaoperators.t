@@ -3,7 +3,7 @@ use Test;
 # A user `infix:<op>` that replaces a built-in one runs under the
 # metaoperators too (#23247). Measured on rakudo 2026.09.
 
-plan 19;
+plan 26;
 
 {
     my sub infix:<*>($a, $b) { "($a.$b)" }
@@ -48,3 +48,24 @@ is (2 Z* 3)[0], 6, 'Z* outside the block';
     &infix:<%>.unwrap($handle);
     is ([%] 7, 4), 3, 'and unwrapped again';
 }
+
+# A metaoperator takes a user's short-circuiting infix as a routine.
+{
+    my sub infix:<and>($a, $b) { "($a.$b)" }
+    is ([and] 1, 2, 3), '((1.2).3)', '[and]';
+}
+{
+    my sub infix:<//>($a, $b) { "($a.$b)" }
+    is-deeply ([\//] 1, 2, 3).List, (1, '(1.2)', '((1.2).3)'), '[\//]';
+}
+{
+    my sub infix:<&&>($a, $b) { "($a.$b)" }
+    is-deeply (1 X&& 2).List, ('(1.2)',), 'X&&';
+    is-deeply (1 Z&& 2).List, ('(1.2)',), 'Z&&';
+}
+{
+    multi sub infix:<&&>(Str $a, Str $b) { "($a.$b)" }
+    is ([&&] 1, 2, 3), 3, 'a multi leaves other operands to the core operator';
+    is ([&&] 'a', 'b'), '(a.b)', '... and takes its own';
+}
+is ([&&] 1, 2, 3), 3, 'outside those scopes the operator is the core one';

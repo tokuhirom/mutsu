@@ -64,12 +64,14 @@ pub(super) fn require_proto_body_boundary(rest: &str) -> Result<(), PError> {
     if next.starts_with('.') || super::modifier::is_stmt_modifier_keyword(next) {
         return Ok(());
     }
-    Err(missing_block_separator())
+    Err(missing_block_separator(rest))
 }
 
-pub(super) fn missing_block_separator() -> PError {
-    PError::fatal(
+/// The error for text after a block's `}`; `rest` starts just after the brace.
+pub(super) fn missing_block_separator(rest: &str) -> PError {
+    PError::fatal_at(
         "X::Syntax::Confused: Strange text after block (missing semicolon or comma?)".to_string(),
+        rest,
     )
 }
 

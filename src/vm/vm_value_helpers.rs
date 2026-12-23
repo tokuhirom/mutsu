@@ -10,6 +10,8 @@ impl Interpreter {
     pub(crate) fn normalize_incdec_source(value: Value) -> Value {
         match value.view() {
             ValueView::Nil => return Value::int(0),
+            // The item `my $ = 7` hands out steps from what it holds.
+            ValueView::Scalar(inner) => return Self::normalize_incdec_source((*inner).clone()),
             ValueView::Package(name) => {
                 return match name.as_str() {
                     "Num" | "num" => Value::num(0.0),

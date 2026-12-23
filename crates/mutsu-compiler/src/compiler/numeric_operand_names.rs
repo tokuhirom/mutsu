@@ -250,6 +250,7 @@ impl Compiler {
                 | OpCode::StrLe
                 | OpCode::StrGt
                 | OpCode::StrGe
+                | OpCode::StringRepeat
         ) {
             return;
         }

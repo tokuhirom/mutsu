@@ -23,6 +23,7 @@ impl Interpreter {
         slot: u32,
         const_idx: u32,
         negate: bool,
+        ip: usize,
     ) -> Result<(), RuntimeError> {
         if self.str_eq_local_const_narrow_push(code, slot, const_idx, negate) {
             return Ok(());
@@ -30,7 +31,7 @@ impl Interpreter {
         let kind = if negate { StrCmp::Ne } else { StrCmp::Eq };
         self.exec_get_local_op(code, slot)?;
         self.stack.push(code.constants[const_idx as usize].clone());
-        self.exec_str_cmp_op(kind)
+        self.with_named_operands_site(code, ip, |vm| vm.exec_str_cmp_op(kind))
     }
 
     /// The narrow arm alone: push the answer and return true, or leave the
@@ -88,6 +89,7 @@ impl Interpreter {
         left: u32,
         right: u32,
         kind: u8,
+        ip: usize,
     ) -> Result<(), RuntimeError> {
         if self.str_cmp_locals_narrow_push(code, left, right, kind) {
             return Ok(());
@@ -97,7 +99,7 @@ impl Interpreter {
         })?;
         self.exec_get_local_op(code, left)?;
         self.exec_get_local_op(code, right)?;
-        self.exec_str_cmp_op(cmp)
+        self.with_named_operands_site(code, ip, |vm| vm.exec_str_cmp_op(cmp))
     }
 
     /// `StrCmpLocals`' narrow arm: both slots hold plain `Str`s that

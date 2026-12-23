@@ -484,6 +484,16 @@ impl Interpreter {
             } else {
                 None
             };
+            // An `is Array` instance's elements are its storage's.
+            if method.is_none()
+                && let Some(mut storage) =
+                    self.storage_behind_subscript(&target, true, "DELETE-POS")
+            {
+                let idx = self.storage_store_index(idx, &target);
+                let result = Self::delete_from_storage(&mut storage, idx)?;
+                self.stack.push(result);
+                return Ok(());
+            }
             if let Some(m) = method {
                 // A multi-element subscript (`%h<e f>:delete` / `$q[1,2]:delete`)
                 // is a SLICE: the protocol method takes ONE key/index, so call it
@@ -885,6 +895,26 @@ impl Interpreter {
             self.stack.push(answer);
             return Ok(());
         }
+        // An `is Array` / `is Hash` instance (`$b.items[*-1]:delete`): its
+        // elements are its storage's.
+        let positional = kind == SubscriptKind::Positional;
+        let idx = if positional {
+            self.storage_store_index(idx, &target)
+        } else {
+            idx
+        };
+        let protocol = if positional {
+            "DELETE-POS"
+        } else {
+            "DELETE-KEY"
+        };
+        if kind != SubscriptKind::Unknown
+            && let Some(mut storage) = self.storage_behind_subscript(&target, positional, protocol)
+        {
+            let result = Self::delete_from_storage(&mut storage, idx)?;
+            self.stack.push(result);
+            return Ok(());
+        }
         // Note: We cannot distinguish Bag from BagHash or Set from SetHash
         // in the expression form (no variable metadata), so immutability
         // checks for Bag/Set are only in the named op path.
@@ -899,6 +929,30 @@ impl Interpreter {
         let result = Self::delete_from_container(&mut target, idx, "Any")?;
         self.stack.push(result);
         Ok(())
+    }
+
+    /// Delete from an `is Array` / `is Hash` instance's storage; an Array is
+    /// shortened past the last element left, as a plain one is.
+    // Cost: O(k + t), k = indices, t = trailing holes trimmed.
+    fn delete_from_storage(storage: &mut Value, idx: Value) -> Result<Value, RuntimeError> {
+        let indices: Vec<usize> = crate::vm::vm_storage_backed_instance::slice_keys(&idx)
+            .unwrap_or_else(|| vec![idx.clone()])
+            .iter()
+            .filter_map(|i| usize::try_from(crate::runtime::utils::to_int(i)).ok())
+            .collect();
+        let result = Self::delete_from_container(storage, idx, "Any")?;
+        storage.with_array_mut(|items, _| {
+            let array = crate::value::gc_data_mut(items);
+            let elems = array.items().len();
+            let initialized = array
+                .initialized
+                .get_or_insert_with(|| (0..elems).collect());
+            for i in &indices {
+                initialized.remove(i);
+            }
+            array.trim_trailing_holes();
+        });
+        Ok(result)
     }
 
     pub(crate) fn delete_from_container(

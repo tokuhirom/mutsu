@@ -828,6 +828,9 @@ impl Compiler {
         // does not inherit the suppression.
         let suppress_multidim_bind_ref = self.suppress_multidim_bind_ref_arg;
         self.suppress_multidim_bind_ref_arg = false;
+        if is_bind_target && self.compile_bind_to_anon_scalar(arg) {
+            return;
+        }
         if is_bind_target
             && self.compile_bind_through_ternary(arg, escaping, suppress_multidim_bind_ref)
         {

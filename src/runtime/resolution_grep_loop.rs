@@ -255,6 +255,11 @@ impl Interpreter {
                     .any(|pd| {
                         pd.sub_signature.is_some()
                             || pd.outer_sub_signature.is_some()
+                            // The binder checks the element.
+                            || pd.type_constraint.is_some()
+                            || pd.where_constraint.is_some()
+                            // `\a` is the element's own container.
+                            || pd.sigilless
                             // The binder makes the copy, as for `.map`.
                             || (data.params.len() == 1 && pd.traits.iter().any(|t| t == "copy"))
                     })
@@ -270,22 +275,30 @@ impl Interpreter {
                     // semantics); run inline, a `return False` escaped the
                     // enclosing routine (Test::Fuzz's type generator).
                     || super::resolution_map_grep::callback_is_routine(&data));
+            let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
             if needs_full_binding {
                 if let Some(feed) = feed.take() {
-                    list_items = feed.window(1);
+                    list_items = feed.window(arity);
                 }
                 let mut matched = Vec::new();
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 slot.take_first_phaser(!list_items.is_empty());
-                for (i, item) in list_items.iter().enumerate() {
-                    *consumed = consumed_base + i + 1;
+                for (i, chunk) in list_items.chunks(arity).enumerate() {
+                    let i = i * arity;
+                    *consumed = consumed_base + i + chunk.len();
+                    if chunk.len() < arity {
+                        return Err(RuntimeError::new(format!(
+                            "Too few positionals passed; expected {arity} arguments but got {}",
+                            chunk.len()
+                        )));
+                    }
                     let callable = Value::sub_value(data.clone());
                     let called =
                         if !data.assumed_positional.is_empty() || !data.assumed_named.is_empty() {
-                            self.vm_call_on_value(callable, vec![item.clone()], None)
+                            self.vm_call_on_value(callable, chunk.to_vec(), None)
                         } else {
-                            self.call_sub_value(callable, vec![item.clone()])
+                            self.call_sub_value(callable, chunk.to_vec())
                         };
                     // `next` skips the element, `last` stops the scan (as in the
                     // inline loop below), also in a destructuring block.
@@ -299,14 +312,22 @@ impl Interpreter {
                         }
                         Err(e) => return Err(e),
                     };
-                    if self.grep_predicate_verdict(&pred, item)? {
-                        result.push(item.clone());
+                    let keep = match chunk {
+                        [item] => self.grep_predicate_verdict(&pred, item)?,
+                        _ => self.eval_predicate_truthy(&pred),
+                    };
+                    if keep {
+                        result.push(match chunk {
+                            [item] if arity == 1 => item.clone(),
+                            _ => Value::array(chunk.to_vec()),
+                        });
                         matched.push(i);
                     }
                 }
-                return Ok((list_items, Some(matched)));
+                // A chunked grep has no one-to-one element/slot mapping.
+                let matched = (arity == 1).then_some(matched);
+                return Ok((list_items, matched));
             }
-            let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
             // Only the inline loop below reads a feed lazily, and only one
             // element per call; anything else greps the window a chunked pull
             // used to copy.

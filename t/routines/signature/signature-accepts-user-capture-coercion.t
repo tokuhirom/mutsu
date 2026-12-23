@@ -1,6 +1,6 @@
 use Test;
 
-plan 4;
+plan 10;
 
 # A class may override `Mu`'s default `.Capture` to control how it
 # destructures against a sub-signature parameter (e.g. Cro::HTTP::Body's
@@ -38,3 +38,14 @@ ok &handler.signature.ACCEPTS(\($plain)),
     "default Capture (no override) still destructures from public attributes";
 is &handler.($plain), "Hello, Ann Lee!",
     "default Capture binding still works for a class without an override";
+
+# What the capture holds is destructured whether it is a value or a variable.
+my $list = [1, 2];
+ok \($list) ~~ :(($a, $b)), 'a captured array is destructured';
+nok \($list) ~~ :(($a)), '... and its elements are counted';
+my $hash = {a => 1};
+ok \($hash) ~~ :((:$a)), 'a captured hash is destructured';
+my $pair = a => 1;
+ok \($pair) ~~ :((:$key, :$value)), 'a captured Pair has a key and a value';
+ok \((a => 1)) ~~ :((:$key, :$value)), '... as a Pair value has';
+nok \($pair) ~~ :((:$a)), '... and no part named after its key';

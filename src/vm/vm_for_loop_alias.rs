@@ -99,6 +99,15 @@ impl ForElementAlias {
         !matches!(self, Self::None)
     }
 
+    /// The `@` source whose elements the loop aliases by index.
+    // Cost: O(1).
+    pub(super) fn indexed_array(&self) -> Option<&Value> {
+        match self {
+            Self::ArrayIndex(_, array) => Some(array),
+            _ => None,
+        }
+    }
+
     /// Point a direct `@` source's plan at `detached`, the node holding the
     /// elements the loop started with after the body assigned the array
     /// wholesale (#22125, `vm_for_source_detach`).
