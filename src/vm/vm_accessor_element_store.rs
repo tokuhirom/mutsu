@@ -56,11 +56,8 @@ impl Interpreter {
         .into_iter();
         let mut assigned = Vec::with_capacity(keys.len());
         for key in keys {
-            let held = self.try_compiled_method_or_interpret(
-                object.clone(),
-                accessor,
-                vec![key.clone()],
-            )?;
+            let held =
+                self.try_compiled_method_or_interpret(object.clone(), accessor, vec![key.clone()])?;
             assigned
                 .push(self.assign_to_accessor_value(held, values.next().unwrap_or(Value::NIL))?);
         }
@@ -75,7 +72,11 @@ impl Interpreter {
     /// (no inherited native storage) with an `AT-KEY`/`AT-POS` and no
     /// `ASSIGN-KEY`/`ASSIGN-POS`.
     // Cost: O(m), m = classes in the MRO.
-    pub(crate) fn step_accessor(&mut self, target: &Value, is_positional: bool) -> Option<&'static str> {
+    pub(crate) fn step_accessor(
+        &mut self,
+        target: &Value,
+        is_positional: bool,
+    ) -> Option<&'static str> {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
@@ -108,7 +109,14 @@ impl Interpreter {
         }
         // Core classes that serve subscripts without a user method.
         const SUBSCRIPTED: &[&str] = &[
-            "Match", "Stash", "PseudoStash", "CArray", "Uni", "Pair", "Range", "Iterable",
+            "Match",
+            "Stash",
+            "PseudoStash",
+            "CArray",
+            "Uni",
+            "Pair",
+            "Range",
+            "Iterable",
         ];
         self.types.instance_is_plain_user_object(class)
             && !self

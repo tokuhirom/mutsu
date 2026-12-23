@@ -1402,7 +1402,8 @@ impl Compiler {
                     element_share: false,
                 },
             );
-            self.code.mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
+            self.code
+                .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
