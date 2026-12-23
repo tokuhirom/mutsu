@@ -136,9 +136,8 @@ impl Interpreter {
         name_idx: u32,
         trait_name_idx: u32,
         has_arg: bool,
-        slot: Option<u32>,
+        (slot, scope): (Option<u32>, crate::opcode::VarDeclScope),
         stashed_init: Option<Value>,
-        scope: crate::opcode::VarDeclScope,
     ) -> Result<(), RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let trait_name = crate::ast::unescape_user_trait(crate::vm::vm_value_helpers::const_str(

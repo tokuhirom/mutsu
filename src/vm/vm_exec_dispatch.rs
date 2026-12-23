@@ -7892,9 +7892,8 @@ impl Interpreter {
                         *name_idx,
                         *trait_name_idx,
                         *has_arg,
-                        *slot,
+                        (*slot, *scope),
                         raw_init,
-                        *scope,
                     )
                 })?;
                 *ip += 1;
