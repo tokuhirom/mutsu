@@ -118,6 +118,11 @@ impl Interpreter {
             }
             return Ok(val);
         };
+        let val = if c.ty.ends_with(')') && !val.is_nil() {
+            self.try_coerce_value_for_constraint(&c.ty, val)?
+        } else {
+            val
+        };
         // Type-check before narrowing: a user `subset int8 of Int where ...`
         // shares its name with a native width, and wrapping first would turn
         // an out-of-range value into an in-range one that then passes (the

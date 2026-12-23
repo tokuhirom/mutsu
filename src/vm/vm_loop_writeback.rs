@@ -14,9 +14,9 @@ impl Interpreter {
         pointy_param: &Option<String>,
         captured_pointy_value: Option<Value>,
         pointy_entry_value: Option<&Value>,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let Some(source) = source else {
-            return;
+            return Ok(());
         };
         // A whole-container (`@`/`%`) topic without a pointy param writes back
         // through this function; a plain scalar topic (`given $x {...}`)
@@ -27,7 +27,7 @@ impl Interpreter {
         // `$_`, so it never goes through that live path and genuinely needs
         // this deferred writeback — do not gate it out by sigil.
         if !source.starts_with('@') && !source.starts_with('%') && pointy_param.is_none() {
-            return;
+            return Ok(());
         }
         // §1.4: with shadow slots active, target the compile-time-baked slot —
         // the by-name `position` search resolves a shadowed source to the OUTER
@@ -50,7 +50,7 @@ impl Interpreter {
             None => self.env().get("_").cloned(),
         };
         let Some(current) = current else {
-            return;
+            return Ok(());
         };
         // A scalar pointy param left at its entry value was never written:
         // the source keeps whatever it holds now, including a `:=` rebind
@@ -58,15 +58,49 @@ impl Interpreter {
         if let Some(entry) = pointy_entry_value
             && loop_var_unchanged(&current, entry)
         {
-            return;
+            return Ok(());
         }
         if let Some(orig) = self.get_env_with_main_alias(source)
             && loop_var_unchanged(&current, &orig)
         {
-            return;
+            return Ok(());
+        }
+        if !source.starts_with(['@', '%']) {
+            self.check_topic_source_type(source, &current)?;
         }
         self.set_env_with_main_alias(source, current.clone());
         self.write_local_slot_or_name(code, eff_slot, source, current);
+        Ok(())
+    }
+
+    /// Assign the final value of a pointy parameter to the element whose own
+    /// container `cell` the topicalizer was given (`given %h<a> -> $v is rw`).
+    // Cost: O(1), plus the walk of a deferred element's path.
+    pub(super) fn write_back_element_cell(
+        &mut self,
+        cell: &Value,
+        captured: Option<Value>,
+        entry: Option<&Value>,
+    ) -> Result<(), RuntimeError> {
+        let Some(current) = captured else {
+            return Ok(());
+        };
+        if entry.is_some_and(|entry| loop_var_unchanged(&current, entry)) {
+            return Ok(());
+        }
+        let current = current.into_deref();
+        match cell.view() {
+            ValueView::ContainerRef(cell) => {
+                let checked = self.coerce_container_cell_store(&cell, current)?;
+                Value::store_through_cell(&cell, &checked);
+            }
+            _ => {
+                if let Some(terminal) = self.entry_terminal(cell)? {
+                    self.materialize_entry_cell(&terminal, current)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Write the final `$_` back to an lvalue container element (`given %h<k>`

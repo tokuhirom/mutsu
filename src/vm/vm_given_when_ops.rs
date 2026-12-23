@@ -99,6 +99,8 @@ impl Interpreter {
         // `topic_source_var` (that is for whole-variable writeback).
         let element_source = saved_element_source;
         self.note_element_topic(&topic, element_source.as_ref());
+        // A topic that is the element's own container needs no writeback.
+        let element_cell = self.topic_state.element_topic_cell.take();
         // A sigilless lexical is parsed as a bareword, so the compiler cannot
         // know whether its runtime binding is a writable container or a value.
         // Only a successfully captured source cell makes its topic writable.
@@ -165,6 +167,7 @@ impl Interpreter {
         } else {
             None
         };
+        let topic = element_cell.clone().unwrap_or(topic);
         // When `$_` already occupies a local slot (a `sub f ($_) {...}` parameter
         // or a `my $_`), the body reads and writes that slot — it is the
         // authoritative half under the (B) per-store env-write gate, and the env
@@ -304,8 +307,17 @@ impl Interpreter {
             if let Some(saved) = saved_topic_readonly {
                 this.lexicals.restore_topic_readonly(saved);
             }
+            let mut written = Ok(());
             if write_back {
-                if let Some(src) = &element_source {
+                if let Some(cell) = &element_cell {
+                    if pointy_param.is_some() {
+                        written = this.write_back_element_cell(
+                            cell,
+                            captured,
+                            pointy_entry_value.as_ref(),
+                        );
+                    }
+                } else if let Some(src) = &element_source {
                     this.write_back_element_source(
                         code,
                         src,
@@ -315,7 +327,7 @@ impl Interpreter {
                         (src.0 == "_").then_some(saved_topic.as_ref()).flatten(),
                     );
                 } else {
-                    this.write_back_given_topic(
+                    written = this.write_back_given_topic(
                         code,
                         &container_binding,
                         container_source_slot,
@@ -382,6 +394,7 @@ impl Interpreter {
             // dropped the mutation (a non-element `given @a -> @p` after a
             // `given %h<k>` would not propagate `@p.push`).
             this.topic_state.element_source = None;
+            written
         };
 
         // A lazy-gather pull that suspended inside the body re-enters here
@@ -411,7 +424,7 @@ impl Interpreter {
                     // (mirroring `exec_do_given_expr_op`), so statement-position
                     // compilers can pair it with an unconditional `Pop`.
                     self.stack.push(e.return_value.unwrap_or(Value::NIL));
-                    restore(self, true);
+                    restore(self, true)?;
                     *ip = end;
                     return Ok(());
                 }
@@ -424,7 +437,7 @@ impl Interpreter {
                         .unwrap_or(Value::NIL);
                     match self.park_clause_gather_suspend(code, given_ip, end, e, stack_base) {
                         Ok(e) => {
-                            restore(self, false);
+                            restore(self, false)?;
                             // The re-entered op pops its topic again: give it
                             // back the one the suspended body was using.
                             self.stack.push(topic);
@@ -435,7 +448,7 @@ impl Interpreter {
                 } else {
                     e
                 };
-                restore(self, false);
+                restore(self, false)?;
                 return Err(e);
             }
             if self.topic_state.when_matched() || self.control.is_halted() {
@@ -452,7 +465,7 @@ impl Interpreter {
         self.stack.truncate(stack_base);
         self.stack.push(last);
 
-        restore(self, true);
+        restore(self, true)?;
         *ip = end;
         Ok(())
     }
@@ -487,6 +500,8 @@ impl Interpreter {
         // so it is cleared (not restored) once consumed.
         let element_source = self.topic_state.element_source.take();
         let element_orig = element_source.is_some().then(|| topic.clone());
+        let element_cell = self.topic_state.element_topic_cell.take();
+        let binds_element = element_cell.is_some();
         // Consume the topic's `TagContainerRef` signal (emitted right before this
         // op by `do given @c`). It must NOT survive into the body: a nested
         // `for @c[$slice] { }` — whose slice iterable emits no source tag of its
@@ -545,6 +560,7 @@ impl Interpreter {
         } else {
             topic
         };
+        let topic = element_cell.unwrap_or(topic);
         if let Some(slot) = topic_local_slot {
             self.locals[slot] = topic.clone();
         }
@@ -606,6 +622,7 @@ impl Interpreter {
         }
 
         if let Some(src) = &element_source
+            && !binds_element
             && !self.topic_state.given_topic_rebound
         {
             self.write_back_element_source(
