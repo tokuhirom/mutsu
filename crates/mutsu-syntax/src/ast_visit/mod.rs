@@ -202,6 +202,7 @@ pub fn walk_param<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, p: &'ast ParamDef) {
         is_invocant: _,
         implicit_invocant: _,
         does_target: _,
+        elems_exposed: _,
         shape_constraints,
         block_param: _,
         code: _,

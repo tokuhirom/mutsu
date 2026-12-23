@@ -261,12 +261,11 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
 /// a `List` (`($x, $y).map(&f)`) is writable, a bare one is not (#16949).
 // Cost: O(1).
 pub(crate) fn set_loop_topic_readonly(vm: &mut Interpreter, immutable_topic: bool, per_element: bool) {
+    let topic = vm.env().get_sym(crate::symbol::wk::topic());
     let immutable_topic = immutable_topic
-        || (per_element
-            && !vm
-                .env()
-                .get_sym(crate::symbol::wk::topic())
-                .is_some_and(|v| v.is_container_ref()));
+        || (per_element && !topic.is_some_and(|v| v.is_container_ref()))
+        || (crate::value::readonly_cells_possible()
+            && topic.is_some_and(Value::is_immutable_element));
     if immutable_topic {
         vm.lexicals.mark_readonly_sym_with(
             crate::symbol::wk::topic(),

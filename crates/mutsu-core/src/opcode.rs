@@ -1171,8 +1171,11 @@ impl StaticArgTypes {
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
     const OWED_ARG_RESULT: u32 = 1 << 30;
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
-    const FACT_BITS: u32 =
-        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER;
+    const BARE_ARGS: u32 = 1 << 28;
+    const FACT_BITS: u32 = Self::VALUE_ONLY_RESULT
+        | Self::OWED_ARG_RESULT
+        | Self::OWED_ARG_CONSUMER
+        | Self::BARE_ARGS;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1247,6 +1250,19 @@ impl StaticArgTypes {
     // Cost: O(1).
     pub fn with_owed_arg_consumer(self) -> Self {
         Self(self.0 | Self::OWED_ARG_CONSUMER)
+    }
+
+    /// The same facts, with the site marked as one that passes only values
+    /// without a container, none of them an `Iterable` (`f(1, $x + 1)`): a
+    /// `*@x` of the callee then holds the bare values (#23118).
+    // Cost: O(1).
+    pub fn with_bare_args(self) -> Self {
+        Self(self.0 | Self::BARE_ARGS)
+    }
+
+    // Cost: O(1).
+    pub fn bare_args(self) -> bool {
+        self.0 & Self::BARE_ARGS != 0
     }
 
     // Cost: O(1).
@@ -6393,6 +6409,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),

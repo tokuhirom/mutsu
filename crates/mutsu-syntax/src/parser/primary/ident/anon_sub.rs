@@ -6,6 +6,7 @@ use crate::parser::primary::misc::parse_block_body_routine_with_params;
 pub fn invocant_param_def() -> crate::ast::ParamDef {
     crate::ast::ParamDef {
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),

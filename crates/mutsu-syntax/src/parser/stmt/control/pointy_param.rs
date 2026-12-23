@@ -202,6 +202,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),
@@ -294,6 +295,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),
@@ -337,6 +339,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 ParamDef {
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
+                    elems_exposed: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
                     trait_host: Default::default(),
@@ -378,6 +381,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 ParamDef {
                     implicit_invocant: Default::default(),
                     does_target: Default::default(),
+                    elems_exposed: Default::default(),
                     target: Default::default(),
                     spans: Default::default(),
                     trait_host: Default::default(),
@@ -418,6 +422,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),
@@ -494,6 +499,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             ParamDef {
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 spans: Default::default(),
                 trait_host: Default::default(),
@@ -669,6 +675,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         ParamDef {
             implicit_invocant: Default::default(),
             does_target: Default::default(),
+            elems_exposed: Default::default(),
             target: Default::default(),
             spans: Default::default(),
             trait_host: Default::default(),

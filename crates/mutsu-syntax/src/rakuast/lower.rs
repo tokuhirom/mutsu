@@ -2167,6 +2167,7 @@ fn lower_method(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFail
     super::routine_source::retain(names, node, &mut body)?;
     let handles = super::routine_source::handle_specs(&body).ok_or_else(|| unsupported(node))?;
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     // The routine a slang's action worked on at parse time is the method the
     // class installs (ADR-19903).
     if let Some(stand_in) = crate::rakuast::model_hooks::minted_stand_in(node) {
@@ -2750,6 +2751,7 @@ pub(super) fn positional_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
         type_capture: None,
@@ -2844,6 +2846,7 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, P
         crate::ast::RoutineDeclarator::Method
     };
     crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     let mut literal = match declared {
         Some((type_constraint, alias, default)) => crate::parser::anon_method_expr_declared(
             type_constraint,
@@ -4933,6 +4936,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             )?;
             super::routine_source::retain(names, node, &mut body)?;
             crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
+            crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
             let doc = super::declarator_docs::slot(node);
             if params.is_empty() && return_type.is_none() && custom_traits.is_empty() {
                 return Ok(Expr::AnonSub {

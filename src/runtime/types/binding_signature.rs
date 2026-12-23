@@ -165,6 +165,9 @@ pub(crate) struct CalleeArgsUsage {
     pub(crate) skip_constraint_recheck: bool,
     /// Where the bind reads the caller's argument-source names from.
     pub(crate) arg_sources: ArgSourcesFrom,
+    /// The call passes only values without a container
+    /// ([`StaticCallSite::bare_args`](crate::runtime::StaticCallSite)).
+    pub(crate) bare_args: bool,
 }
 
 /// Where a bind reads the caller's argument-source names (the variable each
@@ -199,6 +202,8 @@ struct FunctionBindingOptions<'a> {
     skip_constraint_recheck: bool,
     /// See [`CalleeArgsUsage::arg_sources`].
     arg_sources: ArgSourcesFrom,
+    /// See [`CalleeArgsUsage::bare_args`].
+    bare_args: bool,
 }
 
 
@@ -1012,6 +1017,7 @@ impl Interpreter {
                 caller_topic_readonly: false,
                 skip_constraint_recheck: false,
                 arg_sources: ArgSourcesFrom::Pending,
+                bare_args: false,
             },
             &[],
             &[],
@@ -1050,6 +1056,7 @@ impl Interpreter {
             caller_topic_readonly,
             skip_constraint_recheck,
             arg_sources,
+            bare_args,
         } = usage;
         self.bind_function_args_values_inner(
             param_defs,
@@ -1065,6 +1072,7 @@ impl Interpreter {
                 caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources,
+                bare_args,
             },
         )
     }
@@ -1118,6 +1126,7 @@ impl Interpreter {
                 caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources: ArgSourcesFrom::Pending,
+                bare_args: false,
             },
         )
     }
@@ -1165,6 +1174,7 @@ impl Interpreter {
             skip_constraint_recheck,
             caller_topic_readonly,
             arg_sources: arg_sources_from,
+            bare_args,
         } = options;
         let owns_args_array = !is_block
             || reads_args_array != Some(false)
@@ -2610,6 +2620,15 @@ impl Interpreter {
                             items.into_iter().map(Value::into_deref).collect(),
                             &lazy_slots,
                             true,
+                        )
+                    } else if bare_args && pd.elems_exposed {
+                        // No argument has a container, and the body may
+                        // observe that (#23118).
+                        Value::real_array(
+                            items
+                                .into_iter()
+                                .map(|v| Value::bound_element(self.slurpy_item(v)))
+                                .collect(),
                         )
                     } else {
                         Value::real_array(items.into_iter().map(|v| self.slurpy_item(v)).collect())

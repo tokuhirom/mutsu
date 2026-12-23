@@ -898,6 +898,7 @@ impl Interpreter {
                             caller_topic_readonly: false,
                             skip_constraint_recheck: constraints_verified,
                             arg_sources: crate::runtime::types::ArgSourcesFrom::Pending,
+                            bare_args: false,
                         },
                         &param_name_syms.param_defs,
                         &param_name_syms.params
