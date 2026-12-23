@@ -1450,7 +1450,10 @@ impl Compiler {
             // compile that proven execution shape and keep the annotation
             // available to the RakuAST converter.
             Expr::CompoundAssign {
-                target, expanded, ..
+                target,
+                op,
+                expanded,
+                ..
             } => {
                 // `$.attr OP= v` is a read-modify-write through the public
                 // accessor, which raku itemizes -- a non-`rw` scalar accessor
@@ -1459,7 +1462,16 @@ impl Compiler {
                 self.dot_twigil_rmw_assign =
                     matches!(target.as_ref(), Expr::Var(n) if Self::is_dot_twigil_scalar(n));
                 self.compound_assign_target = true;
+                let start = self.code.ops.len();
                 self.compile_expr(expanded);
+                let hyper_method = op == ".="
+                    && matches!(expanded.as_ref(), Expr::AssignExpr { expr, .. }
+                        if matches!(expr.as_ref(), Expr::HyperMethodCall { .. }));
+                if hyper_method {
+                    self.code.mark_hyper_method_store(start);
+                } else {
+                    self.code.mark_compound_store(start);
+                }
                 self.dot_twigil_rmw_assign = false;
                 self.compound_assign_target = false;
             }
@@ -1904,7 +1916,13 @@ impl Compiler {
                 is_positional,
                 spelling,
             } => {
+                let start = self.code.ops.len();
                 self.compile_expr_index_assign(target, index, value, *is_positional, *spelling);
+                // A subscript held in a temporary is a compound assignment's
+                // (`@a[f()] += 1`, `@a[0] .= succ`).
+                if matches!(index.as_ref(), Expr::Var(name) if name.starts_with("__mutsu_idx_")) {
+                    self.code.mark_compound_store(start);
+                }
             }
             // Multi-dimensional index assignment: @a[$x;$y;$z] = value
             Expr::MultiDimIndexAssign {
