@@ -97,7 +97,7 @@ impl Interpreter {
             // multi-key for `$d := %k<p><q>`) and install the shared cell at
             // the terminal entry so the bound var and the hash entry alias
             // bidirectionally afterwards.
-            let Some(terminal) = token.hash_entry_terminal() else {
+            let Some(terminal) = self.entry_terminal(&token)? else {
                 return Ok(false);
             };
             self.materialize_entry_cell(&terminal, val)?
