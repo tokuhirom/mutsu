@@ -308,10 +308,11 @@ impl Interpreter {
             stmts,
             crate::rakuast::frontend::eval_scope(world, Vec::new(), Vec::new(), op_names),
         )
-        .expect("a name-free expression converts to RakuAST");
+        .map(|lowered| format!("{lowered:?}"));
+        // A refused conversion (`None`) fails the comparison too.
         assert_eq!(
-            format!("{stmts:?}"),
-            format!("{lowered:?}"),
+            Some(format!("{stmts:?}")),
+            lowered.ok(),
             "the EVAL expression lane compiles other statements than RakuAST lowers to"
         );
     }
