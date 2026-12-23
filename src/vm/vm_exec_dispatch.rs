@@ -7081,7 +7081,12 @@ impl Interpreter {
                 var_name_idx,
                 has_explicit_initializer,
                 smiley_from_pragma,
+                nil_takes_default,
             ) => {
+                if *nil_takes_default && self.stack.last().is_some_and(Value::is_nil) {
+                    *ip += 1;
+                    return Ok(());
+                }
                 self.sync_source_line(code, *ip);
                 // The statement-form declaration store follows its check
                 // directly; an expression-form one has a `Dup` in between.

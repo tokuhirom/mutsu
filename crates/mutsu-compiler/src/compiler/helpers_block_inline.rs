@@ -683,6 +683,7 @@ impl Compiler {
                                         Some(var_name_idx),
                                         true,
                                         false,
+                                        false,
                                     ));
                                 }
                             }

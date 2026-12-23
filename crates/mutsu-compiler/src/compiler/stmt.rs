@@ -1940,11 +1940,18 @@ impl Compiler {
                 // and the element-wise check here would test the Array itself
                 // against `Int`.
                 let is_array_bind = bind_vardecl && name.starts_with('@');
+                // Without an initializer the value is the default itself. A
+                // literal one that does not fit is reported by the trait loop
+                // below, as `X::Parameter::Default::TypeCheck`.
                 let mut deferred_bind_type_check = None;
                 if let Some(tc) = type_constraint
                     && !is_hash
                     && !is_array_bind
-                    && !defer_type_constraint
+                    && !marks.begin_static_definite
+                    && !(!has_explicit_initializer
+                        && !tc.contains('(')
+                        && matches!(expr, Expr::Literal(_))
+                        && matches!(default_trait_expr, Some(Expr::Literal(_))))
                     && !(has_explicit_initializer
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                         && !is_native_type)
@@ -1992,6 +1999,10 @@ impl Compiler {
                             Some(var_name_idx),
                             has_explicit_initializer,
                             smiley_from_pragma,
+                            // `my Int $x is default(3) = f()`: a `Nil` is no
+                            // value to check, the trait applied after the
+                            // store replaces it with the default (#23282).
+                            has_default_trait,
                         ));
                     }
                 }
