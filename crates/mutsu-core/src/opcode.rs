@@ -5095,9 +5095,13 @@ pub enum OpCode {
     /// read eagerly. The compiler stores the top value (the mutated left
     /// value) back into the lvalue, which leaves the result `Seq` as the
     /// expression's value.
+    ///
+    /// `right_outer`: the operands were written the other way round (`@b XR-=
+    /// @a`), so `X` walks the right one slowest.
     MetaOpAssign {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
+        right_outer: bool,
     },
     /// Settle the left side of an element-wise assignment that is not a plain
     /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,

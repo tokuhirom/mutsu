@@ -102,6 +102,19 @@ fn str_numeric_pair_failure(l: &Value, r: &Value) -> Option<Value> {
         .or_else(|| crate::runtime::utils::str_numeric_operand_failure(r))
 }
 
+/// The operand whose own `.Numeric` came back a `Failure` (`"a".IO`, a `Cool`
+/// that numifies its string): it is the operator's answer, as a non-numeric
+/// `Str` operand's is.
+// Cost: O(1) for operands that are not objects.
+pub(super) fn failure_operand(l: &Value, r: &Value) -> Option<Value> {
+    [l, r]
+        .into_iter()
+        .find(|v| {
+            matches!(v.view(), ValueView::Instance { .. }) && Interpreter::is_failure_value(v)
+        })
+        .cloned()
+}
+
 pub(super) fn value_to_f64(v: &Value) -> f64 {
     runtime::to_float_value(v).unwrap_or(0.0)
 }
@@ -445,7 +458,11 @@ impl Interpreter {
             let r = baggy_total(r);
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
+            crate::runtime::refuse_pair_operands("Numeric", &l, &r)?;
             let (l, r) = vm.coerce_numeric_bridge_pair(l, r)?;
+            if let Some(failure) = failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             // rakudo's last-resort candidate is `multi infix:<==>(Any \a, Any
             // \b) { a.Numeric == b.Numeric }`, so two objects the bridge left
             // alone still compare by their `.Numeric`. The bridge only numifies
@@ -650,7 +667,11 @@ impl Interpreter {
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
+            crate::runtime::refuse_pair_operands("Real", &l, &r)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
+            if let Some(failure) = failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             Interpreter::compare(l, r, |o| o < 0)
         })
     }
@@ -698,7 +719,11 @@ impl Interpreter {
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
+            crate::runtime::refuse_pair_operands("Real", &l, &r)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
+            if let Some(failure) = failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             Interpreter::compare(l, r, |o| o <= 0)
         })
     }
@@ -746,7 +771,11 @@ impl Interpreter {
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
+            crate::runtime::refuse_pair_operands("Real", &l, &r)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
+            if let Some(failure) = failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             Interpreter::compare(l, r, |o| o > 0)
         })
     }
@@ -794,7 +823,11 @@ impl Interpreter {
             }
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
+            crate::runtime::refuse_pair_operands("Real", &l, &r)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
+            if let Some(failure) = failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             Interpreter::compare(l, r, |o| o >= 0)
         })
     }
@@ -846,6 +879,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        crate::runtime::refuse_pair_operands("Numeric", &left, &right)?;
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         let tolerance = loan_env!(self, current_tolerance());
         // Extract Complex components, treating Real as Complex with im=0

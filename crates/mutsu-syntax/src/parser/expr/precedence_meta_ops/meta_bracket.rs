@@ -305,8 +305,8 @@ const LOOSER_THAN_ASSIGNMENT: &[&str] =
 /// `=` itself: "Cannot reverse the args of = because assignment operator
 /// operators are too fiddly" (`roast/S03-metaops/reverse.t`, which matches
 /// `.meta` / `.operator` / `.reason`). Verified against
-/// `raku -e 'my $a; $a R[and]= 42'` and its `Z`/`X`/`S` and
-/// `or`/`xor`/`orelse`/`,` variants; the tighter `R[+]= 42` really does
+/// `raku -e 'my $a; $a R[and]= 42'` and its `S` and `or`/`xor`/`orelse`/`,`
+/// variants (`Z` and `X` do compose); the tighter `R[+]= 42` really does
 /// compose and must keep parsing.
 ///
 /// What follows the `=` does not matter — rakudo raises this for `R[and]== 42`
@@ -320,7 +320,12 @@ pub fn cannot_meta_loose_bracket_assign_error(
         return None;
     }
     let end = find_matching_bracket(r)?;
-    if !LOOSER_THAN_ASSIGNMENT.contains(&r[1..end].trim()) {
+    let base = r[1..end].trim();
+    if !LOOSER_THAN_ASSIGNMENT.contains(&base) {
+        return None;
+    }
+    // `@a X[and]= 42` crosses with the assignment `and=`.
+    if input.starts_with(['X', 'Z']) && base != "," {
         return None;
     }
     if !r[end + 1..].starts_with('=') {

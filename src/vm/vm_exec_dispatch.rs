@@ -7105,9 +7105,13 @@ impl Interpreter {
             }
 
             // Cost: `X` O(e_l * e_r), `Z` O(e_l + e_r) inner-op applications, e = elements of each operand (both copied).
-            OpCode::MetaOpAssign { meta, op } => {
+            OpCode::MetaOpAssign {
+                meta,
+                op,
+                right_outer,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_meta_op_assign(*meta, *op)?;
+                self.exec_meta_op_assign(*meta, *op, *right_outer)?;
                 *ip += 1;
             }
 

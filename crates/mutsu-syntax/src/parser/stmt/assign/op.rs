@@ -38,6 +38,10 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
             return Some((stripped, op));
         }
     }
+    // `$a RR+= 2`: reversed twice is not reversed.
+    if let Some(rest) = input.strip_prefix("RR") {
+        return parse_compound_assign_op(rest);
+    }
     for op in COMPOUND_ASSIGN_OPS {
         if let Some(stripped) = input.strip_prefix(op.symbol()) {
             return Some((stripped, *op));
@@ -127,6 +131,22 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     None
 }
 
+/// `[OP]=` at the start of `input`: the rest and the infix, for an infix that
+/// a metaoperator can assign with. `[,]=` is refused by the caller's
+/// diagnostic, and `[+=]=` is no operator.
+// Cost: O(n), n = length of the bracketed text.
+fn parse_bracketed_assign_base(input: &str) -> Option<(&str, String)> {
+    let inner = input.strip_prefix('[')?;
+    let end = super::bracket::find_matching_bracket(input)?;
+    let rest = input[end + 1..].strip_prefix('=')?;
+    if rest.starts_with(['=', '>']) {
+        return None;
+    }
+    let op = super::bracket::flatten_bracket_op(&inner[..end - 1]);
+    let assigns = COMPOUND_ASSIGN_OPS.iter().any(|known| known.symbol() == op);
+    (!assigns && !op.is_empty() && op != "," && op != "=").then_some((rest, op))
+}
+
 pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, String)> {
     let (meta, after_meta) = if let Some(rest) = input.strip_prefix('R') {
         ("R", rest)
@@ -145,6 +165,31 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
             .is_none_or(|op| op.len() <= 1)
     {
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
+    }
+    if meta != "R" {
+        // `(5, 6) ZR-= @a`: the reversed assignment writes the right operand.
+        // The spelling keeps the `R` (`ZR=` is the bare `R`).
+        if let Some(reversed) = after_meta.strip_prefix('R') {
+            if let Some((rest, op)) = parse_bracketed_assign_base(reversed) {
+                return Some((rest, meta.to_string(), format!("R{op}")));
+            }
+            if let Some((rest, inner, op)) = parse_meta_compound_assign_op(after_meta)
+                && inner == "R"
+            {
+                let op = if op == "=" { "" } else { op.as_str() };
+                return Some((rest, meta.to_string(), format!("R{op}")));
+            }
+        }
+        // `@a X[+]= 1`, `@a Z[and]= 1, 2`. An operator reversed inside the
+        // brackets keeps them: `Z[R-]=` writes the left operand.
+        if let Some((rest, op)) = parse_bracketed_assign_base(after_meta) {
+            let op = if op.starts_with('R') {
+                format!("[{op}]")
+            } else {
+                op
+            };
+            return Some((rest, meta.to_string(), op));
+        }
     }
     // `$x R♥= 2`: a user-declared symbol infix under the meta (#22962).
     if let Some((symbol, len)) =

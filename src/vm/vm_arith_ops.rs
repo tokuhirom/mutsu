@@ -858,6 +858,7 @@ impl Interpreter {
         // the note in `coerce_numeric_bridge_pair_strict`).
         crate::runtime::require_numeric_candidate(&val)?;
         let val = self.coerce_numeric_bridge_value(val)?;
+        crate::vm::vm_var_ops::throw_if_failure(&val)?;
         self.stack.push(crate::builtins::arith_negate(val)?);
         Ok(())
     }
@@ -877,7 +878,9 @@ impl Interpreter {
                 re, im, "Int", &val,
             ));
         }
+        crate::runtime::require_numeric_candidate(&val)?;
         let val = self.coerce_numeric_bridge_value(val)?;
+        crate::vm::vm_var_ops::throw_if_failure(&val)?;
         self.stack.push(crate::builtins::int_bitneg(&val));
         Ok(())
     }

@@ -247,6 +247,7 @@ impl Interpreter {
         &mut self,
         meta: MetaKind,
         op: Symbol,
+        right_outer: bool,
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
@@ -258,21 +259,28 @@ impl Interpreter {
         // `X=` / `Z=`: each pair stores the right value itself.
         let plain = base_op.is_empty();
 
-        // A scalar left operand (`$a X[+=] @b`) folds into a single cell; a
-        // list-like left (`@a`) keeps its per-element cells.
-        let left_is_listy = matches!(
-            left.view(),
-            ValueView::Array(..)
-                | ValueView::Seq(_)
-                | ValueView::Slip(_)
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-                | ValueView::LazyList(_)
-        );
-        let mut left_cells = runtime::value_to_list(&left);
+        // A scalar left operand (`$a X[+=] @b`), one that holds an array
+        // included, folds into a single cell; a list-like left (`@a`) keeps its
+        // per-element cells.
+        let left_is_item = matches!(left.view(), ValueView::Array(_, kind) if kind.is_itemized());
+        let left_is_listy = !left_is_item
+            && matches!(
+                left.view(),
+                ValueView::Array(..)
+                    | ValueView::Seq(_)
+                    | ValueView::Slip(_)
+                    | ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. }
+                    | ValueView::LazyList(_)
+            );
+        let mut left_cells = if left_is_item {
+            vec![left.clone()]
+        } else {
+            runtime::value_to_list(&left)
+        };
         let right_list = runtime::value_to_list(&right);
 
         // Per-op assignment results, in evaluation order.
@@ -280,16 +288,22 @@ impl Interpreter {
         if meta == MetaKind::Cross {
             // Cross: left index slowest, so all right values accumulate into the
             // first left cell before advancing to the next.
-            for cell in left_cells.iter_mut() {
-                for r in &right_list {
-                    let v = if plain {
-                        r.clone()
-                    } else {
-                        self.eval_infix_shape(op_shape.as_ref(), cell, r)?
-                    };
-                    *cell = v.clone();
-                    results.push(v);
-                }
+            // With `right_outer` the right values are walked slowest instead.
+            let (outer, inner) = if right_outer {
+                (right_list.len(), left_cells.len())
+            } else {
+                (left_cells.len(), right_list.len())
+            };
+            for (o, i) in (0..outer).flat_map(|o| (0..inner).map(move |i| (o, i))) {
+                let (l, r) = if right_outer { (i, o) } else { (o, i) };
+                let (cell, r) = (&mut left_cells[l], &right_list[r]);
+                let v = if plain {
+                    r.clone()
+                } else {
+                    self.eval_infix_shape(op_shape.as_ref(), cell, r)?
+                };
+                *cell = v.clone();
+                results.push(v);
             }
         } else {
             // Zip: element-wise up to the shorter length.

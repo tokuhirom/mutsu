@@ -269,12 +269,17 @@ impl Interpreter {
     // Cost: O(1) besides the `.Int` call.
     pub(crate) fn repeat_count_operand(&mut self, right: Value) -> Result<Value, RuntimeError> {
         if !matches!(right.view(), ValueView::Instance { .. }) {
+            crate::runtime::refuse_pair_operands("Int", &right, &right)?;
             return Ok(right);
         }
         let caller_code = self.current_code;
         let count = self.try_compiled_method_or_interpret(right, "Int", vec![]);
         self.reconcile_caller_after_internal_dispatch(caller_code);
-        count
+        let count = count?;
+        match self.failure_to_runtime_error_if_unhandled(&count) {
+            Some(err) => Err(err),
+            None => Ok(count),
+        }
     }
 
     pub(crate) fn call_repeat_infix(

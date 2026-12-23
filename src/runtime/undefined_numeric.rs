@@ -96,6 +96,17 @@ pub(crate) fn is_numeric_family(method: &str) -> bool {
     ) || BRIDGED.contains(&method)
 }
 
+/// Whether `value` is an `IO::Path` object, the one `Cool` built-in class whose
+/// number is that of its string.
+// Cost: O(1).
+#[inline]
+pub(crate) fn is_io_path(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Path")
+    )
+}
+
 fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
     RuntimeError::parameter_invalid_concreteness(owner, type_name, method, "self", true, true)
 }
@@ -469,6 +480,10 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if !target.is_package_value() {
+            // `"9".IO.sqrt`: a path has `Cool`'s numeric methods.
+            if is_io_path(target) && is_numeric_family(method) {
+                return Some(self.numify_defined_then_call(target, method, args));
+            }
             return None;
         }
         if is_conversion(method) && args.is_empty() {
@@ -500,6 +515,115 @@ impl Interpreter {
             return Some(Err(err));
         }
         Some(self.numify_then_call(target, method, args))
+    }
+
+    /// `NAME($x)` for a defined `$x` that is not a number: a `Cool` one (a
+    /// list, a hash, a path) counts as its `.Numeric`, and anything else is
+    /// refused by the routine's signature or by its `.Numeric` call. `None` for
+    /// a number, a string, and a user object that answers either name itself.
+    // Cost: O(1) for a number or a string; O(d) for a user object, d = its MRO
+    // depth, besides the `.Numeric` call.
+    fn numeric_sub_of_non_number(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let first = args[0].descalarize();
+        let is_cool = match first.view() {
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Bool(_)
+            | ValueView::Str(_) => {
+                // `atan2(1, a => 1)`: the second argument is a number as well.
+                let second = args.get(1).filter(|_| name == "atan2")?;
+                return crate::runtime::require_numeric_candidate(second)
+                    .err()
+                    .map(Err);
+            }
+            // A named argument, which no candidate takes, is all there is.
+            ValueView::Pair(..) if args.len() == 1 => {
+                return Some(Err(RuntimeError::new(
+                    "Too few positionals passed; expected 1 argument but got 0",
+                )));
+            }
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Hash(_)
+            | ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => true,
+            ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Sub(_)
+            | ValueView::WeakSub(_)
+            | ValueView::Routine { .. }
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..) => false,
+            ValueView::Instance { class_name, .. } => {
+                if is_io_path(first) {
+                    true
+                } else if self.type_matches_value("Numeric", first)
+                    || self.type_matches_value("Cool", first)
+                    || self.has_user_method_including_role(class_name.as_str(), "Numeric")
+                    || self.has_user_method_including_role(class_name.as_str(), name)
+                {
+                    return None;
+                } else {
+                    false
+                }
+            }
+            _ => return None,
+        };
+        if is_cool && !matches!(name, "exp" | "cis" | "conj" | "is-prime") {
+            return Some(self.numify_defined_then_call(first, name, &args[1..]));
+        }
+        let type_name = crate::value::types::what_type_name(first);
+        Some(Err(match name {
+            // Their catch-all candidate is `a.Numeric.NAME`.
+            "abs" | "atan2" | "floor" | "ceiling" => {
+                // A set or a bag does have a `.Numeric`.
+                if matches!(
+                    first.view(),
+                    ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+                ) {
+                    return Some(self.numify_defined_then_call(first, name, &args[1..]));
+                }
+                crate::runtime::numeric_no_match_error(&type_name)
+            }
+            "round" => RuntimeError::typed_msg(
+                "X::Coerce::Impossible",
+                format!(
+                    "Impossible coercion from '{type_name}' into 'Numeric': \
+                     no acceptable coercion method found"
+                ),
+            ),
+            "conj" => return None,
+            "is-prime" => make_method_not_found_error(name, &type_name, false),
+            _ => routine_no_match(name, args),
+        }))
+    }
+
+    /// `$x.Numeric.NAME(|args)`, where a `Failure` out of `.Numeric` throws.
+    // Cost: the two calls.
+    fn numify_defined_then_call(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let number = self.call_method_with_values(target.clone(), "Numeric", vec![])?;
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&number) {
+            return Err(err);
+        }
+        self.call_method_with_values(number, method, args.to_vec())
     }
 
     /// The routine form: `NAME(T)` for an undefined first argument. `None`
@@ -535,8 +659,11 @@ impl Interpreter {
         {
             return Some(Err(routine_no_match(name, args)));
         }
-        if !(is_nil || first.is_package_value()) || !is_numeric_family(name) {
+        if !is_numeric_family(name) {
             return None;
+        }
+        if !(is_nil || first.is_package_value()) {
+            return self.numeric_sub_of_non_number(name, args);
         }
         if matches!(name, "conj") {
             return None;

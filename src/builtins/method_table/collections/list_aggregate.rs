@@ -246,7 +246,8 @@ fn is_undefined_addend(value: &Value) -> bool {
     undefined(value) || (value.is_container_ref() && undefined(&value.deref_container()))
 }
 
-/// Whether summing the array or list `target` adds an undefined value. An
+/// Whether summing the array or list `target` adds a value that the
+/// interpreter numifies: an undefined one or a path. An
 /// element that was never assigned (`my @a; @a[2] = 1`) is skipped without a
 /// warning, as in rakudo, and so is any slot of a shaped array.
 // Cost: O(e), e = elements.
@@ -256,11 +257,12 @@ pub(crate) fn has_undefined_addend(target: &Value) -> bool {
     };
     items.shape.is_none()
         && items.iter().enumerate().any(|(i, v)| {
-            is_undefined_addend(v)
-                && items
-                    .initialized
-                    .as_ref()
-                    .is_none_or(|assigned| assigned.contains(&i))
+            crate::runtime::undefined_numeric::is_io_path(v)
+                || is_undefined_addend(v)
+                    && items
+                        .initialized
+                        .as_ref()
+                        .is_none_or(|assigned| assigned.contains(&i))
         })
 }
 

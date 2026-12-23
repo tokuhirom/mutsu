@@ -121,11 +121,42 @@ impl Interpreter {
                 ));
             }
         }
+        let method = match op {
+            "%%" | "mod" => "Real",
+            "div" => "Int",
+            _ => "Numeric",
+        };
+        for operand in [&left, &right] {
+            // Code and Pairs have no such coercion, never a silent 0.
+            if crate::runtime::require_numeric_candidate(operand).is_err() {
+                return Err(crate::runtime::utils::mu_coercion_no_match_error(
+                    method,
+                    crate::runtime::utils::value_type_name(operand),
+                ));
+            }
+        }
+        let (left, right) = (
+            self.numify_path_operand(left)?,
+            self.numify_path_operand(right)?,
+        );
         if !is_undefined_operand(&left) && !is_undefined_operand(&right) {
             return Ok((left, right));
         }
         let names = self.numeric_operand_var_names();
         self.numify_undefined_operands(op, left, right, names)
+    }
+
+    /// An `IO::Path` is `Cool`: as an operand it is the number its string
+    /// spells, or the error of a string that spells none. Any other value is
+    /// handed back.
+    // Cost: O(1) for another value, else O(n), n = the path's length.
+    fn numify_path_operand(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if !crate::runtime::undefined_numeric::is_io_path(&value) {
+            return Ok(value);
+        }
+        let number = self.call_method_with_values(value, "Numeric", vec![])?;
+        crate::vm::vm_var_ops::throw_if_failure(&number)?;
+        Ok(number)
     }
 
     /// The number an undefined `value` counts as: the warning, or a user
@@ -248,10 +279,21 @@ impl Interpreter {
         } else if !target.is_seq_value() {
             return None;
         }
-        let items = crate::runtime::utils::value_to_list_for_receiver(target);
-        if !items
-            .iter()
-            .any(|v| is_undefined_operand(&v.deref_container()))
+        let mut items = crate::runtime::utils::value_to_list_for_receiver(target);
+        let mut has_path = false;
+        for item in &mut items {
+            if crate::runtime::undefined_numeric::is_io_path(item) {
+                has_path = true;
+                match self.numify_path_operand(item.clone()) {
+                    Ok(number) => *item = number,
+                    Err(err) => return Some(Err(err)),
+                }
+            }
+        }
+        if !has_path
+            && !items
+                .iter()
+                .any(|v| is_undefined_operand(&v.deref_container()))
         {
             return None;
         }

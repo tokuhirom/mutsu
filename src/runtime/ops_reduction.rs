@@ -277,7 +277,8 @@ impl Interpreter {
                 let rt = right.truthy();
                 if lt && !rt {
                     Ok(left.clone())
-                } else if !lt && rt {
+                } else if !lt {
+                    // Of two false values the last one is the answer.
                     Ok(right.clone())
                 } else {
                     Ok(Value::NIL)

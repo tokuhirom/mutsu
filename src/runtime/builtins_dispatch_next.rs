@@ -377,6 +377,8 @@ impl Interpreter {
                     | ValueView::Sub(_)
                     | ValueView::WeakSub(_)
                     | ValueView::Routine { .. }
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
                     | ValueView::Whatever
                     | ValueView::HyperWhatever
             )

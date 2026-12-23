@@ -53,8 +53,8 @@ pub(crate) fn enum_not_instantiable_error(name: &str) -> RuntimeError {
 /// `Err` when `value` has no `.Numeric` candidate at all and would otherwise
 /// silently numify to a wrong default: a bare `Whatever`/`HyperWhatever` held
 /// in a variable (a curried `WhateverCode` is built at parse time and never
-/// reaches here as itself) and a bare `Sub`/`Block`/`Method`/... (#9791). Every
-/// other operand — including an `Instance`, whose own `.Numeric`/`.Bridge`
+/// reaches here as itself), a bare `Sub`/`Block`/`Method`/... (#9791) and a
+/// `Pair` (#23320). Every other operand — including an `Instance`, whose own `.Numeric`/`.Bridge`
 /// bridging lives in `coerce_infix_operand_numeric` — is `Ok(())`.
 pub(crate) fn require_numeric_candidate(value: &Value) -> Result<(), RuntimeError> {
     if matches!(
@@ -64,8 +64,26 @@ pub(crate) fn require_numeric_candidate(value: &Value) -> Result<(), RuntimeErro
             | ValueView::Sub(_)
             | ValueView::WeakSub(_)
             | ValueView::Routine { .. }
-    ) {
+    ) || value.is_any_pair_value()
+    {
         return Err(numeric_no_match_error(value_type_name(value)));
+    }
+    Ok(())
+}
+
+/// `Err` when an operand is a `Pair`, which has none of the coercions the
+/// numeric operators ask for: `method` is the one the operator calls
+/// (`Numeric` for `==`, `Real` for `<`, `Int` for `div`). Not for the generic
+/// `cmp`/`before`/`max`, which order Pairs.
+// Cost: O(1), two tag probes.
+#[inline]
+pub(crate) fn refuse_pair_operands(
+    method: &str,
+    left: &Value,
+    right: &Value,
+) -> Result<(), RuntimeError> {
+    if left.is_any_pair_value() || right.is_any_pair_value() {
+        return Err(mu_coercion_no_match_error(method, "Pair"));
     }
     Ok(())
 }
