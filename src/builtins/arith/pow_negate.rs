@@ -395,6 +395,9 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
                 Ok(Value::int(0))
             }
         }
-        _ => Ok(Value::int(-crate::runtime::to_int(&val))),
+        _ => {
+            crate::runtime::require_numeric_candidate(&val)?;
+            Ok(Value::int(-crate::runtime::to_int(&val)))
+        }
     }
 }

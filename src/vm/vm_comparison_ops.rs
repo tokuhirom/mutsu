@@ -11,18 +11,18 @@ use super::*;
 /// type objects (Any, Str, Cool, Numeric, Complex, ...) instead fall through to a
 /// generic candidate that warns and coerces to 0, so they must NOT be caught here.
 pub(crate) fn check_type_object_in_numeric_context(v: &Value) -> Result<(), RuntimeError> {
-    check_code_in_numeric_comparison(v, "Numeric")?;
+    check_numberless_in_numeric_comparison(v, "Numeric")?;
     check_type_object_in_numeric_context_inner(v)
 }
 
 /// The ordering operators (`<`, `<=`, `>`, `>=`, `<=>`) coerce through `.Real`
 /// where `==` coerces through `.Numeric`; the type-object rules are shared.
 pub(crate) fn check_type_object_in_ordering_context(v: &Value) -> Result<(), RuntimeError> {
-    check_code_in_numeric_comparison(v, "Real")?;
+    check_numberless_in_numeric_comparison(v, "Real")?;
     check_type_object_in_numeric_context_inner(v)
 }
 
-/// A `Sub`/`Block`/`Method` has no `.Numeric` (nor `.Real`) candidate, so a
+/// A `Pair` or a `Sub`/`Block`/`Method` has no `.Numeric` (nor `.Real`) candidate, so a
 /// numeric comparison with one fails the dispatch as rakudo's does (#9791 did
 /// this for the arithmetic operators). Neither has a bare `Whatever` value
 /// (`my $w = *; $w == 1`, #18766): a `*` written as an operand is curried at
@@ -30,22 +30,11 @@ pub(crate) fn check_type_object_in_ordering_context(v: &Value) -> Result<(), Run
 /// deliberately not caught: a chained comparison can reuse a compound
 /// Whatever as a shared operand (see `coerce_numeric_bridge_pair_strict`).
 // Cost: O(1)
-fn check_code_in_numeric_comparison(v: &Value, method: &str) -> Result<(), RuntimeError> {
-    if matches!(
-        v.view(),
-        ValueView::Sub(_)
-            | ValueView::WeakSub(_)
-            | ValueView::Routine { .. }
-            | ValueView::Whatever
-            | ValueView::HyperWhatever
-    ) && crate::runtime::utils::value_type_name(v) != "WhateverCode"
-    {
-        return Err(crate::runtime::mu_coercion_no_match_error(
-            method,
-            crate::runtime::utils::value_type_name(v),
-        ));
+fn check_numberless_in_numeric_comparison(v: &Value, method: &str) -> Result<(), RuntimeError> {
+    if crate::runtime::utils::value_type_name(v) == "WhateverCode" {
+        return Ok(());
     }
-    Ok(())
+    crate::runtime::require_coercion_candidate(v, method)
 }
 
 fn check_type_object_in_numeric_context_inner(v: &Value) -> Result<(), RuntimeError> {
@@ -846,6 +835,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        crate::runtime::require_numeric_candidate(&left)?;
+        crate::runtime::require_numeric_candidate(&right)?;
         let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
         let tolerance = loan_env!(self, current_tolerance());
         // Extract Complex components, treating Real as Complex with im=0

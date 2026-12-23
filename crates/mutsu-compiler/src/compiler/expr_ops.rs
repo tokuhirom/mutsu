@@ -260,6 +260,19 @@ impl Compiler {
         dwim_left: bool,
         dwim_right: bool,
     ) {
+        // `@a »R-=« @b` stores into its right operands: the hyper assignment
+        // with the operands swapped.
+        let assign = op.trim_start_matches('R');
+        let reversals = op.len() - assign.len();
+        let is_reversed_assign =
+            reversals > 0 && (assign == "=" || Self::is_meta_assign_op(assign));
+        let op = if is_reversed_assign { assign } else { op };
+        let (left, right, dwim_left, dwim_right) =
+            if is_reversed_assign && !reversals.is_multiple_of(2) {
+                (right, left, dwim_right, dwim_left)
+            } else {
+                (left, right, dwim_left, dwim_right)
+            };
         // The write-back below dispatches on the *shape* of the left operand, so
         // it must see the shape the source wrote, not the parenthesization
         // marker around it: `($a, $b) »~=» <x y>` is the same list of lvalues as
@@ -680,14 +693,94 @@ impl Compiler {
             });
             return;
         };
+        // `@a XR-= @b` stores into its right operands: the assignment with the
+        // operands swapped. The opcode keeps the `R`, which says that the
+        // values of the written left side vary slowest.
+        if (meta == "X" || meta == "Z")
+            && op.ends_with('=')
+            && let base = op.trim_start_matches('R')
+            && base.len() < op.len()
+            && (base == "=" || Self::is_meta_assign_op(base))
+        {
+            if (op.len() - base.len()).is_multiple_of(2) {
+                self.compile_meta_assign(meta_kind, base, left, right);
+            } else {
+                let op = format!("R{base}");
+                self.compile_meta_assign(meta_kind, &op, right, left);
+            }
+            return;
+        }
+        if (meta == "X" || meta == "Z") && (op == "=" || Self::is_meta_assign_op(op)) {
+            self.compile_meta_assign(meta_kind, op, left, right);
+            return;
+        }
+        // List-associative chaining for X/Z: `a X b X c` is a single n-ary
+        // cross/zip producing flat n-tuples, not left-nested pairs. Collect a
+        // chain of identical (meta, op) MetaOps into one flat operand list and
+        // emit a single n-ary op. Only the plain general op reaches here; the
+        // special short-circuit ops above return early, so they never chain.
+        // `=:=`/`!=:=` compare container identity, so an operand list of scalar
+        // variables (`($a,$b) X=:= ($c,$d)`) must preserve each element's
+        // container (raku Lists retain element containers). Compile such
+        // operands ref-preserving so the runtime sees `ContainerRef`s.
+        let is_identity_op = op == "=:=" || op == "!=:=";
+        if meta == "X" || meta == "Z" {
+            // `a X b X c` is `MetaOp(X, MetaOp(X, a, b), c)`: one operand list.
+            let mut operands = written_left.flatten_meta_chain(meta, op);
+            operands.push(right);
+            if operands.len() > 2 {
+                for operand in &operands {
+                    if is_identity_op {
+                        self.compile_meta_identity_operand(operand);
+                    } else {
+                        self.compile_expr(operand);
+                    }
+                }
+                if !is_identity_op {
+                    self.reread_late_written_operands(&operands, |c, operand, _| {
+                        c.compile_expr(operand)
+                    });
+                }
+                self.emit_lex_import_builtin_meta(op);
+                if op.is_empty() {
+                    self.emit_lex_import_list_infix(meta);
+                }
+                self.code.emit(OpCode::MetaOpNary {
+                    meta: meta_kind,
+                    op: Symbol::intern(op),
+                    count: operands.len() as u32,
+                });
+                return;
+            }
+        }
+        if is_identity_op && (meta == "X" || meta == "Z") {
+            self.compile_meta_identity_operand(left);
+            self.compile_meta_identity_operand(right);
+        } else {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.reread_late_written_left(left, right);
+        }
+        self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
+        if op.is_empty() && matches!(meta, "X" | "Z") {
+            self.emit_lex_import_list_infix(meta);
+        }
+        self.code.emit(OpCode::MetaOp {
+            meta: meta_kind,
+            op: Symbol::intern(op),
+        });
+    }
+
+    /// `LEFT XOP= RIGHT` / `LEFT ZOP= RIGHT`, storing into `left`. An `op`
+    /// that starts with `R` had its operands swapped by the caller.
+    // Cost: O(n), n = size of the operands.
+    fn compile_meta_assign(&mut self, meta_kind: MetaKind, op: &str, left: &Expr, right: &Expr) {
         // X/Z meta-assignment: `@a X[+=] @b`, `@a Z[+=] @b`. The inner op is an
         // in-place assignment operator, so each cross/zip pair mutates the
         // corresponding left cell and the mutated left container is written back
         // to the lvalue. The expression value is the Seq of per-op assignment
         // results (which, for `X`, differs from the mutated container).
-        if (meta == "X" || meta == "Z")
-            && let Some(target) = Self::meta_assign_writeback_target(op, left)
-        {
+        if let Some(target) = Self::meta_assign_writeback_target(op, left) {
             self.compile_expr(left);
             self.compile_expr(right);
             self.code.emit(OpCode::MetaOpAssign {
@@ -704,8 +797,7 @@ impl Compiler {
         // back across the individual containers. Stash that value temporarily,
         // reuse the regular list-lvalue assignment compiler, and discard the
         // assignment helper's value so the original per-op Seq remains.
-        if (meta == "X" || meta == "Z")
-            && Self::is_meta_assign_op(op)
+        if Self::is_meta_assign_op(op)
             && let Expr::ArrayLiteral(targets) = left
             // Literals alone are no lvalues: the general path refuses them.
             && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
@@ -734,68 +826,16 @@ impl Compiler {
         }
         // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
         // containers the operator assigns through (#23204).
-        if (meta == "X" || meta == "Z") && (op == "=" || Self::is_meta_assign_op(op)) {
-            self.compile_assign_targets(left, false);
-            self.code.emit(OpCode::Dup);
-            self.compile_expr(right);
-            self.code.emit(OpCode::MetaOpAssign {
-                meta: meta_kind,
-                op: Symbol::intern(op),
-            });
-            self.code.emit(OpCode::AssignThroughTargets(
-                crate::opcode::ThroughSource::Meta,
-            ));
-            return;
-        }
-        // List-associative chaining for X/Z: `a X b X c` is a single n-ary
-        // cross/zip producing flat n-tuples, not left-nested pairs. Collect a
-        // chain of identical (meta, op) MetaOps into one flat operand list and
-        // emit a single n-ary op. Only the plain general op reaches here; the
-        // special short-circuit ops above return early, so they never chain.
-        // `=:=`/`!=:=` compare container identity, so an operand list of scalar
-        // variables (`($a,$b) X=:= ($c,$d)`) must preserve each element's
-        // container (raku Lists retain element containers). Compile such
-        // operands ref-preserving so the runtime sees `ContainerRef`s.
-        let is_identity_op = op == "=:=" || op == "!=:=";
-        if meta == "X" || meta == "Z" {
-            // `a X b X c` is `MetaOp(X, MetaOp(X, a, b), c)`: one operand list.
-            let mut operands = written_left.flatten_meta_chain(meta, op);
-            operands.push(right);
-            if operands.len() > 2 {
-                for operand in &operands {
-                    if is_identity_op {
-                        self.compile_meta_identity_operand(operand);
-                    } else {
-                        self.compile_expr(operand);
-                    }
-                }
-                self.emit_lex_import_builtin_meta(op);
-                if op.is_empty() {
-                    self.emit_lex_import_list_infix(meta);
-                }
-                self.code.emit(OpCode::MetaOpNary {
-                    meta: meta_kind,
-                    op: Symbol::intern(op),
-                    count: operands.len() as u32,
-                });
-                return;
-            }
-        }
-        if is_identity_op && (meta == "X" || meta == "Z") {
-            self.compile_meta_identity_operand(left);
-            self.compile_meta_identity_operand(right);
-        } else {
-            self.compile_expr(left);
-            self.compile_expr(right);
-        }
-        self.emit_lex_import_builtin_meta(op.trim_start_matches('R'));
-        if op.is_empty() && matches!(meta, "X" | "Z") {
-            self.emit_lex_import_list_infix(meta);
-        }
-        self.code.emit(OpCode::MetaOp {
+        self.compile_assign_targets(left, false);
+        self.code.emit(OpCode::Dup);
+        self.compile_expr(right);
+        self.code.emit(OpCode::MetaOpAssign {
             meta: meta_kind,
             op: Symbol::intern(op),
         });
+        self.code.emit(OpCode::AssignThroughTargets(
+            crate::opcode::ThroughSource::Meta,
+        ));
     }
 
     /// Compile a cross/zip meta-op operand for a container-identity op
@@ -838,8 +878,9 @@ impl Compiler {
     fn is_meta_assign_op(op: &str) -> bool {
         op.ends_with('=')
             && op.len() > 1
+            // `XR==`: a metaoperator over a comparison is no assignment.
             && !matches!(
-                op,
+                op.trim_start_matches('R'),
                 "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:=" | "!=:="
             )
     }
@@ -1003,7 +1044,7 @@ impl Compiler {
             );
         }
         let operands: Vec<&Expr> = std::iter::once(left).chain(right).collect();
-        self.reread_late_written_operands(&operands, |c, i| c.compile_call_arg(operands[i]));
+        self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
         // An operator an enclosing block's `use` may have imported
         // (ADR-8751 stage 2); a list-associative chain (`1 op 2 op 3`) takes
         // all its operands.

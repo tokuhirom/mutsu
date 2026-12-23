@@ -588,6 +588,9 @@ impl Interpreter {
             && !bound_to_package
             && self.has_type(name)
             && (self.has_declared_function(name) || self.has_multi_function(name))
+            // A module that exports a type under this name brings the name in
+            // as that type, and the routine as `&name`.
+            && !self.module_exports_type_named(name)
             && let Some(def) = loan_env!(self, resolve_function_with_types(name, &[]))
                 .ok()
                 .flatten()
@@ -993,6 +996,7 @@ impl Interpreter {
                     && named_by_leaf
                     // The running package's own type is what its code names.
                     && self.resolve_type_in_current_package(name).is_none()
+                    && !self.module_exports_type_named(name)
                     && let Some(def) = loan_env!(self, resolve_function_with_types(name, &[]))
                         .ok()
                         .flatten()

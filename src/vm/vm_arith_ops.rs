@@ -882,6 +882,7 @@ impl Interpreter {
                 re, im, "Int", &val,
             ));
         }
+        crate::runtime::require_numeric_candidate(&val)?;
         let val = self.coerce_numeric_bridge_value(val)?;
         self.stack.push(crate::builtins::int_bitneg(&val));
         Ok(())

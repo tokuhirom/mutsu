@@ -209,6 +209,18 @@ impl Interpreter {
             if let Some(v) = self.try_user_infix(&infix_name, left, right)? {
                 return Ok(v);
             }
+            // `Date`/`Instant` operands have their own `+` and `-` candidates.
+            if matches!(normalized_op, "+" | "-")
+                && (crate::builtins::arith::is_temporal_operand(left)
+                    || crate::builtins::arith::is_temporal_operand(right))
+            {
+                return Interpreter::apply_reduction_op(normalized_op, left, right);
+            }
+            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
+                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+            {
+                return Ok(failure);
+            }
             let (l, r) = self.coerce_numeric_bridge_pair(left.clone(), right.clone())?;
             return Interpreter::apply_reduction_op(normalized_op, &l, &r);
         }
@@ -286,13 +298,11 @@ impl Interpreter {
         }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
-        // Values without a Numeric candidate (Code and Whatever) must fail
+        // Values without a Numeric candidate (Pair, Code and Whatever) must fail
         // here too, after a user infix candidate has had a chance to accept
         // them. Otherwise their fallback numeric conversion silently gives 0.
         if Interpreter::reduction_op_is_numeric(normalized_op)
-            && let Some(err) = crate::runtime::require_numeric_candidate(left)
-                .err()
-                .or_else(|| crate::runtime::require_numeric_candidate(right).err())
+            && let Err(err) = self.require_infix_operands(normalized_op, left, right)
         {
             let infix_name = format!("infix:<{normalized_op}>");
             if let Some(value) = self.try_user_infix(&infix_name, left, right)? {
@@ -429,6 +439,7 @@ impl Interpreter {
             return Ok(value);
         };
         let class_name = class_name.resolve();
+        self.require_instance_number(&value, "Real")?;
         if self.type_matches_value("Real", &value) || !self.has_user_method(&class_name, "Real") {
             return Ok(value);
         }
@@ -503,8 +514,6 @@ impl Interpreter {
         // X::Numeric::Uninitialized. The assignment metaop (`my Int $a; $a += 1`)
         // never reaches here with an undefined LHS — `OpCode::MetaAssignIdentity`
         // has already substituted the operator's zero-argument value.
-        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
-        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
         // A bare `Whatever`/`HyperWhatever` (not curried into a WhateverCode,
         // which is built at parse time) or a bare `Sub`/`Block`/`Method`/...
         // has no `.Numeric` candidate at all (#9791). Scoped to this strict
@@ -515,8 +524,9 @@ impl Interpreter {
         // `"foo" ~~ *.chars == 3`), and that later `==` must keep its existing
         // (pre-#9791, out of this ticket's scope) type-mismatch-is-unequal
         // fallback rather than erroring on the still-uninvoked WhateverCode.
-        crate::runtime::require_numeric_candidate(&left)?;
-        crate::runtime::require_numeric_candidate(&right)?;
+        self.require_infix_operands(op, &left, &right)?;
+        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
+        crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
         if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&left)
             .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&right))
         {

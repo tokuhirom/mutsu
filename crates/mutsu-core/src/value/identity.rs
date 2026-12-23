@@ -401,6 +401,18 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                         .is_some_and(|bv| container_identity_identical(v, bv))
                 })
         }
+        // Two mutable QuantHashes are identical only when they are one object;
+        // two immutable ones when their elements are (#23278).
+        (
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..),
+        ) => {
+            let (a, b) = (
+                left.mutable_quanthash_which_id(),
+                right.mutable_quanthash_which_id(),
+            );
+            a == b && (a.is_some() || left.eqv(right))
+        }
         _ => left.eqv(right),
     }
 }

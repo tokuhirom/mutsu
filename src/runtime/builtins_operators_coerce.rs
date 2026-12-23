@@ -108,17 +108,12 @@ impl Interpreter {
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
             return Err(err);
         }
-        // Match coerces to Numeric via its matched string.
-        if let Some(str_val) = value.match_str_value() {
-            let s = str_val.to_string_value();
-            let s = s.trim();
-            if let Ok(i) = s.parse::<i64>() {
-                return Ok(Value::int(i));
-            }
-            if let Ok(f) = s.parse::<f64>() {
-                return Ok(Value::num(f));
-            }
-            return Ok(Value::int(0));
+        // A `Match` numifies as its text does (`1/2`, `0x10`): a text that is
+        // no number is a Failure.
+        if let Some(text) = value.match_str_value() {
+            let text = text.to_string_value();
+            return Ok(crate::runtime::str_numeric::parse_raku_str_to_numeric(&text)
+                .unwrap_or_else(|| crate::builtins::methods_0arg::str_numeric_failure(&text)));
         }
         // An `Int` subclass instance is an `Int`: Rakudo's `Int` infix candidates
         // win its dispatch, so it operates as its `Int` payload rather than

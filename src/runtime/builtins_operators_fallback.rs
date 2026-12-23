@@ -746,7 +746,6 @@ impl Interpreter {
         if let Some(done) = self.call_core_type(name, args) {
             return done;
         }
-
         // A core routine that no implementation took, for the number of its
         // arguments, exists all the same (#23218).
         if let Some(arity) = crate::builtins::rakudo_protos::proto_arity(name) {
@@ -766,7 +765,6 @@ impl Interpreter {
             suggestions,
         ))
     }
-
 
     /// If the leading component of the qualified `name` is a lexical (or
     /// package) constant bound to a package type object, `name` rewritten with
