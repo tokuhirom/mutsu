@@ -170,7 +170,7 @@ impl Interpreter {
     ) -> Option<()> {
         if kernel.concats
             && (crate::runtime::find_method_intercept::any_user_find_method()
-                || self.user_infix_override("infix:<~>"))
+                || self.plain_infix_override("infix:<~>"))
         {
             return None;
         }

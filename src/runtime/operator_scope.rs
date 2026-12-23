@@ -100,7 +100,79 @@ impl Interpreter {
             .entry(name.to_string())
             .or_default()
             .insert(importer);
-        crate::vm::vm_jit::note_user_infix_decl();
+    }
+
+    /// Record the declaration of an `infix:<op>` in the latches the compiled
+    /// tiers read.
+    ///
+    /// They run operators on plain core values only, so a declaration no such
+    /// pair can reach leaves them on: a `multi` (it joins the core candidates,
+    /// ADR-0071) one of whose first two parameters requires an instance of a
+    /// user class. While a module loads its types may not be registered yet, so
+    /// there every declaration counts until [`Self::settle_infix_decls`].
+    // Cost: O(1), at most two type names looked up.
+    pub(crate) fn note_infix_decl(&mut self, multi: bool, param_defs: &[ParamDef]) {
+        let types: Vec<Symbol> = param_defs
+            .iter()
+            .take(2)
+            .filter(|pd| {
+                multi
+                    && !pd.named
+                    && !pd.slurpy
+                    && !pd.double_slurpy
+                    && !pd.optional_marker
+                    && pd.default.is_none()
+            })
+            .filter_map(|pd| {
+                let tc = pd.type_constraint.as_deref()?;
+                let class = tc
+                    .strip_suffix(":D")
+                    .or_else(|| tc.strip_suffix(":U"))
+                    .unwrap_or(tc);
+                (!crate::compile_shared::is_builtin_type(class)).then(|| Symbol::intern(class))
+            })
+            .collect();
+        let loading = !self.control.module_load_order.is_empty();
+        let on_core_operands = loading || !self.any_user_class(&types);
+        crate::vm::vm_jit::note_user_infix_decl(on_core_operands);
+        if on_core_operands && !types.is_empty() {
+            self.module.undecided_infix_decls.push(types);
+        }
+    }
+
+    /// Whether one of `types` is a class: a type no core value is an instance
+    /// of, unlike a role, a subset or an enum. A name some package also gives
+    /// one of those is not trusted, since the declaration may mean that one.
+    // Cost: O(t * r), t = types, r = registered roles, subsets and enums.
+    fn any_user_class(&self, types: &[Symbol]) -> bool {
+        types.iter().any(|t| {
+            let name = t.as_str();
+            let last = crate::qualified::last_segment(*t);
+            let nested = |key: &str| {
+                crate::qualified::last_segment(Symbol::intern(key)) == last
+            };
+            self.types.is_lean_nominal_class(name) && {
+                let registry = self.types.registry();
+                !(registry.roles.keys().any(|k| nested(k))
+                    || registry.subsets.keys().any(|k| nested(k))
+                    || registry.enum_types.keys().any(|k| nested(k)))
+            }
+        })
+    }
+
+    /// Take back the counts of the operators whose parameter types have turned
+    /// out to be classes, once the unit that declares both has loaded. One
+    /// still undecided keeps its count.
+    // Cost: O(1) while none is undecided; else O(d), d = undecided operators.
+    pub(crate) fn settle_infix_decls(&mut self) {
+        if self.module.undecided_infix_decls.is_empty() {
+            return;
+        }
+        let mut undecided = std::mem::take(&mut self.module.undecided_infix_decls);
+        let before = undecided.len();
+        undecided.retain(|types| !self.any_user_class(types));
+        crate::vm::vm_jit::retract_user_infix_decls((before - undecided.len()) as u32);
+        self.module.undecided_infix_decls = undecided;
     }
 
     /// Whether operator candidate `def` of `name_sym` is visible to the code

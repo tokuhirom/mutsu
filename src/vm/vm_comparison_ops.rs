@@ -363,7 +363,7 @@ impl Interpreter {
         // numeric-bridge or BigRat machinery below, which cost ~1.7k
         // instructions per `==` on two `int` locals (#12151). `NaN == NaN` is
         // False under IEEE `==`, the same answer the generic path gives.
-        if !self.user_infix_override("infix:<==>") {
+        if !self.plain_infix_override("infix:<==>") {
             // An operand handed over in its container (`&[==]` called with
             // what an `is raw` routine returned, as `squish(:&as, :&with)`
             // does) compares its value: a scalar container is looked through
@@ -610,7 +610,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let has_override = self.user_infix_override("infix:<<>");
+        let has_override = self.plain_infix_override("infix:<<>");
         // Fast path: Int/Int or Num/Num, skipping the generic BigRat-capable
         // `compare` path (its conversions + allocation are wasted on the
         // overwhelmingly common case of two native-shaped operands).
@@ -661,7 +661,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let has_override = self.user_infix_override("infix:<<=>");
+        let has_override = self.plain_infix_override("infix:<<=>");
         if !has_override
             && let ValueView::Int(a) = left.view()
             && let ValueView::Int(b) = right.view()
@@ -709,7 +709,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let has_override = self.user_infix_override("infix:<>>");
+        let has_override = self.plain_infix_override("infix:<>>");
         if !has_override
             && let ValueView::Int(a) = left.view()
             && let ValueView::Int(b) = right.view()
@@ -757,7 +757,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        let has_override = self.user_infix_override("infix:<>=>");
+        let has_override = self.plain_infix_override("infix:<>=>");
         if !has_override
             && let ValueView::Int(a) = left.view()
             && let ValueView::Int(b) = right.view()

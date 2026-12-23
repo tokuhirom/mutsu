@@ -3,6 +3,7 @@ use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::types::is_stash_class_name;
+use crate::vm::vm_storage_backed_instance::slice_keys;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -671,6 +672,27 @@ impl Interpreter {
             } else {
                 None
             };
+            // `*-1` on an `is Array` instance reaches the method as a number.
+            // A slice stores into the inherited elements without calling
+            // `ASSIGN-POS`, as rakudo's Array slice does.
+            let resolved = if is_positional && method.is_some() {
+                self.storage_store_index(idx.clone(), &target)
+            } else {
+                idx.clone()
+            };
+            let idx = &resolved;
+            if is_positional
+                && method == Some(assign_method)
+                && slice_keys.is_some()
+                && let ValueView::Instance { attributes, .. } = target.view()
+                && attributes.contains_key(crate::symbol::wk::array_storage())
+            {
+                let raw_val = self.stack.pop().unwrap_or(Value::NIL);
+                let (val, _) = Self::unwrap_bind_index_value(raw_val);
+                let assigned = self.assign_storage_elements(&attributes, idx, val)?;
+                self.stack.push(assigned);
+                return Ok(());
+            }
             if let Some(method) = method {
                 let raw_val = self.stack.pop().unwrap_or(Value::NIL);
                 // Unwrap the bind marker so neither BIND-KEY nor the ASSIGN
@@ -678,7 +700,7 @@ impl Interpreter {
                 let (val, bind_source) = Self::unwrap_bind_index_value(raw_val);
                 if is_positional
                     && method == assign_method
-                    && let Some(result) = self.assign_slice_through_assign_pos(&target, &idx, &val)
+                    && let Some(result) = self.assign_slice_through_assign_pos(&target, idx, &val)
                 {
                     let result = result?;
                     self.apply_pending_rw_writeback(code);
@@ -909,6 +931,11 @@ impl Interpreter {
         // `ValueView::Array` test stopped matching — and a `@b[^3] = …` Range
         // subscript silently stringified into the single key "0 1 2".
         let index_target_deref = index_target.as_ref().map(Value::deref_container);
+        let into_array_storage = is_positional
+            && index_target_deref.as_ref().is_some_and(|target| {
+                crate::vm::vm_storage_backed_instance::storage_backed_step_target(target, true)
+                    .is_some()
+            });
         let ct_native = index_target_deref
             .clone()
             .and_then(|v| self.types.container_type_metadata(&v))
@@ -937,11 +964,12 @@ impl Interpreter {
         // Guarded on a finite end: an infinite or `Whatever`-ended Range
         // (`@a[0..*]`, `@a[^Inf]`) must not be enumerated. That is the same
         // `b != i64::MAX` precedent the Buf slice arm below uses.
-        let expand_positional_range = !var_name.starts_with('%')
-            && matches!(
-                index_target_deref.as_ref().map(Value::view),
-                Some(ValueView::Array(..))
-            );
+        let expand_positional_range = into_array_storage
+            || !var_name.starts_with('%')
+                && matches!(
+                    index_target_deref.as_ref().map(Value::view),
+                    Some(ValueView::Array(..))
+                );
         let finite_positional_range = |b: i64| expand_positional_range && b != i64::MAX && b >= 0;
         let idx = match idx.view() {
             ValueView::Seq(items) => Value::array_with_kind(
@@ -1193,48 +1221,9 @@ impl Interpreter {
             && let ValueView::Instance { attributes, .. } = inst.view()
             && attributes.contains_key(crate::symbol::wk::array_storage())
         {
-            let idx_i = crate::runtime::utils::to_int(&idx);
-            if idx_i >= 0 {
-                let idx_u = idx_i as usize;
-                let mut refused = None;
-                attributes.with_attr_mut("__mutsu_array_storage", |storage| {
-                    Self::with_array_storage_mut(storage, |items| {
-                        let old_len = items.items().len();
-                        if idx_u >= old_len {
-                            // ADR-0049 slice 5: fill skipped slots with the
-                            // standard `Package("Any")` gap marker instead of a
-                            // raw `Value::NIL` -- `Nil` is no longer a hole
-                            // sentinel, only `ArrayData::initialized` is.
-                            items.resize(idx_u + 1, Self::native_fill_for_constraint(None));
-                        }
-                        // Through an element container a `for` alias or a `:=`
-                        // bind holds, like a plain Array's store (#10350); a
-                        // `Nil` decays to the element default (ADR-0049).
-                        if let Err(native) = items.assign_elem(
-                            idx_u,
-                            val.clone(),
-                            crate::value::ArrayKind::Array,
-                            |t| self.nominal_element_type_object(t),
-                        ) {
-                            refused = Some(native);
-                            return;
-                        }
-                        // Materialize the "all present" range before recording
-                        // `idx_u` as present, so a skipped intermediate slot from
-                        // the resize above is correctly left OUT and reads as a
-                        // gap via `hole_at`.
-                        items
-                            .initialized
-                            .get_or_insert_with(|| (0..old_len).collect())
-                            .insert(idx_u);
-                    });
-                });
-                if let Some(native) = refused {
-                    return Err(native.into_error(crate::value::NativeNilStoreOp::Element(idx_i)));
-                }
-                self.stack.push(val);
-                return Ok(());
-            }
+            let assigned = self.assign_storage_elements(&attributes, &idx, val)?;
+            self.stack.push(assigned);
+            return Ok(());
         }
         // `$vec[1] := $x` on an `is Array` subclass instance held in a scalar:
         // the element becomes the source variable's container (a shared cell),
@@ -1348,6 +1337,40 @@ impl Interpreter {
                 )?;
                 self.stack.push(bound);
                 return Ok(());
+            }
+            // `$h<a b> = 1, 2`: one store per key.
+            if !bind_mode && let Some(keys) = slice_keys(&idx) {
+                let mut values = self.assignment_rhs_values(&val)?.into_iter();
+                let mut assigned = Vec::with_capacity(keys.len());
+                for key in keys {
+                    let value = values
+                        .next()
+                        .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+                    let args = [key, value.clone()];
+                    let stored = match self.try_hash_storage_delegate_mut(
+                        &var_name,
+                        &inst,
+                        "ASSIGN-KEY",
+                        &args,
+                    ) {
+                        Some(stored) => Some(stored),
+                        None => self.try_baggy_storage_delegate_mut(
+                            &var_name,
+                            &inst,
+                            "ASSIGN-KEY",
+                            &args,
+                        ),
+                    };
+                    let Some(stored) = stored else {
+                        break;
+                    };
+                    stored?;
+                    assigned.push(value);
+                }
+                if !assigned.is_empty() {
+                    self.stack.push(Value::array(assigned));
+                    return Ok(());
+                }
             }
             let method = if bind_mode { "BIND-KEY" } else { "ASSIGN-KEY" };
             // A `:=` binds the element to the source variable's container,
@@ -4311,15 +4334,21 @@ impl Interpreter {
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
         let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
-            let inner_container: Option<Value> =
-                match self.place_env_get_sym(place, var_sym).map(Value::view) {
-                    Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
-                    Some(ValueView::Array(arr, ..)) => inner_key
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|i| arr.items().get(i).cloned()),
-                    _ => None,
-                };
+            let root = self.place_env_get_sym(place, var_sym).map(|root| {
+                crate::vm::vm_storage_backed_instance::storage_backed_step_target(
+                    root,
+                    inner_positional,
+                )
+                .unwrap_or_else(|| root.clone())
+            });
+            let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
+                Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),
+                Some(ValueView::Array(arr, ..)) => inner_key
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| arr.items().get(i).cloned()),
+                _ => None,
+            };
             self.resolve_whatever_index_for_target(outer_idx, inner_container.as_ref())
         } else {
             outer_idx
@@ -6359,6 +6388,11 @@ impl Interpreter {
                 &idx,
             ));
         }
+        let idx = if is_positional {
+            self.storage_store_index(idx, &target)
+        } else {
+            idx
+        };
         let key = idx.to_string_value();
         // A `Pair` target reached through an EXPRESSION (`Crane::At.at($root,
         // @path){$step} = $value`, the shape every non-in-place `Crane.replace`
@@ -6476,6 +6510,19 @@ impl Interpreter {
         {
             result?;
             self.stack.push(val);
+            return Ok(());
+        }
+
+        // A slice of an `is Array` instance (`$b.items[0, 1] = 9, 8`).
+        if is_positional
+            && !was_bind
+            && slice_keys(&idx).is_some()
+            && let ValueView::Instance { attributes, .. } =
+                target.deref_container().descalarize().view()
+            && attributes.contains_key(crate::symbol::wk::array_storage())
+        {
+            let assigned = self.assign_storage_elements(&attributes, &idx, val)?;
+            self.stack.push(assigned);
             return Ok(());
         }
 

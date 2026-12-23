@@ -85,3 +85,165 @@ pub(super) fn storage_backed_step_target(v: &Value, positional: bool) -> Option<
     };
     attributes.as_map().get(key).cloned()
 }
+
+/// [`storage_backed_step_target`] for a caller that writes through the handle
+/// (binds an element, deletes one): a storage another object still shares (a
+/// `.clone`) is copied into `v` first, so the write stays in `v`.
+// Cost: O(1) when the storage is singly owned, O(e) for the one detaching copy.
+pub(super) fn storage_backed_write_target(v: &Value, positional: bool) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = v.view() else {
+        return None;
+    };
+    let key = if positional {
+        "__mutsu_array_storage"
+    } else {
+        "__mutsu_hash_storage"
+    };
+    if !attributes.contains_key(crate::symbol::Symbol::intern(key)) {
+        return None;
+    }
+    attributes.with_attr_mut(key, |storage| {
+        let detached = if positional {
+            storage.with_array_mut(|gc, _| {
+                gc.make_mut();
+            })
+        } else {
+            storage.with_hash_mut(|gc| {
+                gc.make_mut();
+            })
+        };
+        detached.map(|()| storage.clone())
+    })?
+}
+
+/// The keys a slice subscript names, `None` for a subscript of one element.
+/// A list of one (`$i[0,]`) is a slice; an itemized list is one element.
+// Cost: O(k), k = keys.
+pub(super) fn slice_keys(index: &Value) -> Option<Vec<Value>> {
+    match index.view() {
+        ValueView::Array(keys, kind) if !kind.is_itemized() => Some(keys.items().to_vec()),
+        ValueView::Seq(keys) => Some(keys.to_vec()),
+        ValueView::Slip(keys) => Some(keys.to_vec()),
+        _ => None,
+    }
+}
+
+impl Interpreter {
+    /// The Array / Hash that a `:=` or `:delete` on an element of `target`
+    /// works on, when `target` is an `is Array` / `is Hash` instance whose
+    /// class leaves the subscript method `protocol` (`AT-POS`, ...) alone.
+    // Cost: O(1), see `storage_backed_write_target`.
+    pub(super) fn storage_behind_subscript(
+        &mut self,
+        target: &Value,
+        positional: bool,
+        protocol: &str,
+    ) -> Option<Value> {
+        let target = target.deref_container();
+        let target = target.descalarize();
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        storage_backed_step_target(target, positional)?;
+        if self.has_user_method(class_name.as_str(), protocol) {
+            return None;
+        }
+        storage_backed_write_target(target, positional)
+    }
+
+    /// The index of a store into `target`, resolved against the number of
+    /// elements when `target` is an `is Array` instance: `*-1`, `*`, a Range.
+    /// Any other target's index comes back as it is.
+    // Cost: O(1), O(k) for a Range or a list of k indices.
+    pub(crate) fn storage_store_index(&mut self, index: Value, target: &Value) -> Value {
+        if matches!(index.view(), ValueView::Int(_)) {
+            return index;
+        }
+        let target = target.deref_container();
+        let target = target.descalarize();
+        if storage_backed_step_target(target, true).is_none() {
+            return index;
+        }
+        let index = self.resolve_whatever_index_for_target(index, Some(target));
+        if index.is_range() && !crate::runtime::utils::subscript_range_end_unbounded(&index) {
+            Value::array(crate::runtime::utils::value_to_list(&index))
+        } else {
+            index
+        }
+    }
+
+    /// `$i[index] = val` on an `is Array` instance: store into the elements of
+    /// its backing array, one per index of a slice (`Any` once `val` runs
+    /// out). Answers the assignment's value.
+    // Cost: O(1) amortized per index, as a plain Array's store.
+    pub(super) fn assign_storage_elements(
+        &mut self,
+        attributes: &crate::value::InstanceAttrs,
+        index: &Value,
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
+        let Some(keys) = slice_keys(index) else {
+            self.assign_storage_element(attributes, index, val.clone())?;
+            return Ok(val);
+        };
+        let mut values = self.assignment_rhs_values(&val)?.into_iter();
+        let mut assigned = Vec::with_capacity(keys.len());
+        for key in &keys {
+            let value = values
+                .next()
+                .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+            self.assign_storage_element(attributes, key, value.clone())?;
+            assigned.push(value);
+        }
+        Ok(Value::array(assigned))
+    }
+
+    // Cost: O(1) amortized; a store past the end fills the gap, O(gap).
+    fn assign_storage_element(
+        &mut self,
+        attributes: &crate::value::InstanceAttrs,
+        index: &Value,
+        val: Value,
+    ) -> Result<(), RuntimeError> {
+        let position = crate::runtime::utils::to_int(index);
+        let Ok(at) = usize::try_from(position) else {
+            return Err(crate::vm::vm_var_assign_typed::make_out_of_range_error(
+                position,
+            ));
+        };
+        let mut refused = None;
+        attributes.with_attr_mut("__mutsu_array_storage", |storage| {
+            Self::with_array_storage_mut(storage, |items| {
+                let old_len = items.items().len();
+                if at >= old_len {
+                    // ADR-0049 slice 5: skipped slots hold the standard gap
+                    // marker; `initialized` is what tells them from elements.
+                    items.resize(at + 1, Self::native_fill_for_constraint(None));
+                }
+                // Through an element container a `for` alias or a `:=` bind
+                // holds, like a plain Array's store (#10350); a `Nil` decays to
+                // the element default (ADR-0049).
+                if let Err(native) =
+                    items.assign_elem(at, val, crate::value::ArrayKind::Array, |t| {
+                        self.nominal_element_type_object(t)
+                    })
+                {
+                    refused = Some(native);
+                    return;
+                }
+                // The "all present" range is made before `at` is recorded, so
+                // a slot skipped by the resize reads as a gap.
+                items
+                    .initialized
+                    .get_or_insert_with(|| (0..old_len).collect())
+                    .insert(at);
+            });
+        });
+        match refused {
+            Some(native) => {
+                Err(native.into_error(crate::value::NativeNilStoreOp::Element(position)))
+            }
+            None => Ok(()),
+        }
+    }
+}
