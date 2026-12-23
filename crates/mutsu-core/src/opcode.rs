@@ -9533,6 +9533,8 @@ pub struct ArgSourceDecode {
     pub slots: Vec<(Symbol, u32)>,
     /// Whether any argument is written `|EXPR` (then the arguments spread).
     pub has_slip: bool,
+    /// The variables written `|%h` or `|$h`: argument position, name, slot.
+    pub slip_sources: Vec<(usize, String, Option<u32>)>,
     /// `names` with every entry that names one of `slots` dropped: the list a
     /// call passes when all its slotted sources are readonly bindings (the
     /// usual `$o.m($_)` in a `for` loop), built once instead of per call.
@@ -13724,6 +13726,11 @@ impl CompiledCode {
                     self.constants.get(idx as usize).map(Value::view)
             {
                 for item in items.iter() {
+                    // A slipped variable (`[TRUE, source]`) is read, never
+                    // written through its own container.
+                    if arg_descriptor::arg_source_entry_is_slip(item) {
+                        continue;
+                    }
                     // Entries are `Str(name)` or `Pair(name, Int(slot))`; a
                     // named argument wraps its descriptor as
                     // `[FALSE, descriptor]` (`add_arg_sources_constant`), and

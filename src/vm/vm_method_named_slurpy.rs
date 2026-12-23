@@ -48,16 +48,17 @@ impl Interpreter {
         named_slurpy_leftovers(method_def, args)
             .iter()
             .all(|(idx, _, value)| {
-                matches!(
-                    self.method_container_arg_classify(true, *idx, value, args.len()),
-                    Some(
-                        MethodContainerBind::Readonly
-                            | MethodContainerBind::Relay
-                            | MethodContainerBind::RelayHeld(_)
-                            | MethodContainerBind::RelayCaptured
-                            | MethodContainerBind::Promote(_)
+                self.named_arg_from_slip(*idx)
+                    || matches!(
+                        self.method_container_arg_classify(true, *idx, value, args.len()),
+                        Some(
+                            MethodContainerBind::Readonly
+                                | MethodContainerBind::Relay
+                                | MethodContainerBind::RelayHeld(_)
+                                | MethodContainerBind::RelayCaptured
+                                | MethodContainerBind::Promote(_)
+                        )
                     )
-                )
             })
     }
 
@@ -74,8 +75,19 @@ impl Interpreter {
         if !method_has_light_named_slurpy(method_def) {
             return;
         }
+        let sources = self.dispatch.pending_call_arg_sources_handle();
+        if let Some(cells) = self.args_with_slip_elements(
+            &method_def.param_defs,
+            args,
+            sources.as_deref().map(Vec::as_slice),
+        ) {
+            args.clone_from_slice(&cells);
+        }
         let arg_count = args.len();
         for (idx, key, value) in named_slurpy_leftovers(method_def, args) {
+            if self.named_arg_from_slip(idx) {
+                continue;
+            }
             let bind = self.method_container_arg_classify(true, idx, &value, arg_count);
             // A value or a cell is already what the hash stores.
             if matches!(

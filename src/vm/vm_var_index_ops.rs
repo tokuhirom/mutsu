@@ -547,6 +547,14 @@ impl Interpreter {
                         None => Value::NIL,
                     };
                     self.stack.push(value);
+                } else if terminal
+                    && raw_list_elem
+                    && map.bare_values
+                    && let Some(value) = map.map.get(&key)
+                {
+                    // An entry of a `*%o` is the argument itself, a container
+                    // only when the caller passed one (#23284).
+                    self.stack.push(value.clone());
                 } else if let Some(slot_ref) = resolved.hash_slot_ref(&key, terminal) {
                     self.stack.push(slot_ref);
                 } else {
