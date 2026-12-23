@@ -184,6 +184,9 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
+                // The value form of `with %h<a> { ... }`: the condition tagged
+                // the element the topic writes back to.
+                let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
                 // An lvalue container *element* topic (`do given @a[i]`, which
                 // `.=Int with @a[i]` desugars to — see modifier.rs) aliases
                 // that element rw, same as the statement-position Given arm
@@ -207,7 +210,7 @@ impl Compiler {
                 let mut tagged_source = false;
                 if let Some((container, index, is_positional)) = element_source {
                     if let Expr::Index { target, .. } = topic {
-                        self.compile_expr(target);
+                        self.compile_element_topic_root(target);
                     }
                     self.compile_expr(index);
                     let container_idx = self.code.add_constant(Value::str(container));
@@ -256,7 +259,7 @@ impl Compiler {
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
-                    self.alloc_topic_slot(body, topic_readonly)
+                    self.alloc_topic_slot(body, topic_readonly, element_tagged)
                 };
                 let inline_given = topic_slot.is_some()
                     && !Self::branch_declares_block_local(body)
@@ -726,6 +729,7 @@ impl Compiler {
                             Some(name_idx),
                             has_initializer,
                             false,
+                            false,
                         ));
                     }
                     // Re-clear AFTER the initializer: evaluating the RHS can call
@@ -1039,7 +1043,7 @@ impl Compiler {
                             // TypeCheck wraps the value on the stack for native types
                             let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
                             self.code
-                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
+                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false, false));
                             // Now Dup the wrapped value and store
                             self.code.emit(OpCode::Dup);
                             if mark_explicit_local_init {
@@ -1155,6 +1159,7 @@ impl Compiler {
                                             tc_idx,
                                             Some(var_name_idx),
                                             true,
+                                            false,
                                             false,
                                         ));
                                     }
@@ -1350,6 +1355,8 @@ impl Compiler {
                             tc_idx,
                             Some(var_name_idx),
                             *has_initializer,
+                            false,
+                            // The default is applied, so a Nil was replaced.
                             false,
                         ));
                     }

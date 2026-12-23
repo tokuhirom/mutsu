@@ -16,6 +16,7 @@ mod checked_param_copy;
 mod caller_slot_promote;
 mod capture_param_containers;
 pub(in crate::runtime) use capture_param_containers::CaptureSource;
+pub(crate) use capture_param_containers::BARE_NAMED_SOURCE;
 mod coercion;
 mod coercion_bind;
 pub(crate) mod compound_suffix_index;
@@ -58,7 +59,7 @@ mod type_registry;
 pub(crate) use binding_signature::is_multidim_slice_cells;
 pub(crate) use binding_signature::missing_required_named_message;
 pub(crate) use binding_signature::param_display_name;
-pub(crate) use binding_signature::bare_named_values;
+pub(crate) use binding_signature::bare_named_entries;
 pub(crate) use binding_signature::{ArgSourcesFrom, CalleeArgsUsage};
 pub(crate) use coercion::{
     coerce_impossible_error, diagnostic_type_name, is_coercion_constraint, parse_coercion_type,

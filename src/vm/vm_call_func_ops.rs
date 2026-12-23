@@ -430,6 +430,7 @@ impl Interpreter {
         // name-keyed light-call cache below (which could hold a same-named
         // package sub); the materializing fallback reaches its dispatch.
         let frame_lexical = code.lexical_routine_at(name_idx).is_some();
+        let mut materialized = false;
         // Fast path: light-call cache hit, spec-aware binding. Mirrors the
         // CallFunc light-cache block, with the container/junction guards
         // folded into one conservative scan (an Array/Hash value anywhere
@@ -457,24 +458,28 @@ impl Interpreter {
                     .then_some(arg_sources_idx)
                     .flatten()
                     .and_then(|idx| super::vm_call_helpers::decoded_arg_sources(code, idx));
-                // Neither has the bind a fallback of its own once the names
-                // are out of band: a `@a` given a `Seq` and a `*%o` given a
-                // variable's container take the binder from here.
+                // The bind has no fallback of its own once the names are out
+                // of band: a `@a` given a `Seq` takes the binder from here.
                 // An out-of-band value for a `:@x!` is no container (those are
                 // guarded below), so only the binder can judge it.
+                // A user-typed or coercing parameter the light bind cannot
+                // take is refused here: past this point the named values have
+                // lost their names.
                 let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+                    || cf.named_call_plan.as_deref().is_some_and(|plan| {
+                        !self.light_nominal_named_args_admitted(
+                            cf,
+                            plan,
+                            &self.stack[base..],
+                            Some(spec),
+                        )
+                    })
                     || (cf.aggregate_positional_params != 0
                         && !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
                             cf,
                             &self.stack[base..],
                             Some(spec),
                         ))
-                    || !super::vm_light_named_slurpy::light_named_slurpy_args_admitted(
-                        cf,
-                        &self.stack[base..],
-                        Some(spec),
-                        sources.as_deref().map(|decode| decode.names.as_slice()),
-                    )
                     || self.stack[base..].iter().any(|v| {
                         fn is_guarded(v: &Value) -> bool {
                             matches!(
@@ -494,7 +499,26 @@ impl Interpreter {
                             _ => is_guarded(v),
                         }
                     });
-                if !needs_slow {
+                let sources = sources.as_deref().map(|decode| decode.names.as_slice());
+                let mut bare_spec: Option<&crate::opcode::NamedArgsSpec> = Some(spec);
+                if !needs_slow
+                    && !self.light_named_slurpy_args_admitted(
+                        cf,
+                        &self.stack[base..],
+                        bare_spec,
+                        sources,
+                    )
+                {
+                    // A `*%o` holds the containers of variables passed by name:
+                    // build the Pairs, which carry them, and bind those.
+                    self.materialize_named_args(code, spec, arity_usize, false);
+                    materialized = true;
+                    bare_spec = None;
+                }
+                if !needs_slow
+                    && (!materialized
+                        || !self.named_light_call_needs_binder(cf, &self.stack[base..], sources))
+                {
                     let mut args = self.take_args_scratch();
                     args.extend(self.stack.drain(base..));
                     let cl = crate::runtime::Interpreter::peek_callsite_line(&args);
@@ -507,7 +531,7 @@ impl Interpreter {
                         &args,
                         compiled_fns,
                         (name_str, code.const_sym(name_idx)),
-                        Some(spec),
+                        bare_spec,
                         site,
                     );
                     self.recycle_args_scratch(args);
@@ -523,7 +547,9 @@ impl Interpreter {
         // the fallback and keeps this wrapper branch-free).
         // The VarRef is call-site provenance, not the Pair's value; an
         // already-resolved container inside it is kept (rw binding).
-        self.materialize_named_args(code, spec, arity_usize, false);
+        if !materialized {
+            self.materialize_named_args(code, spec, arity_usize, false);
+        }
         // `_inner`, not the wrapper: this frame's mask is already published by
         // `exec_call_func_named_op`, and re-entering the wrapper would
         // overwrite it with a zero it was never given.
@@ -1331,7 +1357,7 @@ impl Interpreter {
                     // common path pays nothing.
                     let named_share = self.stack.len() >= arity_usize && {
                         let decoded = self.decode_arg_sources(code, arg_sources_idx);
-                        crate::vm::vm_call_eligibility::named_light_call_needs_binder(
+                        self.named_light_call_needs_binder(
                             cf,
                             &self.stack[self.stack.len() - arity_usize..],
                             decoded.as_deref(),
@@ -1462,12 +1488,11 @@ impl Interpreter {
                         // arg-source table to find the caller variable, so decode
                         // it here (only on an otf-cache hit).
                         let decoded_sources = self.decode_arg_sources(code, arg_sources_idx);
-                        let named_share =
-                            crate::vm::vm_call_eligibility::named_light_call_needs_binder(
-                                &cf,
-                                &args,
-                                decoded_sources.as_deref(),
-                            );
+                        let named_share = self.named_light_call_needs_binder(
+                            &cf,
+                            &args,
+                            decoded_sources.as_deref(),
+                        );
                         // Run the body against the routine's OWN nested-sub
                         // table when it carries one, exactly as the uncached
                         // `compile_and_call_function_def` does (ADR-0019
@@ -2713,7 +2738,7 @@ impl Interpreter {
                 // (roast/S06-multi/positional-vs-named.t).
                 if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
                     && !self.has_multi_candidates_cached_sym(name_sym)
-                    && !crate::vm::vm_call_eligibility::named_light_call_needs_binder(
+                    && !self.named_light_call_needs_binder(
                         cf,
                         &args,
                         arg_sources.as_deref().map(Vec::as_slice),

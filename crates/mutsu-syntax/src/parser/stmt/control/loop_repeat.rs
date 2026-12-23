@@ -329,7 +329,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
     // when no statement-ending newline separates the `}` from the keyword.
     let (check, _) = ws(rest)?;
     let inter_ws = &rest[..rest.len() - check.len()];
-    if !inter_ws.contains('\n')
+    if !inter_ws.contains(crate::parser::stmt::statement_boundary::LINE_ENDS)
         && (keyword("while", check).is_some() || keyword("until", check).is_some())
     {
         return Err(crate::parser::stmt::statement_boundary::missing_block_separator(rest));

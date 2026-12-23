@@ -92,7 +92,7 @@ fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Opti
     }
     body.ops.windows(2).find_map(|w| match w {
         [
-            OpCode::TypeCheck(tc, Some(_), true, false),
+            OpCode::TypeCheck(tc, Some(_), true, false, false),
             OpCode::SetLocalDecl {
                 slot: s,
                 typechecked: true,
@@ -201,7 +201,7 @@ pub(super) fn typed_op(
     let next = body.ops.get(at + 1);
     Some(match body.ops.get(at)? {
         // `my T $x = e`'s check, then its store.
-        OpCode::TypeCheck(tc, Some(_), true, false)
+        OpCode::TypeCheck(tc, Some(_), true, false, false)
             if matches!(next, Some(OpCode::SetLocalDecl { slot, typechecked: true, .. })
                 if sc.typed.contains(slot)) =>
         {

@@ -842,7 +842,8 @@ fn stmt_list_inner(
                 // before more text on its line (`if 1 { } say 2`, #23233); only
                 // a bracket that closes around the list may follow.
                 if consumed.ends_with('}')
-                    && !consumed_raw[consumed.len()..].contains(['\n', '\r'])
+                    && !consumed_raw[consumed.len()..]
+                        .contains(super::statement_boundary::LINE_ENDS)
                     && !has_statement_separator(r)
                     && !routine_decl_continuation_follows(&stmt, r, r_ws)
                     && !r_ws.starts_with([')', ']'])
@@ -863,7 +864,8 @@ fn stmt_list_inner(
                 // missing block); either way nothing is silently split.
                 if !consumed.ends_with(';')
                     && !consumed.ends_with('}')
-                    && !consumed_raw[consumed.len()..].contains(['\n', '\r'])
+                    && !consumed_raw[consumed.len()..]
+                        .contains(super::statement_boundary::LINE_ENDS)
                     && !has_statement_separator(r)
                 {
                     stmt_list_inner(r_ws, false, false, true)?;
