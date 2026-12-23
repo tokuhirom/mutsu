@@ -5026,6 +5026,17 @@ impl Compiler {
 
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
+        // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
+        // (`BareArgs::named`), so each one that is bare says so itself.
+        let some_named_container = args.iter().any(|arg| {
+            matches!(
+                arg,
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    ..
+                }
+            ) && !self.is_bare_named_arg(arg)
+        });
         for arg in args {
             if Self::is_slip_interpolation_arg(arg) {
                 // ADR-0054 S1/S2 (third entry shape): a `|EXPR` position
@@ -5078,6 +5089,8 @@ impl Compiler {
                     }
                     _ => Value::str(name),
                 }
+            } else if some_named_container && self.is_bare_named_arg(arg) {
+                Value::str_from(crate::opcode::BARE_NAMED_SOURCE)
             } else {
                 Value::NIL
             };
