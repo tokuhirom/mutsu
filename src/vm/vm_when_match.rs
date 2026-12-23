@@ -78,8 +78,7 @@ impl Interpreter {
         matcher_kind: WhenMatcherKind,
     ) -> Result<bool, RuntimeError> {
         // `when 2` on an `Int` topic: `Int.ACCEPTS` of a plain `Int` is `==`,
-        // and the numeric-topic check below has nothing to say about an
-        // `Int`. Answer it without the general smartmatch.
+        // and the topic check below has nothing to say about an `Int`. Answer it without the general smartmatch.
         if matcher_kind == WhenMatcherKind::Literal
             && let (ValueView::Int(want), ValueView::Int(have)) =
                 (cond_val.view(), topic_snapshot.view())
@@ -87,17 +86,7 @@ impl Interpreter {
             return Ok(want == have);
         }
 
-        // `when 2` numifies the topic as `~~ 2` does (#16750); `when Inf` is
-        // not a finite literal number.
-        if matcher_kind == WhenMatcherKind::Literal
-            && match cond_val.view() {
-                ValueView::Int(_) | ValueView::BigInt(_) => true,
-                ValueView::Num(n) => n.is_finite(),
-                _ => false,
-            }
-        {
-            self.numeric_literal_topic_check(&topic_snapshot)?;
-        }
+        self.refuse_mu_numeric_topic(&topic_snapshot, cond_val)?;
         // `when *` always matches. `*` is the Whatever value; a `Num` Inf
         // (`when Inf`) is an ordinary number and smartmatches numerically:
         // `given 25.0 { when Inf { ... } }` took the branch (Avro).

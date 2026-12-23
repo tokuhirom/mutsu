@@ -157,6 +157,57 @@ fn assign_base(op: &str) -> Option<&str> {
     op.strip_suffix('=').filter(|base| !base.is_empty())
 }
 
+/// The infix node of the base operator of an assignment: `+`, or `[+]` as a
+/// `BracketedInfix`.
+// Cost: O(k), k = length of `base`.
+fn spelled_base(base: &str) -> RakuAstNode {
+    match base.strip_prefix('[').and_then(|b| b.strip_suffix(']')) {
+        Some(inner) if !inner.is_empty() => {
+            wrapped(RakuAstClass::BracketedInfix, spelled_base(inner.trim()))
+        }
+        _ => spelled_infix(base),
+    }
+}
+
+fn wrapped(class: RakuAstClass, inner: RakuAstNode) -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class,
+        fields: vec![node_field(None, inner)],
+    }
+}
+
+/// The infix node of the `op` of `XR-=`, an assignment under one or more `R`s:
+/// `MetaInfix::Reverse(MetaInfix::Assign(Infix("-")))`, or over an `Assignment`
+/// for `XR=`. `None` for any other `op`.
+// Cost: O(k), k = length of `op`.
+fn reversed_assign_infix(op: &str) -> Option<RakuAstNode> {
+    let assign = op.trim_start_matches('R');
+    let reversals = op.len() - assign.len();
+    if reversals == 0 {
+        return None;
+    }
+    let mut infix = if assign == "=" {
+        RakuAstNode {
+            origin: Default::default(),
+            class: RakuAstClass::Assignment,
+            fields: vec![RakuAstField {
+                name: None,
+                value: RakuAstFieldValue::Adverb("item"),
+            }],
+        }
+    } else {
+        wrapped(
+            RakuAstClass::MetaInfixAssign,
+            spelled_base(assign_base(assign)?),
+        )
+    };
+    for _ in 0..reversals {
+        infix = wrapped(RakuAstClass::MetaInfixReverse, infix);
+    }
+    Some(infix)
+}
+
 /// `@a X+= @b` -> `ApplyInfix(left, MetaInfix::Assign(MetaInfix::Cross(Infix("+"))), right)`.
 // Cost: O(n), n = nodes of the operands.
 fn view_assign(
@@ -174,7 +225,7 @@ fn view_assign(
     let inner = RakuAstNode {
         origin: Default::default(),
         class,
-        fields: vec![node_field(None, plain_infix(base))],
+        fields: vec![node_field(None, spelled_base(base))],
     };
     let assign = RakuAstNode {
         origin: Default::default(),
@@ -208,10 +259,17 @@ pub(super) fn view_node(
     let Some(class) = meta_class(meta) else {
         return Err(unsupported_expr(&format!("{whole:?}")));
     };
-    if let Some(base) = assign_base(op) {
+    let reversed_assign = matches!(meta, "X" | "Z")
+        .then(|| reversed_assign_infix(op))
+        .flatten();
+    if reversed_assign.is_none()
+        && let Some(base) = assign_base(op)
+    {
         return view_assign(names, meta, base, left, right, whole);
     }
-    let infix = if op.is_empty() {
+    let infix = if let Some(reversed) = reversed_assign {
+        wrapped(class, reversed)
+    } else if op.is_empty() {
         // The bare `Z` / `X` operator.
         if meta == "R" {
             return Err(unsupported_expr(&format!("{whole:?}")));
@@ -327,23 +385,36 @@ pub(super) fn view_bracketed_assignment(
     })
 }
 
+/// The operator the `infix` node under a metaoperator spells: `+`, `R-`,
+/// `[+]`, `R-=`.
+// Cost: O(k), k = nested infix nodes.
+fn base_spelling(infix: &RakuAstNode) -> Result<String, ParseFailure> {
+    let child = || super::lower::named_child_or_positional(infix).and_then(base_spelling);
+    if let Some(meta) = meta_of(infix.class) {
+        return Ok(format!("{meta}{}", child()?));
+    }
+    match infix.class {
+        RakuAstClass::Infix => {
+            let leaf = positional_leaf(infix)?;
+            let ItemView::Str(op) = leaf.view() else {
+                return Err(unsupported(infix));
+            };
+            Ok(op.to_string())
+        }
+        RakuAstClass::BracketedInfix => Ok(format!("[{}]", child()?)),
+        RakuAstClass::MetaInfixAssign => Ok(format!("{}=", child()?)),
+        RakuAstClass::Assignment => Ok("=".to_string()),
+        _ => Err(unsupported(infix)),
+    }
+}
+
 /// The `(meta, op)` an `infix` node of a metaoperator application spells, or
 /// `None` for an ordinary infix.
 // Cost: O(1).
 fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, ParseFailure> {
     if let Some(meta) = meta_of(infix.class) {
         let base = super::lower::named_child_or_positional(infix)?;
-        if base.class != RakuAstClass::Infix {
-            let Some((inner, op)) = spelling(base)? else {
-                return Err(unsupported(infix));
-            };
-            return Ok(Some((meta, format!("{inner}{op}"))));
-        }
-        let leaf = positional_leaf(base)?;
-        let ItemView::Str(op) = leaf.view() else {
-            return Err(unsupported(infix));
-        };
-        return Ok(Some((meta, op.to_string())));
+        return Ok(Some((meta, base_spelling(base)?)));
     }
     if infix.class == RakuAstClass::Infix {
         let leaf = positional_leaf(infix)?;
