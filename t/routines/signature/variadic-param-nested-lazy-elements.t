@@ -82,4 +82,30 @@ is bag((1, (2, 2).map(* + 1)))<3>, 0, 'bag keys keep their type';
 is bag((1, (2, 2).map(* + 1))){3}, 2, 'bag';
 is sprintf('%d-%d-%d', (1, (2, 3).map(* + 1))), '1-3-4', 'sprintf';
 
+{
+    # The producer writes a variable of the calling scope while the call binds.
+    sub r(*@r) { @r.elems }
+    sub o(+@r) { @r.elems }
+    sub c(@r is copy) { @r.elems }
+    sub u([$a, *@b]) { $a }
+    my $n = 0;
+    r((2, 3).map({ $n++; $_ }));
+    is $n, 2, 'a .map argument of *@r counts in the caller';
+    r((1, (2, 3).map({ $n++; $_ })));
+    is $n, 4, 'so does one inside a list';
+    o((2, 3).map({ $n++; $_ }));
+    is $n, 6, '+@r';
+    c((2, 3).map({ $n++; $_ }));
+    is $n, 8, '@r is copy';
+    u((2, 3).map({ $n++; $_ }));
+    is $n, 10, 'a sub-signature';
+}
+
+{
+    my @z = lazy 1..*;
+    sub l(*@r) { @r.is-lazy, @r[1] }
+    sub s(\z) { l(z) }
+    is-deeply s(@z), (True, 2), 'a sigilless name for a lazy array';
+}
+
 done-testing;

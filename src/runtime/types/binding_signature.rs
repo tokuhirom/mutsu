@@ -1913,9 +1913,9 @@ impl Interpreter {
                     // `sub f(+@a) { @a }; f((1,2,3).map({$_}))` collected the
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
-                    self.reify_map_grep_seq(&single)?;
+                    self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
                     // A plain gather is read whole here too (ADR-11678).
-                    self.reify_gather_seq(&single)?;
+                    self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
                     // reification above: a finite LazyList is an iterable single
                     // argument, so it becomes the argument LIST rather than one
@@ -1923,7 +1923,7 @@ impl Interpreter {
                     // `single_lazy` branch above binds it whole and `continue`s.
                     let forced = match single.view() {
                         ValueView::LazyList(ll) if !ll.is_genuinely_lazy() => {
-                            Some(self.force_lazy_list_vm(&ll)?)
+                            Some(self.pulling_for_binding(|vm| vm.force_lazy_list_vm(&ll))?)
                         }
                         _ => None,
                     };
@@ -2482,9 +2482,11 @@ impl Interpreter {
                     // lazy source never reaches here -- the `single_lazy_value`
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
-                        self.reify_map_grep_seq(arg)?;
-                        self.reify_gather_seq(arg)?;
-                        self.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)?;
+                        self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
+                        self.pulling_for_binding(|vm| {
+ vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
+ })?;
                     }
                     while positional_idx < args.len() {
                         let raw_arg = args[positional_idx].clone();
@@ -2601,8 +2603,8 @@ impl Interpreter {
                                 _ => false,
                             }
                         {
-                            self.reify_map_grep_seq(&arg)?;
-                            self.reify_gather_seq(&arg)?;
+                            self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&arg))?;
+                            self.pulling_for_binding(|vm| vm.reify_gather_seq(&arg))?;
                             items.push(arg);
                             positional_idx += 1;
                             continue;
@@ -2620,7 +2622,7 @@ impl Interpreter {
                         // function, cannot do it itself.
                         let forced = match arg.view() {
                             ValueView::LazyList(ll) if !ll.is_genuinely_lazy() => {
-                                Some(self.force_lazy_list_vm(&ll)?)
+                                Some(self.pulling_for_binding(|vm| vm.force_lazy_list_vm(&ll))?)
                             }
                             _ => None,
                         };
@@ -4222,7 +4224,7 @@ impl Interpreter {
                             && !body.is_lazy()
                         {
                             let body = std::sync::Arc::clone(&body);
-                            value = Value::real_array(self.reify_seq_body(&body)?);
+                            value = Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?);
                         }
                     }
                     // A sigiled parameter (`$obj`) is a fresh binding of the

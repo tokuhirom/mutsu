@@ -1261,7 +1261,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     // `positional_values_from_unpack_target` reads its elements through pure
     // code, which cannot pull -- so every recursion level unpacked the empty
     // seed. Tag-probed, so every other argument shape pays one relaxed check.
-    interpreter.reify_map_grep_seq(value)?;
+    interpreter.pulling_for_binding(|vm| vm.reify_map_grep_seq(value))?;
     // An element that sits in an item container (an Array element a `grep`
     // already visited) is destructured by its content, not by the container.
     let value = &value.deref_container();

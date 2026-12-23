@@ -10,3 +10,7 @@ every element it had not read yet. The slurpy is now lazy itself and reads them
 on demand. The same holds for `+@r`, for `*@r is raw`, and for the `where`
 clause and multi dispatch over a slurpy. `set`, `bag`, `mix` and `sprintf`
 flatten nested lazy lists the same way.
+
+A `.map` block that writes a variable of the calling scope
+(`r((2, 3).map({ $n++; $_ }))`) no longer dies with "Internal error: index out
+of bounds" when the parameter runs it.

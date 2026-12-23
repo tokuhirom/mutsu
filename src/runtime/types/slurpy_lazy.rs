@@ -31,6 +31,7 @@ pub(crate) fn is_scalar_held_lazy(arg: &Value) -> bool {
         return false;
     };
     !name.starts_with(['@', '%', '&'])
+        && crate::term_names::term_spelling(&name).is_none()
         && matches!(
             held.view(),
             ValueView::LazyList(_) | ValueView::Array(_, crate::value::ArrayKind::Lazy)
@@ -87,7 +88,35 @@ pub(crate) fn collect_lazy_slurpy_arg(
     true
 }
 
+/// Whether `arg` holds, where a `*@` slurpy flattens, a Seq whose elements
+/// pure code cannot see yet: its reader has to pull them first
+/// ([`Interpreter::pull_nested_slurpy_seqs`]).
+// Cost: O(e), e = nested elements.
+pub(crate) fn holds_deferred_seq(arg: &Value) -> bool {
+    with_flattened_elements(arg, |items| {
+        items.iter().any(|v| {
+            matches!(v.view(), ValueView::Seq(body)
+                if body.is_map_grep_source() || body.is_gather_source())
+                || holds_deferred_seq(v)
+        })
+    })
+    .unwrap_or(false)
+}
+
 impl Interpreter {
+    /// Run `pull`, which runs a producer while a signature binds. The callee's
+    /// slots are already in place then, but `current_code` still names the
+    /// caller's code, so refreshing the caller's slots from a producer's
+    /// captured writes (`{ $n++ }`) would index the wrong frame. The writes
+    /// stay queued for the call site to apply.
+    // Cost: O(1) plus `pull`.
+    pub(super) fn pulling_for_binding<R>(&mut self, pull: impl FnOnce(&mut Self) -> R) -> R {
+        let caller_code = std::mem::replace(&mut self.current_code, 0);
+        let result = pull(self);
+        self.current_code = caller_code;
+        result
+    }
+
     /// `list`, a lazy list, as the `List` a parameter binds.
     // Cost: O(1).
     pub(crate) fn lazy_list_context(list: Value) -> Value {
