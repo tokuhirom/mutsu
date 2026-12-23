@@ -94,6 +94,12 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::KeyUpvalue { .. }
             | OpCode::KeyUpvalueAt { .. }
             | OpCode::GetLexFree { .. }
+            // The same reads for a subscript that vivifies its variable:
+            // straight-line as well, and as common (`g($h<a>)` of a captured
+            // `$h`).
+            | OpCode::GetGlobalDeferred(_)
+            | OpCode::GetUpvalueDeferred { .. }
+            | OpCode::GetLexFreeDeferred { .. }
             // Variable writes / declarations
             | OpCode::SetGlobal(_)
             | OpCode::SetUpvalue { .. }

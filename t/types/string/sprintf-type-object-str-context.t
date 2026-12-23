@@ -10,13 +10,13 @@ use Test;
 plan 12;
 
 # --- value coercion (warnings are quieted; checked separately below) ---
-is quietly(sprintf("%s", Int)),        "",     'sub form: %s on Int -> ""';
-is quietly(sprintf("%s", Str)),        "",     'sub form: %s on Str -> ""';
-is quietly(sprintf("%s|%s", Int, 5)),  "|5",   'sub form: mixed type-object / value';
-is quietly("%s".sprintf(Int)),         "",     'method form: %s on Int -> ""';
-is quietly("%s %s".sprintf(Int, 5)),   " 5",   'method form: mixed';
-is quietly(sprintf("%-5s|", Int)),     "     |", 'width padding applies to the "" coercion';
-is quietly(sprintf("%.2s", Str)),      "",     'precision truncation of ""';
+is (quietly sprintf("%s", Int)),        "",     'sub form: %s on Int -> ""';
+is (quietly sprintf("%s", Str)),        "",     'sub form: %s on Str -> ""';
+is (quietly sprintf("%s|%s", Int, 5)),  "|5",   'sub form: mixed type-object / value';
+is (quietly "%s".sprintf(Int)),         "",     'method form: %s on Int -> ""';
+is (quietly "%s %s".sprintf(Int, 5)),   " 5",   'method form: mixed';
+is (quietly sprintf("%-5s|", Int)),     "     |", 'width padding applies to the "" coercion';
+is (quietly sprintf("%.2s", Str)),      "",     'precision truncation of ""';
 
 # Concrete values are unaffected.
 is sprintf("%s", 42),   "42", 'concrete value still renders';

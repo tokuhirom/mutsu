@@ -4,6 +4,7 @@ use super::*;
 fn parse_custom_postfix_operator_call() {
     // Spellings are built only where a parse is read as RakuAST.
     let _keep = crate::ast::spelled::KeepSpellings::enter(true);
+    crate::parser::stmt::simple::register_user_sub("postfix:<!>");
     let (rest, expr) = expression("$base!").unwrap();
     assert_eq!(rest, "");
     // The operator form is spelled so RakuAST keeps the `ApplyPostfix`.
@@ -28,6 +29,7 @@ fn parse_custom_postfix_operator_call() {
 fn parse_unicode_custom_postfix_operator_call() {
     // Spellings are built only where a parse is read as RakuAST.
     let _keep = crate::ast::spelled::KeepSpellings::enter(true);
+    crate::parser::stmt::simple::register_user_sub("postfix:<§>");
     let (rest, expr) = expression("3§").unwrap();
     assert_eq!(rest, "");
     // The operator form is spelled so RakuAST keeps the `ApplyPostfix`.
@@ -52,6 +54,7 @@ fn parse_unicode_custom_postfix_operator_call() {
 
 #[test]
 fn parse_dot_custom_postfix_operator_call() {
+    crate::parser::stmt::simple::register_user_sub("postfix:<!>");
     let (rest, expr) = expression("5.!").unwrap();
     assert_eq!(rest, "");
     match expr {
@@ -456,4 +459,14 @@ fn parse_ampersand_infix_operator_reference_unicode_symbol() {
     let (rest, expr) = expression("&infix:<⊆>").unwrap();
     assert_eq!(rest, "");
     assert!(matches!(expr, Expr::CodeVar(ref name) if name == "infix:<⊆>"));
+}
+
+#[test]
+fn an_undeclared_postfix_is_not_one() {
+    crate::parser::stmt::simple::reset_user_subs();
+    for source in ["3§", "3!", "3! + 1", "3!;", "3!, 4", "3.!", "3.§"] {
+        assert!(expression(source).is_err(), "{source}");
+    }
+    crate::parser::stmt::simple::register_user_sub("infix:<§>");
+    assert_eq!(expression("3§ 4").unwrap().0, "");
 }

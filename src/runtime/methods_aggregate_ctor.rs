@@ -350,6 +350,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             self.check_typed_array_items(constraint, &items)?;
+            items = self.coerced_elements(constraint, items)?;
         }
         let mut result = if matches!(base_class_name, "Array" | "array") {
             // Build a real (mutable) Array, not an immutable List.
@@ -505,6 +506,9 @@ impl Interpreter {
                 }
                 if !self.declared_type_accepts(constraint, value)? {
                     return Err(self.typecheck_assignment_failure(constraint, value, None));
+                }
+                if constraint.ends_with(')') {
+                    *value = self.coerced_element(constraint, value.clone())?;
                 }
             }
         }

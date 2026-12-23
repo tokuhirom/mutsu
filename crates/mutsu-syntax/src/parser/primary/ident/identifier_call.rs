@@ -2222,11 +2222,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         // A `Call` of one of these names is the statement prefix to the
-        // compiler (`quietly EXPR`), so a call of the user's own routine names
-        // its code object.
-        if matches!(name.as_str(), "start" | "quietly" | "sink")
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
-        {
+        // compiler (`quietly EXPR`), so a call names the user's own routine by
+        // its code object, which is undeclared when there is none (#23324).
+        if matches!(name.as_str(), "start" | "quietly" | "sink") {
             return Ok((
                 rest,
                 Expr::CallOn {
@@ -3264,13 +3262,13 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         // `sub { }` is a routine boundary (unlike bare blocks)
         return Ok(Some((
             r,
-            Expr::AnonSub {
+            crate::parser::stmt::sub::anon_routine_with_also(Expr::AnonSub {
                 body,
                 is_rw: false,
                 is_raw: false,
                 is_block: false,
                 doc: Default::default(),
-            },
+            }),
         )));
     }
     // A NAMED sub in expression position (`my $s = sub foo {...}`)

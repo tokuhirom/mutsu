@@ -88,7 +88,11 @@ impl ArrayData {
             return d.clone();
         }
         match self.value_type.as_deref() {
-            Some(t) => Value::package(crate::symbol::Symbol::intern(t)),
+            // A coercion type's undefined value is its target's type object.
+            Some(t) => {
+                let nominal = crate::type_smiley::split_coercion(t).map_or(t, |(target, _)| target);
+                Value::package(crate::symbol::Symbol::intern(nominal))
+            }
             None => Value::package(crate::symbol::wk::any()),
         }
     }

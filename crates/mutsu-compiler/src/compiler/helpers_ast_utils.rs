@@ -746,6 +746,17 @@ impl Compiler {
         self.note_eval_site_chain();
     }
 
+    /// [`Self::note_eval_scope_names`] for the method spellings of an `EVAL`
+    /// (`$code.EVAL`, `$code.AST`).
+    // Cost: O(1), or as `note_eval_scope_names` for such a call.
+    pub(super) fn note_method_eval(&mut self, expr: &Expr) {
+        if let Expr::MethodCall { name, .. } = expr
+            && name.with_str(crate::opcode::compiles_in_caller_scope)
+        {
+            self.note_eval_scope_names();
+        }
+    }
+
     /// Record the import sets lexically around a site that resolves a name
     /// at run time (an `EVAL` call, a `::(...)` / `&::(...)` lookup): what it
     /// starts inside, instead of the sets of whatever blocks are open when it
@@ -934,7 +945,11 @@ impl Compiler {
                     continue;
                 }
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
-                let tc_idx = self.code.add_constant(Value::str(tc.clone()));
+                let tc_idx =
+                    self.code
+                        .add_constant(Value::str(crate::type_smiley::name_empty_coercions(
+                            tc.clone(),
+                        )));
                 self.emit_hoisted_set_var_type(name, name_idx, tc_idx, false);
             }
         }

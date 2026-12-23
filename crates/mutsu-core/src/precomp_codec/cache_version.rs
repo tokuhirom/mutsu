@@ -170,8 +170,10 @@ pub fn interpreter_version() -> String {
     // 148: `OpCode::SmartMatchExpr` lost `rhs_numeric_literal` (#23295).
     // 149: `OpCode::CheckCodeVarValue` checks what a `&` variable is given (#23303).
     // 150: `OpCode::ForBufElements` (#23277).
-    // 151: `OpCode::HeldCells` (#23277).
-    const CACHE_FORMAT_VERSION: u32 = 151;
+    // 151: `OpCode::FatalizeSlice`, `NoteSliceIndex`, `ForLoopSpec::fatal_items`
+    // (#23331), `GetUpvalueDeferred`, `GetLexFreeDeferred` (#23307).
+    // 152: `OpCode::HeldCells` (#23277).
+    const CACHE_FORMAT_VERSION: u32 = 152;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

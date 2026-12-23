@@ -9,6 +9,7 @@ use crate::symbol::Symbol;
 use super::super::add_parse_warning;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};
 
+mod also_traits;
 mod colonpair_value;
 mod export_trait;
 mod immediate_call;
@@ -63,7 +64,8 @@ pub(super) use sub_decl::{
 pub use plain_prec::anon_routine_prec_trait;
 pub use sub_decl::{INDIRECT_DECL_NAME, op_prec_trait};
 
-// Trait parsing (traits.rs).
+// Trait parsing (traits.rs, also_traits.rs).
+pub use also_traits::anon_routine_with_also;
 pub use traits::SubTraits;
 pub use traits::{invocant_not_allowed_error, reject_attr_params_in_sub, reject_invocant_in_sub};
 pub(super) use traits::{parse_sub_traits, parse_sub_traits_upto};

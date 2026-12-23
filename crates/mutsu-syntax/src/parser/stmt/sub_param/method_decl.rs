@@ -177,9 +177,9 @@ fn method_decl_body_with_my(
     };
 
     let at = rest;
-    let (rest, traits) = super::super::sub::parse_sub_traits(at)?;
+    let (rest, mut traits) = super::super::sub::parse_sub_traits(at)?;
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a method", &name, at)?;
-    let return_type = traits.return_type.or(param_return_type);
+    let return_type = traits.return_type.take().or(param_return_type);
     let slurpy_scope = super::super::sub::enter_routine_body(&param_defs, true);
     let brace = rest;
     let routine_body = super::super::simple::announce_routine_body(
@@ -235,6 +235,7 @@ fn method_decl_body_with_my(
     let mut param_defs = param_defs;
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
+    traits.take_also(&mut body);
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
     let mut spans = super::super::sub::routine_spans(
         name_span,

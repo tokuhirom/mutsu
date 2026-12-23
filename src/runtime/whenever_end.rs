@@ -1,10 +1,11 @@
-//! `last` in a `whenever` body ends that `whenever` alone (#23401).
+//! The end of one `whenever` of a `supply` block (#23401, #23406).
 //!
-//! A `whenever` finishes in one of two ways: its source is done, or its body
-//! runs `last`. Both run the LAST phasers and tell the enclosing `supply`
-//! block that one of its sources has completed, and they do so once: rakudo's
-//! `last` handler closes the tap and then takes the same path as the source's
-//! `done`.
+//! A `whenever` ends when its source is done, when its body runs `last`, or
+//! when a QUIT phaser handles the source's quit. The first two run its LAST
+//! phasers; all three run the source's `.on-close` callbacks and tell the block
+//! that one of its sources has completed, and they do so once. A block that
+//! ends by itself (`done`, a close, a quit) closes its `whenever`s without any
+//! of that.
 //!
 //! The callbacks to run are bundled in one `__WheneverEnd` marker. The source
 //! holds it as its done callback, and the body carries it in its captured
@@ -12,7 +13,10 @@
 //! unwinds with `last`.
 
 use crate::runtime::native_methods::state::close_whenever;
-use crate::runtime::native_methods::{is_whenever_closed, supplier_done_call_count};
+use crate::runtime::native_methods::{
+    is_whenever_closed, supplier_block_is_closed, supplier_done_call_count, supplier_mark_block_closed,
+    take_supplier_done_callbacks, take_whenever_closers, whenever_done_group_is_at_last,
+};
 use crate::runtime::supply_promise::emitter_supplier_id_of;
 use crate::runtime::{Interpreter, RuntimeError};
 use crate::value::{Value, ValueView};
@@ -21,19 +25,22 @@ use std::collections::HashMap;
 /// Env key under which a `whenever` body carries its end marker.
 const WHENEVER_END_ENV_KEY: &str = "__mutsu_whenever_end";
 
-/// Bundle `callbacks` as the end of the `whenever` `whenever_id`. Returns the
-/// body stamped with the marker and the marker itself, to be registered as the
-/// source's done callback.
-// Cost: O(c + e), c = callbacks, e = the body's captured names (CoW copy).
+/// Bundle the LAST phasers `last_cbs` and `markers`, the done markers of the
+/// enclosing block, as the end of the `whenever` `whenever_id`. Returns the
+/// body stamped with the end marker and the marker itself, to be registered as
+/// the source's done callback.
+// Cost: O(c + e), c = callbacks and markers, e = the body's captured names (CoW copy).
 pub(crate) fn stamp_whenever_end(
     body: &Value,
     whenever_id: u64,
-    callbacks: Vec<Value>,
+    last_cbs: Vec<Value>,
+    markers: Vec<Value>,
 ) -> (Value, Value) {
     use crate::runtime::native_supply_methods::sub_with_env_key;
     let mut attrs = HashMap::new();
     attrs.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
-    attrs.insert("callbacks".to_string(), Value::array(callbacks));
+    attrs.insert("last_cbs".to_string(), Value::array(last_cbs));
+    attrs.insert("markers".to_string(), Value::array(markers));
     if let Some(emitter_id) = Interpreter::whenever_tap_emitter(body)
         .0
         .as_ref()
@@ -53,85 +60,209 @@ pub(crate) fn whenever_end_marker_of(body: &Value) -> Option<Value> {
         .and_then(|data| data.env.get(WHENEVER_END_ENV_KEY).cloned())
 }
 
+/// The attribute `name` of an instance.
+// Cost: O(1).
+fn instance_attr(value: &Value, name: &str) -> Option<Value> {
+    match value.view() {
+        ValueView::Instance { attributes, .. } => attributes.as_map().get(name).cloned(),
+        _ => None,
+    }
+}
+
 /// What an end marker holds.
 struct WheneverEnd {
     id: u64,
     /// The supplier of the enclosing block's emitter.
     emitter_id: Option<u64>,
-    callbacks: Vec<Value>,
+    last_cbs: Vec<Value>,
+    markers: Vec<Value>,
 }
 
 impl WheneverEnd {
-    /// Has the enclosing block run `done`?
+    /// The contents of an end marker; `None` for any other value.
+    // Cost: O(c), c = callbacks and markers.
+    fn of(marker: &Value) -> Option<Self> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = marker.view()
+        else {
+            return None;
+        };
+        if class_name != crate::sym!("__WheneverEnd") {
+            return None;
+        }
+        let attrs = attributes.as_map();
+        let list = |name: &str| {
+            attrs
+                .get(name)
+                .and_then(crate::runtime::react_whenever::value_array_items)
+                .unwrap_or_default()
+        };
+        Some(Self {
+            id: attrs.get("whenever_id").and_then(Value::as_int)? as u64,
+            emitter_id: attrs
+                .get("emitter_id")
+                .and_then(Value::as_int)
+                .map(|id| id as u64),
+            last_cbs: list("last_cbs"),
+            markers: list("markers"),
+        })
+    }
+
+    /// Is there nothing left to end? The body ran `last`, or the enclosing
+    /// block ran `done`, was closed or has quit: each closes every `whenever`
+    /// of the block without running its LAST phasers.
     // Cost: O(1).
-    fn block_is_done(&self) -> bool {
+    fn is_over(&self) -> bool {
+        is_whenever_closed(self.id)
+            || self.emitter_id.is_some_and(|id| {
+                supplier_done_call_count(id) > 0 || supplier_block_is_closed(id)
+            })
+    }
+
+    /// The `.on-close` callbacks of the source, taken.
+    // Cost: O(c), c = `.on-close` callbacks of the block's sources.
+    fn take_closers(&self) -> Vec<Value> {
         self.emitter_id
-            .is_some_and(|id| supplier_done_call_count(id) > 0)
+            .map(|id| take_whenever_closers(id, self.id))
+            .unwrap_or_default()
+    }
+
+    /// Is this the last `whenever` its block waits for?
+    // Cost: O(m), m = markers.
+    fn ends_the_block(&self) -> bool {
+        self.markers.iter().any(|marker| {
+            instance_attr(marker, "group_id")
+                .and_then(|id| id.as_int())
+                .is_some_and(|id| whenever_done_group_is_at_last(id as u64))
+        })
     }
 }
 
-/// The contents of an end marker; `None` for any other value.
-// Cost: O(c), c = callbacks.
-fn whenever_end_parts(marker: &Value) -> Option<WheneverEnd> {
-    let ValueView::Instance {
-        class_name,
-        attributes,
-        ..
-    } = marker.view()
-    else {
-        return None;
-    };
-    if class_name != crate::sym!("__WheneverEnd") {
-        return None;
-    }
-    let attrs = attributes.as_map();
-    let id = attrs.get("whenever_id").and_then(Value::as_int)? as u64;
-    let callbacks = attrs
-        .get("callbacks")
-        .and_then(crate::runtime::react_whenever::value_array_items)
-        .unwrap_or_default();
-    let emitter_id = attrs
-        .get("emitter_id")
-        .and_then(Value::as_int)
-        .map(|id| id as u64);
-    Some(WheneverEnd {
-        id,
-        emitter_id,
-        callbacks,
-    })
+/// Is `done_cb` the end marker of a `whenever`?
+// Cost: O(1).
+pub(crate) fn is_whenever_end(done_cb: &Value) -> bool {
+    matches!(done_cb.view(), ValueView::Instance { class_name, .. }
+        if class_name == crate::sym!("__WheneverEnd"))
 }
 
-/// The callbacks to run now that the source is done: the marker's, or none
-/// when a `last` has run them already or the enclosing block is complete (a
-/// `done` in a body closes every `whenever` without running its LAST phasers).
-/// `None` when `done_cb` is no end marker.
-// Cost: O(c), c = callbacks.
-pub(crate) fn whenever_end_on_done(done_cb: &Value) -> Option<Vec<Value>> {
-    let end = whenever_end_parts(done_cb)?;
-    Some(if is_whenever_closed(end.id) || end.block_is_done() {
-        Vec::new()
-    } else {
-        end.callbacks
-    })
+/// Is `done_cb` the completion marker of a supply block?
+// Cost: O(1).
+pub(crate) fn completes_a_block(done_cb: &Value) -> bool {
+    instance_attr(done_cb, "upstream_taps").is_some()
+}
+
+/// The source of the `whenever` `done_cb` ends has quit, so there is no tap to
+/// close: drop its `.on-close` callbacks. Returns the emitter's supplier of the
+/// enclosing block, which quits with it.
+// Cost: O(c), c = `.on-close` callbacks of the block's sources.
+pub(crate) fn forget_whenever_closers(done_cb: &Value) -> Option<u64> {
+    let end = WheneverEnd::of(done_cb)?;
+    end.take_closers();
+    end.emitter_id
 }
 
 impl Interpreter {
-    /// The body ran `last`: stop delivering to it, then run its LAST phasers
-    /// and complete its place in the enclosing block.
+    /// The source is done: run the LAST phasers, close the source, and give up
+    /// the place in the enclosing block. `Ok(true)` when that ended a supply,
+    /// as `invoke_done_callback` reports it.
+    // Cost: O(c) plus the callbacks, c = callbacks.
+    pub(crate) fn end_whenever_by_done(&mut self, marker: &Value) -> Result<bool, RuntimeError> {
+        let Some(end) = WheneverEnd::of(marker).filter(|end| !end.is_over()) else {
+            return Ok(false);
+        };
+        for cb in &end.last_cbs {
+            if self.invoke_done_callback(cb.clone())? {
+                return Ok(true);
+            }
+        }
+        self.finish_whenever(&end)
+    }
+
+    /// The body ran `last`: stop delivering to it, close the source, then run
+    /// its LAST phasers and give up its place in the enclosing block. A block
+    /// this ends runs its CLOSE phasers before its `done`, as rakudo's does.
     // Cost: O(c) plus the callbacks, c = callbacks.
     pub(crate) fn end_whenever_by_last(&mut self, marker: &Value) -> Result<(), RuntimeError> {
-        let Some(end) = whenever_end_parts(marker) else {
+        let Some(end) = WheneverEnd::of(marker).filter(|end| !end.is_over()) else {
             return Ok(());
         };
-        if is_whenever_closed(end.id) {
-            return Ok(());
-        }
         close_whenever(end.id);
-        for cb in end.callbacks {
-            if self.invoke_done_callback(cb)? {
-                break;
+        self.close_whenever_source(&end)?;
+        for cb in &end.last_cbs {
+            if self.invoke_done_callback(cb.clone())? {
+                return Ok(());
+            }
+        }
+        if let Some(id) = end.emitter_id.filter(|_| end.ends_the_block()) {
+            self.run_supply_close_callbacks(id)?;
+        }
+        self.finish_whenever(&end).map(|_| ())
+    }
+
+    /// A QUIT phaser handled the source's quit: the `whenever` ends without
+    /// running its LAST phasers.
+    // Cost: O(c) plus the callbacks, c = callbacks.
+    pub(crate) fn end_whenever_by_quit(&mut self, marker: &Value) -> Result<(), RuntimeError> {
+        match WheneverEnd::of(marker).filter(|end| !end.is_over()) {
+            Some(end) => self.finish_whenever(&end).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
+    /// Close the tap on the source and run its `.on-close` callbacks.
+    // Cost: O(c) plus the callbacks, c = callbacks.
+    fn close_whenever_source(&mut self, end: &WheneverEnd) -> Result<(), RuntimeError> {
+        for closer in end.take_closers() {
+            match closer.view() {
+                ValueView::Instance { attributes, .. } => {
+                    let attrs = attributes.as_map().clone();
+                    self.tap_close(&attrs)?;
+                }
+                _ => {
+                    self.call_sub_value(closer, vec![])?;
+                }
             }
         }
         Ok(())
+    }
+
+    /// Close the source and fire the enclosing block's done markers.
+    // Cost: O(c) plus the callbacks, c = callbacks.
+    fn finish_whenever(&mut self, end: &WheneverEnd) -> Result<bool, RuntimeError> {
+        self.close_whenever_source(end)?;
+        for marker in &end.markers {
+            if self.invoke_done_callback(marker.clone())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The supply block whose emitter is `emitter_supplier_id` quits: close its
+    /// sources and run its CLOSE phasers.
+    // Cost: O(u + c) plus the callbacks, u = upstream taps, c = callbacks.
+    pub(crate) fn tear_down_quit_block(
+        &mut self,
+        emitter_supplier_id: u64,
+    ) -> Result<(), RuntimeError> {
+        supplier_mark_block_closed(emitter_supplier_id);
+        // The block's completion marker knows its upstream taps, and no `done`
+        // comes any more.
+        for marker in take_supplier_done_callbacks(emitter_supplier_id) {
+            self.close_block_upstream(&marker)?;
+        }
+        self.run_supply_close_callbacks(emitter_supplier_id)
+    }
+
+    /// Close the upstream taps a block's completion marker lists.
+    // Cost: O(u), u = upstream taps.
+    pub(crate) fn close_block_upstream(&mut self, marker: &Value) -> Result<(), RuntimeError> {
+        match instance_attr(marker, "upstream_taps") {
+            Some(upstream) => self.close_upstream_taps(&upstream),
+            None => Ok(()),
+        }
     }
 }

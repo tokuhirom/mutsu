@@ -245,6 +245,51 @@ impl Interpreter {
                     .any(|at| self.has_user_method(name.as_str(), at)))
     }
 
+    /// The rest of `OpCode::GetGlobalDeferred`, once the variable's value is
+    /// on the stack top: a captured scalar that holds nothing yet is replaced
+    /// by its container, at which the subscript roots its deferred element
+    /// (what [`Self::exec_get_local_deferred_op`] does for a local). `upvalue`
+    /// is the variable's index in this frame's upvalue array, when it has one.
+    // Cost: O(1) for a variable that holds a value; else O(d) lookups, d = env
+    // tiers walked.
+    pub(super) fn root_deferred_element_at_top(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: Option<u32>,
+    ) {
+        let Some(held) = self.stack.last().cloned() else {
+            return;
+        };
+        if !self.roots_deferred_element(&held) {
+            return;
+        }
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let typed = loan_env!(self, var_type_constraint(name)).is_some();
+        if !crate::env::is_user_variable_key(name)
+            || name.starts_with(['@', '%', '&', '\\', '*'])
+            || self.type_constrained_unboxable(name)
+            || typed == held.is_any_type_object()
+        {
+            return;
+        }
+        let sym = code.const_sym(name_idx);
+        let captured = upvalue
+            .and_then(|index| self.upvalues.get(index as usize)?.clone())
+            .filter(Value::is_container_ref);
+        let cell = captured
+            .or_else(|| self.outer_store_lexical_cell(code, sym))
+            .or_else(|| self.env().get_sym(sym).cloned());
+        if let Some(cell) = cell
+            && let ValueView::ContainerRef(container) = cell.view()
+            && container.readonly_kind().is_none()
+            && self.roots_deferred_element(&container.load())
+        {
+            let at = self.stack.len() - 1;
+            self.stack[at] = cell;
+        }
+    }
+
     /// `OpCode::GetLocalDeferred`: `GetLocal` that keeps a deferred
     /// `HashEntryRef` bind token unresolved (see the opcode's doc).
     pub(super) fn exec_get_local_deferred_op(
@@ -891,20 +936,25 @@ impl Interpreter {
         }
         let bare = name.trim_start_matches('$');
         let sym = crate::symbol::Symbol::intern(bare);
-        let decide = |v: &Value| {
-            if let ValueView::ContainerRef(cell) = v.view()
-                && cell.binding_decision().is_some()
-            {
-                cell.set_binding_decision(Some(kind));
-            }
-        };
         for &slot in code.local_slots_of(sym) {
             if let Some(v) = self.locals.get(slot as usize) {
-                decide(v);
+                redecide_readonly(v, kind);
             }
         }
         if let Some(v) = self.env().get_sym(sym) {
-            decide(v);
+            redecide_readonly(v, kind);
+        }
+    }
+
+    /// [`Self::record_readonly_on_own_binding`] for the variable in `slot`
+    /// alone: another block's variable of that name can be in another slot of
+    /// the frame, and in the env.
+    // Cost: O(1).
+    pub(crate) fn record_readonly_on_slot(&self, slot: usize, kind: crate::ast::ReadonlyKind) {
+        if crate::value::readonly_binding_cells_possible()
+            && let Some(v) = self.locals.get(slot)
+        {
+            redecide_readonly(v, kind);
         }
     }
 
@@ -1122,4 +1172,14 @@ pub(super) fn is_native_element_type(constraint: &str) -> bool {
     let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
     crate::runtime::native_types::is_native_int_type(base)
         || matches!(base, "num" | "num32" | "num64" | "str")
+}
+
+/// Turn the decision a binding cell already carries into readonly for `kind`.
+// Cost: O(1).
+fn redecide_readonly(binding: &Value, kind: crate::ast::ReadonlyKind) {
+    if let ValueView::ContainerRef(cell) = binding.view()
+        && cell.binding_decision().is_some()
+    {
+        cell.set_binding_decision(Some(kind));
+    }
 }

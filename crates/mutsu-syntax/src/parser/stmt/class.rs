@@ -23,8 +23,8 @@ pub mod token_heredoc;
 // Shared attribute / body validation helpers used across submodules.
 pub use attr_checks::{
     nested_type_names, null_regex_error, push_also_is_parent, reject_no_self_in_attr_where,
-    reject_no_self_in_subs, reject_no_twigil_attr_at_body_level, stmt_also_is_parent,
-    stmt_also_is_trait, stmt_is_also_is_rw,
+    reject_no_self_in_subs, reject_no_twigil_attr_at_body_level, stmt_also_is, stmt_also_is_parent,
+    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw,
 };
 
 // Shared token / braced-body helpers used across submodules.
@@ -36,7 +36,7 @@ pub use token_body::{
 
 // Shared declarator helpers used across submodules.
 pub use class_decl::{
-    note_is, note_parent, parse_bracket_arg_exprs, parse_declarator_traits,
+    circumfix_argument, note_is, note_parent, parse_bracket_arg_exprs, parse_declarator_traits,
     parse_optional_bracket_suffix, reject_trailing_postfix, trait_argument,
 };
 pub use export_scan::{extract_exported_subs, find_export_name_clash};

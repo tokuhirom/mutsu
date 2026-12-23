@@ -185,6 +185,26 @@ pub fn stmt_also_is_trait(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
     }
 }
 
+/// The trait an `also is NAME`, `also is NAME(ARG)`, `also is NAME[ARGS]`, ...
+/// statement of a routine body applies: a routine has no parent, so every
+/// spelling is a trait there.
+pub fn stmt_also_is(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
+    let (name, args) = also_is(stmt)?;
+    match (name.split_once('['), args) {
+        (Some((name, _)), args) => Some((
+            name.to_string(),
+            Some(Expr::BracketArray(args.to_vec(), false)),
+        )),
+        (None, [arg]) => Some((name.to_string(), Some(arg.clone()))),
+        (None, _) => Some((name.to_string(), None)),
+    }
+}
+
+/// Whether `stmt` is `also is hidden;`, the body's spelling of `is hidden`.
+pub fn stmt_is_also_is_hidden(stmt: &Stmt) -> bool {
+    also_is(stmt).is_some_and(|(name, args)| name == "hidden" && args.is_empty())
+}
+
 /// Record an `also is <Parent>` parent on a package declaration.
 ///
 /// A `grammar` declarator with no `is` clause carries an implicit `Grammar`

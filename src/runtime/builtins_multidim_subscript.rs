@@ -330,6 +330,12 @@ impl Interpreter {
         });
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
+        let fatal = args.iter().skip(4).any(|a| {
+            matches!(a.view(), ValueView::Str(s) if s.as_ref() == crate::ast::SUBSCRIPT_FATAL_MARKER)
+        });
+        if fatal {
+            self.throw_slice_failure(&args[0], &index)?;
+        }
         // A positional slice adverb can target any Positional, not just a stored
         // `@`-array: `("a".."z")[3,5]:k` indexes a Range, `(1,2,3)[*]:v` a List.
         // Coerce those to a plain array view up-front so the Array arm below owns

@@ -64,7 +64,14 @@ impl Compiler {
         } else {
             false
         };
+        self.note_method_eval(expr);
+        let slice_mark = self.fatal_slice_indices.len();
+        let slice = self.begin_fatal_slice(expr);
         self.compile_expr_inner(expr);
+        if let Some(slot) = slice {
+            self.fatal_slice_indices.truncate(slice_mark);
+            self.emit_slice_fatalize(slot);
+        }
         // A call compiled through a rewritten copy of itself was already
         // fatalized by the inner compile.
         if fatalize && !matches!(self.code.ops.last(), Some(OpCode::FatalizeCallResult)) {

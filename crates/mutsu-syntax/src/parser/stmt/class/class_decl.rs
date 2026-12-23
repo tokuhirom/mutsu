@@ -158,6 +158,38 @@ pub fn trait_argument(input: &str) -> (&str, Result<Option<TraitArgument>, ()>) 
     (after, Ok(Some(TraitArgument::Parentheses(expr))))
 }
 
+/// The argument of `is NAME[ITEMS]` or `is NAME{PAIRS}` at `input`, right after
+/// the name: an array or a hash. A brace that opens the declaration's block
+/// (`is rw{ ... }`) is not an argument, so a hash counts only when the block or
+/// another trait still follows it.
+// Cost: O(n), n = length of the argument.
+pub fn circumfix_argument(input: &str) -> Option<(&str, Expr)> {
+    if input.starts_with('[') {
+        let (rest, suffix) = parse_optional_bracket_suffix(input).ok()?;
+        let items = parse_bracket_arg_exprs(suffix)?;
+        return Some((rest, Expr::BracketArray(items, false)));
+    }
+    let (rest, pairs) = hash_argument(input)?;
+    let (next, _) = ws(rest).ok()?;
+    let more = next.starts_with('{')
+        || ["is", "does", "hides", "returns", "of", "handles", "will"]
+            .iter()
+            .any(|word| keyword(word, next).is_some());
+    more.then_some((rest, pairs))
+}
+
+/// The hash `{PAIRS}` at `input`.
+// Cost: O(n), n = length of the hash.
+fn hash_argument(input: &str) -> Option<(&str, Expr)> {
+    if !input.starts_with('{') {
+        return None;
+    }
+    match crate::parser::primary::misc::block_or_hash_expr(input) {
+        Ok((rest, pairs @ Expr::Hash(..))) => Some((rest, pairs)),
+        _ => None,
+    }
+}
+
 /// Record a custom `is` trait in both its source and executable forms.
 /// A built-in `is` trait of a package declaration (`is rw`, `is export`,
 /// `is repr(...)`, ...): never a parent. Any other `is NAME` without an
@@ -189,6 +221,17 @@ pub(super) fn parse_custom_is_trait<'a>(
     written: &mut Vec<RoutineTrait>,
     custom_traits: &mut Vec<(String, Option<Expr>)>,
 ) -> PResult<'a, ()> {
+    if input.starts_with('{')
+        && let Some((rest, pairs)) = circumfix_argument(input)
+    {
+        note_is(
+            written,
+            name,
+            Some(TraitArgument::Parentheses(pairs.clone())),
+        );
+        custom_traits.push((name.to_string(), Some(pairs)));
+        return Ok((rest, ()));
+    }
     if input.starts_with('<') {
         let (rest, words) = parse_trait_angle_arg(input)?;
         let value = crate::parser::helpers::trait_angle_arg_expr(&words);
@@ -771,7 +814,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             // trait_mod:<is> dispatch with optional parenthesized argument, or
             // treat as a potential parent class.
             if !is_builtin_is_trait(&parent) {
-                if r2.starts_with(['<', '(']) {
+                if r2.starts_with(['<', '('])
+                    || (r2.starts_with('{') && circumfix_argument(r2).is_some())
+                {
                     let (r3, ()) =
                         parse_custom_is_trait(r2, &parent, &mut written, &mut custom_traits)?;
                     let (r3, _) = ws(r3)?;
@@ -870,6 +915,9 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         if stmt_is_also_is_rw(stmt) {
             class_is_rw = true;
             rw_also = true;
+            false
+        } else if stmt_is_also_is_hidden(stmt) {
+            is_hidden = true;
             false
         } else if let Some(applied) = stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
@@ -1046,6 +1094,8 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
             rest,
             traits.into_iter().filter_map(|(_, arg)| arg).collect(),
         )
+    } else if let Some((rest, pairs)) = hash_argument(rest) {
+        (rest, vec![pairs])
     } else {
         (rest, Vec::new())
     };

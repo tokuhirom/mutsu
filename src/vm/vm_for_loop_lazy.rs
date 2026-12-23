@@ -167,7 +167,13 @@ impl Interpreter {
                 _ => item,
             };
             self.topic_state.topic_source_var = None;
-            let mut bind_error = if param_name.is_none() {
+            let fatal_error = spec
+                .fatal_items
+                .then(|| self.element_failure_error(&item))
+                .flatten();
+            let mut bind_error = if fatal_error.is_some() {
+                fatal_error
+            } else if param_name.is_none() {
                 self.set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
                     .err()
             } else {

@@ -504,7 +504,15 @@ impl Interpreter {
                 self.types.deferred_trait_class_rollback =
                     Some((name.to_string(), snapshot.clone()));
             }
-            parents.iter().cloned().chain(outcome.parents).collect()
+            let mut resolved: Vec<String> =
+                parents.iter().cloned().chain(outcome.parents).collect();
+            // `grammar G { also is marked }`: the name was a trait, so the
+            // grammar takes the default parent, as in the header form above.
+            if is_grammar && class_def.parents.is_empty() && name != "Grammar" {
+                class_def.parents.push("Grammar".to_string());
+                resolved.push("Grammar".to_string());
+            }
+            resolved
         };
         if let Err(err) = self.run_deferred_role_bodies(
                 &mut RoleCompositionCx {

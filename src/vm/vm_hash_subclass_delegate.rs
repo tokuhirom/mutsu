@@ -159,11 +159,11 @@ impl Interpreter {
                 _ => None,
             };
             if value_type.is_some() {
-                for value in map.values() {
-                    if let Err(err) =
-                        self.check_computed_element_store(value_type.as_deref(), None, value)
+                for value in map.values_mut() {
+                    match self.checked_computed_element(value_type.as_deref(), None, value.clone())
                     {
-                        return Some(Err(err));
+                        Ok(checked) => *value = checked,
+                        Err(err) => return Some(Err(err)),
                     }
                 }
             }

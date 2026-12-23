@@ -79,6 +79,7 @@ impl CompiledCode {
                     DeclaredConstraint::NativeInt | DeclaredConstraint::Untyped
                 ) && desc.fresh_local
                     && desc.flags.simple_scalar_local()
+                    && !desc.flags.marked_readonly()
                     && !self.needs_env_sync.get(i).copied().unwrap_or(true)
                     && self.local_read_plain(i)
                     // A plain `$name`: no twigil (`$*x`, `$?x`, `$^x`, ...).

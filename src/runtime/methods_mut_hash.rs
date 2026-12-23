@@ -151,7 +151,7 @@ impl Interpreter {
         value_type: Option<&str>,
     ) {
         if !is_push
-            && matches!(value_type, Some("Hash" | "Hash()"))
+            && matches!(value_type, Some("Hash" | "Hash(Any)"))
             && let Some(existing) = hash.get(&key)
             && let ValueView::Hash(old) = existing.view()
             && let ValueView::Hash(new) = value.view()

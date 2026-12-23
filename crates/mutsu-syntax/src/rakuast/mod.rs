@@ -2115,6 +2115,10 @@ fn parse_unit_ast(
     // A string's unit is its own file: `$?FILE` reads `EVAL_N`, a
     // `Var::Compiler::File` (#18689).
     let previous_file = file.map(|f| crate::parser::set_parser_source_file(Some(f.to_string())));
+    // The last statement of a string is its value, which nothing sinks.
+    if file.is_some() {
+        crate::parser::set_eval_value_tail();
+    }
     let parsed = crate::parse_dispatch::parse_source_unfinalized(source);
     if let Some(previous) = previous_file {
         crate::parser::set_parser_source_file(previous);

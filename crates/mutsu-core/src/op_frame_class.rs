@@ -101,7 +101,9 @@ impl OpCode {
             | OpCode::GetGlobalDeferred(..)
             | OpCode::GetGlobal(..)
             | OpCode::GetUpvalue { .. }
+            | OpCode::GetUpvalueDeferred { .. }
             | OpCode::GetLexFree { .. }
+            | OpCode::GetLexFreeDeferred { .. }
             | OpCode::GetSelfOrNoSelf(..)
             | OpCode::CheckDynamicVarDeclared(..)
             | OpCode::GetOurVar(..)
@@ -497,6 +499,8 @@ impl OpCode {
             | OpCode::PushBlockFrame
             | OpCode::PopBlockFrame
             | OpCode::FatalizeCallResult
+            | OpCode::NoteSliceIndex(..)
+            | OpCode::FatalizeSlice(..)
             | OpCode::Die { .. }
             | OpCode::Fail(..)
             | OpCode::NormalizeReturnSlip

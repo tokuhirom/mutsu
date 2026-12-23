@@ -93,6 +93,13 @@ impl Interpreter {
         if already_done || already_quit.is_some() {
             return Ok(());
         }
+        // A handled quit ends this `whenever`; the block's others go on.
+        if handled
+            && !via_done
+            && let Some(marker) = attributes.get("end_marker")
+        {
+            return self.end_whenever_by_quit(marker);
+        }
         // `Supplier.quit` resets the emitter after delivering, so the status
         // above does not see an earlier quit; the block's own flag does.
         if !super::state::supplier_mark_block_terminated(sid as u64) {
@@ -109,6 +116,7 @@ impl Interpreter {
                 self.call_method_with_values(emitter, "done", vec![])?;
             }
         } else {
+            super::state::supplier_mark_block_closed(sid as u64);
             self.call_method_with_values(emitter, "quit", vec![reason])?;
         }
         Ok(())
@@ -140,8 +148,10 @@ impl Interpreter {
     pub(in crate::runtime) fn build_supply_quit_forwarder(
         emitter_supplier_id: u64,
         quit_phasers: Vec<Value>,
+        end_marker: Value,
     ) -> Value {
         let mut attrs = HashMap::new();
+        attrs.insert("end_marker".to_string(), end_marker);
         attrs.insert(
             "emitter_supplier_id".to_string(),
             Value::int(emitter_supplier_id as i64),

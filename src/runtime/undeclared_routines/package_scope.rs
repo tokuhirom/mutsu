@@ -14,6 +14,10 @@ impl Scan {
     /// Walk a class or package declaration, remembering its body's scope.
     // Cost: O(n + f), n = size of the declaration's AST, f = scopes it opens.
     pub(super) fn walk_package_decl(&mut self, stmt: &Stmt, name: Symbol) {
+        // `class A::B { }` declares the package `A` too.
+        for package in crate::qualified::package_ancestors(name).skip(1) {
+            self.declared.insert(package.resolve());
+        }
         let first = self.frames.len();
         walk_stmt(self, stmt);
         // The body is the last scope the declaration opened directly in the

@@ -515,6 +515,17 @@ impl Interpreter {
                     &cell.lock().unwrap_or_else(|e| e.into_inner()),
                 ) =>
             {
+                // A position no array has (`$x["a"]`, `$x[-1]`) names no element
+                // to create later: the read answers with its Failure.
+                if is_positional
+                    && matches!(index.view(), ValueView::Str(_) | ValueView::Int(_))
+                    && crate::vm::vm_var_multidim_helpers::index_to_usize(&index).is_none()
+                {
+                    let held = cell.load();
+                    self.stack.push(held);
+                    self.stack.push(index);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let step =
                     crate::vm::vm_var_deferred_token::deferred_path_step(&index, is_positional);
                 self.stack.push(Value::hash_entry_ref(
@@ -889,6 +900,27 @@ impl Interpreter {
         let _structure =
             crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
         items.plain_positional_read(kind, i)
+    }
+
+    /// Throw the first Failure among the elements that `target[index]:adverb`
+    /// addresses in a fatal scope, when the subscript is a slice (#23331).
+    // Cost: O(k), k = the addressed elements (read once more).
+    pub(crate) fn throw_slice_failure(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<(), RuntimeError> {
+        if !matches!(index.view(), ValueView::Whatever)
+            && !super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index)
+        {
+            return Ok(());
+        }
+        self.stack.push(target.clone());
+        self.stack.push(index.clone());
+        self.exec_index_op_with_positional(true)?;
+        let failure = self.slice_failure_error();
+        self.stack.pop();
+        failure.map_or(Ok(()), Err)
     }
 
     // Cost: O(1) for a single `Int` index (a `*-1` WhateverCode index is one closure

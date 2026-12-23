@@ -32,6 +32,7 @@ fn parse_qualified_trait_name(input: &str) -> PResult<'_, &str> {
 }
 
 /// Result of parsing sub traits.
+#[derive(Default)]
 pub struct SubTraits {
     pub source_traits: Vec<crate::ast::routine_trait::RoutineTrait>,
     /// Where each of `source_traits` was written (ADR-10723 Stage 2).
@@ -232,6 +233,7 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                 // Placeholder — will be updated with arg below if present
                 custom_traits.push((trait_name.to_string(), None));
             }
+            let adjacent = r;
             let (mut r, _) = ws(r)?;
             if r.starts_with('<') {
                 let (r2, arg) = parse_trait_angle_arg(r)?;
@@ -270,6 +272,17 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
                     });
                 }
                 r = r2;
+            } else if let Some((r2, arg)) = crate::parser::stmt::class::circumfix_argument(adjacent)
+                && let Some(pos) = custom_traits.iter().rposition(|(t, _)| t == trait_name)
+            {
+                source_argument = Some(TraitArgument::Parentheses(arg.clone()));
+                custom_traits[pos].1 = Some(arg);
+                input = r2;
+                source_traits.push(RoutineTrait::Is {
+                    name: trait_name.to_string(),
+                    argument: source_argument,
+                });
+                continue;
             }
             // Parse optional parenthesized trait args: is export(:DEFAULT), is equiv(&prefix:<+>)
             if r.starts_with('(') {

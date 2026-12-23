@@ -655,11 +655,12 @@ impl Interpreter {
                         // Each element must satisfy the parameter type; a
                         // coercion parameter (`Int()`) coerces the element and
                         // re-keys it under the coerced object's `.WHICH`.
-                        let target_type = match constraint.find('(') {
-                            Some(open) => constraint[..open].to_string(),
-                            None => constraint.to_string(),
-                        };
-                        let is_coercion = constraint.contains('(');
+                        let coercion = crate::type_smiley::split_coercion(constraint);
+                        let is_coercion = coercion.is_some();
+                        let target_type = coercion.map_or_else(
+                            || constraint.to_string(),
+                            |(target, _)| target.to_string(),
+                        );
                         let entries: Vec<(String, Value)> = match instance.view() {
                             ValueView::Mix(m, _) => m
                                 .weights

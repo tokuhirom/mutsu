@@ -55,6 +55,14 @@ impl Interpreter {
         }
         // `(emitter, is_stamped)`: only a stamped emitter is authoritative.
         let (emitter, stamped) = Self::whenever_tap_emitter(&tap);
+        if stamped
+            && emitter
+                .as_ref()
+                .and_then(emitter_supplier_id_of)
+                .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+        {
+            return Ok(Value::NIL);
+        }
         // Raku runs one `whenever` body of a supply block at a time, and the
         // block's `emit`s reach its tap inside that body. The emit dispatch
         // already holds the block's serialize group for a `whenever` registered
@@ -168,6 +176,9 @@ impl Interpreter {
                     .as_deref()
                     .cloned()
                     .unwrap_or_else(|| Value::str(err.message.into_owned()));
+                if let Some(sid) = emitter_supplier_id_of(&e) {
+                    self.tear_down_quit_block(sid)?;
+                }
                 self.call_method_with_values(e, "quit", vec![reason])?;
                 Ok(Value::NIL)
             }
