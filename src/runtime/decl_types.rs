@@ -402,6 +402,10 @@ pub(crate) struct MultiRemaining {
     /// wherever it occurs in `all` — the eager filter this replaces dropped
     /// *every* candidate sharing the winner's fingerprint, not just the first.
     skip_fp: Option<u64>,
+    /// The arguments of the call that started the chain, once a `nextwith` or
+    /// `callwith` has replaced them: they still say which candidates the chain
+    /// visits (`redispatch_candidates`).
+    selected_by: Option<Arc<Vec<crate::value::Value>>>,
 }
 
 thread_local! {
@@ -419,6 +423,7 @@ impl MultiRemaining {
             all: EMPTY_MULTI_CANDIDATES.with(Arc::clone),
             next: 0,
             skip_fp: None,
+            selected_by: None,
         }
     }
 
@@ -428,6 +433,7 @@ impl MultiRemaining {
             all,
             next: 0,
             skip_fp,
+            selected_by: None,
         }
     }
 
@@ -453,7 +459,22 @@ impl MultiRemaining {
             all: Arc::clone(&self.all),
             next: idx.saturating_add(1).min(self.all.len()),
             skip_fp: self.skip_fp,
+            selected_by: self.selected_by.clone(),
         }
+    }
+
+    /// Keep `args`, the arguments of the call that started the chain, unless a
+    /// replacement was noted before.
+    // Cost: O(a), a = arguments; O(1) once noted.
+    pub(crate) fn note_replaced_args(&mut self, args: &[crate::value::Value]) {
+        self.selected_by
+            .get_or_insert_with(|| Arc::new(args.to_vec()));
+    }
+
+    /// The arguments [`Self::note_replaced_args`] kept.
+    // Cost: O(1).
+    pub(crate) fn selected_by(&self) -> Option<Arc<Vec<crate::value::Value>>> {
+        self.selected_by.clone()
     }
 
     /// Drop every remaining candidate (`lastcall`).
