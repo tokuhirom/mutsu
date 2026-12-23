@@ -57,6 +57,35 @@ impl Compiler {
         true
     }
 
+    /// Compile `my $ = v`, the source of a bind, as the anonymous Scalar
+    /// itself: it has no name to alias, so its cell is what the target binds.
+    /// Returns false (emitting nothing) when `arg` is anything else.
+    // Cost: O(n), n = nodes of the initializer compiled.
+    pub(super) fn compile_bind_to_anon_scalar(&mut self, arg: &Expr) -> bool {
+        let Expr::DoStmt(stmt) = arg else {
+            return false;
+        };
+        if !matches!(
+            stmt.as_ref(),
+            Stmt::VarDecl {
+                anonymous: true,
+                is_state: false,
+                is_our: false,
+                type_constraint: None,
+                constant: None,
+                bind: None,
+                name,
+                ..
+            } if !name.starts_with(['@', '%', '&'])
+        ) {
+            return false;
+        }
+        self.anon_scalar_as_cell = true;
+        self.compile_expr(arg);
+        self.anon_scalar_as_cell = false;
+        true
+    }
+
     fn compile_bind_branch(&mut self, branch: &Expr, escaping: bool, suppress: bool) {
         self.bind_target_direct = true;
         self.suppress_multidim_bind_ref_arg = suppress;

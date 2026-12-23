@@ -99,6 +99,8 @@ impl Compiler {
         position: IfPosition,
     ) {
         let value_mode = position == IfPosition::Value;
+        // For the branches' tails only, never the condition (#23236).
+        let rw_branch = std::mem::take(&mut self.rw_tail_branch);
         // A pointy `if EXPR -> $_ { }` binds a FRESH lexical `$_` (like `for ->
         // $_`), so its topic must NOT flow back to an enclosing `given $x`'s
         // source variable. `EnterPointyTopic` saves + clears `topic_source_var`
@@ -189,6 +191,7 @@ impl Compiler {
         // `OpCode::ResetStateLocals`.
         let then_state_reset = self.emit_branch_state_reset(then_branch, is_statement_modifier);
         self.with_element_tag_pending = has_element_source_capture;
+        self.rw_tail_branch = rw_branch;
         self.compile_if_branch(then_branch, position, is_statement_modifier);
         self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
@@ -263,18 +266,22 @@ impl Compiler {
                     }
                     // Value position recurses directly: `compile_stmt` would
                     // compile the `elsif` for effect and leave no value.
-                    IfPosition::Value => self.compile_if_construct(
-                        inner_cond,
-                        inner_then,
-                        inner_else,
-                        inner_binding,
-                        *inner_is_modifier,
-                        position,
-                    ),
+                    IfPosition::Value => {
+                        self.rw_tail_branch = rw_branch;
+                        self.compile_if_construct(
+                            inner_cond,
+                            inner_then,
+                            inner_else,
+                            inner_binding,
+                            *inner_is_modifier,
+                            position,
+                        );
+                    }
                 }
             } else {
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
+                self.rw_tail_branch = rw_branch;
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
                 self.patch_nested_block_state_reset(else_state_reset);
             }

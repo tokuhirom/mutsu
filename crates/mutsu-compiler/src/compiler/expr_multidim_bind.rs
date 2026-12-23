@@ -45,6 +45,7 @@ impl Compiler {
         let Expr::IndexBindValue(rhs) = value else {
             unreachable!("indexed bind has a bind value");
         };
+        let rhs = rhs.peel_parens();
         self.compile_call_arg(rhs);
         self.emit_index_bind_sources(rhs);
         self.code.emit(OpCode::IndexBindValue);
