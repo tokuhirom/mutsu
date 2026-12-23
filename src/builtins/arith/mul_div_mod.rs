@@ -147,9 +147,13 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
         // When mixing Num with Rat/FatRat, convert to float
         let has_num =
             matches!(l.view(), ValueView::Num(_)) || matches!(r.view(), ValueView::Num(_));
-        let has_rat = matches!(l.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _))
-            || matches!(r.view(), ValueView::Rat(_, _) | ValueView::FatRat(_, _));
-        if has_num && has_rat {
+        let is_rat = |v: &Value| {
+            matches!(
+                v.view(),
+                ValueView::Rat(_, _) | ValueView::FatRat(_, _) | ValueView::BigRat(_, _)
+            )
+        };
+        if has_num && (is_rat(&l) || is_rat(&r)) {
             let lf = crate::runtime::to_float_value(&l).unwrap_or(0.0);
             let rf = crate::runtime::to_float_value(&r).unwrap_or(1.0);
             if rf == 0.0 {
