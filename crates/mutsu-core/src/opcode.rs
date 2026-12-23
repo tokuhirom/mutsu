@@ -18037,7 +18037,10 @@ impl CompiledFunction {
         // every parameter to own a slot.
         let count = self.param_defs.len();
         if count <= 64
-            && self.param_local_slots.as_ref().is_none_or(|slots| slots.len() == count)
+            && self
+                .param_local_slots
+                .as_ref()
+                .is_none_or(|slots| slots.len() == count)
             && let Some(slurpies) = FastParamCheck::light_trailing_slurpies(&self.param_defs)
         {
             for i in count - slurpies..count {
