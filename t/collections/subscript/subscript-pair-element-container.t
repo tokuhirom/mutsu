@@ -102,14 +102,6 @@ plan 39;
 }
 {
     my @a = <A B>;
-    # Not an ADR-0036 row: `.VAR` special-cases only a *named*-variable index
-    # target (`compile_expr_method_var_on_index`, src/compiler/expr.rs) to
-    # report the element's container kind; an anonymous computed target like
-    # `(@a[0]:kv)[1]` falls through to the general index-read chokepoint,
-    # which decontainerizes before `.VAR` ever sees the cell. This is a
-    # pre-existing `.VAR`-dispatch gap orthogonal to ADR-0036 (raku: `Scalar`
-    # here too, via any array element read, not just a named one).
-    todo '.VAR on an anonymous computed index target does not see a ContainerRef (pre-existing, outside ADR-0036)';
     is (@a[0]:kv)[1].VAR.^name, 'Scalar', ':kv list element is a Scalar container';
 }
 {

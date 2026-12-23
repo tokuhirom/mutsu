@@ -301,9 +301,10 @@ impl Interpreter {
         (negate, rhs_is_match_regex): (bool, bool),
     ) -> Result<(Value, bool), RuntimeError> {
         // The match threads over a junction, unless the type takes one.
-        if let ValueView::Junction { kind, values } = left.view()
-            && !matches!(right.view(), ValueView::Package(name) if crate::sym_in!(name, "Junction" | "Mu"))
-        {
+        if let ValueView::Junction { kind, values } = left.view() {
+            if let Some(matched) = self.junction_topic_match(&left, &right)? {
+                return Ok((Value::truth(matched != negate), false));
+            }
             let (mut held, mut ran_no_code) = (0, true);
             for eigenstate in values.iter() {
                 let (answer, quiet) = self.type_lane_answer(

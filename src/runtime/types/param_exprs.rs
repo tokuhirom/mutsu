@@ -51,7 +51,7 @@ impl Interpreter {
             // value, as smartmatching against the closure did (rakudo agrees:
             // `sub f($x where * < 100) { }; f("abc")` is a binding failure,
             // not X::Str::Numeric).
-            return Ok(if value.is_ok_and(|v| v.truthy()) {
+            return Ok(if value.is_ok_and(|v| self.eval_truthy(&v)) {
                 Value::TRUE
             } else {
                 Value::FALSE

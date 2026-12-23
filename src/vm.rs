@@ -384,6 +384,7 @@ mod vm_for_loop_resume;
 mod vm_for_loop_slot_bind;
 mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
+pub(crate) use vm_for_source_detach::hand_over_before_clear;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
 mod vm_given_topic_alias;

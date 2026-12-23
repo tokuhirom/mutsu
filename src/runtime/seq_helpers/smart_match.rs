@@ -339,6 +339,24 @@ impl Interpreter {
         self.smart_match_inner(left, right, err)
     }
 
+    /// The truth of what a matcher (`ACCEPTS`, a code value) answered, through
+    /// a `Bool` method of its own. An exception goes to `err` and reads as no
+    /// match.
+    // Cost: as `eval_truthy`.
+    pub(crate) fn match_answer_truth(
+        &mut self,
+        answer: Result<Value, RuntimeError>,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        match answer.and_then(|answer| self.eval_truthy_result(&answer)) {
+            Ok(truth) => truth,
+            Err(e) => {
+                err.get_or_insert(e);
+                false
+            }
+        }
+    }
+
     /// `$x ~~ SomeType` for a type object on the right: the type check
     /// smartmatch, `nqp::istype` and the other type-membership queries share
     /// (ADR-0118). On top of the plain `type_matches_value` walk it applies
@@ -353,6 +371,22 @@ impl Interpreter {
         type_name: crate::symbol::Symbol,
     ) -> bool {
         self.type_object_accepts_uncached_why(left, type_name, &mut None)
+    }
+
+    /// [`Self::type_object_accepts_uncached`], raising the exception a
+    /// subset's `where` predicate threw.
+    // Cost: as `type_object_accepts_uncached`.
+    pub(super) fn type_object_accepts_checked(
+        &mut self,
+        left: &Value,
+        type_name: crate::symbol::Symbol,
+    ) -> Result<bool, RuntimeError> {
+        let mut why = None;
+        let matched = self.type_object_accepts_uncached_why(left, type_name, &mut why);
+        match why {
+            Some(e) if !matched => Err(*e),
+            _ => Ok(matched),
+        }
     }
 
     /// [`Self::type_object_accepts_uncached`], leaving in `why` the exception
@@ -589,13 +623,9 @@ impl Interpreter {
                         }
                     } =>
             {
-                match self.call_method_with_values(right.clone(), "ACCEPTS", vec![left.clone()]) {
-                    Ok(v) => v.truthy(),
-                    Err(e) => {
-                        err.get_or_insert(e);
-                        false
-                    }
-                }
+                let answer =
+                    self.call_method_with_values(right.clone(), "ACCEPTS", vec![left.clone()]);
+                self.match_answer_truth(answer, err)
             }
             // An instance of a user subclass of a built-in type with a native
             // payload (`class Q is Range`, `class I is Int`) accepts through the
@@ -664,28 +694,28 @@ impl Interpreter {
                 if data.compiled_code.is_none() {
                     if let Ok(result) = self.call_sub_value(func.clone(), vec![left.clone()])
                     {
-                        return result.truthy();
+                        return self.match_answer_truth(Ok(result), err);
                     }
                     return match self.call_sub_value(func, vec![]) {
-                        Ok(result) => result.truthy(),
+                        Ok(result) => self.match_answer_truth(Ok(result), err),
                         Err(_) => false,
                     };
                 }
                 if let Ok(result) = self.vm_call_on_value(func.clone(), vec![left.clone()], None) {
-                    return result.truthy();
+                    return self.match_answer_truth(Ok(result), err);
                 }
                 match self.vm_call_on_value(func, vec![], None) {
-                    Ok(result) => result.truthy(),
+                    Ok(result) => self.match_answer_truth(Ok(result), err),
                     Err(_) => false,
                 }
             }
-            // Junction ~~ Junction type: a Junction IS a Junction, don't autothread
-            (ValueView::Junction { .. }, ValueView::Package(name))
-                if matches!(name.as_str(), "Junction" | "Mu") =>
-            {
-                true
-            }
-            (ValueView::Junction { kind, values }, _) => match kind {
+            (ValueView::Junction { kind, values }, _) => match self.junction_topic_match(left, right) {
+                Err(e) => {
+                    err.get_or_insert(e);
+                    false
+                }
+                Ok(Some(answer)) => answer,
+                Ok(None) => match kind {
                 crate::value::JunctionKind::Any => {
                     values.iter().any(|v| self.smart_match_into(v, right, err))
                 }
@@ -702,6 +732,7 @@ impl Interpreter {
                 crate::value::JunctionKind::None => {
                     values.iter().all(|v| !self.smart_match_into(v, right, err))
                 }
+                },
             },
             // Smartmatch against a flip-flop matcher object produced by ff/fff
             // in SmartMatchExpr RHS context.
@@ -880,7 +911,7 @@ impl Interpreter {
                 // Fallback: call as sub
                 let func = right.clone();
                 match self.call_sub_value(func, vec![left.clone()]) {
-                    Ok(result) => result.truthy(),
+                    Ok(result) => self.match_answer_truth(Ok(result), err),
                     Err(_) => false,
                 }
             }
@@ -888,7 +919,7 @@ impl Interpreter {
             (_, ValueView::Routine { .. }) => {
                 let func = right.clone();
                 match self.call_sub_value(func, vec![left.clone()]) {
-                    Ok(result) => result.truthy(),
+                    Ok(result) => self.match_answer_truth(Ok(result), err),
                     Err(_) => false,
                 }
             }
