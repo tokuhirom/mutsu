@@ -1419,8 +1419,6 @@ impl Interpreter {
                     // Apply quant-hash (SetHash/BagHash/MixHash) coercion first
                     // so that typed container assignment sees a Set/Bag/Mix,
                     // not a Hash with element-level type errors.
-                    let raw_val =
-                        crate::runtime::attr_assignment_source::attr_store_source(&name, raw_val);
                     self.coerce_hash_var_value(None, &name, raw_val, attr_site.as_ref())?
                 } else if name.starts_with('@') {
                     if is_bind_ctx || is_rebind {
@@ -1785,13 +1783,14 @@ impl Interpreter {
                 if let Some(constraint) = scalar_constraint {
                     // A native scalar holds no type object: a `Nil` or type
                     // object stored from a closure fails the unbox, as the
-                    // SetLocal store does (#21396).
+                    // SetLocal store does (#21396), and any other value is
+                    // stored unboxed or refused (#23382).
                     if !is_bind_ctx
                         && !is_rebind
                         && !self.vardecl_context().get()
-                        && let Some(err) = self.types.native_store_unbox_refusal(&constraint, &val)
+                        && let Some(stored) = self.types.native_store_value(&constraint, &val)
                     {
-                        return Err(err);
+                        val = stored?;
                     }
                     // A Nil ASSIGNED to a typed scalar resets it to its type
                     // object (`my Str $x = "a"; $x = Nil` leaves `$x === Str`),

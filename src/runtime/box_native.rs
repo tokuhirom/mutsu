@@ -224,6 +224,13 @@ fn native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     {
         return Ok(payload);
     }
+    if let ValueView::Enum {
+        value: crate::value::EnumValue::Str(text),
+        ..
+    } = val.view()
+    {
+        return Ok(Value::str(text.to_string()));
+    }
     if let ValueView::Mixin(inner, mixins) = val.view() {
         match mixins.get("Str") {
             Some(text) => return Ok(Value::str(text.to_string_value())),
@@ -279,6 +286,7 @@ impl crate::runtime::type_state::TypeState {
         // `<3>` and `3 but Role` keep the number inside.
         if what != "a str"
             && let ValueView::Mixin(inner, _) = val.view()
+            && (what == "a num") == matches!(inner.view(), ValueView::Num(_))
         {
             return self.native_store_value(base, &inner);
         }
@@ -287,6 +295,7 @@ impl crate::runtime::type_state::TypeState {
             "a str" => native_str_operand(val),
             // The width decides how much of a big integer fits.
             _ if matches!(val.view(), ValueView::BigInt(_)) => Ok(val.clone()),
+            "an unsigned int" => super::nqp_native_operand::nqp_native_uint_operand(val),
             _ => super::nqp_native_operand::nqp_native_int_operand(val),
         };
         Some(unboxed.and_then(|v| Interpreter::wrap_native_int_by_constraint(base, v)))

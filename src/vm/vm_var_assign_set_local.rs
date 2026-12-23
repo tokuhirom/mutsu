@@ -1934,8 +1934,6 @@ impl Interpreter {
                 self.coerce_constant_hash_value(name, raw_popped)?
             } else {
                 let decl = self.local_store_decl(code, idx);
-                let raw_popped =
-                    crate::runtime::attr_assignment_source::attr_store_source(name, raw_popped);
                 self.coerce_hash_store_value(decl, name, raw_popped, None, is_vardecl)?
             }
         } else if is_bind
@@ -2670,12 +2668,14 @@ impl Interpreter {
             // (`my int $x = 1; $x = Nil`) fails the unbox, as in rakudo,
             // instead of decaying to the native zero (#21396).
             // A bare `my MyByte $x;` (no initializer) seeds the slot instead.
+            // Any other value is stored unboxed, or refused when it holds
+            // another kind of native value (#23382).
             if !is_bind
                 && !scalar_bind
                 && (!is_vardecl || has_explicit_initializer)
-                && let Some(err) = self.types.native_store_unbox_refusal(constraint, &val)
+                && let Some(stored) = self.types.native_store_value(constraint, &val)
             {
-                return Err(err);
+                val = stored?;
             }
             if val.is_nil() && self.is_definite_constraint(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`

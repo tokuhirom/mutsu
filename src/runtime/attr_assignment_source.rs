@@ -352,7 +352,7 @@ fn recorded_key(map: &crate::value::HashData, stored: &str) -> Value {
 /// `value`, a source of an assignment, without the key objects a plain Hash
 /// recorded while it was built: its keys are strings (`{1 => 2}`).
 // Cost: O(1), or O(n) to copy a hash that recorded some, n = entries.
-fn without_key_objects(value: Value) -> Value {
+pub(crate) fn without_key_objects(value: Value) -> Value {
     if let ValueView::Hash(map) = value.view()
         && !map.has_typed_keys()
         && map.original_keys.is_some()
@@ -360,16 +360,6 @@ fn without_key_objects(value: Value) -> Value {
         let mut data = (**map).clone();
         data.original_keys = None;
         return Value::hash_with_data(crate::gc::Gc::new(data));
-    }
-    value
-}
-
-/// `value` as the source of a store to the variable `name`: for a `%`
-/// attribute, [`without_key_objects`].
-// Cost: as `without_key_objects`.
-pub(crate) fn attr_store_source(name: &str, value: Value) -> Value {
-    if name.starts_with('%') && crate::value::attr_twigil_base(name).is_some() {
-        return without_key_objects(value);
     }
     value
 }
