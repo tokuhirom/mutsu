@@ -4,7 +4,7 @@ use Test;
 # (`does Real`) both get its methods, computed through the class's `Bridge`
 # (#23388).
 
-plan 58;
+plan 60;
 
 my class Inherits is Real {
     has $.v;
@@ -70,4 +70,11 @@ for Inherits, Composes -> $class {
     my class ByNum is Real { method Num { 4e0 } }
     is ByNum.new.sqrt, 2, 'a Num method serves as the Bridge';
     is ByNum.new.floor, 4, 'for every method';
+}
+
+# a subclass of a number
+{
+    my class Count is Int { }
+    is sqrt(Count.new(4)), 2, 'sqrt of a subclass of Int';
+    is log2(Count.new(8)), 3, 'log2 of one';
 }

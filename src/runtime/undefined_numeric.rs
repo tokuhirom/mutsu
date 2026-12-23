@@ -577,9 +577,16 @@ impl Interpreter {
             | ValueView::Set(..)
             | ValueView::Bag(..)
             | ValueView::Mix(..) => false,
-            ValueView::Instance { class_name, .. } => {
-                // Every candidate is `x.NAME(...)`, a method `Real` has.
-                if crate::builtins::method_table::is_user_real_instance(self, first) {
+            ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            } => {
+                // Every candidate is `x.NAME(...)`, a method `Real` has, and
+                // so has a subclass of `Int` or `Num`.
+                if crate::value::numeric_payload::numeric_payload_of(&attributes).is_some()
+                    || crate::builtins::method_table::is_user_real_instance(self, first)
+                {
                     return Some(self.call_method_with_values(
                         first.clone(),
                         name,
