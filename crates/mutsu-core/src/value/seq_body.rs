@@ -356,6 +356,13 @@ impl SeqBody {
         self.core.which_id.get()
     }
 
+    /// The slot behind [`Self::which_id`], for another representation of this
+    /// very object to adopt.
+    // Cost: O(1).
+    pub fn which_identity(&self) -> &crate::value::which_id::WhichId {
+        &self.core.which_id
+    }
+
     /// Build an already-reified body (the common case: `Value::seq(vec)` and
     /// every eager Seq/HyperSeq/RaceSeq constructor).
     pub fn reified(items: Vec<Value>) -> Arc<Self> {

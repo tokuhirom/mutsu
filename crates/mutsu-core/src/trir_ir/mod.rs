@@ -189,6 +189,9 @@ pub struct TrParam {
     /// failed check declines the TRIR call, so the untyped path raises the
     /// error the program should see.
     pub check: Option<TrParamCheck>,
+    /// What binding does to a boxed argument's itemization, as every other
+    /// binder does it: `f((1, 2))` binds a plain `$l` as one item.
+    pub bind: crate::param_bind_shape::ScalarParamBind,
     /// A sigilless parameter (`\codes`). It binds the caller's CONTAINER
     /// when handed a variable, which a boxed slot holding a value cannot
     /// stand in for, so every door declines such an argument and admits

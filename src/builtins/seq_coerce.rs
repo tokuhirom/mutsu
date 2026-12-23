@@ -18,6 +18,16 @@ use crate::value::{Value, ValueView};
 /// generic objects, which the interpreter wraps after its special-cases).
 pub(crate) fn to_seq_structural(target: &Value) -> Option<Value> {
     match target.view() {
+        // A List view of a Seq (`.cache`, `$seq.list`) becomes a Seq over the
+        // same elements.
+        ValueView::Seq(body)
+            if matches!(
+                body.view(),
+                crate::value::SeqView::List | crate::value::SeqView::ItemList
+            ) =>
+        {
+            Some(Value::seq_body(body.as_bare_seq_view()))
+        }
         ValueView::Seq(_) => Some(target.clone()),
         // A multi-dimensional shaped array's Seq is its leaves (#14248).
         ValueView::Array(items, ..) => Some(Value::seq(

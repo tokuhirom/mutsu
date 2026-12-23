@@ -1235,6 +1235,11 @@ pub(crate) fn shapeless_row(
     arity: usize,
 ) -> Option<RowId> {
     use crate::value::ValueView;
+    // `fmt($format, $separator)` over a Seq, or a List view of one, that is
+    // still being produced: its rows are declared for the settled types.
+    if arity == 2 && method == crate::sym!("fmt") && matches!(target.view(), ValueView::Seq(_)) {
+        return super::owner_row(crate::sym!("Seq"), method, arity);
+    }
     // `join` (its separator), `pick`, `roll`, `head` and `tail` (their count)
     // and the `Cool` text methods that read a property, a pattern, an
     // amount (§9.90) or a count (`words`, `lines`, `chop`) alone take an

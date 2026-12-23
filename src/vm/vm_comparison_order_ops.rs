@@ -312,6 +312,10 @@ impl Interpreter {
         }
         // For lists, ranges, and mixed-type comparisons (e.g. Pair cmp Inf),
         // use cmp_values which handles these cases correctly.
+        if get_list_elements(&left).is_some() || get_list_elements(&right).is_some() {
+            self.reify_unread_lists(&left)?;
+            self.reify_unread_lists(&right)?;
+        }
         if get_list_elements(&left).is_some()
             || get_list_elements(&right).is_some()
             || is_range_value(&left)
@@ -647,26 +651,6 @@ impl Interpreter {
     /// for any other operand shape.
     // Cost: O(1) on a kind/length mismatch, else O(i) to the first differing
     // element pair (recursing into it), O(e) when equal.
-    /// Reify an element that is a List reifying as it is read (the `.list`
-    /// of a gather or of a not-yet-run `.map`/`.grep`, #21063), so the pure
-    /// comparison sees its elements rather than the empty store of a List
-    /// nothing has read yet. The List keeps what it reified.
-    // Cost: O(1) for any other value; otherwise the pull of the list.
-    /// An itemized element (`($l,)` with `my $l = $seq.list`) is looked
-    /// through: the List inside its Scalar is what the comparison reads.
-    fn reify_list_view_element(&mut self, value: &Value) -> Result<(), RuntimeError> {
-        if let ValueView::Seq(body) = value.deref_container().view()
-            && matches!(
-                body.view(),
-                crate::value::SeqView::List | crate::value::SeqView::ItemList
-            )
-            && body.needs_touch()
-        {
-            self.reify_seq_body(&body)?;
-        }
-        Ok(())
-    }
-
     fn eqv_arrays_lockstep(
         &mut self,
         left: &Value,
@@ -698,8 +682,6 @@ impl Interpreter {
             };
             let x = self.resolve_proxies_in_value(&x)?;
             let y = self.resolve_proxies_in_value(&y)?;
-            self.reify_list_view_element(&x)?;
-            self.reify_list_view_element(&y)?;
             if !self.eqv_rakudo(&x, &y)? {
                 return Ok(Some(false));
             }
