@@ -657,6 +657,14 @@ impl Interpreter {
         } else {
             hyper_source_items(&target)
         };
+        // A missing element of a slice gets its Array first.
+        if crate::builtins::method_table::appends_elements(method_raw) {
+            for item in items.iter_mut() {
+                if item.is_hash_entry_ref_value() {
+                    *item = self.vivify_element_array(item.clone())?;
+                }
+            }
+        }
         // A QuantHash target hypers over its *weights*, keeping the elements
         // aside to rebuild the same QuantHash type below (see `QuantHashHyper`).
         let quant_kind = quanthash_hyper_kind(&target);

@@ -71,6 +71,7 @@ impl Interpreter {
         if !matches!(body.view(), crate::value::SeqView::Seq)
             || !(body.holds_eager_elements() || body.has_unread_pure_source() && !body.is_lazy())
             || !body.needs_touch()
+            || body.has_array_values_source()
             || !matches!(self.stack.last()?.view(), ValueView::Sub(_))
             || self.types.wrap_chains_may_reach(&target)
             || self.native_lever_a_user_override_sym(&target, name.sym)

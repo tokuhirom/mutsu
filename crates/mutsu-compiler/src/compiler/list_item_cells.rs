@@ -17,8 +17,16 @@
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
 use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast_visit::{Visit, walk_expr};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
+
+/// The runtime routine answering the element containers of an Array, as a lazy
+/// `.values` does, and any other value itself: `.sort` on a native array has to
+/// answer a native array.
+const CELLS: &str = "__mutsu_array_cells";
+/// [`CELLS`], as a List.
+const CELL_LIST: &str = "__mutsu_array_cell_list";
 
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
@@ -56,13 +64,9 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
                 Expr::ArrayVar(_) => (takes_values(method)
                     || matches!(method, "list" | "eager" | "cache" | "reverse" | "sort"))
                 .then(|| {
-                    let cells = call_method((**target).clone(), "values");
                     // A Seq is not rotated in place of its Array: a List is.
-                    if method == "rotate" {
-                        call_method(cells, "List")
-                    } else {
-                        cells
-                    }
+                    let helper = if method == "rotate" { CELL_LIST } else { CELLS };
+                    call_helper(helper, (**target).clone())
                 }),
                 _ => containers_source(target),
             };
@@ -86,11 +90,23 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             // The next method of the chain takes the values of a rotated List,
             // and the containers of the `.values` of one.
             Some(if method == "rotate" {
-                call_method(call_method(call, "values"), "List")
+                call_helper(CELL_LIST, call)
             } else {
                 call
             })
         }
+        // One of the Lists `.rotor` and `.batch` cut: `@a.rotor(2)[0][1] = 9`.
+        Expr::Index {
+            target,
+            index,
+            is_positional: true,
+            spelling,
+        } if cuts_lists(target) => Some(Expr::Index {
+            target: Box::new(containers_source(target)?),
+            index: index.clone(),
+            is_positional: true,
+            spelling: *spelling,
+        }),
         // A user's routine of the same name is an `Expr::UserRoutineCall`.
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
@@ -145,6 +161,17 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
     }
 }
 
+/// The list `value` stored in the variable `name`, handing out containers:
+/// `$r = @a.map({ $_ })` keeps the elements' containers where an `@` or `%`
+/// variable copies the values. A binding keeps them whatever the sigil.
+// Cost: O(n), n = AST nodes of `value`.
+pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<Expr> {
+    if !bind && name.starts_with(['@', '%', '&']) {
+        return None;
+    }
+    containers_source(value)
+}
+
 /// The subscript `element` with its target rewritten by [`containers_source`].
 // Cost: O(n), n = AST nodes of `element`.
 pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
@@ -194,8 +221,72 @@ fn check_root(expr: &Expr) -> Option<()> {
 fn takes_values(method: &str) -> bool {
     matches!(
         method,
-        "map" | "unique" | "squish" | "rotate" | "skip" | "Slip" | "lazy" | "toggle"
+        "map"
+            | "unique"
+            | "squish"
+            | "rotate"
+            | "skip"
+            | "Slip"
+            | "lazy"
+            | "toggle"
+            | "rotor"
+            | "batch"
     )
+}
+
+/// Whether the items of the chain `expr` are Lists `.rotor` or `.batch` cut from
+/// the items of an array.
+// Cost: O(d), d = length of the chain.
+pub(super) fn cuts_lists(expr: &Expr) -> bool {
+    let mut link = expr.peel_parens();
+    while let Expr::MethodCall { target, name, .. } = link {
+        match name.as_str() {
+            "rotor" | "batch" => return true,
+            method if keeps_containers(method) || takes_values(method) => {
+                link = target.peel_parens();
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether `body` steps or assigns an element of the variable `name`, given
+/// without its sigil (`$p[0]++`, `@p[1] = 9`).
+// Cost: O(n), n = AST nodes of the body.
+pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
+    struct Writes<'a> {
+        name: &'a str,
+        found: bool,
+    }
+    impl Writes<'_> {
+        fn is_element(&self, expr: &Expr) -> bool {
+            matches!(expr.peel_parens(), Expr::Index { .. }) && self.is_named(expr)
+        }
+        fn is_named(&self, expr: &Expr) -> bool {
+            matches!(expr.index_root(), Expr::Var(n) | Expr::ArrayVar(n) if n == self.name)
+        }
+    }
+    impl<'ast> Visit<'ast> for Writes<'_> {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.found |= match expr {
+                Expr::IndexAssign { target, .. } => self.is_named(target),
+                Expr::CompoundAssign { target, .. } => self.is_element(target),
+                Expr::Unary { op, expr: e, .. } | Expr::PostfixOp { op, expr: e } => {
+                    matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && self.is_element(e)
+                }
+                _ => false,
+            };
+            if !self.found {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut writes = Writes { name, found: false };
+    for stmt in body {
+        writes.visit_stmt(stmt);
+    }
+    writes.found
 }
 
 /// Whether `expr` is an array variable, also through the methods that answer
@@ -231,14 +322,13 @@ fn keeps_containers(method: &str) -> bool {
     )
 }
 
-fn call_method(target: Expr, name: &str) -> Expr {
-    Expr::MethodCall {
-        target: Box::new(target),
+/// `name(list)`, for the runtime routine `name`.
+// Cost: O(1).
+fn call_helper(name: &str, list: Expr) -> Expr {
+    Expr::Call {
         name: Symbol::intern(name),
-        args: Vec::new(),
-        modifier: None,
-        quoted: false,
-        sugar: false,
+        args: vec![list],
+        listop: false,
     }
 }
 
@@ -246,7 +336,7 @@ fn call_method(target: Expr, name: &str) -> Expr {
 // Cost: O(n), n = AST nodes of `list`.
 fn containers_arg(list: &Expr) -> Option<Expr> {
     match list {
-        Expr::ArrayVar(_) => Some(call_method(list.clone(), "values")),
+        Expr::ArrayVar(_) => Some(call_helper(CELLS, list.clone())),
         _ => containers_source(list),
     }
 }

@@ -342,6 +342,23 @@ impl Interpreter {
             }
             return Ok(());
         }
+        // A deferred element the variable is bound to (an `is rw` parameter over
+        // a missing `%h<a>`): the step creates the element.
+        if matches!(raw_val.view(), ValueView::HashEntryRef { .. })
+            && let Some(terminal) = self.entry_terminal(&raw_val)?
+        {
+            let old = Self::normalize_incdec_source(raw_val.hash_entry_read());
+            let new = self.incdec_step(k, &old)?;
+            let cell = Value::container_ref(self.materialize_entry_cell(&terminal, new.clone())?);
+            if let Some(slot) = slot.map(|s| s as usize)
+                && code.locals.get(slot).is_some_and(|local| local == name)
+            {
+                self.locals[slot] = cell.clone();
+            }
+            self.set_env_with_main_alias_sym(name, Some(name_sym), cell);
+            self.stack.push(k.result(old, new));
+            return Ok(());
+        }
         // A Proxy: FETCH, step, STORE.
         if let ValueView::Proxy { storer, .. } = raw_val.view()
             && !storer.is_nil()
