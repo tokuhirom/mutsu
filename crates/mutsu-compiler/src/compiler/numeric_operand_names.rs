@@ -65,8 +65,7 @@ impl Compiler {
         let enter = self.code.ops.iter().rposition(
             |op| matches!(op, OpCode::ForLoop(spec) if spec.topic_local == Some(topic_slot)),
         )?;
-        let OpCode::ForElementSource(Some(name_idx)) =
-            self.code.ops.get(enter.checked_sub(1)?)?
+        let OpCode::ForElementSource(Some(name_idx)) = self.code.ops.get(enter.checked_sub(1)?)?
         else {
             return None;
         };

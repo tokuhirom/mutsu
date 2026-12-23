@@ -1,6 +1,6 @@
 use Test;
 
-plan 45;
+plan 52;
 
 # `for @a[0] { }` binds the element's own container: nothing is created unless
 # the body writes, and every other alias of the element sees the write (#23183).
@@ -144,4 +144,34 @@ plan 45;
     for @a[1] -> @row { @row.push(5) }
     is-deeply @a[1], [3, 4, 5], 'an array parameter binds the Array itself';
     for @a[0] -> [$p, $q] { is "$p$q", '12', 'a sub-signature unpacks it' }
+}
+
+{
+    # A list held in a scalar is one position: its element count.
+    my @a = 1, 2, 3;
+    my $i = (0, 1);
+    my $n = 0;
+    for @a[$i] { $n++; $_ = 9 }
+    is $n, 1, 'an itemized index names one element';
+    is-deeply @a, [1, 2, 9], 'the one its count selects';
+    my $x := @a[$i];
+    $x = 7;
+    is-deeply @a, [1, 2, 7], 'and so it does for a bind';
+    @a[$i]++;
+    is-deeply @a, [1, 2, 8], 'for a step';
+    sub f($x is rw) { $x = 0 }
+    f(@a[$i]);
+    is-deeply @a, [1, 2, 0], 'and for a container argument';
+    my @s[2;2] = (1, 2), (3, 4);
+    my @r;
+    @r.push($_) for @s[1];
+    is-deeply @r, [3, 4], 'a row of a shaped array is no element container';
+}
+
+{
+    my @a;
+    @a[0] = (1, 2).Slip;
+    my $n = 0;
+    $n++ for @a[0];
+    is $n, 2, 'a Slip held by the element is spliced in';
 }

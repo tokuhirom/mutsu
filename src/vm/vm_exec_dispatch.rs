@@ -5520,6 +5520,9 @@ impl Interpreter {
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
                 let positional = *positional;
                 let index = self.stack.pop().unwrap_or(Value::NIL);
+                let index = crate::vm::vm_positional_index_key::itemized_list_position(&index)
+                    .filter(|_| positional)
+                    .unwrap_or(index);
                 // The compiler pushed the container itself below the index, read
                 // the way any other occurrence of that variable is read — a
                 // by-name lookup here missed a `gather` body's captured outer
@@ -5545,6 +5548,14 @@ impl Interpreter {
                     indices.push(self.stack.pop().unwrap_or(Value::NIL));
                 }
                 indices.reverse();
+                for (index, positional) in indices.iter_mut().zip(positionals) {
+                    if *positional
+                        && let Some(position) =
+                            crate::vm::vm_positional_index_key::itemized_list_position(index)
+                    {
+                        *index = position;
+                    }
+                }
 
                 // The root container sits below the indices (see
                 // `TagElementSource`).

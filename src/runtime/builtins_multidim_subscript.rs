@@ -328,6 +328,9 @@ impl Interpreter {
             }
             _ => None,
         });
+        let index = crate::vm::vm_positional_index_key::itemized_list_position(&index)
+            .filter(|_| subscript_is_positional == Some(true))
+            .unwrap_or(index);
         // A positional slice adverb can target any Positional, not just a stored
         // `@`-array: `("a".."z")[3,5]:k` indexes a Range, `(1,2,3)[*]:v` a List.
         // Coerce those to a plain array view up-front so the Array arm below owns

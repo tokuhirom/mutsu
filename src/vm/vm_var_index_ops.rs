@@ -383,6 +383,9 @@ impl Interpreter {
         // A Failure key is read here as on the plain subscript: a block's
         // tail `{ %h{$f} }` and a `:=` of `%h{$f}` throw too (#21140).
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
+        let index = crate::vm::vm_positional_index_key::itemized_list_position(&index)
+            .filter(|_| is_positional)
+            .unwrap_or(index);
         let index = self.resolve_whatever_index_on_undefined(index, &target, is_positional);
         // A lazy-tailed Array reifies far enough for the index before the
         // deferred element container reads `items` (ADR-19760).

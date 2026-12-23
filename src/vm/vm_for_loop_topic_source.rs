@@ -17,7 +17,11 @@ pub(super) fn element_loop_source(element: Value) -> Value {
             }
             // A Slip is spliced into the list even from inside a container.
             let held = element.deref_container();
-            if matches!(held.view(), ValueView::Slip(_)) {
+            // The row of a multi-dimensional shaped array is bound in its slot,
+            // not held in a container (#19282).
+            if matches!(held.view(), ValueView::Slip(_))
+                || crate::value::shaped_array::is_row_view(&held)
+            {
                 return held;
             }
             true
