@@ -435,6 +435,9 @@ impl Interpreter {
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
             {
                 let coerced = crate::runtime::utils::coerce_to_array(value);
+                if let ValueView::Array(items, _) = coerced.view() {
+                    self.check_aggregate_element_types(result, &items)?;
+                }
                 result
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
@@ -444,6 +447,10 @@ impl Interpreter {
                     return Err(err);
                 }
                 let coerced = self.coerce_object_to_hash(value);
+                if let ValueView::Hash(map) = coerced.view() {
+                    let values: Vec<Value> = map.values().cloned().collect();
+                    self.check_aggregate_element_types(result, &values)?;
+                }
                 result
                     .replace_container_contents(&coerced)
                     .then(|| result.clone())
@@ -466,6 +473,22 @@ impl Interpreter {
             }
             _ => None,
         })
+    }
+
+    /// Refuse `values` the element type of the Array or Hash `target` does not
+    /// accept, naming the variable it was declared as.
+    // Cost: O(1) for an untyped `target`; O(k) type checks otherwise, k =
+    // values.
+    pub(crate) fn check_aggregate_element_types(
+        &mut self,
+        target: &Value,
+        values: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let name = match target.view() {
+            ValueView::Array(data, _) => data.descriptor_name.as_deref().map(str::to_string),
+            _ => None,
+        };
+        self.check_named_array_element_types(target, values, name.as_deref().unwrap_or("@_"))
     }
 
     pub(crate) fn assign_proxy_lvalue(

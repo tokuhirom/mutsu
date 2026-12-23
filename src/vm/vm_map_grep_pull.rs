@@ -16,6 +16,7 @@
 //! element, so the callback never runs over an element the consumer did not
 //! need.
 
+use super::vm_for_source_detach::{ForSourceRegistration, LiveItems};
 use super::*;
 use crate::core_ext::MapGrepPlanSlotMapGrepPlanExt;
 use crate::runtime::map_grep_plan::MapGrepPlanSlot;
@@ -179,6 +180,12 @@ impl Interpreter {
         let start_pos = *pos;
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
+        // A callback that assigns the very array this pull reads leaves the
+        // source on the elements the array held (#23222).
+        let live = match items {
+            MapGrepItems::Live(array) => ForSourceRegistration::register(array),
+            _ => None,
+        };
         if !plan.prefix_pullable(|| map_grep_pullable_by_prefix(func.as_ref(), mode)) {
             plan.stream_slips = false;
             let pulled = self.run_map_grep_chunk(
@@ -193,6 +200,7 @@ impl Interpreter {
                 out,
             );
             *pos = start_pos + (out.consumed - consumed_base);
+            follow_detached(live.as_ref(), items, mode);
             pulled?;
             *pos = items.len();
             return Ok(true);
@@ -250,8 +258,9 @@ impl Interpreter {
                 items.len(),
                 Some(missing),
                 out,
-            )?;
-            if last {
+            );
+            follow_detached(live.as_ref(), items, mode);
+            if last? {
                 return Ok(true);
             }
         }
@@ -275,6 +284,7 @@ impl Interpreter {
                 Some(1),
                 out,
             )?;
+            follow_detached(live.as_ref(), items, mode);
         }
         Ok(at_end)
     }
@@ -512,6 +522,7 @@ impl Interpreter {
             }
             MapGrepMode::Map => match max_matches {
                 Some(limit) => {
+                    let items = LiveItems::new(items);
                     let fetch =
                         |i: usize| (start + i < end).then(|| items.get(start + i)).flatten();
                     let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, limit);
@@ -575,6 +586,7 @@ impl Interpreter {
     ) -> Result<usize, RuntimeError> {
         let (consumed, _) = match max_matches {
             Some(max_matches) => {
+                let items = LiveItems::new(items);
                 let fetch = |i: usize| (start + i < end).then(|| items.get(start + i)).flatten();
                 let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, max_matches);
                 self.eval_grep_over_feed_into(func.clone(), feed, plan, out)?
@@ -613,6 +625,9 @@ impl Interpreter {
         // the callback alone, so a Seq pulled a chunk at a time asks once:
         // the answer used to cost an AST walk of the body per element.
         let start = range.start;
+        // What the callback wrote belongs to the elements it was called on,
+        // also after it assigned the array wholesale (#23222).
+        let live = LiveItems::new(items);
         // The source elements a native pass covers: it answers exactly one
         // element per source element, so a pull's limit bounds the range.
         let native_end = limit.map_or(range.end, |l| range.end.min(start.saturating_add(l)));
@@ -629,7 +644,7 @@ impl Interpreter {
             && let Some(native) = self.try_native_rw_map_over(&source, &args, start..native_end)
         {
             let (result_items, source_after) = native?;
-            self.publish_rw_map_writeback(&source, source_after, start);
+            self.publish_rw_map_writeback(&live.array_or(&source), source_after, start);
             out.consumed += native_end - start;
             out.produced.extend(result_items);
             return Ok(());
@@ -637,7 +652,7 @@ impl Interpreter {
         let wrote_back = std::cell::Cell::new(false);
         let fetch = |i: usize| {
             (start + i < range.end)
-                .then(|| items.get(start + i))
+                .then(|| live.get(start + i))
                 .flatten()
         };
         let mut src = match limit {
@@ -654,7 +669,7 @@ impl Interpreter {
         // `@a.map({ $_ // "Any()" })` in between). A callback that died part
         // way still publishes what it wrote before (#12401).
         if wrote_back.get() {
-            self.publish_rw_map_writeback(&source, src.buf, start);
+            self.publish_rw_map_writeback(&live.array_or(&source), src.buf, start);
         }
         mapped
     }
@@ -807,4 +822,21 @@ pub(crate) fn array_topic_owner(source: &Value) -> Option<std::sync::Arc<str>> {
     };
     kind.is_real_array()
         .then(|| items.descriptor_name.as_deref().unwrap_or("element").into())
+}
+
+/// Point a pull's `items` and `mode` at the node holding the elements the
+/// source Array had, once the callback assigned it wholesale (#23222).
+// Cost: O(1) unless an array was assigned since the last call; see
+// `ForSourceRegistration::take_detached`.
+pub(super) fn follow_detached(
+    live: Option<&ForSourceRegistration>,
+    items: &mut MapGrepItems,
+    mode: &mut MapGrepMode,
+) {
+    if let Some(live) = live {
+        let node = live.node();
+        if let Some(detached) = live.take_detached() {
+            crate::value::live_lists::redirect_map_grep(items, mode, node, &detached);
+        }
+    }
 }
