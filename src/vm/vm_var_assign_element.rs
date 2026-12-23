@@ -1137,6 +1137,13 @@ impl Interpreter {
         // RHS list here.
         // A `Pair` destination is the one shape whose subscript is NOT an
         // element slot: `Pair.AT-KEY` hands back `.value` itself, so
+        // `$c[0] = 7, 8` on a Capture stores into what was captured, for the
+        // same reason above the itemization hook.
+        if let Some(result) =
+            self.try_capture_subscript_store(code, name_idx, target_slot, is_positional)
+        {
+            return result;
+        }
         // `my $p = (c => [1,2]); $p<c> = [3,4]` is a whole-container STORE into
         // the Array the Pair holds. Handled ABOVE the itemization hook below,
         // which exists for element slots and would nest the assigned list one
