@@ -310,7 +310,8 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
         "X::Proc::Async::MissingColsRows" => {
             Some(":pty must be set as follows: :pty(:cols(12), :rows(34))".to_string())
         }
-        _ => None,
+        _ => super::exception_message_syntax::syntax_message(class_name, attrs)
+            .or_else(|| super::exception_message_core::core_message(class_name, attrs)),
     }
 }
 
@@ -324,7 +325,7 @@ pub fn format_exception_message(class_name: &str, attrs: &AttrMap) -> Option<Str
 /// shows as its short gist alone, anything else as `Type (short gist)`; a type
 /// object shows as its name.
 // Cost: O(g), g = chars of the got value's `.raku` (cut to 23).
-fn type_check_detail(attrs: &AttrMap) -> String {
+pub(super) fn type_check_detail(attrs: &AttrMap) -> String {
     let type_name = |v: &Value| match v.view() {
         ValueView::Package(name) => name.resolve().to_string(),
         _ => crate::value::type_name::value_type_name(v).to_string(),
@@ -371,7 +372,7 @@ pub fn defined_attr<'a>(attrs: &'a AttrMap, key: &str) -> Option<&'a Value> {
 /// Extract a string attribute, defaulting to "" if absent or undefined (a
 /// type object stringifies to "" in Rakudo).
 // Cost: O(s), s = the attribute's string length.
-fn attr_str(attrs: &AttrMap, key: &str) -> String {
+pub(super) fn attr_str(attrs: &AttrMap, key: &str) -> String {
     defined_attr(attrs, key)
         .map(|v| v.to_string_value())
         .unwrap_or_default()
@@ -380,7 +381,7 @@ fn attr_str(attrs: &AttrMap, key: &str) -> String {
 /// Extract a string attribute with a custom default for an absent or
 /// undefined one.
 // Cost: O(s), s = the attribute's string length.
-fn attr_str_or(attrs: &AttrMap, key: &str, default: &str) -> String {
+pub(super) fn attr_str_or(attrs: &AttrMap, key: &str, default: &str) -> String {
     defined_attr(attrs, key)
         .map(|v| v.to_string_value())
         .unwrap_or_else(|| default.to_string())

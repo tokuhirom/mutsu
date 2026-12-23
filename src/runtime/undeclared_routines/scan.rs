@@ -45,6 +45,9 @@ pub(super) struct Frame {
     /// (or in a scope nested in it) is not judged. The import is lexical, so
     /// a call outside the scope still is (#13441).
     pub(super) opaque_imports: bool,
+    /// The scope is in the body of a `BEGIN` of the unit's top level, where
+    /// the prologue holds copies of the routines a nested `BEGIN` calls.
+    pub(super) in_begin: bool,
 }
 
 #[derive(Default)]
@@ -108,6 +111,8 @@ pub(super) struct Scan {
     /// The `Stmt::VarDecl` being walked declares a sigiled variable: a
     /// lowered `my $x` names it `x`, the bare spelling of a term (#22183).
     plain_var_decl: bool,
+    /// The walk is in the body of a `BEGIN` of the unit's top level.
+    in_begin: bool,
 }
 
 /// A top-level `use` the parse loaded (ADR-17558): what the check needs to ask
@@ -150,6 +155,7 @@ impl Scan {
             parent,
             routines: HashSet::new(),
             opaque_imports: false,
+            in_begin: self.in_begin,
         });
         self.current = Some(self.frames.len() - 1);
         walk_stmt(self, stmt);
@@ -288,6 +294,7 @@ impl<'ast> Visit<'ast> for Scan {
             parent,
             routines: HashSet::new(),
             opaque_imports: false,
+            in_begin: self.in_begin,
         });
         self.current = Some(self.frames.len() - 1);
         self.terms.push(HashSet::new());
@@ -394,6 +401,14 @@ impl<'ast> Visit<'ast> for Scan {
                 self.walk_package_runtime_body(stmt, *name, body)
             }
             // A parser desugaring (`sub a {...} given 3`) is no lexical scope.
+            Stmt::Phaser {
+                kind: crate::ast::PhaserKind::Begin,
+                ..
+            } if self.current.is_none() => {
+                self.in_begin = true;
+                walk_stmt(self, stmt);
+                self.in_begin = false;
+            }
             crate::ast::sequence!(body) => walk_stmts(self, body),
             // Nor is a statement modifier: `my enum E <a b> if 1` and
             // `my \x = 5 if 1` declare their terms for the rest of the

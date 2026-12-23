@@ -30,7 +30,7 @@ impl Interpreter {
         } else {
             value.deref_container()
         };
-        if !self.type_matches_value(expected, &candidate) {
+        if !self.declared_type_matches(expected, &candidate) {
             return Err(self.type_check_binding_failure(expected, &candidate));
         }
         Ok(value.clone())

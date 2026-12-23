@@ -42,6 +42,7 @@ impl Compiler {
         package: Option<&str>,
         routine: &str,
     ) {
+        self.note_written_param_types(param_defs);
         if !param_defs.iter().any(Self::signature_needs_chunks) {
             return;
         }
@@ -57,6 +58,67 @@ impl Compiler {
         let mut sigilless = Vec::new();
         Self::collect_signature_sigilless(param_defs, &mut sigilless);
         self.attach_param_chunks_with(param_defs, &sigilless, &scope);
+    }
+
+    /// Record the type each constraint of `param_defs` names in this scope,
+    /// the one that declares the routine: a block that calls the routine may
+    /// declare a type of the same spelling (#23111).
+    // Cost: O(p * s), p = parameters at every depth, s = scope frames.
+    fn note_written_param_types(&self, param_defs: &[crate::ast::ParamDef]) {
+        for pd in param_defs {
+            if let Some(constraint) = &pd.type_constraint
+                && let Some(registered) = self.written_param_type(constraint)
+            {
+                pd.code.set_written_type(registered);
+            }
+            for nested in [&pd.sub_signature, &pd.outer_sub_signature]
+                .into_iter()
+                .flatten()
+            {
+                self.note_written_param_types(nested);
+            }
+        }
+    }
+
+    /// The registered name of the class or role a plain `constraint`
+    /// (`C`, `C:D`) names in this scope, when its declaration was compiled.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_param_type(&self, constraint: &str) -> Option<&str> {
+        let (base, _) = crate::value::missing_param::strip_type_smiley(constraint);
+        // A role body's types may be per composition, and a type capture
+        // binds the spelling itself.
+        if self.in_role_body
+            || base.contains(['\u{0}', ':', '[', '(', '{', ' '])
+            || self.type_capture_locals.contains(base)
+            || self.enclosing_type_captures.contains(base)
+        {
+            return None;
+        }
+        self.local_scopes
+            .iter()
+            .rev()
+            .chain(self.enclosing_scopes.iter().rev())
+            .find_map(|frame| frame.type_in_scope(base))
+            .flatten()
+    }
+
+    /// [`Self::written_param_type`] for a routine's return type
+    /// (`CompiledCode::return_written_type`). Ask the compiler of the scope
+    /// that declares the routine.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn written_return_type(&self, return_type: Option<&String>) -> Option<String> {
+        self.written_param_type(return_type?).map(str::to_string)
+    }
+
+    /// Declare, in the unit's root scope, the types a declaration composed
+    /// on its own at parse time sees around it: spelling and registered name.
+    // Cost: O(t), t = `types`.
+    pub fn seed_scope_types(&mut self, types: impl IntoIterator<Item = (String, String)>) {
+        if let Some(frame) = self.local_scopes.first_mut().map(std::rc::Rc::make_mut) {
+            for (spelled, registered) in types {
+                frame.note_type_ahead(&spelled, Some(registered));
+            }
+        }
     }
 
     fn signature_needs_chunks(pd: &crate::ast::ParamDef) -> bool {

@@ -145,7 +145,11 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         if self.caches.plain_method_lane.is_empty()
             || !self.method_site_ic_gates_clear()
-            || super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            || if type_object {
+                super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            } else {
+                super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
+            }
             || crate::sym_in!(
                 method,
                 "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"

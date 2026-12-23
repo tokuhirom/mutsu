@@ -197,6 +197,9 @@ struct Frame {
     /// statement. A lifted BEGIN that calls one gets its own copy
     /// ([`Routine`]).
     routines: Vec<Routine>,
+    /// The names of the routines this scope's own statements declare, those
+    /// below the current statement included.
+    declared: HashSet<crate::symbol::Symbol>,
     /// Edits to this scope's statement list, applied once it has been walked.
     edits: Vec<(usize, Edit)>,
     /// Phasers prepended to this scope's statements once it has been walked.

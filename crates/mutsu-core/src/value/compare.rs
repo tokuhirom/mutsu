@@ -12,15 +12,18 @@ pub fn to_complex_parts(val: &Value) -> Option<(f64, f64)> {
 
 /// Whether a default-order sort over `items` must leave the pure
 /// [`compare_values`] fast path: an object element may define its own
-/// `Str`/`Stringy`, or an element is a `Proxy` whose `FETCH` must run before
-/// comparison (see `sort_items_generic`), or an element is a List whose
-/// elements still have to be pulled. Pure layers decline and let the
+/// `Str`/`Stringy`, an element is a `Proxy` whose `FETCH` must run before
+/// comparison, an undefined element compares with a warning (see
+/// `sort_items_generic`), or an element is a List whose elements still have
+/// to be pulled. Pure layers decline and let the
 /// interpreter decide.
 // Cost: O(e), e = elements (one tag probe each).
 pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>) -> bool {
     items.into_iter().any(|v| {
         let value = v.deref_container();
         value.is_proxy_value()
+            || value.is_package_value()
+            || value.is_nil()
             || matches!(value.view(), ValueView::Instance { .. })
             || value.holds_unread_list()
     })
@@ -73,6 +76,18 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
             }
         }
         return al.len().cmp(&bl.len()) as i32;
+    }
+    // An undefined value compares as `.Stringy`, which is `""`.
+    let undefined = |v: &Value| v.is_package_value() || v.is_nil();
+    if undefined(a) || undefined(b) {
+        let normalize = |v: &Value| {
+            if undefined(v) {
+                Value::str(String::new())
+            } else {
+                v.clone()
+            }
+        };
+        return compare_values(&normalize(a), &normalize(b));
     }
     // Two Strs take the string fallback of the `_` arm below, from the tag
     // (ADR-22594).

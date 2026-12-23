@@ -310,6 +310,18 @@ impl Interpreter {
     }
 }
 
+/// [`early_lane_method_excluded`] for a call of a compiled body
+/// (ADR-22739) on an instance. The push family is excluded there for the
+/// sake of the receiver's *variable*, which a call on an undefined bound
+/// entry vivifies by name (`vivify_bound_entry_variable`); an instance is
+/// defined, so its own `push` runs like any other method. `Str` is excluded
+/// for the scan for Proxies inside the receiver, which `spec_call` makes.
+// Cost: O(1), string matches.
+pub(super) fn spec_instance_method_excluded(method: &str) -> bool {
+    early_lane_method_excluded(method)
+        && !matches!(method, "push" | "append" | "unshift" | "prepend" | "Str")
+}
+
 /// Method names the stretch handles for an instance receiver by reading
 /// the instance, which [`crate::runtime::Interpreter::try_plain_method_early_lane`] must not skip.
 pub(super) fn early_lane_method_excluded(method: &str) -> bool {

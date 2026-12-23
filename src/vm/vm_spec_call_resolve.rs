@@ -36,7 +36,7 @@ impl Interpreter {
             || method.as_str().starts_with('!')
             || !self.method_site_ic_gates_clear()
             || self.types.registry().method_sym_ever_wrapped(method)
-            || super::vm_call_method_plain_lane::early_lane_method_excluded(method.as_str())
+            || super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
             || !self.plain_method_lane_class_eligible(class)
         {
             return None;

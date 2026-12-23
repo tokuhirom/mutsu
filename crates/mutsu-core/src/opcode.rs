@@ -8046,6 +8046,11 @@ pub struct CompiledCode {
     /// per-routine cache it gates ([`Self::return_spec_cache`]) live here
     /// rather than on its `CompiledFunction`. False for every other chunk.
     pub return_spec_capture_free: bool,
+    /// The registered name of the class or role a routine's `--> T` names in
+    /// the scope that declares the routine, when the compiler saw its
+    /// declaration: as `ParamCode::written_type`, for the return type
+    /// (#23111). `None` for every other chunk.
+    pub return_written_type: Option<String>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -10106,6 +10111,7 @@ impl CompiledCode {
             is_routine: false,
             lexically_in_routine: false,
             method_fatal_pragma: false,
+            return_written_type: None,
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,

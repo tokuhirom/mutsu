@@ -54,7 +54,7 @@ impl Interpreter {
             };
             if rest.is_empty() {
                 if let (Some(ty), Some(value)) = (&ty, value)
-                    && !self.type_matches_value_checked(ty, value)?
+                    && !self.declared_type_accepts(ty, value)?
                 {
                     return Err(self.typecheck_assignment_failure(ty, value, None));
                 }
@@ -74,7 +74,7 @@ impl Interpreter {
                         } else {
                             Value::hash(crate::value::ValueMap::default())
                         };
-                        if !self.type_matches_value_checked(ty, &probe)? {
+                        if !self.declared_type_accepts(ty, &probe)? {
                             return Err(self.type_check_element_failure(&path, ty, &probe));
                         }
                     }
