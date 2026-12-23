@@ -92,7 +92,11 @@ impl Interpreter {
     /// as the general binder does. Only for arguments
     /// [`array_slurpy_args_light`] admitted.
     // Cost: O(a + e), a = arguments, e = elements of the array arguments.
-    pub(crate) fn bind_array_slurpy(&mut self, args: &[Value]) -> Value {
+    ///
+    /// `elems_exposed` is the parameter's `ParamDef::elems_exposed`: with it,
+    /// a call that passes only bare values gives bare elements (#23118).
+    pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], elems_exposed: bool) -> Value {
+        let bare = elems_exposed && self.call_site_bare_args;
         let mut items = Vec::with_capacity(args.len());
         for arg in args {
             let arg = arg.unwrap_varref();
@@ -105,6 +109,9 @@ impl Interpreter {
                 let held = std::mem::replace(item, Value::NIL);
                 *item = self.slurpy_item(held);
             }
+        }
+        if bare {
+            items = items.into_iter().map(Value::bound_element).collect();
         }
         Value::real_array(items)
     }

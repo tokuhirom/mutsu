@@ -1112,6 +1112,8 @@ impl Interpreter {
         param_name_syms: &[Symbol],
         (skip_constraint_recheck, caller_topic_readonly): (bool, bool),
     ) -> Result<Vec<(String, String)>, RuntimeError> {
+        // Read before anything the bind runs can make another call.
+        let bare_args = self.call_site_bare_args;
         self.bind_function_args_values_inner(
             param_defs,
             params,
@@ -1126,7 +1128,7 @@ impl Interpreter {
                 caller_topic_readonly,
                 skip_constraint_recheck,
                 arg_sources: ArgSourcesFrom::Pending,
-                bare_args: false,
+                bare_args,
             },
         )
     }

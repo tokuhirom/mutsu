@@ -270,6 +270,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         if is_rw_block {
             inject_rw_trait(&mut param_defs);
         }
+        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
         let params: Vec<String> = param_defs.iter().map(|p| p.name.clone()).collect();
         Ok((
             r,
@@ -371,6 +372,10 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
                 },
             ))
         } else {
+            crate::ast::slurpy_elems::mark_exposed_slurpies(
+                std::slice::from_mut(&mut first),
+                &body,
+            );
             Ok((
                 r,
                 Expr::AnonSubParams {

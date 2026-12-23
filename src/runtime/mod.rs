@@ -1990,6 +1990,12 @@ pub struct Interpreter {
     /// that push a `CallFrameEntry` restore it on pop from the entry's `line`;
     /// the frame-less VM fast paths save/restore it manually.
     pub(crate) cur_source_line: i64,
+    /// The call instruction being executed is a method call that passes only
+    /// values without a container
+    /// ([`CompiledCode::line_and_bare_args_at`](crate::opcode::CompiledCode::line_and_bare_args_at)).
+    /// Every call instruction sets it, together with `cur_source_line`; only a
+    /// method's `*@x` bind reads it (#23118).
+    pub(crate) call_site_bare_args: bool,
     /// Source location at which this worker interpreter was spawned. A worker
     /// starts with an empty routine stack, so an anonymous callback can have no
     /// rendered frame of its own; this origin supplies its enclosing location

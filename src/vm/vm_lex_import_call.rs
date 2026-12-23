@@ -111,6 +111,12 @@ impl Interpreter {
         };
         let call_ip = ip + 1;
         self.sync_source_line(code, call_ip);
+        if let Some(OpCode::CallFunc {
+            static_arg_types, ..
+        }) = code.ops.get(call_ip)
+        {
+            self.call_site_bare_args = static_arg_types.bare_args();
+        }
         let binding = match target {
             crate::runtime::lexical_imports::LexicalImport::Code(value) => {
                 CodeVarBinding::Bound(value)

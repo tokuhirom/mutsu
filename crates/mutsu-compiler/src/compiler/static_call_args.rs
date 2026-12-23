@@ -22,14 +22,30 @@ impl Compiler {
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
         let types = self.static_types_of_args(args);
+        if Self::passes_only_bare_values(args) {
+            types.with_bare_args()
+        } else {
+            types
+        }
+    }
+
+    /// Whether the call passes arguments and all of them are
+    /// [`Self::is_bare_value_arg`].
+    // Cost: O(n), n = arguments.
+    fn passes_only_bare_values(args: &[Expr]) -> bool {
         let mut real = args
             .iter()
             .filter(|arg| !Self::is_callsite_line_marker(arg))
             .peekable();
-        if real.peek().is_some() && real.all(Self::is_bare_value_arg) {
-            types.with_bare_args()
-        } else {
-            types
+        real.peek().is_some() && real.all(Self::is_bare_value_arg)
+    }
+
+    /// Record on the method or code-value call just emitted that it passes only bare values
+    /// (`CompiledCode::mark_last_op_bare_args_site`).
+    // Cost: O(n), n = arguments.
+    pub(super) fn mark_bare_args_site(&mut self, args: &[Expr]) {
+        if Self::passes_only_bare_values(args) {
+            self.code.mark_last_op_bare_args_site();
         }
     }
 

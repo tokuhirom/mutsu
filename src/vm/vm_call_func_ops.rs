@@ -1995,6 +1995,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_function_dispatch();
+        // Read before anything below can make another call.
+        let bare_slurpy = self.call_site_bare_args;
         let arity = arity as usize;
         if self.stack.len() < arity + 1 {
             return Err(RuntimeError::new(
@@ -2072,6 +2074,7 @@ impl Interpreter {
         };
         let site = super::vm_closure_dispatch::TopicArgSite {
             bare: bare_args,
+            bare_slurpy,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
         };
         self.dispatch.set_pending_call_arg_sources(arg_sources);
@@ -2109,17 +2112,24 @@ impl Interpreter {
         if let CodeVarBinding::Upvalue(index) = binding
             && self.family_dispatcher_is_current(code, name_idx, index)
         {
+            let static_arg_types = if self.call_site_bare_args {
+                StaticArgTypes::NONE.with_bare_args()
+            } else {
+                StaticArgTypes::NONE
+            };
             return self.exec_call_func_op(
                 code,
                 name_idx,
                 arity,
                 arg_sources_idx,
                 0,
-                StaticArgTypes::NONE,
+                static_arg_types,
                 compiled_fns,
             );
         }
         crate::vm::vm_stats::record_function_dispatch();
+        // Read before anything below can make another call.
+        let bare_slurpy = self.call_site_bare_args;
         if let CodeVarBinding::Local(slot) = binding
             && arity == 2
             && arg_sources_idx.is_none()
@@ -2344,6 +2354,7 @@ impl Interpreter {
             };
             let site = super::vm_closure_dispatch::TopicArgSite {
                 bare: bare_args,
+                bare_slurpy,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
             };
             self.dispatch

@@ -221,9 +221,7 @@ impl Interpreter {
         match idx.view() {
             // A slice (`@a[0, 1] = ...`) is refused as soon as one of its
             // elements is.
-            ValueView::Array(indices, _) => {
-                indices.iter().filter_map(int_index).any(readonly_at)
-            }
+            ValueView::Array(indices, _) => indices.iter().filter_map(int_index).any(readonly_at),
             ValueView::Range(from, to) => {
                 let last = to.min(items.len() as i64 - 1);
                 (from.max(0)..=last).any(|i| readonly_at(i as usize))

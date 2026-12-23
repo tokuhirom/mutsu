@@ -340,6 +340,8 @@ pub fn parse_anon_sub_rest(
     // The literal's own parameters have to be in scope for its body parse — see
     // `parse_block_body_routine_with_params`.
     let (r, mut body) = parse_block_body_routine_with_params(r, &param_defs)?;
+    let mut param_defs = param_defs;
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     crate::ast::routine_trait::attach(&mut body, traits.source_traits);
     Ok((
         r,
