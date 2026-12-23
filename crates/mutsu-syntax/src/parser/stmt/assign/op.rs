@@ -72,6 +72,10 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
     {
         return Some((rest, "o".to_string()));
     }
+    // `XR-=` stores into its right operands, and `RX-=` is refused.
+    if super::parse_reversed_assign_meta(input).is_some() || super::is_reversed_list_assign(input) {
+        return None;
+    }
     // Try word-like custom operators (alphabetic/underscore start)
     let mut chars = input.char_indices();
     let (_, first) = chars.next()?;
@@ -145,6 +149,16 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
             .is_none_or(|op| op.len() <= 1)
     {
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
+    }
+    // `@a X[+]= 5`: the bracketed spelling of `X+=`.
+    if let Some(len) = super::reversed_meta::bracketed_assign_base(after_meta) {
+        let (base, rest) = after_meta.split_at(len);
+        let base = if meta == "R" {
+            super::bracket::flatten_bracket_op(base)
+        } else {
+            base.to_string()
+        };
+        return Some((&rest[1..], meta.to_string(), base));
     }
     // `$x R♥= 2`: a user-declared symbol infix under the meta (#22962).
     if let Some((symbol, len)) =

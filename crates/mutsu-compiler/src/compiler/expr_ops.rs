@@ -260,6 +260,19 @@ impl Compiler {
         dwim_left: bool,
         dwim_right: bool,
     ) {
+        // `@a »R-=« @b` stores into its right operands: the hyper assignment
+        // with the operands swapped.
+        let assign = op.trim_start_matches('R');
+        let reversals = op.len() - assign.len();
+        let is_reversed_assign =
+            reversals > 0 && (assign == "=" || Self::is_meta_assign_op(assign));
+        let op = if is_reversed_assign { assign } else { op };
+        let (left, right, dwim_left, dwim_right) =
+            if is_reversed_assign && !reversals.is_multiple_of(2) {
+                (right, left, dwim_right, dwim_left)
+            } else {
+                (left, right, dwim_left, dwim_right)
+            };
         // The write-back below dispatches on the *shape* of the left operand, so
         // it must see the shape the source wrote, not the parenthesization
         // marker around it: `($a, $b) »~=» <x y>` is the same list of lvalues as
@@ -721,71 +734,25 @@ impl Compiler {
             });
             return;
         };
-        // X/Z meta-assignment: `@a X[+=] @b`, `@a Z[+=] @b`. The inner op is an
-        // in-place assignment operator, so each cross/zip pair mutates the
-        // corresponding left cell and the mutated left container is written back
-        // to the lvalue. The expression value is the Seq of per-op assignment
-        // results (which, for `X`, differs from the mutated container).
+        // `@a XR-= @b` stores into its right operands: the assignment with the
+        // operands swapped. The opcode keeps the `R`, which says that the
+        // values of the written left side vary slowest.
         if (meta == "X" || meta == "Z")
-            && let Some(target) = Self::meta_assign_writeback_target(op, left)
+            && op.ends_with('=')
+            && let base = op.trim_start_matches('R')
+            && base.len() < op.len()
+            && (base == "=" || Self::is_meta_assign_op(base))
         {
-            self.compile_expr(left);
-            self.compile_expr(right);
-            self.code.emit(OpCode::MetaOpAssign {
-                meta: meta_kind,
-                op: Symbol::intern(op),
-            });
-            // The MetaOpAssign pushes [result_seq, mutated_left]; store the
-            // mutated container (top) back into the lvalue, leaving the Seq.
-            self.emit_set_named_var(&target);
+            if (op.len() - base.len()).is_multiple_of(2) {
+                self.compile_meta_assign(meta_kind, base, left, right);
+            } else {
+                let op = format!("R{base}");
+                self.compile_meta_assign(meta_kind, &op, right, left);
+            }
             return;
         }
-        // A literal list of scalar lvalues (`($a, $b) Z[+=] ...`) needs the same
-        // MetaOpAssign result, but its mutated-left value must be distributed
-        // back across the individual containers. Stash that value temporarily,
-        // reuse the regular list-lvalue assignment compiler, and discard the
-        // assignment helper's value so the original per-op Seq remains.
-        if (meta == "X" || meta == "Z")
-            && Self::is_meta_assign_op(op)
-            && let Expr::ArrayLiteral(targets) = left
-            // Literals alone are no lvalues: the general path refuses them.
-            && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
-        {
-            self.compile_expr(left);
-            self.compile_expr(right);
-            self.code.emit(OpCode::MetaOpAssign {
-                meta: meta_kind,
-                op: Symbol::intern(op),
-            });
-            let tmp_name = format!("__mutsu_meta_assign_tmp_{}", self.code.constants.len());
-            let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
-            self.code.emit(OpCode::SetGlobal(tmp_idx));
-            let result_name = format!("__mutsu_meta_assign_result_{}", self.code.constants.len());
-            let result_idx = self.code.add_constant(Value::str(result_name));
-            self.code.emit(OpCode::SetGlobal(result_idx));
-            let assign_call = crate::lvalue_call::assign_callable(
-                Expr::ArrayLiteral(targets.clone()),
-                Vec::new(),
-                Expr::Var(tmp_name),
-            );
-            self.compile_expr(&assign_call);
-            self.code.emit(OpCode::Pop);
-            self.code.emit(OpCode::GetGlobal(result_idx));
-            return;
-        }
-        // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
-        // containers the operator assigns through (#23204).
         if (meta == "X" || meta == "Z") && (op == "=" || Self::is_meta_assign_op(op)) {
-            self.compile_assign_targets(left, false);
-            self.code.emit(OpCode::Dup);
-            self.compile_expr(right);
-            self.code.emit(OpCode::MetaOpAssign {
-                meta: meta_kind,
-                op: Symbol::intern(op),
-            });
-            self.code.emit(OpCode::AssignThroughTargets(
-                crate::opcode::ThroughSource::Meta,
-            ));
+            self.compile_meta_assign(meta_kind, op, left, right);
             return;
         }
         // List-associative chaining for X/Z: `a X b X c` is a single n-ary
@@ -839,6 +806,73 @@ impl Compiler {
         });
     }
 
+    /// `LEFT XOP= RIGHT` / `LEFT ZOP= RIGHT`, storing into `left`. An `op`
+    /// that starts with `R` had its operands swapped by the caller.
+    // Cost: O(n), n = size of the operands.
+    fn compile_meta_assign(&mut self, meta_kind: MetaKind, op: &str, left: &Expr, right: &Expr) {
+        // X/Z meta-assignment: `@a X[+=] @b`, `@a Z[+=] @b`. The inner op is an
+        // in-place assignment operator, so each cross/zip pair mutates the
+        // corresponding left cell and the mutated left container is written back
+        // to the lvalue. The expression value is the Seq of per-op assignment
+        // results (which, for `X`, differs from the mutated container).
+        if let Some(target) = Self::meta_assign_writeback_target(op, left) {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.code.emit(OpCode::MetaOpAssign {
+                meta: meta_kind,
+                op: Symbol::intern(op),
+            });
+            // The MetaOpAssign pushes [result_seq, mutated_left]; store the
+            // mutated container (top) back into the lvalue, leaving the Seq.
+            self.emit_set_named_var(&target);
+            return;
+        }
+        // A literal list of scalar lvalues (`($a, $b) Z[+=] ...`) needs the same
+        // MetaOpAssign result, but its mutated-left value must be distributed
+        // back across the individual containers. Stash that value temporarily,
+        // reuse the regular list-lvalue assignment compiler, and discard the
+        // assignment helper's value so the original per-op Seq remains.
+        if Self::is_meta_assign_op(op)
+            && let Expr::ArrayLiteral(targets) = left
+            // Literals alone are no lvalues: the general path refuses them.
+            && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
+        {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.code.emit(OpCode::MetaOpAssign {
+                meta: meta_kind,
+                op: Symbol::intern(op),
+            });
+            let tmp_name = format!("__mutsu_meta_assign_tmp_{}", self.code.constants.len());
+            let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
+            self.code.emit(OpCode::SetGlobal(tmp_idx));
+            let result_name = format!("__mutsu_meta_assign_result_{}", self.code.constants.len());
+            let result_idx = self.code.add_constant(Value::str(result_name));
+            self.code.emit(OpCode::SetGlobal(result_idx));
+            let assign_call = crate::lvalue_call::assign_callable(
+                Expr::ArrayLiteral(targets.clone()),
+                Vec::new(),
+                Expr::Var(tmp_name),
+            );
+            self.compile_expr(&assign_call);
+            self.code.emit(OpCode::Pop);
+            self.code.emit(OpCode::GetGlobal(result_idx));
+            return;
+        }
+        // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
+        // containers the operator assigns through (#23204).
+        self.compile_assign_targets(left, false);
+        self.code.emit(OpCode::Dup);
+        self.compile_expr(right);
+        self.code.emit(OpCode::MetaOpAssign {
+            meta: meta_kind,
+            op: Symbol::intern(op),
+        });
+        self.code.emit(OpCode::AssignThroughTargets(
+            crate::opcode::ThroughSource::Meta,
+        ));
+    }
+
     /// Compile a cross/zip meta-op operand for a container-identity op
     /// (`=:=`/`!=:=`), preserving each scalar-var element's container so the
     /// runtime compares container identity rather than value. A list literal
@@ -879,8 +913,9 @@ impl Compiler {
     fn is_meta_assign_op(op: &str) -> bool {
         op.ends_with('=')
             && op.len() > 1
+            // `XR==`: a metaoperator over a comparison is no assignment.
             && !matches!(
-                op,
+                op.trim_start_matches('R'),
                 "==" | "!=" | "<=" | ">=" | "===" | "!==" | "<=>" | "=~=" | "=:=" | "!=:="
             )
     }

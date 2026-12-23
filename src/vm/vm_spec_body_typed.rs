@@ -243,7 +243,6 @@ pub(super) fn typed_op(
             rhs_is_match_regex: false,
             rhs_pure_regex: false,
             rhs_is_bare_topic: false,
-            rhs_numeric_literal: false,
             ..
         } => {
             let end = *rhs_end as usize;

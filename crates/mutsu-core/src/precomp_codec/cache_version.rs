@@ -166,7 +166,8 @@ pub fn interpreter_version() -> String {
     // `names_only`, a regex interpolation gained `bare` (#23182).
     // 145: `MetaAssignIdentity::EmptyMinmax` (#23232).
     // 146: `EnumDecl` and `SignatureVar` gained `complaint` (#23262).
-    const CACHE_FORMAT_VERSION: u32 = 146;
+    // 147: `OpCode::SmartMatchExpr` lost `rhs_numeric_literal` (#23295).
+    const CACHE_FORMAT_VERSION: u32 = 147;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
