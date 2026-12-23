@@ -322,6 +322,13 @@ impl Compiler {
         plan: &BlockPlan,
         is_bare: bool,
     ) {
+        if matches!(
+            plan.shape,
+            BlockShape::ImplicitTry | BlockShape::PhaserScope
+        ) {
+            // Their tail is a value, not a `:=` source's container.
+            self.rw_tail_branch = false;
+        }
         match plan.shape {
             BlockShape::ImplicitTry => {
                 if position.is_value() {
