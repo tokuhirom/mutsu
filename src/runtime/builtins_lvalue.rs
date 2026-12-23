@@ -1005,6 +1005,11 @@ impl Interpreter {
                 if let Some(items) = self.try_iterable_instance_items(&inner)? {
                     return Ok(Value::array(items));
                 }
+                if matches!(inner.view(), ValueView::Instance { attributes, .. }
+                    if attributes.as_map().contains_key(crate::symbol::wk::hash_storage()))
+                {
+                    return Ok(Value::array(crate::runtime::value_to_list(&inner)));
+                }
                 // An `is Array` subclass reads the elements it stores.
                 if self.type_matches_value("Iterable", &inner) {
                     return Ok(value);

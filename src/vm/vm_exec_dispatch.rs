@@ -6975,6 +6975,20 @@ impl Interpreter {
                 *ip += 1;
             }
 
+            // Cost: O(e), e = elements of the left side.
+            OpCode::AssignTargets { hyper } => {
+                self.sync_source_line(code, *ip);
+                self.exec_assign_targets(*hyper)?;
+                *ip += 1;
+            }
+
+            // Cost: O(r), r = leaves of the result.
+            OpCode::AssignThroughTargets(source) => {
+                self.sync_source_line(code, *ip);
+                self.exec_assign_through_targets(*source)?;
+                *ip += 1;
+            }
+
             // Cost: `X` O(sum e_i + prod e_i), `Z` O(sum e_i + n * min e_i), n operands (see exec_meta_op_nary); a bare `X`/`Z` first probes the registry for a user `infix:<X>` once (O(1) when none is declared).
             OpCode::MetaOpNary { meta, op, count } => {
                 self.sync_source_line(code, *ip);

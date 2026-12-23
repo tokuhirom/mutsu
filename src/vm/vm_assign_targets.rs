@@ -1,0 +1,194 @@
+//! The targets of an element-wise assignment whose left side is not a plain
+//! variable: `@a.values »+=» 1`, `(%h.values) X= 5`, `$c.a Z+= 1, 2` (#23204).
+//!
+//! The left side denotes containers -- the elements of an `Array`, the values
+//! of a `Hash`, or the containers a `List`/`Seq` holds. `OpCode::AssignTargets`
+//! settles them before the operator runs, so the left side is evaluated (and a
+//! `Seq` pulled) once; `OpCode::AssignThroughTargets` stores the results
+//! through them. A left element that is no container is immutable, as in
+//! Rakudo.
+
+use super::*;
+use crate::value::ValueView;
+
+impl Interpreter {
+    /// Replace the left side on the stack by its assignment targets: for a
+    /// hyper operator the structure it descends into (an `Array` and a `Hash`
+    /// stay themselves), for `X`/`Z` the List of the element containers.
+    // Cost: O(e), e = elements of the left side.
+    pub(super) fn exec_assign_targets(&mut self, hyper: bool) -> Result<(), RuntimeError> {
+        let left = self.stack.pop().unwrap_or(Value::NIL);
+        let targets = match left.view() {
+            ValueView::ContainerRef(_)
+            | ValueView::HashEntryRef { .. }
+            | ValueView::Proxy { .. } => {
+                if hyper {
+                    left
+                } else {
+                    Value::array(vec![left])
+                }
+            }
+            ValueView::Array(_, kind) if !hyper && kind.is_real_array() && !kind.is_itemized() => {
+                match Self::array_element_cells(&left) {
+                    Some(cells) => Value::array(cells),
+                    None => left,
+                }
+            }
+            ValueView::Array(_, kind) if kind.is_real_array() => left,
+            ValueView::Hash(_) if hyper => left,
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_) => {
+                let bare = if hyper {
+                    left.descalarize().clone()
+                } else {
+                    left
+                };
+                Value::array(self.cross_operand_list(&bare)?)
+            }
+            _ => left,
+        };
+        self.stack.push(targets);
+        Ok(())
+    }
+
+    /// Store the results of an element-wise assignment through the targets
+    /// `OpCode::AssignTargets` left under them.
+    // Cost: O(r), r = leaves of the result.
+    pub(super) fn exec_assign_through_targets(
+        &mut self,
+        source: crate::opcode::ThroughSource,
+    ) -> Result<(), RuntimeError> {
+        use crate::opcode::ThroughSource;
+        let top = self.stack.pop().unwrap_or(Value::NIL);
+        let value = match source {
+            // `[targets, result]`: the hyper operator's result is the value.
+            ThroughSource::Hyper => {
+                let targets = self.stack.pop().unwrap_or(Value::NIL);
+                self.store_through_targets(&targets, &top)?;
+                top
+            }
+            // `[targets, results, mutated]`: the per-pair results are the value.
+            ThroughSource::Meta => {
+                let results = self.stack.pop().unwrap_or(Value::NIL);
+                let targets = self.stack.pop().unwrap_or(Value::NIL);
+                self.store_through_targets(&targets, &top)?;
+                results
+            }
+            // `[targets, result, right]`: a right side that may be longer than
+            // the target cycles it, each step seeing the updated slot.
+            ThroughSource::Cycled(op) => {
+                let right = top;
+                let top = self.stack.pop().unwrap_or(Value::NIL);
+                let targets = self.stack.pop().unwrap_or(Value::NIL);
+                let op = Value::str(op.as_str().to_string());
+                let merged = self.builtin_hyper_assign_merge(&[
+                    targets.descalarize().clone(),
+                    top.clone(),
+                    right,
+                    op,
+                ])?;
+                self.store_through_targets(&targets, &merged)?;
+                self.builtin_hyper_assign_view(&[merged, top])?
+            }
+        };
+        self.stack.push(value);
+        Ok(())
+    }
+
+    // Cost: O(r), r = leaves of `result`.
+    fn store_through_targets(
+        &mut self,
+        target: &Value,
+        result: &Value,
+    ) -> Result<(), RuntimeError> {
+        match target.view() {
+            ValueView::ContainerRef(cell) => {
+                let held = cell.load();
+                if descends_together(&held, result) {
+                    return self.store_through_targets(&held, result);
+                }
+            }
+            ValueView::Array(_, kind) => {
+                let cells = if kind.is_real_array() {
+                    Self::array_element_cells(target)
+                } else {
+                    Some(crate::runtime::value_to_list_for_receiver(target))
+                };
+                // A native or shaped array has no element containers to hand
+                // out: it takes its merged contents whole.
+                let results = crate::runtime::value_to_list_for_receiver(result);
+                let Some(cells) = cells else {
+                    let mut merged = crate::runtime::value_to_list_for_receiver(target);
+                    for (slot, item) in merged.iter_mut().zip(results) {
+                        *slot = item;
+                    }
+                    self.store_into_aggregate_lvalue(target, Value::array(merged))?;
+                    return Ok(());
+                };
+                for (cell, item) in cells.iter().zip(&results) {
+                    // `Z+=` stops at the shorter side: a target it did not
+                    // reach is still itself.
+                    if !is_same_cell(cell, item) {
+                        self.store_through_targets(cell, item)?;
+                    }
+                }
+                return Ok(());
+            }
+            ValueView::Hash(_) => {
+                if let ValueView::Hash(results) = result.view() {
+                    let cells = target
+                        .hash_element_cells(|key, cell| (key.to_string(), cell))
+                        .unwrap_or_default();
+                    // A key only the right side has is a new entry.
+                    if cells.len() == results.len()
+                        && cells.iter().all(|(key, _)| results.contains_key(key))
+                    {
+                        for (key, cell) in &cells {
+                            if let Some(item) = results.get(key) {
+                                self.store_through_targets(cell, item)?;
+                            }
+                        }
+                        return Ok(());
+                    }
+                }
+                self.store_into_aggregate_lvalue(target, result.clone())?;
+                return Ok(());
+            }
+            ValueView::Pair(_, held) | ValueView::ValuePair(_, held) => {
+                if let ValueView::Pair(_, item) | ValueView::ValuePair(_, item) = result.view() {
+                    return self.store_through_targets(held, item);
+                }
+            }
+            _ => {}
+        }
+        match self.assign_lvalue_container(target, result.clone()) {
+            Some(stored) => stored.map(|_| ()),
+            None => Err(RuntimeError::assignment_ro_value(target.clone())),
+        }
+    }
+}
+
+/// Whether both are the one Scalar container.
+// Cost: O(1).
+fn is_same_cell(a: &Value, b: &Value) -> bool {
+    match (a.view(), b.view()) {
+        (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+        _ => false,
+    }
+}
+
+/// Whether a hyper operator's `result` for a container holding `held` is the
+/// element-wise one (`»+=»` over a nested array), stored element by element, and
+/// not one value for the container.
+// Cost: O(1).
+fn descends_together(held: &Value, result: &Value) -> bool {
+    match (held.view(), result.view()) {
+        (ValueView::Array(..), ValueView::Array(..) | ValueView::Seq(_)) => true,
+        (ValueView::Hash(_), ValueView::Hash(_)) => true,
+        _ => false,
+    }
+}

@@ -368,6 +368,8 @@ impl Interpreter {
             | OpCode::InfixFunc { .. }
             | OpCode::MetaOp { .. }
             | OpCode::MetaOpAssign { .. }
+            | OpCode::AssignTargets { .. }
+            | OpCode::AssignThroughTargets(..)
             | OpCode::MetaOpNary { .. }
             | OpCode::PhaserEnd { .. }
             | OpCode::PublishOuterVar { .. }
