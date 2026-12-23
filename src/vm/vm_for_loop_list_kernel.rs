@@ -142,7 +142,9 @@ impl Interpreter {
         // The scan of the region comes last: a short loop pays for it at every
         // entry. Another thread could restructure the array under the kernel.
         if !list_kernel_spec(spec)
-            || !items.first().is_some_and(|v| v.as_int().is_some() || v.is_str_value())
+            || !items
+                .first()
+                .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
             || crate::value::container_lock::multi_mutator_threads_live()
             || region_may_change_an_array(code, body_start, loop_end)
         {
