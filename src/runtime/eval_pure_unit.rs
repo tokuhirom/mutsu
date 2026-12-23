@@ -72,6 +72,26 @@ pub(crate) fn calls_only_operators(stmts: &[Stmt]) -> bool {
     scan.0
 }
 
+/// True when `stmts` holds a call: in a unit of operator calls, one of a user
+/// operator. A built-in operator is a `Binary` or `Unary` node.
+// Cost: O(n), n = nodes of `stmts`; stops at the first call.
+pub(crate) fn calls_a_routine(stmts: &[Stmt]) -> bool {
+    let mut scan = AnyCall(false);
+    scan.visit_stmts(stmts);
+    scan.0
+}
+
+struct AnyCall(bool);
+
+impl<'ast> Visit<'ast> for AnyCall {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        self.0 |= matches!(expr, Expr::Call { .. });
+        if !self.0 {
+            walk_expr(self, expr);
+        }
+    }
+}
+
 /// Stays true while every call seen names an operator routine.
 struct OperatorCalls(bool);
 
@@ -97,7 +117,7 @@ impl<'ast> Visit<'ast> for OperatorCalls {
 
 #[cfg(test)]
 mod tests {
-    use super::{calls_only_operators, is_pure_expression_unit};
+    use super::{calls_a_routine, calls_only_operators, is_pure_expression_unit};
 
     fn pure(src: &str) -> bool {
         let (stmts, _) = crate::parser::parse_program(src).expect("parses");
@@ -129,5 +149,13 @@ mod tests {
         assert!(ops("3e0 - 4 * (5 + 6)"));
         assert!(ops("sub postfix:<!>($n) { 1 }; 3! + 4"));
         assert!(!ops("abs(-3) + 1"));
+    }
+
+    #[test]
+    fn a_user_operator_is_a_call() {
+        let calls =
+            |src: &str| calls_a_routine(&crate::parser::parse_program(src).expect("parses").0);
+        assert!(calls("sub postfix:<!>($n) { 1 }; 3 + 4 * (5!)"));
+        assert!(!calls("3e0 - -4 * (5 + 6)"));
     }
 }
