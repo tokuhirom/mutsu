@@ -391,8 +391,6 @@ pub(super) enum SOp {
     /// Pop a value that is no container into the `with` condition's temp `k`,
     /// as it is.
     TempSet(u8),
-    /// `.elems` of a plain List, Array or Hash.
-    Elems,
     /// `k => v` in the list a `my %h` is declared from: the Pair (`chain` and
     /// `name` as `PairOf`'s).
     ListPair { chain: u32, name: u32 },

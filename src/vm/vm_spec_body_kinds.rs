@@ -67,7 +67,6 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashDecl(_)
         | SOp::ValuesChain { .. }
         | SOp::TempSet(_)
-        | SOp::Elems
         | SOp::ListPair { .. }
         | SOp::HashDeclList { .. }
         | SOp::IndexArgCode(_)
@@ -152,7 +151,6 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::HashDecl(_)
             | SOp::ValuesChain { .. }
             | SOp::TempSet(_)
-            | SOp::Elems
             | SOp::ListPair { .. }
             | SOp::HashDeclList { .. }
             | SOp::IndexArgCode(_)

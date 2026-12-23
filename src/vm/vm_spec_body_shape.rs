@@ -38,7 +38,6 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::TypeMatch { .. }
         | SOp::MatchNums { .. }
         | SOp::NumMethod(_)
-        | SOp::Elems
         | SOp::Unscalar => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),

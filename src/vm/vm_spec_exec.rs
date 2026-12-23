@@ -726,7 +726,6 @@ impl Interpreter {
                     return Some(Step::Err(e));
                 }
             }
-            SOp::Elems => self.spec_elems(stack)?,
             SOp::ListPair { chain, name } => self.spec_list_pair(body, stack, (chain, name))?,
             SOp::HashDeclList { k, n } => {
                 let v = self.spec_hash_decl_list(run, stack, (k, n))?;

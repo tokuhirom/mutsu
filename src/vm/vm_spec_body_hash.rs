@@ -153,13 +153,6 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             let arity = u8::try_from(*arity).ok()?;
             (SOp::ValuesChain { at: at16, arity }, 1)
         }
-        OpCode::CallMethod {
-            name_idx,
-            arity: 0,
-            modifier_idx: None,
-            quoted: false,
-            arg_sources_idx: None,
-        } if body.const_sym(*name_idx) == crate::sym!("elems") => (SOp::Elems, 1),
         // A Pair of the declaration's list: `k => $v` reads `$v` now, as the
         // hash store does with the variable the frame's Pair holds.
         OpCode::WrapVarRef { slot, .. }

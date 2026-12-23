@@ -69,31 +69,6 @@ impl Interpreter {
         })
     }
 
-    /// `.elems` of a plain eager List, Array or Hash.
-    // Cost: O(1).
-    pub(super) fn spec_elems(&mut self, stack: &mut SpecStack) -> Option<()> {
-        let v = stack.peek(0)?;
-        let n = match v.view() {
-            ValueView::Array(items, kind)
-                if !kind.is_lazy()
-                    && !items.is_lazy()
-                    && !items.composition.is_composed()
-                    && items.shape.is_none()
-                    && !crate::value::shaped_array::is_shaped_array(v) =>
-            {
-                items.len()
-            }
-            ValueView::Hash(map) if !map.composition.is_composed() && !map.has_type_meta() => {
-                map.map.len()
-            }
-            _ => return None,
-        };
-        if self.native_lever_a_user_override_sym(v, crate::sym!("elems")) {
-            return None;
-        }
-        stack.set_top(Value::int(i64::try_from(n).ok()?))
-    }
-
     /// `@a[$i]` as argument of the code value `offset` arguments below it:
     /// the element itself, since none of that callee's parameters binds its
     /// caller's container.
