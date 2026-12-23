@@ -9,8 +9,10 @@ mod owed_arg_sites;
 mod param_type_cache;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
+pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
+mod compile_latches;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
@@ -33,6 +35,7 @@ pub mod spec_profile;
 mod state_slot_flags;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
+use compile_latches::CompileLatch;
 use reflective_names::{names_package_member_prefix, pseudo_stash_names_enclosing_scope};
 mod role_body_outer_refs;
 mod sigilless_given_tag;
@@ -170,37 +173,6 @@ pub fn sorted_by_name(set: impl IntoIterator<Item = Symbol>) -> Vec<Symbol> {
     out
 }
 
-/// Set both compile-time latches as a compile that set them would have: what a
-/// load served from the compiled-bytecode cache replays (ADR-11756 §2.2).
-// Cost: O(1).
-pub fn replay_compile_latches(
-    reflective: bool,
-    non_eval_reflective: bool,
-    caller_frame_read: bool,
-    deep_caller_read: bool,
-    dispatcher: bool,
-    callframe: bool,
-) {
-    if callframe {
-        CALLFRAME_SEEN.store(true, Ordering::Relaxed);
-    }
-    if reflective {
-        REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
-    }
-    if non_eval_reflective {
-        NON_EVAL_REFLECTIVE_SEEN.store(true, Ordering::Relaxed);
-    }
-    if caller_frame_read {
-        CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
-    }
-    if deep_caller_read {
-        DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
-    }
-    if dispatcher {
-        DISPATCHER_SEEN.store(true, Ordering::Relaxed);
-    }
-}
-
 /// Process-global latch: set once any compilation unit anywhere in the program
 /// mentions `samewith` (see [`note_dispatcher_mention`]).
 ///
@@ -234,7 +206,7 @@ pub fn note_dispatcher_mention(s: &str) {
     if !SAMEWITH_SEEN.load(Ordering::Relaxed) && crate::ascii_scan::has_ascii(s, "samewith") {
         SAMEWITH_SEEN.store(true, Ordering::Relaxed);
     }
-    if !dispatcher_possible()
+    if !compile_latches::dispatcher_settled()
         && (crate::ascii_scan::has_ascii(s, "call") || crate::ascii_scan::has_ascii(s, "next"))
         && [
             "callsame",
@@ -247,7 +219,7 @@ pub fn note_dispatcher_mention(s: &str) {
         .iter()
         .any(|name| crate::ascii_scan::has_ascii(s, name))
     {
-        DISPATCHER_SEEN.store(true, Ordering::Relaxed);
+        CompileLatch::Dispatcher.set();
     }
 }
 
@@ -1178,8 +1150,9 @@ impl StaticArgTypes {
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
     const OWED_ARG_RESULT: u32 = 1 << 30;
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
+    const BARE_ARGS: u32 = 1 << 28;
     const FACT_BITS: u32 =
-        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER;
+        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER | Self::BARE_ARGS;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1254,6 +1227,19 @@ impl StaticArgTypes {
     // Cost: O(1).
     pub fn with_owed_arg_consumer(self) -> Self {
         Self(self.0 | Self::OWED_ARG_CONSUMER)
+    }
+
+    /// The same facts, with the site marked as one that passes only values
+    /// without a container, none of them an `Iterable` (`f(1, $x + 1)`): a
+    /// `*@x` of the callee then holds the bare values (#23118).
+    // Cost: O(1).
+    pub fn with_bare_args(self) -> Self {
+        Self(self.0 | Self::BARE_ARGS)
+    }
+
+    // Cost: O(1).
+    pub fn bare_args(self) -> bool {
+        self.0 & Self::BARE_ARGS != 0
     }
 
     // Cost: O(1).
@@ -6413,6 +6399,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -7799,6 +7786,10 @@ pub struct CompiledCode {
     /// instruction to carry it. The VM reads it with `line_at()` at the points
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
+    ///
+    /// The top bit ([`Self::BARE_ARGS_SITE`]) is a second static fact about a
+    /// method-call instruction, kept here because the call boundary reads this
+    /// entry anyway.
     pub op_lines: Vec<u32>,
     /// The compilation unit `op_lines` belongs to (ADR-0106 Slice 0): the file
     /// whose lines those are. `op_lines` alone answers "instruction 412 is line
@@ -12656,10 +12647,10 @@ impl CompiledCode {
         }
         if deep_frame_read {
             latch_reflective = true;
-            CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::CallerFrameRead.set();
         }
         if deep_caller_read {
-            DEEP_CALLER_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::DeepCallerRead.set();
         }
         // `callframe(N)` reads the frame N levels out, so every call must
         // record the frame it is made from, the light calls included, and a
@@ -12668,7 +12659,7 @@ impl CompiledCode {
         // (`CallFrameEntry::flush_deferred`).
         if self.calls_callframe() {
             if !caller_read {
-                CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+                CompileLatch::CallerFrameRead.set();
             }
             // Only `.my` needs a bytecode frame: a TRIR frame's routine-stack
             // entry answers `.code`, `.file` and `.line`. (`Test` reads
@@ -12679,19 +12670,19 @@ impl CompiledCode {
                 .iter()
                 .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == "my"))
             {
-                CALLFRAME_SEEN.store(true, Ordering::Relaxed);
+                CompileLatch::Callframe.set();
             }
         }
         if caller_read {
-            CALLER_FRAME_READ_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::CallerFrameRead.set();
             // Reached through `push_caller_env`, never the light paths.
             self.uses_callframe = true;
         }
         if own_reflective {
-            REFLECTIVE_NAME_ACCESS_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::ReflectiveNameAccess.set();
         }
         if latch_reflective {
-            NON_EVAL_REFLECTIVE_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::NonEvalReflective.set();
         }
         // The spellings that name a lexical by string, as opposed to running
         // a stashed body against the live env (see `static_name_lookup`).
@@ -15110,7 +15101,7 @@ impl CompiledCode {
             )
         {
             self.uses_dispatcher = true;
-            DISPATCHER_SEEN.store(true, Ordering::Relaxed);
+            CompileLatch::Dispatcher.set();
         }
         if !self.has_calls {
             // Every call opcode -- any of these can invoke a callee that writes
@@ -15293,7 +15284,10 @@ impl CompiledCode {
     /// inserts before each statement, and once at a sub/block body's start so
     /// its prologue ops carry the declaration line.
     pub fn set_emit_line(&mut self, line: i64) {
-        self.emit_line = u32::try_from(line).unwrap_or(0);
+        self.emit_line = u32::try_from(line)
+            .ok()
+            .filter(|line| line & Self::BARE_ARGS_SITE == 0)
+            .unwrap_or(0);
     }
 
     /// The source line of the instruction at `ip`, or `None` when this chunk has
@@ -15302,10 +15296,34 @@ impl CompiledCode {
     /// never report line 0.
     #[inline]
     pub fn line_at(&self, ip: usize) -> Option<i64> {
-        match self.op_lines.get(ip) {
-            Some(&0) | None => None,
-            Some(&line) => Some(line as i64),
+        self.line_and_bare_args_at(ip).0
+    }
+
+    /// The bit of an [`Self::op_lines`] entry that marks a method call passing
+    /// only values without a container, the method-call twin of
+    /// [`StaticArgTypes::with_bare_args`] (#23118).
+    const BARE_ARGS_SITE: u32 = 1 << 31;
+
+    /// Mark the instruction just emitted, a method call, as
+    /// [`Self::BARE_ARGS_SITE`].
+    // Cost: O(1).
+    pub fn mark_last_op_bare_args_site(&mut self) {
+        if let Some(entry) = self.op_lines.last_mut() {
+            *entry |= Self::BARE_ARGS_SITE;
         }
+    }
+
+    /// [`Self::line_at`], and whether the instruction is a
+    /// [`Self::BARE_ARGS_SITE`].
+    // Cost: O(1).
+    #[inline]
+    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, bool) {
+        let entry = self.op_lines.get(ip).copied().unwrap_or(0);
+        let line = entry & !Self::BARE_ARGS_SITE;
+        (
+            (line != 0).then_some(i64::from(line)),
+            entry & Self::BARE_ARGS_SITE != 0,
+        )
     }
 
     /// [`Self::line_at`] with the file those lines belong to — the full source
@@ -15320,10 +15338,8 @@ impl CompiledCode {
     #[inline]
     pub fn location_at(&self, ip: usize) -> Option<(Symbol, u32)> {
         let file = self.source_file?;
-        match self.op_lines.get(ip) {
-            Some(&0) | None => None,
-            Some(&line) => Some((file, line)),
-        }
+        let line = self.line_at(ip)?;
+        Some((file, u32::try_from(line).ok()?))
     }
 
     /// Give this chunk — and every chunk nested in it — a source file, for the
@@ -15661,7 +15677,7 @@ impl CompiledCode {
         {
             self.may_observe_named_slurpy = true;
         }
-        if !dispatcher_possible()
+        if !compile_latches::dispatcher_settled()
             && let ValueView::Str(s) = value.view()
         {
             note_dispatcher_mention(&s);

@@ -1785,6 +1785,7 @@ impl Compiler {
                 upvalue: None,
                 local_slot,
             });
+            self.mark_bare_args_site(args);
         } else {
             self.compile_expr(target);
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
@@ -1839,6 +1840,7 @@ impl Compiler {
                 arg_sources_idx,
                 bare_args,
             });
+            self.mark_bare_args_site(args);
         }
     }
 

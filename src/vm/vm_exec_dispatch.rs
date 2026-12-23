@@ -8342,7 +8342,9 @@ impl Interpreter {
     /// current line untouched.
     #[inline]
     pub(crate) fn sync_source_line(&mut self, code: &CompiledCode, ip: usize) {
-        if let Some(line) = code.line_at(ip) {
+        let (line, bare_args) = code.line_and_bare_args_at(ip);
+        self.dispatch.call_site_bare_args = bare_args;
+        if let Some(line) = line {
             self.cur_source_line = line;
         }
     }

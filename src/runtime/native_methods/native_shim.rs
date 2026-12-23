@@ -26,6 +26,7 @@ pub(in crate::runtime) fn native_method_shim(
             vec![crate::ast::ParamDef { spans: Default::default(), trait_host: Default::default(),
                 implicit_invocant: Default::default(),
                 does_target: Default::default(),
+                elems_exposed: Default::default(),
                 target: Default::default(),
                 type_capture: None,
                 type_capture_smiley: None,

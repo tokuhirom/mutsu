@@ -46,6 +46,10 @@ pub(crate) struct TopicArgSite {
     /// is a plain scalar lexical: raku binds the implicit `$_` raw, so `my $b =
     /// { $_ = 9 }; $b($v)` leaves `$v` at 9.
     pub(crate) source: Option<String>,
+    /// The arguments fill a `*@x` with bare values
+    /// ([`crate::opcode::StaticArgTypes::with_bare_args`]). Narrower than
+    /// `bare`, which also holds for a list or a read-only parameter.
+    pub(crate) bare_slurpy: bool,
 }
 
 impl Interpreter {
@@ -898,6 +902,7 @@ impl Interpreter {
                             caller_topic_readonly: false,
                             skip_constraint_recheck: constraints_verified,
                             arg_sources: crate::runtime::types::ArgSourcesFrom::Pending,
+                            bare_args: site.bare_slurpy,
                         },
                         &param_name_syms.param_defs,
                         &param_name_syms.params
