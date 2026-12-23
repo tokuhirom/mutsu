@@ -26,6 +26,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Bool(_)
         | SOp::Param(_)
         | SOp::Named(_)
+        | SOp::ImportWord { .. }
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::AttrIndex { .. }
@@ -38,6 +39,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::TypeMatch { .. }
         | SOp::MatchNums { .. }
         | SOp::NumMethod(_)
+        | SOp::Itemize
         | SOp::Unscalar => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),
@@ -63,6 +65,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::AttrStore(_)
         | SOp::LocalSet(_)
         | SOp::TempSet(_)
+        | SOp::SeedSet { .. }
+        | SOp::SlipRefill(_)
         | SOp::Pop
         | SOp::Sink
         | SOp::JumpIfFalse(_)
@@ -72,6 +76,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::StrEq(_)
         | SOp::Index
         | SOp::IndexKey
+        | SOp::IndexRecv(_)
         | SOp::ExistsKey(_) => (2, 1),
         SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
             (usize::from(arity) + 1, 1)
@@ -319,6 +324,13 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
         OpCode::Index {
             is_positional: false,
         } => SOp::IndexKey,
+        OpCode::IndexInvocantRef {
+            is_positional,
+            vivify: false,
+            cell: false,
+            ..
+        } => SOp::IndexRecv(*is_positional),
+        OpCode::Itemize => SOp::Itemize,
         // `{$k}:exists` / `{$k}:!exists`: no argument, no zen, no secondary
         // adverb, an associative subscript.
         OpCode::ExistsIndexAdv(flags)

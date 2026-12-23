@@ -33,7 +33,7 @@ impl Interpreter {
     /// The value named parameter `idx` binds for this run's arguments
     /// (admitted by [`spec_named_param_ok`]). `None` (bail) for a value
     /// the plan refuses, one that is not a plain scalar or instance, or an
-    /// omitted parameter with no constant default.
+    /// omitted parameter whose default has to be computed.
     // Cost: O(a), a = arguments (the last-wins key scan).
     pub(super) fn spec_named_param(&mut self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
         let def = run.plan.def.as_ref();
@@ -49,7 +49,14 @@ impl Interpreter {
                 (v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some())
                     .then_some(v)
             }
-            None => plan.fill.clone(),
+            None => plan
+                .fill
+                .clone()
+                .or_else(|| self.omitted_type_default(def, idx))
+                .or_else(|| {
+                    plan.binds_type_object_when_omitted(pd)
+                        .then(|| crate::runtime::types::missing_optional_param_value(pd))
+                }),
         }
     }
 }
