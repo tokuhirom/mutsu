@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
 
 pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> Expr {
     let cmp = Expr::Binary {
@@ -242,8 +243,13 @@ fn reject_range_diffy_assign(after_op: &str, op_str: &'static str) -> Result<(),
 
 /// Range: ..  ..^  ^..  ^..^
 pub fn range_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, left) = structural_expr(input)?;
+    let (rest, mut left) = structural_expr(input)?;
     let (r, _) = ws(rest)?;
+    if let Some(rest) = reversed_infix(r, &mut left, false, ReverseLevel::Range, &structural_expr)?
+    {
+        check_range_precedence_worry(input)?;
+        return Ok((rest, left));
+    }
     // `S..` (rakudo's sequential metaoperator) is the range itself; it only
     // changes how a bare `*` operand primes (`BinaryForm::Sequential`).
     let (r, form) = match r.strip_prefix('S') {
