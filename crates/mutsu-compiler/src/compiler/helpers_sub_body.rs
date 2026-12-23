@@ -1624,6 +1624,9 @@ impl Compiler {
         sub_compiler.implicit_underscore = param_defs
             .iter()
             .any(|pd| pd.name == "@_" && pd.block_param);
+        sub_compiler.implicit_named_underscore = param_defs
+            .iter()
+            .any(|pd| pd.name == "%_" && pd.block_param);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
         sub_compiler.routine_top_stmt = is_routine;

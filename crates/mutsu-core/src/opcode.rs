@@ -1127,6 +1127,26 @@ pub enum VarTraitCtl {
     },
 }
 
+/// Which arguments of a call are certainly values without a container
+/// (`f(1, $x + 1, :a(2))`), as its call site knows it: a slurpy of the callee
+/// then holds the bare values (#23118).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BareArgs {
+    /// Every positional argument, of which there is at least one; none of them
+    /// is an `Iterable`. A `*@x` is filled with them.
+    pub positional: bool,
+    /// Every named argument, of which there is at least one. A `*%x` is filled
+    /// with them.
+    pub named: bool,
+}
+
+impl BareArgs {
+    pub const NONE: Self = Self {
+        positional: false,
+        named: false,
+    };
+}
+
 /// What a call site knows statically about its arguments (`CallFunc`'s
 /// `static_arg_types`): `NONE` for a call with a run-time-typed argument,
 /// `STATIC` when every argument's type is known at compile time, and
@@ -1147,9 +1167,13 @@ impl StaticArgTypes {
     const VALUE_ONLY_RESULT: u32 = 1 << 31;
     const OWED_ARG_RESULT: u32 = 1 << 30;
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
-    const BARE_ARGS: u32 = 1 << 28;
-    const FACT_BITS: u32 =
-        Self::VALUE_ONLY_RESULT | Self::OWED_ARG_RESULT | Self::OWED_ARG_CONSUMER | Self::BARE_ARGS;
+    const BARE_POSITIONALS: u32 = 1 << 28;
+    const BARE_NAMEDS: u32 = 1 << 27;
+    const FACT_BITS: u32 = Self::VALUE_ONLY_RESULT
+        | Self::OWED_ARG_RESULT
+        | Self::OWED_ARG_CONSUMER
+        | Self::BARE_POSITIONALS
+        | Self::BARE_NAMEDS;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1226,17 +1250,25 @@ impl StaticArgTypes {
         Self(self.0 | Self::OWED_ARG_CONSUMER)
     }
 
-    /// The same facts, with the site marked as one that passes only values
-    /// without a container, none of them an `Iterable` (`f(1, $x + 1)`): a
-    /// `*@x` of the callee then holds the bare values (#23118).
+    /// The same facts, with what the site knows of its arguments' containers.
     // Cost: O(1).
-    pub fn with_bare_args(self) -> Self {
-        Self(self.0 | Self::BARE_ARGS)
+    pub fn with_bare_args(self, bare: BareArgs) -> Self {
+        let mut bits = self.0;
+        if bare.positional {
+            bits |= Self::BARE_POSITIONALS;
+        }
+        if bare.named {
+            bits |= Self::BARE_NAMEDS;
+        }
+        Self(bits)
     }
 
     // Cost: O(1).
-    pub fn bare_args(self) -> bool {
-        self.0 & Self::BARE_ARGS != 0
+    pub fn bare_args(self) -> BareArgs {
+        BareArgs {
+            positional: self.0 & Self::BARE_POSITIONALS != 0,
+            named: self.0 & Self::BARE_NAMEDS != 0,
+        }
     }
 
     // Cost: O(1).
@@ -6330,6 +6362,7 @@ pub fn compiled_routine_metadata(
         if uses_named {
             effective_param_defs.push(implicit_legacy_param("%_"));
         }
+        crate::ast::slurpy_elems::mark_exposed_slurpies(&mut effective_param_defs, body);
     }
     CompiledRoutineMetadata {
         empty_sig: params.is_empty() && effective_param_defs.is_empty(),
@@ -7775,7 +7808,7 @@ pub struct CompiledCode {
     /// that can *observe* a line (call/reentry boundaries, error and warning
     /// raise sites) instead of maintaining `cur_source_line` on every statement.
     ///
-    /// The top bit ([`Self::BARE_ARGS_SITE`]) is a second static fact about a
+    /// The top two bits ([`Self::BARE_ARGS_SITE`]) are a second static fact about a
     /// method-call instruction, kept here because the call boundary reads this
     /// entry anyway.
     pub op_lines: Vec<u32>,
@@ -15130,6 +15163,19 @@ impl CompiledCode {
         {
             self.writes_topic = true;
         }
+        // A body that only writes them (`{ @_[0] = 3 }`) uses its own `@_` and
+        // `%_` just as one that reads them does.
+        if !(self.reads_args_array && self.reads_args_hash)
+            && let OpCode::IndexAssignExprNamed { name_idx: idx, .. }
+            | OpCode::IndexAssignLocal { name_idx: idx, .. }
+            | OpCode::IndexAssignExprNested { name_idx: idx, .. }
+            | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::SetGlobal(idx) = &op
+            && let Some(ValueView::Str(name)) = self.constants.get(*idx as usize).map(Value::view)
+        {
+            self.reads_args_array |= name.as_str() == "@_";
+            self.reads_args_hash |= name.as_str() == "%_";
+        }
         // NOTE the sigil: `GetArrayVar`'s constant is the SIGILED name `"@_"`,
         // unlike the topic, whose env key is a bare `"_"` (which is exactly the
         // trap `AGENTS.md`'s debugging section records — do not guess the key).
@@ -15283,30 +15329,39 @@ impl CompiledCode {
         self.line_and_bare_args_at(ip).0
     }
 
-    /// The bit of an [`Self::op_lines`] entry that marks a method call passing
-    /// only values without a container, the method-call twin of
+    /// The bits of an [`Self::op_lines`] entry that hold the [`BareArgs`] of a
+    /// method or code-value call, the twin of
     /// [`StaticArgTypes::with_bare_args`] (#23118).
-    const BARE_ARGS_SITE: u32 = 1 << 31;
+    const BARE_POSITIONALS_SITE: u32 = 1 << 31;
+    const BARE_NAMEDS_SITE: u32 = 1 << 30;
+    const BARE_ARGS_SITE: u32 = Self::BARE_POSITIONALS_SITE | Self::BARE_NAMEDS_SITE;
 
-    /// Mark the instruction just emitted, a method call, as
-    /// [`Self::BARE_ARGS_SITE`].
+    /// Record `bare` on the instruction just emitted, a method or code-value
+    /// call.
     // Cost: O(1).
-    pub fn mark_last_op_bare_args_site(&mut self) {
+    pub fn mark_last_op_bare_args_site(&mut self, bare: BareArgs) {
         if let Some(entry) = self.op_lines.last_mut() {
-            *entry |= Self::BARE_ARGS_SITE;
+            if bare.positional {
+                *entry |= Self::BARE_POSITIONALS_SITE;
+            }
+            if bare.named {
+                *entry |= Self::BARE_NAMEDS_SITE;
+            }
         }
     }
 
-    /// [`Self::line_at`], and whether the instruction is a
-    /// [`Self::BARE_ARGS_SITE`].
+    /// [`Self::line_at`], and the [`BareArgs`] recorded on the instruction.
     // Cost: O(1).
     #[inline]
-    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, bool) {
+    pub fn line_and_bare_args_at(&self, ip: usize) -> (Option<i64>, BareArgs) {
         let entry = self.op_lines.get(ip).copied().unwrap_or(0);
         let line = entry & !Self::BARE_ARGS_SITE;
         (
             (line != 0).then_some(i64::from(line)),
-            entry & Self::BARE_ARGS_SITE != 0,
+            BareArgs {
+                positional: entry & Self::BARE_POSITIONALS_SITE != 0,
+                named: entry & Self::BARE_NAMEDS_SITE != 0,
+            },
         )
     }
 

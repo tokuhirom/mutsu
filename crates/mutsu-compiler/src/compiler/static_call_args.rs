@@ -9,6 +9,13 @@
 //! from it.
 use super::*;
 
+/// Methods without arguments whose answer is a new value that is no
+/// `Iterable`, whatever container the invocant is in.
+const FRESH_SCALAR_METHODS: [&str; 20] = [
+    "chars", "codes", "uc", "lc", "tc", "fc", "flip", "trim", "chr", "ord", "elems", "sqrt",
+    "floor", "ceiling", "round", "Str", "Int", "Num", "gist", "raku",
+];
+
 impl Compiler {
     /// Whether every argument of a call has a type known at compile time: a
     /// numeric/string/`Bool`/`Nil` literal, a type object, or a variable
@@ -21,44 +28,111 @@ impl Compiler {
     /// Known gap: the parser folds `pi`/`e`/`tau` into numeric literals, so
     /// `f(pi)` is treated as static here where rakudo checks it at run time.
     pub(super) fn static_arg_types(&mut self, args: &[Expr]) -> crate::opcode::StaticArgTypes {
-        let types = self.static_types_of_args(args);
-        if Self::passes_only_bare_values(args) {
-            types.with_bare_args()
-        } else {
-            types
+        self.static_types_of_args(args)
+            .with_bare_args(Self::bare_args(args))
+    }
+
+    /// Which arguments of the call are [`Self::is_bare_value_arg`]. A
+    /// flattened argument may be positional or named, so one that is not
+    /// certainly bare speaks against both.
+    // Cost: O(n), n = size of the arguments.
+    fn bare_args(args: &[Expr]) -> crate::opcode::BareArgs {
+        let (mut positionals, mut nameds) = (0usize, 0usize);
+        let mut bare = crate::opcode::BareArgs {
+            positional: true,
+            named: true,
+        };
+        for arg in args.iter().filter(|arg| !Self::is_callsite_line_marker(arg)) {
+            match arg {
+                Expr::Binary {
+                    op: TokenKind::FatArrow,
+                    right,
+                    ..
+                } => {
+                    nameds += 1;
+                    bare.named &= Self::is_bare_value_arg(right);
+                }
+                Expr::Unary {
+                    op: TokenKind::Pipe,
+                    expr,
+                    ..
+                } => {
+                    if Self::is_bare_list_literal(expr) {
+                        positionals += 1;
+                    } else {
+                        return crate::opcode::BareArgs::NONE;
+                    }
+                }
+                Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Pair(_)) => {
+                    nameds += 1;
+                    bare.named = false;
+                }
+                _ => {
+                    positionals += 1;
+                    bare.positional &= Self::is_bare_value_arg(arg);
+                }
+            }
         }
+        bare.positional &= positionals > 0;
+        bare.named &= nameds > 0;
+        bare
     }
 
-    /// Whether the call passes arguments and all of them are
-    /// [`Self::is_bare_value_arg`].
-    // Cost: O(n), n = arguments.
-    fn passes_only_bare_values(args: &[Expr]) -> bool {
-        let mut real = args
-            .iter()
-            .filter(|arg| !Self::is_callsite_line_marker(arg))
-            .peekable();
-        real.peek().is_some() && real.all(Self::is_bare_value_arg)
+    /// Whether `expr` is a parenthesized list of [`Self::is_bare_value_arg`]s
+    /// (`|(1, 2)`).
+    // Cost: O(n), n = size of the list.
+    fn is_bare_list_literal(mut expr: &Expr) -> bool {
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        matches!(expr, Expr::ArrayLiteral(items)
+            if !items.is_empty() && items.iter().all(Self::is_bare_value_arg))
     }
 
-    /// Record on the method or code-value call just emitted that it passes only bare values
-    /// (`CompiledCode::mark_last_op_bare_args_site`).
-    // Cost: O(n), n = arguments.
+    /// Record on the method or code-value call just emitted what it knows of
+    /// its arguments' containers (`CompiledCode::mark_last_op_bare_args_site`).
+    // Cost: O(n), n = size of the arguments.
     pub(super) fn mark_bare_args_site(&mut self, args: &[Expr]) {
-        if Self::passes_only_bare_values(args) {
-            self.code.mark_last_op_bare_args_site();
-        }
+        self.code
+            .mark_last_op_bare_args_site(Self::bare_args(args));
     }
 
     /// Whether `arg` certainly evaluates to a value that is in no container
     /// and is not `Iterable`: a literal, a type object of a core type, a
-    /// string interpolation, or the result of an arithmetic, string or
-    /// comparison operator. `false` only means that it is not certain.
-    // Cost: O(d), d = parentheses around the argument.
-    fn is_bare_value_arg(mut arg: &Expr) -> bool {
-        while let Expr::Grouped(inner) = arg {
-            arg = inner;
+    /// string interpolation, the result of an arithmetic, string or
+    /// comparison operator, of `++`/`--`, or of a method that answers a fresh
+    /// scalar, and a choice between such values. `false` only means that it
+    /// is not certain.
+    // Cost: O(n), n = size of the operands a choice may answer.
+    fn is_bare_value_arg(arg: &Expr) -> bool {
+        // The expressions `arg` may answer, all of which must be bare.
+        let mut answers = vec![arg];
+        while let Some(expr) = answers.pop() {
+            match expr {
+                Expr::Grouped(inner) => answers.push(inner),
+                Expr::Ternary {
+                    then_expr,
+                    else_expr,
+                    ..
+                } => answers.extend([then_expr.as_ref(), else_expr.as_ref()]),
+                Expr::Binary {
+                    left,
+                    op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                    right,
+                    ..
+                } => answers.extend([left.as_ref(), right.as_ref()]),
+                _ if Self::answers_fresh_scalar(expr) => {}
+                _ => return false,
+            }
         }
-        match arg {
+        true
+    }
+
+    /// [`Self::is_bare_value_arg`] for an expression that is no choice
+    /// between others.
+    // Cost: O(1).
+    fn answers_fresh_scalar(expr: &Expr) -> bool {
+        match expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => matches!(
                 v.view(),
                 crate::ast::LitView::Int(_)
@@ -68,15 +142,34 @@ impl Compiler {
                     | crate::ast::LitView::Str(_)
                     | crate::ast::LitView::Bool(_)
                     | crate::ast::LitView::Nil
+                    | crate::ast::LitView::Package(_)
             ),
             Expr::StringInterpolation(_) => true,
             Expr::BareWord(name) => {
-                !name.contains(':') && crate::known_types::is_known_type_constraint(name)
+                matches!(name.as_str(), "Any" | "Mu")
+                    || !name.contains(':') && crate::known_types::is_known_type_constraint(name)
             }
-            Expr::Unary {
-                op: TokenKind::Plus | TokenKind::Minus | TokenKind::Tilde | TokenKind::Question,
+            Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
                 ..
             } => true,
+            Expr::Unary {
+                op:
+                    TokenKind::Plus
+                    | TokenKind::Minus
+                    | TokenKind::Tilde
+                    | TokenKind::Question
+                    | TokenKind::PlusPlus
+                    | TokenKind::MinusMinus,
+                ..
+            } => true,
+            Expr::MethodCall {
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } => args.is_empty() && name.with_str(|n| FRESH_SCALAR_METHODS.contains(&n)),
             Expr::Binary { op, .. } => matches!(
                 op,
                 TokenKind::Plus

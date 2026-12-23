@@ -46,6 +46,29 @@ impl Compiler {
             && (self.local_map.contains_key(name) || self.enclosing_local_names.contains(name))
     }
 
+    /// [`Self::implicit_slurpy_is_outer_lexical`] for a block that could take
+    /// `name` as its own implicit slurpy. An enclosing block that itself got
+    /// the slurpy implicitly declares nothing: the innermost block that reads
+    /// `@_` owns it, so `{ my &b = { @_[0] = 3 }; b($v) }` writes the inner
+    /// block's own array.
+    // Cost: O(1), two name lookups.
+    fn implicit_slurpy_is_declared_outside(&self, name: &str) -> bool {
+        let (own, enclosing) = if name == "@_" {
+            (self.implicit_underscore, self.enclosing_underscore_implicit)
+        } else {
+            (
+                self.implicit_named_underscore,
+                self.enclosing_named_underscore_implicit,
+            )
+        };
+        let implicit = if self.local_map.contains_key(name) {
+            own
+        } else {
+            enclosing
+        };
+        !implicit && self.implicit_slurpy_is_outer_lexical(name)
+    }
+
     /// Compile AnonSubParams expression.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn compile_expr_anon_sub_params(
@@ -122,7 +145,7 @@ impl Compiler {
                 matches!(pd.name.as_str(), "@_" | "%_")
                     && pd.slurpy
                     && pd.block_param
-                    && self.implicit_slurpy_is_outer_lexical(&pd.name)
+                    && self.implicit_slurpy_is_declared_outside(&pd.name)
             })
         {
             self.compile_expr_anon_sub(body, false, true);
