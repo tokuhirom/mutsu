@@ -28,6 +28,67 @@ pub fn strip_type_smiley(tc: &str) -> &str {
     split_type_smiley(tc).0
 }
 
+/// The target and the written source of the coercion type `tc`: `Int(Str)` is
+/// `Int` and `Str`, `Int()` is `Int` and the empty string. `None` for any other
+/// type, one with a coercion among its parameters (`Array[Int()]`) included.
+// Cost: O(n), n = the length of `tc`.
+pub fn split_coercion(tc: &str) -> Option<(&str, &str)> {
+    let inner = tc.strip_suffix(')')?;
+    let mut depth = 0usize;
+    for (at, ch) in inner.char_indices().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' if depth == 0 => {
+                return (at > 0).then(|| (&inner[..at], &inner[at + 1..]));
+            }
+            '(' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The type name `tc` with each coercion that names no source type spelled the
+/// way rakudo names it: `Int()` is `Int(Any)`, `Array[Int()]` is
+/// `Array[Int(Any)]`. A call among a role's arguments (`R[f()]`) is no type
+/// and stays, as does everything beside a quoted argument.
+// Cost: O(n), n = the length of `tc`; one scan when it has no `()`.
+pub fn name_empty_coercions(tc: String) -> String {
+    if !tc.contains("()") || tc.contains(['"', '\'']) {
+        return tc;
+    }
+    let mut out = String::with_capacity(tc.len() + 5);
+    let mut rest = tc.as_str();
+    while let Some(at) = rest.find("()") {
+        let (before, after) = (&rest[..at], &rest[at + 2..]);
+        out.push_str(before);
+        out.push_str(if ends_in_type_name(&out) {
+            "(Any)"
+        } else {
+            "()"
+        });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether the text `before` a `()` ends in a type: a capitalized name, a
+/// smiley or a parameter list.
+// Cost: O(k), k = length of the last name segment.
+fn ends_in_type_name(before: &str) -> bool {
+    let base = strip_type_smiley(before);
+    if base.ends_with(']') {
+        return true;
+    }
+    let start = base
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        .last();
+    start.is_some_and(|(at, first)| first.is_uppercase() && !base[..at].ends_with(['&', '.', '$']))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,6 +99,29 @@ mod tests {
         assert_eq!(split_type_smiley("Foo::Bar:U"), ("Foo::Bar", Some('U')));
         assert_eq!(split_type_smiley("Any:_"), ("Any", Some('_')));
         assert_eq!(split_type_smiley("Int"), ("Int", None));
+    }
+
+    #[test]
+    fn an_empty_coercion_names_any() {
+        let named = |tc: &str| name_empty_coercions(tc.to_string());
+        assert_eq!(named("Int()"), "Int(Any)");
+        assert_eq!(named("Int:D()"), "Int:D(Any)");
+        assert_eq!(named("Array[Int()]"), "Array[Int(Any)]");
+        assert_eq!(named("Hash[Int(),Str()]:D"), "Hash[Int(Any),Str(Any)]:D");
+        assert_eq!(named("R[f()]"), "R[f()]");
+        assert_eq!(named("Int(Str)"), "Int(Str)");
+    }
+
+    #[test]
+    fn a_coercion_is_split() {
+        assert_eq!(split_coercion("Int(Str)"), Some(("Int", "Str")));
+        assert_eq!(split_coercion("Int()"), Some(("Int", "")));
+        assert_eq!(
+            split_coercion("Array[Int(Any)](Any)"),
+            Some(("Array[Int(Any)]", "Any"))
+        );
+        assert_eq!(split_coercion("Array[Int(Any)]"), None);
+        assert_eq!(split_coercion("Int"), None);
     }
 
     #[test]

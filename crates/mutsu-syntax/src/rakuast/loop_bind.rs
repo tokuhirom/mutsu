@@ -20,7 +20,19 @@ pub fn loop_pointy_clause(
 ) -> Result<Stmt, ParseFailure> {
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
-    if let Some(defs) = defs.as_ref().filter(|defs| defs.len() > 1) {
+    // So is a block that writes its read-only parameter: the binder refuses that.
+    if let Some(defs) = defs.as_ref().filter(|defs| match defs.as_slice() {
+        [def] => {
+            !def.sigilless
+                && def.sub_signature.is_none()
+                && !def
+                    .traits
+                    .iter()
+                    .any(|t| t == "rw" || t == "raw" || t == "copy")
+                && crate::ast::scalar_writes::writes_scalar(&body, &def.name)
+        }
+        _ => defs.len() > 1,
+    }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
         let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
         return Ok(expand_loop(

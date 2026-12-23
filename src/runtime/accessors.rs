@@ -228,6 +228,26 @@ impl Interpreter {
         self.failure_to_runtime_error(value, false)
     }
 
+    /// The error of the first Failure among the elements of the slice on top
+    /// of the VM stack (`OpCode::FatalizeSlice`).
+    // Cost: O(k), k = the elements of the slice.
+    pub(crate) fn slice_failure_error(&self) -> Option<RuntimeError> {
+        let (items, _) = self.stack.last()?.as_array()?;
+        items
+            .iter()
+            .find_map(|item| self.element_failure_error(item))
+    }
+
+    /// The error of an element that is a Failure, its container looked through.
+    // Cost: O(1).
+    pub(crate) fn element_failure_error(&self, item: &Value) -> Option<RuntimeError> {
+        if item.is_container_ref() {
+            self.failure_to_runtime_error(&item.deref_container(), true)
+        } else {
+            self.failure_to_runtime_error(item, true)
+        }
+    }
+
     /// The error a `Failure` value throws, or `None` for anything else. A
     /// handled Failure counts only when `include_handled` is set: rakudo's
     /// `FATALIZE(Failure:D)` throws it anyway, while sinking one or reaching

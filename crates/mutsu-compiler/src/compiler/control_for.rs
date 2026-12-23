@@ -386,6 +386,17 @@ impl Compiler {
             // `<->` makes every parameter writable. Per-parameter `is rw`,
             // `is copy`, and sigilless bindings only make their own slot
             // writable; a plain sibling must remain readonly.
+            if !rw_block {
+                for def in param_def.iter().chain(params_def) {
+                    if let Some(sub_params) = &def.sub_signature {
+                        crate::param_destructure::mark_readonly_targets(
+                            sub_params,
+                            body,
+                            &mut bind_prefix,
+                        );
+                    }
+                }
+            }
             if !rw_block && !params.is_empty() {
                 for (i, p) in params.iter().enumerate() {
                     let per_param_writable = params_def.get(i).is_some_and(|d| {
@@ -405,6 +416,13 @@ impl Compiler {
             }
         }
 
+        let readonly_marked_names = bind_prefix
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::MarkReadonly(name, _) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
         let arity = Self::for_chunk_arity(params, params_def);
         let normalized_iterable = self.normalize_for_iterable(iterable);
         // A `for`-loop handles `is rw` write-back through its own
@@ -476,6 +494,7 @@ impl Compiler {
                 is_positional: true,
                 raw_list_elem: false,
             });
+            self.emit_slice_fatalize(None);
         } else if let Some((target, index, is_positional)) =
             self.loop_slice_through_expression(&normalized_iterable)
             && (param.is_none()
@@ -495,6 +514,7 @@ impl Compiler {
                 is_positional,
                 raw_list_elem: true,
             });
+            self.emit_slice_fatalize(None);
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
@@ -957,6 +977,11 @@ impl Compiler {
                 source_var_names,
                 source_var_locals,
                 autothread_junctions,
+                fatal_items: !collect
+                    && self.loop_fatalizes_items(body)
+                    && params.is_empty()
+                    && !param_def.as_ref().is_some_and(|d| d.is_variadic())
+                    && !explicit_zero_params,
                 zero_positional_params: Self::for_zero_positional_params(
                     explicit_zero_params,
                     param,
@@ -964,6 +989,7 @@ impl Compiler {
                     params_def,
                 ),
                 multi_param_names: params.to_vec(),
+                readonly_marked_names,
                 multi_param_is_copy: (0..params.len())
                     .map(|i| {
                         params_def

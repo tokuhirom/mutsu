@@ -319,7 +319,7 @@ impl Interpreter {
             .map_err(|err| native_io::fs_errors::read_whole_failed(&path_buf, &err))?;
         let saved_file = self.env.get("?FILE").cloned();
         self.env.insert("?FILE".to_string(), Value::str(path));
-        let result = self.eval_eval_string(&code);
+        let result = self.with_eval_through_caller(|interp| interp.eval_eval_string(&code));
         if let Some(prev) = saved_file {
             self.env.insert("?FILE".to_string(), prev);
         } else {
@@ -358,6 +358,25 @@ impl Interpreter {
             return result;
         }
         self.builtin_eval_in(args, None, &[])
+    }
+
+    /// `$source.EVAL`: `EVAL` called from the method's own frame.
+    // Cost: as `builtin_eval`.
+    pub(crate) fn builtin_eval_method(&mut self, target: &Value) -> Result<Value, RuntimeError> {
+        self.with_eval_through_caller(|interp| interp.builtin_eval(std::slice::from_ref(target)))
+    }
+
+    /// Run `eval`, whose unit is started by a routine that calls `EVAL`
+    /// (`ModuleState::eval_through_caller`).
+    // Cost: O(1) plus `eval`.
+    pub(crate) fn with_eval_through_caller(
+        &mut self,
+        eval: impl FnOnce(&mut Self) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        let saved = std::mem::replace(&mut self.module.eval_through_caller, true);
+        let result = eval(self);
+        self.module.eval_through_caller = saved;
+        result
     }
 
     /// `EVAL` of a source string as a REPL session's unit

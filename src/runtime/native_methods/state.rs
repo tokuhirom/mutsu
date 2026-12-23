@@ -414,6 +414,9 @@ struct SupplierRuntimeState {
     /// exactly once, and unlike `done`/`quit_reason` this survives the reset
     /// `Supplier.quit` does after delivering.
     block_terminated: bool,
+    /// The supply block whose emitter this is was closed or has quit: its
+    /// `whenever` bodies and phasers no longer run.
+    block_closed: bool,
     /// Push sinks registered by consuming drive loops (react / `await
     /// $supply` / control waits). Every emit/done/quit is pushed to each
     /// registered sink under this registry's lock, so a later
@@ -1002,6 +1005,23 @@ pub(in crate::runtime) fn supplier_mark_block_terminated(supplier_id: u64) -> bo
         let state = map.entry(supplier_id).or_default();
         !std::mem::replace(&mut state.block_terminated, true)
     })
+}
+
+/// Record that the supply block whose emitter is `supplier_id` was closed or
+/// has quit.
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_mark_block_closed(supplier_id: u64) {
+    if let Ok(mut map) = supplier_state_map().lock() {
+        map.entry(supplier_id).or_default().block_closed = true;
+    }
+}
+
+/// Was the supply block whose emitter is `supplier_id` closed, or did it quit?
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_block_is_closed(supplier_id: u64) -> bool {
+    supplier_state_map()
+        .lock()
+        .is_ok_and(|map| map.get(&supplier_id).is_some_and(|s| s.block_closed))
 }
 
 /// Mark a public, non-preserving Supplier and release history no longer held

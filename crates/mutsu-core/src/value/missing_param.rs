@@ -101,7 +101,7 @@ pub fn missing_optional_param_value(pd: &ParamDef) -> Value {
         // A parameterised constraint (`Positional[Int]`, `CArray[int32]`)
         // keeps its type arguments, as `my Positional[Int] $x` does, so
         // binding the unset parameter into a same-typed slot passes.
-        if base.contains('[') && !base.contains('(') {
+        if base.ends_with(']') {
             return Value::package(Symbol::intern(base));
         }
         return Value::package(Symbol::intern(&optional_type_object_name(constraint)));

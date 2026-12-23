@@ -198,6 +198,7 @@ fn list_kernel_spec(spec: &ForLoopSpec) -> bool {
             || spec.param_type_constraint.is_some()
             || !spec.multi_param_names.is_empty()
             || spec.autothread_junctions
+            || spec.fatal_items
             || spec.param_sigilless
             || spec.param_raw
             || spec.do_writeback

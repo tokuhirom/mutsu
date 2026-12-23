@@ -187,11 +187,7 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
     annotation = move_smiley_after_parametrization(annotation);
     // A coercion type's empty source is `Any`: `--> Str()` is `Str(Any)`, which is the
     // name `.returns` reports.
-    if let Some(base) = annotation.strip_suffix("()")
-        && !base.is_empty()
-    {
-        annotation = format!("{base}(Any)");
-    }
+    annotation = crate::type_smiley::name_empty_coercions(annotation);
     // Detect multiple prefix constraints in return type (e.g. `--> Int Str`)
     if let Some(space_pos) = annotation.find(' ') {
         let first = &annotation[..space_pos];

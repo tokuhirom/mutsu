@@ -1592,6 +1592,7 @@ impl Interpreter {
                     .is_some_and(|v| v.same_binding(&self.locals[idx]))
             {
                 self.box_decl_local_cell(code, idx);
+                sym.with_str(|name| self.decide_captured_local_writable(&self.locals[idx], name));
             }
         }
     }

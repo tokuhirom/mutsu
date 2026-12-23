@@ -39,8 +39,8 @@ impl Compiler {
     }
 
     /// Whether the body of a `try` owes a scope of its own for the lexical type
-    /// names it binds: a braced `try { ... }` that declares a `my class`/`my
-    /// package`/`my role`, or makes a statically named `require` (whose stub
+    /// names and routines it binds: a braced `try { ... }` that declares a `my
+    /// class`/`my package`/`my role` or a routine, or makes a statically named `require` (whose stub
     /// [`Compiler::hoist_require_stubs`] declares on entry). A statement-prefix
     /// `try STMT` opens no scope, so its `require` belongs to the enclosing one.
     // Cost: O(n), n = size of the body's own statements (nested scopes
@@ -48,6 +48,7 @@ impl Compiler {
     pub(super) fn try_body_binds_lexical_types(body: &[Stmt]) -> bool {
         !is_prefix_try_body(body)
             && (super::body_scans::declares_lexical_type(body)
+                || Self::stmts_declare_routines(body)
                 || !static_require_targets(body).is_empty())
     }
 }

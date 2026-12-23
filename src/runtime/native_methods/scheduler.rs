@@ -98,6 +98,11 @@ impl Interpreter {
             attributes.get("tap_id").map(Value::view),
         ) {
             close_supplier_tap(supplier_id as u64, tap_id as u64);
+            super::cancel_supplier_terminal_callbacks(
+                supplier_id as u64,
+                attributes.get("done_callback"),
+                attributes.get("quit_callback"),
+            );
         }
         // ADR-0028: reclaim a `.schedule-on(ThreadPoolScheduler)` tap's
         // pump — dropping the sender disconnects the channel, so the
@@ -126,6 +131,7 @@ impl Interpreter {
         // Nested `whenever` taps close first, so their CLOSE phasers
         // run before the block's own (#12864).
         if let Some(cid) = attributes.get("close_supplier_id").and_then(Value::as_int) {
+            super::supplier_mark_block_closed(cid as u64);
             self.close_supply_child_taps(cid as u64)?;
         }
         // Cascade upstream. In raku, closing a tap closes the supply

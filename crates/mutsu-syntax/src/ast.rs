@@ -61,6 +61,11 @@ pub const SUBSCRIPT_ASSOCIATIVE_MARKER: &str = "__subscript_associative__";
 /// builtin can find the `postcircumfix` candidates a `use` imported.
 pub const SUBSCRIPT_LEXICAL_CHAIN_MARKER: &str = "__subscript_lexchain__";
 
+/// Marker argument the compiler appends to a positional
+/// `__mutsu_subscript_adverb` call in a fatal scope (a `try` block, `use
+/// fatal`): a slice one of whose elements is a Failure throws it.
+pub const SUBSCRIPT_FATAL_MARKER: &str = "__subscript_fatal__";
+
 /// A process-global counter assigning each `my class`/lexical `ClassDecl`
 /// declaration site a stable id at parse time. Two distinct source
 /// declarations get distinct ids; a single declaration inside a loop keeps one
@@ -4065,6 +4070,7 @@ pub mod literal;
 pub mod origin_hash;
 pub mod parse_failure;
 pub mod regex_lit;
+pub mod scalar_writes;
 pub use host_value::HostValue;
 pub use literal::{LitView, Literal};
 pub mod atomic_op;

@@ -497,6 +497,62 @@ pub fn destructure_binds(
     }
 }
 
+/// `sub_params` as the block binds them: a `<->` block (`rw_block`) makes each
+/// parameter `is rw`, those of a sub-signature included.
+// Cost: O(1) unless `rw_block`; O(n) then, n = sub-parameters, nested ones included.
+pub fn rw_sub_params(
+    sub_params: &[crate::ast::ParamDef],
+    rw_block: bool,
+) -> std::borrow::Cow<'_, [crate::ast::ParamDef]> {
+    if !rw_block {
+        return sub_params.into();
+    }
+    let mut params = sub_params.to_vec();
+    for param in &mut params {
+        if let Some(nested) = &mut param.sub_signature {
+            *nested = rw_sub_params(nested, true).into_owned();
+        } else if !param.is_variadic() && !param.traits.iter().any(|t| t == "copy") {
+            param.traits.push("rw".to_string());
+        }
+    }
+    params.into()
+}
+
+/// Append a read-only mark for each plain scalar that `sub_params` binds and
+/// `body` writes: a parameter is assignable only as `is copy`, `is rw`,
+/// `is raw` or sigilless, and an `@`, `%` or `&` parameter holds its own
+/// container.
+///
+/// The mark is by name, and a routine the body calls would find it on its own
+/// outer variable of that name. Only a body with a write to refuse gets one.
+// Cost: O(p * n), p = sub-parameters, nested ones included, n = AST nodes of `body`.
+pub fn mark_readonly_targets(
+    sub_params: &[crate::ast::ParamDef],
+    body: &[Stmt],
+    stmts: &mut Vec<Stmt>,
+) {
+    let mut pending: Vec<&crate::ast::ParamDef> = sub_params.iter().collect();
+    while let Some(sub) = pending.pop() {
+        if let Some(nested) = &sub.sub_signature {
+            pending.extend(nested);
+        } else if !sub.name.is_empty()
+            && !sub.name.starts_with(['@', '%', '&', '\\', '*'])
+            && !sub.sigilless
+            && !sub.is_variadic()
+            && !sub
+                .traits
+                .iter()
+                .any(|t| t == "rw" || t == "raw" || t == "copy")
+            && crate::ast::scalar_writes::writes_scalar(body, &sub.name)
+        {
+            stmts.push(Stmt::MarkReadonly(
+                sub.name.clone(),
+                crate::ast::ReadonlyKind::Alias,
+            ));
+        }
+    }
+}
+
 /// The key a named sub-parameter reads: its name without an `@`/`%`/`&` sigil
 /// or a `!`/`.` twigil (`:@dists` reads `dists`, `:&run!` reads `run`).
 // Cost: O(1).
@@ -557,10 +613,12 @@ fn nested_temp_name(target_name: &str, sub_name: &str, position: usize) -> Strin
 /// [`destructure_binds`] for a construct whose parameters the scope passes read
 /// from the lowered statements alone (`given`/`with`): a `|rest` capture is a
 /// fresh sigilless lexical, so it is declared and marked rather than assigned.
+/// `body` is the block the parameters are for.
 // Cost: O(n), n = statements produced plus sub-parameters.
 pub fn destructure_declaring(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
+    body: &[Stmt],
     bind_stmts: &mut Vec<Stmt>,
 ) {
     let from = bind_stmts.len();
@@ -582,4 +640,5 @@ pub fn destructure_declaring(
             );
         }
     }
+    mark_readonly_targets(sub_params, body, bind_stmts);
 }

@@ -98,7 +98,7 @@ impl Compiler {
                     let saved =
                         matches!(stmt, Stmt::Block(_)).then(|| self.push_dynamic_scope_lexical());
                     self.with_import_scope_region(inner, |c| {
-                        c.compile_phaser_block_scope(inner, PhaserBlockResult::Push)
+                        c.compile_unhoisted_phaser_block(inner, PhaserBlockResult::Push)
                     });
                     if let Some(saved) = saved {
                         self.pop_dynamic_scope_lexical(saved);
@@ -300,7 +300,7 @@ impl Compiler {
     pub(super) fn compile_real_phaser_block_scope(&mut self, stmts: &[Stmt]) {
         let state_reset = self.emit_nested_block_state_reset(stmts);
         let saved = self.push_dynamic_scope_lexical();
-        self.compile_phaser_block_scope(stmts, PhaserBlockResult::Push);
+        self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Push);
         self.pop_dynamic_scope_lexical(saved);
         self.patch_nested_block_state_reset(state_reset);
     }
@@ -345,6 +345,7 @@ impl Compiler {
         }
         // If the block contains CATCH/CONTROL, wrap in implicit try
         if Self::has_catch_or_control(stmts) {
+            self.next_try_is_block = true;
             self.compile_implicit_try(stmts);
             self.pop_dynamic_scope_lexical(saved);
             return;
@@ -417,7 +418,7 @@ impl Compiler {
                             if matches!(stmt, Stmt::Block(_)) {
                                 self.compile_phaser_block_literal_inline(inner);
                             } else {
-                                self.compile_phaser_block_scope(inner, PhaserBlockResult::Push);
+                                self.compile_unhoisted_phaser_block(inner, PhaserBlockResult::Push);
                             }
                         } else if matches!(stmt, Stmt::Block(_)) {
                             // Genuine source `{ ... }` is a callframe.
@@ -601,6 +602,8 @@ impl Compiler {
                             .map(Some);
                         let type_constraint =
                             pragma_type_constraint.as_ref().unwrap_or(type_constraint);
+                        let named_coercion = Self::named_coercion_constraint(type_constraint);
+                        let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
                         // Record for an enclosing scope-isolating do-block.
                         self.record_block_decl(name);
                         let is_dynamic = *ast_is_dynamic || self.var_is_dynamic(name);

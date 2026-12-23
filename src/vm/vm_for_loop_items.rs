@@ -90,6 +90,25 @@ impl Interpreter {
         arity: usize,
         spec: &ForLoopSpec,
     ) -> Result<Option<(usize, Value)>, RuntimeError> {
+        let next = self.pull_for_loop_item(items, arity, spec)?;
+        if spec.fatal_items
+            && let Some((_, item)) = &next
+            && let Some(err) = self.element_failure_error(item)
+        {
+            return Err(err);
+        }
+        Ok(next)
+    }
+
+    /// [`Self::next_for_loop_item`] before a fatal scope's Failure check.
+    // Cost: O(1) for a materialized or live source; for a stream, one
+    // callback call per source element the item needs.
+    fn pull_for_loop_item(
+        &mut self,
+        items: &mut ForItemIter<'_>,
+        arity: usize,
+        spec: &ForLoopSpec,
+    ) -> Result<Option<(usize, Value)>, RuntimeError> {
         let ForItemIter::Pulled {
             stream,
             next,

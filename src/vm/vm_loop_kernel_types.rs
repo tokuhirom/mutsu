@@ -183,6 +183,7 @@ pub(super) fn plain_range_spec(spec: &crate::opcode::ForLoopSpec) -> bool {
         || !spec.multi_param_names.is_empty()
         || !spec.source_var_names.is_empty()
         || spec.autothread_junctions
+        || spec.fatal_items
         || spec.values_mode
         || spec.param_sigilless
         || spec.param_raw

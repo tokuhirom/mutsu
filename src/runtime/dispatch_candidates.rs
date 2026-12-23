@@ -735,10 +735,9 @@ impl Interpreter {
         let Some(accepted) = coercion_accepted_constraint(constraint) else {
             return constraint;
         };
-        let Some(open) = constraint.find('(') else {
+        let Some((target, _)) = crate::type_smiley::split_coercion(constraint) else {
             return constraint;
         };
-        let target = &constraint[..open];
         match arg {
             Some(value) if self.type_hierarchy_distance(target, value) < UNRELATED_DISTANCE => {
                 target
