@@ -771,6 +771,9 @@ impl Compiler {
             !crate::ast::ParamDef::any_binds_per_activation_name(param_defs)
                 && param_defs.iter().all(|pd| {
                     pd.type_constraint.as_deref().is_none_or(|tc| {
+                        // `Real()` reads what its target's name does.
+                        let tc = crate::opcode::inline_param_admission::identity_coercion_base(tc)
+                            .unwrap_or(tc);
                         !pd.is_type_only() && sub_compiler.return_spec_capture_free(tc)
                     })
                 });

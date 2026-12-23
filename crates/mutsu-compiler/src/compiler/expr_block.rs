@@ -725,6 +725,7 @@ impl Compiler {
                             Some(name_idx),
                             has_initializer,
                             false,
+                            false,
                         ));
                     }
                     // Re-clear AFTER the initializer: evaluating the RHS can call
@@ -1038,7 +1039,7 @@ impl Compiler {
                             // TypeCheck wraps the value on the stack for native types
                             let tc_idx2 = self.code.add_constant(Value::str(tc.clone()));
                             self.code
-                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false));
+                                .emit(OpCode::TypeCheck(tc_idx2, None, false, false, false));
                             // Now Dup the wrapped value and store
                             self.code.emit(OpCode::Dup);
                             if mark_explicit_local_init {
@@ -1154,6 +1155,7 @@ impl Compiler {
                                             tc_idx,
                                             Some(var_name_idx),
                                             true,
+                                            false,
                                             false,
                                         ));
                                     }
@@ -1349,6 +1351,8 @@ impl Compiler {
                             tc_idx,
                             Some(var_name_idx),
                             *has_initializer,
+                            false,
+                            // The default is applied, so a Nil was replaced.
                             false,
                         ));
                     }
