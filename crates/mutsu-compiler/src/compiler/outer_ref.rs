@@ -305,9 +305,15 @@ impl Compiler {
     /// shape, which `GetOuterVar` resolves.
     pub(super) fn try_emit_outer_capture_read(&mut self, bare: &str, depth: usize) -> bool {
         let chain = self.full_scope_chain();
-        if lex_scope::outer_is_visible_binding(&chain, bare, depth) {
-            return false;
-        }
+        !lex_scope::outer_is_visible_binding(&chain, bare, depth)
+            && self.emit_enclosing_frame_capture(bare, depth)
+    }
+
+    /// Emit a read of the `bare` declared `depth` scopes out through a capture,
+    /// or return `false` when that scope is one of this frame's own.
+    // Cost: O(s), s = scopes in the chain.
+    pub(super) fn emit_enclosing_frame_capture(&mut self, bare: &str, depth: usize) -> bool {
+        let chain = self.full_scope_chain();
         let Some(scope) = lex_scope::outer_target_index(&chain, bare, depth) else {
             return false;
         };

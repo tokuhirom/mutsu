@@ -610,7 +610,8 @@ impl Compiler {
         self.code.patch_jump(jump_else);
         // As in `compile_if_construct`: an untaken `with %h<k> { }` drops the
         // tag, which only a topicalizing `else` consumes.
-        if has_element_source_capture && !matches!(else_branch, [Stmt::Given { .. }]) {
+        let else_topicalizes = matches!(else_branch, [Stmt::Given { .. }]);
+        if has_element_source_capture && !else_topicalizes {
             self.code.emit(OpCode::ClearElementSource);
         }
         if needs_cond_value {
@@ -622,6 +623,7 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(empty_idx));
         } else {
             let else_state_reset = self.emit_branch_state_reset(else_branch, is_statement_modifier);
+            self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
                 if Self::has_inline_scope_phasers(else_branch) {
                     c.compile_phaser_block_scope(else_branch, PhaserBlockResult::Push);
@@ -630,6 +632,7 @@ impl Compiler {
                     c.compile_stmts_value(else_branch);
                 }
             });
+            self.with_element_tag_pending = false;
             self.patch_nested_block_state_reset(else_state_reset);
         }
         self.code.patch_jump(jump_end);

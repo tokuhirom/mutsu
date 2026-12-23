@@ -269,8 +269,10 @@ impl Compiler {
             } else {
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
+                self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
                 self.rw_tail_branch = rw_branch;
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
+                self.with_element_tag_pending = false;
                 self.patch_nested_block_state_reset(else_state_reset);
             }
             self.code.patch_jump(jump_end);

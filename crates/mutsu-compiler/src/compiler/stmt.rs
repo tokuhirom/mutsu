@@ -4625,6 +4625,7 @@ impl Compiler {
                 scope,
                 custom_traits,
                 is_hidden_from_backtrace,
+                spans,
                 ..
             } => {
                 // A routine declared in a nested block that does not hoist its
@@ -4743,6 +4744,8 @@ impl Compiler {
                 self.compiling_our_sub = *scope == crate::ast::SubScope::Our;
                 let mut compiled_routine_keys = Vec::new();
                 let is_cached = custom_traits.iter().any(|(t, _)| t == "cached");
+                self.next_body_outer_args =
+                    spans.as_ref().map(|s| s.outer_args).unwrap_or_default();
                 if let Some(key) = self.compile_sub_body_with_deprecation(
                     &name_str,
                     params,

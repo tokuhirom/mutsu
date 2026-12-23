@@ -108,6 +108,35 @@ impl Interpreter {
             .any(|a| a.is_public && a.name == method_name)
     }
 
+    /// Take the `only` methods that `class_name`'s `proto method` hides out of
+    /// its candidates: a type's own `proto` is a method of that name, so a
+    /// role the type composes does not supply its own (#23362). A proto that
+    /// came from a role hides those of the roles that role composes; one of an
+    /// unrelated role stays, and is refused as a conflict.
+    // Cost: O(c + a), c = candidates of the method, a = roles composed by the
+    // proto's role; O(1) without a proto.
+    fn drop_only_methods_under_proto(&mut self, class_name: &str, method_name: &str) {
+        let Some(proto) = self.types.registry().method_entry_proto(class_name, method_name) else {
+            return;
+        };
+        let declarer = proto.package.as_str();
+        let hidden = (declarer != class_name).then(|| self.types.role_ancestor_names(declarer));
+        self.types.registry_mut().retain_user_methods(
+            Symbol::intern(class_name),
+            Symbol::intern(method_name),
+            |def| {
+                let origin = def.original_role.as_deref().or(def.role_origin.as_deref());
+                let hides = origin.is_some_and(|origin| {
+                    let base = origin.split_once('[').map_or(origin, |(base, _)| base);
+                    hidden
+                        .as_ref()
+                        .is_none_or(|roles| roles.iter().any(|role| role == base))
+                });
+                def.is_multi || def.is_private || !hides
+            },
+        );
+    }
+
     pub(super) fn resolve_class_stub_requirements(
         &mut self,
         class_name: &str,
@@ -122,6 +151,7 @@ impl Interpreter {
             .map(Symbol::resolve)
             .collect();
         for method_name in method_names {
+            self.drop_only_methods_under_proto(class_name, &method_name);
             let Some(all_defs) = self
                 .types.registry()
                 .user_method_overloads(class_name, &method_name)

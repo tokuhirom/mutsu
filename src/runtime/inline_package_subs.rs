@@ -187,6 +187,7 @@ impl Interpreter {
                 crate::compiler::Compiler::definite_return_value(return_type.as_ref()),
                 is_rw,
                 is_raw,
+                Default::default(),
             );
             let compiled = self.compile_forward_declared_sub(
                 name,
@@ -264,6 +265,7 @@ impl Interpreter {
                             crate::compiler::Compiler::definite_return_value(return_type.as_ref()),
                             is_rw,
                             is_raw,
+                            Default::default(),
                         );
                         let alt_compiled = self.compile_forward_declared_sub(
                             name,

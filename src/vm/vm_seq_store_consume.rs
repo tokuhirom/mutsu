@@ -63,7 +63,12 @@ impl Interpreter {
             _ => false,
         };
         // A lazy user iterator is handed to the array whole.
-        if iterated && body.unpulled_iterator().is_none() {
+        let body = std::sync::Arc::clone(&body);
+        let lazy = match body.unpulled_iterator() {
+            Some(iterator) if iterated => self.is_lazy_user_iterator(&iterator)?,
+            _ => false,
+        };
+        if iterated && !lazy {
             body.mark_cache_requested();
         }
         Ok(())

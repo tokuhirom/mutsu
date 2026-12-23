@@ -164,6 +164,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
         unit.commit(stmt);
     }
     unit.finish(&mut stmts)?;
+    crate::ast::stray_placeholders::mark_outer_args(&mut stmts);
     crate::parser::forward_code_vars::hoist_nested(&mut stmts);
     crate::parser::p6_frame_state::lower_program(&mut stmts);
     Ok(stmts)
