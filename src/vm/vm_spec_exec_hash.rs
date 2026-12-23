@@ -9,13 +9,24 @@ use super::vm_spec_run::SpecStores;
 use super::*;
 
 impl Interpreter {
-    /// The value named parameter `idx` binds, as the frame's own fast binder
+    /// The value parameter `idx` (`spec_seed_ok`) binds, as the frame's own fast binder
     /// binds it (`bind_named_param_fast`): a fresh copy for `is copy`.
     /// `None` when that value sits in a container only a frame can alias.
     // Cost: O(a) plus O(n) for an `@` copy, a = arguments, n = elements.
     pub(super) fn spec_seed_param(&mut self, run: &SpecRun<'_>, idx: usize) -> Option<Value> {
         let def = run.plan.def.as_ref();
         let pd = def.param_defs.get(idx)?;
+        if !pd.named {
+            let inv = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
+            // A named argument written before it shifts it (`SOp::Param`).
+            let upto = run.args.get(..=idx.checked_sub(inv)?)?;
+            if upto.iter().any(Value::is_string_pair_value) {
+                return None;
+            }
+            let arg = upto.last()?;
+            return super::vm_light_aggregate_params::copied_array_arg_admitted(arg)
+                .then(|| super::vm_light_aggregate_params::copied_array_value(arg.clone()));
+        }
         let (v, outcome) = self.bind_named_param_fast(run.plan.owner, def, idx, pd, run.args, None);
         if !matches!(outcome, super::vm_named_param_bind::NamedParamBind::Plain)
             || v.is_varref()

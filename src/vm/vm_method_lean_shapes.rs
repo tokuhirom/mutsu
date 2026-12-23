@@ -94,6 +94,10 @@ pub(super) fn lean_param_ok_where(
     if crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some() {
         return true;
     }
+    // `@x is copy`: an Array of the frame's own (`copied_array_value`).
+    if fills && crate::opcode::FastParamCheck::is_copied_array(pd) {
+        return true;
+    }
     !pd.name.is_empty()
         && !pd
             .name

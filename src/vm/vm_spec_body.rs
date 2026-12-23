@@ -332,7 +332,11 @@ impl SpecBody {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
-                    LocalInit::Param(p) if def.param_defs.get(*p as usize)?.named => {
+                    LocalInit::Param(p)
+                        if def.param_defs.get(*p as usize).is_some_and(|pd| {
+                            pd.named || crate::opcode::FastParamCheck::is_copied_array(pd)
+                        }) =>
+                    {
                         let p16 = u16::try_from(*p).ok()?;
                         if super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
                             SOp::Named(p16)

@@ -74,10 +74,11 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::Defined => {
-                let v = stack.peek(0)?;
-                let answer = match spec_defined(v) {
+                // (An `is rw` attribute reads as its Scalar.)
+                let v = stack.peek(0)?.deref_container();
+                let answer = match spec_defined(&v) {
                     Some(answer) => answer,
-                    None => self.spec_object_defined(v)?,
+                    None => self.spec_object_defined(&v)?,
                 };
                 stack.set_top(Value::truth(answer))?;
             }
@@ -86,14 +87,23 @@ impl Interpreter {
         Some(())
     }
 
-    /// `.defined` of a plain object whose class has no `defined` of its own.
-    // Cost: O(1) expected (a memoized method probe).
+    /// `.defined` of a plain object, or of a user class's type object, whose
+    /// class has no `defined` of its own.
+    // Cost: O(1) expected (memoized probes).
     fn spec_object_defined(&mut self, v: &Value) -> Option<bool> {
-        let class = v.plain_instance_class()?;
+        let (class, answer) = match v.plain_instance_class() {
+            Some(class) => (class, true),
+            None => match v.view() {
+                ValueView::Package(class) if self.types.is_lean_nominal_class(class.as_str()) => {
+                    (class, false)
+                }
+                _ => return None,
+            },
+        };
         (class.as_str() != "Failure"
             && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.has_user_method_memo(class, crate::sym!("defined")))
-        .then_some(true)
+        .then_some(answer)
     }
 
     /// `target`'s generated accessor through the accessor-lane entry the

@@ -7,7 +7,8 @@ use super::vm_spec_body_make::MakeScope;
 use super::vm_spec_body_shape::local_index;
 use super::*;
 
-/// Whether named parameter `idx` of `def` can be bound at the run's entry
+/// Whether parameter `idx` of `def`, a named one or a positional
+/// `@x is copy`, can be bound at the run's entry
 /// into a local of the run's own (`spec_seed_param`): one the frame's fast
 /// binder binds without a container of the caller, an attribute or code. The
 /// run's argument gate (`lean_args_ok`) has admitted the arguments by then.
@@ -16,6 +17,9 @@ pub(super) fn spec_seed_ok(def: &crate::runtime::MethodDef, idx: usize) -> bool 
     let Some(pd) = def.param_defs.get(idx) else {
         return false;
     };
+    if crate::opcode::FastParamCheck::is_copied_array(pd) {
+        return true;
+    }
     let alias = crate::vm::named_alias_inner(pd).is_some();
     pd.named
         && !pd.slurpy

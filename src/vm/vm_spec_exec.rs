@@ -37,7 +37,7 @@ pub(super) enum RunEnd {
     /// Nothing changed; the call reruns on its frame.
     Bail,
     /// An effect happened; a slot frame continues the body from here.
-    Stop(SpecResume),
+    Stop(Box<SpecResume>),
     /// A call the body made died.
     Err(RuntimeError),
 }
@@ -245,7 +245,7 @@ impl Interpreter {
         stack: &mut SpecStack,
         (locals, lr): (&[Value; MAX_SPEC_LOCALS], &LoopRun),
         drain: bool,
-    ) -> SpecResume {
+    ) -> Box<SpecResume> {
         let stop_ip = ip;
         let mut items = stack.take_all();
         let (ip, for_resume) =
@@ -260,7 +260,7 @@ impl Interpreter {
                 }
                 _ => (ip, None),
             };
-        SpecResume {
+        Box::new(SpecResume {
             ip,
             for_resume,
             stack: items,
@@ -297,7 +297,7 @@ impl Interpreter {
                 .copied()
                 .filter(|d| usize::from(*d) < stop_ip)
                 .collect(),
-        }
+        })
     }
 
     /// One op. `None`: it cannot run here, and left the stack as it found it.

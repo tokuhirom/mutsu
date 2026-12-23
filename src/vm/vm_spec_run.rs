@@ -24,6 +24,8 @@ use std::sync::atomic::Ordering::Relaxed;
 /// frame that continues it seeds these `my` values into their local slots,
 /// pushes the value stack, and runs the body from op `ip`.
 #[derive(Debug)]
+// Boxed wherever it travels: every call moves the `Option` through the plan
+// replay and the frames, and only a stopped body fills it.
 pub(crate) struct SpecResume {
     pub(super) ip: usize,
     pub(super) stack: Vec<Value>,
@@ -101,7 +103,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
         lean_args: &mut Option<bool>,
-        resume: &mut Option<SpecResume>,
+        resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
         if !super::vm_spec_tier::spec_tier_enabled()
             || !plan.lean
@@ -480,7 +482,7 @@ fn spec_resume_frame_ok(
 pub(super) fn apply_spec_resume(
     vm: &mut Interpreter,
     code: &CompiledCode,
-    resume: Option<SpecResume>,
+    resume: Option<Box<SpecResume>>,
 ) -> usize {
     let Some(resume) = resume else {
         return 0;
