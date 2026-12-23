@@ -581,6 +581,8 @@ impl Interpreter {
                 if is_io_path(first) {
                     true
                 } else if self.type_matches_value("Numeric", first)
+                    // A `Real` class may define its `.Bridge` alone.
+                    || self.type_matches_value("Real", first)
                     || self.type_matches_value("Cool", first)
                     || self.has_user_method_including_role(class_name.as_str(), "Numeric")
                     || self.has_user_method_including_role(class_name.as_str(), name)
