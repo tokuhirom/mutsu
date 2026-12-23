@@ -332,6 +332,7 @@ impl LightClosureShape {
                 | OpCode::BitShiftRight
                 | OpCode::IntBitNeg
                 | OpCode::Dup
+                | OpCode::ReplaceBelow(_)
                 | OpCode::Pop
                 // A plain parameter handed out as the body's value (#17134).
                 | OpCode::ReadonlyParamCell
