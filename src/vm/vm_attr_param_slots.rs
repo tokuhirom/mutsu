@@ -161,22 +161,20 @@ impl Interpreter {
                 continue;
             };
             let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
+            // The fast binders leave out an element default (`is default`).
+            if matches!(sigil, '@' | '%')
+                && self
+                    .class_attribute_default_with_role_fallback(owner.as_str(), bare)
+                    .is_some()
+            {
+                return false;
+            }
             let supplied = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
             let omitted = supplied.is_none();
             let value = match supplied {
                 Some(value) => value.deref_container(),
                 // An omitted `@`/`%`/`&` parameter resets its attribute.
-                None if sigil == '&' => continue,
-                // The reset leaves out an element default (`is default`).
-                None if sigil != '$' => {
-                    if self
-                        .class_attribute_default_with_role_fallback(owner.as_str(), bare)
-                        .is_some()
-                    {
-                        return false;
-                    }
-                    continue;
-                }
+                None if sigil != '$' => continue,
                 None => match def.named_fast(idx).and_then(|plan| plan.fill.clone()) {
                     Some(default) => default,
                     None => crate::runtime::types::missing_optional_param_value(pd),
