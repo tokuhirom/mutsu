@@ -3717,6 +3717,20 @@ impl Compiler {
         }
     }
 
+    /// Hand `sub` the terms a `use` bound that are visible here.
+    // Cost: O(t), t = imported terms in scope.
+    fn inherit_imported_terms(&self, sub: &mut Compiler) {
+        sub.enclosing_imported_terms.extend(
+            self.imported_terms
+                .iter()
+                .chain(self.enclosing_imported_terms.iter())
+                .filter(|name| {
+                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
+                })
+                .cloned(),
+        );
+    }
+
     fn inherit_enclosing_scopes(&self, sub: &mut Compiler) {
         for op in &self.lexical_infix_ops {
             if !sub.lexical_infix_ops.contains(op) {
@@ -3727,15 +3741,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
-        sub.enclosing_imported_terms.extend(
-            self.imported_terms
-                .iter()
-                .chain(self.enclosing_imported_terms.iter())
-                .filter(|name| {
-                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
-                })
-                .cloned(),
-        );
+        self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);

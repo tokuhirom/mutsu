@@ -348,7 +348,10 @@ impl Interpreter {
             .as_deref()
             .and_then(|key| self.types.registry().enum_types.get(key).cloned());
         if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
-            && let Some(enum_value) = self.coerce_to_enum_variant(key, &variants, value.clone())
+            // The value may still sit in its element's container (`sub f(Map
+            // (E(Str) :$e))` given a slurpy `%a`, #23380).
+            && let Some(enum_value) =
+                self.coerce_to_enum_variant(key, &variants, value.deref_container().into_descalarized())
         {
             return Ok(enum_value);
         }

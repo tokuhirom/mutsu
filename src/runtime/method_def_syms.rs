@@ -73,6 +73,28 @@ pub(crate) enum ParamReadonlyMark {
     Writable,
     /// Read-only, marked with its bind's kind.
     Mark,
+    /// A rename (`:p(:$x)`): the body's variable is the leaf `$x`, and the
+    /// traits written on the parameter are the leaf's (#23370).
+    Leaf { sym: Symbol, writable: bool },
+}
+
+/// The variable a rename parameter (`:p(:$x)`, `:p(:q($x))`) binds; `None`
+/// when `pd` is no rename or its leaf is no `$` scalar.
+// Cost: O(d), d = levels of the rename.
+fn rename_scalar_leaf(pd: &crate::ast::ParamDef) -> Option<Symbol> {
+    if !pd.named_alias {
+        return None;
+    }
+    let mut leaf = pd;
+    while let Some(sub) = leaf.sub_signature.as_deref() {
+        let [inner] = sub else { return None };
+        leaf = inner;
+    }
+    let scalar = !std::ptr::eq(leaf, pd)
+        && !leaf.name.is_empty()
+        && !leaf.sigilless
+        && !leaf.name.starts_with(['@', '%', '&', '!', '.']);
+    scalar.then(|| Symbol::intern(&leaf.storage_name()))
 }
 
 type RoleBindingSyms = (
@@ -137,7 +159,13 @@ impl super::MethodDef {
             self.param_defs
                 .iter()
                 .map(|pd| {
-                    if pd.name.is_empty()
+                    let writable = pd
+                        .traits
+                        .iter()
+                        .any(|t| t == "rw" || t == "copy" || t == "raw");
+                    if let Some(sym) = rename_scalar_leaf(pd) {
+                        ParamReadonlyMark::Leaf { sym, writable }
+                    } else if pd.name.is_empty()
                         || pd.is_type_only()
                         || pd.is_parens()
                         || pd.sigilless
@@ -145,11 +173,7 @@ impl super::MethodDef {
                         || pd.name.starts_with(['!', '.', '@', '%'])
                     {
                         ParamReadonlyMark::Skip
-                    } else if pd
-                        .traits
-                        .iter()
-                        .any(|t| t == "rw" || t == "copy" || t == "raw")
-                    {
+                    } else if writable {
                         ParamReadonlyMark::Writable
                     } else {
                         ParamReadonlyMark::Mark
