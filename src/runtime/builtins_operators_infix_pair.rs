@@ -228,11 +228,11 @@ impl Interpreter {
             }
             // Smart match needs the full interpreter for regex dispatch
             if op == "~~" {
-                acc = Value::truth(self.smart_match(&acc, rhs));
+                acc = Value::truth(self.try_smart_match(&acc, rhs)?);
                 break 'pair;
             }
             if op == "!~~" {
-                acc = Value::truth(!self.smart_match(&acc, rhs));
+                acc = Value::truth(!self.try_smart_match(&acc, rhs)?);
                 break 'pair;
             }
             // `eqv` likewise needs the full interpreter, not the pure

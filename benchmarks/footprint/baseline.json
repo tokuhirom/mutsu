@@ -2,7 +2,7 @@
  "comment": "ADR-22730 D2: lines holding 90% of executed instructions per workload, on CI's release build (test-suites). A PR may grow a workload past max(this, main's latest) * (1 + threshold) only by raising its number here with a reason in the PR. threshold: 3%, the ADR's floor; adjacent main commits moved lines90 by at most 0.85% (10 commits, 2026-12-19).",
  "threshold": 0.03,
  "lines90": {
-  "grammar-actions.raku": 4640,
+  "grammar-actions.raku": 4784,
   "module-methods.raku": 6600
  }
 }

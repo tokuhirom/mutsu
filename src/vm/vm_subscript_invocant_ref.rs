@@ -210,6 +210,12 @@ impl Interpreter {
         code: &CompiledCode,
         mark: &crate::opcode::IndexArgRefMark,
     ) -> Result<(), RuntimeError> {
+        if mark.is_positional
+            && let Some(index) = self.stack.pop()
+        {
+            let index = self.itemized_as_single_subscript(index, true)?;
+            self.stack.push(index);
+        }
         if self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)

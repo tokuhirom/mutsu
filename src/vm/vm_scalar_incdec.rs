@@ -401,7 +401,17 @@ impl Interpreter {
         {
             return Ok(());
         }
-        let inner = arc.load().deref_container();
+        let held = arc.load();
+        // The deferred token of a missing element (`for @a[5] { $_++ }`): the
+        // step creates the element.
+        if held.is_hash_entry_ref_value() {
+            let old = Self::normalize_incdec_source(held.hash_entry_read());
+            let new = self.incdec_step(k, &old)?;
+            held.hash_entry_write(new.clone());
+            self.stack.push(k.result(old, new));
+            return Ok(());
+        }
+        let inner = held.deref_container();
         let old = self.normalize_incdec_source_with_type_for(name, Some(name_sym), inner);
         let new = self.incdec_step(k, &old)?;
         let new = self.wrap_native_int_arithmetic_result_for(name, Some(name_sym), new);

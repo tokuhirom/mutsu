@@ -69,9 +69,7 @@ impl SeqBody {
             self.core.bare_values,
         );
         fresh.mark_cache_requested();
-        let list = fresh.as_list_view();
-        super::live_lists::register(&list);
-        Some(list)
+        Some(fresh.as_list_view())
     }
 
     /// Whether this is a cached, not-yet-finished `.map`/`.grep` List (see
