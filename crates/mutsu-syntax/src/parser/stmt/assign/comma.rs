@@ -10,8 +10,7 @@ use crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma;
 pub(in crate::parser) fn comma_list_ends_here(r: &str) -> bool {
     r.starts_with(';')
         || r.is_empty()
-        || r.starts_with('}')
-        || r.starts_with(')')
+        || r.starts_with(['}', ')', ']'])
         || is_stmt_modifier_after_trailing_comma(r)
 }
 

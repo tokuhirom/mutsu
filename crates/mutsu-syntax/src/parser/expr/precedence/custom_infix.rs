@@ -520,7 +520,7 @@ pub fn parse_comma_list_of_range_raw<'a>(input: &'a str) -> PResult<'a, Vec<Expr
         }
         let r2 = &r2[1..];
         let (r2, _) = ws(r2)?;
-        if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') || r2.starts_with(')') {
+        if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
         if let Ok((r3, next)) = range_expr(r2) {
@@ -588,7 +588,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
         }
         let r2 = &r2[1..];
         let (r2, _) = ws(r2)?;
-        if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') || r2.starts_with(')') {
+        if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
         if let Ok((r3, next)) = super::list_infix_top::item_expr(r2, mode) {

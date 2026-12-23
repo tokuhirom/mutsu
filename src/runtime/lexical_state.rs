@@ -35,6 +35,12 @@ impl MainlineLexicalOwner {
         std::sync::Arc::as_ptr(&self.code) as usize == code_addr
     }
 
+    /// Whether `other` is the same body with another bucket.
+    // Cost: O(1), plus a comparison of the bucket names for the same body.
+    pub(crate) fn same_body_elsewhere(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.code, &other.code) && self.bucket != other.bucket
+    }
+
     /// Whether this owner's body was lowered to the TRIR chunk `chunk_id`.
     // Cost: O(1).
     pub(crate) fn runs_trir_chunk(&self, chunk_id: u64) -> bool {

@@ -122,7 +122,9 @@ impl Interpreter {
             // see the container: none may exist.
             return frame.value_only_result
                 && frame.code == code_ptr
-                && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0;
+                && crate::jit_flag::ANY_USER_INFIX_DECLS
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    == 0;
         }
         false
     }

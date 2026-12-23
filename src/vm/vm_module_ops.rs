@@ -211,6 +211,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         tags_idx: Option<u32>,
+        names_only: bool,
     ) -> Result<(), RuntimeError> {
         // `import Foo` of a lexical `my module Foo` names that declaration,
         // stored under its own name (`Foo\0<decl_id>`, #17477).
@@ -224,6 +225,12 @@ impl Interpreter {
         // (#21786).
         let lexical = lexical.or_else(|| self.imported_package_in_scope(spelled));
         let module = lexical.as_deref().unwrap_or(spelled);
+        // `import M <&f>`: positional arguments select nothing.
+        let known = self.types.is_known_package(module)
+            || crate::compile_shared::is_pseudo_package_name(module);
+        if names_only && known {
+            return Ok(());
+        }
         let tags = tags_idx
             .and_then(|idx| code.constants.get(idx as usize))
             .and_then(|v| match v.view() {
@@ -242,9 +249,7 @@ impl Interpreter {
             Ok(()) => {}
             // `import Foo` of a package this unit declared itself and that
             // exports nothing is a no-op, not an error (an unknown name stays one).
-            Err(err)
-                if err.message.starts_with("No exports found for module:")
-                    && self.types.is_known_package(module) => {}
+            Err(err) if err.message.starts_with("No exports found for module:") && known => {}
             Err(err) => return Err(err),
         }
         {

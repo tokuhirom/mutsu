@@ -437,7 +437,12 @@ pub(super) fn lower_require(names: &NameScope, node: &RakuAstNode) -> Result<Exp
 
 /// `import MODULE [:TAG...];` -> `Statement::Import`, its tags as the `use`
 /// statement's `argument`.
-pub(super) fn view_import(module: &str, tags: &[String]) -> RakuAstNode {
+pub(super) fn view_import(
+    names: &NameScope,
+    module: &str,
+    tags: &[String],
+    arg: Option<&Expr>,
+) -> Result<RakuAstNode, ParseFailure> {
     let mut node = RakuAstNode {
         origin: Default::default(),
         class: RakuAstClass::StatementImport,
@@ -446,10 +451,10 @@ pub(super) fn view_import(module: &str, tags: &[String]) -> RakuAstNode {
             name_from_identifier(module),
         )],
     };
-    if let Some(argument) = tag_argument(tags) {
+    if let Some(argument) = use_argument(names, arg, tags)? {
         node.fields.push(node_field(Some("argument"), argument));
     }
-    node
+    Ok(node)
 }
 
 /// `no PRAGMA` -> `Pragma(off => True, name => PRAGMA)`.
@@ -769,10 +774,7 @@ pub(super) fn lower_import(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         _ => return Err(super::lower::unsupported(node)),
     };
     let (arg, tags) = lower_argument(names, node)?;
-    if arg.is_some() {
-        return Err(super::lower::unsupported(node));
-    }
-    Ok(Stmt::Import { module, tags })
+    Ok(Stmt::Import { module, tags, arg })
 }
 
 /// `RakuAST::Statement::LanguageVersion` -> the parser's `use v6` form.

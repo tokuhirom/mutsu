@@ -137,32 +137,50 @@ pub fn stmt_is_also_is_rw(stmt: &Stmt) -> bool {
     }
 }
 
-/// Extract the parent class name from `also is <ClassName>` statements
-/// (where ClassName is not `rw`).
-pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<String> {
+/// The name and arguments of an `also is NAME` statement: the arguments are
+/// those of `NAME[...]` or `NAME(...)` / `NAME<...>`.
+fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
     match stmt {
         Stmt::Expr(Expr::InfixFunc {
             name, left, right, ..
-        }) if name == "is" && expr_is_bare_ident(left, "also") && right.len() == 1 => {
-            if let Expr::BareWord(parent) = &right[0]
-                && parent != "rw"
-            {
-                return Some(parent.clone());
-            }
-            None
-        }
+        }) if name == "is" && expr_is_bare_ident(left, "also") => match right.as_slice() {
+            [Expr::BareWord(name), args @ ..] => Some((name, args)),
+            _ => None,
+        },
         Stmt::Expr(Expr::Binary {
-            left, op, right, ..
-        }) => {
-            if matches!(op, TokenKind::Ident(name) if name == "is")
-                && expr_is_bare_ident(left, "also")
-                && let Expr::BareWord(parent) = right.as_ref()
-                && parent != "rw"
-            {
-                return Some(parent.clone());
-            }
-            None
-        }
+            left,
+            op: TokenKind::Ident(op),
+            right,
+            ..
+        }) if op == "is" && expr_is_bare_ident(left, "also") => match right.as_ref() {
+            Expr::BareWord(name) => Some((name, &[])),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The parent an `also is Parent` / `also is Parent[ARGS]` statement names
+/// (not `rw`), as the header's `is Parent[ARGS]` spells it, with its
+/// arguments.
+pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<(String, Option<Vec<Expr>>)> {
+    let (name, args) = also_is(stmt)?;
+    let parametric = name.contains('[');
+    if name == "rw" || (!args.is_empty() && !parametric) {
+        return None;
+    }
+    Some((
+        name.to_string(),
+        (parametric && !args.is_empty()).then(|| args.to_vec()),
+    ))
+}
+
+/// The trait an `also is NAME(ARG)` / `also is NAME<WORDS>` statement applies,
+/// as the header's `is NAME(ARG)` records it (#23182).
+pub fn stmt_also_is_trait(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
+    let (name, args) = also_is(stmt)?;
+    match args {
+        [arg] if !name.contains('[') => Some((name.to_string(), Some(arg.clone()))),
         _ => None,
     }
 }
@@ -197,9 +215,13 @@ pub fn nested_type_names(body: &[Stmt]) -> Vec<String> {
 pub fn push_also_is_parent(
     parents: &mut Vec<String>,
     body_parents: &mut Vec<String>,
+    parent_args: &mut Vec<(String, Vec<Expr>)>,
     implicit_grammar_parent: &mut bool,
-    parent_name: String,
+    (parent_name, args): (String, Option<Vec<Expr>>),
 ) {
+    if let Some(args) = args {
+        parent_args.push((parent_name.clone(), args));
+    }
     if *implicit_grammar_parent {
         parents.retain(|p| p != "Grammar");
         *implicit_grammar_parent = false;

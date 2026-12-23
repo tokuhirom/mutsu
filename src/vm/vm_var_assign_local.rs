@@ -1019,8 +1019,8 @@ impl Interpreter {
     }
 
     /// True when `instance` is a tied container: a user `STORE` method (the
-    /// custom-container protocol), or a native `Hash`/`Map` subclass whose
-    /// storage delegation supplies `STORE`.
+    /// custom-container protocol), or a native `Array`/`Hash`/`Map` subclass
+    /// whose storage delegation supplies `STORE`.
     ///
     /// Every caller has already established that the assignment target is an
     /// `@`/`%` variable currently *holding an instance* — i.e. the declaration
@@ -1042,16 +1042,14 @@ impl Interpreter {
         // (`vm_var_trait_ops.rs`) uses. Without this, a LATER `%h = ...`
         // reassignment on an `is Hash` subclass instance fell through to the
         // plain-Hash coercion, clobbering the instance's class identity even
-        // though the declaration itself tied it correctly. Scoped to
-        // Associative (not also `is Array`/`is List`, which already had a
-        // working reassignment path before this delegation subsystem
-        // existed) to avoid changing established Array-subclass behavior.
-        let native_hash_subclass = self
+        // though the declaration itself tied it correctly. An `is Array`
+        // subclass is the same: `@a = ...` stores into the instance (#23265).
+        let native_subclass = self
             .types
             .mro_readonly(cn)
             .iter()
-            .any(|n| Self::is_associative_base(n));
-        native_hash_subclass || self.has_user_method_including_role(cn, "STORE")
+            .any(|n| Self::is_associative_base(n) || n == "Array");
+        native_subclass || self.has_user_method_including_role(cn, "STORE")
     }
 
     /// The type name behind a candidate tied container. A tie declared with a

@@ -46,6 +46,23 @@ pub enum CompoundAssignOp {
 }
 
 impl CompoundAssignOp {
+    /// Whether the operator can stop at its left operand, in which case
+    /// `lhs OP= rhs` neither evaluates `rhs` nor stores.
+    // Cost: O(1).
+    pub fn is_short_circuit(self) -> bool {
+        matches!(
+            self,
+            Self::KeywordOr
+                | Self::KeywordAnd
+                | Self::LogicalOr
+                | Self::LogicalAnd
+                | Self::DefinedOr
+                | Self::Orelse
+                | Self::Andthen
+                | Self::Notandthen
+        )
+    }
+
     /// The word-form loose logical/flow operators (`or`, `and`, `xor`, `orelse`,
     /// `andthen`, `notandthen`) are LOOSER than the comma when combined with `=`,
     /// so their `op=` variants are LIST-assignment operators: the RHS absorbs the

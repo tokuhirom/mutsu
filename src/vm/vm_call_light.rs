@@ -260,6 +260,9 @@ impl Interpreter {
         let saved_unit = self.enter_compilation_unit(cf);
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
+        if cf.aggregate_positional_params != 0 {
+            self.pack_light_slurpies(cf, args_base, site.static_args.bare_args.positional);
+        }
         let actual_count = self.stack.len() - args_base;
         // PRECONDITION: `stack[args_base..]` holds arguments only. The parser
         // gives EVERY parenthesized zero-argument call a synthetic
@@ -1257,6 +1260,7 @@ impl Interpreter {
             self.link_frame_to_code_unit(&cf.code);
         }
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
+        let entry_call_depth = self.call_frames.len();
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
@@ -1387,6 +1391,7 @@ impl Interpreter {
         let (result, explicit_return, fail_bypass, explicit_origin) = match body_outcome {
             Ok(triple) => triple,
             Err(panic_payload) => {
+                self.unwind_call_frames_to(entry_call_depth);
                 // Restore every piece of caller-side state this function
                 // manages outside RAII, mirroring the unconditional
                 // restoration below (see this loop's doc comment above),
@@ -1436,6 +1441,17 @@ impl Interpreter {
         };
         self.unwind_inline_given_scopes(entry_given_depth);
 
+        // Natural fall-through completion (no explicit return / fail / error
+        // break arm): resolve the body's own `let`/`temp` saves against the
+        // value it produced, so a `sub f { temp $x = ... }` with no explicit
+        // return does not leak the temporized value into the caller's scope and
+        // a `sub f { let $x = ...; Nil }` restores it (#7646).
+        // Before the routine frame is popped: a module's file-scope variable is
+        // found through it (`unit_lexical_slot_mut`).
+        if result.is_ok() && explicit_return.is_none() && !fail_bypass {
+            self.resolve_frame_let_saves(let_mark, &ret_val);
+        }
+
         // Pop the routine frame pushed above -- see its push site for the
         // rationale. Paired unconditionally with the push: every loop exit
         // above (explicit return / fail / error / natural fall-through)
@@ -1451,15 +1467,6 @@ impl Interpreter {
         }
         // Restore the caller's pragma state (fatal/strict/newline/monkey-typing).
         self.restore_pragma_state(saved_pragmas);
-
-        // Natural fall-through completion (no explicit return / fail / error
-        // break arm): resolve the body's own `let`/`temp` saves against the
-        // value it produced, so a `sub f { temp $x = ... }` with no explicit
-        // return does not leak the temporized value into the caller's scope and
-        // a `sub f { let $x = ...; Nil }` restores it (#7646).
-        if result.is_ok() && explicit_return.is_none() && !fail_bypass {
-            self.resolve_frame_let_saves(let_mark, &ret_val);
-        }
 
         self.stack.truncate(saved_stack_depth);
 

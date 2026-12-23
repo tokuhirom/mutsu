@@ -343,19 +343,29 @@ impl Interpreter {
         entry_let_saves_mark: usize,
         entry_test_assertion_depth: usize,
     ) {
+        self.unwind_call_frames_to(entry_depth);
+        self.stack.truncate(entry_stack_depth.min(self.stack.len()));
+        self.truncate_caller_env_stack(entry_caller_env_depth);
+        self.control.truncate_let_saves(entry_let_saves_mark);
+        self.io
+            .truncate_test_assertion_line_stack(entry_test_assertion_depth);
+    }
+
+    /// Close the call frames above `depth`, which a panic left open: each
+    /// still holds the locals base and env of the frame below it. A light
+    /// call, whose own frame is not on `call_frames`, does this before it
+    /// restores its caller's state, or those frames would be closed over a
+    /// locals stack already cut below them.
+    // Cost: O(f), f = the frames closed.
+    pub(super) fn unwind_call_frames_to(&mut self, depth: usize) {
         let mut restored_env = None;
-        while self.call_frames.len() > entry_depth {
+        while self.call_frames.len() > depth {
             let frame = self.pop_call_frame();
             restored_env = Some(frame.saved_env);
         }
         if let Some(env) = restored_env {
             self.set_env(env);
         }
-        self.stack.truncate(entry_stack_depth.min(self.stack.len()));
-        self.truncate_caller_env_stack(entry_caller_env_depth);
-        self.control.truncate_let_saves(entry_let_saves_mark);
-        self.io
-            .truncate_test_assertion_line_stack(entry_test_assertion_depth);
     }
 
     /// Look up an `our`-scoped variable by trying the bare (unqualified) name

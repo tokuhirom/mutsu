@@ -19,6 +19,13 @@ pub fn starts_with_set_infix_op(input: &str) -> bool {
 
 // Cost: O(k), k = number of set operator spellings; O(1) on an ASCII byte other than `(`.
 fn parse_set_op(input: &str) -> Option<(TokenKind, usize)> {
+    parse_set_op_plain(input)
+        .or_else(|| crate::parser::expr::operators::sequential_meta(input, parse_set_op_plain))
+}
+
+/// [`parse_set_op`] without the `S` metaoperator (`1 S(+) 2`).
+// Cost: O(1).
+fn parse_set_op_plain(input: &str) -> Option<(TokenKind, usize)> {
     if let Some((canonical, len)) = crate::parser::stmt::simple::l10n_match_infix(input) {
         match canonical.as_str() {
             "(elem)" => return Some((TokenKind::SetElem, len)),
@@ -207,6 +214,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
         if after_op.starts_with('=') && !after_op.starts_with("==") && !after_op.starts_with("=>") {
             break;
         }
+        let form = crate::parser::expr::operators::sequential_form(r);
         let (r, _) = ws(after_op)?;
         let (r, right) = concat_expr(r).map_err(|err| {
             enrich_expected_error(err, "expected expression after set operator", r.len())
@@ -215,7 +223,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
             left: Box::new(left),
             op: tok,
             right: Box::new(right),
-            form: Default::default(),
+            form,
         };
         rest = r;
     }
@@ -316,6 +324,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             {
                 break;
             }
+            let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = junctive_and_set_expr(r).map_err(|err| {
@@ -325,7 +334,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
                 left: Box::new(left),
                 op: tok,
                 right: Box::new(right),
-                form: Default::default(),
+                form,
             };
             rest = r;
             continue;

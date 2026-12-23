@@ -177,9 +177,7 @@ impl Interpreter {
         // Under the static-outer latch the capture is the declaring scope's
         // whole static view, each name at the slot that scope binds it in
         // (ADR-12529 amendment A1 (b), #18787).
-        let view_plan = code
-            .sub_decl_plans_named(data.name)
-            .find(|p| !p.static_view_slots.is_empty());
+        let view_plan = self.static_view_plan(code, data.name);
         if let Some(plan) = view_plan {
             for &(sym, slot) in &plan.static_view_slots {
                 let slot = slot as usize;

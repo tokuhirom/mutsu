@@ -44,7 +44,7 @@ pub(super) fn parse_for_modifier<'a>(
                         }
                         let r2 = &r2[1..];
                         let (r2, _) = ws(r2)?;
-                        if r2.is_empty() || r2.starts_with('}') || r2.starts_with(';') {
+                        if r2.is_empty() || r2.starts_with(['}', ')', ']', ';']) {
                             r = r2;
                             trailing_comma = true;
                             break;

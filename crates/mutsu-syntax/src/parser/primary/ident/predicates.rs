@@ -148,7 +148,6 @@ pub fn is_keyword(name: &str) -> bool {
             | "module"
             | "use"
             | "need"
-            | "import"
             | "require"
             | "return"
             | "last"
