@@ -9,12 +9,11 @@ impl Interpreter {
     /// No-op (and Ok) if `source` does not hold a mutable QuantHash.
     pub(crate) fn quanthash_set_weight(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         key: String,
         value: &Value,
     ) -> Result<(), RuntimeError> {
-        self.quanthash_set_weight_impl(code, source, key, None, value)
+        self.quanthash_set_weight_impl(source, key, None, value)
     }
 
     /// Like [`Self::quanthash_set_weight`] but keyed by the element OBJECT (the pair
@@ -22,18 +21,16 @@ impl Interpreter {
     /// records the element in `original_keys` on insert.
     pub(crate) fn quanthash_set_weight_elem(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         elem: &Value,
         value: &Value,
     ) -> Result<(), RuntimeError> {
         let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-        self.quanthash_set_weight_impl(code, source, key, Some(&elem), value)
+        self.quanthash_set_weight_impl(source, key, Some(&elem), value)
     }
 
     fn quanthash_set_weight_impl(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         key: String,
         elem: Option<&Value>,
@@ -63,7 +60,6 @@ impl Interpreter {
     /// iteration order as the materialized `.values` list).
     pub(super) fn write_back_quanthash_value_item(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         param_name: &Option<String>,
         idx: usize,
@@ -79,7 +75,7 @@ impl Interpreter {
         let Some(key) = keys.get(idx).cloned() else {
             return Ok(());
         };
-        self.quanthash_set_weight(code, source, key, &current.deref_container())
+        self.quanthash_set_weight(source, key, &current.deref_container())
     }
 
     /// Write a mutable QuantHash weight back from an rw for-loop param: either
@@ -90,7 +86,6 @@ impl Interpreter {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn write_back_quanthash_rw(
         &mut self,
-        code: &CompiledCode,
         source: &str,
         rw_param_names: &[String],
         param_name: &Option<String>,
@@ -116,7 +111,7 @@ impl Interpreter {
                 return Ok(());
             };
             let value = value.deref_container();
-            self.quanthash_set_weight_elem(code, source, &key, &value)
+            self.quanthash_set_weight_elem(source, &key, &value)
         } else {
             // `.values -> $v is rw`: single rw param, key by captured order.
             let var = rw_param_names
@@ -133,7 +128,7 @@ impl Interpreter {
             let Some(key) = keys.get(idx).cloned() else {
                 return Ok(());
             };
-            self.quanthash_set_weight(code, source, key, &value.deref_container())
+            self.quanthash_set_weight(source, key, &value.deref_container())
         }
     }
 
