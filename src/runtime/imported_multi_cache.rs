@@ -52,13 +52,24 @@ struct Entry {
     plan: Weak<BareMultiPlan>,
 }
 
+/// The name a refused dispatcher's family goes by from one scope: `None` when
+/// the call is not one of a package's `Pkg::name`.
+type FamilyName = (ImportedMultiScope, Option<Symbol>);
+
+struct Refused {
+    dispatcher: WeakGc<SubData>,
+    world: ImportedMultiWorld,
+    /// Not asked yet, or the answer for the last scope that asked.
+    family: Option<FamilyName>,
+}
+
 /// See the module docs.
 #[derive(Default)]
 pub(crate) struct ImportedMultiCache {
     entries: Vec<Option<Entry>>,
     /// Dispatchers whose calls never reach the captured candidates' plan: a
     /// call of one skips the argument keys.
-    refused: Vec<Option<(WeakGc<SubData>, ImportedMultiWorld)>>,
+    refused: Vec<Option<Refused>>,
     /// The key of the call the import lane is making, until the dispatcher's
     /// call or another route takes it.
     pub(crate) armed: Option<ImportedMultiKey>,
@@ -86,9 +97,47 @@ impl ImportedMultiCache {
     /// table does not hold.
     // Cost: O(1).
     pub(crate) fn is_refused(&self, dispatcher: &Gc<SubData>, world: ImportedMultiWorld) -> bool {
+        self.refusal(dispatcher, world).is_some()
+    }
+
+    // Cost: O(1).
+    fn refusal(&self, dispatcher: &Gc<SubData>, world: ImportedMultiWorld) -> Option<&Refused> {
         let ptr = Gc::as_ptr(dispatcher);
-        matches!(self.refused.get(dispatcher_slot(ptr)),
-            Some(Some((d, w))) if d.as_ptr() == ptr && *w == world)
+        self.refused
+            .get(dispatcher_slot(ptr))?
+            .as_ref()
+            .filter(|r| r.dispatcher.as_ptr() == ptr && r.world == world)
+    }
+
+    /// The remembered family name of a refused dispatcher called from `scope`,
+    /// or `None` when it was not asked there.
+    // Cost: O(1).
+    pub(crate) fn family_name(
+        &self,
+        dispatcher: &Gc<SubData>,
+        world: ImportedMultiWorld,
+        scope: ImportedMultiScope,
+    ) -> Option<Option<Symbol>> {
+        let (asked, name) = self.refusal(dispatcher, world)?.family?;
+        (asked == scope).then_some(name)
+    }
+
+    /// Remember the family name of a refused dispatcher.
+    // Cost: O(1).
+    pub(crate) fn set_family_name(
+        &mut self,
+        dispatcher: &Gc<SubData>,
+        world: ImportedMultiWorld,
+        scope: ImportedMultiScope,
+        name: Option<Symbol>,
+    ) {
+        if self.is_refused(dispatcher, world)
+            && let Some(Some(refused)) = self
+                .refused
+                .get_mut(dispatcher_slot(Gc::as_ptr(dispatcher)))
+        {
+            refused.family = Some((scope, name));
+        }
     }
 
     // Cost: O(1).
@@ -96,8 +145,11 @@ impl ImportedMultiCache {
         if self.refused.is_empty() {
             self.refused.resize_with(SLOTS, || None);
         }
-        self.refused[dispatcher_slot(Gc::as_ptr(dispatcher))] =
-            Some((Gc::downgrade(dispatcher), world));
+        self.refused[dispatcher_slot(Gc::as_ptr(dispatcher))] = Some(Refused {
+            dispatcher: Gc::downgrade(dispatcher),
+            world,
+            family: None,
+        });
     }
 
     /// The plan recorded for this call, if it is still alive.
@@ -231,6 +283,25 @@ mod tests {
         assert!(cache.plan(&d, world(1), scope(), &int).is_none());
         drop(d);
         assert!(watch.upgrade().is_none(), "the captured value is released");
+    }
+
+    #[test]
+    fn a_family_name_belongs_to_its_scope_and_refusal() {
+        let mut cache = ImportedMultiCache::default();
+        let d = dispatcher(Value::int(1));
+        let name = Some(Symbol::intern("M::f"));
+        cache.set_family_name(&d, world(1), scope(), name);
+        assert_eq!(cache.family_name(&d, world(1), scope()), None);
+        cache.refuse(&d, world(1));
+        assert_eq!(cache.family_name(&d, world(1), scope()), None);
+        cache.set_family_name(&d, world(1), scope(), name);
+        assert_eq!(cache.family_name(&d, world(1), scope()), Some(name));
+        assert_eq!(cache.family_name(&d, world(2), scope()), None);
+        let elsewhere = ImportedMultiScope {
+            package: Symbol::intern("Other"),
+            ..scope()
+        };
+        assert_eq!(cache.family_name(&d, world(1), elsewhere), None);
     }
 
     #[test]

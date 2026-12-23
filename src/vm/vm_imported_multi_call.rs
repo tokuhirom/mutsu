@@ -21,7 +21,7 @@ pub(super) enum ImportedMultiProbe {
 impl Interpreter {
     // Cost: O(1).
     #[inline]
-    fn imported_multi_world(&self) -> ImportedMultiWorld {
+    pub(super) fn imported_multi_world(&self) -> ImportedMultiWorld {
         ImportedMultiWorld {
             functions: self.caches.fn_resolve_gen,
             protos: self.types.routines().proto_generation(),
@@ -32,7 +32,7 @@ impl Interpreter {
 
     // Cost: O(1).
     #[inline]
-    fn imported_multi_scope(&self) -> ImportedMultiScope {
+    pub(super) fn imported_multi_scope(&self) -> ImportedMultiScope {
         ImportedMultiScope {
             package: self.current_package_sym(),
             lexical_package: self.routine_stack().last().and_then(|f| f.lexical_package),
