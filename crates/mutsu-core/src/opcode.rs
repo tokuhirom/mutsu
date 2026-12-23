@@ -1312,6 +1312,8 @@ pub enum HeldCells {
     Buf,
     /// A Seq of the element cells, read as the Array is iterated.
     Seq,
+    /// The same, with a `Buf` left as it is.
+    ArraySeq,
     /// A List of them.
     List,
 }

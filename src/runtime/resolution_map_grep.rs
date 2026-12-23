@@ -286,12 +286,13 @@ pub(crate) fn unobservable_topic(item: &Value) -> Value {
 ///
 /// `per_element` ([`super::map_grep_plan::InlineLoopPlan::topic_per_element`])
 /// decides from the element just bound to `$_` instead: a container element of
-/// a `List` (`($x, $y).map(&f)`) is writable, a bare one is not (#16949).
+/// a `List` (`($x, $y).map(&f)`) or a `Proxy` is writable, a bare one is not
+/// (#16949).
 // Cost: O(1).
 pub(crate) fn set_loop_topic_readonly(vm: &mut Interpreter, immutable_topic: bool, per_element: bool) {
     let topic = vm.env().get_sym(crate::symbol::wk::topic());
     let immutable_topic = immutable_topic
-        || (per_element && !topic.is_some_and(|v| v.is_container_ref()))
+        || (per_element && !topic.is_some_and(|v| v.is_container_ref() || v.is_proxy_value()))
         || (crate::value::readonly_cells_possible()
             && topic.is_some_and(Value::is_immutable_element));
     if immutable_topic {

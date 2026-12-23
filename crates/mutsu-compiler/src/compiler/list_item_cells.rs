@@ -32,6 +32,7 @@ const CELL_LIST: &str = "__mutsu_array_cell_list";
 /// their argument.
 const HELD_BUF: &str = "__mutsu_held_buf_cells";
 const HELD_SEQ: &str = "__mutsu_held_cells";
+const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
 
 /// `iterable` rewritten to hand out containers, or `None` when it already does
@@ -180,20 +181,16 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
 /// [`link_source`] of a method on `held`, a value that may turn out to be an
 /// Array or a `Buf`: `$x.map({ $_ })`, `%h<a>.reverse`.
 // Cost: O(n), n = AST nodes of `call`.
-fn held_source(
-    call: &Expr,
-    held: &Expr,
-    method: &str,
-    args: &[Expr],
-    inner: bool,
-) -> Option<Expr> {
+fn held_source(call: &Expr, held: &Expr, method: &str, args: &[Expr], inner: bool) -> Option<Expr> {
     let Expr::MethodCall { target, .. } = call else {
         return None;
     };
     let answers_itself = matches!(method, "list" | "eager" | "cache");
     let cells = match method {
         "rotate" => HeldCells::List,
-        _ if takes_values(method) || matches!(method, "reverse" | "sort") => HeldCells::Seq,
+        // `Buf.reverse` is another Buf.
+        "reverse" => HeldCells::ArraySeq,
+        _ if takes_values(method) || matches!(method, "sort" | "Seq") => HeldCells::Seq,
         // Behind another method the Array's own `.list` is read for its
         // elements; the others hand out the containers of an Array already.
         _ if inner && answers_itself => HeldCells::Seq,
@@ -231,6 +228,7 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
     let name = match cells {
         HeldCells::Buf => HELD_BUF,
         HeldCells::Seq => HELD_SEQ,
+        HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
     };
     call_helper(name, held.clone())
@@ -246,6 +244,7 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
     let cells = match name.as_str() {
         HELD_BUF => HeldCells::Buf,
         HELD_SEQ => HeldCells::Seq,
+        HELD_ARRAY => HeldCells::ArraySeq,
         HELD_LIST => HeldCells::List,
         _ => return None,
     };
@@ -281,9 +280,8 @@ fn held_list(target: &Expr) -> Option<&Expr> {
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
     let mut link = iterable.peel_parens();
-    let lists = |method: &str| {
-        takes_values(method) || matches!(method, "list" | "List" | "Seq" | "values")
-    };
+    let lists =
+        |method: &str| takes_values(method) || matches!(method, "list" | "List" | "Seq" | "values");
     while let Expr::MethodCall { target, name, .. } = link {
         if let Some(held) = held_list(target) {
             if !matches!(held, Expr::Var(_)) || !lists(name.as_str()) {

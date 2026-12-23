@@ -40,7 +40,12 @@ const ALLOCATE: RowFlags = RowFlags::TYPE_OBJECT_OK
 pub(super) static ROWS: &[MethodRow] = &{
     let [a1, b1] = both!("allocate", 1, ALLOCATE, Handler::Interp(allocate));
     let [a2, b2] = both!("allocate", 2, ALLOCATE, Handler::Interp(allocate));
-    let [e1, e2] = both!("encoding", 0, RowFlags::TYPE_OBJECT_OK, Handler::Narrow(encoding));
+    let [e1, e2] = both!(
+        "encoding",
+        0,
+        RowFlags::TYPE_OBJECT_OK,
+        Handler::Narrow(encoding)
+    );
     let [c1, c2] = both!("chars", 0, RowFlags::NONE, Handler::Narrow(chars));
     [a1, b1, a2, b2, e1, e2, c1, c2]
 };
@@ -55,15 +60,19 @@ fn allocate(
     args: &[Value],
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
-    let defined_int =
-        |v: &Value| crate::runtime::buf_elements::is_int(v.descalarize()) && !crate::runtime::buf_elements::is_type_object(v.descalarize());
+    let defined_int = |v: &Value| {
+        crate::runtime::buf_elements::is_int(v.descalarize())
+            && !crate::runtime::buf_elements::is_type_object(v.descalarize())
+    };
     let name = match target.view() {
         ValueView::Package(name) if args.first().is_some_and(defined_int) => name,
-        _ => return Some(Err(
-            crate::runtime::methods_signature_errors::builtin_method_no_match(
-                target, "allocate", args,
-            ),
-        )),
+        _ => {
+            return Some(Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(
+                    target, "allocate", args,
+                ),
+            ));
+        }
     };
     Some(interp.buf_allocate(name, args))
 }

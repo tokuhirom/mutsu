@@ -159,6 +159,13 @@ impl Interpreter {
         };
         // An accessor answering an immutable `Map` (`has Map:D $.env`) exposes
         // no writable element: `$o.env<k> = v` dies as `$map<k> = v` does.
+        if is_bind
+            && crate::runtime::buf_elements::is_buffer_with_elements(
+                current.deref_container().descalarize(),
+            )
+        {
+            return Err(RuntimeError::bind_lhs());
+        }
         if current.is_immutable_map() {
             return Err(super::refuse_map_assignment(
                 current.descalarize(),

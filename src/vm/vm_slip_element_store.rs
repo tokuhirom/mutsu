@@ -30,6 +30,23 @@ pub(crate) fn slip_as_list(value: &Value) -> Option<Value> {
     }
 }
 
+/// A `List` holding the elements of the Seq `value` (or of the Seq in the
+/// container `value`), when all of them are read already.
+// Cost: O(1) for another value, O(n) for a Seq, n = its elements.
+fn seq_as_list(value: &Value) -> Option<Value> {
+    match value.descalarize().view() {
+        ValueView::Seq(body) if !body.is_lazy() => Some(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(body.to_vec())),
+            ArrayKind::List,
+        )),
+        ValueView::ContainerRef(cell) => {
+            let held = cell.load();
+            matches!(held.descalarize().view(), ValueView::Seq(_)).then(|| seq_as_list(&held))?
+        }
+        _ => None,
+    }
+}
+
 /// `err`, raised by a store into the `List` standing for the Slip, as the
 /// Slip's own refusal. An error about another list is returned as it is.
 // Cost: O(g), g = length of the list's gist.
@@ -123,8 +140,18 @@ impl Interpreter {
         let is_slice = lazy
             || matches!(index.view(), ValueView::Whatever)
             || crate::vm::vm_hyper_method_ops::hyper_subscript_index_is_slice(index);
-        if !is_list || !(is_slice || from_end) {
+        if !is_list {
             return Ok(None);
+        }
+        if !(is_slice || from_end) {
+            // An element of a `Buf` is stored through the reference to it.
+            let Some(element) = crate::vm::vm_element_reference::listed_reference(list, index)
+            else {
+                return Ok(None);
+            };
+            return self
+                .assign_lvalue_container(&element, val.clone())
+                .transpose();
         }
         let elements = match list.view() {
             ValueView::Seq(body) => {
@@ -234,6 +261,75 @@ impl Interpreter {
         Ok(true)
     }
 
+    /// `$l[1]++` where the list in the variable holds a reference to an element
+    /// of a `Buf`: the step on that element, taking the index off the stack.
+    /// `false` when it holds none there.
+    // Cost: O(1).
+    pub(crate) fn step_listed_reference(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        increment: bool,
+        return_new: bool,
+    ) -> Result<bool, RuntimeError> {
+        let root = match slot {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(code.const_sym(name_idx)),
+        };
+        let Some((root, index)) = root.zip(self.stack.last()) else {
+            return Ok(false);
+        };
+        let Some(element) = crate::vm::vm_element_reference::listed_reference(
+            root.deref_container().descalarize(),
+            index,
+        ) else {
+            return Ok(false);
+        };
+        self.stack.pop();
+        let old = self.auto_fetch_proxy(&element)?;
+        let new = if increment {
+            self.increment_value_smart(&old)?
+        } else {
+            self.decrement_value_smart(&old)?
+        };
+        self.assign_proxy_lvalue(element, new.clone())?;
+        self.stack.push(if return_new { new } else { old });
+        Ok(true)
+    }
+
+    /// [`Self::with_slip_root_as_list`] for a step (`$s[0]++`), which takes the
+    /// elements of a Seq the same way.
+    // Cost: `op`'s, plus O(n) for a Slip or a Seq of n elements.
+    pub(crate) fn with_listed_root<R>(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
+    ) -> Result<R, RuntimeError> {
+        let name = code.const_sym(name_idx);
+        let root = match slot {
+            Some(slot) => self.locals.get(slot as usize).cloned(),
+            None => self
+                .unit_lexical_slot(name.as_str(), Some(name))
+                .or_else(|| self.env().get_sym(name).cloned()),
+        };
+        if let Some(root) = root
+            && let ValueView::Seq(body) = root.deref_container().descalarize().view()
+            && !body.is_lazy()
+        {
+            self.reify_seq_body(&body)?;
+        }
+        self.with_root_as_list(
+            code,
+            name_idx,
+            slot,
+            |root| slip_as_list(root).or_else(|| seq_as_list(root)),
+            op,
+        )
+    }
+
     /// Run `op`, an element store or `:delete` on the variable at `name_idx` /
     /// `slot`, with a Slip held by the variable replaced by the `List` of its
     /// elements for as long as `op` runs.
@@ -243,6 +339,20 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         slot: Option<u32>,
+        op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
+    ) -> Result<R, RuntimeError> {
+        self.with_root_as_list(code, name_idx, slot, slip_as_list, op)
+    }
+
+    /// Run `op` with the value of the variable replaced by the list `listed`
+    /// makes of it.
+    // Cost: `op`'s and `listed`'s.
+    fn with_root_as_list<R>(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        listed: impl Fn(&Value) -> Option<Value>,
         op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
     ) -> Result<R, RuntimeError> {
         let slot = slot.map(|slot| slot as usize);
@@ -256,7 +366,7 @@ impl Interpreter {
             Some(slot) => self.locals.get(slot),
             None => unit.as_ref().or_else(|| self.env().get_sym(name)),
         };
-        let Some(list) = root.and_then(slip_as_list) else {
+        let Some(list) = root.and_then(&listed) else {
             return op(self);
         };
         let held_local = slot.map(|slot| std::mem::replace(&mut self.locals[slot], list.clone()));
@@ -266,7 +376,7 @@ impl Interpreter {
         let held_env = self
             .env()
             .get_sym(name)
-            .filter(|value| slip_as_list(value).is_some())
+            .filter(|value| listed(value).is_some())
             .cloned();
         if held_env.is_some() {
             self.env_mut().insert_sym(name, list.clone());

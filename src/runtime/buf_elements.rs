@@ -384,4 +384,70 @@ impl Interpreter {
         }
         Ok(vec![self.buf_element(class, || "allocate".to_string(), &arg)?])
     }
+
+    /// The elements of a buffer `target` as references, when `method` hands
+    /// them to a callback that may see their container (`$buf.map({ $_++ })`).
+    // Cost: O(m) for another method, m = its name; O(b) for a callback that
+    // cannot see it, b = AST nodes of its body; O(n) otherwise, n = elements.
+    pub(crate) fn buf_callback_elements(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        if !matches!(method, "map" | "grep" | "first")
+            || !args.first().is_some_and(may_see_item_container)
+        {
+            return None;
+        }
+        self.element_reference(target, &Value::WHATEVER, true)
+    }
+}
+
+/// Whether the block `callback` may write to the item it is given or hand its
+/// container on: it takes the item as `$_` and does more than read it, or
+/// declares an `is rw` or `is raw` parameter.
+// Cost: O(b + p), b = AST nodes of the body, p = parameters.
+fn may_see_item_container(callback: &Value) -> bool {
+    let ValueView::Sub(data) = callback.view() else {
+        return false;
+    };
+    if crate::runtime::resolution_map_grep::implicit_topic_block(&data) {
+        return !crate::runtime::resolution_map_grep::topic_slot_candidate(&data);
+    }
+    data.param_defs
+        .iter()
+        .any(|def| def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw"))
+}
+
+/// The refusal of a store into the element `pos` of a `Blob`, or into a slice
+/// of it (`None`).
+// Cost: O(1).
+pub(crate) fn blob_store_refusal(attributes: &crate::value::InstanceAttrs, pos: Option<i64>) -> RuntimeError {
+    let Some(pos) = pos else {
+        return RuntimeError::immutable_value();
+    };
+    match usize::try_from(pos)
+        .ok()
+        .and_then(|i| crate::value::value_buf::buf_elem_at(attributes, i))
+    {
+        Some(held) => RuntimeError::assignment_ro_value(held),
+        None => blob_out_of_range(attributes, pos),
+    }
+}
+
+/// The error of a position that no element of a buffer has.
+// Cost: O(1).
+pub(crate) fn blob_out_of_range(attributes: &crate::value::InstanceAttrs, pos: i64) -> RuntimeError {
+    let last = crate::value::value_buf::buf_len_or_zero(attributes) as i64 - 1;
+    RuntimeError::out_of_range("Index", Value::int(pos), &format!("0..{last}"))
+}
+
+/// Whether `value` is a `Buf` or `Blob`, whose elements have no container to
+/// bind.
+// Cost: O(1).
+pub(crate) fn is_buffer_with_elements(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, attributes, .. }
+        if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
+            && crate::value::value_buf::has_buf_elems(&attributes))
 }

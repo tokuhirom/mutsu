@@ -3230,7 +3230,11 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::DerefContainer => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(val.into_deref());
+                // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
+                // a reference in place of a cell.
+                let val = val.into_deref();
+                let held = crate::vm::vm_element_reference::fetch_element_ref(&val);
+                self.stack.push(held.unwrap_or(val));
                 *ip += 1;
             }
             // Cost: O(1).

@@ -497,8 +497,13 @@ impl Interpreter {
         )? {
             return Ok(());
         }
+        if is_positional
+            && self.step_listed_reference(code, name_idx, slot, increment, return_new)?
+        {
+            return Ok(());
+        }
         let pre = self.attr_elem_env_snapshot(code, name_idx);
-        self.with_slip_root_as_list(code, name_idx, slot, |vm| {
+        self.with_listed_root(code, name_idx, slot, |vm| {
             vm.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)
         })?;
         self.mirror_attr_elem_env_to_cell(code, name_idx, pre);
@@ -534,7 +539,12 @@ impl Interpreter {
         )? {
             return Ok(());
         }
-        self.with_slip_root_as_list(code, name_idx, slot, |vm| {
+        if is_positional
+            && self.step_listed_reference(code, name_idx, slot, increment, return_new)?
+        {
+            return Ok(());
+        }
+        self.with_listed_root(code, name_idx, slot, |vm| {
             vm.exec_inc_dec_index_op(code, name_idx, slot, increment, return_new, is_positional)
         })
     }

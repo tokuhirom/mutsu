@@ -26,7 +26,8 @@ impl Interpreter {
             let first = crate::runtime::value_to_list(&held).into_iter().next();
             return Self::refuse_element_store(first.unwrap_or(Value::NIL).into_deref());
         }
-        RuntimeError::assignment_ro_value(list.clone()).refusing(held)
+        let list = crate::vm::vm_element_reference::list_as_read(list);
+        RuntimeError::assignment_ro_value(list).refusing(held)
     }
 
     /// `result` of the element store at `ip`: a refused element is named when

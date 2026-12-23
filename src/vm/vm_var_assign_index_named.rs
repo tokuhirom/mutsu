@@ -1667,6 +1667,14 @@ impl Interpreter {
             }
             _ => None,
         };
+        if bind_mode
+            && rw_buf_instance
+                .as_ref()
+                .or_else(|| self.place_env_get_sym(place, var_sym))
+                .is_some_and(crate::runtime::buf_elements::is_buffer_with_elements)
+        {
+            return Err(RuntimeError::bind_lhs());
+        }
         if !bind_mode
             && let Some(ValueView::Instance {
                 attributes,
@@ -1699,7 +1707,10 @@ impl Interpreter {
                     )));
                 }
                 if crate::runtime::utils::is_blob_like_class(&cn) {
-                    return Err(RuntimeError::assignment_ro(Some("Blob")));
+                    return Err(crate::runtime::buf_elements::blob_store_refusal(
+                        &attributes,
+                        single_position(&idx),
+                    ));
                 }
                 let attributes = attributes.clone();
                 // A finite Range subscript is a slice, exactly like a comma
@@ -6637,6 +6648,12 @@ hash.insert(
             return Err(self.refuse_list_store(target.descalarize(), &idx));
         }
         if is_positional
+            && Self::is_bind_index_value(&raw_val)
+            && crate::runtime::buf_elements::is_buffer_with_elements(target.descalarize())
+        {
+            return Err(RuntimeError::bind_lhs());
+        }
+        if is_positional
             && !Self::is_bind_index_value(&raw_val)
             && let Some(stored) = self.store_list_slice(&target, &idx, &raw_val)?
         {
@@ -7532,6 +7549,18 @@ pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
     ))
 }
 
+/// The position a subscript that is no slice names.
+// Cost: O(1).
+fn single_position(index: &Value) -> Option<i64> {
+    let index = index.deref_container();
+    match index.view() {
+        ValueView::Array(_, kind) if !kind.is_itemized() => None,
+        ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => None,
+        _ if index.is_range() => None,
+        _ => Some(crate::runtime::to_int(&index)),
+    }
+}
+
 /// If `target` is a Buf/Blob-shaped Instance, write `val` at `pos` through
 /// its shared element-storage attribute cell and return `true`. `false`
 /// (no write attempted) for anything else, or for a non-numeric `pos`.
@@ -7562,7 +7591,10 @@ fn write_buf_element_if_buf_instance(
     // A Blob is immutable however it is reached (`$m<k>[0] = 9` on a Map
     // of Blobs), as the direct `$blob[0] = 9` store refuses it.
     if crate::runtime::utils::is_blob_like_class(class_name.as_str()) {
-        return Err(RuntimeError::assignment_ro(Some("Blob")));
+        return Err(crate::runtime::buf_elements::blob_store_refusal(
+            &attributes,
+            pos.parse().ok(),
+        ));
     }
     let Ok(pos) = pos.parse::<usize>() else {
         return Ok(true);

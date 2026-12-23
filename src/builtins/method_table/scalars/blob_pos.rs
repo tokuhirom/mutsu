@@ -8,7 +8,8 @@
 //! subscript opcode reads a buffer element through [`subscript_at`], so
 //! `$blob[$i]` and `$blob.AT-POS($i)` cannot drift apart (#13312).
 
-use super::{Handler, MethodRow, RowFlags};
+use super::{Handler, MethodRow, Named, RowFlags};
+use crate::runtime::Interpreter;
 use crate::value::value_buf::{buf_elem_at, buf_len_or_zero};
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -32,7 +33,66 @@ pub(super) static ROWS: &[MethodRow] = &[
     row("Buf", "AT-POS", buf_at_pos),
     row("Blob", "EXISTS-POS", exists_pos),
     row("Buf", "EXISTS-POS", exists_pos),
+    assign_row("Blob"),
+    assign_row("Buf"),
 ];
+
+const fn assign_row(owner: &'static str) -> MethodRow {
+    MethodRow {
+        owner,
+        name: "ASSIGN-POS",
+        arity: 2,
+        handler: Handler::Interp(assign_pos),
+        flags: RowFlags::ANY_ARGS,
+        named: &[],
+    }
+}
+
+/// `$buf.ASSIGN-POS($i, $value)`: the store `$buf[$i] = $value` does. A `Blob`
+/// refuses it, naming the element.
+// Cost: O(1) amortized; O(i - e) past the end, e = elements.
+fn assign_pos(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    else {
+        return None;
+    };
+    let [index, value] = args else {
+        return None;
+    };
+    let pos = match position(&index.deref_container()) {
+        Ok(pos) => pos,
+        Err(e) => return Some(Err(e)),
+    };
+    if crate::runtime::utils::is_blob_like_class(class_name.as_str()) {
+        return Some(Err(crate::runtime::buf_elements::blob_store_refusal(
+            &attributes,
+            Some(pos),
+        )));
+    }
+    if pos < 0 {
+        return Some(Err(crate::runtime::buf_elements::blob_out_of_range(
+            &attributes,
+            pos,
+        )));
+    }
+    let element = interp.element_reference(target, &Value::int(pos), true)?;
+    let value = value.deref_container();
+    Some(
+        match interp.assign_lvalue_container(&element, value.clone())? {
+            Ok(_) => Ok(value),
+            Err(e) => Err(e),
+        },
+    )
+}
 
 /// The position an `Int` index stands for; a big integer does not fit the
 /// native `int` Rakudo's candidates bind it to.

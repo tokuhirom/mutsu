@@ -184,7 +184,11 @@ impl Interpreter {
         if !source.reads(method) && !payload_reads_iterator {
             return None;
         }
-        let elements = match self.own_elements(target, &source) {
+        let elements = match self.buf_callback_elements(target, method, args) {
+            Some(elements) => Ok(elements),
+            None => self.own_elements(target, &source),
+        };
+        let elements = match elements {
             Ok(elements) => elements,
             Err(err) => return Some(Err(err)),
         };
