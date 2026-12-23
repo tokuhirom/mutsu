@@ -1773,11 +1773,11 @@ impl Interpreter {
             );
         }
         if let ValueView::Package(package_name) = value.view()
-            && let Some((pkg_target, pkg_source)) = parse_coercion_type(package_name.as_str())
-            && (Self::type_matches(constraint, pkg_target)
-                || pkg_source.is_some_and(|src| Self::type_matches(constraint, src)))
+            && let Some((target, _)) = parse_coercion_type(package_name.as_str())
         {
-            return true;
+            // A coercion type is its target: `Str(Int)` is a `Str`, and no
+            // `Int` for the source it accepts.
+            return self.type_matches_value(constraint, &Value::package(Symbol::intern(target)));
         }
         if let ValueView::Package(package_name) = value.view()
             && let Some((target, source)) = parse_coercion_type(constraint)

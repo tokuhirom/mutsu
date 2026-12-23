@@ -30,15 +30,14 @@ is nativesizeof(NativePoint), 12, 'all native fields contribute to the CStruct l
 
 # A parenthesized list attribute may carry a per-attribute `= default`
 # (PDF::Content::Ops's `has Numeric ($.tf-x = 0.0, $.tf-y = 0.0) is rw;`).
-# Rakudo parses but ignores it: an unset attribute reads back as the
-# declared type's own type object, not the written default, and `is rw`
-# still applies to every attribute in the list.
+# It is the attribute's own default, and `is rw` still applies to every
+# attribute in the list.
 class Flow {
     has Numeric ($.tf-x = 0.0, $.tf-y = 0.0) is rw;
     method bump { $!tf-x = 1 }
 }
 my $flow = Flow.new;
-is $flow.tf-x, Numeric, 'an in-list default is parsed but not applied';
+is $flow.tf-x, 0.0, 'an in-list default is applied';
 $flow.bump;
 is $flow.tf-x, 1, 'the private name still writes through';
 $flow.tf-y = 5;

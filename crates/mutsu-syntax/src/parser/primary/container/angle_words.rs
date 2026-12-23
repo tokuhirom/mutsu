@@ -214,9 +214,19 @@ fn glue_nested_angle_whitespace(content: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// Where the word list of a subscript ends: at the closer that no quote or
+/// escape hides (`%h<<'a>>b'>>`), else at the first one there is, whose words
+/// then name the quote that stayed open.
+// Cost: O(n), n = length of `input` up to the closer.
+pub fn word_list_end(input: &str, open: &str, close: &str) -> Option<usize> {
+    find_quote_word_close(input, open, close).or_else(|| input.find(close))
+}
+
 pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usize> {
     let mut i = 0usize;
     let mut quoted_by: Option<char> = None;
+    // A backslash takes the next character out of the text's syntax, inside a
+    // quote and outside one (`«\"»`, `«a\»b»`).
     let mut escaped = false;
     // Only a full copy of the opener nests (`<< a <<b>> c >>`,
     // `« a «b» c »`); each one needs its own closer before the list ends.
@@ -227,6 +237,10 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
     // not it: that first `>` ends a subscript in the last word (`<<$h<a>>>`).
     while i < input.len() {
         let rest = &input[i..];
+        if quoted_by.is_none() && rest.starts_with('\\') {
+            i += 1 + rest[1..].chars().next()?.len_utf8();
+            continue;
+        }
         if quoted_by.is_none() && rest.starts_with(open) {
             depth += 1;
             i += open.len();
@@ -331,6 +345,8 @@ fn find_nested_angle_close(input: &str) -> Option<usize> {
 /// split by the qqww word-splitter so quoted words (`"$x"`, `'lit'`) and sigil
 /// interpolation (`$x`, `@a[]`, `%h{}`) behave exactly as in a standalone
 /// `«...»` term.
+///
+/// Fails on a quote that nothing closes (`%h«"»`), as the term does.
 pub fn angle_words_subscript_items(content: &str) -> Result<Vec<WordItem>, PError> {
     split_quotish_words(content, None)
 }
@@ -340,13 +356,36 @@ pub fn angle_words_subscript_items(content: &str) -> Result<Vec<WordItem>, PErro
 /// writes it `LiteralHashIndex(index => QuotedString(processors => <quotewords
 /// val>, ...))`. Falls back to a plain literal key if the content cannot be
 /// tokenised as quote-words.
-pub fn spelled_subscript_index_expr(content: &str, delimiter: char) -> Expr {
+pub fn spelled_subscript_index_expr(content: &str, delimiter: char) -> Result<Expr, PError> {
     match angle_words_subscript_items(content) {
-        Ok(items) => {
-            crate::rakuast::word_list_expr(items, true, quotewords_source(content, Some(delimiter)))
-        }
-        Err(_) => Expr::Literal(crate::ast::Literal::str(content.to_string())),
+        Ok(items) => Ok(crate::rakuast::word_list_expr(
+            items,
+            true,
+            quotewords_source(content, Some(delimiter)),
+        )),
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(Expr::Literal(crate::ast::Literal::str(content.to_string()))),
     }
+}
+
+/// `rest` starts, inside a word list, with a quote that nothing closes.
+pub fn unclosed_word_quote(rest: &str) -> PError {
+    let (kind, close) = match rest.chars().next() {
+        Some('"') => ("double", '"'),
+        Some('\'') => ("single", '\''),
+        Some('\u{201C}' | '\u{201D}' | '\u{201E}') => ("curly double", '\u{201D}'),
+        Some('\u{2018}' | '\u{2019}' | '\u{201A}') => ("curly single", '\u{2019}'),
+        _ => ("corner", '\u{FF63}'),
+    };
+    let final_ = if close == '\'' {
+        "\"'\"".to_string()
+    } else {
+        format!("'{close}'")
+    };
+    PError::fatal_at(
+        format!("Unable to parse expression in {kind} quotes; couldn't find final {final_}"),
+        rest,
+    )
 }
 
 /// `delims` is the list's own `(open, close)` pair when known: a nested copy of
@@ -369,6 +408,9 @@ fn split_quotish_words(
             continue;
         }
         let word_len = find_quotish_word_end(rest, delims);
+        if word_len == 0 {
+            return Err(unclosed_word_quote(rest));
+        }
         let (word, r) = rest.split_at(word_len);
         // `:<a b>` inside the quote words is that quote-word list: the colon only
         // separates it from what precedes.
@@ -550,7 +592,16 @@ fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>) -> usize {
     if let Some(len) = colonpair_word_len(input) {
         return len;
     }
+    let mut escaped = false;
     for (idx, c) in input.char_indices() {
+        // `«\"»`, `«a \# b»`: an escaped character is text of the word.
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        if c == '\\' {
+            escaped = !input[idx + 1..].starts_with(|c: char| c.is_whitespace());
+            continue;
+        }
         if idx > 0 && c == ':' && colonpair_word_len(&input[idx..]).is_some() {
             return idx;
         }

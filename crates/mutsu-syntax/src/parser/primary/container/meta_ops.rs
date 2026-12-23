@@ -170,7 +170,14 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
         seeds.push(item);
         rest = r2;
     };
-    let built = build_sequence_from_seeds(op_input, seeds.clone());
+    let built = build_sequence_from_seeds(op_input, seeds.clone()).map(|(rest, sequence)| {
+        // `f(1 ... 5,)`: a trailing comma ends the list.
+        let after_comma = rest.trim_start().strip_prefix(',').map(str::trim_start);
+        match after_comma {
+            Some(after) if after.starts_with([')', ']']) => (after, sequence),
+            _ => (rest, sequence),
+        }
+    });
     // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
     // parser's waypoint chain (#22962).
     if seeds.len() == 1
@@ -193,7 +200,7 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
 /// the sequence operator. Parses the endpoint and any extra endpoint items
 /// (`a ... limit, extra`), stopping at the natural argument boundary. Unlike
 /// [`try_parse_sequence_in_paren`] it does NOT require a closing paren.
-fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResult<'_, Expr> {
+pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResult<'_, Expr> {
     // `is_left_excl` marks the `^...` / `^...^` forms, which produce the same
     // series as `...` / `...^` but drop the first element (wrapped in `.skip(1)`
     // below). Check the longer `^...^` prefix before `^...`, and `...^` before `...`.
@@ -317,7 +324,14 @@ fn bare_block_body(expr: &Expr) -> Option<Vec<Stmt>> {
 
 /// Try to parse an inline statement modifier inside parenthesized expression.
 /// Handles: ($_ with data), (expr if cond), (expr for list), etc.
-pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a, Expr>> {
+///
+/// `statement` builds the modified expression, asked for only when a modifier
+/// keyword is there: a list asks before every element, and a copy of the list
+/// each time made a long one quadratic (#23182).
+pub fn try_inline_modifier(
+    input: &str,
+    statement: impl FnOnce() -> Expr,
+) -> Option<PResult<'_, Expr>> {
     use crate::parser::stmt::modifier::{
         is_stmt_modifier_after_trailing_comma, parse_statement_modifier,
     };
@@ -334,6 +348,7 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
     // Under `if` / `unless` / `given` / `with` / `without` / `when` rakudo
     // leaves a block in expression position uncalled -- `({ 42 } if 1)` is the
     // Block itself -- so it stays a term there.
+    let expr = statement();
     let runs_block = keyword("for", input).is_some()
         || keyword("while", input).is_some()
         || keyword("until", input).is_some();
@@ -367,6 +382,12 @@ pub fn try_inline_modifier<'a>(input: &'a str, expr: Expr) -> Option<PResult<'a,
             }
             rest = r2;
             modified_stmt = next_stmt;
+        }
+        // The modifier reads the statement's `;`: leave it, the caller decides
+        // whether it separates the statements of a semilist.
+        let consumed = input[..input.len() - rest.len()].trim_end();
+        if consumed.ends_with(';') {
+            rest = &input[consumed.len() - 1..];
         }
         Ok((rest, Expr::DoStmt(Box::new(modified_stmt))))
     })();

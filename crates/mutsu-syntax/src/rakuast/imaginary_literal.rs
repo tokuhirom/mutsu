@@ -13,6 +13,12 @@ use crate::rakuast::Item;
 /// with an exponent, a `NumLiteral` (`3e2` is `300e0`), as rakudo keeps it.
 // Cost: O(t), t = length of the text.
 pub(super) fn spelled(text: &str) -> Result<RakuAstNode, ParseFailure> {
+    let mut chars = text.chars();
+    if let (Some(numeral), None) = (chars.next(), chars.next())
+        && !numeral.is_ascii()
+    {
+        return numeral_node(numeral).map(apply_imaginary);
+    }
     let (class, value) = if text.contains(['e', 'E']) {
         let n: f64 = text
             .parse()
@@ -34,6 +40,24 @@ pub(super) fn spelled(text: &str) -> Result<RakuAstNode, ParseFailure> {
         class,
         fields: vec![leaf_field(None, value)],
     }))
+}
+
+/// The literal of a numeral written as one character (`½`, `Ⅷ`).
+// Cost: O(1).
+fn numeral_node(numeral: char) -> Result<RakuAstNode, ParseFailure> {
+    let (class, value) = if let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(numeral) {
+        let rat = crate::ast::Literal::rat(n, d);
+        (RakuAstClass::RatLiteral, Item::from(rat))
+    } else if let Some(n) = crate::ucd::numeric::unicode_numeric_int_value(numeral) {
+        (RakuAstClass::IntLiteral, Item::int(n))
+    } else {
+        return Err(unsupported("imaginary literal with an unreadable number"));
+    };
+    Ok(RakuAstNode {
+        origin: Default::default(),
+        class,
+        fields: vec![leaf_field(None, value)],
+    })
 }
 
 /// `ApplyPostfix(<number>, Postfix("i"))` for an imaginary literal of

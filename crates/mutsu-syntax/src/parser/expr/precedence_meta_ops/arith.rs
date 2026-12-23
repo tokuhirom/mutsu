@@ -59,6 +59,7 @@ pub fn classify_base_op(op: &str) -> OpPrecedence {
     let mut s = op;
     while let Some(rest) = s
         .strip_prefix('R')
+        .or_else(|| s.strip_prefix("!R"))
         .or_else(|| s.strip_prefix('Z'))
         .or_else(|| s.strip_prefix('X'))
     {
@@ -519,7 +520,13 @@ fn autoincrement_expr(
             }
         }
         // Recurse to allow nested ++/-- (e.g. ++++$x)
-        let (rest, expr) = autoincrement_expr(rest, base_parser)?;
+        let (rest, expr) = match parse_prefix_unary_op(rest) {
+            // `---$a` is `--(-$a)`, which fails when it runs, as in rakudo.
+            Some((op, _)) if !matches!(op, PrefixUnaryOp::PreInc | PrefixUnaryOp::PreDec) => {
+                prefix_expr(rest)?
+            }
+            _ => autoincrement_expr(rest, base_parser)?,
+        };
         if matches!(
             expr,
             Expr::PostfixOp {
