@@ -4426,6 +4426,10 @@ impl Compiler {
             || is_proto_method_term
             // An accessor call checks its own argument.
             || name.starts_with("&.")
+            // A stash entry (`OUR::<&f> := 42`) holds anything.
+            || name[1..]
+                .split_once("::")
+                .is_some_and(|(package, _)| crate::compile_shared::is_pseudo_package_name(package))
             || matches!(
                 rhs,
                 Expr::AnonSub { .. }

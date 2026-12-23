@@ -2,7 +2,7 @@ use Test;
 
 # A `&` variable or attribute without a type holds a Callable (#23303).
 
-plan 43;
+plan 48;
 
 my $five = 5;
 sub nothing { Nil }
@@ -91,4 +91,34 @@ throws-like { my &f := Nil }, X::TypeCheck::Binding, 'Nil';
     throws-like { $a.set($five) }, X::TypeCheck::Assignment, 'an assignment in a method';
     is $a.set({6}).(), 6, '... with a block';
     is-deeply $a.set(Nil), Callable, '... with Nil';
+}
+
+# A loop's `&` parameter is bound when the body is entered: the value that ends
+# the loop needs to be no Callable.
+{
+    my @handlers = { 1 }, { 2 };
+    my @seen;
+    while @handlers.shift -> &handler { @seen.push(handler()) }
+    is-deeply @seen, [1, 2], 'while ... -> &x ends at the Failure of an empty array';
+    my @values = 5, 0;
+    throws-like { while @values.shift -> &x { } }, X::TypeCheck::Binding, 'and refuses a true value';
+}
+
+# A stash entry is no `&` container.
+{
+    OUR::<&number> := 42;
+    is OUR::<&number>, 42, 'binding a stash entry';
+    OUR::<&other> = 43;
+    is OUR::<&other>, 43, 'assigning one';
+}
+
+# A LAST phaser with aggregates declared after `last`.
+{
+    my $found;
+    for 1..3 -> $i {
+        last if $i == 2;
+        my %h = a => $i;
+        LAST { $found = %h.raku }
+    }
+    is $found, '{}', 'an aggregate declared after `last` is empty in LAST';
 }
