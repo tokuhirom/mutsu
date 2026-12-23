@@ -6,15 +6,73 @@
 //! value"), while `@a[0] += 1`, `@a[0] .= succ` and `@a >>+=>> 1` name the
 //! value they were to modify ("Cannot modify an immutable Int (3)"). Both
 //! compile to the same store, so this table lists the stores of the second
-//! kind.
+//! kind. A step of a nested element (`@a[0][1]++`) stores the same way, and
+//! refuses as the `++` routine does: no candidate takes the bare value.
 
 use super::*;
+
+/// What a marked store does with the value it reads (three low bits of a
+/// `compound_store_sites` entry; the op index is above them).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+pub enum CompoundStore {
+    /// `OP=`, `.=`, a hyper assignment, a list assignment's element.
+    Modify,
+    PreIncrement,
+    PreDecrement,
+    PostIncrement,
+    PostDecrement,
+}
+
+impl CompoundStore {
+    const BITS: u32 = 3;
+
+    /// The step (`++`/`--`) written before or after its operand.
+    // Cost: O(1).
+    pub fn step(postfix: bool, increment: bool) -> Self {
+        match (postfix, increment) {
+            (false, true) => Self::PreIncrement,
+            (false, false) => Self::PreDecrement,
+            (true, true) => Self::PostIncrement,
+            (true, false) => Self::PostDecrement,
+        }
+    }
+
+    /// The routine a step calls, `None` for a modification.
+    // Cost: O(1).
+    pub fn step_routine(self) -> Option<&'static str> {
+        match self {
+            Self::Modify => None,
+            Self::PreIncrement => Some("prefix:<++>"),
+            Self::PreDecrement => Some("prefix:<-->"),
+            Self::PostIncrement => Some("postfix:<++>"),
+            Self::PostDecrement => Some("postfix:<-->"),
+        }
+    }
+
+    // Cost: O(1).
+    fn from_bits(bits: u32) -> Self {
+        match bits {
+            1 => Self::PreIncrement,
+            2 => Self::PreDecrement,
+            3 => Self::PostIncrement,
+            4 => Self::PostDecrement,
+            _ => Self::Modify,
+        }
+    }
+}
 
 impl CompiledCode {
     /// Whether the op at `op` is one of the element stores
     /// [`Self::mark_compound_store`] looks for.
     // Cost: O(1).
-    fn is_element_store(op: &OpCode) -> bool {
+    fn is_element_store(&self, op: &OpCode) -> bool {
+        if let OpCode::CallFunc { name_idx, .. } = op {
+            // The store through a method's result (`$o.list[0] += 1`).
+            return self.constants[*name_idx as usize]
+                .as_str()
+                .is_some_and(|name| name == mutsu_syntax::lvalue_call::INDEX_ASSIGN_METHOD);
+        }
         matches!(
             op,
             OpCode::IndexAssignExprNamed { .. }
@@ -29,9 +87,15 @@ impl CompiledCode {
     /// read-modify-write. The stores of the operands come before it.
     // Cost: O(k), k = ops emitted since `start`.
     pub fn mark_compound_store(&mut self, start: usize) {
+        self.mark_store(start, CompoundStore::Modify);
+    }
+
+    /// [`Self::mark_compound_store`] for a store that does `kind`.
+    // Cost: O(k), k = ops emitted since `start`.
+    pub fn mark_store(&mut self, start: usize, kind: CompoundStore) {
         let ops = self.ops.get(start..).unwrap_or(&[]);
-        if let Some(at) = ops.iter().rposition(Self::is_element_store) {
-            self.note_compound_op(start + at);
+        if let Some(at) = ops.iter().rposition(|op| self.is_element_store(op)) {
+            self.note_store(start + at, kind);
         }
     }
 
@@ -51,17 +115,29 @@ impl CompiledCode {
     /// Mark the op at `ip` as writing the value it was given to modify.
     // Cost: O(1) amortized when sites are marked in op order.
     pub fn note_compound_op(&mut self, ip: usize) {
+        self.note_store(ip, CompoundStore::Modify);
+    }
+
+    // Cost: O(1) amortized when sites are marked in op order.
+    fn note_store(&mut self, ip: usize, kind: CompoundStore) {
         let ip = ip as u32;
-        if let Err(at) = self.compound_store_sites.binary_search(&ip) {
-            self.compound_store_sites.insert(at, ip);
+        if let Err(at) = self.compound_store_index(ip) {
+            self.compound_store_sites
+                .insert(at, ip << CompoundStore::BITS | kind as u32);
         }
     }
 
-    /// Whether the op at `ip` is a marked read-modify-write.
     // Cost: O(log s), s = marked sites in the chunk.
-    pub fn is_compound_store(&self, ip: usize) -> bool {
+    fn compound_store_index(&self, ip: u32) -> Result<usize, usize> {
         self.compound_store_sites
-            .binary_search(&(ip as u32))
-            .is_ok()
+            .binary_search_by_key(&ip, |site| site >> CompoundStore::BITS)
+    }
+
+    /// What the op at `ip` does with the value it modifies, when it is marked.
+    // Cost: O(log s), s = marked sites in the chunk.
+    pub fn compound_store_at(&self, ip: usize) -> Option<CompoundStore> {
+        let at = self.compound_store_index(ip as u32).ok()?;
+        let bits = self.compound_store_sites[at] & ((1 << CompoundStore::BITS) - 1);
+        Some(CompoundStore::from_bits(bits))
     }
 }

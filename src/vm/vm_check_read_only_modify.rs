@@ -52,6 +52,15 @@ impl Interpreter {
     ) -> Option<RuntimeError> {
         let sym = code.const_sym(name_idx);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        // `$_ += 1` on a bare topic is refused as `$_ = 1` is.
+        if name == "_" {
+            return match self.env().get(name)?.deref_container().view() {
+                ValueView::Package(class) => Some(RuntimeError::assign_requires_concrete_object(
+                    class.as_str(),
+                )),
+                _ => None,
+            };
+        }
         let slots = code.local_slots_of(sym);
         let decision = match slots {
             [] => self.free_var_nonlocal_decision(name, sym),

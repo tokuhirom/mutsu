@@ -155,6 +155,9 @@ pub struct RuntimeErrorCold {
     /// routine (`OpCode::Fail`): it returns from that routine, so a CATCH
     /// between the two lets it through (`vm_try_catch_ops`).
     pub fail_in_routine_body: bool,
+    /// The value of the element an element store refused to replace. A
+    /// read-modify-write names it instead of its list (#23183).
+    pub refused_element: Option<Value>,
     /// The error was thrown by a downstream tap callback while an `emit` was
     /// delivering to it (`runtime::supply_emit_frame::emit_to_supply`). It
     /// belongs to the consumer, not to the `supply` block that emitted: the
@@ -448,6 +451,17 @@ impl RuntimeError {
     }
     pub fn set_return_target_callable_id(&mut self, v: Option<u64>) {
         self.cold_mut().return_target_callable_id = v;
+    }
+    /// This refusal of an element store, recording the element's value.
+    // Cost: O(1).
+    pub fn refusing(mut self, held: Value) -> Self {
+        self.cold_mut().refused_element = Some(held);
+        self
+    }
+    /// See `RuntimeErrorCold::refused_element`.
+    // Cost: O(1).
+    pub fn take_refused_element(&mut self) -> Option<Value> {
+        self.cold.as_mut().and_then(|c| c.refused_element.take())
     }
     pub fn set_fail_in_routine_body(&mut self) {
         self.cold_mut().fail_in_routine_body = true;

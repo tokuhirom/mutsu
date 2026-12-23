@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
@@ -499,6 +500,20 @@ impl Interpreter {
         } else {
             idx_val
         };
+        // A bare value of a List, a Map or a Range has no container to step
+        // (#23183).
+        if let Some(held) = container
+            .as_ref()
+            .and_then(|c| self.immutable_container_element(c, &idx_val, is_positional))
+        {
+            let op = CompoundStore::step(!return_new, increment).step_routine();
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                    op.unwrap_or_default(),
+                    Some(&held),
+                ),
+            );
+        }
         // An element `:=`-bound to a bare value has no container for `++` to
         // write: Raku's rw-only `postfix:<++>` candidates all reject it (#10984).
         if crate::vm::vm_var_index_tracking::element_has_no_container(container.as_ref(), &idx_val)
@@ -512,14 +527,12 @@ impl Interpreter {
                 .and_then(|c| Self::existing_element_container(c, &idx_val, is_positional))
                 .unwrap_or(Value::NIL)
                 .deref_container();
-            let op = match (return_new, increment) {
-                (true, true) => "prefix:<++>",
-                (true, false) => "prefix:<-->",
-                (false, true) => "postfix:<++>",
-                (false, false) => "postfix:<-->",
-            };
+            let op = CompoundStore::step(!return_new, increment).step_routine();
             return Err(
-                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(op, Some(&current)),
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                    op.unwrap_or_default(),
+                    Some(&current),
+                ),
             );
         }
         // A QuantHash `.values` weight cell held in a list: the step is a

@@ -158,7 +158,7 @@ impl Interpreter {
         val: Value,
     ) -> Result<Value, RuntimeError> {
         if cell.is_readonly() {
-            return Err(self.refuse_element_store(cell.load()));
+            return Err(Self::refuse_element_store(cell.load()));
         }
         let val = if val.is_nil() {
             self.cell_nil_reset_value(cell)
