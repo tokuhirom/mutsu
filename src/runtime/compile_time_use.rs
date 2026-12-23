@@ -216,7 +216,12 @@ impl Interpreter {
             // A module the chain cannot find now may still be found when the
             // unit runs (a `use lib` the parser could not fold, a repository a
             // BEGIN registers): the in-position `use` loads it, or reports it.
-            Err(err) if err.is_unsatisfied_dependency() => LoadOutcome::NotTaken,
+            // One that was found but misses a dependency has declared things
+            // already, so a second failure is reported as this one (#23205).
+            Err(err) if err.is_unsatisfied_dependency() => {
+                self.module.note_failed_preload(module, &err);
+                LoadOutcome::NotTaken
+            }
             Err(err) => LoadOutcome::Failed(self.use_error_as_compile_time(err).into()),
         }
     }

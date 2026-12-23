@@ -671,6 +671,23 @@ impl RuntimeError {
         false
     }
 
+    /// Whether this error says that `module` itself could not be found, as
+    /// opposed to a module it depends on.
+    // Cost: O(n), n = length of the module name.
+    pub fn is_missing_module(&self, module: &str) -> bool {
+        self.is_unsatisfied_dependency()
+            && self
+                .exception
+                .as_ref()
+                .is_some_and(|exception| match exception.view() {
+                    ValueView::Instance { attributes, .. } => attributes
+                        .as_map()
+                        .get("specification")
+                        .is_some_and(|spec| spec.to_string_value() == module),
+                    _ => false,
+                })
+    }
+
     /// Check if this error represents a method-not-found error.
     pub fn is_method_not_found(&self) -> bool {
         if let Some(ref ex) = self.exception
