@@ -170,9 +170,9 @@ pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
                 // `Map` uses HashData internally but `%` initialization is
                 // Hash.STORE into the attribute's own plain Hash. Keep the
                 // entries and discard Map's immutable container tag.
-                Value::hash(hash.map.clone())
+                Value::hash(hash.map.clone()).own_element_containers()
             }
-            ValueView::Hash(_) => val.clone().with_hash_itemized(false),
+            ValueView::Hash(_) => val.clone().with_hash_itemized(false).own_element_containers(),
             ValueView::Pair(k, v) => {
                 // A single Pair coerces to a one-element hash
                 let mut map = ValueMap::default();

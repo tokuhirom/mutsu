@@ -27,7 +27,11 @@ impl Interpreter {
         let Some(cf) = def.compiled_fn() else {
             return Ok(false);
         };
-        if def.deprecated_message.is_some() || def.is_test_assertion || self.stack.len() < arity {
+        if def.deprecated_message.is_some()
+            || def.is_test_assertion
+            || self.stack.len() < arity
+            || crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(cf)
+        {
             return Ok(false);
         }
         // The light binder reads no rw-source slots, so the site is asked only
