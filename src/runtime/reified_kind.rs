@@ -9,6 +9,33 @@
 use super::*;
 use crate::value::ReifiedKind;
 
+/// The methods of `Any` that read `self.list`. An `IterationBuffer` is not
+/// `Iterable`, so that list holds the buffer as its one item; the methods that
+/// read `self.iterator` (`map`, `head`, `sort`, ...) see its elements.
+const VIA_LIST: &[&str] = &[
+    "list",
+    "cache",
+    "eager",
+    "flat",
+    "Array",
+    "reduce",
+    "produce",
+    "reverse",
+    "pairs",
+    "antipairs",
+    "kv",
+    "keys",
+    "values",
+    "end",
+    "invert",
+    "combinations",
+    "permutations",
+    "classify",
+    "categorize",
+    "pick",
+    "roll",
+];
+
 impl Interpreter {
 
 
@@ -37,6 +64,19 @@ impl Interpreter {
                 let id = crate::builtins::method_table::identity_where(target, &[])?
                     .map(|v| v.to_string_value());
                 return Some(id.map(|id| Value::str(format!("IterationBuffer<{id}>"))));
+            }
+            // `Any.join` renders `self.list`, whose one item is the buffer.
+            "join" => return self.iteration_buffer_view_method(target, "Str", &[]),
+            "tree" if args.is_empty() => return Some(Ok(target.clone())),
+            _ if VIA_LIST.contains(&method) => {
+                let list = Value::array(vec![Value::scalar(target.clone())]);
+                return Some(match method {
+                    "list" | "cache" | "eager" if args.is_empty() => Ok(list),
+                    "flat" if args.is_empty() => {
+                        Ok(Value::seq(vec![Value::scalar(target.clone())]))
+                    }
+                    _ => self.call_method_with_values(list, method, args.to_vec()),
+                });
             }
             _ => {}
         }
