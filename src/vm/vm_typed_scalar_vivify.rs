@@ -127,6 +127,19 @@ impl Interpreter {
         type_name: &str,
     ) -> Result<(), RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        // Only an `Any` has elements to vivify.
+        if type_name == "Mu" {
+            let op = if positional {
+                "postcircumfix:<[ ]>"
+            } else {
+                "postcircumfix:<{ }>"
+            };
+            let mut args = vec![Value::package(crate::sym!("Mu"))];
+            args.extend(index.cloned());
+            return Err(crate::runtime::undefined_numeric::routine_no_match(
+                op, &args,
+            ));
+        }
         if self.subscript_store_is_its_own(type_name, positional) {
             return Ok(());
         }
@@ -152,6 +165,20 @@ impl Interpreter {
                 err
             });
         }
+        // The name is bound to another variable's container (`$_` of a `given`,
+        // an `is rw` or sigilless parameter), whose type decides.
+        if Self::attr_twigil_base(&name).is_none() {
+            let held = match target_slot {
+                Some(slot) => self.locals.get(slot as usize).cloned(),
+                None => self.get_env_with_main_alias(&name),
+            };
+            if let Some(held) = held
+                && matches!(held.view(), ValueView::ContainerRef(cell)
+                    if crate::value::lookup_cell_constraint_unless_trivial(&cell).is_some())
+            {
+                return self.vivify_typed_cell(&held, positional, None);
+            }
+        }
         let (container, own) = self.vivified_container(type_name, positional)?;
         if !typed && !own {
             return Ok(());
@@ -163,6 +190,35 @@ impl Interpreter {
         }
         self.stack.pop();
         Ok(())
+    }
+
+    /// The receiver of `$s.push(1)` where `$s` holds the type object `target`:
+    /// an `Array` type of its own (`my Array[Int] $s`) is constructed and
+    /// assigned first. Any other type keeps the method's own vivification.
+    // Cost: O(p), p = the class's ancestors, plus the construction.
+    pub(super) fn vivify_append_receiver(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target: Value,
+    ) -> Result<Value, RuntimeError> {
+        let ValueView::Package(type_name) = target.view() else {
+            return Ok(target);
+        };
+        let type_name = type_name.resolve();
+        let base = type_name.split('[').next().unwrap_or(&type_name);
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name.starts_with(['@', '%', '&'])
+            || !self.type_object_vivifies_itself(&type_name, base, true)
+        {
+            return Ok(target);
+        }
+        self.exec_check_read_only_op(code, name_idx)?;
+        let class = Value::package(crate::symbol::Symbol::intern(&type_name));
+        let made = self.try_compiled_method_or_interpret(class, "new", Vec::new())?;
+        self.stack.push(made);
+        self.exec_assign_expr_op(code, name_idx, false)?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL).into_deref())
     }
 
     /// The same for a store that holds the variable's cell instead of its
@@ -192,9 +248,32 @@ impl Interpreter {
             self.check_vivifying_index(index)?;
         }
         let (container, _) = self.vivified_container(&type_name, positional)?;
-        let container = self.coerce_container_cell_store(&cell, container)?;
+        let container = self
+            .coerce_container_cell_store(&cell, container)?
+            .itemize_for_element_store();
         Value::store_through_cell(&cell, &container);
         Ok(())
+    }
+
+    /// The slot a deferred element (`my $r := $s<a>`) names, created with the
+    /// containers on its way; the variable at its root gets its container under
+    /// the variable's declared type.
+    // Cost: O(k), k = path length.
+    pub(super) fn entry_terminal(
+        &mut self,
+        token: &Value,
+    ) -> Result<Option<crate::value::EntryTerminal>, RuntimeError> {
+        if let ValueView::HashEntryRef {
+            root: crate::value::EntryRoot::Cell(cell),
+            path,
+            ..
+        } = token.view()
+            && let Some(first) = path.first()
+        {
+            let positional = matches!(first, crate::value::EntryStep::Index(_));
+            self.vivify_typed_cell(&Value::container_ref(cell.clone()), positional, None)?;
+        }
+        Ok(token.hash_entry_terminal())
     }
 
     /// The same for `$obj.x[0] = 1`, where the accessor of a scalar attribute

@@ -16,9 +16,17 @@
 //! `True` answer for every user-typed argument
 //! ([`Interpreter::light_nominal_args_admitted`]), both pure reads. Any other
 //! call takes the general binder, which answers it and fills what is missing.
+//!
+//! A core container type (`Positional:D $w`) and a coercion to a core scalar
+//! type (`Real() $v`) go the same way, with the argument's shape in place of
+//! the memo ([`InlineParamAdmission`]). On the named light path
+//! ([`Interpreter::light_nominal_named_args_admitted`]) the same admission
+//! covers the positionals among the named arguments and the named parameters
+//! that coerce.
 
 use super::vm_call_light::arg_binding_value;
 use super::*;
+use crate::opcode::inline_param_admission::InlineParamAdmission;
 
 /// Whether the per-site type cache may serve a check (ADR-22584 §2.8):
 /// `MUTSU_TYPE_SITE_CACHE=off` keeps every user-typed parameter on the
@@ -82,11 +90,127 @@ impl Interpreter {
             let (Some(Some(key)), Some(arg)) = (keys.get(i), args.get(i)) else {
                 return false;
             };
-            let Some(memo) = key.memo else {
-                return false;
-            };
-            self.remembered_keyed_match(&key.resolved, &arg_binding_value(arg), memo) == Some(true)
+            self.light_nominal_arg_admitted(key, arg)
         })
+    }
+
+    /// Whether `arg` is known to satisfy the parameter type `key`: by its
+    /// shape, or by the instance memo.
+    // Cost: O(1) expected.
+    #[inline]
+    fn light_nominal_arg_admitted(&self, key: &crate::opcode::ParamTypeKey, arg: &Value) -> bool {
+        let val = arg_binding_value(arg);
+        key.inline.is_some_and(|inline| inline.admits(&val))
+            || key.memo.is_some_and(|memo| {
+                self.remembered_keyed_match(&key.resolved, &val, memo) == Some(true)
+            })
+    }
+
+    /// [`Self::light_nominal_args_admitted`] for a call of the named light
+    /// path, whose arguments interleave the positionals with named ones; also
+    /// whether every value given for a coercing named parameter is already of
+    /// the target type.
+    // Cost: O(p) for a routine with neither; else O(a * (s + p)) more,
+    // a = arguments, s = the out-of-band spec's entries, p = parameters.
+    pub(super) fn light_nominal_named_args_admitted(
+        &self,
+        cf: &CompiledFunction,
+        plan: &crate::opcode::NamedCallPlan,
+        args: &[Value],
+        named_spec: Option<&crate::opcode::NamedArgsSpec>,
+    ) -> bool {
+        use crate::opcode::LightParamBind;
+        let coerces = plan
+            .params
+            .iter()
+            .any(|bind| matches!(bind, LightParamBind::Named(npb) if npb.coerces));
+        let nominal = has_nominal_params(cf);
+        if !coerces && !nominal {
+            return true;
+        }
+        // A subset declared under a core scalar's name means something else.
+        if coerces && self.types.core_scalar_name_subset {
+            return false;
+        }
+        let keys = if nominal {
+            let generation = self.types.registry_write_generation();
+            match cf.code.param_type_cache.get(generation, cf.package_sym()) {
+                Some(keys) => Some(keys),
+                None => return false,
+            }
+        } else {
+            None
+        };
+        // The value given under `key` fits every coercing parameter it names.
+        let named_ok = |key: &str, val: &Value| {
+            plan.params
+                .iter()
+                .zip(cf.param_defs.iter())
+                .all(|(bind, pd)| {
+                    let LightParamBind::Named(npb) = bind else {
+                        return true;
+                    };
+                    !npb.coerces
+                        || !(npb.match_key == key
+                            || npb.alias_keys.iter().any(|k| k == key)
+                            || npb.outer_alias_keys.iter().any(|k| k == key))
+                        || pd
+                            .type_constraint
+                            .as_deref()
+                            .and_then(InlineParamAdmission::of)
+                            .is_some_and(|inline| inline.admits(&arg_binding_value(val)))
+                })
+        };
+        let mut positionals = cf
+            .param_defs
+            .iter()
+            .enumerate()
+            .filter(|(_, pd)| !pd.named)
+            .map(|(i, _)| i);
+        args.iter().enumerate().all(|(pos, arg)| {
+            let spec_key = named_spec
+                .and_then(|s| s.entries.iter().find(|e| e.pos as usize == pos))
+                .map(|e| e.key.as_ref());
+            if let Some(key) = spec_key {
+                return named_ok(key, arg);
+            }
+            if Self::is_callsite_line_marker(arg) {
+                return true;
+            }
+            if let ValueView::Pair(key, val) = arg.unwrap_varref().view() {
+                return named_ok(key.as_str(), val);
+            }
+            // A surplus positional is the light bind's own error to raise.
+            let Some(i) = positionals.next() else {
+                return true;
+            };
+            if !matches!(
+                cf.param_fast_types.get(i),
+                Some(crate::opcode::FastParamCheck::Nominal { .. })
+            ) {
+                return true;
+            }
+            keys.as_ref()
+                .and_then(|keys| keys.get(i))
+                .and_then(Option::as_ref)
+                .is_some_and(|key| self.light_nominal_arg_admitted(key, arg))
+        })
+    }
+
+    /// The admission by shape of the resolved constraint `tc`, when it means
+    /// the core type of that name in the running scope.
+    // Cost: O(n), n = the spelling's length, plus one admission lookup and
+    // one scope lookup for a name shape can answer.
+    pub(super) fn inline_param_admission(&mut self, tc: &str) -> Option<InlineParamAdmission> {
+        let inline = InlineParamAdmission::of(tc)?;
+        let base = match inline {
+            InlineParamAdmission::Identity(_) => {
+                crate::opcode::inline_param_admission::identity_coercion_base(tc)?
+            }
+            _ => tc.strip_suffix(":D").unwrap_or(tc),
+        };
+        self.core_type_names_itself(Symbol::intern(base))
+            .then_some(inline)
     }
 
     /// Check `val` against positional parameter `param_idx` of `cf`, a
@@ -110,6 +234,12 @@ impl Interpreter {
             .and_then(|keys| keys.get(param_idx))
             .and_then(Option::as_ref);
         if let Some(key) = key {
+            // A coercion's spelling is no type to match against.
+            if matches!(key.inline, Some(inline @ InlineParamAdmission::Identity(_))
+                if inline.admits(val))
+            {
+                return Ok(true);
+            }
             if let Some(memo) = key.memo
                 && self.remembered_keyed_match(&key.resolved, val, memo) == Some(true)
             {

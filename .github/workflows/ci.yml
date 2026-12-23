@@ -1059,14 +1059,14 @@ jobs:
 
       # The latest measurement of main: a PR is compared with it (and with the
       # committed baseline, whichever is larger), so unrelated layout drift
-      # does not pile up against a fixed number. Saved by main runs below.
-      - name: Restore main's footprint
+      # does not pile up against a fixed number. It is the result of the last
+      # merged PR, which measured the merge main became: main's own run is
+      # hours apart. HEAD^1 is main's side of the PR's merge ref.
+      - name: Fetch main's footprint
         if: steps.scope.outputs.run == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tmp/footprint-main.json
-          key: footprint-main-${{ github.sha }}
-          restore-keys: footprint-main-
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/footprint.py main-result HEAD^1 --out=tmp/footprint-main.json
 
       - name: Measure and compare with the baseline
         if: steps.scope.outputs.run == 'true'
@@ -1075,16 +1075,15 @@ jobs:
           python3 scripts/footprint.py check tmp/footprint-bin/mutsu \
             --main-result=tmp/footprint-main.json --out=tmp/footprint.json
 
-      - name: Record main's footprint
-        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: cp tmp/footprint.json tmp/footprint-main.json
-
-      - name: Save main's footprint
-        if: steps.scope.outputs.run == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Named by the sha the run is for, which is how `main-result` finds it
+      # once the PR has merged.
+      - name: Keep the result for the PRs that follow
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: tmp/footprint-main.json
-          key: footprint-main-${{ github.sha }}
+          name: footprint-result-${{ github.event.pull_request.head.sha || github.sha }}
+          path: tmp/footprint.json
+          retention-days: 14
 
   test:
     needs: [changes, test-check, test-suites, debug-tap, footprint]

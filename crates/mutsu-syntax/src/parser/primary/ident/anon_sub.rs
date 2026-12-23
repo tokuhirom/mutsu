@@ -7,6 +7,7 @@ pub fn invocant_param_def() -> crate::ast::ParamDef {
     crate::ast::ParamDef {
         does_target: Default::default(),
         elems_exposed: Default::default(),
+        elems_slipped: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),

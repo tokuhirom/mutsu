@@ -760,7 +760,8 @@ impl Interpreter {
     /// [`Self::reify_map_grep_seq_args`] for a method that no user class
     /// declares. A constructor stores a named argument's Seq in a `$`
     /// attribute unread, as rakudo does (`E.new(v => @a.map(&f))` runs `f`
-    /// when `.v` is read, #23266), and so do `Pair.new` and `%h.push`; every
+    /// when `.v` is read, #23266), and so do `Pair.new`, `%h.push` and the
+    /// `push`/`unshift` of an array; every
     /// other method reads the elements through pure code.
     // Cost: O(1) for arguments that hold no Seq or lazy list, else as
     // `reify_map_grep_seq_args`, plus O(a * n) for a constructor, n = the
@@ -781,6 +782,26 @@ impl Interpreter {
             return Ok(());
         }
         let method = method_sym.as_str();
+        // An `Array` stores each argument of these as one element, unread; only
+        // a lone `append`/`prepend` argument is flattened.
+        let stores_whole = match method {
+            "push" | "unshift" => true,
+            "append" | "prepend" => args.len() > 1,
+            _ => false,
+        };
+        // An array captured by a closure or held in an attribute arrives in its
+        // cell.
+        if stores_whole
+            && target.with_deref(|inner| match inner.view() {
+                ValueView::Array(..) => true,
+                ValueView::Instance { attributes, .. } => {
+                    crate::runtime::instance_backing::InstanceBacking::Array.is_in(&attributes)
+                }
+                _ => false,
+            })
+        {
+            return Ok(());
+        }
         match target.view() {
             ValueView::Package(name) if method == "new" && name == crate::sym!("Pair") => Ok(()),
             ValueView::Package(class_name) if matches!(method, "new" | "bless") => {
@@ -871,12 +892,26 @@ impl Interpreter {
                 plan.attrs_fully_known.then(|| reads(&plan.class_attrs))
             }
         };
+        // `List.new` holds each positional argument as one element, and so does
+        // `Array.new` unless it is the only one.
+        let holds_positionals = {
+            let mro = self.types.class_mro(class_name.as_str());
+            let has = |name: Symbol| mro.contains(&name);
+            has(crate::sym!("List"))
+                && (!has(crate::sym!("Array"))
+                    || args
+                        .iter()
+                        .filter(|arg| !arg.is_string_pair_value())
+                        .count()
+                        > 1)
+        };
         for arg in args {
             let unread = match (&known, arg.view()) {
                 (Some(names), ValueView::Pair(key, _)) => {
                     !names.iter().any(|name| name == key.as_str())
                 }
-                _ => false,
+                (_, ValueView::Pair(..)) => false,
+                _ => holds_positionals,
             };
             if unread {
                 continue;

@@ -41,7 +41,7 @@ use crate::token_kind::TokenKind;
 /// Whether `body` (a `given`/`with` body) can read its topic from a slot alone.
 // Cost: O(n), n = AST nodes of the body.
 pub fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
-    scan_body(body, topic_readonly, false)
+    scan_body(body, topic_readonly, false, false)
 }
 
 /// Whether `body` holds to the same rules and names no `$_` at all, so a
@@ -49,15 +49,16 @@ pub fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
 /// (`$x ~~ Int:D`) is then allowed: it binds `$_` for its right side only.
 // Cost: O(n), n = AST nodes of the body.
 pub(super) fn topic_unused(body: &[Stmt]) -> bool {
-    scan_body(body, true, true)
+    scan_body(body, true, true, false)
 }
 
 // Cost: O(n), n = AST nodes of the body.
-fn scan_body(body: &[Stmt], topic_readonly: bool, unused: bool) -> bool {
+fn scan_body(body: &[Stmt], topic_readonly: bool, unused: bool, element: bool) -> bool {
     let mut scan = SlotScan {
         ok: true,
         topic_readonly,
         unused,
+        element,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -73,17 +74,23 @@ struct SlotScan {
     topic_readonly: bool,
     /// The body may not name `$_` (`topic_unused`).
     unused: bool,
+    /// The topic is an element written back by name: no argument may be the
+    /// bare topic, which would write to the slot alone.
+    element: bool,
 }
 
 impl SlotScan {
     /// A read-only topic may be a bare positional argument of a named call
     /// (compiled to the slot's content), but not a method or named argument.
     fn method_args_ok(&self, args: &[Expr]) -> bool {
-        !self.topic_readonly || !args.iter().any(is_topic)
+        !(self.topic_readonly || self.element) || !args.iter().any(is_topic)
     }
 
     fn named_args_ok(&self, args: &[Expr]) -> bool {
-        !self.topic_readonly
+        if self.element && args.iter().any(is_topic) {
+            return false;
+        }
+        !(self.topic_readonly || self.element)
             || !args.iter().any(|a| match a {
                 Expr::Binary {
                     op: TokenKind::FatArrow,
@@ -100,8 +107,9 @@ impl SlotScan {
     }
 
     fn stmt_named_args_ok(&self, args: &[CallArg]) -> bool {
-        !self.topic_readonly
+        !(self.topic_readonly || self.element)
             || !args.iter().any(|a| match a {
+                CallArg::Positional(e) => self.element && is_topic(e),
                 CallArg::Named { value, .. } => value.as_ref().is_some_and(is_topic),
                 CallArg::Slip(e) => is_topic(e),
                 _ => false,
@@ -329,9 +337,15 @@ impl super::Compiler {
 
     /// The fresh `$_` slot of a slot-closed topicalizer body, or `None` when
     /// `body` keeps the env-held topic.
+    /// `element_topic`: the topic is a container's element.
     // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn alloc_topic_slot(&mut self, body: &[Stmt], topic_readonly: bool) -> Option<u32> {
-        topic_slot_closed(body, topic_readonly)
+    pub(super) fn alloc_topic_slot(
+        &mut self,
+        body: &[Stmt],
+        topic_readonly: bool,
+        element_topic: bool,
+    ) -> Option<u32> {
+        scan_body(body, topic_readonly, false, element_topic)
             .then(|| self.alloc_fresh_local(crate::symbol::wk::given_topic().as_str()))
     }
 }
