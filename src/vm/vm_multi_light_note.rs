@@ -92,7 +92,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: &crate::runtime::CallSite,
     ) {
-        if super::vm_call_eligibility::is_light_call_eligible(cf, name)
+        if super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && winner.is_some_and(|def| Self::def_binds_without_arg_sources(def))
             && self.has_multi_candidates_cached_sym(name_sym)
             && !Self::passes_unshared_container_by_name(args)
@@ -139,7 +139,7 @@ impl Interpreter {
             // so a family it never serves builds them once per call less.
             let bindable = def
                 .compiled_fn()
-                .is_none_or(|cf| super::vm_call_eligibility::is_light_call_eligible(cf, name));
+                .is_none_or(|cf| super::vm_light_named_slurpy::multi_named_light_shape(cf, name));
             if !bindable || Self::passes_unshared_container_by_name(args) {
                 return;
             }
@@ -170,7 +170,7 @@ impl Interpreter {
             None => self.otf_compile_function_def(def),
         };
         let bindable = if site.arg_kinds.named {
-            super::vm_call_eligibility::is_light_call_eligible(&cf, name)
+            super::vm_light_named_slurpy::multi_named_light_shape(&cf, name)
                 && Self::def_binds_without_arg_sources(def)
         } else {
             self.is_positional_light_call_eligible_where(

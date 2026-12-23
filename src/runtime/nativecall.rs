@@ -979,7 +979,7 @@ impl ArgOwner {
 fn resolve_arg(v: &Value) -> Value {
     // A CArray element bound to a variable (`my $fd := $carray[1]`) is an
     // `IntPosRef`-style reference; the call takes the element it addresses.
-    if let Some(element) = crate::runtime::native_pos_ref::fetch_native_pos_ref(v) {
+    if let Some(element) = crate::vm::vm_element_reference::fetch_element_ref(v) {
         return element;
     }
     match v.view() {

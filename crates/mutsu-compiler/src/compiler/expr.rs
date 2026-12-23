@@ -710,7 +710,8 @@ impl Compiler {
                         // later write through the alias still does (rakudo:
                         // `[Any, Any, Any, Any, Any, 9]`).
                         let element_ref =
-                            matches!(elem, Expr::Index { .. }) && !c.suppress_list_var_alias;
+                            matches!(elem, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+                                && !c.suppress_list_var_alias;
                         let saved_autoviv = c.scalar_bind_autovivify;
                         let saved_terminal = c.bind_terminal;
                         let saved_raw_list_elem = c.raw_list_elem_terminal;
