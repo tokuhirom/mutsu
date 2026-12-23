@@ -1163,6 +1163,8 @@ impl Compiler {
                     let i = indices[0] as usize;
                     if i < elements.len() {
                         if let Expr::Var(name) = &elements[i] {
+                            self.compile_unassigned_elements(&elements[..i]);
+                            self.compile_unassigned_elements(&elements[i + 1..]);
                             self.compile_expr(value);
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
                             self.code.emit(OpCode::AssignExpr(name_idx, false));
@@ -1175,7 +1177,9 @@ impl Compiler {
                             // the store writes through it exactly like the
                             // `Expr::Var` case above -- run the declaration
                             // (and its initializer) first for its side effect.
+                            self.compile_unassigned_elements(&elements[..i]);
                             self.compile_stmt(decl_stmt);
+                            self.compile_unassigned_elements(&elements[i + 1..]);
                             self.compile_expr(value);
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
                             self.code.emit(OpCode::AssignExpr(name_idx, false));
@@ -1220,6 +1224,19 @@ impl Compiler {
             self.code.emit(OpCode::IndexAssignGeneric {
                 is_positional: outer_positional,
             });
+        }
+    }
+
+    /// Evaluate for their effects the elements of a list literal that a
+    /// subscript store does not name: `(my $x = 1, my $y = 2)[0] = 5` still
+    /// initializes `$y`, `($x, f())[0] = 5` still calls `f`.
+    // Cost: O(n), n = nodes of `elements`.
+    fn compile_unassigned_elements(&mut self, elements: &[Expr]) {
+        for element in elements {
+            if !matches!(element, Expr::Var(_) | Expr::Literal(_)) {
+                self.compile_expr(element);
+                self.code.emit(OpCode::Pop);
+            }
         }
     }
 
@@ -1315,13 +1332,24 @@ impl Compiler {
     /// Each index maps to an element in the target ArrayLiteral.
     /// Variable elements get assigned; literal elements cause X::Assignment::RO.
     fn compile_list_slice_assign(&mut self, elements: &[Expr], indices: &[i64], value: &Expr) {
+        // The variable an element denotes: one it reads, or one it declares.
+        fn variable(element: &Expr) -> Option<&String> {
+            match element {
+                Expr::Var(name) => Some(name),
+                Expr::DoStmt(stmt) => match stmt.as_ref() {
+                    Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => Some(name),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
         // Check if all indexed elements are variables (for success path)
         // or if any is a literal (for error path — dies-ok test).
         let mut all_vars = true;
         let mut has_literal = false;
         for &i in indices {
             let i = i as usize;
-            if i < elements.len() && !matches!(&elements[i], Expr::Var(_)) {
+            if i < elements.len() && variable(&elements[i]).is_none() {
                 all_vars = false;
                 has_literal = true;
             }
@@ -1330,14 +1358,14 @@ impl Compiler {
         if all_vars {
             // Extract value elements: compile value, then assign each element
             // to the corresponding variable.
-            // First, compute the value into an array.
+            // The list is built first (its declarations and calls run), then
+            // the value is computed into an array.
+            self.compile_unassigned_elements(elements);
             self.compile_expr(value);
             // For each index, extract element and assign to var.
             for (pos, &i) in indices.iter().enumerate() {
                 let i = i as usize;
-                if i < elements.len()
-                    && let Expr::Var(name) = &elements[i]
-                {
+                if let Some(name) = elements.get(i).and_then(variable) {
                     // Dup the value array, index into it, assign to var
                     self.code.emit(OpCode::Dup);
                     let idx = self.code.add_constant(Value::int(pos as i64));

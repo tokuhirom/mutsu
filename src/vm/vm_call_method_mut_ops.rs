@@ -862,12 +862,12 @@ impl Interpreter {
         // shadowing user class, a rebound name) unwraps to the plain value —
         // identical to an untagged compile.
         let mut args = if has_varref {
-            let native_pair_new = self.constructs_native_pair(method, &target);
+            let holds_arg_containers = self.constructs_native_container_holder(method, &target);
             args.into_iter()
                 .map(|a| match a.view() {
                     ValueView::VarRef { name, value, .. } => {
                         let inner = value.clone();
-                        if native_pair_new {
+                        if holds_arg_containers {
                             let slot_hint = a.varref_slot();
                             // `box_type_objects`, exactly as the fat-arrow
                             // `MakePair` path does: an UNINITIALIZED declared

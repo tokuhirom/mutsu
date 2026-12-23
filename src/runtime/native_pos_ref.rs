@@ -44,6 +44,51 @@ impl NativeRefKind {
         }
     }
 
+    /// The kind of the elements a `Buf` class keeps.
+    // Cost: O(|class|).
+    pub(crate) fn of_buf_class(class: &str) -> Self {
+        use crate::value::ElemKind;
+        match crate::value::value_buf::elem_type(class).1 {
+            ElemKind::Int => Self::Int,
+            ElemKind::Uint => Self::UInt,
+            ElemKind::Float => Self::Num,
+        }
+    }
+
+    /// The error rakudo raises for storing `v` where this kind of native
+    /// integer is wanted, `None` for a value that is one (or for a `num`).
+    // Cost: O(1).
+    fn unbox_error(self, v: &Value) -> Option<RuntimeError> {
+        let what = match self {
+            Self::Int => "integer",
+            Self::UInt => "unsigned integer",
+            Self::Num => return None,
+        };
+        let ty = match v.view() {
+            ValueView::Nil | ValueView::Package(_) => {
+                let of = if self == Self::Int { "a native" } else { "an unsigned" };
+                let name = if v.is_nil() {
+                    "Nil".to_string()
+                } else {
+                    crate::runtime::utils::value_type_name(v).to_string()
+                };
+                return Some(RuntimeError::new(format!(
+                    "Cannot unbox a type object ({name}) to {of} int."
+                )));
+            }
+            ValueView::Str(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..) => crate::runtime::utils::value_type_name(v),
+            _ => return None,
+        };
+        Some(RuntimeError::new(format!(
+            "This type cannot unbox to a native {what}: P6opaque, {ty}"
+        )))
+    }
+
     /// The kind the typed `CArray` role `role` of `NativeCall/Types.rakumod`
     /// reads its elements as (`IntTypedCArray[int32]` is `Int`). `None` for
     /// any other role, `TypedCArray` included.
@@ -209,7 +254,14 @@ fn fetch(args: &[Value]) -> Result<Value, RuntimeError> {
 // Cost: O(1) amortized; O(i - e) when growing, i = index, e = elements.
 fn store(args: &[Value]) -> Result<Value, RuntimeError> {
     let (target, idx, kind) = parts(args.first().unwrap_or(&Value::NIL))?;
-    let val = kind.native(&args.get(1).cloned().unwrap_or(Value::NIL).deref_container());
+    let val = args.get(1).cloned().unwrap_or(Value::NIL).deref_container();
+    // A `Buf` element takes an integer only; a `CArray` one converts.
+    if crate::value::value_buf::buf_target(&target).is_some()
+        && let Some(error) = kind.unbox_error(&val)
+    {
+        return Err(error);
+    }
+    let val = kind.native(&val);
     crate::runtime::nqp_backing::bind_elem("bindpos", &target, idx, val, kind.zero())
 }
 
