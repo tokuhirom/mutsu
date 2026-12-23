@@ -41,4 +41,4 @@ is-deeply (1, 2 X- 3, 4), (-2, -3, -1, -2).Seq, 'X- is unchanged';
 is-deeply (<a b> X, 1, 2 X, <x y>).elems, 8, 'X, in a chain';
 is-deeply (1, 2 Z, 3, 4), ((1, 3), (2, 4)).Seq, 'Z,';
 is-deeply (1, 0 Zand 3, 4), (3, 0).Seq, 'Zand';
-is-deeply (1, 0 Xor 3, 4), (1, 1, 3, 4).Seq, 'Xor';
+is-deeply (1, 2 [RZ] 3, 4), ((3, 1), (4, 2)).Seq, '[RZ]';
