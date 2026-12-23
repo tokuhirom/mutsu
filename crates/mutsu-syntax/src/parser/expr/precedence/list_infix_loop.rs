@@ -635,7 +635,13 @@ fn parse_list_infix_loop_impl<'a>(
                     (r, Expr::ArrayLiteral(items))
                 }
             } else {
-                range_expr(r).map_err(|err| {
+                // `R=>` is as loose as item assignment (#23347).
+                let read = if meta == "R" && super::list_infix_top::is_pair_infix(&op) {
+                    item_expr(r, ExprMode::NoSequenceNoFeed)
+                } else {
+                    range_expr(r)
+                };
+                read.map_err(|err| {
                     enrich_expected_error(err, "expected expression after meta operator", r.len())
                 })?
             };

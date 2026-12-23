@@ -15,6 +15,7 @@ use super::meta_bracket::{
     BracketInfix, block_newline_terminates, op_str_to_token_kind, parse_bracket_infix_op,
     parse_meta_op,
 };
+use super::reverse_assoc::{ReverseLevel, reversed_infix};
 
 /// Try to parse a custom infix word operator at a given precedence range.
 /// Returns Some(remaining_input) if a custom infix was parsed, None otherwise.
@@ -88,6 +89,7 @@ pub(super) fn try_bracket_op_at_level(
     // Skip the list infixes (`Z`, `X`, `RZ+`) — they need list-infix comma handling
     if let Some((meta, op, len)) = parse_meta_op(input)
         && !crate::rakuast::list_infix::is_list_infix_meta(&meta, &op)
+        && meta != "R"
     {
         let full_op = format!("{}{}", meta, op);
         if std::mem::discriminant(&classify_base_op(&full_op)) == std::mem::discriminant(level) {
@@ -107,7 +109,7 @@ pub(super) fn try_bracket_op_at_level(
                 }
             }
             BracketInfix::MetaOp(meta, op, len)
-                if !crate::rakuast::list_infix::is_list_infix_meta(meta, op) =>
+                if meta != "R" && !crate::rakuast::list_infix::is_list_infix_meta(meta, op) =>
             {
                 let full_op = format!("{}{}", meta, op);
                 if std::mem::discriminant(&classify_base_op(&full_op))
@@ -224,25 +226,24 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                 continue;
             }
         }
-        if let Some((_, meta, op_name)) = parse_meta_compound_assign_op(r)
+        if let Some((_, meta, _)) = parse_meta_compound_assign_op(r)
             && meta == "R"
-            && matches!(classify_base_op(&op_name), OpPrecedence::Additive)
         {
             break;
         }
-        // Try bracket meta-op at additive level: R[+], R[-], [R+], [R-], etc.
         // `R-` / `R/`: right-associative, binding the nearest left operand
         // (#18907).
-        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive)
-            && meta == "R"
-        {
-            let (r, _) = ws(&r[len..])?;
-            let (r, right) =
-                super::reverse_assoc::right_chain(r, &OpPrecedence::Additive, multiplicative_expr)?;
-            left = super::reverse_assoc::attach(left, built_here_before, op, right);
-            rest = r;
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::Additive,
+            &multiplicative_expr,
+        )? {
+            rest = new_rest;
             continue;
         }
+        // Try bracket infix at this level: [+], [*], etc.
         if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive) {
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -424,28 +425,24 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 continue;
             }
         }
-        if let Some((_, meta, op_name)) = parse_meta_compound_assign_op(r)
+        if let Some((_, meta, _)) = parse_meta_compound_assign_op(r)
             && meta == "R"
-            && matches!(classify_base_op(&op_name), OpPrecedence::Multiplicative)
         {
             break;
         }
-        // Try bracket meta-op at multiplicative level: R[*], R[/], [R*], [R/], etc.
         // `R-` / `R/`: right-associative, binding the nearest left operand
         // (#18907).
-        if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Multiplicative)
-            && meta == "R"
-        {
-            let (r, _) = ws(&r[len..])?;
-            let (r, right) = super::reverse_assoc::right_chain(
-                r,
-                &OpPrecedence::Multiplicative,
-                prefix_expr_with_ws_dot,
-            )?;
-            left = super::reverse_assoc::attach(left, built_here_before, op, right);
-            rest = r;
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::Multiplicative,
+            &prefix_expr_with_ws_dot,
+        )? {
+            rest = new_rest;
             continue;
         }
+        // Try bracket infix at this level: [+], [*], etc.
         if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Multiplicative) {
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -665,6 +662,13 @@ fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a,
             };
             base_is_own_chain = false;
             rest = r;
+            continue;
+        }
+        if let Some(new_rest) =
+            reversed_infix(r, &mut base, false, ReverseLevel::Power, &prefix_expr)?
+        {
+            rest = new_rest;
+            base_is_own_chain = false;
             continue;
         }
         // Leave the compound-assignment form `**=` for the assignment parser so
