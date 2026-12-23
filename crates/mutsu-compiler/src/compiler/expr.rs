@@ -1864,6 +1864,7 @@ impl Compiler {
             Expr::IndexBindValue(rhs) => {
                 // The VM takes the bound value and its source variables; the
                 // sources derive from the RHS.
+                let rhs = rhs.peel_parens();
                 self.compile_call_arg(rhs);
                 self.emit_index_bind_sources(rhs);
                 self.code.emit(OpCode::IndexBindValue);

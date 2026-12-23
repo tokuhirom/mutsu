@@ -934,8 +934,8 @@ impl Compiler {
     }
 
     /// The declaration inside the bind source of `$target := my $z = ...`,
-    /// with the variable it declares, when both names are plain scalar
-    /// lexicals. Such a bind aliases `$target` to `$z`'s container, so the
+    /// with the variable it declares, when the declared name is a plain scalar
+    /// lexical and the target one or a `$` attribute. Such a bind aliases `$target` to `$z`'s container, so the
     /// caller compiles the declaration and then binds `$z` as a variable
     /// (#9308).
     pub(super) fn scalar_decl_bind_source<'a>(
@@ -948,8 +948,10 @@ impl Compiler {
         let Stmt::VarDecl { name, .. } = stmt.as_ref() else {
             return None;
         };
-        (Self::is_plain_lexical_name(target) && Self::is_plain_lexical_name(name))
-            .then_some((stmt.as_ref(), name.as_str()))
+        ((Self::is_plain_lexical_name(target) || crate::value::attr_twigil_base(target).is_some())
+            && !target.starts_with(['@', '%', '&'])
+            && Self::is_plain_lexical_name(name))
+        .then_some((stmt.as_ref(), name.as_str()))
     }
 
     pub(super) fn next_tmp_name(&mut self, prefix: &str) -> String {

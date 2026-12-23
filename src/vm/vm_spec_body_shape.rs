@@ -72,12 +72,17 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrEq(_)
         | SOp::Index
         | SOp::IndexKey
         | SOp::IndexRecv(_)
         | SOp::ExistsKey(_) => (2, 1),
+        SOp::CallSub { arity, .. } | SOp::CallPure { arity, .. } => (usize::from(arity), 1),
+        SOp::ValueArg(_) => (1, 1),
+        SOp::WhileStart(_) => (0, 0),
+        SOp::WhileTest(_) => (1, 0),
         SOp::Call { arity, .. } | SOp::CallValue { arity, .. } | SOp::New { arity, .. } => {
             (usize::from(arity) + 1, 1)
         }

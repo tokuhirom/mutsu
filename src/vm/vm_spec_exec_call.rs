@@ -153,7 +153,7 @@ impl Interpreter {
             return Some(v);
         }
         let (bare, is_private, _) = body.local_attr_key(idx)?;
-        let plan = run.plan.def.frame_plan(run.plan.owner, run.cc);
+        let plan = run.target.def.frame_plan(run.target.owner, run.cc);
         let keys = match plan.locals.get(idx)? {
             LocalInit::AttrPrivate { qualified, bare } => [*qualified, *bare],
             // An aggregate stored under another key (its sigil's, or its
