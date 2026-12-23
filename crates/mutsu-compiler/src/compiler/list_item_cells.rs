@@ -32,8 +32,15 @@ const CELL_LIST: &str = "__mutsu_array_cell_list";
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
+    link_source(iterable, false)
+}
+
+/// [`containers_source`]; `inner` when another method of the chain takes the
+/// list.
+// Cost: O(n), n = AST nodes of `iterable`.
+fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
     match iterable {
-        Expr::Grouped(inner) => Some(Expr::Grouped(Box::new(containers_source(inner)?))),
+        Expr::Grouped(list) => Some(Expr::Grouped(Box::new(link_source(list, inner)?))),
         Expr::MethodCall {
             target,
             name,
@@ -53,22 +60,22 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
                 return None;
             }
             check_root(target)?;
-            // An Array's `.List` holds the values.
-            if method == "List" && is_array_itself(target) {
+            // An Array's `.List` holds the values, and its `.list`, `.eager`
+            // and `.cache` are the Array itself, not a list of its elements.
+            if matches!(method, "List" | "list" | "eager" | "cache") && is_array_itself(target) {
                 return None;
             }
-            let new_target = match target.peel_parens() {
+            let new_target = if is_array_itself(target) {
                 // The other rows already read the containers of a variable.
                 // These do so only for a caller that asks for them, which the
                 // next method of a chain does not.
-                Expr::ArrayVar(_) => (takes_values(method)
-                    || matches!(method, "list" | "eager" | "cache" | "reverse" | "sort"))
-                .then(|| {
+                (takes_values(method) || matches!(method, "reverse" | "sort")).then(|| {
                     // A Seq is not rotated in place of its Array: a List is.
                     let helper = if method == "rotate" { CELL_LIST } else { CELLS };
-                    call_helper(helper, (**target).clone())
-                }),
-                _ => containers_source(target),
+                    call_helper(helper, array_behind(target).clone())
+                })
+            } else {
+                link_source(target, true)
             };
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
@@ -89,7 +96,7 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
             };
             // The next method of the chain takes the values of a rotated List,
             // and the containers of the `.values` of one.
-            Some(if method == "rotate" {
+            Some(if inner && method == "rotate" {
                 call_helper(CELL_LIST, call)
             } else {
                 call
@@ -293,13 +300,19 @@ pub(super) fn writes_element_of(body: &[Stmt], name: &str) -> bool {
 /// their invocant (`@a.list`).
 // Cost: O(n), n = methods of the chain.
 fn is_array_itself(expr: &Expr) -> bool {
+    matches!(array_behind(expr), Expr::ArrayVar(_))
+}
+
+/// `expr` without the methods that answer an Array itself: `@a` of `@a.list`.
+// Cost: O(n), n = methods of the chain.
+fn array_behind(expr: &Expr) -> &Expr {
     let mut expr = expr.peel_parens();
     while let Expr::MethodCall { target, name, .. } = expr
         && matches!(name.as_str(), "list" | "eager" | "cache")
     {
         expr = target.peel_parens();
     }
-    matches!(expr, Expr::ArrayVar(_))
+    expr
 }
 
 /// The methods whose row hands on the containers of the items it gets.
@@ -336,7 +349,7 @@ fn call_helper(name: &str, list: Expr) -> Expr {
 // Cost: O(n), n = AST nodes of `list`.
 fn containers_arg(list: &Expr) -> Option<Expr> {
     match list {
-        Expr::ArrayVar(_) => Some(call_helper(CELLS, list.clone())),
+        _ if is_array_itself(list) => Some(call_helper(CELLS, array_behind(list).clone())),
         _ => containers_source(list),
     }
 }
