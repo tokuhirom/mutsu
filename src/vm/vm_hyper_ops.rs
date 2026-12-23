@@ -26,12 +26,14 @@ impl Interpreter {
         //  2. The legacy `__mutsu_topic_ro__` Mixin override carried on the
         //     topic value itself.
         // A smartmatch RHS (`$x ~~ tr///`) writes through to the matched
-        // variable, so it is never blocked here.
-        if !non_destructive && !self.in_own_smartmatch_rhs() {
-            let mixin_ro = matches!(
-                target.view(),
-                ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
-            );
+        // variable, whose own mark `$_` carries for the match.
+        if !non_destructive {
+            let in_smartmatch = self.in_own_smartmatch_rhs();
+            let mixin_ro = !in_smartmatch
+                && matches!(
+                    target.view(),
+                    ValueView::Mixin(_, overrides) if overrides.contains_key("__mutsu_topic_ro__")
+                );
             if mixin_ro || self.lexicals.is_readonly("_") {
                 if !mixin_ro
                     && matches!(

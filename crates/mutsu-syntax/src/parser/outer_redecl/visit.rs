@@ -3,8 +3,9 @@
 //! in source order. Its only mutation is the `__init_sees_self` trait
 //! [`super::walk_var_decl`] adds.
 
+use super::rebind::{Rebind, param_rebinds};
 use super::{Ctx, Scope, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl};
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{AssignOp, Expr, ParamDef, ReadonlyKind, Stmt};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
 };
@@ -72,6 +73,20 @@ impl VisitMut for Ctx {
             }
             Stmt::VarDecl { .. } => walk_var_decl(stmt, true, self),
             // Writes read the binding they write to: `temp $y`, `$y = ...`.
+            Stmt::Assign {
+                name,
+                op: AssignOp::Bind,
+                ..
+            } => {
+                let key = name.clone();
+                self.check_rebind(&key);
+                self.reference_decl_name(&key);
+                walk_stmt_mut(self, stmt);
+            }
+            // The parameter of a `given`-style block, bound just before.
+            Stmt::MarkReadonly(name, ReadonlyKind::Alias) => {
+                self.note_rebind(name, false, Rebind::Parameter);
+            }
             Stmt::Assign { name, .. }
             | Stmt::Let { name, .. }
             | Stmt::TempMethodAssign { var_name: name, .. } => {
@@ -92,7 +107,11 @@ impl VisitMut for Ctx {
                 params, param_defs, ..
             } => {
                 let seeds = param_keys(params, param_defs);
-                self.scoped(seeds, |c| walk_stmt_mut(c, stmt));
+                let rebinds = param_rebinds(param_defs.iter());
+                self.scoped(seeds, |c| {
+                    c.note_params(rebinds);
+                    walk_stmt_mut(c, stmt)
+                });
             }
             // The supply is evaluated outside the block; the block's
             // parameters are its own lexicals.
@@ -105,6 +124,7 @@ impl VisitMut for Ctx {
                 self.visit_expr_mut(supply);
                 let seeds = param_keys(params, param_defs);
                 self.scoped(seeds, |c| {
+                    c.note_params(param_rebinds(param_defs.iter()));
                     for p in param_defs.iter_mut() {
                         c.visit_param_mut(p);
                     }
@@ -218,10 +238,17 @@ impl VisitMut for Ctx {
                 cond,
                 then_branch,
                 else_branch,
+                binding_var,
                 ..
             } => {
                 self.visit_expr_mut(cond);
-                self.scoped(Vec::new(), |c| c.visit_stmts_mut(then_branch));
+                let bound = binding_var.as_deref();
+                self.scoped(Vec::new(), |c| {
+                    if let Some(name) = bound {
+                        c.note_block_param(name);
+                    }
+                    c.visit_stmts_mut(then_branch)
+                });
                 // `elsif` chains are a nested `If` inside `else_branch`.
                 self.scoped(Vec::new(), |c| c.visit_stmts_mut(else_branch));
             }
@@ -231,6 +258,7 @@ impl VisitMut for Ctx {
                 param_def,
                 params,
                 params_def,
+                rw_block,
                 body,
                 ..
             } => {
@@ -239,6 +267,9 @@ impl VisitMut for Ctx {
                 let single = param.iter().chain(param_def.as_ref().as_ref().map(|d| &d.name));
                 seeds.extend(single.filter_map(|n| decl_key(n)));
                 self.scoped(seeds, |c| {
+                    if !*rw_block {
+                        c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
+                    }
                     if let Some(p) = param_def.as_mut() {
                         c.visit_param_mut(p);
                     }
@@ -262,8 +293,11 @@ impl VisitMut for Ctx {
             Expr::HeredocInterpolation(content, closes) => self.start_heredoc(content, *closes),
             Expr::ArrayVar(n) => self.reference_var('@', n),
             Expr::HashVar(n) => self.reference_var('%', n),
-            Expr::AssignExpr { name, .. } => {
+            Expr::AssignExpr { name, is_bind, .. } => {
                 let key = name.clone();
+                if *is_bind {
+                    self.check_rebind(&key);
+                }
                 self.reference_decl_name(&key);
                 walk_expr_mut(self, expr);
             }
@@ -296,11 +330,27 @@ impl VisitMut for Ctx {
                 params, param_defs, ..
             } => {
                 let seeds = param_keys(params, param_defs);
-                self.scoped(seeds, |c| walk_expr_mut(c, expr));
+                let rebinds = param_rebinds(param_defs.iter());
+                self.scoped(seeds, |c| {
+                    c.note_params(rebinds);
+                    walk_expr_mut(c, expr)
+                });
             }
-            Expr::Lambda { param, .. } => {
+            Expr::Lambda {
+                param,
+                param_sigilless,
+                ..
+            } => {
                 let seeds = decl_key(param).into_iter().collect();
-                self.scoped(seeds, |c| walk_expr_mut(c, expr));
+                let (param, sigilless) = (param.clone(), *param_sigilless);
+                self.scoped(seeds, |c| {
+                    if sigilless {
+                        c.note_rebind(&param, true, Rebind::Term);
+                    } else {
+                        c.note_block_param(&param);
+                    }
+                    walk_expr_mut(c, expr)
+                });
             }
             Expr::Try { body, catch } => {
                 self.scoped(Vec::new(), |c| c.visit_stmts_mut(body));

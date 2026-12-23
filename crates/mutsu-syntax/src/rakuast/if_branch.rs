@@ -5,7 +5,7 @@
 
 use super::pointy_bind::simple_pointy_bind;
 use crate::ast::parse_failure::ParseFailure;
-use crate::ast::{Expr, ParamDef, Stmt, WithBlockKind};
+use crate::ast::{Expr, ParamDef, ReadonlyKind, Stmt, WithBlockKind};
 use crate::token_kind::TokenKind;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -28,10 +28,10 @@ pub struct ElseClause {
 }
 
 /// Whether the branch `body` can bind its one parameter as a plain scalar of
-/// the surrounding frame instead of through the real signature binder. A body
-/// that writes the parameter needs the binder, which makes it read-only.
-// Cost: O(n), n = AST nodes of the body.
-fn is_simple_if_binding(param: &ParamDef, body: &[Stmt]) -> bool {
+/// the surrounding frame instead of through the real signature binder.
+/// [`declared_param_branch`] keeps it read-only there.
+// Cost: O(1).
+fn is_simple_if_binding(param: &ParamDef) -> bool {
     param.traits.is_empty()
         && param.shape_constraints.is_none()
         && !param.named
@@ -47,7 +47,20 @@ fn is_simple_if_binding(param: &ParamDef, body: &[Stmt]) -> bool {
         && param.sub_signature.is_none()
         && param.outer_sub_signature.is_none()
         && param.code_signature.is_none()
-        && (param.sigilless || !crate::ast::scalar_writes::writes_scalar(body, &param.name))
+}
+
+/// `body` with the plain parameter `param` declared in front from `source`,
+/// and marked read-only if the body may write it.
+// Cost: O(n), n = AST nodes of the body.
+fn declared_param_branch(param: &ParamDef, source: &Expr, body: Vec<Stmt>) -> Vec<Stmt> {
+    let mut branch = Vec::with_capacity(body.len() + 2);
+    branch.push(simple_pointy_bind(&param.name, source, param.sigilless));
+    if !param.sigilless && crate::ast::scalar_writes::writes_scalar(&body, &param.name) {
+        let name = param.name.trim_start_matches('$').to_string();
+        branch.push(Stmt::MarkReadonly(name, ReadonlyKind::Alias));
+    }
+    branch.extend(body);
+    branch
 }
 
 /// The name prefix of the hidden scalar a pointy `if` whose signature is not
@@ -108,7 +121,7 @@ fn expand_if_pointy(
     param_defs: Vec<ParamDef>,
     then_branch: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
-    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0], &then_branch) {
+    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
         // A sigilless pointy (`if EXPR -> \r { }`) is marked with a leading
         // `\` so the compiler binds the value itself (no scalar itemization)
         // and resolves the name as a bare word — see
@@ -139,6 +152,14 @@ fn expand_if_pointy(
         } else {
             p.name.clone()
         };
+        if !p.sigilless && crate::ast::scalar_writes::writes_scalar(&then_branch, &p.name) {
+            // The branch declares the parameter itself, so the read-only mark
+            // ends with the branch's own scope.
+            let source_binding = next_if_bind_arg_name();
+            let source = binding_var_read(&source_binding);
+            let branch = declared_param_branch(p, &source, then_branch);
+            return (Some(source_binding), branch);
+        }
         return (Some(name), then_branch);
     }
 
@@ -243,7 +264,7 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
     if param_defs.is_empty() {
         return else_clause.body;
     }
-    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0], &else_clause.body) {
+    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
         if param_defs[0].name.trim_start_matches('$') == "_" && !param_defs[0].sigilless {
             // `else -> $_ { }` topicalizes through `given` for the same reason
             // as the then-branch form — see `lower_if_clause_binding`.
@@ -254,14 +275,11 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
                 with_kind: None,
             }];
         }
-        let mut body = Vec::with_capacity(else_clause.body.len() + 1);
-        body.push(simple_pointy_bind(
-            &param_defs[0].name,
+        return declared_param_branch(
+            &param_defs[0],
             &binding_var_read(source_binding),
-            param_defs[0].sigilless,
-        ));
-        body.extend(else_clause.body);
-        return body;
+            else_clause.body,
+        );
     }
 
     let call_expr = Expr::CallOn {
@@ -323,9 +341,11 @@ fn lower_else_clause(
     if else_clause.binding_params.is_none() {
         return Ok(else_clause.body);
     }
-    if else_clause.binding_params.as_ref().is_some_and(|params| {
-        !(params.len() == 1 && is_simple_if_binding(&params[0], &else_clause.body))
-    }) {
+    if else_clause
+        .binding_params
+        .as_ref()
+        .is_some_and(|params| !(params.len() == 1 && is_simple_if_binding(&params[0])))
+    {
         rebind_last_clause_to_condition(clauses);
     }
     let Some(source_binding) = ensure_last_clause_binding_var(clauses) else {

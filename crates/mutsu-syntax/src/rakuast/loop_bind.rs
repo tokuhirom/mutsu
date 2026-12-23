@@ -6,7 +6,7 @@ use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
-use super::pointy_bind::simple_pointy_bind;
+use super::pointy_bind::{is_fixed_param, simple_pointy_bind};
 
 /// The one expansion of a written while/until clause (`rakuast` lowers the
 /// loop family through it).
@@ -22,15 +22,7 @@ pub fn loop_pointy_clause(
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
     if let Some(defs) = defs.as_ref().filter(|defs| match defs.as_slice() {
-        [def] => {
-            !def.sigilless
-                && def.sub_signature.is_none()
-                && !def
-                    .traits
-                    .iter()
-                    .any(|t| t == "rw" || t == "raw" || t == "copy")
-                && crate::ast::scalar_writes::writes_scalar(&body, &def.name)
-        }
+        [def] => writes_readonly_param(def, &body),
         _ => defs.len() > 1,
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
@@ -50,6 +42,36 @@ pub fn loop_pointy_clause(
         is_until,
         label,
     ))
+}
+
+/// Whether `body` may write its parameter `def`, a read-only scalar.
+// Cost: O(n), n = AST nodes of the body.
+fn writes_readonly_param(def: &ParamDef, body: &[Stmt]) -> bool {
+    !def.sigilless
+        && def.sub_signature.is_none()
+        && !def
+            .traits
+            .iter()
+            .any(|t| t == "rw" || t == "raw" || t == "copy")
+        && crate::ast::scalar_writes::writes_scalar(body, &def.name)
+}
+
+/// The parameter and body a `repeat` loop runs with: a body that may write its
+/// read-only parameter becomes a call of the pointy block on a hidden one.
+// Cost: O(n), n = AST nodes of the body.
+pub(super) fn repeat_pointy_body(
+    param: Option<String>,
+    def: Option<ParamDef>,
+    body: Vec<Stmt>,
+) -> (Option<String>, Vec<Stmt>) {
+    match def {
+        Some(def) if writes_readonly_param(&def, &body) => {
+            let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+            let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
+            (Some(tmp), body)
+        }
+        _ => (param, body),
+    }
 }
 
 fn next_call_arg() -> usize {
@@ -90,6 +112,7 @@ fn expand_loop(
     {
         let mut binds = Vec::new();
         crate::param_destructure::destructure_binds(&def.name, sub_params, &mut binds);
+        crate::param_destructure::mark_readonly_targets(sub_params, &mut binds);
         binds.append(&mut body);
         body = binds;
     }
@@ -111,6 +134,7 @@ fn expand_loop(
             Stmt::VarDecl {
                 marks: crate::ast::var_marks::VarMarks {
                     bound: true,
+                    pointy_readonly: param_def.as_ref().is_some_and(is_fixed_param),
                     ..Default::default()
                 },
                 anonymous: false,
@@ -180,6 +204,10 @@ fn expand_loop(
     let Some(param) = param_binding else {
         return stmt;
     };
+    let readonly = aggregate_tmp.is_none()
+        && param_def
+            .as_ref()
+            .is_some_and(|def| is_fixed_param(def) && !def.traits.iter().any(|t| t == "raw"));
     let declared = if let Some(tmp) = sigilless_tmp {
         vec![tmp]
     } else if let Some(tmp) = aggregate_tmp {
@@ -192,7 +220,10 @@ fn expand_loop(
         declared
             .into_iter()
             .map(|name| Stmt::VarDecl {
-                marks: Default::default(),
+                marks: crate::ast::var_marks::VarMarks {
+                    pointy_readonly: readonly,
+                    ..Default::default()
+                },
                 anonymous: false,
                 name,
                 expr: Expr::Literal(crate::ast::Literal::NIL),

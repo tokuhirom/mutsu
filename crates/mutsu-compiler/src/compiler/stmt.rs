@@ -5655,6 +5655,11 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
+                // A read-only variable refuses the new value (`temp $x = 3`).
+                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::CheckReadOnly(name_idx));
+                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
