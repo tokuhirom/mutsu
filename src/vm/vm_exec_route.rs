@@ -259,6 +259,7 @@ impl Interpreter {
             | OpCode::ClearElementSource
             | OpCode::DeleteIndexExpr(..)
             | OpCode::DeleteIndexNamed(..)
+            | OpCode::ForBufElements
             | OpCode::ForElementSource(..)
             | OpCode::HyperSlice(..)
             | OpCode::Index { .. }

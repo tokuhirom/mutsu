@@ -120,6 +120,42 @@ impl SeqBody {
         Some(std::mem::replace(&mut state.source, SeqSource::Taken))
     }
 
+    /// Steal the source of an unread `.values` view of an Array, leaving the
+    /// body `Taken`, for a `.map` / `.grep` that reads it one element at a time:
+    /// an element its callback pushes onto the Array is then reached, as with a
+    /// `.map` on the Array itself. `None` for every other body.
+    // Cost: O(1).
+    pub fn take_array_values_source(&self) -> Option<SeqSource> {
+        if !self.has_unread_pure_source() {
+            return None;
+        }
+        let mut state = self.lock_state();
+        if state.cache_requested
+            || state.retained
+            || !is_array_values(&state.source)
+            || !self.live_generation().is_empty()
+        {
+            return None;
+        }
+        self.core
+            .pure_pending
+            .store(false, std::sync::atomic::Ordering::Release);
+        Some(std::mem::replace(&mut state.source, SeqSource::Taken))
+    }
+
+    /// Whether [`SeqBody::take_array_values_source`] would answer a source.
+    // Cost: O(1).
+    pub fn has_array_values_source(&self) -> bool {
+        if !self.has_unread_pure_source() {
+            return false;
+        }
+        let state = self.lock_state();
+        !state.cache_requested
+            && !state.retained
+            && is_array_values(&state.source)
+            && self.live_generation().is_empty()
+    }
+
     /// Advance the [`SeqSource::MapGrep`] of a stream body built from
     /// [`SeqBody::take_map_grep_stream_source`]: hand it to `pull`, which
     /// advances its `pos` and returns the elements it produced plus whether
@@ -182,4 +218,17 @@ impl SeqBody {
 pub fn is_regex_comb_iterator(iterator: &Value) -> bool {
     matches!(iterator.view(), crate::value::ValueView::Instance { class_name, .. }
         if class_name == crate::sym!("RegexCombIterator"))
+}
+
+/// Whether `source` is the elements of a live Array, in order.
+// Cost: O(1).
+fn is_array_values(source: &SeqSource) -> bool {
+    use crate::value::{ListGen, PositionalMode, PureCursor};
+    matches!(
+        source,
+        SeqSource::Pure(PureCursor::List(ListGen::Positional {
+            mode: PositionalMode::Values,
+            ..
+        }))
+    )
 }

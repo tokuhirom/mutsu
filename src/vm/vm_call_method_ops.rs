@@ -719,6 +719,10 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        if want_ref && let Some(element) = self.element_reference_call(&target, method, &args) {
+            self.stack.push(element);
+            return Ok(());
+        }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
             && let Some(rendered) = self.raku_repr_with_dispatch(&target)
