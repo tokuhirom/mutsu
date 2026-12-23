@@ -139,6 +139,13 @@ impl Interpreter {
             // (their attribute traits run then, as `class C does R` runs
             // them) rather than leaving that to the first instance.
             self.ensure_type_object_mixin_class(&args[0], &args[1..])?;
+            if args.len() > 2 {
+                let roles: Vec<Value> = args[1..]
+                    .iter()
+                    .map(|role| self.types.normalize_role_type_object(role))
+                    .collect();
+                return self.eval_does_values_list_mutating(result, &roles);
+            }
             for role in &args[1..] {
                 // `role { ... }` evaluates to one candidate of its group.
                 let role = &self.types.normalize_role_type_object(role);

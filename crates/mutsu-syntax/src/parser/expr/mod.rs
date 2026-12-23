@@ -47,7 +47,10 @@ pub(in crate::parser) use postfix::postfix_expr_continue;
 pub(in crate::parser) use postfix::reject_modified_non_identifier;
 pub(in crate::parser) use postfix::without_pending_prefix;
 pub(in crate::parser) use postfix::{ParsedBracketIndex, parse_bracket_indices_inner};
-pub(in crate::parser) use postfix::{QuotedMethodName, parse_quoted_method_name};
+pub(in crate::parser) use postfix::{
+    QuotedMethodName, parse_called_quoted_method_name, quoted_method_call_follows,
+    quoted_method_needs_arguments,
+};
 pub use postfix::{atomic_elem_update, parse_dot_assign};
 use precedence::ternary;
 

@@ -1035,6 +1035,8 @@ impl Interpreter {
                 // A `but`-mixed value may carry a user `succ`/`pred` (a boxed
                 // `Pointer`): the generic step below would drop the mixin.
                 | ValueView::Mixin(..)
+                // The deferred token of a missing element: the step creates it.
+                | ValueView::HashEntryRef { .. }
         ) {
             return Ok(false);
         }

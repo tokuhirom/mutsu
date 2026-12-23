@@ -138,6 +138,24 @@ impl Interpreter {
         (v.is_inert_scalar_store_payload() && !v.is_nil()).then_some(v)
     }
 
+    /// `Some` while import chain `chain` binds no operator named by constant
+    /// `name` (`u32::MAX`: the site has no chain to ask).
+    // Cost: O(c), c = the chain's import sets.
+    pub(super) fn spec_no_infix_import(
+        &self,
+        body: &CompiledCode,
+        (chain, name): (u32, u32),
+    ) -> Option<()> {
+        if chain == u32::MAX {
+            return Some(());
+        }
+        let chain = body.lexical_import_chains.get(chain as usize)?;
+        self.module
+            .lexical_import_binding(chain, body.const_sym(name))
+            .is_none()
+            .then_some(())
+    }
+
     /// `k => $v` that a hash declaration or a `push` copies: the Pair of the
     /// key and the value, while the import chain binds no `infix:<=>>`
     /// (`chain` is `u32::MAX` without the check).
@@ -148,16 +166,7 @@ impl Interpreter {
         stack: &mut SpecStack,
         (chain, name): (u32, u32),
     ) -> Option<()> {
-        if chain != u32::MAX {
-            let chain = body.lexical_import_chains.get(chain as usize)?;
-            if self
-                .module
-                .lexical_import_binding(chain, body.const_sym(name))
-                .is_some()
-            {
-                return None;
-            }
-        }
+        self.spec_no_infix_import(body, (chain, name))?;
         let [left, right] = stack.top(2)? else {
             return None;
         };
@@ -169,26 +178,38 @@ impl Interpreter {
         stack.push(Value::value_pair(left, right))
     }
 
-    /// `my %h = e` into the body's `my` `k`: a fresh Hash of `v`, a Pair with
-    /// a `Str` key and a plain value or a plain hash, as the frame's
-    /// declaration lane stores it (`exec_set_local_decl_hash_fast`).
-    // Cost: O(1) for a Pair; O(n) for a hash of n entries.
-    pub(super) fn spec_hash_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
+    /// The name of the body's `my %h` `k`, when the frame's declaration lane
+    /// would take its store (`exec_set_local_decl_hash_fast`).
+    // Cost: O(1).
+    pub(super) fn spec_hash_decl_name<'a>(&self, run: &SpecRun<'a>, k: u8) -> Option<&'a str> {
         let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
         let name = run.body.locals.get(slot)?;
         let sym = run.body.locals_sym.get(slot).copied()?;
         let bits = run.body.env_free_decl_static(slot);
-        if bits & crate::opcode::ENV_FREE_DECL_HASH == 0
+        let refused = bits & crate::opcode::ENV_FREE_DECL_HASH == 0
             || !self.env_free_name_checks(
                 run.body,
                 name,
                 slot,
                 (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
             )
-            || (crate::symbol::maybe_env_key(sym) && self.env().contains_key_sym(sym))
-        {
-            return None;
-        }
+            || (crate::symbol::maybe_env_key(sym)
+                && if bits & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0 {
+                    self.env()
+                        .get_for(name, Some(sym))
+                        .is_some_and(Value::is_container_ref)
+                } else {
+                    self.env().contains_key_sym(sym)
+                });
+        (!refused).then_some(name.as_str())
+    }
+
+    /// `my %h = e` into the body's `my` `k`: a fresh Hash of `v`, a Pair with
+    /// a `Str` key and a plain value or a plain hash, as the frame's
+    /// declaration lane stores it (`exec_set_local_decl_hash_fast`).
+    // Cost: O(1) for a Pair; O(n) for a hash of n entries.
+    pub(super) fn spec_hash_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
+        let name = self.spec_hash_decl_name(run, k)?;
         if matches!(v.view(), ValueView::Hash(_)) {
             // `my %h = <hash>`: the entries copied, read from the snapshot
             // the frame's lane takes of a hash another thread shares.

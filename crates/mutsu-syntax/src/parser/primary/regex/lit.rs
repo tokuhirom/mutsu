@@ -1475,14 +1475,8 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         (r, None)
     };
     if (r_quote.starts_with('"') || r_quote.starts_with('\''))
-        && let Some((r, qname)) = crate::parser::expr::parse_quoted_method_name(r_quote)
+        && let Some((r, qname)) = crate::parser::expr::parse_called_quoted_method_name(r_quote)?
     {
-        if !r.starts_with('(') {
-            return Err(PError::expected_at(
-                "parenthesized arguments after quoted method name",
-                r,
-            ));
-        }
         let (r, _) = parse_char(r, '(')?;
         let (r, _) = ws(r)?;
         let (r, args) = parse_call_arg_list(r)?;

@@ -78,7 +78,10 @@ impl Interpreter {
                 let left = stack.peek(0)?.clone();
                 let kind = crate::opcode::spec_profile::observed_kind(&left);
                 if !kind_fixes_type_check(kind) {
-                    return None;
+                    // `%h.values.any ~~ T`: each element's own test.
+                    let m = self.spec_junction_type_match(body, usize::from(at), left)?;
+                    stack.set_top(Value::truth(m != negate))?;
+                    return Some(());
                 }
                 let memo = run.spec.kind_memos.get(usize::from(memo))?;
                 let matched = match memo_answer(memo, kind) {
@@ -229,5 +232,33 @@ impl Interpreter {
         };
         self.remember_scalar_type_match(&left, ty, m);
         Some(m)
+    }
+
+    /// The test of a junction of plain scalars against the bare type name on
+    /// the right side of the `SmartMatchExpr` at body op `at`.
+    // Cost: O(e), e = the junction's elements.
+    fn spec_junction_type_match(
+        &mut self,
+        body: &CompiledCode,
+        at: usize,
+        left: Value,
+    ) -> Option<bool> {
+        let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
+            return None;
+        };
+        let ValueView::Junction { values, .. } = left.view() else {
+            return None;
+        };
+        if !values.iter().all(Value::is_builtin_scalar) {
+            return None;
+        }
+        let right = self.smartmatch_rhs_type(body, at + 1, *rhs_end as usize)?;
+        let ty = right.package_symbol()?;
+        if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
+            return None;
+        }
+        self.eval_smartmatch_with_junctions_ex(left.clone(), right, false, false)
+            .ok()?
+            .as_bool()
     }
 }

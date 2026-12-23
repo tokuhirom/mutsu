@@ -490,7 +490,16 @@ pub(super) fn apply_spec_resume(
         }
     }
     for (slot, value) in resume.locals {
-        if let Some(local) = vm.locals.get_mut(slot as usize) {
+        let idx = slot as usize;
+        // A `my %h` that a later block reads by name has an env mirror, which
+        // its declaration writes (`exec_set_local_decl_hash_fast`).
+        if code.env_free_decl_static(idx) & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0
+            && matches!(value.view(), ValueView::Hash(_))
+            && let Some(name) = code.locals.get(idx)
+        {
+            vm.set_env_plain_lexical(name, code.locals_sym.get(idx).copied(), value.clone());
+        }
+        if let Some(local) = vm.locals.get_mut(idx) {
             *local = value;
         }
     }

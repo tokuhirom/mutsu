@@ -245,23 +245,6 @@ impl Compiler {
         } else {
             right
         };
-        // Special handling for `but` with a literal tuple RHS:
-        // `True but (1, "x")` compiles as multiple ButMixinTupleElem operations
-        // (one per element), generating per-element type methods with conflict
-        // checking.
-        if matches!(op, TokenKind::Ident(name) if name == "but")
-            // The tuple is written parenthesized, and the parser records that.
-            && let Expr::ArrayLiteral(elems) = right.peel_parens()
-            && elems.len() > 1
-        {
-            self.compile_expr(left);
-            for (i, elem) in elems.iter().enumerate() {
-                self.compile_expr(elem);
-                self.code.emit(OpCode::ButMixinTupleElem { first: i == 0 });
-            }
-            return;
-        }
-
         // Iteratively flatten left-recursive Binary chains for simple opcodes
         // to avoid stack overflow on deeply nested expressions like
         // "a" ~ "b" ~ "c" ~ ... (300+ operands).
@@ -270,7 +253,7 @@ impl Compiler {
             // that can be compiled with a simple opcode (no special handling).
             if let Expr::Binary { op: left_op, .. } = left
                 && left_op == op
-                && !matches!(op, TokenKind::Ident(name) if name == "does")
+                && !matches!(op, TokenKind::Ident(name) if name == "does" || name == "but")
             {
                 // Collect all operands from the left-recursive chain
                 let mut operands = Vec::new();
@@ -846,10 +829,15 @@ impl Compiler {
                 let is_bareword = matches!(left, Expr::BareWord(_));
                 if let Some(name) = var_name {
                     self.compile_expr(left);
-                    self.compile_mixin_rhs(right);
+                    let tuple = self.compile_mixin_rhs(right);
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
-                    self.code.emit(OpCode::DoesVar(name_idx, slot, is_bareword));
+                    self.code.emit(OpCode::DoesVar {
+                        name_idx,
+                        slot,
+                        is_bareword,
+                        tuple,
+                    });
                     // `my %h does R = init`: the initializer's store (the very
                     // next one) hands the role's `STORE` `:INITIALIZE`.
                     if matches!(
@@ -874,11 +862,18 @@ impl Compiler {
             let left_call = self.last_call_func_ip();
             // `but`/`does` with a role initializer (`X but R(v)`, `99 does
             // R(v)`); the `does`+variable path above does the same.
-            if matches!(op, TokenKind::Ident(name) if name == "but" || name == "does") {
-                self.compile_mixin_rhs(right);
-            } else {
-                self.compile_expr(right);
-            }
+            let opcode = match opcode {
+                OpCode::ButMixin { .. } => OpCode::ButMixin {
+                    tuple: self.compile_mixin_rhs(right),
+                },
+                OpCode::Does { .. } => OpCode::Does {
+                    tuple: self.compile_mixin_rhs(right),
+                },
+                other => {
+                    self.compile_expr(right);
+                    other
+                }
+            };
             let right_call = self.last_call_func_ip();
             if Self::reads_operand_values_only(&opcode) && native_unsigned.is_none() {
                 for ip in [left_call, right_call].into_iter().flatten() {

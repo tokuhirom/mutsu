@@ -73,6 +73,12 @@ impl ForSourceRegistration {
         })
     }
 
+    /// The address of the node the loop reads.
+    // Cost: O(1).
+    pub(super) fn node(&self) -> usize {
+        self.node.get()
+    }
+
     /// The node holding the elements the loop started with, once the node
     /// it reads was refilled wholesale since the last call.
     // Cost: O(1) unless a hand-over happened since the last call; then
@@ -141,4 +147,20 @@ pub(crate) fn hand_over_old_contents(
     let addr = crate::gc::Gc::as_ptr(node) as usize;
     let seq = HANDOVERS.fetch_add(1, Ordering::Relaxed) + 1;
     POSTED.with(|p| p.borrow_mut().push((addr, seq, detached)));
+}
+
+/// Hand a copy of `node`'s elements to the live loops and the unread Seqs
+/// reading it, for a caller about to empty the array as a whole (`undefine
+/// @a`, `@a.splice`), which gives rakudo's array new storage.
+// Cost: O(1) when no loop is running and no Seq reads `node`; else O(r + e),
+// r = registered Seqs, e = elements.
+pub(crate) fn hand_over_before_clear(node: &crate::gc::Gc<crate::value::ArrayData>) {
+    crate::value::live_lists::hand_over_copy(node);
+    if live_loops_running() && node.native_element_refusal().is_none() {
+        let copy = Value::array_with_kind(
+            crate::gc::Gc::new((**node).clone()),
+            crate::value::ArrayKind::Array,
+        );
+        hand_over_old_contents(node, copy);
+    }
 }

@@ -10,8 +10,9 @@
 //! (a multi-parameter block, a `FIRST`/`LAST` phaser, a shaped source) is
 //! pulled whole on the first iteration, which is what the loop did before.
 
+use super::vm_for_source_detach::ForSourceRegistration;
 use super::*;
-use crate::value::SeqSource;
+use crate::value::{SeqSource, live_lists};
 
 /// A `.map`/`.grep` source a `for` loop is streaming, with one slot per
 /// element pulled so the loop can resume at its current position.
@@ -25,6 +26,8 @@ pub(super) struct MapGrepStream {
     /// in this body, which a non-consuming prefix pull extends, so the List
     /// keeps every element the loop pulled. `source` is unused then.
     cached: Option<std::sync::Arc<crate::value::SeqBody>>,
+    /// Notices a wholesale assignment to the Array `source` reads (#23201).
+    live: Option<ForSourceRegistration>,
 }
 
 impl MapGrepStream {
@@ -40,14 +43,32 @@ impl MapGrepStream {
                 buf: Vec::new(),
                 source: SeqSource::Taken,
                 cached: Some(std::sync::Arc::clone(&body)),
+                live: None,
             });
         }
-        let (buf, source) = body.claim_map_grep_for_streaming()?;
+        let (buf, mut source) = body.claim_map_grep_for_streaming()?;
+        let live = live_lists::live_array(&mut source)
+            .as_ref()
+            .and_then(ForSourceRegistration::register);
         Some(Self {
             buf,
             source,
             cached: None,
+            live,
         })
+    }
+
+    /// Go on with the elements the source Array held when the loop began,
+    /// once the loop body assigned it wholesale.
+    // Cost: O(1) unless the array was assigned since the last call; see
+    // `ForSourceRegistration::take_detached`.
+    fn follow_detached_source(&mut self) {
+        if let Some(live) = &self.live {
+            let node = live.node();
+            if let Some(detached) = live.take_detached() {
+                live_lists::redirect(&mut self.source, node, &detached);
+            }
+        }
     }
 
     fn exhausted(&self) -> bool {
@@ -97,6 +118,7 @@ impl Interpreter {
             }
             return Ok(());
         }
+        stream.follow_detached_source();
         while stream.buf.len() < want && !stream.exhausted() {
             let needed = want - stream.buf.len();
             let pulled = match &stream.source {
@@ -143,6 +165,7 @@ impl Interpreter {
             stream.buf.extend(items[from..].iter().cloned());
             return Ok(stream.buf.clone());
         }
+        stream.follow_detached_source();
         if !stream.exhausted() {
             let rest = match &stream.source {
                 SeqSource::Iterator(iterator) => {

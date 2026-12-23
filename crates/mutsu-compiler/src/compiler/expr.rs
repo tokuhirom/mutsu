@@ -182,6 +182,9 @@ impl Compiler {
             // Grouped (parenthesized) expression — transparent wrapper
             Expr::Grouped(inner) => {
                 self.compile_expr(inner);
+                if !self.suppress_list_var_alias {
+                    self.mark_trailing_slip_as_cells(inner);
+                }
             }
             // Feed operator (`==>`, `<==`, `==>>`, `<<==`). Lower the deferred node
             // into its sink-call form and compile that. Nested feeds (chains) are
@@ -687,6 +690,8 @@ impl Compiler {
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
+                let slip_cells = !std::mem::take(&mut self.slip_elements_copied)
+                    && !self.suppress_list_var_alias;
                 self.with_escape(true, |c| {
                     for (elem_idx, elem) in elems.iter().enumerate() {
                         if c.compile_deferred_slip(&deferred_slips, elem_idx, elem) {
@@ -735,6 +740,9 @@ impl Compiler {
                         c.scalar_bind_autovivify = saved_autoviv;
                         c.bind_terminal = saved_terminal;
                         c.raw_list_elem_terminal = saved_raw_list_elem;
+                        if slip_cells {
+                            c.mark_trailing_slip_as_cells(elem);
+                        }
                         if let Some(callee) = rw_arg_callee.as_deref() {
                             c.maybe_promote_attr_arg_read(elem);
                             c.mark_arg_as_rw_container_candidate(callee, elem_idx as u32, elem);
@@ -797,6 +805,9 @@ impl Compiler {
                         }
                     }
                 });
+                if slip_cells {
+                    self.emit_deferred_slip_cells(&deferred_slips);
+                }
                 self.emit_deferred_slips(&deferred_slips);
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
@@ -1363,9 +1374,10 @@ impl Compiler {
                 target,
                 index,
                 is_positional,
-                ..
+                spelling,
             } => {
-                self.compile_expr_index(target, index, *is_positional);
+                let names_type = *spelling != crate::ast::IndexSpelling::DottedBareword;
+                self.compile_expr_index(target, index, *is_positional, names_type);
             }
             // Multi-dimensional indexing: @a[$x;$y;$z]
             Expr::MultiDimIndex {
@@ -1432,6 +1444,7 @@ impl Compiler {
                 expr,
                 is_bind,
             } => {
+                self.note_copied_list(name, *is_bind, expr);
                 // `($OUTER::x := $y)` stores to the binding `OUTER::` names
                 // (#10676, #10827; see `Stmt::Assign`).
                 let outer_target = self.outer_write_target(name, *is_bind);

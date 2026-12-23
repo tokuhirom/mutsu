@@ -249,6 +249,12 @@ impl Interpreter {
         {
             return None;
         }
+        let is_adverb = |arg: &Value| matches!(arg.view(), ValueView::Pair(key, _) if key == "as" || key == "into");
+        if args.iter().all(is_adverb) {
+            return Some(Err(RuntimeError::new(format!(
+                "Must specify something to {method} with, a Callable, Hash or List"
+            ))));
+        }
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.extend(args.iter().cloned());
         call_args.push(target);

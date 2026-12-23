@@ -1156,13 +1156,12 @@ impl Interpreter {
             if let Some(role) = role {
                 // Check for attribute conflicts detected during role composition
                 if let Some((attr_name, role_a, role_b)) = role.attribute_conflicts.first() {
-                    return Err(RuntimeError::new(format!(
-                        "Attribute '$!{}' conflicts in role '{}' composition: declared in both '{}' and '{}'",
+                    return Err(crate::runtime::types::attribute_conflict_error(
                         attr_name,
-                        class_name.resolve(),
+                        &class_name.resolve(),
                         role_a,
-                        role_b
-                    )));
+                        role_b,
+                    ));
                 }
                 // A plain role constructs through its one persistent pun, the
                 // `R\0pun` class `R.^pun` and `R.m` answer with (#20789), so

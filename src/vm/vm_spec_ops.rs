@@ -13,7 +13,7 @@ pub(super) const MAX_SPEC_OPS: usize = 1024;
 /// The deepest value stack a compiled body may need.
 pub(super) const MAX_SPEC_STACK: usize = 16;
 /// The most `my` scalars a body may declare.
-pub(super) const MAX_SPEC_LOCALS: usize = 8;
+pub(super) const MAX_SPEC_LOCALS: usize = 16;
 /// The most attribute stores one body buffers.
 pub(super) const MAX_SPEC_STORES: usize = 8;
 /// Consecutive bails after which a specialization stops being tried
@@ -88,9 +88,12 @@ pub(crate) struct SpecBody {
     /// The `SetVarTypeScoped` op of each typed `my` (`SpecResume`).
     pub(super) typed_decls: Box<[u16]>,
     /// Bit `k`: the body's `my` `k` is an `@` (an empty Array until stored).
-    pub(super) array_locals: u8,
+    pub(super) array_locals: u16,
     /// Bit `k`: the body's `my` `k` is a `%` (an empty Hash until stored).
-    pub(super) hash_locals: u8,
+    pub(super) hash_locals: u16,
+    /// Per named parameter bound at entry into a `my` of the run
+    /// (`vm_spec_body_hash`): the `my`'s index and the parameter's.
+    pub(super) seeds: Box<[(u8, u16)]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -382,4 +385,26 @@ pub(super) enum SOp {
     /// `my %h = e` into the body's `my` `k`: a fresh Hash of the Pairs on
     /// top of the stack.
     HashDecl(u8),
+    /// `.values` of a declared `%`, or `.flat(:hammer)` / `.any` of it, at
+    /// body op `at` (`vm_spec_body_hash`).
+    ValuesChain { at: u16, arity: u8 },
+    /// Pop a value that is no container into the `with` condition's temp `k`,
+    /// as it is.
+    TempSet(u8),
+    /// `k => v` in the list a `my %h` is declared from: the Pair (`chain` and
+    /// `name` as `PairOf`'s).
+    ListPair { chain: u32, name: u32 },
+    /// `my %h = k => v, ...` of the `n` Pairs on top of the stack into the
+    /// body's `my` `k`.
+    HashDeclList { k: u8, n: u8 },
+    /// `@a[$i]` passed to the code value this many arguments below it.
+    IndexArgCode(u8),
+    /// `%h{key} = v` (key, value) into the body's own `%` `k`.
+    HashStore(u8),
+    /// `%h{key}[$i] = v` (value, index, key) into the Array an entry of the
+    /// body's own `%` `k` holds (an effect).
+    HashRowStore(u8),
+    /// `@!a[$i] = v` (index, value) into an existing element of the
+    /// receiver's `@` attribute behind local slot `idx` (an effect).
+    AttrElemStore(u32),
 }
