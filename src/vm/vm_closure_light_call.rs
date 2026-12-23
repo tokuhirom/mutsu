@@ -145,6 +145,14 @@ impl Interpreter {
         {
             return None;
         }
+        // A light frame can't join a `start` task's chain of parkable frames
+        // (`claim_task_root`), so an `await` below it would hold the thread.
+        if !self.async_state.task_park.active.is_empty()
+            && crate::runtime::start_task::frame_can_replay(&data.param_defs, &cc)
+            && self.code_reaches_await(&cc)
+        {
+            return None;
+        }
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
         if kinds.named {
             return None;

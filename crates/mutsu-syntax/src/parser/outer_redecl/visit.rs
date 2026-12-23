@@ -5,7 +5,7 @@
 
 use super::rebind::{Rebind, param_rebinds};
 use super::{Ctx, Scope, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl};
-use crate::ast::{AssignOp, Expr, ParamDef, ReadonlyKind, Stmt};
+use crate::ast::{AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, Stmt};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
 };
@@ -24,6 +24,13 @@ impl Ctx {
         f(self);
         self.close_scope(id);
         self.scopes.pop();
+    }
+
+    /// Runs `f` inside the body of a `BEGIN`.
+    fn in_begin(&mut self, f: impl FnOnce(&mut Ctx)) {
+        let outer = std::mem::replace(&mut self.in_begin, true);
+        f(self);
+        self.in_begin = outer;
     }
 
     /// Registers a read of the variable `sigil` + `name`.
@@ -76,10 +83,17 @@ impl VisitMut for Ctx {
             Stmt::Assign {
                 name,
                 op: AssignOp::Bind,
+                expr,
                 ..
             } => {
                 let key = name.clone();
-                self.check_rebind(&key);
+                // What a `BEGIN` that already ran left in a variable is bound
+                // to it by its replay, a parameter included.
+                let replayed =
+                    self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
+                if !replayed {
+                    self.check_rebind(&key);
+                }
                 self.reference_decl_name(&key);
                 walk_stmt_mut(self, stmt);
             }
@@ -131,6 +145,10 @@ impl VisitMut for Ctx {
                     c.visit_stmts_mut(body);
                 });
             }
+            Stmt::Phaser {
+                kind: PhaserKind::Begin,
+                ..
+            } => self.in_begin(|c| c.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt))),
             // Bodies that open a new lexical scope but preserve outer
             // visibility. An attribute's default is a thunk with its own
             // scope (rakudo accepts `has $.a = $y; my $y`).
@@ -319,6 +337,10 @@ impl VisitMut for Ctx {
                 self.read_qq_text(replacement);
                 walk_expr_mut(self, expr);
             }
+            Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                ..
+            } => self.in_begin(|c| c.scoped(Vec::new(), |c| walk_expr_mut(c, expr))),
             // Body-bearing expressions open a new nested lexical scope.
             Expr::Block(_)
             | Expr::Gather(_)

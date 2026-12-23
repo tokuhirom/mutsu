@@ -1368,6 +1368,7 @@ impl Compiler {
             resume_safe,
             control_handles_take,
             is_bare_block,
+            drops_marks: false,
             traps,
             decay_failure,
         });
@@ -1615,6 +1616,17 @@ impl Compiler {
         }
         // Patch body_end and jump targets.
         self.code.patch_try_body_end(try_idx);
+        // `try STATEMENT` has no block: what it declares outlives it.
+        let blockless = traps && matches!(body, [Stmt::Expr(Expr::DoStmt(_))]);
+        if !blockless {
+            let end = self.code.ops.len();
+            let marks = !crate::op_scan_index::BlockRangeFacts::scan(&self.code, try_idx + 1, end)
+                .marked_decls
+                .is_empty();
+            if let OpCode::TryCatch { drops_marks, .. } = &mut self.code.ops[try_idx] {
+                *drops_marks = marks;
+            }
+        }
         if catch_stmts.is_some() {
             let (start, end) = match &self.code.ops[try_idx] {
                 OpCode::TryCatch {

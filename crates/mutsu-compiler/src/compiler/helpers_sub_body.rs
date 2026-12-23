@@ -1535,6 +1535,10 @@ impl Compiler {
         let kind = BodyKind {
             readonly_param: (param != "_" && !param.starts_with(['@', '%', '&', '*']))
                 .then_some(param),
+            // As in `compile_closure_body`.
+            rw_tail: true,
+            rw_tail_block: true,
+            frame_lexicals: true,
             ..BodyKind::default()
         };
         self.compile_closure_body_of_kind(&[param.to_string()], &[], body, kind)

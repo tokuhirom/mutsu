@@ -13,6 +13,7 @@ impl Interpreter {
         resume_safe: bool,
         control_handles_take: bool,
         is_bare_block: bool,
+        drops_marks: bool,
         traps: bool,
         decay_failure: bool,
         ip: &mut usize,
@@ -74,6 +75,17 @@ impl Interpreter {
         // inside this region, so the suppression state on every exit equals
         // the state on entry.
         let warn_suppression_base = self.io.warn_suppression_mark();
+        // A mark of a name the enclosing scope has readonly already stays.
+        let own_marks: Vec<Symbol> = if drops_marks {
+            code.block_range_facts(*ip, body_end as usize)
+                .marked_decls
+                .iter()
+                .copied()
+                .filter(|sym| !self.lexicals.is_readonly_sym(*sym))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let result = self.exec_try_catch_op_inner(
             code,
             catch_start,
@@ -89,6 +101,9 @@ impl Interpreter {
             compiled_fns,
         );
         self.begin_time_unwind_to(begin_time_base);
+        for sym in own_marks {
+            self.lexicals.unmark_readonly_sym(sym);
+        }
         self.io.restore_warn_suppression(warn_suppression_base);
         if traps {
             self.module.fatal_mode = saved_fatal_mode;

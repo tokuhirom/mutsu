@@ -6369,6 +6369,7 @@ impl Interpreter {
                 resume_safe,
                 control_handles_take,
                 is_bare_block,
+                drops_marks,
                 traps,
                 decay_failure,
                 ..
@@ -6384,6 +6385,7 @@ impl Interpreter {
                     *resume_safe,
                     *control_handles_take,
                     *is_bare_block,
+                    *drops_marks,
                     *traps,
                     *decay_failure,
                     ip,

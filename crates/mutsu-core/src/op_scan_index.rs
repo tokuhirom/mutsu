@@ -73,6 +73,8 @@ pub struct BlockRangeFacts {
     /// `proto`, class, role or token). A branch scope that does must take the
     /// routine registry back on exit, or the branch's `sub` outlives it.
     pub declares_routines: bool,
+    /// The names the range both declares and marks readonly.
+    pub marked_decls: Vec<Symbol>,
 }
 
 impl BlockRangeFacts {
@@ -82,8 +84,12 @@ impl BlockRangeFacts {
         let mut facts = Self::default();
         let mut rebind_context = false;
         let mut stores_topic = false;
+        let mut declared: Vec<u32> = Vec::new();
+        let mut marked: Vec<u32> = Vec::new();
         for op in ops {
             match op {
+                OpCode::SetVarDynamic { name_idx, .. } => declared.push(*name_idx),
+                OpCode::MarkVarReadonly(name_idx, ..) => marked.push(*name_idx),
                 OpCode::SetLocalDecl { slot, .. } | OpCode::DeclareOurScalar { slot, .. } => {
                     facts.owned_slots.insert(*slot as usize);
                 }
@@ -113,6 +119,14 @@ impl BlockRangeFacts {
             }
         }
         facts.binds_own_topic |= rebind_context && stores_topic;
+        for name_idx in marked {
+            let name = code.const_sym(name_idx);
+            if !facts.marked_decls.contains(&name)
+                && declared.iter().any(|&d| code.const_sym(d) == name)
+            {
+                facts.marked_decls.push(name);
+            }
+        }
         facts
     }
 }
@@ -148,6 +162,13 @@ impl OpScanIndex {
                     block_facts.insert(ip, BlockRangeFacts::scan(code, ip + 1, *end as usize));
                 }
                 OpCode::BlockLocalScope { body_end, .. } => {
+                    block_facts.insert(ip, BlockRangeFacts::scan(code, ip + 1, *body_end as usize));
+                }
+                OpCode::TryCatch {
+                    body_end,
+                    drops_marks: true,
+                    ..
+                } => {
                     block_facts.insert(ip, BlockRangeFacts::scan(code, ip + 1, *body_end as usize));
                 }
                 OpCode::Label(name_idx) => {

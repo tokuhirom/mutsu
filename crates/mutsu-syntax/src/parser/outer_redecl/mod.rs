@@ -114,6 +114,8 @@ struct Ctx {
     initializing: Vec<Initializing>,
     /// The keys whose own `where` clause is being walked, innermost last.
     declaring_where: Vec<String>,
+    /// Whether the walk is inside the body of a `BEGIN`.
+    in_begin: bool,
     /// The first offense found, if any.
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
@@ -271,6 +273,7 @@ impl UnitScan {
             line: 0,
             initializing: Vec::new(),
             declaring_where: Vec::new(),
+            in_begin: false,
             found: None,
             next_scope_id: 1,
             heredocs: Vec::new(),
