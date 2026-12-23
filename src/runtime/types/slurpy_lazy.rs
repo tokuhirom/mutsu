@@ -23,6 +23,14 @@ pub(crate) fn lazy_slurpy_part(value: &Value) -> Option<Value> {
     }
 }
 
+/// Whether the argument source `name` is a `$` variable: `@a`, `%h`, `&f` and
+/// the sigilless `\x` bind what they name, so a slurpy flattens it.
+// Cost: O(1).
+pub(crate) fn names_a_scalar(name: &str) -> bool {
+    !name.starts_with(['@', '%', '&'])
+        && crate::runtime::term_names::term_spelling(name).is_none()
+}
+
 /// Whether the raw argument `arg` is a `$` variable holding a lazy list or an
 /// `Array` with a lazy tail: a slurpy takes what a Scalar holds as one element.
 // Cost: O(1).
@@ -30,8 +38,7 @@ pub(crate) fn is_scalar_held_lazy(arg: &Value) -> bool {
     let Some((name, held, _)) = super::indexed_varref_from_value(arg) else {
         return false;
     };
-    !name.starts_with(['@', '%', '&'])
-        && crate::term_names::term_spelling(&name).is_none()
+    names_a_scalar(&name)
         && matches!(
             held.view(),
             ValueView::LazyList(_) | ValueView::Array(_, crate::value::ArrayKind::Lazy)

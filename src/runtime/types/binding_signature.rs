@@ -2590,18 +2590,18 @@ impl Interpreter {
                         if !is_alias_slurpy
                             && varref
                                 .as_ref()
-                                .is_some_and(|(name, _, _)| !name.starts_with(['@', '%', '&']))
-                            && match arg.view() {
+                                .is_some_and(|(name, _, _)| super::slurpy_lazy::names_a_scalar(name))
+                            && matches!(
+                                arg.view(),
                                 ValueView::Seq(..)
-                                | ValueView::Range(..)
-                                | ValueView::RangeExcl(..)
-                                | ValueView::RangeExclStart(..)
-                                | ValueView::RangeExclBoth(..)
-                                | ValueView::GenericRange { .. } => true,
-                                ValueView::LazyList(_)
-                                | ValueView::Array(_, crate::value::ArrayKind::Lazy) => true,
-                                _ => false,
-                            }
+                                    | ValueView::Range(..)
+                                    | ValueView::RangeExcl(..)
+                                    | ValueView::RangeExclStart(..)
+                                    | ValueView::RangeExclBoth(..)
+                                    | ValueView::GenericRange { .. }
+                                    | ValueView::LazyList(_)
+                                    | ValueView::Array(_, crate::value::ArrayKind::Lazy)
+                            )
                         {
                             self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&arg))?;
                             self.pulling_for_binding(|vm| vm.reify_gather_seq(&arg))?;
