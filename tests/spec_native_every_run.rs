@@ -9,16 +9,21 @@ use std::process::Command;
 
 fn spec_tier_tests() -> Vec<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files: Vec<PathBuf> = ["t/oo/method", "t/oo/attribute"]
-        .iter()
-        .flat_map(|dir| std::fs::read_dir(root.join(dir)).expect("test directory"))
-        .map(|entry| entry.expect("directory entry").path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.contains("spec-tier") && n.ends_with(".t"))
-        })
-        .collect();
+    let mut files: Vec<PathBuf> = [
+        "t/oo/method",
+        "t/oo/attribute",
+        "t/routines",
+        "t/routines/closure",
+    ]
+    .iter()
+    .flat_map(|dir| std::fs::read_dir(root.join(dir)).expect("test directory"))
+    .map(|entry| entry.expect("directory entry").path())
+    .filter(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains("spec-tier") && n.ends_with(".t"))
+    })
+    .collect();
     files.sort();
     files
 }

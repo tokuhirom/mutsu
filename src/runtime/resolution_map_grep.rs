@@ -949,6 +949,9 @@ impl Interpreter {
                     .and_then(|slot| {
                         crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.expected_len(), false)
                     });
+                let mut light = (topic_slot.is_none() && !has_next_phaser)
+                    .then(|| vm.light_item_block(&data, code, arity))
+                    .flatten();
                 let mut i = 0usize;
                 let mut by_last = false;
                 // Parameters the body reads only through its slots (#22907):
@@ -970,6 +973,17 @@ impl Interpreter {
                         && let Some(val) = k.call(&unobservable_topic(&src.buf[i]))
                     {
                         push_map_value(produced, val);
+                        i += arity;
+                        continue;
+                    }
+                    if let Some(block) = light.as_mut()
+                        && let Some(last) =
+                            vm.light_map_item(block, &src.buf[i..i + arity], produced)
+                    {
+                        by_last = last?;
+                        if by_last {
+                            break;
+                        }
                         i += arity;
                         continue;
                     }
