@@ -371,7 +371,7 @@ impl Interpreter {
         };
         // `Any.sum` is `self.list.sum`, and a `Supply` has its own.
         class_name != crate::sym!("Supply")
-            && !["sum", "list"]
+            && !["sum", "list", "iterator"]
                 .iter()
                 .any(|name| self.has_user_method_including_role(class_name.as_str(), name))
             && !self.type_matches_value("Iterable", value)

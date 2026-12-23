@@ -2327,6 +2327,7 @@ impl Interpreter {
                     // element.
                     if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
                         && !self.types.constraint_is_user_subset(&elem_type)
+                        && !crate::runtime::types::is_coercion_constraint(&elem_type)
                         && !(sigil == '@'
                             && crate::runtime::native_types::is_native_array_element_type(
                                 &elem_type,

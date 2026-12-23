@@ -106,7 +106,7 @@ pub(super) fn grow(
         Op::Push | Op::Unshift => Interpreter::normalize_push_unshift_args(args),
         _ => crate::runtime::flatten_append_args(args),
     };
-    check_element_types(interp, name.as_deref(), &target, &values)?;
+    let values = checked_elements(interp, name.as_deref(), &target, values)?;
     // Storing `Nil` into a fresh element resets it to the element default:
     // `is default(...)` first, then the native element zero, then the declared
     // element type object, else `Any` (ADR-0049).

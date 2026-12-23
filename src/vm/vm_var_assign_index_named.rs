@@ -1202,7 +1202,7 @@ impl Interpreter {
             && !element_share
             && matches!(bind_sources.as_slice(),
                 [Some(name)] if name.starts_with(['@', '%']) && !name.contains('\0'));
-        let val = if bind_mode
+        let mut val = if bind_mode
             && !idx_is_slice
             && !matches!(idx.view(), ValueView::LazyList(_))
             && (bind_sources.iter().all(|s| s.is_none())
@@ -2075,7 +2075,7 @@ impl Interpreter {
                 };
                 // Per-element type check for slice assignment to a typed array,
                 // e.g. `my Array @x; @x[0,2] = 2, 3` must reject each Int element.
-                if var_name.starts_with('@')
+                let vals = if var_name.starts_with('@')
                     && let Some(constraint) = self.element_store_constraint(decl, &var_name)
                 {
                     for v in &vals {
@@ -2083,7 +2083,14 @@ impl Interpreter {
                             return Err(self.type_check_element_failure(&var_name, &constraint, v));
                         }
                     }
-                }
+                    if bind_mode {
+                        vals
+                    } else {
+                        self.coerced_elements(&constraint, vals)?
+                    }
+                } else {
+                    vals
+                };
                 let key_trees = if has_nested_key {
                     let trees = keys
                         .iter()
@@ -2403,15 +2410,8 @@ impl Interpreter {
                 // container (`my MixHash $m; $m{@keys} = ...`), so only a
                 // parameterised one says what its elements must be -- the same
                 // reduction the single-element store path applies.
-                let slice_constraint = match self.element_store_constraint(decl, &var_name) {
-                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
-                        self.bound_container_element_constraint(index_target_deref.as_ref())
-                    }
-                    Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
-                        self.scalar_container_element_constraint(&c)
-                    }
-                    other => other,
-                };
+                let slice_constraint =
+                    self.subscripted_element_constraint(decl, &var_name, &index_target_deref);
                 let slice_constraint = slice_constraint.filter(|c| !self.is_container_subclass(c));
                 let key_constraint = self.decl_hash_key_constraint(decl, &var_name);
                 // A slice invokes the key parameter before storing each value.
@@ -2430,9 +2430,19 @@ impl Interpreter {
                         && !value.is_nil()
                         && !self.declared_type_accepts(constraint, value)?
                     {
-                        return Err(self.type_check_element_failure(&var_name, constraint, value));
+                        return Err(self.element_refusal(
+                            index_target_deref.as_ref(),
+                            Some(&var_name),
+                            constraint,
+                            value,
+                            bind_mode,
+                        ));
                     }
                 }
+                let vals = match &slice_constraint {
+                    Some(constraint) if !bind_mode => self.coerced_elements(constraint, vals)?,
+                    _ => vals,
+                };
                 // A `%h` an escaping closure captured is held in a shared
                 // `ContainerCell`: the slice lands in the hash INSIDE the cell.
                 // Treating the cell as "not a Hash" replaced the whole
@@ -2640,7 +2650,6 @@ impl Interpreter {
                 } else {
                     idx.to_string_value()
                 };
-                let array_elem_constraint = self.element_store_constraint(decl, &var_name);
                 // For a `$`-sigil variable a CONTAINER type describes the whole
                 // container, not its elements — but a PARAMETERISED one says
                 // exactly what its elements must be, and Rakudo checks each
@@ -2648,15 +2657,8 @@ impl Interpreter {
                 // "x"` is X::TypeCheck, `$a[0] = 7` is not). Comparing the
                 // stored value against the whole `array[uint8]` spelling
                 // rejected every legal store.
-                let array_elem_constraint = match array_elem_constraint {
-                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
-                        self.bound_container_element_constraint(index_target_deref.as_ref())
-                    }
-                    Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
-                        self.scalar_container_element_constraint(&c)
-                    }
-                    other => other,
-                };
+                let array_elem_constraint =
+                    self.subscripted_element_constraint(decl, &var_name, &index_target_deref);
                 // A `%h is BagHash`/`MixHash`/`SetHash` (or `Bag`/`Mix`/`Set`)
                 // variable IS that QuantHash: the constraint names the *whole*
                 // container, not the element type, and `%h<k> = weight` sets a
@@ -2708,21 +2710,32 @@ impl Interpreter {
                 // variables the constraint IS the element/value type and is
                 // enforced as written — `my Array @x; @x[0] = 1` is a type
                 // error.)
-                if let Some(constraint) = array_elem_constraint
-                    && !target_is_quanthash
-                    && !val.is_nil()
-                    && !self.declared_type_accepts(&constraint, &val)?
+                let array_elem_constraint =
+                    array_elem_constraint.filter(|_| !target_is_quanthash && !val.is_nil());
+                if let Some(constraint) = &array_elem_constraint
+                    && !self.declared_type_accepts(constraint, &val)?
                 {
-                    let err = self.type_check_element_failure(&var_name, &constraint, &val);
+                    let err = self.element_refusal(
+                        index_target_deref.as_ref(),
+                        Some(&var_name),
+                        constraint,
+                        &val,
+                        bind_mode,
+                    );
                     // A single-element store can resume (#14153); a slice
                     // fails part way and keeps unwinding.
                     return Err(
                         if matches!(idx.view(), ValueView::Int(_) | ValueView::Str(_)) {
-                            err.with_element_store_resume(idx.clone(), &constraint)
+                            err.with_element_store_resume(idx.clone(), constraint)
                         } else {
                             err
                         },
                     );
+                }
+                if let Some(constraint) = &array_elem_constraint
+                    && !bind_mode
+                {
+                    val = self.coerced_element(constraint, val)?;
                 }
                 // Native integer arrays store the wrapped value (`-1` -> `255` in a
                 // uint8 array); the assignment expression still yields the original.
@@ -2756,16 +2769,25 @@ impl Interpreter {
                 };
                 // Per-element type check for slice assignment to a typed array,
                 // e.g. `my Array @x; @x[0,2] = 2, 3` must reject each Int element.
-                if let Some((_, ref rhs_values)) = range_slice
-                    && (var_name.starts_with('@') || var_name.starts_with('%'))
-                    && let Some(constraint) = self.element_store_constraint(decl, &var_name)
-                {
-                    for v in rhs_values {
-                        if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
-                            return Err(self.type_check_element_failure(&var_name, &constraint, v));
+                let range_slice = match range_slice {
+                    Some((indices, rhs_values))
+                        if var_name.starts_with(['@', '%'])
+                            && let Some(constraint) =
+                                self.element_store_constraint(decl, &var_name) =>
+                    {
+                        for v in &rhs_values {
+                            if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
+                                return Err(self.type_check_element_failure(
+                                    &var_name,
+                                    &constraint,
+                                    v,
+                                ));
+                            }
                         }
+                        Some((indices, self.coerced_elements(&constraint, rhs_values)?))
                     }
-                }
+                    other => other,
+                };
                 // An attribute (`%!x`) is not materialized into env — its reads are
                 // cell-direct — so resolve it from `self`'s cell here. Without this
                 // an `is <Role>` container attribute (`has %.x is TypeConverter`)
@@ -5235,15 +5257,11 @@ impl Interpreter {
         if val.is_nil() {
             return Ok(val);
         }
-        let val = if ty.ends_with(')') {
-            self.try_coerce_value_for_constraint(&ty, val)?
-        } else {
-            val
-        };
+        let val = self.coerced_element(&ty, val)?;
         if self.declared_type_accepts(&ty, &val)? {
             Ok(val)
         } else {
-            Err(self.typecheck_assignment_failure(&ty, &val, None))
+            Err(self.element_refusal(Some(container), None, &ty, &val, false))
         }
     }
 
@@ -5520,6 +5538,14 @@ impl Interpreter {
                 existing.view(),
                 ValueView::Array(..) | ValueView::Hash(..) | ValueView::ContainerRef(_)
             )
+        {
+            return None;
+        }
+        // Nor does an element that holds a value: the subscript is of that
+        // value (`%h<a>[0]` of an `Int` is the element itself).
+        if existing
+            .as_ref()
+            .is_some_and(|v| !crate::value::is_container_hole(v) && !v.is_package_value())
         {
             return None;
         }
@@ -6343,6 +6369,8 @@ hash.insert(
                     }
                 }
                 let val = if is_bind_value {
+                    let container = unsafe { (*current).clone() };
+                    self.check_bound_element(&container, &val)?;
                     val.clone()
                 } else {
                     // The check may run a `where` block, which may move the slot
@@ -6887,13 +6915,11 @@ hash.insert(
                 } else {
                     idx.clone()
                 };
-                if bind_cell.is_none() {
-                    self.check_computed_element_store(
-                        arc.value_type.as_deref(),
-                        arc.descriptor_name.as_deref(),
-                        &val,
-                    )?;
-                }
+                let val = if bind_cell.is_none() {
+                    self.checked_computed_element(arc.value_type.as_deref(), Some(&target), val)?
+                } else {
+                    val
+                };
                 // Interior mutation: write into the hash via raw pointer
                 // so the change is visible to all holders of the same Arc.
                 // In bind mode, store the shared cell at the key; otherwise the
@@ -6930,12 +6956,13 @@ hash.insert(
             ValueView::Array(arc, kind) => {
                 // Interior mutation: write into the array via raw pointer
                 // so the change is visible to all holders of the same Arc.
+                let mut val = val;
                 if let Ok(i) = key.parse::<usize>() {
                     if bind_cell.is_none() && bind_source.is_none() {
-                        self.check_computed_element_store(
+                        val = self.checked_computed_element(
                             arc.value_type.as_deref(),
-                            arc.descriptor_name.as_deref(),
-                            &val,
+                            Some(&target),
+                            val,
                         )?;
                     }
                     // SAFETY: aliased in-place mutation of a shared array so the

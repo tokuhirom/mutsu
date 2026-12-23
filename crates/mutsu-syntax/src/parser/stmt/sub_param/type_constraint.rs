@@ -108,7 +108,8 @@ pub fn parse_generic_suffix(input: &str) -> PResult<'_, String> {
     if end == 0 {
         return Err(PError::expected("matching ']'"));
     }
-    Ok((&input[end..], input[..end].to_string()))
+    let suffix = crate::type_smiley::name_empty_coercions(input[..end].to_string());
+    Ok((&input[end..], suffix))
 }
 
 pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
@@ -195,7 +196,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
         let (after_ws, _) = ws(after_open).ok()?;
         if let Some(r3) = after_ws.strip_prefix(')') {
             let (r3, _) = ws(r3).ok()?;
-            return Some((r3, format!("{}()", type_name)));
+            return Some((r3, format!("{}(Any)", type_name)));
         }
         if let Some((inner_r, source_type)) = parse_type_constraint_expr(after_ws) {
             let (inner_r, _) = ws(inner_r).ok()?;

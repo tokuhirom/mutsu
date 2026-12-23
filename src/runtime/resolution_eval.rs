@@ -1199,6 +1199,7 @@ fn scan_protect_block_ops(compiled: &crate::opcode::CompiledCode) -> ProtectBloc
         let name_idx = match op {
             crate::opcode::OpCode::GetGlobal(idx)
             | crate::opcode::OpCode::GetLexFree { name_idx: idx, .. }
+            | crate::opcode::OpCode::GetLexFreeDeferred { name_idx: idx, .. }
             | crate::opcode::OpCode::SetGlobal(idx)
             | crate::opcode::OpCode::SetUpvalue { name_idx: idx, .. }
             | crate::opcode::OpCode::GetArrayVar(idx)

@@ -394,15 +394,8 @@ impl Interpreter {
                         // `::?CLASS` / `::?ROLE` / `::(expr)`: bound above, not a
                         // nominal constraint.
                     } else {
-                        let coercion_target = if let Some(open) = constraint.find('(') {
-                            if constraint.ends_with(')') && open > 0 {
-                                Some(&constraint[..open])
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        };
+                        let coercion_target = crate::type_smiley::split_coercion(constraint)
+                            .map(|(target, _)| target);
                         let expected = coercion_target.unwrap_or(constraint.as_str());
                         if coercion_target.is_some() {
                             let mut candidate = loan_env!(

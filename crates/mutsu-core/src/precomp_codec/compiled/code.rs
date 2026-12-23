@@ -26,6 +26,7 @@ impl Encode for CompiledCode {
             handler_snapshot: _,
             // A compile-time scratch list, consumed by `compute_upvalues`.
             upvalue_index_candidates: _,
+            deferred_root_syms: _,
             var_reflected_slots: _,
             stmt_pool,
             sub_decl_plans,
@@ -540,6 +541,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             lexsub_refs: Decode::decode(decoder)?,
             code_var_upvalue_reads: Decode::decode(decoder)?,
             upvalue_index_candidates: Vec::new(),
+            deferred_root_syms: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: Decode::decode(decoder)?,
             closures_name_inner_routines: Decode::decode(decoder)?,

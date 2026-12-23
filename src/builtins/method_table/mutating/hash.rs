@@ -209,7 +209,7 @@ fn typed_push(
     is_object_hash: bool,
 ) -> Result<Value, RuntimeError> {
     let mut trailing = false;
-    let kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing);
+    let mut kv_pairs = Interpreter::hash_push_collect_pairs_kv(args.to_vec(), &mut trailing);
     if trailing {
         let value = value_constraint.as_deref().unwrap_or("Any");
         let type_name = match key_constraint.as_deref() {
@@ -255,7 +255,7 @@ fn typed_push(
             // not turn the value into an Array. Other duplicate keys still need
             // the resulting Array checked against the element constraint.
             let merges_hashes = !is_push
-                && matches!(vc.as_str(), "Hash" | "Hash()")
+                && matches!(vc.as_str(), "Hash" | "Hash(Any)")
                 && existing[i].as_ref().is_some_and(|ex| {
                     matches!(ex.view(), ValueView::Hash(_))
                         && matches!(v.view(), ValueView::Hash(_))
@@ -273,6 +273,13 @@ fn typed_push(
                     return Err(interp.type_check_element_failure(shown, vc, &resulting));
                 }
             }
+        }
+    }
+    if let Some(vc) = &value_constraint
+        && vc.ends_with(')')
+    {
+        for (_, v) in &mut kv_pairs {
+            *v = interp.coerced_element(vc, v.clone())?;
         }
     }
     let hash_present = place

@@ -1134,31 +1134,6 @@ impl Interpreter {
                         }
                     }
                 }
-                // Value-level type check for % hash attributes (e.g. `has Int %.h is rw`)
-                if attr_sigil == '%'
-                    && let Some(type_constraint) =
-                        self.get_attr_type_constraint(class_name.as_str(), method)
-                    && !matches!(type_constraint.as_str(), "Mu" | "Any")
-                {
-                    // An object hash (`%.h{Str:D}`) declares `ValueType{KeyType}`;
-                    // its elements are checked against the value type only.
-                    let (value_type, _) =
-                        crate::runtime::types::split_object_hash_constraint(&type_constraint);
-                    let hash_vals: Vec<Value> = match value.view() {
-                        ValueView::Hash(h) => h.values().cloned().collect(),
-                        _ => Vec::new(),
-                    };
-                    for v in &hash_vals {
-                        if !v.is_nil() && !self.declared_type_matches(value_type, v) {
-                            return Err(RuntimeError::new(format!(
-                                "Type check failed for an element of %{}; expected {} but got {}",
-                                method,
-                                value_type,
-                                super::utils::value_type_name(v),
-                            )));
-                        }
-                    }
-                }
                 let attr_key = if attributes.contains_key(method) {
                     method.to_string()
                 } else if attributes.contains_key(format!("@{}", method)) {
@@ -1184,6 +1159,22 @@ impl Interpreter {
                     preserve_hash_entries,
                     attr_sigil,
                 );
+                // The elements a typed `@`/`%` attribute stores: each of the
+                // declared type (`has Int %.h is rw`; the elements of an `@` were
+                // checked above), converted by a coercion type (`has Int() @.a`).
+                if matches!(attr_sigil, '@' | '%')
+                    && let Some(type_constraint) =
+                        self.get_attr_type_constraint(class_name.as_str(), method)
+                {
+                    // An object hash (`%.h{Str:D}`) declares `ValueType{KeyType}`;
+                    // its elements are checked against the value type only.
+                    let (value_type, _) =
+                        crate::runtime::types::split_object_hash_constraint(&type_constraint);
+                    if attr_sigil == '%' {
+                        self.check_hash_attr_values(method, value_type, &assigned_value)?;
+                    }
+                    assigned_value = self.coerce_container_elements(value_type, assigned_value)?;
+                }
                 // A default-initialized `%` slot may still be represented by its
                 // raw initializer before the first store, so there is no embedded
                 // Hash default for `carry_container_default` to copy. Restore the

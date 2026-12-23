@@ -131,6 +131,7 @@ impl LightClosureShape {
         for (ip, op) in cc.ops.iter().enumerate() {
             match op {
                 OpCode::GetUpvalue { index, .. }
+                | OpCode::GetUpvalueDeferred { index, .. }
                 | OpCode::IndexUpvalue { index, .. }
                 | OpCode::KeyUpvalue { index, .. }
                 | OpCode::KeyUpvalueAt { index, .. } => upvalues.push(*index),

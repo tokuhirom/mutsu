@@ -1058,12 +1058,8 @@ impl Interpreter {
 ///   `"Bool"`     → `"Bool"` (no coercion)
 fn nominal_type(type_constraint: &str) -> &str {
     // `CoerceTo(NominalType)` — extract the inner type
-    if let Some(inner_start) = type_constraint.find('(')
-        && type_constraint.ends_with(')')
-    {
-        return &type_constraint[inner_start + 1..type_constraint.len() - 1];
-    }
-    type_constraint
+    crate::type_smiley::split_coercion(type_constraint)
+        .map_or(type_constraint, |(_, source)| source)
 }
 
 /// Unwrap a Junction value (possibly through Scalar wrapper).

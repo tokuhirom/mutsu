@@ -8,28 +8,170 @@ impl Interpreter {
     /// declared element type `value_type` the container carries (#22483). The
     /// container has no variable name here, so a refusal reads "in
     /// assignment" unless the container carries a descriptor name, as
-    /// rakudo's anonymous `Hash[Int].new<a> = "x"` does. A coercion type is
-    /// left to the stores that coerce.
+    /// rakudo's anonymous `Hash[Int].new<a> = "x"` does. Answers the value to
+    /// store, which a coercion type converts.
     // Cost: O(1) plus the type check of `val` against `value_type`.
-    pub(super) fn check_computed_element_store(
+    pub(super) fn checked_computed_element(
         &mut self,
         value_type: Option<&str>,
-        descriptor_name: Option<&str>,
-        val: &Value,
-    ) -> Result<(), RuntimeError> {
+        container: Option<&Value>,
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
         let Some(ty) = value_type else {
-            return Ok(());
+            return Ok(val);
         };
-        if matches!(ty, "" | "Any" | "Mu") || ty.ends_with(')') || val.is_nil() {
-            return Ok(());
+        if matches!(ty, "" | "Any" | "Mu") || val.is_nil() {
+            return Ok(val);
         }
-        if self.declared_type_accepts(ty, val)? {
-            return Ok(());
+        if self.declared_type_accepts(ty, &val)? {
+            return self.coerced_element(ty, val);
         }
-        Err(match descriptor_name {
+        Err(self.element_refusal(container, None, ty, &val, false))
+    }
+
+    /// The error for `val`, which `container` (of element type `ty`) does not
+    /// take as an element. A store blames the variable the container was
+    /// declared as, else `var_name`, the variable subscripted, when that is an
+    /// `@` or `%` one; a `:=` is refused by the method that would bind.
+    // Cost: O(v), v = env bindings searched for the container's name.
+    pub(super) fn element_refusal(
+        &mut self,
+        container: Option<&Value>,
+        var_name: Option<&str>,
+        ty: &str,
+        val: &Value,
+        bind: bool,
+    ) -> RuntimeError {
+        let container = container.map(Value::deref_container);
+        let container = container.as_ref().map(Value::descalarize);
+        if bind {
+            return match container.map(Value::view) {
+                Some(ValueView::Array(..)) => self.bind_pos_refusal(container, val),
+                _ => self.typecheck_binding_parameter_failure("value", ty, val),
+            };
+        }
+        let owner = match container.map(Value::view) {
+            Some(ValueView::Array(items, _)) => match &items.descriptor_name {
+                Some(name) => Some(name.to_string()),
+                None => Some(self.array_binding_name(&items)),
+            },
+            Some(ValueView::Hash(map)) => match &map.descriptor_name {
+                Some(name) => Some(name.to_string()),
+                None => Some(self.hash_binding_name(&map)),
+            },
+            _ => None,
+        };
+        let aggregate = |name: &&str| name.starts_with(['@', '%']);
+        match owner
+            .as_deref()
+            .filter(aggregate)
+            .or(var_name.filter(aggregate))
+        {
             Some(name) => self.type_check_element_failure(name, ty, val),
             None => self.typecheck_assignment_failure(ty, val, None),
+        }
+    }
+
+    /// No `BIND-POS` candidate of the typed array `container` takes `val`.
+    // Cost: O(1) plus the message's length.
+    fn bind_pos_refusal(&self, container: Option<&Value>, val: &Value) -> RuntimeError {
+        let array = match container.and_then(|c| self.bound_container_element_constraint(Some(c))) {
+            Some(ty) => format!("Array[{ty}]"),
+            None => "Array".to_string(),
+        };
+        let val = &val.deref_container();
+        let val = val.descalarize();
+        let smiley = if !crate::runtime::types::value_is_defined(val) {
+            "U"
+        } else {
+            "D"
+        };
+        let got = crate::value::types::what_type_name(val);
+        RuntimeError::typed_msg(
+            "X::Multi::NoMatch",
+            format!(
+                "Cannot resolve caller BIND-POS({array}:D: Int:D, {got}:{smiley}); none of \
+                 these signatures matches:"
+            ),
+        )
+    }
+
+    /// Refuse to bind `val` as an element of a typed `container` that does
+    /// not take it (`%h<a>[1] := "x"` where `%h<a>` is an `Array[Int]`).
+    // Cost: O(1) for an untyped container; else one type check.
+    pub(super) fn check_bound_element(
+        &mut self,
+        container: &Value,
+        val: &Value,
+    ) -> Result<(), RuntimeError> {
+        let inner = container.deref_container();
+        let Some(ty) = self.bound_container_element_constraint(Some(inner.descalarize())) else {
+            return Ok(());
+        };
+        let bound = val.deref_container();
+        if self.declared_type_accepts(&ty, &bound)? {
+            return Ok(());
+        }
+        Err(self.element_refusal(Some(container), None, &ty, &bound, true))
+    }
+
+    /// The element a container of element type `ty` stores for `val`, which
+    /// `ty` accepts: a coercion type (`Array[Int()]`) converts it.
+    // Cost: O(1), plus the coercion.
+    pub(crate) fn coerced_element(&mut self, ty: &str, val: Value) -> Result<Value, RuntimeError> {
+        if !ty.ends_with(')') || val.is_nil() {
+            return Ok(val);
+        }
+        // An element is stored itemized; the coercion is of the value itself.
+        self.try_coerce_value_for_constraint(ty, val.descalarize().clone().deitemize_element())
+    }
+
+    /// `container` with its elements converted by the coercion type `ty`; any
+    /// other type leaves it alone.
+    // Cost: O(1) for a type that is no coercion; else O(n) coercions, n =
+    // elements.
+    pub(crate) fn coerce_container_elements(
+        &mut self,
+        ty: &str,
+        container: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !ty.ends_with(')') {
+            return Ok(container);
+        }
+        Ok(match container.view() {
+            ValueView::Array(items, kind) if kind != crate::value::ArrayKind::Shaped => {
+                let mut data = (**items).clone();
+                for (i, item) in items.iter().enumerate() {
+                    let coerced = self.coerced_element(ty, item.deref_container())?;
+                    data.replace_elem_raw(i, coerced);
+                }
+                Value::array_with_kind(crate::gc::Gc::new(data), kind)
+            }
+            ValueView::Hash(map) => {
+                let mut data = (**map).clone();
+                for value in data.map.values_mut() {
+                    *value = self.coerced_element(ty, value.deref_container())?;
+                }
+                Value::hash_with_data(crate::gc::Gc::new(data))
+            }
+            _ => container,
         })
+    }
+
+    /// [`Self::coerced_element`] for each of `values`.
+    // Cost: O(1) for a type that is no coercion; else O(v) coercions, v = values.
+    pub(crate) fn coerced_elements(
+        &mut self,
+        ty: &str,
+        values: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !ty.ends_with(')') {
+            return Ok(values);
+        }
+        values
+            .into_iter()
+            .map(|value| self.coerced_element(ty, value))
+            .collect()
     }
 
     /// [`Self::unit_scope_lexical_write`] for a `SetGlobal` store: a value

@@ -41,7 +41,7 @@ impl CompiledCode {
         for &var in vars {
             if self.free_var_rebinds.contains(&var)
                 || self.for_loop_param_syms.contains(&var)
-                || self.container_ref_capture_syms.contains(&var)
+                || self.captures_raw_container(var)
                 || !self.free_var_syms.contains(&var)
             {
                 continue;
@@ -66,6 +66,7 @@ impl CompiledCode {
                 // A fused `$t := $w` (ADR-9291 D11) reads `$w` like the
                 // `GetGlobal` it replaced: it takes the slot too.
                 OpCode::GetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx)
                 | OpCode::BindLocalScalar {
                     lex_free: true,
                     source: u32::MAX,
@@ -110,6 +111,7 @@ impl CompiledCode {
                     name_idx,
                     lex_free: true,
                 },
+                OpCode::GetGlobalDeferred(_) => OpCode::GetLexFreeDeferred { slot, name_idx },
                 _ => OpCode::GetLexFree {
                     slot,
                     name_idx,

@@ -1220,6 +1220,14 @@ impl Compiler {
                 });
                 true
             }
+            // The other consumers read a captured scalar by name, and need its
+            // container only while it holds nothing yet (#23307).
+            None if matches!(target, Expr::Var(_)) => {
+                self.register_deferred_root_if_free(name);
+                let name_idx = self.code.add_constant(Value::str(storage));
+                self.code.emit(OpCode::GetGlobalDeferred(name_idx));
+                true
+            }
             None => false,
         }
     }

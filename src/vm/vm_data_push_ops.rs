@@ -179,7 +179,7 @@ impl Interpreter {
             // `my uint32 @W` stopped truncating to 32 bits once ANY thread had
             // been spawned anywhere — and `Digest::SHA1`, whose message schedule
             // relies on that truncation, then produced a silently wrong digest.
-            self.check_push_element_type(decl, target_name, target_sym, &val)?;
+            let val = self.checked_push_element(decl, target_name, target_sym, val)?;
             let val = self.wrap_native_int_push_value(decl, target_name, val);
             let target = dispatch_target.clone();
             // Track B/Track C: a `state @a` under an active thread context is a
@@ -368,7 +368,7 @@ impl Interpreter {
         // after the first thread spawned anywhere in the process — and since
         // `Digest::SHA1`'s message schedule relies on that truncation, a `sha1`
         // call after any `start` silently produced a WRONG digest.
-        self.check_push_element_type(decl, target_name, target_sym, &val)?;
+        let val = self.checked_push_element(decl, target_name, target_sym, val)?;
         let val = self.wrap_native_int_push_value(decl, target_name, val);
 
         // The reference-push path above may replace a plain env value with a
@@ -490,25 +490,26 @@ impl Interpreter {
     }
 
     /// Type-check a pushed value (or every element of a pushed `Slip`) against
-    /// the declared element type of `target_name`. A no-op for an untyped array.
+    /// the declared element type of `target_name`, and answer what to store
+    /// (a coercion type converts it). A no-op for an untyped array.
     ///
     /// ADR-0042 slice 1: the constraint comes from `element_constraint_for`
     /// (the container's own embedded metadata first, the by-name lane only as
     /// a fallback) — this is the hot `@a.push` chokepoint the ADR names for
     /// the bench-CI watch.
-    fn check_push_element_type(
+    fn checked_push_element(
         &mut self,
         decl: StoreDecl<'_>,
         target_name: &str,
         target_sym: Symbol,
-        val: &Value,
-    ) -> Result<(), RuntimeError> {
+        val: Value,
+    ) -> Result<Value, RuntimeError> {
         let target = self
             .push_target(decl, target_sym)
             .cloned()
             .unwrap_or(Value::NIL);
         let Some(type_name) = self.element_constraint_for_decl(decl, target_name, &target) else {
-            return Ok(());
+            return Ok(val);
         };
         // Owned clone of the Slip backing (a view guard's borrow cannot
         // outlive the match), so the item refs stay valid for the loop.
@@ -521,7 +522,7 @@ impl Interpreter {
         };
         let items_to_check: Vec<&Value> = match &slip_items {
             Some(items) => items.iter().collect(),
-            None => vec![val],
+            None => vec![&val],
         };
         for item in items_to_check {
             if !self.declared_type_accepts(&type_name, item)? {
@@ -531,7 +532,15 @@ impl Interpreter {
                 return Err(self.type_check_element_failure(target_name, &type_name, item));
             }
         }
-        Ok(())
+        if !type_name.ends_with(')') {
+            return Ok(val);
+        }
+        match slip_items {
+            Some(items) => Ok(Value::slip_arc(std::sync::Arc::new(
+                self.coerced_elements(&type_name, items.to_vec())?,
+            ))),
+            None => self.coerced_element(&type_name, val),
+        }
     }
 
     /// Wrap a pushed value (or every element of a pushed `Slip`) to the native

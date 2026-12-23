@@ -99,7 +99,9 @@ impl OpCode {
             | OpCode::GetGlobalDeferred(..)
             | OpCode::GetGlobal(..)
             | OpCode::GetUpvalue { .. }
+            | OpCode::GetUpvalueDeferred { .. }
             | OpCode::GetLexFree { .. }
+            | OpCode::GetLexFreeDeferred { .. }
             | OpCode::GetSelfOrNoSelf(..)
             | OpCode::CheckDynamicVarDeclared(..)
             | OpCode::GetOurVar(..)

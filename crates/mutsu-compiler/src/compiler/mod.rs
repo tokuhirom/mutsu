@@ -3398,8 +3398,11 @@ impl Compiler {
                 {
                     self.code.needs_cell_ref_capture_slots.push(parent_slot);
                 }
-            } else if !self.code.container_ref_capture_syms.contains(sym) {
-                self.code.container_ref_capture_syms.push(*sym);
+            } else {
+                if !self.code.container_ref_capture_syms.contains(sym) {
+                    self.code.container_ref_capture_syms.push(*sym);
+                }
+                self.code.deferred_root_syms.retain(|s| s != sym);
             }
         }
     }

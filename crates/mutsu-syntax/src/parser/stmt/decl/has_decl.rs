@@ -204,25 +204,15 @@ pub(in crate::parser::stmt) fn scope_declaration_error(scope: &str, rest: &str) 
 }
 
 /// If `tc` is a coercion type constraint (`Int()`, `Int(Str)`), return its
-/// target type name (`Int`). A parametric type such as `Positional[Int]` (which
-/// contains `[`) is not a coercion type.
+/// target type name (`Int`).
 fn coercion_target_type(tc: &str) -> Option<&str> {
-    if tc.ends_with(')')
-        && !tc.contains('[')
-        && let Some(open) = tc.find('(')
-        && open > 0
-    {
-        Some(&tc[..open])
-    } else {
-        None
-    }
+    crate::type_smiley::split_coercion(tc).map(|(target, _)| target)
 }
 
 /// Raku spells a no-argument coercion type as `Type(Any)` in declaration
 /// metadata, even when the source uses the shorter `Type()` form.
 fn normalize_empty_coercion_type(tc: String) -> String {
-    tc.strip_suffix("()")
-        .map_or(tc.clone(), |target| format!("{target}(Any)"))
+    crate::type_smiley::name_empty_coercions(tc)
 }
 
 /// The auto-default for an uninitialized typed scalar attribute: the

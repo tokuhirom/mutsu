@@ -257,6 +257,22 @@ impl Compiler {
             if !self.code.container_ref_capture_syms.contains(&sym) {
                 self.code.container_ref_capture_syms.push(sym);
             }
+            self.code.deferred_root_syms.retain(|s| *s != sym);
+        }
+    }
+
+    /// [`Self::register_container_ref_capture_if_free`] for a read that needs
+    /// the container only while the variable holds nothing yet
+    /// (`GetGlobalDeferred`): the name's other reads stay upvalue reads.
+    // Cost: O(c), c = captured raw containers.
+    pub(super) fn register_deferred_root_if_free(&mut self, name: &str) {
+        let sym = Symbol::intern(name);
+        let known = self.code.container_ref_capture_syms.contains(&sym);
+        if !known {
+            self.register_container_ref_capture_if_free(name);
+            if self.code.container_ref_capture_syms.contains(&sym) {
+                self.code.deferred_root_syms.push(sym);
+            }
         }
     }
 

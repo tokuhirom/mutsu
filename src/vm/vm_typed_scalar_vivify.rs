@@ -47,6 +47,24 @@ pub(super) fn first_subscript_flag(code: &CompiledCode, flags_idx: u32) -> bool 
     }
 }
 
+/// No subscript candidate takes `Mu`, which is no `Any`.
+// Cost: O(1) plus the message's length.
+pub(super) fn mu_subscript_refusal(positional: bool, index: Option<&Value>) -> RuntimeError {
+    let mu = Value::package(crate::sym!("Mu"));
+    if !positional {
+        let args: Vec<Value> = std::iter::once(mu).chain(index.cloned()).collect();
+        return crate::runtime::undefined_numeric::routine_no_match("postcircumfix:<{ }>", &args);
+    }
+    let index = index.map_or_else(String::new, |i| format!(", {}", i.to_string_value()));
+    RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        format!(
+            "Cannot resolve caller postcircumfix:<[ ]>((Mu){index}); none of these signatures \
+             matches:"
+        ),
+    )
+}
+
 impl Interpreter {
     /// [`Self::vivify_typed_scalar`] for an op whose first subscript is on
     /// top of the stack.
@@ -129,16 +147,7 @@ impl Interpreter {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // Only an `Any` has elements to vivify.
         if type_name == "Mu" {
-            let op = if positional {
-                "postcircumfix:<[ ]>"
-            } else {
-                "postcircumfix:<{ }>"
-            };
-            let mut args = vec![Value::package(crate::sym!("Mu"))];
-            args.extend(index.cloned());
-            return Err(crate::runtime::undefined_numeric::routine_no_match(
-                op, &args,
-            ));
+            return Err(mu_subscript_refusal(positional, index));
         }
         if self.subscript_store_is_its_own(type_name, positional) {
             return Ok(());
@@ -233,6 +242,9 @@ impl Interpreter {
         let ValueView::ContainerRef(cell) = target.view() else {
             return Ok(());
         };
+        if matches!(cell.load().view(), ValueView::Package(name) if name == crate::sym!("Mu")) {
+            return Err(mu_subscript_refusal(positional, index));
+        }
         if cell.readonly_kind().is_none() && crate::value::lookup_cell_constraint(&cell).is_none() {
             return Ok(());
         }
