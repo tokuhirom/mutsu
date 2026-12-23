@@ -70,7 +70,7 @@ pub(crate) fn build_native_buf_value(class_name: Symbol, args: &[Value]) -> Valu
 fn flatten_native_buf_arg(value: &Value, out: &mut Vec<Value>) {
     // An element of a `CArray[uint8]` slice is a slot reference
     // (`Blob.new($carray[^4])`); the byte is the value it addresses.
-    if let Some(fetched) = crate::runtime::native_pos_ref::fetch_native_pos_ref(value) {
+    if let Some(fetched) = crate::vm::vm_element_reference::fetch_element_ref(value) {
         return flatten_native_buf_arg(&fetched, out);
     }
     match value.view() {

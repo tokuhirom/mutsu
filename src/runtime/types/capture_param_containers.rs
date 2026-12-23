@@ -125,6 +125,12 @@ impl Interpreter {
         if !plain_scalar {
             return value;
         }
+        // Every `my $` shares one name, so the name says nothing about which
+        // variable this is (`f(my $ = 1, my $ = 2)`), and nothing reads the
+        // variable after the call: the capture holds a container of its own.
+        if source == crate::ast::ANON_SCALAR_PARAM {
+            return value.into_container_ref();
+        }
         // A type object read through a name that is not a local (`f(Int)`,
         // `f(C1)`) is a value, not a variable; nor is a readonly / sigilless
         // value binding (`my \t = Person`) or a Proxy the caller holds.
