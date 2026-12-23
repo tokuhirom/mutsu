@@ -106,6 +106,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        self.require_infix_operands(op, &left, &right)?;
         for operand in [&left, &right] {
             // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
             if let ValueView::Complex(re, im) = operand.view()
@@ -122,10 +123,84 @@ impl Interpreter {
             }
         }
         if !is_undefined_operand(&left) && !is_undefined_operand(&right) {
-            return Ok((left, right));
+            return Ok((
+                self.integer_operand_of_object(op, left)?,
+                self.integer_operand_of_object(op, right)?,
+            ));
         }
         let names = self.numeric_operand_var_names();
         self.numify_undefined_operands(op, left, right, names)
+    }
+
+    /// An object operand of the integer infix `op`: the number its `.Int` or
+    /// `.Real` (or `.Numeric`) is. Any other value is handed back.
+    // Cost: O(1), plus an object's coercion call.
+    fn integer_operand_of_object(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
+        if !matches!(value.view(), ValueView::Instance { .. })
+            || crate::builtins::native_base::numeric_subclass_payload(&value).is_some()
+        {
+            return Ok(value);
+        }
+        let number = match crate::runtime::infix_operand_coercion(op) {
+            "Numeric" => value,
+            coercion => {
+                let caller_code = self.current_code;
+                let number = self.try_compiled_method_or_interpret(value, coercion, Vec::new());
+                self.reconcile_caller_after_internal_dispatch(caller_code);
+                number?
+            }
+        };
+        self.coerce_numeric_bridge_value(number)
+    }
+
+    /// `Err` when an operand of the numeric infix `op` has no candidate for
+    /// the coercion that `op` asks of it.
+    // Cost: as `require_instance_number`, per operand.
+    pub(super) fn require_infix_operands(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        for operand in [left, right] {
+            if operand.is_numeric() && !matches!(operand.view(), ValueView::Whatever) {
+                continue;
+            }
+            let coercion = crate::runtime::infix_operand_coercion(op);
+            crate::runtime::require_coercion_candidate(operand, coercion)?;
+            if coercion != "Numeric" {
+                self.require_instance_number(operand, coercion)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `Err` when `value` is an object of a user class without `coercion`
+    /// (`Real` or `Int`): `Mu` declares it for type objects only, and a
+    /// `Numeric` method of the class is not consulted.
+    // Cost: O(1) unless `value` is an instance; then the memoized method and
+    // role probes.
+    pub(super) fn require_instance_number(
+        &mut self,
+        value: &Value,
+        coercion: &str,
+    ) -> Result<(), RuntimeError> {
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return Ok(());
+        };
+        let class = class_name.resolve();
+        if !self.types.user_declared_classes.contains(class.as_str())
+            || self.has_user_method(&class, coercion)
+            || self.type_matches_value("Real", value)
+            || self.type_matches_value("Numeric", value)
+            || self.type_matches_value("Cool", value)
+        {
+            return Ok(());
+        }
+        Err(crate::runtime::mu_coercion_no_match_error(
+            coercion,
+            &crate::value::user_facing_type_name(&class),
+        ))
     }
 
     /// The number an undefined `value` counts as: the warning, or a user
@@ -213,7 +288,7 @@ impl Interpreter {
         })
     }
 
-    /// `.sum` of a list with an undefined element, and `.sum`/`.min`/`.max`/
+    /// `.sum` of a list with an element that is not a plain number, and `.sum`/`.min`/`.max`/
     /// `.minmax` of a built-in type object, which declare a defined invocant.
     /// `None` for every other call.
     // Cost: O(1) unless `method` is one of these; else O(e), e = elements.
@@ -242,18 +317,31 @@ impl Interpreter {
             return None;
         }
         if let ValueView::Array(..) = target.view() {
-            if !list_aggregate::has_undefined_addend(target) {
+            if !list_aggregate::has_dispatched_addend(target) {
                 return None;
             }
-        } else if !target.is_seq_value() {
+        } else if !target.is_seq_value() && !matches!(target.view(), ValueView::Hash(_)) {
+            // Any other value is the list of itself.
+            return self
+                .is_lone_dispatched_addend(target)
+                .then(|| self.sum_with_undefined(std::slice::from_ref(target), None));
+        }
+        // A hash is the list of its pairs.
+        let pairs = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum");
+        let target = pairs.as_ref().unwrap_or(target);
+        let mut items = crate::runtime::utils::value_to_list_for_receiver(target);
+        if !items.iter().any(list_aggregate::is_dispatched_addend) {
             return None;
         }
-        let items = crate::runtime::utils::value_to_list_for_receiver(target);
-        if !items
-            .iter()
-            .any(|v| is_undefined_operand(&v.deref_container()))
+        // A slot that was never assigned adds nothing, without a warning.
+        if let ValueView::Array(data, ..) = target.view()
+            && let Some(assigned) = data.initialized.as_ref()
         {
-            return None;
+            let mut index = 0;
+            items.retain(|_| {
+                index += 1;
+                assigned.contains(&(index - 1))
+            });
         }
         // An element of a named array is named after it (`@a`).
         let owner = match target.view() {
@@ -266,6 +354,28 @@ impl Interpreter {
             _ => None,
         };
         Some(self.sum_with_undefined(&items, owner.as_deref()))
+    }
+
+    /// Whether `.sum` of `value`, which is no list, adds that value alone by
+    /// dispatch: a class with its own `sum` or its own elements answers itself.
+    // Cost: O(1); O(t) for a string of t bytes.
+    fn is_lone_dispatched_addend(&mut self, value: &Value) -> bool {
+        // A `Channel` is the list of what it receives.
+        if !list_aggregate::is_dispatched_addend(value)
+            || matches!(value.view(), ValueView::Channel(_))
+        {
+            return false;
+        }
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return true;
+        };
+        // `Any.sum` is `self.list.sum`, and a `Supply` has its own.
+        class_name != crate::sym!("Supply")
+            && !["sum", "list", "iterator"]
+                .iter()
+                .any(|name| self.has_user_method_including_role(class_name.as_str(), name))
+            && !self.type_matches_value("Iterable", value)
+            && !self.type_matches_value("Positional", value)
     }
 
     /// The routine form, `sum(@a)` / `sum(Any, 1)`.
@@ -288,12 +398,37 @@ impl Interpreter {
                     &[],
                 )));
             }
+            if let ValueView::Pair(..) = only.view() {
+                return Some(Err(routine_no_match("sum", args)));
+            }
+            // A `Set` or `Bag` is the list of its pairs, as a hash is.
+            if !matches!(only.view(), ValueView::Hash(_))
+                && let Some(pairs) =
+                    crate::runtime::utils::hashlike_receiver_as_pairs_list(only, "sum")
+            {
+                return self.undefined_aggregate(&pairs, "sum", &[]);
+            }
+            // An object may be a list itself (`sum_with_instance_args`).
+            if list_aggregate::is_dispatched_addend(only)
+                && !matches!(only.view(), ValueView::Instance { .. })
+                && !only.is_package_value()
+            {
+                return Some(self.sum_with_undefined(args, None));
+            }
             return self.undefined_aggregate(only, "sum", &[]);
         }
-        if !args.iter().any(is_undefined_operand) {
+        // A named argument matches no candidate.
+        if args
+            .iter()
+            .any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+        {
+            return Some(Err(routine_no_match("sum", args)));
+        }
+        let addends = crate::runtime::builtins_collection_listops::slurped_elements(args);
+        if !addends.iter().any(list_aggregate::is_dispatched_addend) {
             return None;
         }
-        Some(self.sum_with_undefined(args, None))
+        Some(self.sum_with_undefined(&addends, None))
     }
 
     /// Add up `items`, the elements of the array `owner` when it has a name. A
@@ -304,7 +439,6 @@ impl Interpreter {
         items: &[Value],
         owner: Option<&str>,
     ) -> Result<Value, RuntimeError> {
-        list_aggregate::validate_sum_items(items)?;
         let plus = crate::compiled_operator::InfixShape::lower("+");
         let mut total = Value::int(0);
         for element in items {

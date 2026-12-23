@@ -2,7 +2,7 @@ use Test;
 
 plan 5;
 
-# Generic numeric infix candidates end in `.Numeric`. An object that provides
+# Generic numeric infix candidates end in `.Numeric` (`.Real` for an ordering). An object that provides
 # no such method therefore fails candidate resolution; it must not silently
 # reach mutsu's structural/float fallback.
 class Opaque {
@@ -25,7 +25,7 @@ throws-like { add-in-another-routine(Opaque.new(value => 1), Opaque.new(value =>
 
 throws-like { Opaque.new(value => 1) < Opaque.new(value => 2) },
     X::Multi::NoMatch,
-    message => /'Numeric(Opaque:D: )'/,
+    message => /'Real(Opaque:D: )'/,
     'numeric ordering on opaque objects also throws';
 
 class Numifiable {
