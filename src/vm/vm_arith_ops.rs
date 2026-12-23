@@ -98,6 +98,9 @@ pub(super) fn seed_meta_assign_identity(
             Err(RuntimeError::no_zero_arg_meaning("infix:<%%>"))
         }
         MetaAssignIdentity::NoZeroArgRepeat => Err(RuntimeError::no_zero_arg_meaning("infix:<x>")),
+        MetaAssignIdentity::EmptyMinmax => {
+            crate::runtime::minmax_bounds::minmax_of(std::iter::empty())
+        }
         MetaAssignIdentity::EmptySet => Ok(Value::set(Default::default())),
         MetaAssignIdentity::EmptyBag => Ok(Value::bag(Default::default())),
     }

@@ -4,6 +4,19 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::value::ValueView;
 use crate::core_ext::MapGrepPlanSlotSourceExt;
 
+/// Whether `callback` declares a scalar parameter that binds the element's
+/// container (`-> $a is rw`, `-> $a is raw`, `-> \a`).
+// Cost: O(p), p = parameters.
+fn binds_element_containers(callback: &Value) -> bool {
+    let ValueView::Sub(data) = callback.view() else {
+        return false;
+    };
+    data.param_defs.iter().any(|pd| {
+        !pd.name.starts_with(['@', '%', '&'])
+            && (pd.sigilless || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+    })
+}
+
 impl Interpreter {
     /// Cost: O(e) matcher calls, e = elements of the invocant, eager on a finite
     /// source (a later `.head` does not stop it); `:k`/`:kv`/`:p` only change the
@@ -464,17 +477,27 @@ impl Interpreter {
             range.start.min(items.len())
         };
         let mut matches = crate::value::PullOut::default();
+        // A `-> $a is rw` callback writes through its parameter, so it takes
+        // each slot's own container; every other callback reads the value.
+        let cells = func.as_ref().is_some_and(binds_element_containers);
+        let element = |i: usize| {
+            if cells && i < items.len() && !items.hole_at(i) {
+                return Value::array_with_kind(items.clone(), crate::value::ArrayKind::Array)
+                    .array_slot_ref(i, true);
+            }
+            let _guard = lock();
+            items.get(i).cloned()
+        };
         let grepped = match max_matches {
             Some(max_matches) => {
-                let fetch = |i: usize| {
-                    let _guard = lock();
-                    items.get(start + i).cloned()
-                };
+                let fetch = |i: usize| element(start + i);
                 let feed = crate::runtime::resolution_grep_loop::LoopFeed::new(&fetch, max_matches);
                 self.eval_grep_over_feed_into(func, feed, plan, &mut matches)
             }
             None => {
-                let slice = {
+                let slice = if cells {
+                    (start..range.end).map_while(element).collect()
+                } else {
                     let _guard = lock();
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()

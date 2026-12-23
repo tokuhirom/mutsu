@@ -332,10 +332,7 @@ pub fn loop_stmt(input: &str) -> PResult<'_, Stmt> {
     if !inter_ws.contains('\n')
         && (keyword("while", check).is_some() || keyword("until", check).is_some())
     {
-        return Err(PError::fatal(
-            "X::Syntax::Confused: Strange text after block (missing semicolon or comma?)"
-                .to_string(),
-        ));
+        return Err(crate::parser::stmt::statement_boundary::missing_block_separator(rest));
     }
     let stmt = finish_loop(LoopKind::Loop, None, None, None, block)?;
     Ok((rest, stmt))
