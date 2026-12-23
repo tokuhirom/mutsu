@@ -446,18 +446,25 @@ impl Compiler {
                 // sit behind the state guard (the inner one must run on every
                 // entry), so it keeps the unguarded route.
                 let nested_state_init = *is_state && Self::expr_has_state_decl(expr);
-                let wants_preapply_default = !*is_our
+                let is_defaulted_container = !*is_our
                     && !is_constant_decl
                     && !nested_state_init
-                    && name.starts_with('@')
-                    && custom_traits.iter().any(|(t, _)| t == "default")
-                    && *has_initializer;
+                    && (name.starts_with('@')
+                        || (name.starts_with('%')
+                            && !custom_traits
+                                .iter()
+                                .any(|(t, _)| Self::is_type_named_trait(t))))
+                    && custom_traits.iter().any(|(t, _)| t == "default");
+                let wants_preapply_default = is_defaulted_container && *has_initializer;
                 let decl_slot = if !*is_our && !is_promoted && predeclared_shadow {
                     self.local_map.get(name).copied()
                 } else if !*is_our
                     && !is_promoted
                     && (shadows_outer
-                        || wants_preapply_default
+                        // With or without an initializer: the anonymous ones
+                        // of one expression share a name, and a store by name
+                        // does not reach the slot another of them took.
+                        || is_defaulted_container
                         || Self::container_slot_read_applies(name)
                         || (name.starts_with('@')
                             && crate::str_scan::has_anon_marker(name)
@@ -597,9 +604,10 @@ impl Compiler {
                     };
                     if preapply_default && let Some(slot) = decl_slot {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.emit_default_before_array_initializer(
+                        self.emit_default_before_initializer(
                             name_idx,
                             slot,
+                            name.starts_with('%'),
                             default_trait_expr,
                         );
                     }
@@ -616,7 +624,7 @@ impl Compiler {
                     self.compile_expr(expr);
                     let slot = decl_slot.unwrap_or_else(|| self.alloc_local(name));
                     if preapply_default {
-                        self.emit_state_array_store_into_defaulted(slot);
+                        self.emit_state_store_into_defaulted(slot);
                     }
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
@@ -703,9 +711,10 @@ impl Compiler {
                     } else {
                         if preapply_default && let Some(slot) = decl_slot {
                             let name_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.emit_default_before_array_initializer(
+                            self.emit_default_before_initializer(
                                 name_idx,
                                 slot,
+                                name.starts_with('%'),
                                 default_trait_expr,
                             );
                         }

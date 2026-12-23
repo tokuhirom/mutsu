@@ -51,6 +51,10 @@ pub struct LightClosureShape {
     /// The leading local slots, one per parameter. The slots after them are
     /// the `my` scalars the body declares.
     pub params: u32,
+    /// The one parameter is a block's implicit topic in a slot
+    /// (`CompiledCode::derive_topic_param_code`), which the closure's
+    /// signature does not name.
+    pub topic_param: bool,
 }
 
 impl LightClosureShape {
@@ -70,7 +74,10 @@ impl LightClosureShape {
         // A WhateverCode's single `*` is its topic parameter `_`, so its body
         // reads `$_` -- through that parameter's slot, which is the read the
         // local check below admits. Any other `$_` read reaches a name.
-        let topic_is_param = cc.is_whatever_code && cc.locals.iter().any(|l| l == "_");
+        // So does a block's topic-in-a-slot twin (`derive_topic_param_code`).
+        let topic_param = cc.is_topic_param_code();
+        let topic_is_param =
+            topic_param || (cc.is_whatever_code && cc.locals.iter().any(|l| l == "_"));
         // `has_calls` and `has_env_writes` are not refused here: a call op
         // sets both (its callee may write the frame's env by name), and the op
         // scan below admits only the call ops whose callee and arguments reach
@@ -190,7 +197,10 @@ impl LightClosureShape {
                         && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}
                 OpCode::CaptureVarCell
                     if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
-                OpCode::Jump(target) | OpCode::JumpIfFalse(target) | OpCode::JumpIfTrue(target) => {
+                OpCode::Jump(target)
+                | OpCode::JumpIfFalse(target)
+                | OpCode::JumpIfTrue(target)
+                | OpCode::JumpIfNotNil(target) => {
                     jump_target = jump_target.max(*target as usize);
                 }
                 // A call whose callee is resolved without a name (a
@@ -281,6 +291,7 @@ impl LightClosureShape {
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
             param_method_sites: param_method_sites.into_boxed_slice(),
             params,
+            topic_param,
         })
     }
 
@@ -333,6 +344,7 @@ impl LightClosureShape {
                 | OpCode::BitShiftRight
                 | OpCode::IntBitNeg
                 | OpCode::Dup
+                | OpCode::ReplaceBelow(_)
                 | OpCode::Pop
                 // A plain parameter handed out as the body's value (#17134).
                 | OpCode::ReadonlyParamCell

@@ -169,7 +169,7 @@ pub fn interpreter_version() -> String {
     // 147: `EnumDecl` and `SignatureVar` gained `complaint` (#23262).
     // 148: `OpCode::SmartMatchExpr` lost `rhs_numeric_literal` (#23295).
     // 149: `OpCode::FatalizeSlice`, `NoteSliceIndex`, `ForLoopSpec::fatal_items`
-    // (#23331).
+    // (#23331), `GetUpvalueDeferred`, `GetLexFreeDeferred` (#23307).
     const CACHE_FORMAT_VERSION: u32 = 149;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.

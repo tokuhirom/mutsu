@@ -6,6 +6,7 @@
 //! - `set_ops`:      set operator parsing + structural_expr
 //! - `hyper_concat`: hyper expression parsing + concat_expr / replication_expr
 //! - `hyper_spelling`: hyper operator markers / base-op extraction
+//! - `reverse_assoc`: the reversed operators (`R~`, `R==`) of every level
 //! - `arith`:        additive, multiplicative, power expression parsers
 
 mod arith;
@@ -35,5 +36,6 @@ pub use meta_bracket::{
     op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
     strip_sequence_op,
 };
+pub(super) use reverse_assoc::{ReverseLevel, reversed_infix};
 pub(super) use set_ops::structural_expr;
 pub use set_ops::{negated_glyph_relation, set_relation_tail, starts_with_set_infix_op};

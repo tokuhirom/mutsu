@@ -22,7 +22,36 @@ use super::*;
 /// which is TIGHTER than item assignment and therefore appears here rather than
 /// at the top-level word-logical layer.
 pub fn item_expr(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    item_expr_inner(input, mode, true)
+    let (mut rest, mut left) = item_expr_inner(input, mode, true)?;
+    // `1 R=> 2 || 3` is `(2 || 3) => 1`: `R=>` stays at the level of `=>`,
+    // which is item assignment's.
+    loop {
+        let (r, _) = ws(rest)?;
+        if !r.starts_with("R") {
+            break;
+        }
+        let Some((meta, op, len)) = parse_meta_op(r).filter(|(_, op, _)| is_pair_infix(op)) else {
+            break;
+        };
+        let (r, _) = ws(&r[len..])?;
+        let (r, right) = item_expr_inner(r, mode, true).map_err(|err| {
+            enrich_expected_error(err, "expected expression after 'R=>'", r.len())
+        })?;
+        left = Expr::MetaOp {
+            meta,
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        rest = r;
+    }
+    Ok((rest, left))
+}
+
+/// Whether `op` is the pair constructor.
+// Cost: O(1).
+pub(super) fn is_pair_infix(op: &str) -> bool {
+    matches!(op, "=>" | "\u{21d2}")
 }
 
 /// [`item_expr`], with the item-assignment layer switchable.

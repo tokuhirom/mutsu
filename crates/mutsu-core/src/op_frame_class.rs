@@ -79,6 +79,7 @@ impl OpCode {
             | OpCode::JumpIfFalse(..)
             | OpCode::JumpIfTrue(..)
             | OpCode::Dup
+            | OpCode::ReplaceBelow(..)
             | OpCode::Pop
             | OpCode::Return => FrameOpClass::Pure,
             OpCode::GetLocal(..) | OpCode::ReadonlyParamLocal(..) => FrameOpClass::LocalRead,
@@ -272,6 +273,7 @@ impl OpCode {
             | OpCode::MarkParamRawBindContext
             | OpCode::MarkRebindContext
             | OpCode::MarkAccessorRefContext
+            | OpCode::MarkValuesReadContext
             | OpCode::ConsumeReifiedSeq
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }

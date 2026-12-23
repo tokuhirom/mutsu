@@ -331,6 +331,36 @@ impl Interpreter {
         Ok(value)
     }
 
+    /// The initializer of `state T %h`, its `Nil`s decayed and its keys and
+    /// values checked as `my T %h = ...` does (#23288). Any other initializer
+    /// is returned as it is.
+    // Cost: O(e) type checks, e = entries of a typed hash's initializer.
+    fn checked_state_hash_initializer(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name: &str,
+        init_val: Value,
+    ) -> Result<Value, RuntimeError> {
+        if !name.starts_with('%') {
+            return Ok(init_val);
+        }
+        let empty = match init_val.view() {
+            ValueView::Hash(h) => h.map.is_empty(),
+            ValueView::Array(items, _) => items.is_empty(),
+            _ => false,
+        };
+        let decl = self.local_store_decl(code, slot);
+        if empty
+            || (self.decl_type_constraint(decl, name).is_none()
+                && self.decl_hash_key_constraint(decl, name).is_none())
+        {
+            return Ok(init_val);
+        }
+        let hash = self.coerce_hash_store_value(decl, name, init_val, None, true)?;
+        self.coerce_typed_container_assignment(decl, name, hash, true)
+    }
+
     pub(super) fn exec_state_var_init_op(
         &mut self,
         code: &CompiledCode,
@@ -348,7 +378,8 @@ impl Interpreter {
         // (`state @p = @t.grep(*.so)`) runs now, as for `my @p = ...`, or the
         // coercion below would copy out nothing.
         let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
-            self.reify_container_initializer_seq(name, init_val)?
+            let init_val = self.reify_container_initializer_seq(name, init_val)?;
+            self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
         } else {
             init_val
         };

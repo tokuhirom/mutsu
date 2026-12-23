@@ -1485,7 +1485,9 @@ impl Compiler {
     /// `CallMethod` that yields the element values. Only for a `for` loop
     /// whose body cannot observe the difference (`topic_alias_unobservable`):
     /// a container it never writes, binds or compares by identity is the
-    /// value it holds. No-op when the tail is any other shape.
+    /// value it holds. The marker in front keeps a Hash receiver from handing
+    /// out its containers all the same, as a by-value call on an expression's
+    /// Hash does (#22596). No-op when the tail is any other shape.
     // Cost: O(1).
     pub(super) fn demote_trailing_values_call_to_read(&mut self) {
         // A fatal scope's call-result check may follow the call (#18624).
@@ -1517,7 +1519,12 @@ impl Compiler {
             quoted: *quoted,
             arg_sources_idx: None,
         };
+        // A quoted name does not reach the lane that consumes the marker.
+        let quoted = *quoted;
         self.code.ops[at] = demoted;
+        if !quoted {
+            self.insert_accessor_ref_marker(OpCode::MarkValuesReadContext);
+        }
     }
 
     pub(super) fn insert_accessor_ref_marker(&mut self, marker: OpCode) {

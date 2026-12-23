@@ -8,10 +8,10 @@ type ProtectBlockWritebackBindings = std::sync::Arc<Vec<(usize, String)>>;
 type ProtectBlockCapturedNames = std::sync::Arc<Vec<String>>;
 
 /// Package facts shared by a carrier compile and its cache key.
-struct CarrierPackageContext {
-    scope: String,
-    enclosing_package: Option<String>,
-    distribution: Option<Value>,
+pub(super) struct CarrierPackageContext {
+    pub(super) scope: String,
+    pub(super) enclosing_package: Option<String>,
+    pub(super) distribution: Option<Value>,
 }
 
 /// What kind of body `eval_block_value_inner` runs, as far as its compile's
@@ -85,7 +85,7 @@ impl Interpreter {
     /// `enclosing_routine_exists()` would turn an anonymous `sub`'s legal
     /// `return` into a throw, since it pushes a block frame (ADR-0050 §3(a)).
     // Cost: O(1), plus `eval_unit_in_routine`'s frame walk for an EVAL unit.
-    fn carrier_ambient_routineness(&self, is_eval_unit: bool) -> bool {
+    pub(super) fn carrier_ambient_routineness(&self, is_eval_unit: bool) -> bool {
         if is_eval_unit {
             self.eval_unit_in_routine()
         } else {
@@ -99,7 +99,7 @@ impl Interpreter {
     /// different caller. Other unowned bodies retain their dynamic package;
     /// EVAL uses its explicit context rule.
     // Cost: O(p), p = package name length.
-    fn carrier_package_context(&self, is_eval_unit: bool) -> CarrierPackageContext {
+    pub(super) fn carrier_package_context(&self, is_eval_unit: bool) -> CarrierPackageContext {
         if !is_eval_unit
             && let Some(package) = self.env().get_sym(Self::regex_package_key())
         {

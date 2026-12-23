@@ -1495,7 +1495,7 @@ impl Compiler {
                         .any(|(t, _)| Self::is_type_named_trait(t));
                 let preapply_container_default = has_default_trait
                     && has_explicit_initializer
-                    && name.starts_with('@')
+                    && (name.starts_with('@') || (name.starts_with('%') && !stash_raw_init))
                     && !bind_vardecl
                     && !is_constant_decl;
                 // Of a trait written twice, the later one counts.
@@ -1696,12 +1696,20 @@ impl Compiler {
                     .then(|| (name.clone(), declaring_scope));
                 if preapply_container_default {
                     let slot = early_slot.expect("defaulted container has an early slot");
-                    self.emit_default_before_array_initializer(name_idx, slot, default_trait_expr);
+                    self.emit_default_before_initializer(
+                        name_idx,
+                        slot,
+                        name.starts_with('%'),
+                        default_trait_expr,
+                    );
                     // The default is in place, so the constraint the deferred
                     // registration below would add can be registered now: a
                     // `state Int @a` container is tagged with its element type
-                    // by `StateVarInit`, which runs before that registration.
-                    if *is_state && let Some(tc) = type_constraint {
+                    // by `StateVarInit`, which runs before that registration, and
+                    // a hash checks the initializer's keys and values against it.
+                    if (*is_state || name.starts_with('%'))
+                        && let Some(tc) = type_constraint
+                    {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
                     }
@@ -2059,7 +2067,7 @@ impl Compiler {
                 if *is_state {
                     if let Some((guard_idx, key_sym)) = state_guard_idx {
                         if preapply_container_default {
-                            self.emit_state_array_store_into_defaulted(slot);
+                            self.emit_state_store_into_defaulted(slot);
                         }
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
@@ -2071,7 +2079,7 @@ impl Compiler {
                         // No guard (e.g., chained state declarations) — use the
                         // original approach where RHS is always evaluated.
                         if preapply_container_default {
-                            self.emit_state_array_store_into_defaulted(slot);
+                            self.emit_state_store_into_defaulted(slot);
                         }
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,

@@ -44,11 +44,15 @@ impl Interpreter {
     /// when the call is not one: not a multi name, a `|` argument, a
     /// junction or proxy argument, a key the cache does not hold, or a winner
     /// the light bind does not admit for these arguments.
+    ///
+    /// `framed`: the caller, whose code is `code`, has its frame open. A
+    /// compiled body (`vm_spec_sub_named`) has none: what the callee writes
+    /// back to its caller then stays pending.
     // Cost: O(a + p), a = arguments (the type keys and one hash probe),
     // p = the winner's parameters (the light bind's admissions), plus the call.
     pub(super) fn try_multi_light_call(
         &mut self,
-        code: &CompiledCode,
+        (code, framed): (&CompiledCode, bool),
         name_sym: Symbol,
         arity: u32,
         compiled_fns: &CompiledFns,
@@ -184,7 +188,7 @@ impl Interpreter {
                 name,
                 Self::positional_light_argc(&args),
                 &args,
-                Some(code),
+                framed.then_some(code),
                 trust,
             )
         {
@@ -229,12 +233,16 @@ impl Interpreter {
                 let result = match result {
                     Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
                     Err(e) => {
-                        self.apply_pending_rw_writeback(code);
+                        if framed {
+                            self.apply_pending_rw_writeback(code);
+                        }
                         return Err(e);
                     }
                 };
                 self.stack.push(result);
-                self.drain_and_reconcile_after_cached_call(code);
+                if framed {
+                    self.drain_and_reconcile_after_cached_call(code);
+                }
                 return Ok(true);
             }
             let fetches_proxy = Self::def_fetches_returned_proxy(&hit.def);
@@ -251,12 +259,16 @@ impl Interpreter {
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, fetches_proxy))?,
                 Err(e) => {
-                    self.apply_pending_rw_writeback(code);
+                    if framed {
+                        self.apply_pending_rw_writeback(code);
+                    }
                     return Err(e);
                 }
             };
             self.stack.push(result);
-            self.drain_and_reconcile_after_cached_call(code);
+            if framed {
+                self.drain_and_reconcile_after_cached_call(code);
+            }
             return Ok(true);
         }
         // The winner runs on the tier an `only` sub with its body gets, with
@@ -264,7 +276,7 @@ impl Interpreter {
         // (`vm_multi_trir_call`).
         if cl.is_none()
             && let Some(result) = self.try_multi_winner_trir(
-                code,
+                framed.then_some(code),
                 cf,
                 compiled_fns,
                 (name, name_sym),
@@ -275,12 +287,16 @@ impl Interpreter {
             let result = match result {
                 Ok(v) => loan_env!(self, maybe_fetch_rw_proxy(v, cf.fetches_returned_proxy()))?,
                 Err(e) => {
-                    self.apply_pending_rw_writeback(code);
+                    if framed {
+                        self.apply_pending_rw_writeback(code);
+                    }
                     return Err(e);
                 }
             };
             self.stack.push(result);
-            self.drain_and_reconcile_after_cached_call(code);
+            if framed {
+                self.drain_and_reconcile_after_cached_call(code);
+            }
             return Ok(true);
         }
         self.stack.truncate(start);
@@ -296,7 +312,7 @@ impl Interpreter {
                 &args,
                 compiled_fns,
                 (name, name_sym),
-                Some(code),
+                framed.then_some(code),
                 site,
             )
         } else {
@@ -305,7 +321,7 @@ impl Interpreter {
                 &args,
                 compiled_fns,
                 (name, name_sym),
-                Some(code),
+                framed.then_some(code),
                 site,
             )
         };
@@ -318,12 +334,16 @@ impl Interpreter {
             Err(e) => {
                 // The callee's UNDO/LEAVE writes reach the caller's slots on
                 // an exceptional exit too, as on the generic path.
-                self.apply_pending_rw_writeback(code);
+                if framed {
+                    self.apply_pending_rw_writeback(code);
+                }
                 return Err(e);
             }
         };
         self.stack.push(result);
-        self.drain_and_reconcile_after_cached_call(code);
+        if framed {
+            self.drain_and_reconcile_after_cached_call(code);
+        }
         Ok(true)
     }
 
@@ -349,6 +369,7 @@ impl Interpreter {
         super::vm_light_named_slurpy::multi_named_light_shape(cf, name)
             && !Self::passes_unshared_container_by_name(args)
             && super::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+            && super::vm_light_aggregate_params::named_light_aggregate_args_admitted(cf, args, None)
     }
 
     /// Whether `def`'s binder never reads the call site's argument sources

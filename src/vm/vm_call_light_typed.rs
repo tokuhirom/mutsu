@@ -75,12 +75,10 @@ impl Interpreter {
         // (`vm_call_light_nominal`); a call with out-of-band names asked
         // before it came here, while the names were still at hand.
         let plan = cf.named_call_plan.as_deref().filter(|plan| {
-            (cf.aggregate_positional_params == 0
-                || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                    cf, args, named_spec,
-                ))
-                && (named_spec.is_some()
-                    || self.light_nominal_named_args_admitted(cf, plan, args, None))
+            super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf, args, named_spec,
+            ) && (named_spec.is_some()
+                || self.light_nominal_named_args_admitted(cf, plan, args, None))
         });
         let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();
@@ -94,6 +92,17 @@ impl Interpreter {
                 site,
             );
         };
+        // The specializing tier's body, when the routine has one (ADR-23196
+        // C3). A run it stopped continues in the frame below.
+        let mut spec_resume = None;
+        if let Some(done) = self.try_named_sub_spec(
+            cf,
+            (plan, args, named_spec),
+            (compiled_fns, func_name_sym),
+            &mut spec_resume,
+        ) {
+            return done;
+        }
         let saved_unit = self.enter_compilation_unit(cf);
         // Save caller locals and create callee locals
         // Open the callee's frame at its real size in one step: sizing it later
@@ -258,6 +267,29 @@ impl Interpreter {
             }
             let npb = match pb {
                 crate::opcode::LightParamBind::Named(npb) => npb,
+                crate::opcode::LightParamBind::ArraySlurpy { slot, needs_env } => {
+                    let pd = &cf.param_defs[i];
+                    let surplus: Vec<Value> = (positional_idx..args.len())
+                        .filter(|&pos| {
+                            !in_spec(pos)
+                                && !matches!(deref_arg(&args[pos]).view(), ValueView::Pair(..))
+                                && !Self::is_callsite_line_marker(&args[pos])
+                        })
+                        .map(|pos| args[pos].clone())
+                        .collect();
+                    positional_idx = args.len();
+                    let val = self.bind_array_slurpy(
+                        &surplus,
+                        pd.elems_exposed && site.static_args.bare_args.positional,
+                    );
+                    let sym = match cf.param_name_syms.get(i) {
+                        Some(&sym) => sym,
+                        None => Symbol::intern(&pd.name),
+                    };
+                    self.bind_light_aggregate_constraint(&pd.name, sym, &val);
+                    bind_value!(*slot, *needs_env, val);
+                    continue;
+                }
                 crate::opcode::LightParamBind::NamedSlurpy { slot, needs_env } => {
                     let pd = &cf.param_defs[i];
                     let val = super::vm_light_named_slurpy::light_named_slurpy_value(
@@ -970,6 +1002,10 @@ impl Interpreter {
                 result = Err(e);
                 ip = cf.code.ops.len();
             }
+            let spec_resumed = spec_resume.is_some();
+            if spec_resumed {
+                ip = super::vm_spec_run::apply_spec_resume(self, &cf.code, spec_resume.take());
+            }
             let mut explicit_return: Option<Value> = None;
             let mut fail_bypass = false;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -982,6 +1018,7 @@ impl Interpreter {
                 // match arms below.
                 let step = if ip == 0
                     && !is_task_root
+                    && !spec_resumed
                     && let Some(r) =
                         crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
                 {

@@ -102,6 +102,7 @@ fn op_is_recordable(code: &CompiledCode, op: &OpCode, declared: &[u32]) -> bool 
         // A cell that escapes into the value is caught by the faithful check
         // (a container reached twice).
         | OpCode::Dup
+        | OpCode::ReplaceBelow(_)
         | OpCode::WrapVarRef { .. }
         | OpCode::CaptureVarCell
         | OpCode::Jump(_)
@@ -119,6 +120,7 @@ fn op_is_recordable(code: &CompiledCode, op: &OpCode, declared: &[u32]) -> bool 
         | OpCode::MarkVarDeclContext
         | OpCode::MarkScalarBindContext
         | OpCode::MarkAccessorRefContext
+        | OpCode::MarkValuesReadContext
         | OpCode::TypeCheck(..)
         | OpCode::SetVarType { .. }
         | OpCode::SetVarTypeHoisted { .. }

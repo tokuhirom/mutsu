@@ -7,6 +7,7 @@ use crate::token_kind::{NOT_THREADED, TokenKind};
 
 use super::hyper_concat::concat_expr;
 use super::meta_bracket::block_newline_terminates;
+use super::reverse_assoc::{ReverseLevel, reversed_infix};
 
 /// True if `input` begins with one of the `(...)`-delimited (or Unicode-glyph)
 /// set/baggy infix operators, e.g. `(elem)`, `(cont)`, `(<=)`, `∈`. Used by the
@@ -192,7 +193,10 @@ fn is_iffy_set_op(tok: &TokenKind) -> bool {
 // Cost: O(n), n = the operands' length.
 fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = concat_expr(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -201,6 +205,16 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
         }
         if block_newline_terminates(input, rest, r, &left) {
             break;
+        }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::SetAnd,
+            &concat_expr,
+        )? {
+            rest = new_rest;
+            continue;
         }
         let Some((tok, len)) = parse_set_op(r) else {
             break;
@@ -233,7 +247,10 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
 /// Structural infix: but, does, set operators
 pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = junctive_and_set_expr(input)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -290,6 +307,16 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
                 form: Default::default(),
             };
             rest = r;
+            continue;
+        }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::SetOr,
+            &junctive_and_set_expr,
+        )? {
+            rest = new_rest;
             continue;
         }
         // The set *relations* (`(elem)`, `(<=)`, `!(cont)`, `≡`, ...) are iffy

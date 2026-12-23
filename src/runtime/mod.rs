@@ -9,6 +9,7 @@ pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 pub(crate) mod complex_real;
 pub(crate) mod eval_caller_world;
+mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
 pub(crate) mod minmax_bounds;
 mod module_check_restart;
