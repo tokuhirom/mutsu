@@ -5372,7 +5372,7 @@ impl Interpreter {
                 self.exec_multi_dim_index_bind_ref_op(*ndims, *is_positional)?;
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), O(e) for a row of a shaped array, e = its elements.
             OpCode::ForElementSource(_) => {
                 let element = self.stack.pop().unwrap_or(Value::NIL);
                 self.stack
@@ -5735,7 +5735,7 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
-                self.exec_index_assign_store(
+                let stored = self.exec_index_assign_store(
                     code,
                     *name_idx,
                     None,
@@ -5743,7 +5743,8 @@ impl Interpreter {
                     *index_first,
                     *concat_append,
                     *element_share,
-                )?;
+                );
+                self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }
             // Cost: as `IndexAssignExprNamed`'s; the store reads the slot
@@ -5770,7 +5771,7 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
-                self.exec_index_assign_store(
+                let stored = self.exec_index_assign_store(
                     code,
                     *name_idx,
                     Some(*slot),
@@ -5778,7 +5779,8 @@ impl Interpreter {
                     *index_first,
                     *concat_append,
                     *element_share,
-                )?;
+                );
+                self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key.
@@ -5827,7 +5829,7 @@ impl Interpreter {
             } => {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
-                self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.exec_index_assign_expr_nested_op(
                         code,
                         *name_idx,
@@ -5835,7 +5837,8 @@ impl Interpreter {
                         *inner_positional,
                         *target_slot,
                     )
-                })?;
+                });
+                self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 self.answer_bind_expression_value(bound);
                 *ip += 1;
@@ -5849,7 +5852,7 @@ impl Interpreter {
             } => {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
-                self.with_package_lexical_seeded(code, *name_idx, |vm| {
+                let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.exec_index_assign_deep_nested_op(
                         code,
                         *name_idx,
@@ -5857,7 +5860,8 @@ impl Interpreter {
                         *positional_flags_idx,
                         *target_slot,
                     )
-                })?;
+                });
+                self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 self.answer_bind_expression_value(bound);
                 *ip += 1;
@@ -6897,6 +6901,9 @@ impl Interpreter {
                 arg_sources_idx,
             } => {
                 self.sync_source_line(code, *ip);
+                if crate::value::readonly_cells_possible() {
+                    self.refuse_bare_hyper_target(code, *ip, *name_idx, *arity)?;
+                }
                 // A method call, for `resolve_onlystar` (#10746).
                 let site = *ip;
                 let result = self.run_take_deferring_op(|vm| {
@@ -6968,6 +6975,14 @@ impl Interpreter {
                 dwim_right,
             } => {
                 self.sync_source_line(code, *ip);
+                // A hyper assignment modifies its left operand's elements.
+                if crate::value::readonly_cells_possible()
+                    && code.is_compound_store(*ip)
+                    && let Some(left) = self.stack.len().checked_sub(2).map(|at| &self.stack[at])
+                    && let Some(held) = Self::first_bare_element(left)
+                {
+                    return Err(self.assignment_ro_error_for(held));
+                }
                 self.exec_hyper_op(*op, *dwim_left, *dwim_right)?;
                 *ip += 1;
             }
@@ -7474,7 +7489,8 @@ impl Interpreter {
             }
             // Cost: O(n + t), n = key/constraint text and grown array slots, t = validation/coercion cost.
             OpCode::IndexAssignGeneric { is_positional } => {
-                self.exec_index_assign_generic_op(code, *is_positional)?;
+                let stored = self.exec_index_assign_generic_op(code, *is_positional);
+                self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
             }
             // Cost: O(f * d + n + l), f = free vars, d = creating chain depth, n = entries of its narrow (< 32) top tiers, l = shared system-name layers (see capture_closure_env).

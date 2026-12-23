@@ -376,6 +376,16 @@ impl Interpreter {
         // value: step the container at the end of the chain, or the step would
         // replace the binding with a bare value (#10826).
         let arc = &Self::value_cell_of(arc);
+        // A `$_` over an element without a container (`@a.BIND-POS(0, 3)`, a
+        // `*@x` filled from `f(1)`): nothing to step.
+        if arc.is_readonly() {
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                    k.routine_name(),
+                    Some(&arc.load()),
+                ),
+            );
+        }
         // A QuantHash `.values` weight cell: the step is a weight change of
         // its QuantHash (#20890), so it takes the read-step-write path.
         let weight = arc

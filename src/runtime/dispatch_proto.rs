@@ -194,7 +194,10 @@ impl Interpreter {
         let marked = (site.literal_native_args | site.literal_native_args >> super::LITERAL_MASK_SHIFT)
             & ((1 << super::LITERAL_MASK_SHIFT) - 1);
         let all_literal = marked != 0 && marked.count_ones() as usize == args.len();
+        // Nor does a value constraint of the proto's own go unasked: Rakudo
+        // binds a `{*}`-only proto that has a `where` (or a literal).
         let only_star = !all_literal
+            && !super::dispatch_proto_rewrite::proto_constrains_a_value(&def.param_defs)
             && (def.body.is_empty()
                 || super::dispatch_proto_rewrite::is_only_star_block(&def.body));
         if only_star

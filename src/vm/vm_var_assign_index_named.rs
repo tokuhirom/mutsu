@@ -1781,16 +1781,16 @@ impl Interpreter {
         // value: that entry is a read-only cell rather than a name-keyed marker.
         if !bind_mode
             && !is_positional
-            && self.hash_element_is_readonly_bound(place, &var_name, &idx)
+            && let Some(held) = self.hash_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(RuntimeError::immutable_value());
+            return Err(self.refuse_element_store(held));
         }
         // And for an element `@a.BIND-POS($i, 42)` bound (#10924).
         if !bind_mode
             && is_positional
-            && self.array_element_is_readonly_bound(place, &var_name, &idx)
+            && let Some(held) = self.array_element_readonly_bound(place, &var_name, &idx)
         {
-            return Err(RuntimeError::immutable_value());
+            return Err(self.refuse_element_store(held));
         }
         // Native typed arrays store unboxed scalars and cannot bind containers to
         // their elements: `my num @a; @a[0] := $x` is illegal.
@@ -7293,6 +7293,19 @@ pub(crate) fn subscript_descent_refusal_at(
     outer_positional: bool,
     next_key: Option<&str>,
 ) -> Option<RuntimeError> {
+    // A slot bound to a bare value (`@a.BIND-POS(0, 3)`) is not a container to
+    // vivify in: its value decides, and an undefined one refuses.
+    if let ValueView::ContainerRef(cell) = slot.view()
+        && cell.is_readonly()
+    {
+        let held = cell.load();
+        return match held.view() {
+            ValueView::Package(name) => {
+                Some(RuntimeError::assignment_ro_type_object(name.as_str()))
+            }
+            _ => subscript_descent_refusal_at(&held, outer_positional, next_key),
+        };
+    }
     if let Some(err) =
         crate::runtime::Interpreter::pair_subscript_store_refusal(slot, outer_positional, next_key)
     {

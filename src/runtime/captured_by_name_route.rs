@@ -17,6 +17,17 @@ pub(crate) enum ByNameRoute {
     InUnit(Symbol),
 }
 
+impl ByNameRoute {
+    /// The qualified name, for a route through one.
+    // Cost: O(1).
+    pub(crate) fn qualified(self) -> Option<Symbol> {
+        match self {
+            Self::Named(name) => Some(name),
+            _ => None,
+        }
+    }
+}
+
 impl Interpreter {
     /// The by-name route of a call of the dispatcher `data` of the family
     /// `name`, which captured `candidates`, and whether a same-named `&name`

@@ -8,7 +8,7 @@ use super::*;
 /// deferred token of a missing element, which the first write creates. So is
 /// an itemized value. A cell holding a `:=`-bound bare value is no container
 /// to the program, so its value decides.
-// Cost: O(1).
+// Cost: O(1), O(e) for a row of a shaped array, e = its elements.
 pub(super) fn element_loop_source(element: Value) -> Value {
     let one_item = match element.view() {
         ValueView::ContainerRef(_) => {
@@ -22,11 +22,17 @@ pub(super) fn element_loop_source(element: Value) -> Value {
             if matches!(held.view(), ValueView::Slip(_))
                 || crate::value::shaped_array::is_row_view(&held)
             {
-                return held;
+                return element_loop_source(held);
             }
             true
         }
         ValueView::HashEntryRef { .. } | ValueView::Scalar(_) => true,
+        // The loop runs over the row's own elements, so it binds their cells.
+        ValueView::Array(row, _)
+            if row.row_view && !crate::value::shaped_array::shaped_array_has_rows(&element) =>
+        {
+            return Interpreter::array_element_cells(&element).map_or(element, Value::array);
+        }
         ValueView::Array(_, kind) => kind.is_itemized(),
         ValueView::Seq(body) => body.view().is_item(),
         _ => false,

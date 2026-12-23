@@ -32,6 +32,7 @@
 use super::*;
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::runtime::resolution_map_grep::check_rw_loop_param;
 use crate::token_kind::TokenKind;
 use crate::value::SubData;
 
@@ -125,6 +126,11 @@ impl Interpreter {
         while i < items.len() {
             let chunk: Vec<Value> = items[i..i + arity].to_vec();
             let value = if rw_param {
+                if let Some(pd) = data.param_defs.get(data.assumed_positional.len())
+                    && let Err(e) = check_rw_loop_param(pd, &chunk[0], false)
+                {
+                    return Some(Err(e));
+                }
                 // Same transient-`ContainerRef`-cell pattern as
                 // `deepmap_leaf_call`: Raku passes the block a *container* for
                 // the element, so an `is rw`/`is raw` param can write through

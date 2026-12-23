@@ -101,6 +101,9 @@ impl Interpreter {
                 super::vm_imported_multi_call::ImportedMultiProbe::Done => return Ok(true),
                 super::vm_imported_multi_call::ImportedMultiProbe::Miss(key) => armed = key,
             }
+            if self.try_imported_proto_family(code, ip + 1, value, compiled_fns)? {
+                return Ok(true);
+            }
         }
         // An imported multi family whose name reaches exactly the captured
         // candidates from here runs as the plain by-name call: the dispatcher
@@ -174,6 +177,29 @@ impl Interpreter {
         let ValueView::Sub(data) = value.view() else {
             return false;
         };
+        let Some(candidates) = self.plain_dispatcher_candidates(name, &data) else {
+            return false;
+        };
+        name.with_str(|n| {
+            self.captured_candidates_are_live_memo(n, &candidates)
+                && !self.env().get(&format!("&{n}")).is_some_and(|bound| {
+                    matches!(bound.view(), ValueView::Sub(d)
+                        if !d.env.contains_key("__mutsu_multi_dispatch_candidates")
+                            && !candidates.iter().any(|c| matches!(c.view(),
+                                ValueView::Sub(cd) if cd.id == d.id)))
+                })
+        })
+    }
+
+    /// The candidates of `data`, the dispatcher an import binds `name` to, when
+    /// a call of it does nothing but dispatch among them: no wrapper, no
+    /// `.assuming` primer, no CORE routine, not a name a built-in answers.
+    // Cost: O(c), c = candidates.
+    pub(super) fn plain_dispatcher_candidates(
+        &mut self,
+        name: Symbol,
+        data: &crate::value::SubData,
+    ) -> Option<Vec<Value>> {
         let family_matches = matches!(
             data.env.get_sym(crate::symbol::well_known::multi_dispatch_name()).map(Value::view),
             Some(ValueView::Str(family)) if name.with_str(|n| family.as_ref() == n)
@@ -183,29 +209,21 @@ impl Interpreter {
             || !data.assumed_named.is_empty()
             || data.env.get(crate::meta_ns::CORE_ROUTINE_KEY).is_some()
             || data.env.get("__mutsu_routine_name").is_some()
-            || Self::sub_multi_method_dispatcher_name(&data).is_some()
+            || Self::sub_multi_method_dispatcher_name(data).is_some()
             || self
-                .wrap_chain_of(&data)
+                .wrap_chain_of(data)
                 .is_some_and(|chain| !chain.is_empty())
         {
-            return false;
+            return None;
         }
-        let Some(candidates) = Self::captured_dispatch_candidates(&data) else {
-            return false;
-        };
+        let candidates = Self::captured_dispatch_candidates(data)?;
         name.with_str(|n| {
             !Self::is_builtin_function(n)
                 && !Self::is_core_code_ref_function(n)
                 && !n.contains(":<")
                 && !Self::captured_candidate_wrapped(&candidates)
-                && self.captured_candidates_are_live_memo(n, &candidates)
-                && !self.env().get(&format!("&{n}")).is_some_and(|bound| {
-                    matches!(bound.view(), ValueView::Sub(d)
-                        if !d.env.contains_key("__mutsu_multi_dispatch_candidates")
-                            && !candidates.iter().any(|c| matches!(c.view(),
-                                ValueView::Sub(cd) if cd.id == d.id)))
-                })
         })
+        .then_some(candidates)
     }
 
     /// Push the term a `sub EXPORT` hook bound in one of the import sets of
