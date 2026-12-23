@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/builtins/method_snapshot_index_gen.rs.
 
-The index maps each owner of src/builtins/rakudo_method_tables.txt to the byte
+The index maps each owner of crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt to the byte
 ranges of its lines, so `method_introspection::facts()` does not have to scan the
 1.2 MB snapshot for newlines on the first method call of every program (#14878).
 
@@ -13,7 +13,7 @@ import pathlib
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-text = (root / "src/builtins/rakudo_method_tables.txt").read_bytes()
+text = (root / "crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt").read_bytes()
 
 owners = {}
 pos = 0
