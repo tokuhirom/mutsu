@@ -281,6 +281,7 @@ mod vm_closure_light_bind;
 mod vm_closure_light_call;
 mod vm_closure_light_def_bind;
 mod vm_closure_light_item;
+mod vm_light_map_front;
 mod vm_closure_light_upvalues;
 mod vm_coerce_concat_ops;
 mod vm_comparison_container_ops;
