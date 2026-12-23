@@ -35,6 +35,19 @@ impl Interpreter {
         if left.is_iteration_buffer_view() || left.is_vm_collection() {
             return None;
         }
+        // A List that still reads its elements from a Seq's core
+        // (`@a.map(...).List`) keys as the List it is. A Seq handle has no
+        // element type or composition of its own.
+        if left.is_seq_value() {
+            return match left.view() {
+                ValueView::Seq(body) => match body.view() {
+                    crate::value::SeqView::List => Some(crate::sym!("List")),
+                    crate::value::SeqView::ItemList => Some(crate::sym!("\u{0}item:List")),
+                    _ => None,
+                },
+                _ => None,
+            };
+        }
         // Only an Array or a Hash keys (the arms below): every other kind
         // refuses from the tag (ADR-22594).
         if !left.is_array_view_value() && !left.is_hash_view_value() {
