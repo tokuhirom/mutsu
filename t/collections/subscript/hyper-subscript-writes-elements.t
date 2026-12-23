@@ -2,7 +2,7 @@ use Test;
 
 # `@a»[0]` and `@a.map(*[0])` hand out the elements' containers (#23414).
 
-plan 22;
+plan 23;
 
 sub fresh { [1, 2], [3, 4] }
 
@@ -86,4 +86,10 @@ sub fresh { [1, 2], [3, 4] }
     my @b = fresh;
     @b[*;0] = @b[*;0].reverse;
     is-deeply @b, [[3, 2], [1, 4]], 'a slice assigned from its own elements';
+}
+
+{
+    my @a = fresh;
+    @a»[0] »+=» 1;
+    is-deeply @a, [[2, 2], [4, 4]], '@a»[0] »+=» 1';
 }

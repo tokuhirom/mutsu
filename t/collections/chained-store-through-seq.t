@@ -1,7 +1,7 @@
 use Test;
 
 # `$seq[0][0] = v` stores into the element the Seq hands out (#23418).
-plan 16;
+plan 18;
 
 { my $b = (1 .. 3).map({ [$_, 0] }); $b[0][0] = 5; is-deeply $b[0], [5, 0], 'a .map' }
 { my $b = (1 .. Inf).map({ [$_, 0] }); $b[1][1] = 5; is-deeply $b[1], [2, 5], 'an endless one' }
@@ -26,4 +26,11 @@ plan 16;
     throws-like { $n[0][0] = 5 }, X::Assignment::RO, 'an element that is a value';
     my $l = ((1, 2), (3, 4)).Seq;
     throws-like { $l[0][0] = 5 }, X::Assignment::RO, 'an immutable List';
+}
+
+{
+    my Int @d = 1, 2, 3;
+    my $b = @d.batch(2);
+    throws-like { $b[0][0] = "x" }, X::TypeCheck, 'a typed array checks the value';
+    is-deeply @d.List, (1, 2, 3), 'and keeps its own';
 }

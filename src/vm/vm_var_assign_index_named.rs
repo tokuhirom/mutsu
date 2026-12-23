@@ -6788,6 +6788,23 @@ hash.insert(
         {
             return Err(self.refuse_list_store(target.descalarize(), &idx));
         }
+        // An element of a List that is a container checks what it is given:
+        // `my Int @a = 1, 2; @a.batch(2)[0][0] = "x"`.
+        if is_positional
+            && !Self::is_bind_index_value(&raw_val)
+            && let ValueView::Array(
+                items,
+                crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList,
+            ) = target.descalarize().view()
+            && let Some(slot) =
+                crate::vm::vm_var_multidim_helpers::index_to_usize(&idx).and_then(|i| items.get(i))
+            && slot.is_container_ref()
+            && let Some(stored) =
+                self.assign_lvalue_container(slot, Self::itemize_value(raw_val.clone()))
+        {
+            self.stack.push(stored?);
+            return Ok(());
+        }
         // An immutable `Map` reached through an expression (`@rows[0].raw<k> =
         // v`) refuses the store, as a Map held in a variable does.
         if !is_positional && target.deref_container().is_immutable_map() {
