@@ -734,6 +734,7 @@ impl Compiler {
                             Expr::Var(_)
                                 | Expr::ArrayVar(_)
                                 | Expr::HashVar(_)
+                                | Expr::CodeVar(_)
                                 | Expr::Whatever
                                 | Expr::Index { .. }
                                 | Expr::MultiDimIndex { .. }
