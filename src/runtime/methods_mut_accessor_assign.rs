@@ -105,7 +105,7 @@ impl Interpreter {
                     updated.insert(method.to_string(), assigned.clone());
                     self.env.insert(
                         target_var.to_string(),
-                        Value::write_back_sharing(&attributes, class_name, updated, target_id),
+                        Value::write_back_sharing(&attributes, class_name, updated, target_id).with_itemization_of(&target),
                     );
                     return Some(Ok(assigned));
                 }

@@ -104,6 +104,23 @@ impl Interpreter {
             self.stack.push(cell);
             return Ok(());
         }
+        // A Capture holds the containers it was built from.
+        if let [.., target, index] = self.stack.as_slice()
+            && let ValueView::Capture { positional, named } = target.descalarize().view()
+            && let Some(cell) = match index.view() {
+                ValueView::Int(i) if is_positional => {
+                    usize::try_from(i).ok().and_then(|i| positional.get(i))
+                }
+                ValueView::Str(key) if !is_positional => named.get(key.as_str()),
+                _ => None,
+            }
+            && cell.is_container_ref()
+        {
+            let cell = cell.clone();
+            self.stack.truncate(self.stack.len() - 2);
+            self.stack.push(cell);
+            return Ok(());
+        }
         // A mutable element's `.VAR` reflects its cell. Keep the ordinary
         // read for List/Map and bare-valued slurpy hashes: their values have
         // no Scalar element container to promote.

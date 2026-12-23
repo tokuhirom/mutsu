@@ -641,8 +641,18 @@ impl Interpreter {
             }
             kinds
         };
+        // What `for OBJ.new` iterates: a class doing `Iterable`, or one
+        // inheriting from a built-in list or map type.
+        let iterable = self.class_does_role(cn_resolved, "Iterable")
+            || self.types.class_mro(cn_resolved).iter().any(|cls| {
+                matches!(
+                    cls.as_str(),
+                    "List" | "Array" | "Map" | "Hash" | "Seq" | "Range"
+                )
+            });
         let layout = std::sync::Arc::new(
-            crate::value::ClassLayout::new(attr_syms.iter().copied()).with_store_kinds(store_kinds),
+            crate::value::ClassLayout::new(attr_syms.iter().copied()).with_store_kinds(store_kinds)
+                .with_iterable(iterable),
         );
         let create_slots = std::sync::Arc::new(if registered {
             self.create_default_attr_slots(cn_resolved, &layout)

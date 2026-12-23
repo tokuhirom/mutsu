@@ -10,24 +10,7 @@ use num_traits::{ToPrimitive, Zero};
 pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
     let (left, right) = (left.into_deref(), right.into_deref());
     let (l, r) = crate::runtime::coerce_numeric(left, right);
-    let to_pow_f64 = |v: &Value| -> Option<f64> {
-        crate::runtime::to_float_value(v).or_else(|| match v.view() {
-            ValueView::BigRat(n, d) => {
-                if d.is_zero() {
-                    if n.is_zero() {
-                        Some(f64::NAN)
-                    } else if n.sign() == Sign::Minus {
-                        Some(f64::NEG_INFINITY)
-                    } else {
-                        Some(f64::INFINITY)
-                    }
-                } else {
-                    Some(n.to_f64()? / d.to_f64()?)
-                }
-            }
-            _ => None,
-        })
-    };
+    let to_pow_f64 = crate::runtime::to_float_value;
     let powf_or_zero = |base: &Value, exp: &Value| -> Value {
         match (to_pow_f64(base), to_pow_f64(exp)) {
             (Some(a), Some(b)) => Value::num(a.powf(b)),

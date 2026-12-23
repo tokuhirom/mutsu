@@ -16,7 +16,7 @@
 
 use super::Interpreter;
 use crate::builtins::methods_0arg::raku_repr::{
-    RAKU_SCALAR_ITEMIZED_KEY, needs_raku_dispatch, raku_leaf_is_iterable, raku_raw,
+    needs_raku_dispatch, raku_leaf_is_iterable, raku_raw,
     raku_raw_iterable, raku_scalar_itemized,
 };
 use crate::value::ValueMap;
@@ -206,7 +206,13 @@ impl Interpreter {
 
     fn expand_container(&mut self, value: &Value, active: &mut Vec<usize>, depth: usize) -> Value {
         if needs_raku_dispatch(value) {
-            let dispatch_target = raku_dispatch_target(value);
+            // A `$`-held Array/Hash subclass shows its container.
+            if raku_scalar_itemized(value)
+                && let Some(text) = self.raku_repr_with_dispatch(value)
+            {
+                return raku_raw_iterable(text);
+            }
+            let dispatch_target = value.clone().with_instance_itemized(false);
             return match self.dispatch_raku_leaf(&dispatch_target) {
                 // The placeholder has to remember whether the leaf was
                 // Iterable: the container splicing it back in applies raku's
@@ -424,7 +430,7 @@ impl Interpreter {
     /// or `None` when the pure renderer already handles the value on its own.
     pub(crate) fn raku_repr_with_dispatch(&mut self, target: &Value) -> Option<String> {
         if raku_scalar_itemized(target) {
-            let dispatch_target = raku_dispatch_target(target);
+            let dispatch_target = target.clone().with_instance_itemized(false);
             let rendered = self
                 .dispatch_raku_leaf(&dispatch_target)
                 .ok()?
@@ -487,29 +493,6 @@ impl Interpreter {
     }
 }
 
-fn raku_dispatch_target(value: &Value) -> Value {
-    let ValueView::Instance {
-        class_name,
-        attributes,
-        id,
-    } = value.view()
-    else {
-        return value.clone();
-    };
-    if !attributes.contains_key(RAKU_SCALAR_ITEMIZED_KEY) {
-        return value.clone();
-    }
-    let mut attrs = attributes.to_map();
-    attrs.remove(RAKU_SCALAR_ITEMIZED_KEY);
-    Value::instance_parts(
-        class_name,
-        crate::gc::Gc::new(crate::value::InstanceAttrs::new(
-            class_name, attrs, id, true,
-        )),
-        id,
-    )
-}
-
 /// The Rakudo-style backreference name for a cyclic instance:
 /// `Bug_48` (class display name + instance id; Rakudo uses the `.WHERE`
 /// address as the suffix, mutsu the stable instance id).
@@ -517,7 +500,7 @@ pub(crate) fn raku_leaf_backref_name(class_name: &str, id: u64) -> String {
     format!("{}_{}", crate::value::user_facing_type_name(class_name), id)
 }
 
-/// A typed hash element of a real array (or its element `Scalar`),
+/// A typed hash or Array/Hash subclass element of a real array (or its element `Scalar`),
 /// de-itemized: an array element renders without a hash's `$`, as
 /// `raku_value_as_element` renders an untyped one. Any other item as is.
 // Cost: O(1).
@@ -531,6 +514,9 @@ fn typed_hash_as_element(item: &Value) -> Value {
         && inner.hash_is_itemized()
     {
         return inner.with_hash_itemized(false);
+    }
+    if raku_scalar_itemized(&inner) {
+        return inner.with_instance_itemized(false);
     }
     item.clone()
 }

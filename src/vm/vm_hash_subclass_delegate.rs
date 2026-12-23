@@ -170,6 +170,7 @@ impl Interpreter {
             }
             let updated_instance = self.write_back_hash_storage_instance(
                 target_name,
+                target,
                 &inst_class,
                 &attributes,
                 inst_id,
@@ -276,6 +277,7 @@ impl Interpreter {
         self.env_mut().remove("__mutsu_hash_tmp");
         let updated_instance = self.write_back_hash_storage_instance(
             target_name,
+            target,
             &inst_class,
             &attributes,
             inst_id,
@@ -377,11 +379,12 @@ impl Interpreter {
 
     /// Rebuild an `is Hash`/`is Map`-backed instance with its
     /// `__mutsu_hash_storage` attribute replaced by `storage` and write it
-    /// back into `target_name`. Mirrors
+    /// back into `target_name`, `$`-held as `held` was. Mirrors
     /// `write_back_array_storage_instance` in `vm_call_method_mut_ops.rs`.
     fn write_back_hash_storage_instance(
         &mut self,
         target_name: &str,
+        held: &Value,
         inst_class: &crate::symbol::Symbol,
         attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
         inst_id: u64,
@@ -397,9 +400,10 @@ impl Interpreter {
         let updated_instance =
             Value::instance_parts(*inst_class, crate::gc::Gc::clone(attributes), inst_id);
         // Through the shared cell, not over it: see `Env::insert_through`.
-        if !self.store_invocant_by_name(target_name, &updated_instance) {
+        let stored = updated_instance.clone().with_itemization_of(held);
+        if !self.store_invocant_by_name(target_name, &stored) {
             self.env_mut()
-                .insert_through(target_name.to_string(), updated_instance.clone());
+                .insert_through(target_name.to_string(), stored);
         }
         updated_instance
     }

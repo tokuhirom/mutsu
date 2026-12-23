@@ -61,13 +61,13 @@ impl Interpreter {
     /// treating the candidate as a non-match, so it is returned for the
     /// dispatch funnels to raise. A control-flow signal (`return`/`next`/
     /// `last`/...) is not an exception and keeps the "does not match" reading.
-    // Cost: O(1).
+    // Cost: as `eval_truthy`.
     pub(crate) fn where_truthy(
         &mut self,
         r: Result<Value, RuntimeError>,
     ) -> Result<bool, RuntimeError> {
         match r {
-            Ok(v) => Ok(v.truthy()),
+            Ok(v) => self.eval_truthy_result(&v),
             Err(e) => where_failure(e),
         }
     }
@@ -481,6 +481,12 @@ impl Interpreter {
                             if !pd.double_slurpy && arg.is_string_pair_value() {
                                 continue;
                             }
+                            // The binder flattens an Array/Hash subclass instance
+                            // as well.
+                            let arg = match self.subclass_storage_list(&arg) {
+                                Some(list) if !pd.double_slurpy => list,
+                                _ => arg,
+                            };
                             if !pd.double_slurpy {
                                 if let ValueView::Array(arr, kind) = arg.view()
                                     && !kind.is_itemized()
