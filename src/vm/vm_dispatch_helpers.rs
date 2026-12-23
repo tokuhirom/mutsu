@@ -216,6 +216,11 @@ impl Interpreter {
             {
                 return Interpreter::apply_reduction_op(normalized_op, left, right);
             }
+            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
+                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+            {
+                return Ok(failure);
+            }
             let (l, r) = self.coerce_numeric_bridge_pair(left.clone(), right.clone())?;
             return Interpreter::apply_reduction_op(normalized_op, &l, &r);
         }

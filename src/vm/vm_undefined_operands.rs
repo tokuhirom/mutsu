@@ -191,6 +191,7 @@ impl Interpreter {
         let class = class_name.resolve();
         if !self.types.user_declared_classes.contains(class.as_str())
             || self.has_user_method(&class, coercion)
+            || self.type_matches_value("Real", value)
             || self.type_matches_value("Numeric", value)
             || self.type_matches_value("Cool", value)
         {
