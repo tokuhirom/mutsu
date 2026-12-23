@@ -1250,31 +1250,8 @@ impl Compiler {
                     }
                     _ => type_constraint.clone(),
                 };
-                // A `::T` type-capture constraint (`my ::a $a`) introduces a
-                // fresh type variable rather than naming an existing type. Outside
-                // a signature nothing binds the capture, and rakudo types the
-                // variable `NQPMu` (no Mu methods, so `say $x` dies with
-                // X::Method::NotFound, and any assignment fails the type check).
-                // The variable keeps the constraint, not a resolution of `::a` as
-                // a real type (which would die "Type '::a' is not declared").
-                // TODO: bind the capture name (`a`) as a type alias for the
-                // declared/inferred type so `::a` is usable as a type later.
                 let owned_type_constraint = match owned_type_constraint {
-                    // `::?CLASS` is the compile-time pseudo type of the
-                    // enclosing class, not a capture: constrain to that class
-                    // (keeping a `:U`/`:D`/`:_` smiley).
-                    // TODO: a method body does not know its class here (and a
-                    // role body's consuming class is dynamic), so the class
-                    // check is dropped to `Mu` + the smiley; the correct
-                    // approach resolves `::?CLASS` at run time.
-                    Some(tc) if tc == "::?CLASS" || tc.starts_with("::?CLASS:") => {
-                        let smiley = &tc["::?CLASS".len()..];
-                        match self.static_class.as_deref() {
-                            Some(class) => Some(format!("{class}{smiley}")),
-                            None => Some(format!("Mu{smiley}")),
-                        }
-                    }
-                    Some(tc) if tc.starts_with("::") => Some("NQPMu".to_string()),
+                    Some(tc) if tc.starts_with("::") => Some(self.captured_decl_type(&tc)),
                     // `my Mu $x := EXPR`: a `:=` declaration checks only the
                     // binding against its constraint, and every value binds to
                     // `Mu`. The declared type is unobservable after the bind --

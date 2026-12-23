@@ -1,6 +1,29 @@
 use super::*;
 
 impl Compiler {
+    /// The type a variable declared with a `::NAME` type (`tc`) gets.
+    ///
+    /// `::?CLASS` is the enclosing class, with its `:U`/`:D`/`:_` smiley. Any
+    /// other `::T` (`my ::a $a`) names no existing type. Outside a signature
+    /// nothing binds the capture, and rakudo types the variable `NQPMu` (no Mu
+    /// methods, so `say $x` dies with X::Method::NotFound, and any assignment
+    /// fails the type check).
+    // TODO: bind the capture name (`a`) as a type alias for the
+    // declared/inferred type so `::a` is usable as a type later.
+    // TODO: a method body does not know its class here (and a role body's
+    // consuming class is dynamic), so the class check is dropped to `Mu` + the
+    // smiley; the correct approach resolves `::?CLASS` at run time.
+    // Cost: O(n), n = the length of `tc`.
+    pub(super) fn captured_decl_type(&self, tc: &str) -> String {
+        match tc.strip_prefix("::?CLASS") {
+            Some(smiley) if smiley.is_empty() || smiley.starts_with(':') => {
+                let class = self.static_class.as_deref().unwrap_or("Mu");
+                format!("{class}{smiley}")
+            }
+            _ => "NQPMu".to_string(),
+        }
+    }
+
     /// Whether a `with` condition is a value expression rather than a
     /// location: anything but a variable, an element, a declaration or an
     /// assignment. Its topic is read-only, as rakudo binds the value (#20087).
@@ -394,6 +417,11 @@ impl Compiler {
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
                 let named_coercion = Self::named_coercion_constraint(type_constraint);
                 let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
+                let captured_type = type_constraint
+                    .as_deref()
+                    .filter(|tc| tc.starts_with("::"))
+                    .map(|tc| Some(self.captured_decl_type(tc)));
+                let type_constraint = captured_type.as_ref().unwrap_or(type_constraint);
                 // Record this inline declaration (`(my $x = ...)`, `(state $a)`)
                 // for an enclosing scope-isolating do-block.
                 self.record_block_decl(name);
