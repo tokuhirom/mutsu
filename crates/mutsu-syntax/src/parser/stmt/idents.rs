@@ -101,6 +101,7 @@ pub fn parse_raku_ident<'a>(input: &'a str) -> PResult<'a, &'a str> {
             break;
         }
     }
+    let end = super::simple::slang_identifier_end(input, end);
     Ok((&input[end..], &input[..end]))
 }
 

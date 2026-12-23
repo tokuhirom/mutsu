@@ -309,7 +309,7 @@ impl Interpreter {
     pub(super) fn user_subscript_list_rejected_cached(&self, target: &Value) -> Option<bool> {
         let bit = plain_list_gate_bit(target)?;
         let (version, known, reject) = self.caches.user_subscript_list_gate.get();
-        (version == self.types.routines().functions.version() && known & bit != 0)
+        (version == self.functions_version_lock_free() && known & bit != 0)
             .then_some(reject & bit != 0)
     }
 
@@ -326,7 +326,7 @@ impl Interpreter {
         if let Some(answer) = self.user_subscript_list_rejected_cached(target) {
             return answer;
         }
-        let version = self.types.routines().functions.version();
+        let version = self.functions_version_lock_free();
         let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(true);
         let mut defs = Vec::new();
         let mut unknown = false;
@@ -395,12 +395,37 @@ impl Interpreter {
         !self.type_matches_value(base, list)
     }
 
+    /// The version of the function table installed in this context, without
+    /// taking the routine tables' lock while nothing was written since the last
+    /// call (#23198). The registry write generation names one content of the
+    /// routine tables: `routines_mut` and the swap to another context's tables
+    /// both move it, and a swap back restores it together with the tables.
+    // Cost: O(1): one or two atomic loads, plus a read lock once per generation.
+    #[inline]
+    fn functions_version_lock_free(&self) -> u64 {
+        let generation = self.types.registry_write_generation();
+        let (memo_generation, version) = self.caches.functions_version_memo.get();
+        if memo_generation == generation {
+            debug_assert_eq!(
+                version,
+                self.types.routines().functions.version(),
+                "the function table changed without moving the registry write generation"
+            );
+            return version;
+        }
+        let version = self.types.routines().functions.version();
+        self.caches
+            .functions_version_memo
+            .set((generation, version));
+        version
+    }
+
     /// Whether the function table holds a routine named `op_name` (the
     /// `postcircumfix` of the subscript kind), memoized per table version.
     // Cost: O(1) with an unchanged function table; O(f) once per
     // function-table version, f = registered routines.
     fn function_table_has_user_subscript(&self, op_name: &str, is_positional: bool) -> bool {
-        let version = self.types.routines().functions.version();
+        let version = self.functions_version_lock_free();
         let (known_bit, answer_bit) = if is_positional {
             (1u8, 2u8)
         } else {

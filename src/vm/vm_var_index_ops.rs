@@ -897,6 +897,7 @@ impl Interpreter {
         }
         // A bound `Proxy` index is read by value (#12782).
         index = self.fetch_proxy_operand(index)?;
+        index = self.itemized_seq_subscript(index)?;
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it; a handled one keys by its `.Str`
         // (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`).

@@ -8889,6 +8889,12 @@ pub struct CompiledCode {
     /// (a per-call `free_at_entry` cost), so only names matching a declared
     /// `&`-lexical count.
     pub outer_code_var_names: std::collections::HashSet<String>,
+    /// The sigilless names this closure reads from an enclosing scope that
+    /// name a type there: a `use` bound them (NativeCall's `Pointer`), or a
+    /// `constant` of a type did. A recompile of the body reads them as names,
+    /// not as terms holding a value: `Pointer[$_]` parameterizes the type
+    /// (#23159).
+    pub type_term_names: std::collections::HashSet<String>,
     /// The lexicals the static scopes around this chunk's `EVAL` calls
     /// declare, including those declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
@@ -10241,6 +10247,7 @@ impl CompiledCode {
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
+            type_term_names: std::collections::HashSet::new(),
             eval_scope_names: std::collections::HashSet::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),

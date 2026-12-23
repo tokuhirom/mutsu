@@ -284,6 +284,7 @@ impl Interpreter {
         if is_positional {
             idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
         }
+        idx = self.itemized_seq_subscript(idx)?;
         // ADR-0058: the INDEX may itself be a not-yet-run `.map`/`.grep` Seq
         // (`@n[@n.map(*+0)] = <a b>.sort`, `roast/S32-list/seq.t` #12/#14).
         // Every reader below walks it purely, so an unpulled body would
@@ -3966,6 +3967,8 @@ impl Interpreter {
         };
         let inner_idx = self.stack.pop().unwrap_or(Value::NIL);
         let outer_idx = self.stack.pop().unwrap_or(Value::NIL);
+        let inner_idx = self.itemized_as_single_subscript(inner_idx, inner_positional)?;
+        let outer_idx = self.itemized_as_single_subscript(outer_idx, outer_positional)?;
         // The keys below are carried as strings; a positional subscript that is
         // a Bool or a non-integer number names the element its `Int` does
         // (`@range[$which][not $upper] = $mid`, Geo::Basic's geohash).
@@ -4207,6 +4210,8 @@ impl Interpreter {
                         }
                     }
                 }
+                // A `.map(...).List` the accessor returned may be unread yet.
+                self.reify_unread_lists(&inner)?;
                 let idx_u = crate::runtime::to_int(&outer_idx) as usize;
                 let elem = match inner.view() {
                     ValueView::Array(items, _) => items.get(idx_u).cloned(),
@@ -4214,7 +4219,7 @@ impl Interpreter {
                     ValueView::Slip(items) => items.get(idx_u).cloned(),
                     _ => None,
                 };
-                if let Some(elem) = elem
+                if let Some(elem) = &elem
                     && let ValueView::Proxy { storer, .. } = elem.view()
                 {
                     if storer.is_nil() {
@@ -4223,6 +4228,32 @@ impl Interpreter {
                     self.call_sub_value(storer.clone(), vec![elem.clone(), val.clone()])?;
                     self.stack.push(val);
                     return Ok(());
+                }
+                // A List's elements are writable only through a container of
+                // their own.
+                let is_list = match inner.descalarize().view() {
+                    ValueView::Array(_, kind) => matches!(
+                        kind,
+                        crate::value::ArrayKind::List | crate::value::ArrayKind::ItemList
+                    ),
+                    ValueView::Seq(body) => matches!(
+                        body.view(),
+                        crate::value::SeqView::List | crate::value::SeqView::ItemList
+                    ),
+                    _ => false,
+                };
+                if is_list
+                    && outer_positional
+                    && elem.as_ref().is_some_and(|elem| {
+                        !matches!(
+                            elem.view(),
+                            ValueView::Scalar(_) | ValueView::ContainerRef(_)
+                        )
+                    })
+                {
+                    return Err(RuntimeError::assignment_ro_value(
+                        inner.descalarize().clone(),
+                    ));
                 }
                 // ADR-0067 slice 4: an `is rw` accessor handed back the element's
                 // LOCATION. Descend into it and store there, instead of falling
@@ -5447,8 +5478,10 @@ impl Interpreter {
 
         // Pop indices from stack: innermost first (top of stack)
         let mut indices_val: Vec<Value> = Vec::with_capacity(depth);
-        for _ in 0..depth {
-            indices_val.push(self.stack.pop().unwrap_or(Value::NIL));
+        for level in 0..depth {
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let positional = flags_for_token.get(level).copied().unwrap_or(true);
+            indices_val.push(self.itemized_as_single_subscript(index, positional)?);
         }
         // indices_val[0] = innermost, indices_val[depth-1] = outermost
 
@@ -6227,6 +6260,7 @@ impl Interpreter {
         // ADR-0040's store boundary, Proxy half — see the named op.
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);
+        let idx = self.itemized_seq_subscript(idx)?;
         let target = self.stack.pop().unwrap_or(Value::NIL);
         // A Proxy used as the computed subscript target is a writable view of
         // the value returned by FETCH. Raku applies the index to that fetched

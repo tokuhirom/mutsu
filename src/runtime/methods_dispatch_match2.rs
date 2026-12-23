@@ -584,6 +584,7 @@ impl Interpreter {
         // one-element list of itself" arm, so `(%h but R).sort` answered a
         // 1-element list holding the whole unsorted hash.
         let target = mixin_iteration_target(target);
+        self.reify_unread_lists(&target)?;
         let mut caller = crate::runtime::methods_collection_ops::sort::InterpCaller(self);
         crate::runtime::methods_collection_ops::sort::sort_value_generic(&mut caller, target, &args)
     }
