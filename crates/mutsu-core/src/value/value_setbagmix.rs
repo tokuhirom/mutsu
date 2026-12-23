@@ -8,6 +8,7 @@ impl BagData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 
@@ -18,6 +19,7 @@ impl BagData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 
@@ -70,6 +72,7 @@ impl SetData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 
@@ -80,6 +83,7 @@ impl SetData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 
@@ -132,6 +136,7 @@ impl MixData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 
@@ -145,6 +150,7 @@ impl MixData {
             value_type: None,
             key_type: None,
             declared_type: None,
+            which_id: Default::default(),
         }
     }
 

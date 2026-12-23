@@ -519,6 +519,9 @@ pub struct BagData {
     /// the container through copy-on-write and can never be inherited by an
     /// unrelated container via Arc-pointer reuse.
     pub declared_type: Option<String>,
+    /// The identity a mutable one (`SetHash`, `BagHash`, `MixHash`) reports
+    /// as its `.WHICH`; a store keeps it, a copy gets its own.
+    pub which_id: which_id::WhichId,
 }
 
 /// Set data: wraps `HashSet<String>` with optional original-typed keys.
@@ -538,6 +541,9 @@ pub struct SetData {
     /// the container through copy-on-write and can never be inherited by an
     /// unrelated container via Arc-pointer reuse.
     pub declared_type: Option<String>,
+    /// The identity a mutable one (`SetHash`, `BagHash`, `MixHash`) reports
+    /// as its `.WHICH`; a store keeps it, a copy gets its own.
+    pub which_id: which_id::WhichId,
 }
 
 /// Mix data: wraps HashMap<String, f64> with optional original-typed keys.
@@ -557,6 +563,9 @@ pub struct MixData {
     /// the container through copy-on-write and can never be inherited by an
     /// unrelated container via Arc-pointer reuse.
     pub declared_type: Option<String>,
+    /// The identity a mutable one (`SetHash`, `BagHash`, `MixHash`) reports
+    /// as its `.WHICH`; a store keeps it, a copy gets its own.
+    pub which_id: which_id::WhichId,
 }
 
 mod aliased_mut;

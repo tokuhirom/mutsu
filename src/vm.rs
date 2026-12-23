@@ -844,6 +844,7 @@ mod vm_spec_run;
 mod vm_spec_stack;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
+mod vm_spec_sub_named;
 pub(crate) use vm_spec_sub::SubSpec;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;

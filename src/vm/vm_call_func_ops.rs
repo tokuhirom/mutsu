@@ -153,11 +153,9 @@ impl Interpreter {
     /// does not occlude `Int('42')`; the declaration is reachable only through
     /// the explicitly `&`-sigiled `&Int('42')`.
     ///
-    /// Restricted to the core coercers on purpose: a bareword call to a *user*
-    /// class's name is also a coercion in rakudo (and dies with
-    /// `X::Coerce::Impossible` when the class has no coercion method), but
-    /// mutsu has no such coercion protocol yet, so those names keep resolving
-    /// to whatever routine is declared.
+    /// Any other type sharing its name with a routine is told apart by the
+    /// parser, which compiles `Name(...)` as an invocation of the type object
+    /// (`CallSite::invokes_type`).
     pub(crate) fn name_is_core_type_coercer(name: &str) -> bool {
         matches!(
             name,
@@ -411,6 +409,54 @@ impl Interpreter {
         self.exec_call_func_named_op_inner(code, name_idx, arity, spec_idx, compiled_fns, &site)
     }
 
+    /// Whether the named light bind of `cf`, once it has the names of `args`
+    /// only from `spec`, takes this call: the bind has no way back to the
+    /// general binder. An Array/Hash value anywhere may need container
+    /// sharing and a Junction may need autothreading, so both are refused.
+    /// What a `*%o` would collect is the caller's to judge
+    /// (`light_named_slurpy_args_admitted`).
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(super) fn named_light_admits(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        spec: &crate::opcode::NamedArgsSpec,
+    ) -> bool {
+        // An out-of-band value for a `:@x!` is no container (those are guarded
+        // below), so only the binder can judge it. A user-typed or coercing
+        // parameter the light bind cannot take is refused here: past this
+        // point the named values have lost their names.
+        let refused = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
+            || cf.named_call_plan.as_deref().is_some_and(|plan| {
+                !self.light_nominal_named_args_admitted(cf, plan, args, Some(spec))
+            })
+            || !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf,
+                args,
+                Some(spec),
+            )
+            || args.iter().any(|v| {
+                fn is_guarded(v: &Value) -> bool {
+                    matches!(
+                        v.view(),
+                        ValueView::Array(..)
+                        | ValueView::Hash(..)
+                        | ValueView::Junction { .. }
+                        // A Slip spreads into the argument list; only the
+                        // slow path flattens it.
+                        | ValueView::Slip(..)
+                    )
+                }
+                match v.view() {
+                    // A positional `$var` arg arrives VarRef-wrapped; the
+                    // guard is about the inner value's kind.
+                    ValueView::VarRef { value, .. } => is_guarded(value),
+                    _ => is_guarded(v),
+                }
+            });
+        !refused
+    }
+
     fn exec_call_func_named_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -458,46 +504,7 @@ impl Interpreter {
                     .then_some(arg_sources_idx)
                     .flatten()
                     .and_then(|idx| super::vm_call_helpers::decoded_arg_sources(code, idx));
-                // The bind has no fallback of its own once the names are out
-                // of band: a `@a` given a `Seq` takes the binder from here.
-                // An out-of-band value for a `:@x!` is no container (those are
-                // guarded below), so only the binder can judge it.
-                // A user-typed or coercing parameter the light bind cannot
-                // take is refused here: past this point the named values have
-                // lost their names.
-                let needs_slow = super::vm_light_aggregate_params::has_light_named_aggregate(cf)
-                    || cf.named_call_plan.as_deref().is_some_and(|plan| {
-                        !self.light_nominal_named_args_admitted(
-                            cf,
-                            plan,
-                            &self.stack[base..],
-                            Some(spec),
-                        )
-                    })
-                    || !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                        cf,
-                        &self.stack[base..],
-                        Some(spec),
-                    )
-                    || self.stack[base..].iter().any(|v| {
-                        fn is_guarded(v: &Value) -> bool {
-                            matches!(
-                                v.view(),
-                                ValueView::Array(..)
-                                | ValueView::Hash(..)
-                                | ValueView::Junction { .. }
-                                // A Slip spreads into the argument list; only the
-                                // slow path flattens it.
-                                | ValueView::Slip(..)
-                            )
-                        }
-                        match v.view() {
-                            // A positional `$var` arg arrives VarRef-wrapped; the
-                            // guard is about the inner value's kind.
-                            ValueView::VarRef { value, .. } => is_guarded(value),
-                            _ => is_guarded(v),
-                        }
-                    });
+                let needs_slow = !self.named_light_admits(cf, &self.stack[base..], spec);
                 let sources = sources.as_deref().map(|decode| decode.names.as_slice());
                 let mut bare_spec: Option<&crate::opcode::NamedArgsSpec> = Some(spec);
                 if !needs_slow
@@ -587,6 +594,26 @@ impl Interpreter {
         self.exec_call_func_op_inner(code, name_idx, arity, compiled_fns, &site)
     }
 
+    /// Whether a call at `code` by constant `name_idx` reaches the name-keyed
+    /// light-call caches: no probe ahead of them can claim it.
+    // Cost: O(1), the probes.
+    pub(super) fn name_reaches_light_caches(&self, code: &CompiledCode, name_idx: u32) -> bool {
+        let name_sym = code.const_sym(name_idx);
+        let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        !(code.lexical_routine_at(name_idx).is_some()
+            || name_sym.flags()
+                & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
+                != 0
+            || name_sym == crate::symbol::wk::callsame()
+            || name_sym == crate::symbol::wk::nextsame()
+            || crate::qualified::is_qualified(name_sym)
+            || IncrementOp::from_routine_name(name_str).is_some()
+            || self.dispatch.empty_sig_proto_names.contains(&name_sym)
+            || crate::parser::static_outer_latch::static_outer_observed()
+            || self.env().frame_activation_binds_routine(name_str)
+            || self.name_caches_skipped(name_sym))
+    }
+
     /// The routine the call at `code` by constant `name_idx` with
     /// `arg_sources_idx` would reach through the name-keyed light-call cache
     /// hit (the door kernels and TRIR take) if it ran now, with the name and
@@ -612,23 +639,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Option<(Arc<CompiledFunction>, Symbol, Symbol)> {
         let name_sym = code.const_sym(name_idx);
-        let name_str = crate::vm::vm_value_helpers::const_str(code, name_idx);
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
-        if kinds.named
-            || kinds.slip
-            || code.lexical_routine_at(name_idx).is_some()
-            || name_sym.flags()
-                & (crate::symbol::flags::NQP_OP | crate::symbol::flags::NATIVE_ATOMIC_HELPER)
-                != 0
-            || name_sym == crate::symbol::wk::callsame()
-            || name_sym == crate::symbol::wk::nextsame()
-            || crate::qualified::is_qualified(name_sym)
-            || IncrementOp::from_routine_name(name_str).is_some()
-            || self.dispatch.empty_sig_proto_names.contains(&name_sym)
-            || crate::parser::static_outer_latch::static_outer_observed()
-            || self.env().frame_activation_binds_routine(name_str)
-            || self.name_caches_skipped(name_sym)
-        {
+        if kinds.named || kinds.slip || !self.name_reaches_light_caches(code, name_idx) {
             return None;
         }
         if self.caches.pos_light_call_cache_gen != self.caches.fn_resolve_gen {
@@ -1327,7 +1339,7 @@ impl Interpreter {
         if !skip_name_caches
             && !call_has_slip
             && self.try_multi_light_call(
-                code,
+                (code, true),
                 code.const_sym(name_idx),
                 arity,
                 compiled_fns,

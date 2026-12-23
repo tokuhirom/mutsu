@@ -18,6 +18,7 @@ crates/mutsu-compiler/src/compiler/helpers_ast_utils.rs              3  # assign
 crates/mutsu-compiler/src/compiler/helpers_call_args.rs              5  # 2 codegen (compile_*) + 3 value-path spines (needs_decont, bind_target_returns_aggregate*: statement tail)
 crates/mutsu-compiler/src/compiler/helpers_control_flow.rs           1  # control_block_is_resume_safe: shape classifier over a CONTROL block's arms (single-default delegation)
 crates/mutsu-compiler/src/compiler/helpers_do_expr.rs                1  # do_if_branch_supported: shape gate over if-branch nesting only
+crates/mutsu-compiler/src/compiler/list_item_cells.rs                6  # rewrites along one path: a method chain down to its array, a block down to its value
 crates/mutsu-compiler/src/compiler/mod.rs                            7  # value-shape classifiers following the value-producing operand (for-iterable bareness family, container-less value) and the for_iterable_source_name spine
 crates/mutsu-compiler/src/compiler/stmt.rs                           4  # 4 spines: statement-tail value shapes
 crates/mutsu-syntax/src/param_destructure.rs                       1  # destructure_binds: lowering of a sub-signature into bind statements, recursing over ParamDefs

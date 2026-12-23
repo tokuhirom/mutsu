@@ -2,7 +2,7 @@ use Test;
 
 # An `X` cross meta-operator over a short-circuit op (`Xorelse` / `Xandthen` /
 # `Xand` / `Xor`) compiles its right operand to an immediately-invoked thunk
-# (`__mutsu_cross_shortcircuit`). Escape analysis never boxes the outer lexicals
+# (`__mutsu_metaop_shortcircuit`). Escape analysis never boxes the outer lexicals
 # that thunk captures-and-writes, so without recording the thunk's captured-outer
 # writes at the call site they are lost once the blanket reconcile is removed
 # (`MUTSU_NO_BLANKET_RECONCILE=1`). Verify the captured write is coherent under

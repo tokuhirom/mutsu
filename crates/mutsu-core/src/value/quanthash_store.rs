@@ -5,11 +5,25 @@
 //! both a STORE into a container that already exists: every holder of that
 //! container (the variable's env mirror, a `:=` bind, the object's attribute
 //! slot) must observe the new contents. So the coerced contents are written
-//! into the existing backing node, which keeps its own type metadata.
+//! into the existing backing node, which keeps its own type metadata
+//! and identity (`.WHICH`).
 
 use super::*;
 
 impl Value {
+    /// The identity of a `SetHash`, `BagHash` or `MixHash`: its backing node's
+    /// id, which every holder reads and a weight store leaves alone. `None`
+    /// for anything else (a `Set` is identified by its elements).
+    // Cost: O(1).
+    pub fn mutable_quanthash_which_id(&self) -> Option<u64> {
+        match self.view() {
+            ValueView::Set(set, true) => Some(set.which_id.get()),
+            ValueView::Bag(bag, true) => Some(bag.which_id.get()),
+            ValueView::Mix(mix, true) => Some(mix.which_id.get()),
+            _ => None,
+        }
+    }
+
     /// Write `coerced` into this `Set`/`Bag`/`Mix` container's backing node
     /// when both are the same QuantHash kind, returning this container (with
     /// its own mutability) holding the new contents. `None` when the kinds
@@ -25,7 +39,9 @@ impl Value {
                 // SAFETY: audited aliased in-place container write; see
                 // `value::aliased_mut` (no other borrow live, single write).
                 unsafe {
-                    *crate::value::gc_contents_mut(&old) = data;
+                    let node = crate::value::gc_contents_mut(&old);
+                    data.which_id = std::mem::take(&mut node.which_id);
+                    *node = data;
                 }
                 Some(Value::set_parts(old.clone(), mutable))
             }
@@ -36,7 +52,9 @@ impl Value {
                 data.declared_type = old.declared_type.clone();
                 // SAFETY: as above.
                 unsafe {
-                    *crate::value::gc_contents_mut(&old) = data;
+                    let node = crate::value::gc_contents_mut(&old);
+                    data.which_id = std::mem::take(&mut node.which_id);
+                    *node = data;
                 }
                 Some(Value::bag_parts(old.clone(), mutable))
             }
@@ -47,7 +65,9 @@ impl Value {
                 data.declared_type = old.declared_type.clone();
                 // SAFETY: as above.
                 unsafe {
-                    *crate::value::gc_contents_mut(&old) = data;
+                    let node = crate::value::gc_contents_mut(&old);
+                    data.which_id = std::mem::take(&mut node.which_id);
+                    *node = data;
                 }
                 Some(Value::mix_parts(old.clone(), mutable))
             }

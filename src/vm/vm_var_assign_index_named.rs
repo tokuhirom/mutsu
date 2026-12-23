@@ -4700,6 +4700,18 @@ impl Interpreter {
                     ) {
                         return Ok(true);
                     }
+                    // A QuantHash element takes the store as its own element
+                    // store, as in the hash-outer arm (#23278).
+                    if !outer_positional
+                        && let Some(done) =
+                            crate::vm::vm_nested_quanthash_store::store_into_nested_quanthash(
+                                &arr[inner_i],
+                                &outer_idx,
+                                &val,
+                            )
+                    {
+                        return done.map(|()| true);
+                    }
                     // `@a[0][0] = v` over a defined scalar element: index 0 is
                     // the element's own container, which takes the value; any
                     // other index is out of range (#18952). A typed array keeps
@@ -6163,11 +6175,21 @@ impl Interpreter {
                                 // refused rather than clobbered, the same rule
                                 // the two-level chain applies.
                                 let next_key = indices.get(level + 1).map(String::as_str);
-                                if let Some(err) = subscript_descent_refusal_at(
-                                    &arr[i],
-                                    next_positional,
-                                    next_key,
-                                ) {
+                                // The last subscript stores into a BagHash the
+                                // slot holds (#23278).
+                                let quanthash_takes_store = !next_positional
+                                    && !is_bind_value
+                                    && level + 1 == depth - 1
+                                    && crate::runtime::quanthash_elem_ref::is_mutable_quanthash(
+                                        &arr[i].deref_container(),
+                                    );
+                                if !quanthash_takes_store
+                                    && let Some(err) = subscript_descent_refusal_at(
+                                        &arr[i],
+                                        next_positional,
+                                        next_key,
+                                    )
+                                {
                                     return Err(err);
                                 }
                                 // A `Pair` whose value is the container the next
@@ -6189,7 +6211,8 @@ impl Interpreter {
                                         | ValueView::Hash(..)
                                         | ValueView::ContainerRef(..)
                                 ) && !crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&arr[i])
-                                    && !pair_holds_next;
+                                    && !pair_holds_next
+                                    && !quanthash_takes_store;
                                 if needs_viv {
                                     binding_creates_path = true;
                                     // A fresh container is never `Nil`.
@@ -6468,6 +6491,20 @@ hash.insert(
                             leaf_val.clone(),
                             is_bind_value,
                         ) {
+                            continue;
+                        }
+                        // A QuantHash takes the store as its own element
+                        // store, whatever held it (#23278).
+                        if !is_positional
+                            && !is_bind_value
+                            && let Some(done) =
+                                crate::vm::vm_nested_quanthash_store::store_into_nested_quanthash(
+                                    cur,
+                                    &indices_val[level],
+                                    &val_unitemized,
+                                )
+                        {
+                            done?;
                             continue;
                         }
                         // Autovivify at final level
