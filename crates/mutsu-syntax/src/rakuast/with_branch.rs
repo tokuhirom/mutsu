@@ -169,7 +169,12 @@ pub fn with_then_branch(
                 } else {
                     unpack_target
                 });
-                crate::param_destructure::destructure_declaring(pname, sub_params, &mut with_body);
+                crate::param_destructure::destructure_declaring(
+                    pname,
+                    sub_params,
+                    &body,
+                    &mut with_body,
+                );
             } else {
                 // Simple parameter with possible traits from parse_for_params
                 with_body.push(pointy_param_bind_decl(pdef, &tmp_var));
@@ -199,7 +204,8 @@ pub fn with_then_branch(
             && !pointy_is_topic
             && let Some(ref pd) = param_def
         {
-            given_body.insert(0, pointy_topic_bind(pd));
+            let binding = pointy_topic_bind(pd, &given_body);
+            given_body.insert(0, binding);
         }
         let given_topic = if topic_is_element_lvalue {
             tmp_var.clone()
@@ -223,7 +229,8 @@ pub fn with_then_branch(
         }];
     } else if pointy_via_tmp_given && let Some(ref pd) = param_def {
         let mut given_body = body;
-        given_body.insert(0, pointy_topic_bind(pd));
+        let binding = pointy_topic_bind(pd, &given_body);
+        given_body.insert(0, binding);
         // A `$` parameter holds the value as an item, as a signature's
         // scalar parameter does (`with (1, 2) -> $s` binds a Scalar).
         let topic = if !pd.name.starts_with(['@', '%', '&']) {

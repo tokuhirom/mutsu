@@ -1957,7 +1957,7 @@ impl Interpreter {
                     // Propagate readonly status from the source variable.
                     // Binding to a readonly parameter should make the target
                     // readonly as well (persisted in env for cross-scope survival).
-                    let source_kind = self.lexicals.readonly_kind(source_name);
+                    let source_kind = self.source_readonly_kind(source_name);
                     let source_readonly = source_kind.is_some();
                     self.env_mut()
                         .insert_sym_noting(readonly_key, Value::truth(source_readonly));
@@ -2333,7 +2333,7 @@ impl Interpreter {
                     // `$p` a parameter) keeps that binding's kind.
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.lexicals.readonly_kind(source));
+                        .and_then(|source| self.source_readonly_kind(source));
                     self.unit_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2345,7 +2345,7 @@ impl Interpreter {
                 if is_rebind && !bound_a_container && {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.lexicals.readonly_kind(source));
+                        .and_then(|source| self.source_readonly_kind(source));
                     self.package_scope_lexical_rebind(&name, &val, source_kind)
                 } {
                     *ip += 1;
@@ -2388,7 +2388,7 @@ impl Interpreter {
                 {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.lexicals.readonly_kind(source));
+                        .and_then(|source| self.source_readonly_kind(source));
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2409,7 +2409,7 @@ impl Interpreter {
                 {
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.lexicals.readonly_kind(source));
+                        .and_then(|source| self.source_readonly_kind(source));
                     let scalar = !name.starts_with(['@', '%', '&']);
                     crate::vm::vm_var_assign_set_local::seat_in_binding_cell(
                         val.clone(),
@@ -2764,7 +2764,7 @@ impl Interpreter {
                     // `$p` a parameter) keps that binding's kind.
                     let source_kind = bind_source
                         .as_deref()
-                        .and_then(|source| self.lexicals.readonly_kind(source));
+                        .and_then(|source| self.source_readonly_kind(source));
                     self.reseat_env_binding_cell(name_sym, cell, source_kind);
                 }
                 if is_rebind {
@@ -2908,7 +2908,7 @@ impl Interpreter {
                         } else {
                             let kind = bind_source
                                 .as_deref()
-                                .and_then(|source| self.lexicals.readonly_kind(source))
+                                .and_then(|source| self.source_readonly_kind(source))
                                 .unwrap_or(crate::ast::ReadonlyKind::Immutable);
                             self.lexicals.mark_readonly_sym_with(name_sym, kind);
                         }
@@ -8476,10 +8476,13 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::MarkVarReadonly(name_idx, kind) => {
+            OpCode::MarkVarReadonly(name_idx, kind, slot) => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 self.lexicals.mark_readonly_with(&name, *kind);
-                self.record_readonly_on_own_binding(code, &name, *kind);
+                match slot {
+                    Some(slot) => self.record_readonly_on_slot(*slot as usize, *kind),
+                    None => self.record_readonly_on_own_binding(code, &name, *kind),
+                }
                 *ip += 1;
             }
 

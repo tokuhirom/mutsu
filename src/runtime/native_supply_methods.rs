@@ -47,6 +47,11 @@ impl Interpreter {
         if crate::runtime::native_methods::state_supply_child_taps::forget_supply_child_tap_on_done(&done_cb) {
             return Ok(false);
         }
+        // A `whenever`'s end marker runs its callbacks unless `last` in the
+        // body did so already.
+        if crate::runtime::whenever_end::is_whenever_end(&done_cb) {
+            return self.end_whenever_by_done(&done_cb);
+        }
         // A done chain bundles several done callbacks (e.g. a whenever's LAST
         // phaser plus the enclosing supply's done-group marker) into the single
         // `done => ...` slot of a chained inner tap. Fire each in order; a

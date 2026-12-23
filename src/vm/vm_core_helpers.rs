@@ -243,6 +243,35 @@ impl Interpreter {
         }
     }
 
+    /// The named argument an unknown `is NAME` / `is NAME[ARGS]` of a type
+    /// header passes `trait_mod:<is>`: `:NAME`, or `NAME => [ARGS]` with the
+    /// bracket's items. `written` keeps the bracket as spelled.
+    // Cost: O(a) evaluations, a = items of the bracket.
+    pub(crate) fn deferred_trait_argument(
+        &mut self,
+        written: &str,
+        args: Option<&[crate::opcode::DeclTraitArg]>,
+    ) -> Result<Value, RuntimeError> {
+        let (Some((name, _)), Some(args)) = (written.split_once('['), args) else {
+            return Ok(Value::pair(written.to_string(), Value::TRUE));
+        };
+        let items = args
+            .iter()
+            .map(|arg| self.eval_decl_trait_arg(arg))
+            .collect::<Result<Vec<_>, _>>()?;
+        // `[@a]` holds the elements of its only item.
+        let items = match items.as_slice() {
+            [only] => match only.view() {
+                ValueView::Array(inner, kind) if !kind.is_itemized() => {
+                    inner.iter().cloned().collect()
+                }
+                _ => items,
+            },
+            _ => items,
+        };
+        Ok(Value::pair(name.to_string(), Value::real_array(items)))
+    }
+
     #[inline]
     pub(crate) fn vm_use_module_with_tags(
         &mut self,

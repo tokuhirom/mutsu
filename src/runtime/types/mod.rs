@@ -349,6 +349,7 @@ impl Interpreter {
         debug_assert_eq!(name_sym.as_str(), name);
         match self.lexicals.readonly_kind_sym(name_sym) {
             None => Ok(()),
+            Some(_) if self.readonly_mark_is_a_callers(name, name_sym) => Ok(()),
             Some(ReadonlyKind::Alias) => Err(RuntimeError::readonly_variable()),
             Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep) => {
                 Err(RuntimeError::immutable_value())
@@ -447,7 +448,8 @@ impl Interpreter {
             None => self.lexicals.is_readonly(name),
         };
         if readonly {
-            return true;
+            let sym = name_sym.unwrap_or_else(|| Symbol::intern(name));
+            return !self.readonly_mark_is_a_callers(name, sym);
         }
         // A light-bound sigilless parameter of the executing frame keeps its
         // verdict in the frame's record, not in an env marker (#19455).

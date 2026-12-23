@@ -22,6 +22,11 @@ impl Interpreter {
         // positional resume state makes that exact) — see
         // `lazy_take_boundary_defer`.
         let saved_defer = std::mem::replace(&mut self.async_state.lazy_take_boundary_defer, false);
+        let saved_readonly: Vec<_> = spec
+            .readonly_marked_names
+            .iter()
+            .map(|name| (name, self.lexicals.readonly_kind(name)))
+            .collect();
         let result = if !spec.body_declares_routines {
             self.exec_for_loop_op_inner(code, spec, ip, compiled_fns)
         } else {
@@ -30,6 +35,9 @@ impl Interpreter {
             self.restore_routine_registry(snapshot);
             result
         };
+        for (name, kind) in saved_readonly {
+            self.lexicals.restore_readonly(name, kind);
+        }
         self.async_state.lazy_take_boundary_defer = saved_defer;
         result
     }

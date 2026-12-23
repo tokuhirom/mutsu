@@ -27,6 +27,7 @@ mod react_died;
 pub(crate) mod react_done_handler_depth;
 pub(crate) mod react_setup;
 pub(crate) mod react_whenever;
+pub(crate) mod whenever_end;
 mod receiver_class;
 pub(crate) mod regex;
 pub(crate) mod regex_grammar_state;

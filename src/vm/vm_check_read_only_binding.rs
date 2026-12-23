@@ -48,6 +48,36 @@ impl Interpreter {
         binding_chain_decision(binding)
     }
 
+    /// Whether the read-only mark the registry holds for `name` is that of a
+    /// same-named parameter of a routine further up the call chain: the running
+    /// code has no such local, and the binding it closes over was decided
+    /// writable by the frame that declared it (ADR-11142 §2.3).
+    // Cost: as `free_var_binding_decision`; asked only once a mark was found.
+    #[cold]
+    pub(crate) fn readonly_mark_is_a_callers(
+        &self,
+        name: &str,
+        sym: crate::symbol::Symbol,
+    ) -> bool {
+        crate::value::readonly_binding_cells_possible()
+            && self.running_code().is_some_and(|code| {
+                matches!(
+                    self.free_var_binding_decision(code, name, sym),
+                    Some(FreeVarBinding::Writable)
+                )
+            })
+    }
+
+    /// Why the variable `name` the running code binds from is read-only, or
+    /// `None` when it is writable. A mark of a caller's same-named parameter
+    /// says nothing about it ([`Self::readonly_mark_is_a_callers`]).
+    // Cost: O(1) without a mark; as `free_var_binding_decision` with one.
+    pub(crate) fn source_readonly_kind(&self, name: &str) -> Option<crate::ast::ReadonlyKind> {
+        let kind = self.lexicals.readonly_kind(name)?;
+        (!self.readonly_mark_is_a_callers(name, crate::symbol::Symbol::intern(name)))
+            .then_some(kind)
+    }
+
     /// What the binding in one of `code`'s own local slots says about its
     /// writability, when that binding is a rebound binding cell: a `:=`
     /// rebind made by another frame (a routine rebinding the captured

@@ -208,9 +208,8 @@ impl Interpreter {
                 let saved = self.lexicals.readonly_kind("_");
                 let bare = v.trim_start_matches(['$', '@', '%', '&']);
                 let target_kind = self
-                    .lexicals
-                    .readonly_kind(v)
-                    .or_else(|| self.lexicals.readonly_kind(bare));
+                    .source_readonly_kind(v)
+                    .or_else(|| self.source_readonly_kind(bare));
                 self.lexicals.restore_readonly("_", target_kind);
                 Some(saved)
             }

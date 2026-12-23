@@ -233,6 +233,12 @@ struct SupplierSubscriptions {
     /// the tap is closed or the supply terminates normally — whichever
     /// happens first (taking them empties the list, giving run-once).
     close_callbacks: Vec<Value>,
+    /// The `.on-close` callbacks of a supply block's `whenever` sources, by
+    /// `whenever` id. They run when that `whenever` ends, or before the CLOSE
+    /// phasers when the block does. A `Tap` in the list is the subscription
+    /// itself, closed when that `whenever` ends; a block that ends closes it
+    /// through its upstream or child taps instead.
+    whenever_closers: Vec<(u64, Value)>,
 }
 
 type SupplierSubscriptionsMap = std::sync::Mutex<HashMap<u64, SupplierSubscriptions>>;
@@ -1891,18 +1897,105 @@ pub(in crate::runtime) fn register_supplier_whenever_quit_callback(
 pub(in crate::runtime) fn supplier_has_close_callbacks(supplier_id: u64) -> bool {
     supplier_subscriptions_map()
         .lock()
-        .is_ok_and(|map| map.get(&supplier_id).is_some_and(|s| !s.close_callbacks.is_empty()))
+        .is_ok_and(|map| {
+            map.get(&supplier_id)
+                .is_some_and(|s| !s.close_callbacks.is_empty() || !s.whenever_closers.is_empty())
+        })
 }
 
 pub(in crate::runtime) fn take_supplier_close_callbacks(supplier_id: u64) -> Vec<Value> {
     if let Ok(mut map) = supplier_subscriptions_map().lock() {
         if let Some(subs) = map.get_mut(&supplier_id) {
-            std::mem::take(&mut subs.close_callbacks)
+            std::mem::take(&mut subs.whenever_closers)
+                .into_iter()
+                .map(|(_, cb)| cb)
+                .filter(|cb| !is_tap_instance(cb))
+                .chain(std::mem::take(&mut subs.close_callbacks))
+                .collect()
         } else {
             Vec::new()
         }
     } else {
         Vec::new()
+    }
+}
+
+/// Record `close_cb`, an `.on-close` callback of the source of the `whenever`
+/// `whenever_id`, on that `whenever`'s supply block.
+// Cost: O(1) amortized.
+pub(in crate::runtime) fn register_whenever_closer(
+    emitter_supplier_id: u64,
+    whenever_id: u64,
+    close_cb: Value,
+) {
+    if let Ok(mut map) = supplier_subscriptions_map().lock() {
+        map.entry(emitter_supplier_id)
+            .or_default()
+            .whenever_closers
+            .push((whenever_id, close_cb));
+    }
+}
+
+fn is_tap_instance(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, .. }
+        if class_name == crate::sym!("Tap"))
+}
+
+/// Record `tap`, the subscription of the `whenever` `whenever_id` to its source,
+/// to be closed when that `whenever` ends. A tap that holds nothing open is
+/// left out.
+// Cost: O(1) amortized.
+pub(in crate::runtime) fn register_whenever_tap(
+    emitter_supplier_id: u64,
+    whenever_id: u64,
+    tap: &Value,
+) {
+    let holds_a_source = is_tap_instance(tap)
+        && matches!(tap.view(), ValueView::Instance { attributes, .. }
+            if !attributes.as_map().is_empty());
+    if holds_a_source {
+        register_whenever_closer(emitter_supplier_id, whenever_id, tap.clone());
+    }
+}
+
+/// Take the `.on-close` callbacks (and the tap) of one `whenever` of the block.
+// Cost: O(c), c = `.on-close` callbacks of the block's sources.
+pub(in crate::runtime) fn take_whenever_closers(
+    emitter_supplier_id: u64,
+    whenever_id: u64,
+) -> Vec<Value> {
+    let Ok(mut map) = supplier_subscriptions_map().lock() else {
+        return Vec::new();
+    };
+    let Some(subs) = map.get_mut(&emitter_supplier_id) else {
+        return Vec::new();
+    };
+    subs.whenever_closers
+        .extract_if(.., |(id, _)| *id == whenever_id)
+        .map(|(_, cb)| cb)
+        .collect()
+}
+
+/// A tap on `supplier_id` was closed: its `done` and `quit` callbacks no longer
+/// wait for the supplier.
+// Cost: O(d + q), d and q = the supplier's done and quit callbacks.
+pub(in crate::runtime) fn cancel_supplier_terminal_callbacks(
+    supplier_id: u64,
+    done_cb: Option<&Value>,
+    quit_cb: Option<&Value>,
+) {
+    fn remove(list: &mut Vec<Value>, cb: Option<&Value>) {
+        if let Some(cb) = cb
+            && let Some(at) = list.iter().position(|v| crate::runtime::utils::values_identical(v, cb))
+        {
+            list.remove(at);
+        }
+    }
+    if let Ok(mut map) = supplier_subscriptions_map().lock()
+        && let Some(subs) = map.get_mut(&supplier_id)
+    {
+        remove(&mut subs.done_callbacks, done_cb);
+        remove(&mut subs.quit_callbacks, quit_cb);
     }
 }
 
@@ -1985,6 +2078,15 @@ pub(in crate::runtime) fn whenever_done_group_decrement(group_id: u64) -> Option
         }
     }
     None
+}
+
+/// Is one member of the group all that is left to finish?
+// Cost: O(1).
+pub(in crate::runtime) fn whenever_done_group_is_at_last(group_id: u64) -> bool {
+    whenever_done_group_map().lock().is_ok_and(|map| {
+        map.get(&group_id)
+            .is_some_and(|g| g.remaining.load(std::sync::atomic::Ordering::SeqCst) <= 1)
+    })
 }
 
 /// Register a batch tap on a supplier. Values are buffered and emitted as
@@ -2606,6 +2708,9 @@ pub(in crate::runtime) fn visit_supplier_subscription_roots(
                 visitor.visit_value(v);
             }
             for v in &subs.close_callbacks {
+                visitor.visit_value(v);
+            }
+            for (_, v) in &subs.whenever_closers {
                 visitor.visit_value(v);
             }
         }

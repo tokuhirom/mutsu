@@ -515,26 +515,21 @@ impl Interpreter {
         if let ValueView::Instance { class_name, .. } = supply_val.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {
-            let mut tap_args = vec![callback];
-            let mut done_chain: Vec<Value> = last_callbacks.first().cloned().into_iter().collect();
-            done_chain.extend(group_marker.clone());
-            done_chain.extend(
+            let last_cbs = last_callbacks.first().cloned().into_iter().collect();
+            let mut markers: Vec<Value> = group_marker.iter().cloned().collect();
+            markers.extend(
                 parent_emitter_id
                     .map(|sid| crate::runtime::native_methods::state_supply_child_taps::make_supply_child_tap_done_marker(sid, whenever_id)),
             );
-            match done_chain.len() {
-                0 => {}
-                1 => tap_args.push(Value::pair("done".to_string(), done_chain.pop().unwrap())),
-                _ => tap_args.push(Value::pair(
-                    "done".to_string(),
-                    crate::runtime::native_supply_methods::make_supply_done_chain(done_chain),
-                )),
-            }
+            let (callback, end_marker) =
+                super::whenever_end::stamp_whenever_end(&callback, whenever_id, last_cbs, markers);
+            let mut tap_args = vec![callback, Value::pair("done".to_string(), end_marker)];
             if let Some(quit_cb) = quit_callbacks.first().cloned() {
                 tap_args.push(Value::pair("quit".to_string(), quit_cb));
             }
             let updated = self.call_method_with_values(supply_val.clone(), "tap", tap_args)?;
             if let Some(sid) = parent_emitter_id {
+                crate::runtime::native_methods::register_whenever_tap(sid, whenever_id, &updated);
                 crate::runtime::native_methods::register_supply_child_tap(
                     sid,
                     whenever_id,
