@@ -672,8 +672,15 @@ impl Interpreter {
         }
         // A code-signature callback (`&cb:(Int)`) or capture
         // subsignature (`|c($a, $b)`) dispatches on the argument's
-        // signature/shape, not its `value_type_name`.
-        if pd.code_signature.is_some() || pd.sub_signature.is_some() {
+        // signature/shape, not its `value_type_name`. The sub-signature of a
+        // named alias (`:d(:$directed)`) destructures nothing: it is one more
+        // name for the same argument, so its parameters decide.
+        if pd.code_signature.is_some() {
+            return true;
+        }
+        if let Some(sub) = &pd.sub_signature
+            && !(pd.named_alias && !sub.iter().any(|p| self.method_param_reads_value(p)))
+        {
             return true;
         }
         // A CONSTRAINED `&`-sigil parameter dispatches on the

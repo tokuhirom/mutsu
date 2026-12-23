@@ -4,8 +4,22 @@ use super::{Expr, ParamDef};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::token_kind::TokenKind;
 
-/// Finds a regex match (`m/.../`) or a smartmatch (`$x ~~ $regex`) anywhere
-/// in a `where` clause; either one stores its result in `$/`.
+/// Whether `expr` can only name a type: a smiley type (`Numeric:D`) or a
+/// built-in one (`Pair`). A smartmatch against it is a type check, which
+/// leaves `$/` alone. Another bare word may be a constant holding a regex.
+// Cost: O(1), one catalog lookup.
+fn names_a_type(expr: &Expr) -> bool {
+    let Expr::BareWord(name) = expr else {
+        return false;
+    };
+    name.ends_with(":D")
+        || name.ends_with(":U")
+        || crate::builtin_types::catalog::builtin_type_info(name).is_some()
+}
+
+/// Finds a regex match (`m/.../`) or a smartmatch against anything but a type
+/// (`$x ~~ $regex`) anywhere in a `where` clause; either one stores its result
+/// in `$/`.
 #[derive(Default)]
 struct SetsMatchVar {
     found: bool,
@@ -19,11 +33,12 @@ impl<'ast> Visit<'ast> for SetsMatchVar {
         match expr {
             Expr::MatchRegex(_)
             | Expr::MatchRegexTree { .. }
-            | Expr::MatchRegexDynamicAdverbs { .. }
-            | Expr::Binary {
+            | Expr::MatchRegexDynamicAdverbs { .. } => self.found = true,
+            Expr::Binary {
                 op: TokenKind::SmartMatch,
+                right,
                 ..
-            } => self.found = true,
+            } if !names_a_type(right) => self.found = true,
             _ => walk_expr(self, expr),
         }
     }
@@ -31,7 +46,7 @@ impl<'ast> Visit<'ast> for SetsMatchVar {
 
 impl ParamDef {
     /// Whether the `where` clause may set `$/` -- a regex match (`where
-    /// m/.../`) or a smartmatch (`where .uc ~~ $re`), at any depth -- whose
+    /// m/.../`) or a smartmatch against no type (`where .uc ~~ $re`), at any depth -- whose
     /// match is the `$/` the routine's body sees (`$<year>`, `$0`). Such a
     /// clause runs at bind time even when multi resolution already verified
     /// it, because resolution ran it in a scope that discarded `$/`.
