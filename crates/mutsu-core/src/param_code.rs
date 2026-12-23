@@ -43,9 +43,13 @@ pub struct ParamChunks {
     pub shape_chunks: Vec<Option<crate::opcode::CompiledDeclExpr>>,
 }
 
-/// What a parameter's cell holds: the chunks, or the bytes they decode from.
+/// What a parameter's cell holds: the chunks, or the bytes they decode from,
+/// and the type its constraint names.
 #[derive(Default)]
 struct ParamSlot {
+    /// The registered name of the type the constraint names where the
+    /// signature is written (see [`ParamCode::written_type`]).
+    written_type: OnceLock<Box<str>>,
     chunks: OnceLock<ParamChunks>,
     /// The chunks as the codec wrote them, with the symbol table of the
     /// compile they came from; decoded into `chunks` on the first read.
@@ -92,6 +96,15 @@ pub trait ParamCode {
 
     /// Whether the cell holds chunks, decoded or still encoded.
     fn has_chunks(&self) -> bool;
+
+    /// The registered name of the class or role the parameter's constraint
+    /// names in the scope the signature is written in (`C`, or `C\0<id>` for
+    /// a `my class C`), when the compiler saw its declaration. A caller's
+    /// lexical type of the same spelling is another type (#23111).
+    fn written_type(&self) -> Option<&str>;
+
+    /// Record [`Self::written_type`]; the first record wins.
+    fn set_written_type(&self, registered: &str);
 }
 
 impl ParamCode for HostCell {
@@ -116,6 +129,19 @@ impl ParamCode for HostCell {
         self.get::<ParamSlot>()
             .is_some_and(|slot| slot.chunks.get().is_some() || slot.encoded.is_some())
     }
+
+    // Cost: O(1).
+    #[inline]
+    fn written_type(&self) -> Option<&str> {
+        Some(self.get::<ParamSlot>()?.written_type.get()?)
+    }
+
+    // Cost: O(n), n = length of `registered`.
+    fn set_written_type(&self, registered: &str) {
+        if let Some(slot) = self.get_or_init(ParamSlot::default) {
+            slot.written_type.get_or_init(|| registered.into());
+        }
+    }
 }
 
 /// A parameter's compiled chunks travel with compiled bytecode
@@ -127,25 +153,48 @@ static PARAM_CODEC: HostCellCodec = HostCellCodec {
     decode: decode_param_slot,
 };
 
+/// The bytes are the length of the written type's name (`u32`, little endian),
+/// the name, then the chunks; either may be empty.
+// Cost: O(n), n = size of the chunks and the name.
 fn encode_param_slot(value: &HostAny) -> Option<Vec<u8>> {
-    let chunks = value.downcast_ref::<ParamSlot>()?.get()?;
+    let slot = value.downcast_ref::<ParamSlot>()?;
     if !crate::precomp_codec::param_chunks_encoding_active() {
         return None;
     }
-    crate::precomp_codec::encode_nested(chunks).ok()
+    let written = slot.written_type.get().map_or("", |name| name);
+    let chunks = match slot.get() {
+        Some(chunks) => crate::precomp_codec::encode_nested(chunks).ok()?,
+        None if written.is_empty() => return None,
+        None => Vec::new(),
+    };
+    let mut bytes = Vec::with_capacity(4 + written.len() + chunks.len());
+    bytes.extend_from_slice(&u32::try_from(written.len()).ok()?.to_le_bytes());
+    bytes.extend_from_slice(written.as_bytes());
+    bytes.extend_from_slice(&chunks);
+    Some(bytes)
 }
 
+// Cost: O(n), n = `bytes` (copied once).
 fn decode_param_slot(bytes: Vec<u8>) -> Option<Arc<HostAny>> {
     // Outside a codec decode there is no symbol table to read the bytes
     // with, and the cell starts empty, as before.
     let symbols = crate::precomp_codec::current_decode_symbols()?;
-    Some(Arc::new(ParamSlot {
+    let (len, rest) = bytes.split_first_chunk::<4>()?;
+    let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
+    let (written, chunks) = rest.split_at_checked(len)?;
+    let slot = ParamSlot {
+        written_type: OnceLock::new(),
         chunks: OnceLock::new(),
-        encoded: Some(EncodedChunks {
-            bytes: bytes.into_boxed_slice(),
+        encoded: (!chunks.is_empty()).then(|| EncodedChunks {
+            bytes: chunks.into(),
             symbols,
         }),
-    }))
+    };
+    if !written.is_empty() {
+        let written = std::str::from_utf8(written).ok()?;
+        slot.written_type.get_or_init(|| written.into());
+    }
+    Some(Arc::new(slot))
 }
 
 /// Make parameter cells encode through the precompilation codec. Called by

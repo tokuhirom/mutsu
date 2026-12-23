@@ -328,6 +328,7 @@ impl Compiler {
         cc.return_spec_capture_free = return_type.is_some_and(|spec| {
             !binds_per_activation && method_compiler.return_spec_capture_free(spec)
         });
+        cc.return_written_type = self.written_return_type(return_type);
         // The same question for each typed parameter's constraint. A
         // type-only parameter (`method m(Store)`) may name an enum value, not
         // a type, and keeps the per-call path.

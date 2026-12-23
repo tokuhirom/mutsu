@@ -52,7 +52,7 @@ fn index_of(idx: &Value) -> Option<usize> {
 }
 
 /// `Array.ASSIGN-POS($index, $value)`: store `$value` at `$index`, growing the
-/// array (the gap stays a hole). Answers `$value`.
+/// array (the gap stays a hole). Answers what it stored.
 // Cost: O(1) amortized, in place (the element type check reads the container's
 // `value_type`; only a failing check scans the env, for the variable name its
 // message reports).
@@ -88,7 +88,7 @@ pub(super) fn assign_pos(
     if !value.is_nil()
         && let Some(constraint) = items.value_type.as_deref()
     {
-        match interp.type_matches_value_checked(constraint, value) {
+        match interp.declared_type_accepts(constraint, value) {
             Ok(true) => {}
             Ok(false) => {
                 let var_name = interp.array_binding_name(&items);
@@ -142,8 +142,13 @@ pub(super) fn assign_pos(
             native.into_error(crate::value::NativeNilStoreOp::Element(index as i64))
         ));
     }
+    let stored = if value.is_nil() {
+        data.get(index).map_or(Value::NIL, Value::deref_container)
+    } else {
+        value.clone()
+    };
     place.reseat(interp);
-    Some(Ok(value.clone()))
+    Some(Ok(stored))
 }
 
 /// `Array.DELETE-POS($index)`: leave a hole at `$index`, trim trailing holes

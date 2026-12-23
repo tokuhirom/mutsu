@@ -10,6 +10,10 @@ use super::*;
 pub(super) enum ForItemIter<'a> {
     /// A list materialized before the loop, skipping to the resume index.
     Owned(std::iter::Skip<std::iter::Enumerate<std::vec::IntoIter<Value>>>),
+    /// The batches of a slot-bound multi-parameter loop over a materialized
+    /// list: the driver reads iteration `next`'s elements out of the list
+    /// itself, so the item is `NIL` and no chunk array is built.
+    Batches { next: usize, total: usize },
     /// A plain Array read in place, one element per iteration, re-reading its
     /// live length each time (#9158): `for @a { last }` copies nothing, and
     /// an element pushed or stored by the body is seen when the loop gets
@@ -38,6 +42,11 @@ impl ForItemIter<'_> {
         match self {
             ForItemIter::Pulled { .. } => None,
             ForItemIter::Owned(items) => items.next(),
+            ForItemIter::Batches { next, total } => {
+                let idx = *next;
+                *next += 1;
+                (idx < *total).then_some((idx, Value::NIL))
+            }
             ForItemIter::Live { array, next } => {
                 let item = for_live_array_item(array, *next)?;
                 let idx = *next;

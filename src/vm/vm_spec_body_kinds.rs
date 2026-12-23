@@ -72,6 +72,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::New { .. }
         | SOp::Make { .. }
         | SOp::AttrPush(_)
+        | SOp::AttrPushValue(_)
         | SOp::AttrClear(_)
         | SOp::AttrHashAssign(_)
         | SOp::AccessorElemStore(_)
@@ -129,6 +130,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::LocalMeta(..)
             | SOp::Deopt
             | SOp::AttrPush(_)
+            | SOp::AttrPushValue(_)
             | SOp::AttrClear(_)
             | SOp::AttrHashAssign(_)
             | SOp::ArrayDecl(_)

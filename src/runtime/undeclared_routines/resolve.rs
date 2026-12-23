@@ -2,6 +2,8 @@
 //! scope's routine explains, and which `&name` references are judged as
 //! calls.
 
+use std::collections::HashSet;
+
 use super::scan::Scan;
 
 impl Scan {
@@ -30,19 +32,45 @@ impl Scan {
 
     /// Drop every call that a routine declared in an enclosing routine body
     /// explains.
+    ///
+    /// The BEGIN prologue holds copies of the routines a nested `BEGIN` calls,
+    /// without the ones declared below that `BEGIN`: they do not exist when it
+    /// runs. A call of one in a copy is the call written in the nested scope,
+    /// where the declaration explains it, so it is dropped with that one; if
+    /// the `BEGIN` reaches it, running it reports the error (#23108).
     // Cost: O(c * d), c = calls, d = routine-body nesting depth.
     pub(super) fn resolve_body_scoped_calls(&mut self) {
         let frames = &self.frames;
-        let mut call_frames = std::mem::take(&mut self.call_frames).into_iter();
-        self.calls.retain(|(name, _)| {
-            let mut frame = call_frames.next().flatten();
-            while let Some(i) = frame {
-                if frames[i].routines.contains(name) || frames[i].opaque_imports {
-                    return false;
+        let call_frames = std::mem::take(&mut self.call_frames);
+        let explained: Vec<bool> = self
+            .calls
+            .iter()
+            .zip(&call_frames)
+            .map(|((name, _), frame)| {
+                let mut frame = *frame;
+                while let Some(i) = frame {
+                    if frames[i].routines.contains(name) || frames[i].opaque_imports {
+                        return true;
+                    }
+                    frame = frames[i].parent;
                 }
-                frame = frames[i].parent;
-            }
-            true
-        });
+                false
+            })
+            .collect();
+        let calls = std::mem::take(&mut self.calls);
+        let written: HashSet<&(String, i64)> = calls
+            .iter()
+            .zip(&explained)
+            .filter_map(|(call, explained)| explained.then_some(call))
+            .collect();
+        self.calls = calls
+            .iter()
+            .zip(explained.iter().zip(&call_frames))
+            .filter(|(call, (explained, frame))| {
+                let copied = frame.is_some_and(|i| frames[i].in_begin) && written.contains(call);
+                !**explained && !copied
+            })
+            .map(|(call, _)| call.clone())
+            .collect();
     }
 }

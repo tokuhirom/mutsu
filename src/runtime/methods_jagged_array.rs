@@ -245,7 +245,7 @@ impl Interpreter {
         };
         if let Some(value) = value
             && !value.is_nil()
-            && !self.type_matches_value(of, value)
+            && !self.declared_type_matches(of, value)
         {
             return Err(crate::runtime::utils::type_check_assignment_typed_error("", of, value));
         }

@@ -110,7 +110,8 @@ pub fn enum_display_name(key: &str) -> Option<String> {
 /// message: a package-scoped enum answers to its declared name there, as its
 /// own `.^name` does (#9654), a lexical (`my`) type or subset to its source
 /// spelling rather than its storage name with the declaration-site id
-/// (ADR-0047, #20990, #21034), every other type to its key.
+/// (ADR-0047, #20990, #21034), a type pinned to the outer scope (`CORE::C`,
+/// #23111) to its own name, every other type to its key.
 // Cost: O(n), n = length of `key` (O(1) past the enum probe for a key with no
 // site suffix); borrows when nothing needs renaming.
 pub fn type_arg_display_name(key: &str) -> std::borrow::Cow<'_, str> {
@@ -119,6 +120,14 @@ pub fn type_arg_display_name(key: &str) -> std::borrow::Cow<'_, str> {
     }
     if key.contains('\u{0}') || key.starts_with("__mutsu_anon_subset_") {
         return super::user_facing_type_name(key);
+    }
+    if let Some(own) = key.strip_prefix("CORE::")
+        && !own.starts_with("v6")
+    {
+        return std::borrow::Cow::Borrowed(own);
+    }
+    if key.contains("[CORE::") {
+        return std::borrow::Cow::Owned(key.replace("[CORE::", "["));
     }
     std::borrow::Cow::Borrowed(key)
 }

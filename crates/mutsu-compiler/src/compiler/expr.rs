@@ -735,6 +735,11 @@ impl Compiler {
                         if let Some(callee) = rw_arg_callee.as_deref() {
                             c.maybe_promote_attr_arg_read(elem);
                             c.mark_arg_as_rw_container_candidate(callee, elem_idx as u32, elem);
+                        } else if !c.suppress_list_var_alias && Self::is_accessor_shaped_source(elem)
+                        {
+                            // `($obj.attr, 3)`: an `is rw` accessor hands the
+                            // list the attribute's container (#23146).
+                            c.mark_trailing_method_call_as_accessor_ref();
                         }
                         // A List (`($a, $b)`) holds the *container* of each scalar
                         // variable element, not a snapshot of its value: a later

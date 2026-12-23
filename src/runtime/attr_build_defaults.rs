@@ -322,6 +322,14 @@ impl Interpreter {
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
                 crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, d.sigil)
+            } else if d.default_is_seed
+                && attr_type_constraints
+                    .get(&d.name)
+                    .is_some_and(|tc| self.package_type_spelling(tc).is_some())
+            {
+                // Evaluating the seed's spelling could name a caller's lexical
+                // type (#23111).
+                self.seed_attr_value(class_key, &d.name, d.sigil, &attr_type_constraints)
             } else if let Some(arg) = &d.default {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
@@ -559,7 +567,7 @@ impl Interpreter {
                     {
                         return ty;
                     }
-                    let nominal = self.nominal_type_object_name_for_constraint(tc);
+                    let nominal = self.attr_type_object_name(tc);
                     Value::package(Symbol::intern(&nominal))
                 }
                 // A `&`-sigil attribute with no type holds the `Callable` type object.

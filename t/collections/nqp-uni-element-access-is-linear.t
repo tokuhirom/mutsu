@@ -47,9 +47,14 @@ sub scan-time(int $n --> Num) {
 scan-time(1000);   # warm up, so the first timed run pays no one-off cost
 my @small;
 my @large;
-for ^15 {
+# On a crowded runner fifteen rounds can still leave every long scan preempted
+# at least once (seen on CI). More rounds only ever lower each minimum towards
+# the scan's own cost, so keep sampling while the ratio looks quadratic: a real
+# quadratic scan stays at ~16x however many rounds it gets.
+for ^150 -> $round {
     @small.push: scan-time(1000);
     @large.push: scan-time(4000);
+    last if $round >= 14 && @small.min > 0 && @large.min / @small.min < 9;
 }
 my $small = @small.min;
 my $large = @large.min;

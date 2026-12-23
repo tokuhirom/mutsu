@@ -69,6 +69,16 @@ fn expand_will_begin_groups(list: &mut Vec<Stmt>) {
     *list = expanded;
 }
 
+/// The names of the routines `list` itself declares.
+fn declared_routines(list: &[Stmt]) -> std::collections::HashSet<crate::symbol::Symbol> {
+    list.iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::SubDecl { name, .. } => Some(*name),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Walker<'_> {
     /// Walks `list` in a new scope `frame`, after `pre` has walked what is
     /// in that scope ahead of the list (a signature's defaults), then applies
@@ -76,10 +86,11 @@ impl Walker<'_> {
     pub(super) fn walk_list(
         &mut self,
         list: &mut Vec<Stmt>,
-        frame: Frame,
+        mut frame: Frame,
         pre: impl FnOnce(&mut Self),
     ) {
         expand_will_begin_groups(list);
+        frame.declared = declared_routines(list);
         self.frames.push(frame);
         pre(self);
         let len = list.len();
@@ -399,8 +410,14 @@ impl Walker<'_> {
             }
             // A BEGIN in a package or type body is not lifted: the declaration
             // is recorded and its body left alone.
+            Stmt::SubsetDecl { predicate, .. } => {
+                // `subset G of Int where BEGIN ...` (#23108).
+                if let Some(predicate) = predicate {
+                    self.walk_expr(predicate);
+                }
+                self.declare_type_or_import(stmt);
+            }
             Stmt::EnumDecl { .. }
-            | Stmt::SubsetDecl { .. }
             | Stmt::Package { .. }
             | Stmt::Use { .. }
             | Stmt::No { .. }

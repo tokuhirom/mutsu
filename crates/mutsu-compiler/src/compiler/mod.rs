@@ -4541,6 +4541,7 @@ impl Compiler {
                     .note_declared_constraint_text(name, tc_idx, plain, hoisted);
             }
         }
+        let tc_idx = self.written_type_constant(tc_idx);
         if hoisted {
             self.code.emit(OpCode::SetVarTypeHoisted {
                 name_idx,

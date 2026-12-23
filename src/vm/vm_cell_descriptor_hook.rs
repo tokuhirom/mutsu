@@ -40,7 +40,7 @@ impl Interpreter {
         if let ValueView::Package(of) = of.view()
             && !crate::sym_in!(of, "Mu" | "Any")
             && !val.is_nil()
-            && !self.type_matches_value_checked(of.as_str(), &val)?
+            && !self.declared_type_accepts(of.as_str(), &val)?
         {
             let name = self.try_compiled_method_or_interpret(hook.clone(), "name", vec![])?;
             let name = name.to_string_value();

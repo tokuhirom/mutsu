@@ -85,6 +85,7 @@ mod module_begin_effects;
 mod compile_time_begin_pad;
 mod compile_time_begin_tokens;
 pub(crate) mod compile_time_slang;
+mod compile_time_signature_types;
 mod compile_time_sub;
 mod compile_time_error;
 pub(crate) mod compile_time_use;

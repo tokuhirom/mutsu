@@ -533,6 +533,14 @@ pub(crate) fn expmod(
     exponent: &Value,
     modulus: &Value,
 ) -> Result<Value, RuntimeError> {
+    if [base, exponent, modulus]
+        .iter()
+        .any(|operand| operand.is_package_value() || operand.is_nil())
+    {
+        return Err(RuntimeError::new(
+            "Can only perform big integer operations on concrete objects",
+        ));
+    }
     let base = base.to_bigint();
     let exponent = exponent.to_bigint();
     let modulus = modulus.to_bigint();
