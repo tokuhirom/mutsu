@@ -2,7 +2,7 @@ use Test;
 
 # A `&` variable or attribute without a type holds a Callable (#23303).
 
-plan 42;
+plan 43;
 
 my $five = 5;
 sub nothing { Nil }
@@ -82,6 +82,7 @@ throws-like { my &f := Nil }, X::TypeCheck::Binding, 'Nil';
     throws-like { A.new(f => $five) }, X::TypeCheck::Assignment,
         symbol => '&!f', 'a constructor argument';
     throws-like { my class B { has &.f = $five }; B.new }, X::TypeCheck::Assignment, 'a default';
+    throws-like { my class C { has &.f = 5 }; C.new }, X::TypeCheck::Assignment, 'a literal default';
     my $a = A.new(f => {3});
     is $a.f.(), 3, 'a block is taken';
     throws-like { $a.f = $five }, X::TypeCheck::Assignment, 'the accessor';

@@ -916,6 +916,14 @@ pub(crate) fn attribute_accessor_conflicts(
             .any(|attr| attr.name == name && attr.sigil != sigil && attr.is_public)
 }
 
+/// Whether an attribute's initializer that is the literal `value` can be
+/// stored as it is. No literal is a Callable, so that of a `&` attribute takes
+/// the path that evaluates and checks it (#23303).
+// Cost: O(1).
+pub(crate) fn literal_needs_no_type_check(sigil: char, value: &Value) -> bool {
+    sigil != '&' || value.is_nil()
+}
+
 /// Return the type constraint belonging to one declaration. The historical
 /// `attribute_types` map is keyed only by bare name, so it cannot distinguish
 /// `$!value` from `%!value` when both are declared. In that case an untyped
@@ -928,13 +936,16 @@ pub(crate) fn attribute_type_constraint(
     let collides = class_attrs
         .iter()
         .any(|other| other.name == attr.name && other.sigil != attr.sigil);
+    // An untyped `&` attribute holds a Callable (#23303).
+    let of_sigil = || (attr.sigil == '&').then(|| "Callable".to_string());
     if collides {
-        return attr.type_constraint.clone();
+        return attr.type_constraint.clone().or_else(of_sigil);
     }
     type_constraints
         .get(&attr.name)
         .cloned()
         .or_else(|| attr.type_constraint.clone())
+        .or_else(of_sigil)
 }
 
 pub(crate) use readonly_set::ReadonlySet;

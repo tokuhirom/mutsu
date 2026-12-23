@@ -942,7 +942,7 @@ impl Compiler {
                         self.code.emit(OpCode::GetOurVar(idx));
                     } else if name.starts_with('&')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
-                        && !(is_code_bind && *has_initializer)
+                        && !is_code_bind
                     {
                         // An uninitialized `&`-sigil var (`(my &)` / `(my &foo)`)
                         // defaults to the Callable type object, not Any/Nil.
@@ -985,7 +985,9 @@ impl Compiler {
                         self.compile_expr(expr);
                     }
                     if type_constraint.is_none()
-                        && (*has_initializer || !Self::is_synthesized_decl_default(expr))
+                        && (*has_initializer
+                            || is_code_bind
+                            || !Self::is_synthesized_decl_default(expr))
                     {
                         let store = if is_constant_decl {
                             CodeVarStore::Constant

@@ -333,7 +333,10 @@ impl Interpreter {
             } else if let Some(arg) = &d.default {
                 // A literal needs no evaluation context at all — the same fast
                 // path the pre-BUILD pass takes for parser-generated zeroes.
-                if let Some(lit_val) = arg.literal() {
+                if let Some(lit_val) = arg
+                    .literal()
+                    .filter(|value| super::literal_needs_no_type_check(d.sigil, value))
+                {
                     crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), d.sigil)
                 } else {
                     let attrs = cell.to_map();

@@ -37,11 +37,11 @@ is nested-then(), 'uc', 'nested -> &c in a then branch sees its own binding';
 
 sub param-shadow(&c) {
     my @seen;
-    if 1 -> &c { @seen.push: &c.^name }
+    if &lc -> &c { @seen.push: &c.name }
     @seen.push: &c.name;
     @seen
 }
-is-deeply param-shadow(&uc), ['Int', 'uc'], 'pointy &c shadows a &c parameter only inside the if';
+is-deeply param-shadow(&uc), ['lc', 'uc'], 'pointy &c shadows a &c parameter only inside the if';
 
 {
     my $c = 7;

@@ -1872,6 +1872,7 @@ impl Compiler {
                         default_trait_expr.unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
+                        && !scalar_bind_decont
                         && type_constraint.is_none()
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
@@ -2011,9 +2012,16 @@ impl Compiler {
                         ));
                     }
                 }
-                if type_constraint.is_none()
+                if type_constraint.is_none() && marks.pointy_param && name.starts_with('&') {
+                    let tc_idx = self.code.add_constant(Value::str("Callable".to_string()));
+                    let var_name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code
+                        .emit(OpCode::TypeCheckParam(tc_idx, Some(var_name_idx)));
+                } else if type_constraint.is_none()
                     && !marks.begin_static_definite
-                    && (has_explicit_initializer || !Self::is_synthesized_decl_default(expr))
+                    && (has_explicit_initializer
+                        || scalar_bind_decont
+                        || !Self::is_synthesized_decl_default(expr))
                 {
                     let store = if constant.is_some() {
                         CodeVarStore::Constant

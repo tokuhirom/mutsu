@@ -4410,7 +4410,12 @@ impl Compiler {
     /// written as code.
     // Cost: O(1).
     fn emit_code_var_check(&mut self, name: &str, rhs: &Expr, store: CodeVarStore) {
+        // The value of a `proto method` term is `Mu` while its class is being
+        // built, where rakudo has the method.
+        let is_proto_method_term = matches!(rhs, Expr::DoStmt(stmt)
+            if matches!(**stmt, Stmt::ProtoDecl { is_method: true, .. }));
         if !name.starts_with('&')
+            || is_proto_method_term
             // An accessor call checks its own argument.
             || name.starts_with("&.")
             || matches!(

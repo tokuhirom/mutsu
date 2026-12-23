@@ -1,5 +1,4 @@
 use super::methods_object_attr_constraints::scalar_attr_display;
-use super::methods_object_attr_constraints::scalar_attr_display;
 use super::*;
 use crate::symbol::Symbol;
 
@@ -42,7 +41,10 @@ impl Interpreter {
         if !matches!(attr_sigil, '$' | '&') {
             return Ok(value);
         }
-        let Some(type_constraint) = self.get_attr_type_constraint(class_name, attr) else {
+        let Some(type_constraint) = self
+            .get_attr_type_constraint(class_name, attr)
+            .or_else(|| (attr_sigil == '&').then(|| "Callable".to_string()))
+        else {
             if value.is_nil() {
                 return Ok(value);
             }
@@ -334,7 +336,7 @@ impl Interpreter {
         }
         let type_name = self
             .get_attr_type_constraint(class_name, attr)
-            .unwrap_or_else(|| "Any".to_string());
+            .unwrap_or_else(|| if attr_sigil == '&' { "Callable" } else { "Any" }.to_string());
         // A coercion-typed attribute (`has Str() $.x`) resets to its target
         // type object (`Str`), not the `Str()` coercion type itself.
         let type_name = match crate::runtime::types::parse_coercion_type(&type_name) {

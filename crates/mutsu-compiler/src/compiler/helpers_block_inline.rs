@@ -688,7 +688,9 @@ impl Compiler {
                                 }
                             }
                             if type_constraint.is_none()
-                                && (*has_initializer || !Self::is_synthesized_decl_default(expr))
+                                && (*has_initializer
+                                    || bind.is_some()
+                                    || !Self::is_synthesized_decl_default(expr))
                             {
                                 let store = if constant.is_some() {
                                     CodeVarStore::Constant

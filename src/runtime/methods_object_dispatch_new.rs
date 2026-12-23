@@ -1934,7 +1934,10 @@ impl Interpreter {
                         // Fast path: simple literal defaults (e.g. from native types
                         // like `has uint32 $.a` which generate `default: Int(0)`)
                         // don't need env manipulation or self-binding.
-                        if let Some(lit_val) = arg.literal() {
+                        if let Some(lit_val) = arg
+                            .literal()
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
+                        {
                             crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
                         } else {
                             // Before BUILD the evaluation context is the
@@ -2152,7 +2155,10 @@ impl Interpreter {
                             continue;
                         }
                         // Evaluate the default expression for this class's attribute
-                        let val = if let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
+                        let val = if let Some(lit_val) = default
+                            .as_ref()
+                            .and_then(|a| a.literal())
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
                         {
                             // Fast path: simple literal defaults
                             crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
