@@ -145,6 +145,6 @@ pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
         // A name in another position (an assignment target, a
         // `for` source name) is a `String` field the expression walk does not
         // reach, but such a write replaces the whole array.
-        pd.elems_exposed = exposed.0.iter().any(|name| pd.name == *name);
+        pd.elems_exposed = exposed.0.contains(&pd.name);
     }
 }
