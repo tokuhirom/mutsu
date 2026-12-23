@@ -62,6 +62,8 @@ pub enum ListGen {
     Batch {
         array: Value,
         size: usize,
+        /// Hand out the elements' own containers, as `Positional::cells`.
+        cells: bool,
         /// The index of the next batch's first element.
         pos: usize,
     },
@@ -70,6 +72,8 @@ pub enum ListGen {
     Rotor {
         items: MapGrepItems,
         state: RotorState,
+        /// Hand out the elements' own containers, as `Positional::cells`.
+        cells: bool,
     },
     /// `.flat` of an Array or List: each element flattened in turn by
     /// `flat_val`, the same routine the eager `.flat` uses.
@@ -170,9 +174,10 @@ impl ListGen {
 
     /// `.batch(size)` of the live Array `array` (`size >= 1`).
     // Cost: O(1).
-    pub fn batch(array: Value, size: usize) -> Self {
+    pub fn batch(array: Value, size: usize, cells: bool) -> Self {
         ListGen::Batch {
             array,
+            cells,
             size: size.max(1),
             pos: 0,
         }
@@ -182,8 +187,12 @@ impl ListGen {
     /// to underflow ([`RotorState::can_underflow`]): a pure iterator cannot
     /// throw.
     // Cost: O(1).
-    pub fn rotor(items: MapGrepItems, state: RotorState) -> Self {
-        ListGen::Rotor { items, state }
+    pub fn rotor(items: MapGrepItems, state: RotorState, cells: bool) -> Self {
+        ListGen::Rotor {
+            items,
+            state,
+            cells,
+        }
     }
 
     /// `.flat` of the Array or List `array`.
@@ -331,7 +340,12 @@ impl ListGen {
                     PositionalMode::Antipairs => positional_antipair(&element, i),
                 })
             }
-            ListGen::Batch { array, size, pos } => {
+            ListGen::Batch {
+                array,
+                size,
+                cells,
+                pos,
+            } => {
                 let ValueView::Array(items, _) = array.view() else {
                     return None;
                 };
@@ -339,14 +353,29 @@ impl ListGen {
                     return None;
                 }
                 let end = (*pos + *size).min(items.len());
-                let chunk = Value::array(items[*pos..end].to_vec());
+                let mut chunk = items[*pos..end].to_vec();
+                if *cells {
+                    chunk_cells(array, *pos, &mut chunk);
+                }
                 *pos = end;
-                Some(chunk)
+                Some(Value::array(chunk))
             }
             // `can_underflow` was ruled out at construction, so `step` cannot
             // fail here.
-            ListGen::Rotor { items, state } => {
-                items.with_items(|items| state.step(items)).ok().flatten()
+            ListGen::Rotor {
+                items,
+                state,
+                cells,
+            } => {
+                let chunk = items.with_items(|items| state.step(items)).ok().flatten()?;
+                match (&*items, chunk.view()) {
+                    (MapGrepItems::Live(array), ValueView::Array(values, _)) if *cells => {
+                        let mut chunk = values.to_vec();
+                        chunk_cells(array, state.chunk_start(), &mut chunk);
+                        Some(Value::array(chunk))
+                    }
+                    _ => Some(chunk),
+                }
             }
             ListGen::Flat {
                 array,
@@ -503,6 +532,17 @@ fn positional_item(array: &Value, i: usize) -> Value {
     match array.view() {
         ValueView::Array(items, _) => items.get(i).cloned().unwrap_or(Value::NIL),
         _ => Value::NIL,
+    }
+}
+
+/// Replace each of `chunk`, the elements of `array` from `start` on, by its own
+/// container, promoting the slot in place.
+// Cost: O(c), c = elements of the chunk.
+fn chunk_cells(array: &Value, start: usize, chunk: &mut [Value]) {
+    for (offset, item) in chunk.iter_mut().enumerate() {
+        if let Some(cell) = array.array_slot_ref(start + offset, true) {
+            *item = cell;
+        }
     }
 }
 
