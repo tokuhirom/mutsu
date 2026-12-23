@@ -445,8 +445,9 @@ impl Interpreter {
                 // but `[1, [2,3]].duckmap(...)` -> `[10, [20, 30]]`.
                 let child_itemize = !kind.is_real_array();
                 let mut result = Vec::new();
-                for item in items.iter() {
-                    match self.duckmap_element(block, item, child_itemize) {
+                let live = crate::vm::LiveItems::of_node(&items, kind);
+                for item in (0..).map_while(|i| live.get(i)) {
+                    match self.duckmap_element(block, &item, child_itemize) {
                         Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         Err(e) if e.is_last() => break,
@@ -475,7 +476,7 @@ impl Interpreter {
             }
             ValueView::Hash(map) => {
                 let mut result = ValueMap::default();
-                for (k, v) in map.iter() {
+                for (k, v) in &hash_entries(&map) {
                     match self.duckmap_element(block, v, true) {
                         Ok(mapped) => {
                             // The result is a real Hash, so each value goes in
@@ -594,7 +595,9 @@ impl Interpreter {
                 // `[1,[2,3]].deepmap(*+1)` -> `[2, [3, 4]]`.
                 let child_itemize = !kind.is_real_array();
                 let mut result = Vec::new();
-                for (idx, item) in items.iter().enumerate() {
+                let live = crate::vm::LiveItems::of_node(&items, kind);
+                for (idx, item) in (0..).map_while(|i| Some((i, live.get(i)?))) {
+                    let item = &item;
                     let is_leaf = deepmap_element_is_leaf(item);
                     if is_leaf {
                         match self.deepmap_leaf_call(block, item) {
@@ -603,12 +606,7 @@ impl Interpreter {
                                     // Write the mutated leaf back into the source
                                     // array in place so all holders of the Arc see
                                     // it (Raku container semantics).
-                                    // SAFETY: aliased in-place mutation of a shared
-                                    // container; see `gc_contents_mut`.
-                                    unsafe {
-                                        crate::value::gc_contents_mut(&items)
-                                            .replace_elem_raw(idx, new_src);
-                                    }
+                                    live.replace(idx, new_src);
                                 }
                                 result.push(v);
                             }
@@ -690,7 +688,7 @@ impl Interpreter {
             }
             ValueView::Hash(map) => {
                 let mut result = ValueMap::default();
-                for (k, v) in map.iter() {
+                for (k, v) in &hash_entries(&map) {
                     let is_leaf = deepmap_element_is_leaf(v);
                     if is_leaf {
                         match self.deepmap_leaf_call(block, v) {
@@ -704,11 +702,11 @@ impl Interpreter {
                                     // Write the mutated leaf back into the source
                                     // hash in place (see the Array arm).
                                     // SAFETY: aliased in-place mutation of a shared
-                                    // container; see `gc_contents_mut`.
-                                    unsafe {
-                                        crate::value::gc_contents_mut(&map)
-                                            .map
-                                            .insert(k.clone(), new_src);
+                                    // container; see `gc_contents_mut`. A key the
+                                    // block deleted stays deleted.
+                                    let data = unsafe { crate::value::gc_contents_mut(&map) };
+                                    if let Some(slot) = data.map.get_mut(k) {
+                                        *slot = new_src;
                                     }
                                 }
                                 // A real Hash element store (see `duckmap`'s Hash arm).
@@ -794,10 +792,11 @@ impl Interpreter {
         match target.view() {
             // nodemap always returns a List, even from a real Array or a Seq.
             // Compare Rakudo: `[2,3].nodemap(*+1).WHAT` is `List`.
-            ValueView::Array(items, _kind) => {
+            ValueView::Array(items, kind) => {
                 let mut result = Vec::new();
-                for item in items.iter() {
-                    match self.call_sub_value(block.clone(), vec![item.clone()]) {
+                let live = crate::vm::LiveItems::of_node(&items, kind);
+                for item in (0..).map_while(|i| live.get(i)) {
+                    match self.call_sub_value(block.clone(), vec![item]) {
                         Ok(v) => result.push(v),
                         Err(e) if e.is_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
@@ -826,7 +825,7 @@ impl Interpreter {
             // (raku: "it will act on the values"), and returns a Hash.
             ValueView::Hash(map) => {
                 let mut result = ValueMap::default();
-                for (k, v) in map.iter() {
+                for (k, v) in &hash_entries(&map) {
                     match self.call_sub_value(block.clone(), vec![v.clone()]) {
                         Ok(mapped) => {
                             // A real Hash element store (see `duckmap`'s Hash arm).
@@ -900,8 +899,9 @@ impl Interpreter {
                     ValueView::Array(items, kind) => {
                         let child_itemize = !kind.is_real_array();
                         let mut result = Vec::new();
-                        for item in items.iter() {
-                            result.push(self.duckmap_element(block, item, child_itemize)?);
+                        let live = crate::vm::LiveItems::of_node(&items, kind);
+                        for item in (0..).map_while(|i| live.get(i)) {
+                            result.push(self.duckmap_element(block, &item, child_itemize)?);
                         }
                         let arr_kind = if kind.is_real_array() {
                             if itemize {
@@ -925,7 +925,7 @@ impl Interpreter {
                     }
                     ValueView::Hash(map) => {
                         let mut result = ValueMap::default();
-                        for (k, v) in map.iter() {
+                        for (k, v) in &hash_entries(&map) {
                             result.insert(k.clone(), self.duckmap_element(block, v, true)?);
                         }
                         let hash = Value::hash_with_data(mapped_hash(&map, result));
@@ -978,4 +978,11 @@ fn push_duckmapped(result: &mut Vec<Value>, v: Value) {
     } else {
         result.push(v);
     }
+}
+
+/// The entries of `map` as they are now, for a loop whose block may store into
+/// or assign the very hash it runs over.
+// Cost: O(n), n = entries.
+fn hash_entries(map: &crate::value::HashData) -> Vec<(String, Value)> {
+    map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
 }

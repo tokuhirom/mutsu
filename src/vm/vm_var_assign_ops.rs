@@ -1270,6 +1270,46 @@ pub(crate) fn array_inplace_reassign(
     array_inplace_reassign_inner(old_gc, new_gc, kind, false)
 }
 
+/// A native array has no element containers: what a `for` topic or a `:=` holds
+/// is a reference to the slot, so `@n = 7, 8` is seen through it, and a slot
+/// past the new end reads as zero (#23222). mutsu gives such a slot a cell; an
+/// assignment stores into the cells `old` handed out instead of replacing them.
+// Cost: O(1) unless `old` has a native element type; else O(e), e = its
+// elements.
+fn refill_native_element_cells(
+    old: &crate::gc::Gc<crate::value::ArrayData>,
+    new_data: &mut crate::value::ArrayData,
+) {
+    if old.native_element_refusal().is_none() {
+        return;
+    }
+    let zero = old
+        .value_type
+        .as_deref()
+        .and_then(crate::native_values::native_element_default)
+        .unwrap_or(Value::NIL);
+    let cells: Vec<(usize, Value)> = old
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slot.is_container_ref())
+        .map(|(i, slot)| (i, slot.clone()))
+        .collect();
+    for (i, slot) in cells {
+        let ValueView::ContainerRef(cell) = slot.view() else {
+            continue;
+        };
+        match new_data.get(i).map(Value::deref_container) {
+            Some(value) => {
+                cell.store(value);
+                new_data.replace_elem_raw(i, slot.clone());
+            }
+            None => {
+                cell.store(zero.clone());
+            }
+        }
+    }
+}
+
 fn array_inplace_reassign_inner(
     old_gc: &crate::gc::Gc<crate::value::ArrayData>,
     new_gc: &crate::gc::Gc<crate::value::ArrayData>,
@@ -1311,6 +1351,9 @@ fn array_inplace_reassign_inner(
     new_data.rewrite_items_raw(|_, item| {
         replace_array_refs_in_value(item, new_ptr, old_gc, kind, &mut seen);
     });
+    if !inherit_meta {
+        refill_native_element_cells(old_gc, &mut new_data);
+    }
     // The refill is the same object: it keeps the container's identity,
     // and the roles `does` composed onto it (ADR-20967), which the fresh
     // contents do not carry (#21619).
