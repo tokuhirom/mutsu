@@ -3,7 +3,7 @@ use Test;
 # A declaration with an initializer inside an argument list or a list is one
 # term: the comma after it separates arguments, not chained declarations.
 
-plan 15;
+plan 20;
 
 sub c(|c) { c.raku }
 class A { method m(|c) { c.raku } }
@@ -26,6 +26,15 @@ my $a = 1, my $b = 2, my $d = 3;
 is "$a $b $d", '1 2 3', 'chained declarations of a statement';
 my $o = 5, my $w = 6 if True;
 is $w, 6, 'a chain with a statement modifier';
+
+sub value($x) { $x }
+is value(my Int $n1 is default(42)), 42, 'a typed declaration with a default';
+is value((my Int $n2 is default(43))), 43, '... in parentheses';
+is value(my Int $n3 is default(44) = Nil), 44, '... and an explicit Nil';
+sub nothing { Nil }
+is value(my Int $n4 is default(45) = nothing()), 45, "... and a computed Nil";
+$n4 = Nil;
+is $n4, 45, "... which a later Nil restores";
 
 # An anonymous variable's value is one item, itemized once.
 sub k(*@x) { @x.raku }
