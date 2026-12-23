@@ -76,7 +76,7 @@ impl Interpreter {
         }
         let local = self.locals.get(slot)?.as_str()?;
         let literal = code.constants.get(const_idx as usize)?.as_str()?;
-        if self.user_infix_override(kind.infix_name()) {
+        if self.plain_infix_override(kind.infix_name()) {
             return None;
         }
         Some(crate::builtins::str_prim::str_eq(local, literal))
@@ -144,7 +144,7 @@ impl Interpreter {
         }
         let a = self.locals.get(left)?.as_str()?;
         let b = self.locals.get(right)?.as_str()?;
-        if self.user_infix_override(cmp.infix_name()) {
+        if self.plain_infix_override(cmp.infix_name()) {
             return None;
         }
         Some(match cmp {

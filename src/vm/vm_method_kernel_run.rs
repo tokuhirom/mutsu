@@ -341,7 +341,7 @@ impl Interpreter {
     // Cost: O(1) while no operator is declared or imported.
     fn kernel_concat_ok(&self) -> bool {
         !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.user_infix_override("infix:<~>")
+            && !self.plain_infix_override("infix:<~>")
     }
 
     /// `receiver.name()` as the kernel of the leaf method the method-call

@@ -6,7 +6,7 @@ use Test;
 # restore used to miss it (#20696, Typesafe::XHTML::Writer's `(temp
 # $indent) += 2`).
 
-plan 7;
+plan 8;
 
 use lib 't/lib-temp-module-lexical';
 use TempModLex;
@@ -29,3 +29,7 @@ is M::get(), 0, 'an in-file module: the variable is restored';
 my $i = 0;
 sub f(*@c) { temp $i += 2; @c.join ~ $i }
 is f(f(), f()), '222', 'a mainline lexical still restores';
+
+# A plain positional parameter takes the light call, which restores on its own.
+is (^3).map({ tm-nest-one(tm-nest-one(1)) ~ tm-set-one(1) ~ tm-get() }).join(' '),
+    '12250 12250 12250', 'a sub with a plain parameter restores a module variable';
