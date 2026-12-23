@@ -14,13 +14,17 @@
 //! its body, once more than the previous one: nothing runs differently, and
 //! its fingerprint is its own.
 //!
+//! A lifted `BEGIN` that takes its routine as an object (`&wp.wrap(...)`) may
+//! change it, and the change belongs to the declaration: that copy and the
+//! routine stay one.
+//!
 //! The units of two `EVAL`s run in one interpreter and both start at line 1,
 //! so their routines meet the same way. A routine that an `EVAL`'d unit
 //! declares inside a block or another routine carries its unit's fingerprint
 //! in such a marker ([`separate_in_eval`]).
 
-use crate::ast::{SrcSpan, Stmt, function_body_fingerprint};
-use crate::ast_visit::{Visit, VisitMut, walk_stmt, walk_stmt_mut};
+use crate::ast::{Expr, PhaserKind, SrcSpan, Stmt, function_body_fingerprint};
+use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_stmt, walk_stmt_mut};
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
@@ -42,8 +46,23 @@ impl<'ast> Visit<'ast> for Repeated {
     }
 }
 
+/// The names a `BEGIN` body reads as `&name`.
+#[derive(Default)]
+struct CodeObjects(HashSet<Symbol>);
+
+impl<'ast> Visit<'ast> for CodeObjects {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::CodeVar(name) = expr {
+            self.0.insert(Symbol::intern(name));
+        }
+        walk_expr(self, expr);
+    }
+}
+
 struct Separate {
     names: HashSet<Symbol>,
+    /// The routines the `BEGIN` being walked takes as objects.
+    begin_objects: HashSet<Symbol>,
     /// How many declarations had the name and fingerprint so far.
     declared: HashMap<(Symbol, u64), usize>,
     /// The line of the statements being walked.
@@ -56,6 +75,21 @@ impl VisitMut for Separate {
             self.line = *line;
         }
         let line = self.line;
+        if let Stmt::Phaser {
+            kind: PhaserKind::Begin,
+            body,
+            ..
+        } = stmt
+        {
+            let mut objects = CodeObjects::default();
+            for stmt in body.iter() {
+                objects.visit_stmt(stmt);
+            }
+            let outer = std::mem::replace(&mut self.begin_objects, objects.0);
+            walk_stmt_mut(self, stmt);
+            self.begin_objects = outer;
+            return;
+        }
         // The routines inside go first: their markers are part of this one's
         // fingerprint.
         walk_stmt_mut(self, stmt);
@@ -69,7 +103,9 @@ impl VisitMut for Separate {
         else {
             return;
         };
-        if !self.names.contains(name) || super::registration::is_stub_routine_body(body) {
+        if !self.names.contains(name)
+            || self.begin_objects.contains(name)
+            || super::registration::is_stub_routine_body(body) {
             return;
         }
         let fingerprint = function_body_fingerprint(params, param_defs, body);
@@ -104,6 +140,7 @@ pub(super) fn separate(stmts: &mut [Stmt]) {
     }
     let mut pass = Separate {
         names: repeated.repeated,
+        begin_objects: HashSet::new(),
         declared: HashMap::new(),
         line: 0,
     };
@@ -141,7 +178,15 @@ impl VisitMut for MarkUnit {
         let Some(unit) = self.unit else {
             return;
         };
-        // The routine's own line stays the first and the last one set.
+        // The routine's own line stays the first and the last one set. It is
+        // read off the body, which a lifted `BEGIN`'s copy shares.
+        let line = body
+            .iter()
+            .find_map(|stmt| match stmt {
+                Stmt::SetLine(line, _) => Some(*line),
+                _ => None,
+            })
+            .unwrap_or(line);
         let marker = |line| Stmt::SetLine(line, SrcSpan::NONE);
         body.splice(0..0, [marker(line), marker(unit), marker(line)]);
     }

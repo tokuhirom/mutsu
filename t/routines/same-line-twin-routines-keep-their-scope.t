@@ -1,6 +1,6 @@
 use Test;
 
-plan 11;
+plan 12;
 
 # Routines with the same text on one line each see their own block's lexicals.
 is EVAL(q[my @r; { my sub h { 5 }; multi g(Int $x) { h() }; @r.push(g(1)) }; { my sub h { 6 }; multi g(Int $x) { h() }; @r.push(g(1)) }; @r]), (5, 6),
@@ -23,3 +23,5 @@ lives-ok { EVAL 'subset G of Int where BEGIN { 3 }; 3 ~~ G' }, 'BEGIN in a subse
 is EVAL('sub o { sub h { 1 }; sub g { h() }; g() }; o()'), 1, 'first EVAL';
 is EVAL('sub o { sub h { 2 }; sub g { h() }; g() }; o()'), 2, 'second EVAL with the same text for g';
 is EVAL('sub p { sub h { 3 }; sub g { h() }; my $x = BEGIN g(); $x }; p()'), 3, 'and at BEGIN time';
+is EVAL('my $l; sub w { sub wp { "p" }; BEGIN { &wp.wrap(-> { "w" ~ callsame }); $l = "l" }; wp() }; $l ~ w()'), 'lwp',
+    'a wrap at BEGIN time in an EVAL stays on the routine';
