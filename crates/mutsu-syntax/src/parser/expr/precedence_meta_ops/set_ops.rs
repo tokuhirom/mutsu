@@ -7,7 +7,7 @@ use crate::token_kind::{NOT_THREADED, TokenKind};
 
 use super::hyper_concat::concat_expr;
 use super::meta_bracket::block_newline_terminates;
-use super::reverse_assoc::{ReverseLevel, reversed_infix};
+use super::reverse_assoc::{ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix};
 
 /// True if `input` begins with one of the `(...)`-delimited (or Unicode-glyph)
 /// set/baggy infix operators, e.g. `(elem)`, `(cont)`, `(<=)`, `∈`. Used by the
@@ -195,6 +195,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = concat_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -210,6 +211,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::SetAnd,
             &concat_expr,
         )? {
@@ -229,6 +231,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
             break;
         }
         let form = crate::parser::expr::operators::sequential_form(r);
+        reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
         let (r, _) = ws(after_op)?;
         let (r, right) = concat_expr(r).map_err(|err| {
             enrich_expected_error(err, "expected expression after set operator", r.len())
@@ -241,7 +244,7 @@ fn junctive_and_set_expr(input: &str) -> PResult<'_, Expr> {
         };
         rest = r;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// Structural infix: but, does, set operators
@@ -249,6 +252,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = junctive_and_set_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
+    let mut shifted = Shifted::default();
     loop {
         let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
@@ -313,6 +317,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             r,
             &mut left,
             built_here_before,
+            &mut shifted,
             ReverseLevel::SetOr,
             &junctive_and_set_expr,
         )? {
@@ -351,6 +356,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             {
                 break;
             }
+            reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
             let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -368,7 +374,7 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
         }
         break;
     }
-    Ok((rest, left))
+    Ok((rest, shifted.finish(left)))
 }
 
 /// One set relation (`(elem)`, `(<=)`, `!(cont)`, `∌`, `≡`, ...) after `left`, at

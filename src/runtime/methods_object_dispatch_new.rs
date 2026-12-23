@@ -1923,7 +1923,7 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
+                        self.attr_initial_value(class_key, &attr_name, sigil, val)?
                     } else if default_is_seed
                         && attr_type_constraint
                             .as_deref()
@@ -1941,8 +1941,11 @@ impl Interpreter {
                         // Fast path: simple literal defaults (e.g. from native types
                         // like `has uint32 $.a` which generate `default: Int(0)`)
                         // don't need env manipulation or self-binding.
-                        if let Some(lit_val) = arg.literal() {
-                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                        if let Some(lit_val) = arg
+                            .literal()
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
+                        {
+                            self.attr_initial_value(class_key, &attr_name, sigil, lit_val.into_owned())?
                         } else {
                             // Before BUILD the evaluation context is the
                             // instance itself, carrying the attributes settled
@@ -1961,7 +1964,7 @@ impl Interpreter {
                                 },
                             )?;
                             let val = self.list_attr_value(val, sigil)?;
-                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
+                            self.attr_initial_value(class_key, &attr_name, sigil, val)?
                         }
                     } else {
                         self.seed_attr_value(class_key, &attr_name, sigil, &attr_type_constraints)
@@ -2159,10 +2162,13 @@ impl Interpreter {
                             continue;
                         }
                         // Evaluate the default expression for this class's attribute
-                        let val = if let Some(lit_val) = default.as_ref().and_then(|a| a.literal())
+                        let val = if let Some(lit_val) = default
+                            .as_ref()
+                            .and_then(|a| a.literal())
+                            .filter(|value| super::literal_needs_no_type_check(sigil, value))
                         {
                             // Fast path: simple literal defaults
-                            crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit_val.into_owned(), sigil)
+                            self.attr_initial_value(&declaring_class, &attr_name, sigil, lit_val.into_owned())?
                         } else if let Some(arg) = default {
                             // `self` is the constructed object itself, holding
                             // the attributes settled so far.
@@ -2185,7 +2191,7 @@ impl Interpreter {
                             );
                             self.end_scoped_fixtures(fixtures_mark);
                             match result {
-                                Ok(v) => crate::runtime::methods_signature::coerce_attr_value_by_sigil(v, sigil),
+                                Ok(v) => self.attr_initial_value(&declaring_class, &attr_name, sigil, v)?,
                                 Err(_) => Value::NIL,
                             }
                         } else {

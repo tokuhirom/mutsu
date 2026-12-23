@@ -36,6 +36,8 @@ pub use meta_bracket::{
     op_str_to_token_kind as infix_spelling_to_token, parse_meta_op as parse_meta_op_spelling,
     strip_sequence_op,
 };
-pub(super) use reverse_assoc::{ReverseLevel, reversed_infix};
+pub(super) use reverse_assoc::{
+    ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
+};
 pub(super) use set_ops::structural_expr;
 pub use set_ops::{negated_glyph_relation, set_relation_tail, starts_with_set_infix_op};

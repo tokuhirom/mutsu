@@ -91,7 +91,7 @@ impl Interpreter {
     /// [`Self::apply_attr_container_element_type`] for a caller that already
     /// holds the attribute's declared type constraint `tc`.
     // Cost: O(e) as the caller, e = elements checked against a typed constraint.
-    pub(super) fn apply_attr_container_element_type_with(
+    pub(crate) fn apply_attr_container_element_type_with(
         &mut self,
         name: &str,
         mut val: Value,

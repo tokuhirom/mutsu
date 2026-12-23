@@ -82,10 +82,11 @@ fn expand_loop(
         body = binds;
     }
     // Test the condition value itself before assigning an aggregate: a
-    // Failure or an empty list must not become a truthy one-element array.
+    // Failure or an empty list must not become a truthy one-element array. A
+    // `&` parameter refuses such a value, but only when the body is entered.
     let aggregate_tmp = param_binding
         .as_deref()
-        .filter(|p| p.starts_with('@') || p.starts_with('%'))
+        .filter(|p| p.starts_with(['@', '%', '&']))
         .map(|_| "mutsu-while-cond".to_string());
     // The parameter binds the iteration's value afresh, as a signature's
     // `-> %r` does: a declaration in the body, bound to the temporary, so a

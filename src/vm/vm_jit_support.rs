@@ -200,6 +200,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MakeHash(_)
             | OpCode::MakePair
             | OpCode::MakeNamedArg { .. }
+            | OpCode::CheckCodeVarValue { .. }
             | OpCode::CoerceToList
             | OpCode::SeqToList
             | OpCode::ListToSeq

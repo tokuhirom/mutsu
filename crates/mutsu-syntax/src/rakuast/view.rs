@@ -5045,7 +5045,7 @@ fn view_chained_compare(
             class: RakuAstClass::ApplyInfix,
             fields: vec![
                 node_field(Some("left"), node),
-                node_field(Some("infix"), operator_node(RakuAstClass::Infix, op)),
+                node_field(Some("infix"), super::meta_infix::link_infix(op)),
                 node_field(Some("right"), view_expr(names, &operands[i + 1])?),
             ],
         };
