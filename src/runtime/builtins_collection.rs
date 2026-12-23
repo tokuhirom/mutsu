@@ -461,7 +461,7 @@ impl Interpreter {
         // when two distinct objects have the same fallback `.Str`: stringifying
         // first would collapse them before `into_object_hash` can re-key them.
         let hash =
-            crate::runtime::utils::build_hash_from_items_with_key_coercion(flat_values, |key| {
+            crate::runtime::utils::build_hash_from_items_with_key_coercion(flat_values, None, |key| {
                 Ok((crate::runtime::utils::value_which_key(key), true))
             })?;
         Ok(crate::runtime::utils::into_object_hash(hash, "Mu"))

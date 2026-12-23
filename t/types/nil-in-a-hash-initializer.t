@@ -3,7 +3,7 @@ use Test;
 # A `Nil` in what is assigned to a hash becomes what the hash's elements reset
 # to, and every declaration checks its initializer's keys and values (#23288).
 
-plan 33;
+plan 38;
 
 my $str = "b";
 
@@ -91,4 +91,22 @@ throws-like { Hash[Int].new((a => Nil, b => "x")) }, X::TypeCheck::Assignment, '
     my %j is default(3);
     %j.append("a" => Nil);
     is %j<a>, 3, 'append into a hash with a default';
+}
+
+# The default outlives an assignment to a hash that a closure captures.
+{
+    my %h is default(42) = a => 1;
+    my $read = { %h<zz> };
+    is $read(), 42, 'a captured hash keeps the default of its declaration';
+    %h = b => 2;
+    is $read(), 42, '... and keeps it over an assignment';
+    is-deeply %h<b>, 2, '... which stores the new contents';
+}
+
+# A default of Nil keeps the Nil.
+{
+    my %h is default(Nil) = a => Nil;
+    ok %h<a> === Nil, 'is default(Nil) keeps a Nil of the initializer';
+    %h = a => Nil, b => Nil;
+    ok %h<b> === Nil, '... and of an assignment';
 }

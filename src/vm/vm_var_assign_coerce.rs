@@ -511,12 +511,12 @@ impl Interpreter {
         // `build_hash_from_items`'s `original_keys` recording, so the coercion
         // must NOT run there — it would collapse distinct type-object keys to a
         // single "" and drop the object-hash key entirely.
-        let build_items = |this: &mut Self, items: Vec<Value>| {
+        let build_items = |this: &mut Self, items: Vec<Value>, nil_value: Option<&Value>| {
             if this.is_str_keyed_hash_var(decl, name) {
-                this.build_hash_from_items_warning(items)
+                this.build_hash_from_items_warning_or(items, nil_value)
             } else {
                 let items = Self::expand_hash_subclasses(items);
-                runtime::utils::build_hash_from_items(items)
+                runtime::utils::build_hash_from_items_or(items, nil_value)
             }
         };
         // An object hash (`.WHICH`-keyed) assigned to a `%` variable
@@ -564,7 +564,7 @@ impl Interpreter {
         // so does a `Nil` that a *Hash* RHS already decayed (`%h = %(b => Nil)`).
         // Without a default, a typed hash's `Nil` is its value type's type
         // object (`my Int %h = a => Nil` is `{a => (Int)}`, #23288).
-        let value = if hash_initializer_has_nil(&value) {
+        let nil_value = if hash_initializer_has_nil(&value) {
             let held = match decl {
                 Some((_, idx)) => Some(self.locals[idx].deref_container()),
                 None => current.clone(),
@@ -576,21 +576,18 @@ impl Interpreter {
                     .or_else(|| self.var_default(name).cloned()),
                 None => None,
             };
-            let nil_value = default.or_else(|| {
+            default.or_else(|| {
                 let tc = match &held {
                     Some(held) => self.element_constraint_for_decl(decl, name, held)?,
                     None => self.decl_type_constraint(decl, name)?,
                 };
                 let (value_type, _) = runtime::types::split_object_hash_constraint(&tc);
                 Some(self.nominal_element_type_object(value_type))
-            });
-            match nil_value {
-                Some(nil_value) => substitute_nil_hash_values(&value, &nil_value),
-                None => value,
-            }
+            })
         } else {
-            value
+            None
         };
+        let nil_value = nil_value.as_ref();
         // For Array/Seq/Slip values, use `build_hash_from_items` which
         // raises "Odd number of elements" when appropriate. Hash values from
         // scalar containers (`$h`) are NOT pre-flattened, so they appear as
@@ -602,10 +599,12 @@ impl Interpreter {
                 // while a hash sourced from a `$` scalar carries
                 // `HashData.itemized` and stays opaque (`%m = ($hashitem,)` →
                 // "Odd number") — matching Raku.
-                build_items(self, items.iter().cloned().collect())?
+                build_items(self, items.iter().cloned().collect(), nil_value)?
             }
-            ValueView::Seq(items) => build_items(self, items.iter().cloned().collect())?,
-            ValueView::Slip(items) => build_items(self, items.iter().cloned().collect())?,
+            ValueView::Seq(items) => build_items(self, items.iter().cloned().collect(), nil_value)?,
+            ValueView::Slip(items) => {
+                build_items(self, items.iter().cloned().collect(), nil_value)?
+            }
             // A single bare scalar or type object assigned to a hash is a
             // one-element (odd) initializer: `my %h = 1` is
             // X::Hash::Store::OddNumber. Hashes, pairs, sets, instances, Nil,
@@ -625,16 +624,22 @@ impl Interpreter {
                     | ValueView::Package(_)
             ) =>
             {
-                build_items(self, vec![value])?
+                build_items(self, vec![value], nil_value)?
             }
             // An instance of a Hash/Array subclass stores its pairs or
             // elements, a `$` or not (#23220).
             _ if value.is_iterable_instance() => {
                 let bare = value.clone().with_instance_itemized(false);
                 match self.subclass_storage_list(&bare) {
-                    Some(list) => build_items(self, runtime::utils::value_to_list(&list))?,
+                    Some(list) => {
+                        build_items(self, runtime::utils::value_to_list(&list), nil_value)?
+                    }
                     None => self.coerce_object_to_hash(value),
                 }
+            }
+            // A `Nil` in the one Pair is what the target makes of it.
+            ValueView::Pair(..) | ValueView::ValuePair(..) if nil_value.is_some() => {
+                build_items(self, vec![value], nil_value)?
             }
             _ => self.coerce_object_to_hash(value),
         };
@@ -1090,17 +1095,6 @@ fn initializer_pair_value(item: &Value) -> Option<Value> {
     }
 }
 
-/// Whether item `i` of a hash initializer is a key whose value is the item
-/// after it: neither a `Pair` nor a bare hash, which bring their own values.
-fn is_initializer_key(item: &Value) -> bool {
-    let bare = crate::builtins::map_hash_coerce::unwrap_contained_pair(item);
-    match bare.view() {
-        ValueView::Pair(..) | ValueView::ValuePair(..) => false,
-        ValueView::Hash(_) => bare.hash_is_itemized(),
-        _ => true,
-    }
-}
-
 /// Whether a hash initializer (a list or one `Pair`) may store a `Nil`.
 // Cost: O(e), e = items of `value`.
 fn hash_initializer_has_nil(value: &Value) -> bool {
@@ -1111,52 +1105,6 @@ fn hash_initializer_has_nil(value: &Value) -> bool {
         ValueView::Seq(items) => items.iter().any(nil_item),
         ValueView::Slip(items) => items.iter().any(nil_item),
         _ => initializer_pair_value(value).is_some_and(|v| v.is_nil()),
-    }
-}
-
-/// Replace each `Nil` *value* of a hash initializer with `nil_value`, leaving
-/// keys and nested containers untouched. Used by `coerce_hash_var_value` so a
-/// `Nil` in `%h = (a => 1, b => Nil)` or `%h = "b", Nil` takes what the
-/// target's element containers reset to, rather than being decayed to `Any` by
-/// the value-level hash builders (which have no access to the assignment
-/// target).
-// Cost: O(e), e = items of `value`.
-fn substitute_nil_hash_values(value: &Value, nil_value: &Value) -> Value {
-    let map_pair = |item: &Value| match item.view() {
-        ValueView::Pair(k, v) if v.deref_container().is_nil() => {
-            Value::pair(k.clone(), nil_value.clone())
-        }
-        ValueView::ValuePair(k, v) if v.deref_container().is_nil() => {
-            Value::value_pair(k.clone(), nil_value.clone())
-        }
-        _ => item.clone(),
-    };
-    let map_items = |items: &mut dyn Iterator<Item = &Value>| {
-        let mut out = Vec::new();
-        let mut value_follows = false;
-        for item in items {
-            if value_follows {
-                value_follows = false;
-                out.push(if item.is_nil() {
-                    nil_value.clone()
-                } else {
-                    item.clone()
-                });
-            } else {
-                value_follows = is_initializer_key(item);
-                out.push(map_pair(item));
-            }
-        }
-        out
-    };
-    match value.view() {
-        ValueView::Array(items, kind) => Value::array_with_kind(
-            crate::gc::Gc::new(crate::value::ArrayData::new(map_items(&mut items.iter()))),
-            kind,
-        ),
-        ValueView::Seq(items) => Value::seq(map_items(&mut items.iter())),
-        ValueView::Slip(items) => Value::slip(map_items(&mut items.iter())),
-        _ => map_pair(value),
     }
 }
 
