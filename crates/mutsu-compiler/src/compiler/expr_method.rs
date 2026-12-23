@@ -126,7 +126,10 @@ impl Compiler {
         modifier: &Option<char>,
         quoted: bool,
     ) {
-        let target_name = match target {
+        // `$bag.pairs` read for the containers: the variable is still the one
+        // the weights are written back to.
+        let named = super::list_item_cells::held_scalar(target).unwrap_or(target);
+        let target_name = match named {
             // A sigil-less constant is reached through its term key (#9962).
             // RakuAST lowers `Type::Simple(Any)` to a bareword. Resolve it
             // through the term namespace, just like the parser's folded Any

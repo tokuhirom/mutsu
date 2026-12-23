@@ -1316,6 +1316,8 @@ pub enum HeldCells {
     ArraySeq,
     /// A List of them.
     List,
+    /// The same, with a `Buf` left as it is.
+    ArrayList,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]

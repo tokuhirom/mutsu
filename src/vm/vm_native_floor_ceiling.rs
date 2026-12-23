@@ -1,12 +1,8 @@
 use super::*;
 
-/// The `floor`/`ceiling` free-function special case documented at its
-/// call site in [`crate::runtime::Interpreter::try_native_function`]. `None` for every other
-/// name/shape, so the caller falls through to the ordinary native table
-/// (which still owns the NaN/Infinite/Int/Rat/Complex/Instance arms, and
-/// the native `Num` case: a declared-native argument, `bit 0` set,
-/// returns `None` here and reaches that table's `Value::num(...)` arm
-/// unchanged).
+/// `floor`/`ceiling` called on a declared native `num` (`my num $n; floor($n)`),
+/// which answers a `num` where the ordinary native table answers the `Int` a
+/// boxed `Num` rounds to. `None` for every other name and argument.
 ///
 /// The call site's `literal_native_args` is normally a per-position "was this
 /// argument written as a literal" mask for multi-dispatch ranking
@@ -35,10 +31,12 @@ pub(super) fn try_native_floor_ceiling(
     if f.is_nan() || f.is_infinite() {
         return None;
     }
-    let is_declared_native = literal_native_args & 1 != 0;
-    if is_declared_native {
+    if literal_native_args & 1 == 0 {
         return None;
     }
-    let rounded = if name == "floor" { f.floor() } else { f.ceil() };
-    Some(Ok(Value::int(rounded as i64)))
+    Some(Ok(Value::num(if name == "floor" {
+        f.floor()
+    } else {
+        f.ceil()
+    })))
 }

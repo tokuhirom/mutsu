@@ -3233,7 +3233,7 @@ impl Interpreter {
                 // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
                 // a reference in place of a cell.
                 let val = val.into_deref();
-                let held = crate::vm::vm_element_reference::fetch_element_ref(&val);
+                let held = crate::runtime::native_pos_ref::fetch_native_pos_ref(&val);
                 self.stack.push(held.unwrap_or(val));
                 *ip += 1;
             }

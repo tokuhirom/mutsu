@@ -2,8 +2,8 @@
 
 The list methods of a `Buf` hand out its elements as containers:
 `.value++ for $buf.pairs`,
-`$buf.map({ $_++ })`, `$buf>>++`, `$buf.list[0] = 9` and `my $l = $buf.values;
-$l[0] = 9` now write the Buf. `$buf.ASSIGN-POS`, and `:kv`, `:p`, `:k` and `:v`
+`$buf.map({ $_++ })`, `$buf>>++` and `$buf.list[0] = 9` now write the Buf. A
+list kept in a variable (`my $l = $buf.list`) still holds the values. `$buf.ASSIGN-POS`, and `:kv`, `:p`, `:k` and `:v`
 on a slice of a Buf, work.
 
 A `Buf` or `Blob` refuses a value that is no integer (`buf8.new("a")`,
@@ -15,3 +15,6 @@ The list methods of an Array held in a variable, an element or an accessor hand
 out its element containers too: `$_++ for $aref.reverse` and `my $l =
 $aref.skip(1); $l[0] = 9` write the Array. `$seq[0]++` on a stored `Seq` is no
 longer lost.
+
+`floor` and `ceiling` of a `Num` answer an exact `Int` when called through
+`&floor` too (`@a.map(&floor)`).

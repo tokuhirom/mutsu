@@ -3,7 +3,7 @@ use Test;
 # The list methods of a Buf hand out its elements as containers, so writing to
 # what they give writes the Buf (#23277).
 
-plan 48;
+plan 54;
 
 sub written(&code) { my $b = buf8.new(1, 2, 3); code($b); $b.list.join(',') }
 
@@ -38,9 +38,27 @@ is written({ $^b>>++ }), '2,3,4', '$b>>++';
 is written({ $^b.list>>++ }), '2,3,4', '$b.list>>++';
 is written({ $^b.list[0] = 9 }), '9,2,3', 'a store into .list';
 is written({ $^b.list[0, 1] = 8, 9 }), '8,9,3', 'a slice store into .list';
-is written(-> $b { my $l = $b.list; $l[1]++ }), '1,3,3', 'a step on a stored .list';
-is written(-> $b { my $l = $b.values; $l[0] = 9 }), '9,2,3', 'a store into a stored .values';
-is written(-> $b { my $l = $b.Seq; $l[0] = 9 }), '9,2,3', 'a store into a stored .Seq';
+
+# a list kept in a variable reads as its elements
+{
+    my $b = buf8.new(1, 2, 3);
+    my $l = $b.list;
+    is $l.sum, 6, '.sum of a stored .list';
+    is $l.max, 3, '.max of a stored .list';
+    is :256[@$l], 66051, ':256[] of a stored .list';
+    is-deeply $l.Bag, (1, 2, 3).Bag, '.Bag of a stored .list';
+    is-deeply $l.first(2), 2, '.first of a stored .list';
+    my \v = $b.values;
+    is v.map({ $_ }).sum, 6, '.sum of a bound .values';
+    is-deeply $b.values.rotor(2).map({ :256[@$_] }).List, (258,), 'the lists .rotor cuts';
+}
+{
+    my @sums;
+    for buf8.new(1, 2, 3, 4).list.rotor(2) -> $p { @sums.push($p.sum); sink try $p[0]++ }
+    is-deeply @sums, [3, 7], 'the lists a loop over .rotor gets';
+}
+sub sum-of(blob8 $d) { (@$d, 7).flat.rotor(4).map: { :256[@$_] } }
+is sum-of(buf8.new(1, 2, 3)).join(','), '16909063', 'a Buf in a list literal, flattened and cut';
 
 # ASSIGN-POS
 is written({ $^b.ASSIGN-POS(1, 9) }), '1,9,3', 'ASSIGN-POS';

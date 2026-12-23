@@ -141,11 +141,16 @@ impl Interpreter {
         let bare = held.deref_container();
         let bare = bare.descalarize();
         let read = match bare.view() {
-            ValueView::Instance { .. } if cells != HeldCells::ArraySeq => {
+            ValueView::Instance { .. }
+                if !matches!(cells, HeldCells::ArraySeq | HeldCells::ArrayList) =>
+            {
                 self.buf_element_reference(bare, &Value::WHATEVER)
             }
             ValueView::Array(_, kind) if cells != HeldCells::Buf && kind.is_real_array() => {
-                Some(self.builtin_array_cells(vec![bare.clone()], cells == HeldCells::List)?)
+                Some(self.builtin_array_cells(
+                    vec![bare.clone()],
+                    matches!(cells, HeldCells::List | HeldCells::ArrayList),
+                )?)
             }
             _ => None,
         };

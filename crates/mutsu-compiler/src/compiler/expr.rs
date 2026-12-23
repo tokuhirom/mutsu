@@ -889,6 +889,8 @@ impl Compiler {
             Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
                 if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
                     self.compile_expr(held);
+                    // A slice is the `List` of the elements' own cells.
+                    self.mark_trailing_index_as_invocant_ref(held, false, true, false);
                     self.code.emit(OpCode::HeldCells(cells));
                 }
             }
@@ -1273,6 +1275,8 @@ impl Compiler {
                     | Expr::CodeVar(_)
                     | Expr::BareWord(_)
             ) && !self.is_readonly_loop_param_var(target))
+                || matches!(name.as_str(), "values" | "pairs" | "kv")
+                    && super::list_item_cells::held_scalar(target).is_some()
                 || Self::is_dostmt_vardecl(target)
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>

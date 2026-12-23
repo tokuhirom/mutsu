@@ -34,20 +34,58 @@ const HELD_BUF: &str = "__mutsu_held_buf_cells";
 const HELD_SEQ: &str = "__mutsu_held_cells";
 const HELD_ARRAY: &str = "__mutsu_held_array_cells";
 const HELD_LIST: &str = "__mutsu_held_cell_list";
+const HELD_ARRAY_LIST: &str = "__mutsu_held_array_cell_list";
 
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
-    link_source(iterable, false)
+    link_source(
+        iterable,
+        Link {
+            inner: false,
+            kept: false,
+        },
+    )
 }
 
-/// [`containers_source`]; `inner` when another method of the chain takes the
-/// list.
+/// Where the list a link of the chain answers goes.
+#[derive(Clone, Copy)]
+struct Link {
+    /// To another method of the chain.
+    inner: bool,
+    /// To a variable or a list, which outlive the statement. A `Buf` there
+    /// gives its values: the element references it would give are `Proxy`s,
+    /// and the methods of a List read those as items (`$l.sum`).
+    kept: bool,
+}
+
+impl Link {
+    /// The link before the method `method` of this one.
+    // Cost: O(1).
+    fn below(self, method: &str) -> Self {
+        Self {
+            inner: true,
+            ..self.cut_by(method)
+        }
+    }
+
+    /// This link when `method` answers it: the Lists `.rotor` and `.batch` cut
+    /// are read whole like a stored one (`for $b.rotor(2) { .sum }`).
+    // Cost: O(1).
+    fn cut_by(self, method: &str) -> Self {
+        Self {
+            kept: self.kept || matches!(method, "rotor" | "batch"),
+            ..self
+        }
+    }
+}
+
+/// [`containers_source`] of a chain, or of one link of it.
 // Cost: O(n), n = AST nodes of `iterable`.
-fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
+fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
     match iterable {
-        Expr::Grouped(list) => Some(Expr::Grouped(Box::new(link_source(list, inner)?))),
+        Expr::Grouped(list) => Some(Expr::Grouped(Box::new(link_source(list, link)?))),
         Expr::MethodCall {
             target,
             name,
@@ -68,7 +106,14 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
             }
             check_root(target)?;
             if let Some(held) = held_list(target) {
-                return held_source(iterable, held, method, args, inner);
+                // `$x.list.map(...)`: the inner `.list` is rewritten, not its
+                // variable.
+                let below = if std::ptr::eq(held, target.peel_parens()) {
+                    None
+                } else {
+                    Some(link_source(target, link.below(method))?)
+                };
+                return held_source(iterable, below, method, args, link);
             }
             // An Array's `.List` holds the values, and its `.list`, `.eager`
             // and `.cache` are the Array itself, not a list of its elements.
@@ -85,7 +130,7 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
                     call_helper(helper, array_behind(target).clone())
                 })
             } else {
-                link_source(target, true)
+                link_source(target, link.below(method))
             };
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
@@ -106,7 +151,7 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
             };
             // The next method of the chain takes the values of a rotated List,
             // and the containers of the `.values` of one.
-            Some(if inner && method == "rotate" {
+            Some(if link.inner && method == "rotate" {
                 call_helper(CELL_LIST, call)
             } else {
                 call
@@ -119,7 +164,13 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
             is_positional: true,
             spelling,
         } if cuts_lists(target) => Some(Expr::Index {
-            target: Box::new(containers_source(target)?),
+            target: Box::new(link_source(
+                target,
+                Link {
+                    inner: false,
+                    ..link
+                },
+            )?),
             index: index.clone(),
             is_positional: true,
             spelling: *spelling,
@@ -178,30 +229,43 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
     }
 }
 
-/// [`link_source`] of a method on `held`, a value that may turn out to be an
-/// Array or a `Buf`: `$x.map({ $_ })`, `%h<a>.reverse`.
+/// [`link_source`] of the method call `call` on a value that may turn out to be
+/// an Array or a `Buf`: `$x.map({ $_ })`, `%h<a>.reverse`. `below` is the
+/// rewritten invocant when it is a call itself.
 // Cost: O(n), n = AST nodes of `call`.
-fn held_source(call: &Expr, held: &Expr, method: &str, args: &[Expr], inner: bool) -> Option<Expr> {
+fn held_source(
+    call: &Expr,
+    below: Option<Expr>,
+    method: &str,
+    args: &[Expr],
+    link: Link,
+) -> Option<Expr> {
     let Expr::MethodCall { target, .. } = call else {
         return None;
     };
+    let link = link.cut_by(method);
     let answers_itself = matches!(method, "list" | "eager" | "cache");
     let cells = match method {
+        "rotate" if link.kept => HeldCells::ArrayList,
         "rotate" => HeldCells::List,
         // `Buf.reverse` is another Buf.
         "reverse" => HeldCells::ArraySeq,
-        _ if takes_values(method) || matches!(method, "sort" | "Seq") => HeldCells::Seq,
         // Behind another method the Array's own `.list` is read for its
         // elements; the others hand out the containers of an Array already.
-        _ if inner && answers_itself => HeldCells::Seq,
+        _ if takes_values(method)
+            || matches!(method, "sort" | "Seq")
+            || (link.inner && answers_itself) =>
+        {
+            if link.kept {
+                HeldCells::ArraySeq
+            } else {
+                HeldCells::Seq
+            }
+        }
+        _ if link.kept => return None,
         _ => HeldCells::Buf,
     };
-    // `$x.list.map(...)`: the inner `.list` is rewritten, not its variable.
-    let held = if std::ptr::eq(held, target.peel_parens()) {
-        cells_of(held, cells)
-    } else {
-        link_source(target, true)?
-    };
+    let held = below.unwrap_or_else(|| cells_of(target.peel_parens(), cells));
     let mut call = call.clone();
     if let Expr::MethodCall {
         target,
@@ -215,7 +279,7 @@ fn held_source(call: &Expr, held: &Expr, method: &str, args: &[Expr], inner: boo
             *new_args = vec![container_block(block)?];
         }
     }
-    Some(if inner && method == "rotate" {
+    Some(if link.inner && method == "rotate" {
         call_helper(CELL_LIST, call)
     } else {
         call
@@ -230,6 +294,7 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
         HeldCells::Seq => HELD_SEQ,
         HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
+        HeldCells::ArrayList => HELD_ARRAY_LIST,
     };
     call_helper(name, held.clone())
 }
@@ -246,9 +311,19 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         HELD_SEQ => HeldCells::Seq,
         HELD_ARRAY => HeldCells::ArraySeq,
         HELD_LIST => HeldCells::List,
+        HELD_ARRAY_LIST => HeldCells::ArrayList,
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// The scalar variable `target` reads the element containers of, when it is one
+/// of the calls [`cells_of`] builds.
+// Cost: O(1).
+pub(super) fn held_scalar(target: &Expr) -> Option<&Expr> {
+    held_cells_call(target)
+        .map(|(held, _)| held)
+        .filter(|held| matches!(held, Expr::Var(_)))
 }
 
 /// The value at the bottom of `target` when it is no `@` or `%` variable but
@@ -280,8 +355,13 @@ fn held_list(target: &Expr) -> Option<&Expr> {
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
     let mut link = iterable.peel_parens();
-    let lists =
-        |method: &str| takes_values(method) || matches!(method, "list" | "List" | "Seq" | "values");
+    let lists = |method: &str| {
+        takes_values(method)
+            || matches!(
+                method,
+                "list" | "List" | "Seq" | "values" | "reverse" | "sort"
+            )
+    };
     while let Expr::MethodCall { target, name, .. } = link {
         if let Some(held) = held_list(target) {
             if !matches!(held, Expr::Var(_)) || !lists(name.as_str()) {
@@ -291,7 +371,13 @@ pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
         }
         link = target.peel_parens();
     }
-    containers_source(iterable)
+    link_source(
+        iterable,
+        Link {
+            inner: false,
+            kept: true,
+        },
+    )
 }
 
 /// The list `value` stored in the variable `name`, handing out containers:
@@ -303,7 +389,13 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
         return None;
     }
     if bind {
-        containers_source(value)
+        link_source(
+            value,
+            Link {
+                inner: false,
+                kept: true,
+            },
+        )
     } else {
         kept_source(value)
     }

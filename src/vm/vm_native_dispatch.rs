@@ -396,17 +396,6 @@ impl Interpreter {
                 return Some(result);
             }
         }
-        // #9012: `floor`/`ceiling` as FREE FUNCTIONS return `Int` for a boxed
-        // `Num` argument (a literal, a computed value, or a `Num`-typed
-        // variable) but must stay `Num` for a genuinely native
-        // `num`/`num32`/`num64` argument -- rakudo distinguishes the two by
-        // the argument's declared/static nativity, which mutsu has no
-        // `Value`-level tag for (both are the same `ValueView::Num(f64)`).
-        // `dispatch_1arg.rs`'s pure implementation cannot see that distinction
-        // at all, so it always keeps `Num` -- matching only the native case.
-        // See `try_native_floor_ceiling` for the compile-time signal
-        // (`literal_native_args`'s call-specific meaning for these three
-        // names) that makes the distinction here.
         // `zip` over an unbounded column streams its rows instead of letting
         // the pure native `zip` materialize the column (#9159).
         if name_sym == crate::sym!("zip") {
@@ -416,6 +405,10 @@ impl Interpreter {
                 Err(e) => return Some(Err(e)),
             }
         }
+        // #9012: `floor`/`ceiling` as free functions return `Int` for a boxed
+        // `Num` and `num` for a genuinely native argument. mutsu has no
+        // `Value`-level tag for the two (both are `ValueView::Num(f64)`), so the
+        // call site's `literal_native_args` tells them apart.
         if let Some(result) = crate::vm::vm_native_floor_ceiling::try_native_floor_ceiling(
             name_sym,
             args,
