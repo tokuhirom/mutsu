@@ -1059,6 +1059,8 @@ impl Compiler {
                 Self::is_closure_literal_arg(r),
             );
         }
+        let operands: Vec<&Expr> = std::iter::once(left).chain(right).collect();
+        self.reread_late_written_operands(&operands, |c, i| c.compile_call_arg(operands[i]));
         // An operator an enclosing block's `use` may have imported
         // (ADR-8751 stage 2); a list-associative chain (`1 op 2 op 3`) takes
         // all its operands.

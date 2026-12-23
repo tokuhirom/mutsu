@@ -206,6 +206,7 @@ impl Interpreter {
             | OpCode::XorXor => self.exec_ops_group_06(code, ip, compiled_fns),
             OpCode::CoerceToList
             | OpCode::Dup
+            | OpCode::ReplaceBelow(_)
             | OpCode::ListAssignRhs
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink

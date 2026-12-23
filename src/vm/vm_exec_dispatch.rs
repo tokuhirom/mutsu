@@ -4416,6 +4416,15 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::ReplaceBelow(n) => {
+                let value = self.stack.pop().unwrap();
+                let at = self.stack.len() - *n as usize;
+                if !self.stack[at].is_container_ref() {
+                    self.stack[at] = value;
+                }
+                *ip += 1;
+            }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
