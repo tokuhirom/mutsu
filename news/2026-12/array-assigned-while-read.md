@@ -10,3 +10,5 @@
   array, and `\($v)` captures the variable's container whatever it holds. A
   store into a missing element or a value, and a bind, die; they were lost or
   replaced the Capture (#23222).
+- `\($obj) ~~ :((:$name))` destructures the value the captured variable holds,
+  and a `Pair` through its `key` and `value`.
