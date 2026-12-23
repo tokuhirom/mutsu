@@ -48,6 +48,8 @@ pub struct RotorState {
     cycle_start_pos: usize,
     emitted_any: bool,
     done: bool,
+    /// Where the last sub-list [`RotorState::step`] answered starts.
+    chunk_start: usize,
 }
 
 impl RotorState {
@@ -63,7 +65,14 @@ impl RotorState {
             cycle_start_pos: 0,
             emitted_any: false,
             done,
+            chunk_start: 0,
         }
+    }
+
+    /// The index of the first element of the last sub-list answered.
+    // Cost: O(1).
+    pub fn chunk_start(&self) -> usize {
+        self.chunk_start
     }
 
     /// Whether some spec can move the cursor backwards past the start of the
@@ -130,6 +139,7 @@ impl RotorState {
                 if !skip_partial {
                     emitted = Some(Value::array(items[self.pos..end].to_vec()));
                     self.emitted_any = true;
+                    self.chunk_start = self.pos;
                 }
             }
             if chunk_len < count {
