@@ -112,9 +112,9 @@ macro_rules! real_math_rows {
             numeric_args!(narrow!($owner, "atan2", 1, atan2_1)),
             numeric_args!(narrow!($owner, "exp", 1, exp_1)),
             numeric_args!(narrow!($owner, "log", 1, log_1)),
-            // Rakudo refuses a type object inside the method (`Int.roots(2)`).
+            // A type object is refused or numified by `undefined_numeric`.
             MethodRow {
-                flags: RowFlags::ANY_ARGS.or(RowFlags::DEFINITE),
+                flags: RowFlags::ANY_ARGS,
                 ..narrow!($owner, "roots", 1, roots)
             },
             narrow!($owner, "unpolar", 1, unpolar),
@@ -422,6 +422,11 @@ pub(crate) fn unpolar(target: &Value, args: &[Value]) -> Option<Result<Value, Ru
         Err(Some(failure)) => return Some(Ok(failure)),
         Err(None) => return Some(Err(no_such_method("unpolar", target))),
     };
+    if let ValueView::Package(name) = args[0].view()
+        && crate::runtime::Interpreter::type_matches("Real", name.as_str())
+    {
+        return Some(Err(RuntimeError::numeric_uninitialized(name.as_str())));
+    }
     // A `Complex` angle is not a `Real`: the call fails to bind.
     let angle = match real_of(&args[0]) {
         Ok(angle) => angle,

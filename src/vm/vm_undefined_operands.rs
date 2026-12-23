@@ -46,7 +46,7 @@ pub(crate) fn numifies_operands(op: &str) -> bool {
 
 /// `X::Multi::NoMatch` when either operand is `Mu`, which no candidate takes.
 // Cost: O(1).
-pub(super) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
+pub(crate) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result<(), RuntimeError> {
     let is_mu =
         |v: &Value| matches!(v.view(), ValueView::Package(name) if name == crate::sym!("Mu"));
     if is_mu(left) || is_mu(right) {

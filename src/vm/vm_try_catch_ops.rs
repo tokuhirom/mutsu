@@ -297,8 +297,11 @@ impl Interpreter {
                 // stay undefined — raku agrees, and `Test.rakumod`'s `lives-ok`
                 // is `try { $code(); }`, so treating a handled Failure as caught
                 // reported every such block as *died*.
+                // All of it is `try`'s doing: a block that merely holds a
+                // `CATCH`/`CONTROL` leaves `$!` and its value alone (#23153).
                 let mut failure_exception = None;
-                if let Some(top) = self.stack.last()
+                if traps
+                    && let Some(top) = self.stack.last()
                     && crate::value::failure_class::is_failure_value(top)
                     && !top.is_failure_handled()
                 {
@@ -323,8 +326,12 @@ impl Interpreter {
                     self.stack.pop();
                     self.stack.push(Value::NIL);
                 }
-                self.env_mut()
-                    .insert("!".to_string(), failure_exception.unwrap_or(Value::NIL));
+                // A `try` with a CATCH of its own leaves the error to it, and
+                // `$!` as it was.
+                if traps && (!explicit_catch || failure_exception.is_some()) {
+                    self.env_mut()
+                        .insert("!".to_string(), failure_exception.unwrap_or(Value::NIL));
+                }
                 *ip = end;
                 Ok(())
             }

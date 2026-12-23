@@ -149,10 +149,12 @@ pub fn interpreter_version() -> String {
     // 129: `MetaAssignIdentity` gained the integer infixes and `x` (#23106).
     // 130: `OpCode::MakeRealArrayOfVar` (#23096).
     // 131: `ForLoopSpec` gained `source_has_bare_items` (#23107).
-    // 132: `OpCode::ArrayElementCells` (#23155).
-    // 133: `ButMixin`, `Does` and `DoesVar` gained `tuple` (#23160).
-    // 134: `TypeNameSubscript` replaced `WrapGroupedRoleArg` (#23159).
-    const CACHE_FORMAT_VERSION: u32 = 134;
+    // 132: a parameter records the declaration its written type names (#23111).
+    // 133: `OpCode::ArrayElementCells` (#23155).
+    // 134: `ButMixin`, `Does` and `DoesVar` gained `tuple` (#23160).
+    // 135: `TypeNameSubscript` replaced `WrapGroupedRoleArg` (#23159), and
+    //      `IndexSpelling` gained `DottedBareword`.
+    const CACHE_FORMAT_VERSION: u32 = 135;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

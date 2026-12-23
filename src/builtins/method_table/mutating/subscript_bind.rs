@@ -110,6 +110,15 @@ pub(crate) fn bind_key_in(
     let mut hash = hash.clone();
     let key_arg = interp.prepare_hash_key_arg(&hash, args[0].clone())?;
     let value = args[1].clone();
+    let value_type = match hash.view() {
+        ValueView::Hash(data) => data.value_type.clone(),
+        _ => None,
+    };
+    if let Some(value_type) = value_type
+        && !interp.declared_type_accepts(&value_type, &value)?
+    {
+        return Err(interp.typecheck_binding_parameter_failure("value", &value_type, &value));
+    }
     let mut install: Option<(String, Value)> = None;
     let cell = interp.bind_key_source_cell(source_var, &value, &mut install);
     hash.with_hash_mut(|gc| {

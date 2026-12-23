@@ -95,7 +95,7 @@ impl Interpreter {
                 IoHandleTarget::File => {
                     // The private handle of `IO::Path.lines` / `.words` reads
                     // through its buffer; every other file handle reads the
-                    // file directly.
+                    // file itself (`handle_record_read`).
                     if let Some(reader) = state.seq_reader.as_mut()
                         && state.line_separators.iter().all(|sep| !sep.is_empty())
                     {
@@ -114,19 +114,21 @@ impl Interpreter {
                     }
                     let seps = &state.line_separators;
                     let chomp = state.line_chomp;
-                    let file: &mut dyn Read = match state.seq_reader.as_mut() {
-                        Some(reader) => reader,
-                        None => state.file.as_mut().ok_or_else(|| {
-                            RuntimeError::new("IO::Handle is not attached to a file")
-                        })?,
-                    };
-                    if needs_decode {
-                        match read_record_bytes(file, seps, chomp)? {
-                            Some(bytes) => Ok(LineOutcome::NeedsDecode(bytes, encoding)),
-                            None => Ok(LineOutcome::Done(None)),
+                    let record = match state.seq_reader.as_mut() {
+                        Some(reader) => read_record_bytes(reader, seps, chomp)?,
+                        None => {
+                            let file = state.file.as_mut().ok_or_else(|| {
+                                RuntimeError::new("IO::Handle is not attached to a file")
+                            })?;
+                            super::handle_record_read::read_file_record(file, seps, chomp)?
                         }
-                    } else {
-                        read_record_with_separators(file, seps, chomp).map(LineOutcome::Done)
+                    };
+                    match record {
+                        None => Ok(LineOutcome::Done(None)),
+                        Some(bytes) if needs_decode => {
+                            Ok(LineOutcome::NeedsDecode(bytes, encoding))
+                        }
+                        Some(bytes) => utf8_record_text(bytes).map(|s| LineOutcome::Done(Some(s))),
                     }
                 }
                 IoHandleTarget::Socket => {

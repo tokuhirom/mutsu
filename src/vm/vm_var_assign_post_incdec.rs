@@ -283,7 +283,7 @@ impl Interpreter {
             )
             && !self.is_container_subclass(constraint)
             && !new_val.is_nil()
-            && !self.type_matches_value_checked(constraint, new_val)?
+            && !self.declared_type_accepts(constraint, new_val)?
         {
             return Err(self.type_check_element_failure(name, constraint, new_val));
         }

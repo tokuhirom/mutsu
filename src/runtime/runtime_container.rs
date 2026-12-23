@@ -32,7 +32,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             for item in &items {
-                if !self.type_matches_value_checked(constraint, item)? {
+                if !self.declared_type_accepts(constraint, item)? {
                     return Err(self.type_check_element_failure("", constraint, item));
                 }
             }
@@ -422,7 +422,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if let Some(constraint) = self.element_constraint_for(var_name, target) {
             for val in values {
-                if !val.is_nil() && !self.type_matches_value_checked(&constraint, val)? {
+                if !val.is_nil() && !self.declared_type_accepts(&constraint, val)? {
                     return Err(self.type_check_element_failure(var_name, &constraint, val));
                 }
             }
@@ -453,7 +453,7 @@ impl Interpreter {
             let constraint = &info.value_type;
             if !constraint.is_empty() && constraint != "Mu" && constraint != "Any" {
                 for val in values {
-                    if !val.is_nil() && !self.type_matches_value_checked(constraint, val)? {
+                    if !val.is_nil() && !self.declared_type_accepts(constraint, val)? {
                         return Err(self.type_check_element_failure(name, constraint, val));
                     }
                 }

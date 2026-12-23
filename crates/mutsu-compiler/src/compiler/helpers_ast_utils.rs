@@ -694,6 +694,13 @@ impl Compiler {
             }
         }
         for stmt in stmts {
+            if let Some((name, registered)) = self.scope_type_ahead(stmt) {
+                match self.pending_scope_frame.as_mut() {
+                    Some(frame) => frame.note_type_ahead(&name, registered),
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
+                        .note_type_ahead(&name, registered),
+                }
+            }
             if let Stmt::VarDecl { name, .. } = stmt {
                 match self.pending_scope_frame.as_mut() {
                     Some(frame) => frame.note_predeclared(name),

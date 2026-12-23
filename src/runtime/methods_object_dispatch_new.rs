@@ -1920,11 +1920,15 @@ impl Interpreter {
                     } else if default_is_seed
                         && attr_type_constraint
                             .as_deref()
-                            .is_some_and(|tc| tc.contains('[') && !tc.contains('('))
+                            .is_some_and(|tc| {
+                                tc.contains('[') && !tc.contains('(')
+                                    || self.package_type_spelling(tc).is_some()
+                            })
                     {
                         // The seed of a parameterized type (`has CA2[uint16] $.k`)
                         // is its type object; evaluating the spelling as a bare
-                        // word cannot see a `constant CA2 = CArray` alias.
+                        // word cannot see a `constant CA2 = CArray` alias, and
+                        // may see a caller's lexical type (#23111).
                         self.seed_attr_value(class_key, &attr_name, sigil, &attr_type_constraints)
                     } else if let Some(arg) = default {
                         // Fast path: simple literal defaults (e.g. from native types

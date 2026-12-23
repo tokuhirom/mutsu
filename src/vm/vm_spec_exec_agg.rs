@@ -4,8 +4,9 @@
 //!
 //! The checks are the lean local push's (`vm_data_push_lean`): no thread
 //! clone, atomic lane, second mutator thread or shared-vars lane; an
-//! ordinary `Array` node with no role composed in, no type meta, native
-//! backing, default, shape, row view or bound slice; a plain value. The
+//! ordinary `Array` node with no role composed in, native backing, default,
+//! shape, row view or bound slice; a plain value, which a typed array
+//! (`has Field @.fields`) accepts (`spec_push_type_ok`). The
 //! node is the attribute's own (the frame's `@!a` is that node too), so the
 //! write is what the frame's `ArrayPush` / list assignment makes. Anything
 //! else leaves the op to the frame.
@@ -44,9 +45,10 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
     ) -> Option<()> {
-        let (idx, push) = match op {
-            SOp::AttrPush(idx) => (idx, true),
-            SOp::AttrClear(idx) => (idx, false),
+        let (idx, push, keep) = match op {
+            SOp::AttrPush(idx) => (idx, true, false),
+            SOp::AttrPushValue(idx) => (idx, true, true),
+            SOp::AttrClear(idx) => (idx, false, false),
             _ => return None,
         };
         if self.io.is_thread_clone()
@@ -68,7 +70,7 @@ impl Interpreter {
         let items = match array.view() {
             ValueView::Array(items, crate::value::ArrayKind::Array)
                 if !items.composition.is_composed()
-                    && !items.has_type_meta()
+                    && (!items.has_type_meta() || push)
                     && !items.has_native_backing()
                     && items.default.is_none()
                     && items.shape.is_none()
@@ -79,6 +81,12 @@ impl Interpreter {
             }
             _ => return None,
         };
+        if push
+            && items.has_type_meta()
+            && !self.spec_push_type_ok(run, idx as usize, &items, stack.peek(0)?)
+        {
+            return None;
+        }
         if push && self.native_lever_a_user_override_sym(&array, crate::sym!("push")) {
             return None;
         }
@@ -96,10 +104,58 @@ impl Interpreter {
         if push {
             let v = stack.pop()?;
             data.push(Self::itemize_value(v));
+            if keep {
+                stack.push(array)?;
+            }
         } else {
             data.truncate(0);
         }
         Some(())
+    }
+
+    /// Whether the typed Array `items` of the receiver's attribute behind
+    /// local slot `idx` takes `v` as it is: a plain nominal element type
+    /// (`Field`, `CSV::Field`, `Str`) that `v` matches. A native element
+    /// type, an object hash's key type, a subset, a coercion and a value of
+    /// another type are the frame's, which wraps, coerces or reports.
+    // Cost: O(n) for an object of the element type itself, n = bytes of the
+    // type's name; else as `attr_elem_type_matches`.
+    fn spec_push_type_ok(
+        &mut self,
+        run: &SpecRun<'_>,
+        idx: usize,
+        items: &crate::gc::Gc<crate::value::ArrayData>,
+        v: &Value,
+    ) -> bool {
+        let (Some(constraint), None, None) =
+            (&items.value_type, &items.key_type, &items.declared_type)
+        else {
+            return false;
+        };
+        if v.plain_instance_class()
+            .is_some_and(|class| class.as_str() == constraint)
+        {
+            return true;
+        }
+        if !constraint.starts_with(|c: char| c.is_ascii_uppercase())
+            || constraint.contains(['(', '[', '{', ' '])
+            || self
+                .types
+                .registry()
+                .subsets
+                .contains_key(constraint.as_str())
+        {
+            return false;
+        }
+        let class = run.receiver.plain_instance_class();
+        let Some((attr, ..)) = run.body.local_attr_key(idx) else {
+            return false;
+        };
+        let mut memo = Default::default();
+        matches!(
+            self.attr_elem_type_matches(class, attr.as_str(), constraint, v, &mut memo),
+            Ok(true)
+        )
     }
 
     /// The lean frame of `plan` may read the sources of the arguments of

@@ -6,12 +6,14 @@ use super::*;
 use crate::symbol::Symbol;
 
 /// A zero-argument method name a built-in answers for every value
-/// (`.defined`, `.sqrt`, `.VAR`): not a generated accessor.
+/// (`.defined`, `.sqrt`, `.VAR`): not a generated accessor. `.Str` is not
+/// among them: an object's own `method Str` is called, and a string's is the
+/// string (`SOp::Accessor`).
 // Cost: O(1).
 pub(super) fn is_builtin_answer(name: Symbol) -> bool {
     crate::sym_in!(
         name,
-        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "Str" | "gist" | "made" | "ast"
+        "sqrt" | "defined" | "VAR" | "WHAT" | "Bool" | "gist" | "made" | "ast"
     )
 }
 
@@ -40,6 +42,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::Deopt | SOp::AttrClear(_) => (0, 0),
         SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl(_) => (1, 0),
         SOp::Accessor(..)
+        | SOp::AttrPushValue(_)
         | SOp::MatchValue(_)
         | SOp::NoArrayShare
         | SOp::Decont

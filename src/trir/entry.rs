@@ -489,6 +489,12 @@ impl Interpreter {
                         return None;
                     }
                     if !base_known {
+                        // The check runs in the caller's scope; a name that
+                        // may mean another type there is the general binder's
+                        // (#23111).
+                        if self.type_spelling_is_ambiguous(&check.base) {
+                            return None;
+                        }
                         // A subset's `where` that throws leaves its exception
                         // in `err`, for the caller to raise rather than
                         // re-run the check on the general binder.
