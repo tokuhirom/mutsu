@@ -95,9 +95,15 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
         // One of the Lists `.rotor` and `.batch` cut: `@a.rotor(2)[0][1] = 9`.
         Expr::Index {
             target,
+            index,
             is_positional: true,
-            ..
-        } if cuts_lists(target) => element_of_containers(iterable),
+            spelling,
+        } if cuts_lists(target) => Some(Expr::Index {
+            target: Box::new(containers_source(target)?),
+            index: index.clone(),
+            is_positional: true,
+            spelling: *spelling,
+        }),
         // A user's routine of the same name is an `Expr::UserRoutineCall`.
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
@@ -218,13 +224,17 @@ fn takes_values(method: &str) -> bool {
 /// the items of an array.
 // Cost: O(d), d = length of the chain.
 pub(super) fn cuts_lists(expr: &Expr) -> bool {
-    match expr.peel_parens() {
-        Expr::MethodCall { target, name, .. } => match name.as_str() {
-            "rotor" | "batch" => true,
-            method => (keeps_containers(method) || takes_values(method)) && cuts_lists(target),
-        },
-        _ => false,
+    let mut link = expr.peel_parens();
+    while let Expr::MethodCall { target, name, .. } = link {
+        match name.as_str() {
+            "rotor" | "batch" => return true,
+            method if keeps_containers(method) || takes_values(method) => {
+                link = target.peel_parens();
+            }
+            _ => return false,
+        }
     }
+    false
 }
 
 /// Whether `body` steps or assigns an element of the variable `name`, given
