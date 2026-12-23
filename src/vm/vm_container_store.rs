@@ -98,21 +98,43 @@ impl Interpreter {
 
     /// Refuse to bind `val` as an element of a typed `container` that does
     /// not take it (`%h<a>[1] := "x"` where `%h<a>` is an `Array[Int]`).
-    // Cost: O(1) for an untyped container; else one type check.
+    /// `Some` is what a coercion element type binds in place of `val`.
+    // Cost: O(1) for an untyped container; else one type check, plus the
+    // coercion.
     pub(super) fn check_bound_element(
         &mut self,
         container: &Value,
         val: &Value,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Value>, RuntimeError> {
         let inner = container.deref_container();
         let Some(ty) = self.bound_container_element_constraint(Some(inner.descalarize())) else {
-            return Ok(());
+            return Ok(None);
         };
         let bound = val.deref_container();
         if self.declared_type_accepts(&ty, &bound)? {
-            return Ok(());
+            return self.coerced_bound_element(&ty, &bound);
         }
         Err(self.element_refusal(Some(container), None, &ty, &bound, true))
+    }
+
+    /// What `:=` binds to an element of type `ty` in place of `val`, which
+    /// `ty` accepts: a coercion type binds the converted value itself, no
+    /// longer an alias of the source (`my Int() @a; @a[0] := $str`). `None`
+    /// when `val` is of the target type already and is bound as it is.
+    // Cost: O(n) in the type's name, plus the coercion.
+    pub(super) fn coerced_bound_element(
+        &mut self,
+        ty: &str,
+        val: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some((target, _)) = crate::type_smiley::split_coercion(ty) else {
+            return Ok(None);
+        };
+        let val = val.deref_container();
+        if self.declared_type_accepts(target, &val)? {
+            return Ok(None);
+        }
+        self.coerced_element(ty, val).map(Some)
     }
 
     /// The element a container of element type `ty` stores for `val`, which

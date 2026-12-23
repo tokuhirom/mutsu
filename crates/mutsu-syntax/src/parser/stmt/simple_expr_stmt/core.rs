@@ -258,7 +258,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         // Indexed bind RHSs are values too: a compound `*` expression must be
         // retained as WhateverCode instead of being evaluated as Numeric(Whatever).
@@ -364,7 +364,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         if matches!(
             expr,
@@ -432,7 +432,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             // `supports` held, so the lowering cannot fail.
             let stmt = crate::parser::stmt::control::parsed_block::finish_total(
@@ -516,7 +516,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         // A sigilless bareword on the LHS of `:=` binds to that named symbol
         // (e.g. a `constant`). Emit a real bind so it raises for a readonly

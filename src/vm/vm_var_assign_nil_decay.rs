@@ -60,7 +60,10 @@ impl Interpreter {
             } else if info.value_type.ends_with(')') {
                 self.nominal_element_type_object(&info.value_type)
             } else {
-                Value::package(Symbol::intern(&info.value_type))
+                // A `:D` element decays to the plain type object, which
+                // the element check then refuses.
+                let base = crate::runtime::types::strip_type_smiley(&info.value_type).0;
+                Value::package(Symbol::intern(base))
             });
         }
         if let Some(def) = self.var_default(name) {

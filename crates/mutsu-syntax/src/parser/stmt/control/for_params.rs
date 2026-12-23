@@ -553,6 +553,9 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // are all consumed before the loop variable (e.g. `-> IO() $current`).
     // A sigilless param (`\name`) may also carry one: `-> Mu \type { ... }`.
     let rest = if let Some((r, tc)) = super::super::sub_param::parse_type_constraint_expr(rest) {
+        if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(rest, r) {
+            return Err(super::super::sub::invalid_param_smiley_error(smiley));
+        }
         let (r2, _) = ws(r)?;
         // `-> Int *@a`, `-> Int +@a` and their `%` forms.
         if let Some(kind) = super::super::sub_param::array_or_hash_slurpy(r2) {

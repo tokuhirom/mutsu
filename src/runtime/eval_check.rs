@@ -1,5 +1,5 @@
 use super::eval_type_scans::{
-    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls,
+    BadTypeArgs, CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls,
     UseLibDirs, scan,
 };
 use super::*;
@@ -347,23 +347,38 @@ impl Interpreter {
         if types.imports_through_export_hook {
             return Ok(());
         }
-        // rakudo reports the argument as an undeclared routine (#20060).
-        if let Some((name, line)) = self.first_undeclared_type_arg_in(stmts, &types.types) {
-            return Err(crate::runtime::undeclared_routines::undeclared_routines_report(vec![
-                self.types.undeclared_term_entry(&name, line),
-            ]));
+        match self.first_bad_type_args_in(stmts, &types.types) {
+            Some((bad, line)) => Err(self.bad_type_args_error(bad, line)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
-    /// The first type-parameter argument of the unit that names no type in
-    /// `declared` nor a known one (`my Array[Numerix] $x`), with its line.
+    /// The error for a refused type parameterization at `line`. rakudo reports
+    /// an undeclared argument as an undeclared routine (#20060).
+    // Cost: O(t), t = declared type names searched for suggestions.
+    pub(crate) fn bad_type_args_error(&self, bad: BadTypeArgs, line: i64) -> RuntimeError {
+        match bad {
+            BadTypeArgs::Undeclared(name) => {
+                crate::runtime::undeclared_routines::undeclared_routines_report(vec![
+                    self.types.undeclared_term_entry(&name, line),
+                ])
+            }
+            BadTypeArgs::NotParametric(name) => crate::runtime::runtime_class_query::not_parametric_error(
+                crate::symbol::Symbol::intern(&name),
+            ),
+        }
+    }
+
+    /// The first type parameterization of the unit that rakudo refuses: an
+    /// argument that names no type in `declared` nor a known one
+    /// (`my Array[Numerix] $x`), or arguments to a type that takes none
+    /// (`my List[Int] $x`, #23396). With its line.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn first_undeclared_type_arg_in(
+    pub(crate) fn first_bad_type_args_in(
         &self,
         stmts: &[Stmt],
         declared: &HashSet<String>,
-    ) -> Option<(String, i64)> {
+    ) -> Option<(BadTypeArgs, i64)> {
         let own = unit_declared_types(stmts).types;
         let found = scan(TypeArgs::new(self, declared, &own), stmts);
         found.found.map(|name| (name, found.found_line))

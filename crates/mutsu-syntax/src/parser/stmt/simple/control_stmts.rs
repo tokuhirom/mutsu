@@ -82,7 +82,7 @@ pub fn return_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, expr) = parse_comma_or_expr_item_no_word_logical(rest).map_err(|err| PError {
         messages: merge_expected_messages("expected return value expression", &err.messages),
         remaining_len: err.remaining_len.or(Some(rest.len())),
-        exception: None,
+        exception: err.exception,
     })?;
     // A trailing word-logical applies to the `return` call itself:
     // `(return 1) and 2`. Its right side never runs (control has left), but
@@ -1139,13 +1139,13 @@ pub fn known_call_stmt(input: &str) -> PResult<'_, Stmt> {
         parse_stmt_call_args_no_paren(rest).map_err(|err| PError {
             messages: merge_expected_messages("expected known call arguments", &err.messages),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?
     } else {
         parse_stmt_call_args_paren(rest).map_err(|err| PError {
             messages: merge_expected_messages("expected known call arguments", &err.messages),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?
     };
     let mut args = args;

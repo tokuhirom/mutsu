@@ -124,6 +124,9 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     let mut rest = input;
     let mut type_constraint = None;
     rest = if let Some((r, tc)) = super::super::sub_param::parse_type_constraint_expr(rest) {
+        if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(rest, r) {
+            return Err(super::super::sub::invalid_param_smiley_error(smiley));
+        }
         let (r2, _) = ws(r)?;
         // `-> Int *@a`, `-> Int +@a` and their `%` forms.
         if let Some(kind) = crate::parser::stmt::sub_param::array_or_hash_slurpy(r2) {

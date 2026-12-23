@@ -58,7 +58,7 @@ mod runtime_caller_env;
 mod runtime_callers_var;
 mod caller_outer_lookup;
 mod caller_scope_routines;
-mod runtime_class_query;
+pub(crate) mod runtime_class_query;
 pub(crate) mod elem_type_memo;
 pub(crate) mod attr_elem_type_key;
 mod runtime_container;

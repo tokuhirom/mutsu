@@ -375,7 +375,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r.len())),
-                exception: None,
+                exception: err.exception,
             })?
         } else {
             structural_comparison_expr_mode(r, mode)?
@@ -397,7 +397,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                         &err.messages,
                     ),
                     remaining_len: err.remaining_len.or(Some(r2.len())),
-                    exception: None,
+                    exception: err.exception,
                 })?;
                 chain_ops.push((cop.token_kind(), true));
                 operands.push(next_right);
@@ -415,7 +415,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                         &err.messages,
                     ),
                     remaining_len: err.remaining_len.or(Some(r2.len())),
-                    exception: None,
+                    exception: err.exception,
                 })?;
                 chain_ops.push((cop.token_kind(), false));
                 operands.push(next_right);
@@ -607,7 +607,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                             &err.messages,
                         ),
                         remaining_len: err.remaining_len.or(Some(r2.len())),
-                        exception: None,
+                        exception: err.exception,
                     })?;
                 if let (Some(prev), Some(next)) = (
                     comparison_nonassoc_key(&chain_ops.last().expect("chain op").0),
@@ -634,7 +634,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                             &err.messages,
                         ),
                         remaining_len: err.remaining_len.or(Some(r2.len())),
-                        exception: None,
+                        exception: err.exception,
                     })?;
                 if let (Some(prev), Some(next)) = (
                     comparison_nonassoc_key(&chain_ops.last().expect("chain op").0),
