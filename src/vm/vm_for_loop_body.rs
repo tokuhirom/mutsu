@@ -481,7 +481,13 @@ impl Interpreter {
         let items: &[Value] = promoted_items.as_deref().unwrap_or(items);
         // A live Array source (`live`, see `ForItemIter::Live`) is read one
         // element per iteration instead of being copied here.
-        let chunked_items: Vec<Value> = if live.is_some() || stream.is_some() {
+        //
+        // A slot-bound multi-parameter loop over a materialized list binds each
+        // batch straight out of `items` (`ForItemIter::Batches`), so no chunk
+        // array is built for it.
+        let multi_slots = matches!(chunk_mode, LoopItemSink::ChunkSlots { .. });
+        let batched = multi_slots && live.is_none() && stream.is_none();
+        let chunked_items: Vec<Value> = if live.is_some() || stream.is_some() || batched {
             Vec::new()
         } else if spec.chunks_items() {
             items
@@ -765,6 +771,7 @@ impl Interpreter {
         );
         let total_items = match live {
             Some(array) => live_array_len(array),
+            None if batched => items.len().div_ceil(arity),
             None => chunked_items.len(),
         };
         // `is copy` loop param (is_rw set, do_writeback suppressed): the param
@@ -839,6 +846,10 @@ impl Interpreter {
                 pending: std::collections::VecDeque::new(),
                 ended: false,
             },
+            (None, None) if batched => ForItemIter::Batches {
+                next: resume_index,
+                total: total_items,
+            },
             (None, None) => {
                 ForItemIter::Owned(chunked_items.into_iter().enumerate().skip(resume_index))
             }
@@ -860,7 +871,6 @@ impl Interpreter {
         );
         // A slot-bound multi-parameter batch binds through `set_loop_item`;
         // its arity error is raised as the body's, as the bind prefix's was.
-        let multi_slots = matches!(chunk_mode, LoopItemSink::ChunkSlots { .. });
         let mp_syms = super::vm_for_loop_slot_bind::multi_param_syms(spec, code);
         let mut bind_error: Option<RuntimeError> = None;
         // The body's native entry, looked up once rather than per iteration.
@@ -902,9 +912,14 @@ impl Interpreter {
                     &mut self.topic_state,
                     &quanthash_bind_params,
                 );
-                bind_error = self
-                    .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
-                    .err();
+                bind_error = match batched {
+                    true => self
+                        .bind_loop_slots(&mp_syms, chunk_mode, batch_of(items, idx, arity))
+                        .err(),
+                    false => self
+                        .set_loop_item(&mp_syms, topic_local, chunk_mode, item.clone())
+                        .err(),
+                };
                 item
             } else {
                 // Only an `@`/`%` copy parameter owns a fresh aggregate; `-> $t is
@@ -1602,7 +1617,13 @@ impl Interpreter {
                             // The iteration restarts from the top; anything the
                             // abandoned pass pushed is not part of the retry.
                             self.stack.truncate(stack_base);
-                            if param_name.is_none() {
+                            if batched {
+                                self.bind_loop_slots(
+                                    &mp_syms,
+                                    chunk_mode,
+                                    batch_of(items, idx, arity),
+                                )?;
+                            } else if param_name.is_none() {
                                 self.set_loop_item(
                                     &mp_syms,
                                     topic_local,
@@ -1821,7 +1842,9 @@ impl Interpreter {
                                 }
                                 (None, _) => items.to_vec(),
                             };
-                            if let Some(slot) = resume_items.get_mut(idx) {
+                            // A batch was read out of `items`, which the list
+                            // continuation holds unchanged.
+                            if !batched && let Some(slot) = resume_items.get_mut(idx) {
                                 *slot = item;
                             }
                             self.async_state.gather_for_loop_resume =
@@ -2136,4 +2159,12 @@ impl crate::runtime::lexical_state::LexicalState {
             None => self.unmark_readonly_sym(crate::symbol::wk::topic()),
         }
     }
+}
+
+/// The elements iteration `idx` of a loop taking `arity` items at a time binds.
+// Cost: O(1).
+#[inline]
+fn batch_of(items: &[Value], idx: usize, arity: usize) -> &[Value] {
+    let start = (idx * arity).min(items.len());
+    &items[start..(start + arity).min(items.len())]
 }
