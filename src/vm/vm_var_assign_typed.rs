@@ -299,7 +299,10 @@ impl Interpreter {
                         .and_then(|orig| orig.get(key))
                         .cloned()
                         .unwrap_or_else(|| try_reconstruct_typed_key(key, &target_type));
-                    if !loan_env!(self, declared_type_matches(&target_type, &key_as_typed_value)) {
+                    if !loan_env!(
+                        self,
+                        declared_type_matches(&target_type, &key_as_typed_value)
+                    ) {
                         return Err(self.typecheck_binding_parameter_failure(
                             "key",
                             constraint,

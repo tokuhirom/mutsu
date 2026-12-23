@@ -43,6 +43,17 @@ impl Interpreter {
         // of a `Symbol::intern` per use (this op interned it twice).
         let name_sym = code.const_sym(name_idx);
         let raw_constraint: &str = crate::vm::vm_value_helpers::const_str(code, tc_idx);
+        // The compiler names a lexical type by its registered name; one this
+        // run did not register under it is looked up by its spelling.
+        let plain_spelling;
+        let raw_constraint = if raw_constraint.contains('\u{0}')
+            && !self.names_registered_lexical_types(raw_constraint)
+        {
+            plain_spelling = crate::value::user_facing_type_name(raw_constraint).into_owned();
+            plain_spelling.as_str()
+        } else {
+            raw_constraint
+        };
         if scoped
             && !hoisted
             && let Some((slot, seed)) =

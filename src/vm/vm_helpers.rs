@@ -398,7 +398,7 @@ impl Interpreter {
         if check_val.is_nil() {
             return Ok(());
         }
-        if !self.type_matches_value_checked(&constraint, &check_val)? {
+        if !self.declared_type_accepts(&constraint, &check_val)? {
             return Err(self.type_check_assignment_failure(target_name, &constraint, &check_val));
         }
         Ok(())

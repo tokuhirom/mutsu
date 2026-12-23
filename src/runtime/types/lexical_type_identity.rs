@@ -30,10 +30,28 @@ impl Interpreter {
     /// `constraint`, recorded by a declaration that stores a lexical type by
     /// its registered name, spelled so that it cannot name a running scope's
     /// `my` type: a plain name in it is the package's type (#23111). `None`
-    /// when the plain spelling names one type anyway.
-    // Cost: as `type_spelling_is_ambiguous`.
+    /// when the plain spelling names one type anyway. The arguments of a
+    /// parameterized type are pinned one by one (`Array[CORE::C]`).
+    // Cost: as `type_spelling_is_ambiguous`, per type name in `constraint`.
     pub(crate) fn package_type_spelling(&self, constraint: &str) -> Option<String> {
         let (base, _) = strip_type_smiley(constraint);
+        if let Some((generic, inner)) = parse_generic_constraint(base) {
+            let args = super::type_matching::split_generic_args(inner);
+            let pinned: Vec<_> = args
+                .iter()
+                .map(|arg| self.package_type_spelling(arg.trim()))
+                .collect();
+            if pinned.iter().all(Option::is_none) {
+                return None;
+            }
+            let args: Vec<String> = pinned
+                .into_iter()
+                .zip(args)
+                .map(|(own, arg)| own.unwrap_or_else(|| arg.trim().to_string()))
+                .collect();
+            let smiley = &constraint[base.len()..];
+            return Some(format!("{generic}[{}]{smiley}", args.join(",")));
+        }
         (self.type_spelling_is_ambiguous(base) && self.has_type_direct(base))
             .then(|| format!("CORE::{constraint}"))
     }
@@ -74,5 +92,15 @@ impl Interpreter {
             Some(own) => self.type_matches_value(&own, value),
             None => self.type_matches_value(constraint, value),
         }
+    }
+
+    /// Whether every storage name (`C\0<id>`) in `constraint` is a registered
+    /// type's.
+    // Cost: O(n) plus a registry probe per name, n = length of `constraint`.
+    pub(crate) fn names_registered_lexical_types(&self, constraint: &str) -> bool {
+        constraint
+            .split(['[', ']', '(', ')', '{', '}', ',', ';', ' '])
+            .filter(|word| word.contains('\u{0}'))
+            .all(|word| self.has_type_direct(strip_type_smiley(word).0))
     }
 }

@@ -32,7 +32,7 @@ impl Interpreter {
             && constraint.starts_with(char::is_uppercase)
         {
             for item in &items {
-                if !self.type_matches_value_checked(constraint, item)? {
+                if !self.declared_type_accepts(constraint, item)? {
                     return Err(self.type_check_element_failure("", constraint, item));
                 }
             }

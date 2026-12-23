@@ -63,6 +63,19 @@ impl Interpreter {
     /// are unrelated classes, and so are `Array[Int:D]` and `Array[Int]`.
     // Cost: O(n), n = bytes of the names, plus one subtype walk each way.
     fn type_argument_is(&self, actual: &str, expected: &str) -> bool {
+        // Two registered types of one spelling, a lexical one and another
+        // (`Array[C]` of an inner `my class C`), are two arguments (#23149).
+        let (actual, expected) = (
+            actual.strip_prefix("CORE::").unwrap_or(actual),
+            expected.strip_prefix("CORE::").unwrap_or(expected),
+        );
+        if actual != expected
+            && ((actual.contains('\u{0}') && self.names_other_registered_type(expected, actual))
+                || (expected.contains('\u{0}')
+                    && self.names_other_registered_type(actual, expected)))
+        {
+            return false;
+        }
         actual == expected
             || self.parametric_args_same(
                 &self.type_arg_value_from_name(actual),
@@ -2824,7 +2837,7 @@ fn core_scalar_classes_are_disjoint(value: &Value, constraint: &str) -> bool {
     own != constraint && matches!(constraint, "Int" | "Num" | "Str" | "Rat")
 }
 
-fn split_generic_args(inner: &str) -> Vec<&str> {
+pub(super) fn split_generic_args(inner: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let mut start = 0;
     let mut depth: usize = 0;

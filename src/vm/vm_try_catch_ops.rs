@@ -328,7 +328,7 @@ impl Interpreter {
                 }
                 // A `try` with a CATCH of its own leaves the error to it, and
                 // `$!` as it was.
-                if traps && (!has_catch || failure_exception.is_some()) {
+                if traps && (!explicit_catch || failure_exception.is_some()) {
                     self.env_mut()
                         .insert("!".to_string(), failure_exception.unwrap_or(Value::NIL));
                 }

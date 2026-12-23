@@ -83,7 +83,7 @@ impl Compiler {
     /// The registered name of the class or role a plain `constraint`
     /// (`C`, `C:D`) names in this scope, when its declaration was compiled.
     // Cost: O(s), s = scope frames.
-    fn written_param_type(&self, constraint: &str) -> Option<&str> {
+    pub(super) fn written_param_type(&self, constraint: &str) -> Option<&str> {
         let (base, _) = crate::value::missing_param::strip_type_smiley(constraint);
         // A role body's types may be per composition, and a type capture
         // binds the spelling itself.

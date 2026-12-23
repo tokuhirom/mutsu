@@ -619,7 +619,7 @@ impl Interpreter {
                 if !constraint.is_empty()
                     && constraint != "Mu"
                     && constraint != "Any"
-                    && !self.type_matches_value(constraint, &effective_value)
+                    && !self.declared_type_matches(constraint, &effective_value)
                 {
                     let sigil = if is_hash_attr { "%" } else { "@" };
                     return Err(crate::runtime::RuntimeError::new(format!(

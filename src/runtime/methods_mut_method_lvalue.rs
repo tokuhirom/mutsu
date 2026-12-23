@@ -1149,7 +1149,7 @@ impl Interpreter {
                         _ => Vec::new(),
                     };
                     for v in &hash_vals {
-                        if !v.is_nil() && !self.type_matches_value(value_type, v) {
+                        if !v.is_nil() && !self.declared_type_matches(value_type, v) {
                             return Err(RuntimeError::new(format!(
                                 "Type check failed for an element of %{}; expected {} but got {}",
                                 method,

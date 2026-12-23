@@ -181,7 +181,7 @@ impl Interpreter {
             if !plain_int_store {
                 if value.is_nil() {
                     value = Value::package(Symbol::intern(constraint));
-                } else if !self.type_matches_value_checked(constraint, &value)? {
+                } else if !self.declared_type_accepts(constraint, &value)? {
                     return Err(self.type_check_assignment_failure(name, constraint, &value));
                 }
                 if !matches!(value.view(), ValueView::Nil | ValueView::Package(_)) {

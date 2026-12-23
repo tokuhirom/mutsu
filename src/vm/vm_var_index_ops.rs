@@ -3942,8 +3942,18 @@ impl Interpreter {
                     .map(|v| match v.view() {
                         // A package-scoped enum is named by its declared name here, as
                         // its own `.^name` and `Array[E]` of a declared container are.
+                        // A lexical type keeps its storage name, which is what
+                        // tells `Array[C]` from the `Array[C]` of another
+                        // scope's `C` (#23149); displays strip it.
                         ValueView::Package(name) => {
-                            crate::value::type_arg_display_name(name.as_str()).into_owned()
+                            let key = name.as_str();
+                            if key.contains('\u{0}')
+                                && crate::value::enum_display_name(key).is_none()
+                            {
+                                key.to_string()
+                            } else {
+                                crate::value::type_arg_display_name(key).into_owned()
+                            }
                         }
                         _ => {
                             let s = v.to_string_value();

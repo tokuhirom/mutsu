@@ -4,7 +4,7 @@ use Test;
 # the scope that declared it, whatever the storing scope calls by that name
 # (#23149).
 
-plan 34;
+plan 43;
 
 class C { }
 my C $x;
@@ -83,3 +83,29 @@ sub refused(&code, $what) {
 lives-ok { $x = C.new; @a.push(C.new); %h<a> = C.new; %k{C.new} = 1 },
     'the declaring scope stores its own class';
 is @a.elems, 1, 'nothing else was stored';
+
+# `ASSIGN-KEY` and `BIND-KEY` check the value type of any typed hash.
+{
+    my Int %h;
+    throws-like { %h.ASSIGN-KEY("a", "x") }, X::TypeCheck::Assignment, 'ASSIGN-KEY checks the value type';
+    throws-like { %h.BIND-KEY("a", "x") }, X::TypeCheck::Binding::Parameter, 'BIND-KEY checks the value type';
+    is-deeply %h.ASSIGN-KEY("a", Nil), Int, 'ASSIGN-KEY of Nil stores the type object';
+    my Int @a;
+    is-deeply @a.ASSIGN-POS(0, Nil), Int, 'ASSIGN-POS of Nil answers the type object';
+    my Int %d is default(5);
+    %d.ASSIGN-KEY("a", Nil);
+    is %d<a>, 5, 'ASSIGN-KEY of Nil stores the default';
+}
+
+# `Array[C]` of two classes named C are two types.
+{
+    class Twin { }
+    {
+        my class Twin { }
+        my %k{Twin};
+        is %k.^name, 'Hash[Any,Twin]', 'a key type is named as declared';
+        nok Array[Twin].new ~~ Array[OUTER::Twin], 'an Array[Twin] is not the outer Array[Twin]';
+        nok Array[Twin] ~~ Array[OUTER::Twin], 'nor is its type object';
+        ok Array[Twin].new ~~ Array[Twin], 'it is its own Array[Twin]';
+    }
+}

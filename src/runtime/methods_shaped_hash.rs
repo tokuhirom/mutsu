@@ -265,7 +265,7 @@ impl Interpreter {
         });
         if let Some(of) = value_type
             && !value.is_nil()
-            && !self.type_matches_value_checked(&of, &value)?
+            && !self.declared_type_accepts(&of, &value)?
         {
             return Err(self.type_check_assignment_failure("", &of, &value));
         }
@@ -305,7 +305,7 @@ impl Interpreter {
             let value = value.deref_container();
             if let Some(of) = value_type
                 && !value.is_nil()
-                && !self.type_matches_value_checked(of, &value)?
+                && !self.declared_type_accepts(of, &value)?
             {
                 return Err(self.type_check_assignment_failure("", of, &value));
             }
