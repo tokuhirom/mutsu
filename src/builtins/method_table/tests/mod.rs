@@ -306,6 +306,12 @@ fn every_row_is_reached_and_answers() {
             if super::receiver_step::claims(&target, row.name) {
                 continue;
             }
+            // A value that is no plain number is the interpreter's to add.
+            if row.name == "sum"
+                && super::collections::list_aggregate::is_dispatched_addend(&target)
+            {
+                continue;
+            }
             // `platform-library-name` is `Distribution::Resource`'s, a class that
             // shares the IoPath rows: a plain IO::Path sample declines it.
             if row.owner == "IO::Path" && row.name == "platform-library-name" {

@@ -321,7 +321,10 @@ impl Interpreter {
                 return None;
             }
         } else if !target.is_seq_value() && !matches!(target.view(), ValueView::Hash(_)) {
-            return None;
+            // Any other value is the list of itself.
+            return self
+                .is_lone_dispatched_addend(target)
+                .then(|| self.sum_with_undefined(std::slice::from_ref(target), None));
         }
         // A hash is the list of its pairs.
         let pairs = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum");
@@ -351,6 +354,28 @@ impl Interpreter {
             _ => None,
         };
         Some(self.sum_with_undefined(&items, owner.as_deref()))
+    }
+
+    /// Whether `.sum` of `value`, which is no list, adds that value alone by
+    /// dispatch: a class with its own `sum` or its own elements answers itself.
+    // Cost: O(1); O(t) for a string of t bytes.
+    fn is_lone_dispatched_addend(&mut self, value: &Value) -> bool {
+        // A `Channel` is the list of what it receives.
+        if !list_aggregate::is_dispatched_addend(value)
+            || matches!(value.view(), ValueView::Channel(_))
+        {
+            return false;
+        }
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return true;
+        };
+        // `Any.sum` is `self.list.sum`, and a `Supply` has its own.
+        class_name != crate::sym!("Supply")
+            && !["sum", "list"]
+                .iter()
+                .any(|name| self.has_user_method_including_role(class_name.as_str(), name))
+            && !self.type_matches_value("Iterable", value)
+            && !self.type_matches_value("Positional", value)
     }
 
     /// The routine form, `sum(@a)` / `sum(Any, 1)`.

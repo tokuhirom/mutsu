@@ -91,4 +91,13 @@ is (Real-ish.new, 1).sum, 3, '.sum reads a Real object by its Bridge';
 my @holes; @holes[1] = Numy.new;
 is @holes.sum, 2, 'a slot never assigned adds nothing';
 
+refuses { /a/ + 1 }, 'Numeric(Regex:D: )', 'regex + 1';
+refuses { Promise.new + 1 }, 'Numeric(Promise:D: )', 'promise + 1';
+refuses { $p.sum }, 'Numeric(Pair:D: )', '$pair.sum';
+refuses { Plain.new.sum }, 'Numeric(Plain:D: )', '$object.sum';
+isa-ok "abc".sum, Failure, '.sum of a string that is no number is a Failure';
+is Numy.new.sum, 2, '.sum of one object reads its Numeric';
+class Listy { method list { 1, 2, 3 } }
+is Listy.new.sum, 6, 'or its own `list`';
+
 done-testing;
