@@ -184,6 +184,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::TagContainerRefReversed(..)
             | OpCode::ClearContainerRefTag
             | OpCode::MarkAccessorRefContext
+            | OpCode::MarkValuesReadContext
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
