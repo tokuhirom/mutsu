@@ -251,7 +251,8 @@ impl Interpreter {
         // a same-named token the token lookup reaches through an enclosing
         // package (CSS::Specification::Compiler::Grammars' `multi sub ws`
         // fell to its outer grammar CSS::Specification's `token ws`).
-        if !(self.has_multi_function(name) || self.has_proto(name))
+        if !site.invokes_type
+            && !(self.has_multi_function(name) || self.has_proto(name))
             && let Some(pattern) = self.eval_token_call_values(name, args, false)?
         {
             return Ok(Value::regex(pattern));
@@ -376,6 +377,11 @@ impl Interpreter {
         // Short("50")` is `50` (XML::Class deserialises a subset-typed
         // attribute through `$type($text)`). A value outside the subset is
         // X::Coerce::Impossible.
+        if self.types.is_subset_type_name(name)
+            && let Some(refused) = named_coercion_error(name, args)
+        {
+            return Err(refused);
+        }
         if args.len() == 1
             && self.types.is_subset_type_name(name)
             && !matches!(
@@ -453,13 +459,13 @@ impl Interpreter {
         // user `only` sub is what this call resolves to at all (GH #8064 —
         // without it `sub pick(Int, Int)` lost `pick(1, "two")` to the native
         // `pick`, turning a binding failure into a silent success).
-        let user_shadows_builtin = ((Self::is_builtin_function(name)
+        let user_shadows_builtin = !site.invokes_type && (((Self::is_builtin_function(name)
             || Self::is_core_code_ref_function(name))
             && prefailed.is_none()
             && self
                 .resolve_function_with_alias(name, args, site)
                 .is_ok_and(|def| def.is_some()))
-            || self.user_only_sub_hides_builtin(name, args);
+            || self.user_only_sub_hides_builtin(name, args));
         if !user_shadows_builtin {
             // A core routine can be wrapped through its first-class code value
             // (`&term:<time>.wrap: { ... }`). Check the wrap chain before the
@@ -467,7 +473,8 @@ impl Interpreter {
             // bypass the wrapper entirely. `is_wrap_dispatching` lets the
             // wrapper's `callsame`/native delegate reach that table without
             // recursing.
-            if let Some(sub_val) = self.wrapped_sub_for_call(name)
+            if !site.invokes_type
+                && let Some(sub_val) = self.wrapped_sub_for_call(name)
                 && !self.dispatch.is_wrap_dispatching(crate::runtime::accessors_state::wrapped_sub_value_id(&sub_val))
             {
                 return self.call_sub_value(sub_val, args.to_vec());
@@ -568,199 +575,10 @@ impl Interpreter {
                 return native_result;
             }
         }
-        // Check if there's a callable with CALL-ME override (from trait_mod mixin)
-        // before proto dispatch, as CALL-ME takes precedence over multi dispatch.
-        if let Some(callable) = self.env.get(&format!("&{}", name)).cloned()
-            && let ValueView::Mixin(_, mixins) = callable.view()
+        if !site.invokes_type
+            && let Some(result) = self.call_named_routine(name, args, prefailed, site)
         {
-            for key in mixins.keys() {
-                if let Some(role_name) = key.strip_prefix("__mutsu_role__")
-                    && self.types.role_has_method(role_name, "CALL-ME")
-                {
-                    return self.call_method_with_values(
-                        callable.clone(),
-                        "CALL-ME",
-                        args.to_vec(),
-                    );
-                }
-            }
-        }
-        if let Some(callable) = self.call_me_routine_for_name(name) {
-            return self.call_method_with_values(callable, "CALL-ME", args.to_vec());
-        }
-        if let Some((proto_name, proto_def)) = self.resolve_proto_function_with_alias(name) {
-            // A `{*}`-only proto whose candidates were never registered under
-            // this spelling (`Red::Database`'s `proto database`, whose multis
-            // live in the module's own scope) is no routine the call can reach:
-            // a `use` BELOW the call that imports the name answers it (#15246).
-            if self.is_candidate_less_proto(&proto_name)
-                && let Some(result) = self.call_unit_late_import(name, args)
-            {
-                return result;
-            }
-            if proto_def.compiled_fn().is_some()
-                && let Some(result) = self.vm_try_run_resolved_proto_body(
-                    &proto_name,
-                    &proto_def,
-                    args.to_vec(),
-                    &crate::opcode::CompiledFns::default(),
-                    site,
-                )
-            {
-                return result;
-            }
-            return self.call_proto_function(&proto_name, &proto_def, args, site);
-        }
-        // Check wrap chain for named function calls
-        if let Some(sub_val) = self.wrapped_sub_for_call(name)
-            && !self.dispatch.is_wrap_dispatching(crate::runtime::accessors_state::wrapped_sub_value_id(&sub_val))
-        {
-            return self.call_sub_value(sub_val, args.to_vec());
-        }
-        if let Some(def) = self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site)? {
-            // Collect remaining candidates for callsame/nextcallee/callwith.
-            // Use all multi candidates (not just matching ones) because callwith()
-            // can re-dispatch with different arguments.
-            let all_candidates = self.resolve_all_multi_candidates_indexed(name);
-            // Being a `multi` at all is what establishes a dispatcher, not
-            // having somewhere to defer to: `nextsame`/`callsame` in the LAST
-            // (or only) candidate is legal in rakudo and evaluates to Nil.
-            // Push the frame whenever this name has multi candidates, even
-            // when the winner filter leaves `remaining` empty — otherwise
-            // `dispatch_next_candidate` falls through to "not in the dynamic
-            // scope of a dispatcher". A plain sub (no multi candidates) still
-            // pushes nothing, so its `nextsame` correctly dies. Mirrors the
-            // same rule in `push_multi_dispatch_frame`; this call path is the
-            // one a Callable *value* (`&e`, `my &c = &e; c()`) takes.
-            let pushed_dispatch = !all_candidates.is_empty();
-            // ADR-0112 Step 1: a TRIR `CallGen` armed an observer for this
-            // name. This is the branch that picks one plain routine by name,
-            // so what it picked is what the site may link to. Taken either
-            // way, so a nested dispatch cannot record into the outer site.
-            if let Some(armed) = self.trir.gen_links.observe.take()
-                && armed == def.name
-                && !pushed_dispatch
-            {
-                self.trir.gen_links.observed = def.compiled_fn().cloned();
-            }
-            let def_fp = def.body_fingerprint();
-            if pushed_dispatch {
-                // Compare through the memoized fingerprint (plan-seeded for
-                // body-less plan-derived defs, ADR-0019 C6e-3) so the current
-                // candidate is always recognized and excluded. The exclusion is
-                // lazy (#8727): `MultiRemaining` skips it while walking, so the
-                // filtered copy this used to build never has to exist.
-                let remaining = super::MultiRemaining::from_vec(all_candidates, Some(def_fp));
-                let rw_params =
-                    super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
-                let dispatch_token = self.dispatch.next_dispatch_token();
-                self.dispatch.multi_dispatch_stack.push((
-                    name.to_string(),
-                    remaining,
-                    args.to_vec(),
-                    rw_params,
-                    dispatch_token,
-                ));
-            }
-            self.dispatch.push_samewith_context(name, None, None);
-            // The named definition uses its attached bytecode or the cached compile entry.
-            let fold_is_rw = !Self::routine_is_rw_capable(&def);
-            // #13183: a multi winner's `where` clauses and subset
-            // predicates already ran against these exact arguments to make
-            // it the winner (a value-dependent candidate is never served
-            // from a type-keyed cache), so its bind may trust that verdict,
-            // as `dispatch_func_call_inner` does (#8697). A lone sub's
-            // resolution runs no candidate matching, so it is not armed.
-            let trusted = pushed_dispatch
-                && def
-                    .param_defs
-                    .iter()
-                    .any(|pd| self.types.param_runs_constraint_predicate(pd));
-            let result =
-                self.call_routine_def_at(&def, args.to_vec(), &site.trusting_constraints(trusted));
-            self.dispatch.pop_samewith_context();
-            if pushed_dispatch {
-                self.dispatch.multi_dispatch_stack.pop();
-            }
-            return result.and_then(|v| {
-                let v = if Self::routine_is_rw_capable(&def) {
-                    // Preserve a writable Proxy for the caller instead of
-                    // letting the VM fetch it as a plain value.
-                    if matches!(v.view(), ValueView::Proxy { .. }) {
-                        let (fetcher, storer, subclass, _) = v.into_proxy_parts().unwrap();
-                        Value::proxy_parts(fetcher, storer, subclass, true)
-                    } else {
-                        v
-                    }
-                } else {
-                    v
-                };
-                self.maybe_fetch_rw_proxy(v, fold_is_rw)
-            });
-        }
-        // Check for callable in env (e.g. &name) before proto dispatch failure.
-        // This handles subs with CALL-ME mixed in via trait_mod.
-        let code_sigil_key = format!("&{}", name);
-        // A module's top-level `constant &Pkg::name` is a package symbol, not
-        // a frame-env entry (ADR-12529 phase 1).
-        // (Read through the Scalar cell of a parse-time `BEGIN`'s copy of a
-        // scope's `my &name`, #20166.)
-        let callable_from_code_sigil = self.env.get(&code_sigil_key).map(Value::deref_container).or_else(|| {
-            crate::qualified::is_qualified_str(name)
-                .then(|| self.toplevel_package_symbol(&code_sigil_key))
-                .flatten()
-        });
-        let callable_from_plain = self.env.get(name).cloned();
-        if let Some(callable) = callable_from_code_sigil
-            .filter(|v| {
-                (matches!(v.view(), ValueView::Sub(_) | ValueView::WeakSub(_))
-                    && !self.is_live_family_dispatcher(v, name))
-                    || (matches!(v.view(), ValueView::Routine { .. })
-                        && !is_dead_end_self_referential_routine(v, name))
-                    // A `&name` bound to a `Callable` object (`for @its -> &it
-                    // { it |%p }` over instances with a `CALL-ME`, as in
-                    // Test::Describe) is invoked through it.
-                    || match v.view() {
-                        ValueView::Instance { class_name, .. } => {
-                            self.types.class_has_method(class_name.as_str(), "CALL-ME")
-                        }
-                        _ => false,
-                    }
-            })
-            .or_else(|| {
-                callable_from_plain.filter(|v| {
-                    (matches!(v.view(), ValueView::Sub(_) | ValueView::WeakSub(_))
-                        && !self.is_live_family_dispatcher(v, name))
-                        || (matches!(v.view(), ValueView::Routine { .. })
-                            && !is_dead_end_self_referential_routine(v, name))
-                })
-            })
-        {
-            // Running a family's dispatcher re-enters resolution of the family:
-            // note it, so a nested call that finds no candidate does not come
-            // back through it (`is_live_family_dispatcher`).
-            let through_dispatcher = Self::is_family_dispatcher_of(&callable, name);
-            if through_dispatcher {
-                self.dispatch
-                    .family_dispatchers_in_flight
-                    .push(Symbol::intern(name));
-            }
-            let result = self.vm_call_on_value(callable, args.to_vec(), None);
-            if through_dispatcher {
-                self.dispatch.family_dispatchers_in_flight.pop();
-            }
             return result;
-        }
-        // A qualified call to a multi declared in a package nested in an
-        // enclosing package of the running code (`Q::k` in a method of `M::C`
-        // names `M::Q::k`) has no candidates under the name as written.
-        if crate::qualified::is_qualified(Symbol::intern(name))
-            && let Some(real) = self.enclosing_qualified_routine_name(name)
-        {
-            return self.call_function(&real, args.to_vec());
-        }
-        if self.has_proto(name) {
-            return Err(self.multi_no_match_error(name, args));
         }
 
         // A bare type name in call position may name a package-qualified
@@ -799,6 +617,9 @@ impl Interpreter {
                     args.to_vec(),
                 );
             }
+            if let Some(refused) = named_coercion_error(name, args) {
+                return Err(refused);
+            }
             // A coercion takes ONE value: `B("q", "r")` coerces the List, it does
             // not splat two arguments. raku shows this by rejecting
             // `class B { method new($x, $y) {…} }; B("q","r")` with "Impossible
@@ -835,7 +656,9 @@ impl Interpreter {
             // built-in targets with native-only constructors land in
             // (`class_has_method` sees user methods only), e.g.
             // Cro::MessageWithBody.body-blob's `Promise(supply { ... })`.
-            if args.len() == 1 {
+            // The method carries the type's full name, so a package-qualified
+            // type has none a `method Name` could answer.
+            if args.len() == 1 && !crate::qualified::is_qualified_str(name) {
                 match self.call_method_with_values(args[0].clone(), name, vec![]) {
                     Ok(res) => return Ok(res),
                     // Only fall through to "impossible coercion" when the value
@@ -902,6 +725,9 @@ impl Interpreter {
                     "CALL-ME",
                     args.to_vec(),
                 );
+            }
+            if let Some(refused) = named_coercion_error(name, args) {
+                return Err(refused);
             }
             // If the role has COERCE or new, pun it to a class and dispatch coercion
             if (self.types.role_has_method(name, "COERCE") || self.types.role_has_method(name, "new"))
@@ -974,7 +800,7 @@ impl Interpreter {
         }
 
         // Check if multi candidates exist for this name (no matching arity/types)
-        if self.has_multi_candidates(name) {
+        if !site.invokes_type && self.has_multi_candidates(name) {
             // A proto-less user `multi` named like a core routine adds
             // candidates to CORE's proto rather than replacing it: with the
             // `Die` distribution's `multi sub die(Cool:D $ where
@@ -1003,6 +829,19 @@ impl Interpreter {
         }
 
         if matches!(name, "DateTime" | "Date") && args.len() == 1 {
+            // A `Date` takes a string or a moment, no bare number.
+            if name == "Date"
+                && matches!(
+                    args[0].view(),
+                    ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..)
+                )
+            {
+                return Err(impossible_coercion(
+                    &crate::runtime::types::diagnostic_type_name(&args[0]),
+                    name,
+                    "no acceptable coercion method found",
+                ));
+            }
             return self.call_method_with_values(
                 Value::package(Symbol::intern(name)),
                 "new",
@@ -1042,6 +881,16 @@ impl Interpreter {
                 || self.types.registry().roles.contains_key(base)
             {
                 return Ok(Value::package(Symbol::intern(&format!("{name}(Any)"))));
+            }
+        }
+
+        // The arms below look a routine up.
+        if site.invokes_type {
+            if let Some(refused) = native_type_call_error(name, args) {
+                return Err(refused);
+            }
+            if let Some(done) = self.call_core_type(name, args) {
+                return done;
             }
         }
 
@@ -1171,6 +1020,12 @@ impl Interpreter {
             return Err(RuntimeError::undeclared_variable(&format!("&{name}")));
         }
 
+        if let Some(refused) = native_type_call_error(name, args) {
+            return Err(refused);
+        }
+        if let Some(done) = self.call_core_type(name, args) {
+            return done;
+        }
         // A core routine that no implementation took, for the number of its
         // arguments, exists all the same (#23218).
         if let Some(arity) = crate::builtins::rakudo_protos::proto_arity(name) {
@@ -1190,7 +1045,6 @@ impl Interpreter {
             suggestions,
         ))
     }
-
 
     /// If the leading component of the qualified `name` is a lexical (or
     /// package) constant bound to a package type object, `name` rewritten with
@@ -1348,5 +1202,362 @@ impl crate::runtime::type_state::TypeState {
         RuntimeError::new(format!(
             "Could not find symbol '{sigil}{short_name}' in '{qualified}'"
         ))
+    }
+}
+
+impl Interpreter {
+    /// `Version("1.2")`, `Cool(3)`: a call of a core type no routine or
+    /// earlier arm answered is a coercion to it. A value that already is of the
+    /// type stays itself, then the value's method of the type's name decides.
+    /// `None` when `name` is no core type or there is no argument.
+    // Cost: O(log t) for a name that is no core type, else one method call;
+    // t = core type names.
+    fn call_core_type(&mut self, name: &str, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+        if args.is_empty() || !crate::core_type_names::contains(name) {
+            return None;
+        }
+        let refusal = match name {
+            "Nil" => return Some(Ok(Value::NIL)),
+            "Block" | "Code" => Some(format!("Cannot invoke a {name} type object")),
+            "Routine" | "Sub" | "Method" | "Submethod" | "Regex" | "Junction" => Some(format!(
+                "Cannot look up attributes in a {name} type object. Did you forget a '.new'?"
+            )),
+            _ => None,
+        };
+        if let Some(message) = refusal {
+            return Some(Err(RuntimeError::new(message)));
+        }
+        if let Some(refused) = named_coercion_error(name, args) {
+            return Some(Err(refused));
+        }
+        let coercee = match args {
+            [arg] => arg.clone(),
+            _ => Value::array(args.to_vec()),
+        };
+        if self.type_matches_value(name, &coercee) {
+            return Some(Ok(coercee));
+        }
+        if matches!(name, "Instant" | "Scalar") {
+            return Some(Err(RuntimeError::new(format!(
+                "Cannot make a {name} object using .new"
+            ))));
+        }
+        if matches!(name, "Version" | "Duration") {
+            let ty = Value::package(Symbol::intern(name));
+            return Some(self.call_method_with_values(ty, "new", vec![coercee]));
+        }
+        match self.call_method_with_values(coercee.clone(), name, vec![]) {
+            Err(err) if err.is_method_not_found_for(name) => {
+                let source = crate::runtime::types::diagnostic_type_name(&coercee);
+                Some(Err(impossible_coercion(
+                    &source,
+                    name,
+                    "no acceptable coercion method found",
+                )))
+            }
+            done => Some(done),
+        }
+    }
+}
+
+/// `X::Coerce::Impossible` for coercing a `source` value to the type `target`.
+// Cost: O(1).
+fn impossible_coercion(source: &str, target: &str, hint: &str) -> RuntimeError {
+    let msg = format!("Impossible coercion from '{source}' into '{target}': {hint}");
+    RuntimeError::typed(
+        "X::Coerce::Impossible",
+        ValueMap::from_iter([
+            ("target-type".to_string(), Value::str(target.to_string())),
+            ("from-type".to_string(), Value::str(source.to_string())),
+            ("message".to_string(), Value::str(msg)),
+        ]),
+    )
+}
+
+/// The refusal of a type call with named arguments (`Foo(1, :a)`): a coercion
+/// takes none, and without a positional one there is nothing to coerce.
+/// `None` when every argument is positional.
+// Cost: O(n), n = arguments.
+fn named_coercion_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
+    let is_named = |arg: &&Value| matches!(arg.view(), ValueView::Pair(..));
+    if !args.iter().any(|arg| is_named(&arg)) {
+        return None;
+    }
+    let target = crate::value::user_facing_type_name(name);
+    let mut positionals = args.iter().filter(|arg| !is_named(arg));
+    let Some(first) = positionals.next() else {
+        return Some(RuntimeError::new(format!(
+            "No such method 'CALL-ME' for invocant of type '{target}'"
+        )));
+    };
+    let source = match positionals.next() {
+        Some(_) => "List".to_string(),
+        None => crate::runtime::types::diagnostic_type_name(first),
+    };
+    Some(impossible_coercion(&source, &target, "named arguments passed"))
+}
+
+/// The error of calling a native type (`num(3)`): rakudo reads it as a
+/// coercion to that type, and a native type has none.
+/// `None` when `name` is no native type of the setting or there is no argument.
+// Cost: O(log t), t = core type names.
+fn native_type_call_error(name: &str, args: &[Value]) -> Option<RuntimeError> {
+    use crate::native_types::{
+        is_native_int_coerce_method, is_native_int_type, is_native_type_name,
+    };
+    let base = name
+        .strip_suffix(":D")
+        .or_else(|| name.strip_suffix(":U"))
+        .or_else(|| name.strip_suffix(":_"))
+        .unwrap_or(name);
+    if args.is_empty()
+        || !(is_native_type_name(base) || is_native_int_type(base))
+        || !crate::core_type_names::contains(base)
+    {
+        return None;
+    }
+    if let Some(refused) = named_coercion_error(name, args) {
+        return Some(refused);
+    }
+    let source = match args {
+        [arg] => crate::runtime::types::diagnostic_type_name(arg),
+        _ => "List".to_string(),
+    };
+    let hint = match base {
+        "array" => return Some(RuntimeError::new("array *must* be parameterized")),
+        "str" if source == "Str" => {
+            return Some(RuntimeError::new("Cannot instantiate a native type"));
+        }
+        "str" => {
+            return Some(RuntimeError::new(format!(
+                "This type cannot unbox to a native string: P6opaque, {source}"
+            )));
+        }
+        // The method of the native type's name answers a boxed integer, which
+        // is not of that type.
+        _ if is_native_int_coerce_method(base) => {
+            let boxed = if source == "Int" && base != "uint" {
+                "BOOTInt"
+            } else {
+                "Int"
+            };
+            format!("method {base} returned an instance of {boxed}")
+        }
+        _ => "no acceptable coercion method found".to_string(),
+    };
+    Some(impossible_coercion(&source, name, &hint))
+}
+
+impl Interpreter {
+    /// The routine half of [`Self::call_function_fallback_with`]: the callable
+    /// bound to `name` through a `CALL-ME` role, a proto, a wrap chain, the
+    /// registry or an `&name` binding. `None` when no routine has the name.
+    // Cost: one registry resolution of `name` plus the call.
+    fn call_named_routine(
+        &mut self,
+        name: &str,
+        args: &[Value],
+        mut prefailed: Option<RuntimeError>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Option<Result<Value, RuntimeError>> {
+        // Check if there's a callable with CALL-ME override (from trait_mod mixin)
+        // before proto dispatch, as CALL-ME takes precedence over multi dispatch.
+        if let Some(callable) = self.env.get(&format!("&{}", name)).cloned()
+            && let ValueView::Mixin(_, mixins) = callable.view()
+        {
+            for key in mixins.keys() {
+                if let Some(role_name) = key.strip_prefix("__mutsu_role__")
+                    && self.types.role_has_method(role_name, "CALL-ME")
+                {
+                    return Some(self.call_method_with_values(
+                        callable.clone(),
+                        "CALL-ME",
+                        args.to_vec(),
+                    ));
+                }
+            }
+        }
+        if let Some(callable) = self.call_me_routine_for_name(name) {
+            return Some(self.call_method_with_values(callable, "CALL-ME", args.to_vec()));
+        }
+        if let Some((proto_name, proto_def)) = self.resolve_proto_function_with_alias(name) {
+            // A `{*}`-only proto whose candidates were never registered under
+            // this spelling (`Red::Database`'s `proto database`, whose multis
+            // live in the module's own scope) is no routine the call can reach:
+            // a `use` BELOW the call that imports the name answers it (#15246).
+            if self.is_candidate_less_proto(&proto_name)
+                && let Some(result) = self.call_unit_late_import(name, args)
+            {
+                return Some(result);
+            }
+            if proto_def.compiled_fn().is_some()
+                && let Some(result) = self.vm_try_run_resolved_proto_body(
+                    &proto_name,
+                    &proto_def,
+                    args.to_vec(),
+                    &crate::opcode::CompiledFns::default(),
+                    site,
+                )
+            {
+                return Some(result);
+            }
+            return Some(self.call_proto_function(&proto_name, &proto_def, args, site));
+        }
+        // Check wrap chain for named function calls
+        if let Some(sub_val) = self.wrapped_sub_for_call(name)
+            && !self.dispatch.is_wrap_dispatching(crate::runtime::accessors_state::wrapped_sub_value_id(&sub_val))
+        {
+            return Some(self.call_sub_value(sub_val, args.to_vec()));
+        }
+        let resolved = match self.resolve_with_alias_unless_failed(name, args, &mut prefailed, site) {
+            Ok(resolved) => resolved,
+            Err(err) => return Some(Err(err)),
+        };
+        if let Some(def) = resolved {
+            // Collect remaining candidates for callsame/nextcallee/callwith.
+            // Use all multi candidates (not just matching ones) because callwith()
+            // can re-dispatch with different arguments.
+            let all_candidates = self.resolve_all_multi_candidates_indexed(name);
+            // Being a `multi` at all is what establishes a dispatcher, not
+            // having somewhere to defer to: `nextsame`/`callsame` in the LAST
+            // (or only) candidate is legal in rakudo and evaluates to Nil.
+            // Push the frame whenever this name has multi candidates, even
+            // when the winner filter leaves `remaining` empty — otherwise
+            // `dispatch_next_candidate` falls through to "not in the dynamic
+            // scope of a dispatcher". A plain sub (no multi candidates) still
+            // pushes nothing, so its `nextsame` correctly dies. Mirrors the
+            // same rule in `push_multi_dispatch_frame`; this call path is the
+            // one a Callable *value* (`&e`, `my &c = &e; c()`) takes.
+            let pushed_dispatch = !all_candidates.is_empty();
+            // ADR-0112 Step 1: a TRIR `CallGen` armed an observer for this
+            // name. This is the branch that picks one plain routine by name,
+            // so what it picked is what the site may link to. Taken either
+            // way, so a nested dispatch cannot record into the outer site.
+            if let Some(armed) = self.trir.gen_links.observe.take()
+                && armed == def.name
+                && !pushed_dispatch
+            {
+                self.trir.gen_links.observed = def.compiled_fn().cloned();
+            }
+            let def_fp = def.body_fingerprint();
+            if pushed_dispatch {
+                // Compare through the memoized fingerprint (plan-seeded for
+                // body-less plan-derived defs, ADR-0019 C6e-3) so the current
+                // candidate is always recognized and excluded. The exclusion is
+                // lazy (#8727): `MultiRemaining` skips it while walking, so the
+                // filtered copy this used to build never has to exist.
+                let remaining = super::MultiRemaining::from_vec(all_candidates, Some(def_fp));
+                let rw_params =
+                    super::builtins_dispatch_next::rw_scalar_positional_params(&def.param_defs);
+                let dispatch_token = self.dispatch.next_dispatch_token();
+                self.dispatch.multi_dispatch_stack.push((
+                    name.to_string(),
+                    remaining,
+                    args.to_vec(),
+                    rw_params,
+                    dispatch_token,
+                ));
+            }
+            self.dispatch.push_samewith_context(name, None, None);
+            // The named definition uses its attached bytecode or the cached compile entry.
+            let fold_is_rw = !Self::routine_is_rw_capable(&def);
+            // #13183: a multi winner's `where` clauses and subset
+            // predicates already ran against these exact arguments to make
+            // it the winner (a value-dependent candidate is never served
+            // from a type-keyed cache), so its bind may trust that verdict,
+            // as `dispatch_func_call_inner` does (#8697). A lone sub's
+            // resolution runs no candidate matching, so it is not armed.
+            let trusted = pushed_dispatch
+                && def
+                    .param_defs
+                    .iter()
+                    .any(|pd| self.types.param_runs_constraint_predicate(pd));
+            let result =
+                self.call_routine_def_at(&def, args.to_vec(), &site.trusting_constraints(trusted));
+            self.dispatch.pop_samewith_context();
+            if pushed_dispatch {
+                self.dispatch.multi_dispatch_stack.pop();
+            }
+            return Some(result.and_then(|v| {
+                let v = if Self::routine_is_rw_capable(&def) {
+                    // Preserve a writable Proxy for the caller instead of
+                    // letting the VM fetch it as a plain value.
+                    if matches!(v.view(), ValueView::Proxy { .. }) {
+                        let (fetcher, storer, subclass, _) = v.into_proxy_parts().unwrap();
+                        Value::proxy_parts(fetcher, storer, subclass, true)
+                    } else {
+                        v
+                    }
+                } else {
+                    v
+                };
+                self.maybe_fetch_rw_proxy(v, fold_is_rw)
+            }));
+        }
+        // Check for callable in env (e.g. &name) before proto dispatch failure.
+        // This handles subs with CALL-ME mixed in via trait_mod.
+        let code_sigil_key = format!("&{}", name);
+        // A module's top-level `constant &Pkg::name` is a package symbol, not
+        // a frame-env entry (ADR-12529 phase 1).
+        // (Read through the Scalar cell of a parse-time `BEGIN`'s copy of a
+        // scope's `my &name`, #20166.)
+        let callable_from_code_sigil = self.env.get(&code_sigil_key).map(Value::deref_container).or_else(|| {
+            crate::qualified::is_qualified_str(name)
+                .then(|| self.toplevel_package_symbol(&code_sigil_key))
+                .flatten()
+        });
+        let callable_from_plain = self.env.get(name).cloned();
+        if let Some(callable) = callable_from_code_sigil
+            .filter(|v| {
+                (matches!(v.view(), ValueView::Sub(_) | ValueView::WeakSub(_))
+                    && !self.is_live_family_dispatcher(v, name))
+                    || (matches!(v.view(), ValueView::Routine { .. })
+                        && !is_dead_end_self_referential_routine(v, name))
+                    // A `&name` bound to a `Callable` object (`for @its -> &it
+                    // { it |%p }` over instances with a `CALL-ME`, as in
+                    // Test::Describe) is invoked through it.
+                    || match v.view() {
+                        ValueView::Instance { class_name, .. } => {
+                            self.types.class_has_method(class_name.as_str(), "CALL-ME")
+                        }
+                        _ => false,
+                    }
+            })
+            .or_else(|| {
+                callable_from_plain.filter(|v| {
+                    (matches!(v.view(), ValueView::Sub(_) | ValueView::WeakSub(_))
+                        && !self.is_live_family_dispatcher(v, name))
+                        || (matches!(v.view(), ValueView::Routine { .. })
+                            && !is_dead_end_self_referential_routine(v, name))
+                })
+            })
+        {
+            // Running a family's dispatcher re-enters resolution of the family:
+            // note it, so a nested call that finds no candidate does not come
+            // back through it (`is_live_family_dispatcher`).
+            let through_dispatcher = Self::is_family_dispatcher_of(&callable, name);
+            if through_dispatcher {
+                self.dispatch
+                    .family_dispatchers_in_flight
+                    .push(Symbol::intern(name));
+            }
+            let result = self.vm_call_on_value(callable, args.to_vec(), None);
+            if through_dispatcher {
+                self.dispatch.family_dispatchers_in_flight.pop();
+            }
+            return Some(result);
+        }
+        // A qualified call to a multi declared in a package nested in an
+        // enclosing package of the running code (`Q::k` in a method of `M::C`
+        // names `M::Q::k`) has no candidates under the name as written.
+        if crate::qualified::is_qualified(Symbol::intern(name))
+            && let Some(real) = self.enclosing_qualified_routine_name(name)
+        {
+            return Some(self.call_function(&real, args.to_vec()));
+        }
+        if self.has_proto(name) {
+            return Some(Err(self.multi_no_match_error(name, args)));
+        }
+        None
     }
 }

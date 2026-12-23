@@ -13,7 +13,7 @@ use super::*;
 /// a Mix; a zero weight removes the key), written into the shared node so
 /// every holder of that QuantHash sees it. An immutable one refuses it, as
 /// its own `$set<e> = v` does. `None` when `entry` holds no QuantHash.
-// Cost: O(n), n = elements of the QuantHash (its weight map is copied).
+// Cost: O(1) expected.
 pub(super) fn store_into_nested_quanthash(
     entry: &Value,
     key: &Value,
@@ -21,13 +21,14 @@ pub(super) fn store_into_nested_quanthash(
 ) -> Option<Result<(), RuntimeError>> {
     let inner = entry.deref_container();
     let (which, elem) = crate::value::quanthash_keys::quanthash_elem_entry(key);
-    match crate::vm::vm_loop_writeback_quant::quanthash_with_weight(&inner, which, Some(&elem), val)
-    {
-        Ok(Some(updated)) => {
-            inner.store_quanthash_in_place(&updated);
-            return Some(Ok(()));
-        }
-        Ok(None) => {}
+    match crate::vm::vm_loop_writeback_quant::store_quanthash_weight(
+        &inner,
+        which,
+        Some(&elem),
+        val,
+    ) {
+        Ok(true) => return Some(Ok(())),
+        Ok(false) => {}
         Err(err) => return Some(Err(err)),
     }
     matches!(

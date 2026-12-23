@@ -34,7 +34,7 @@ impl Interpreter {
     // Cost: O(a) checks plus the frame pushes and the TRIR body.
     pub(super) fn try_multi_winner_trir(
         &mut self,
-        code: &CompiledCode,
+        caller_code: Option<&CompiledCode>,
         cf: &CompiledFunction,
         compiled_fns: &CompiledFns,
         (name, name_sym): (&str, crate::symbol::Symbol),
@@ -60,7 +60,7 @@ impl Interpreter {
             push_multi_dispatch_frame_with_winner_sym(name, name_sym, args, Some(def), site)
         );
         self.dispatch.push_samewith_context(name, None, None);
-        let result = self.try_call_multi_winner_trir(cf, start, Some(code), compiled_fns);
+        let result = self.try_call_multi_winner_trir(cf, start, caller_code, compiled_fns);
         self.dispatch.pop_samewith_context();
         if pushed_dispatch {
             self.dispatch.pop_multi_dispatch();

@@ -400,6 +400,7 @@ impl Compiler {
                 self.compile_expr(left);
             }
             self.compile_expr(right);
+            self.reread_late_written_left(left, right);
             self.code.emit(OpCode::ListRepeat);
             return;
         }

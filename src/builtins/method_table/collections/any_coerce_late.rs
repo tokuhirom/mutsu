@@ -162,6 +162,10 @@ fn set(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(n), n = elements of the receiver.
 fn set_hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    // `.SetHash` of a SetHash is the object itself (#23278).
+    if matches!(t.view(), ValueView::Set(_, true)) {
+        return Some(Ok(t.clone()));
+    }
     Some(
         i.dispatch_to_set_with_what(t.clone(), "SetHash")
             .map(|set| set.quanthash_with_mutability(true)),
@@ -175,6 +179,10 @@ fn bag(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 
 // Cost: O(n), n = elements of the receiver.
 fn bag_hash(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    // `.BagHash` of a BagHash is the object itself (#23278).
+    if matches!(t.view(), ValueView::Bag(_, true)) {
+        return Some(Ok(t.clone()));
+    }
     Some(
         i.dispatch_to_bag_with_what(t.clone(), "BagHash")
             .map(|bag| bag.quanthash_with_mutability(true)),
@@ -191,6 +199,10 @@ fn mix(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 /// pure value op shared with the VM native path.
 // Cost: O(n), n = elements of the receiver.
 fn mix_hash(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
+    // `.MixHash` of a MixHash is the object itself (#23278).
+    if matches!(t.view(), ValueView::Mix(_, true)) {
+        return Some(Ok(t.clone()));
+    }
     Some(crate::builtins::quanthash_coerce::to_mixhash(t.clone()))
 }
 

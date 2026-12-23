@@ -241,6 +241,18 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // `BagHash($bag-hash)` is the object itself, as `.BagHash` is (#23278).
+        if let [one] = args {
+            let held = one.deref_container();
+            if matches!(
+                (name, held.view()),
+                ("SetHash", ValueView::Set(_, true))
+                    | ("BagHash", ValueView::Bag(_, true))
+                    | ("MixHash", ValueView::Mix(_, true))
+            ) {
+                return Ok(held);
+            }
+        }
         let args = self.reify_finite_closure_args(args)?;
         // The keying layer below is interpreter-free, so resolve any
         // user-defined `WHICH` identities here, before the elements become
