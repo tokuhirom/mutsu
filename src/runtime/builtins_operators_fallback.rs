@@ -1046,7 +1046,6 @@ impl Interpreter {
         ))
     }
 
-
     /// If the leading component of the qualified `name` is a lexical (or
     /// package) constant bound to a package type object, `name` rewritten with
     /// that package substituted (`Meta::index` -> `A::Meta::index`).

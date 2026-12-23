@@ -3,7 +3,7 @@ use Test;
 # `Name(...)` with a type `Name` in scope invokes the type; a sub of the same
 # name is reachable as `&Name(...)` only.
 
-plan 45;
+plan 53;
 
 sub refuses($code, $like, $desc) {
     my $message = '';
@@ -99,3 +99,24 @@ for WithNew, 'WithNew', BareRole, 'BareRole', TinyInt, 'TinyInt', Date, 'Date', 
 refuses { WithNew(:a) }, /"No such method 'CALL-ME' for invocant of type 'WithNew'"/, 'WithNew(:a)';
 refuses { num(3, :a) }, /"into 'num': named arguments passed"/, 'num(3, :a)';
 is WithCallMe(3, :a), 'called 3 True', 'CALL-ME takes a named argument';
+
+# A module that exports a type and a routine of one name: the name is the type.
+{
+    my module A {
+        enum Day is export <Mon Tue>;
+        sub Day is export { 'sub Day' }
+        class Kl is export { method m { 'm' } }
+        sub Kl is export { 'sub Kl' }
+        class Q::Leaf { }
+        sub Leaf is export { 'sub Leaf' }
+    }
+    import A;
+    is Day(1), Tue, 'Day(1) coerces to the exported enum';
+    is &Day(), 'sub Day', '&Day() calls the routine';
+    is Day.^name, 'Day', 'Day alone is the enum';
+    ok Mon ~~ Day, 'Day in a smartmatch is the enum';
+    is Kl.new.m, 'm', 'Kl alone is the exported class';
+    is &Kl(), 'sub Kl', '&Kl() calls the routine';
+    dies-ok { Kl(1) }, 'Kl(1) coerces';
+    is Leaf, 'sub Leaf', 'a type only its package names leaves the routine';
+}
