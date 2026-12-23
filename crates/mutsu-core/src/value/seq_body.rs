@@ -40,6 +40,7 @@ mod count_only;
 mod gather_source;
 mod generations;
 mod grep_values;
+pub mod live_lists;
 mod map_grep_stream;
 pub use map_grep_stream::is_regex_comb_iterator;
 
