@@ -228,7 +228,7 @@ impl Interpreter {
                     if let Some(c) = attr_type_constraint.as_ref()
                         && crate::runtime::methods_object::native_scalar_default(c).is_none()
                         && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
-                        && !matches!(self.attr_type_accepts(c, &val), Ok(true))
+                        && !matches!(self.declared_type_accepts(c, &val), Ok(true))
                     {
                         typed_default_mismatch = true;
                         break;

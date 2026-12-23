@@ -88,7 +88,7 @@ pub(super) fn assign_pos(
     if !value.is_nil()
         && let Some(constraint) = items.value_type.as_deref()
     {
-        match interp.type_matches_value_checked(constraint, value) {
+        match interp.declared_type_accepts(constraint, value) {
             Ok(true) => {}
             Ok(false) => {
                 let var_name = interp.array_binding_name(&items);

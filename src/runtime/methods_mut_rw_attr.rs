@@ -75,7 +75,7 @@ impl Interpreter {
         // The declaration recorded a lexical type by its storage name, so a
         // plain spelling is the package's type, whatever `my` type of that
         // spelling the storing scope declares (#23111).
-        if self.attr_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
+        if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
             return self.check_attr_store_where(class_name, attr, value);
         }

@@ -571,7 +571,7 @@ impl Interpreter {
                 && let Some(ref type_constraint) = elem_tc
                 && !matches!(type_constraint.as_str(), "Mu" | "Any")
                 && !effective_value.is_nil()
-                && !self.type_matches_value_checked(type_constraint, &effective_value)?
+                && !self.declared_type_accepts(type_constraint, &effective_value)?
             {
                 let sigil = if is_hash_attr { "%" } else { "@" };
                 return Err(self.type_check_element_failure(

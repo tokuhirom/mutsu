@@ -48,10 +48,11 @@ impl Interpreter {
         }
     }
 
-    /// Whether `value` is of the type an attribute declaration recorded as
-    /// `constraint`.
+    /// Whether `value` is of the type a declaration recorded as `constraint`:
+    /// an attribute's type, or the element or key type of a container, which a
+    /// store in any scope checks (#23149).
     // Cost: one type check.
-    pub(crate) fn attr_type_accepts(
+    pub(crate) fn declared_type_accepts(
         &mut self,
         constraint: &str,
         value: &crate::value::Value,
@@ -59,6 +60,19 @@ impl Interpreter {
         match self.package_type_spelling(constraint) {
             Some(own) => self.type_matches_value_checked(&own, value),
             None => self.type_matches_value_checked(constraint, value),
+        }
+    }
+
+    /// [`Self::declared_type_accepts`] without a failing `where`'s exception.
+    // Cost: one type check.
+    pub(crate) fn declared_type_matches(
+        &mut self,
+        constraint: &str,
+        value: &crate::value::Value,
+    ) -> bool {
+        match self.package_type_spelling(constraint) {
+            Some(own) => self.type_matches_value(&own, value),
+            None => self.type_matches_value(constraint, value),
         }
     }
 }
