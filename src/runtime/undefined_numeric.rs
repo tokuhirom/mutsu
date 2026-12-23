@@ -578,11 +578,17 @@ impl Interpreter {
             | ValueView::Bag(..)
             | ValueView::Mix(..) => false,
             ValueView::Instance { class_name, .. } => {
+                // Every candidate is `x.NAME(...)`, a method `Real` has.
+                if crate::builtins::method_table::is_user_real_instance(self, first) {
+                    return Some(self.call_method_with_values(
+                        first.clone(),
+                        name,
+                        args[1..].to_vec(),
+                    ));
+                }
                 if is_io_path(first) {
                     true
                 } else if self.type_matches_value("Numeric", first)
-                    // A `Real` class may define its `.Bridge` alone.
-                    || self.type_matches_value("Real", first)
                     || self.type_matches_value("Cool", first)
                     || self.has_user_method_including_role(class_name.as_str(), "Numeric")
                     || self.has_user_method_including_role(class_name.as_str(), name)
@@ -672,6 +678,15 @@ impl Interpreter {
             return Some(Err(routine_no_match(name, args)));
         }
         if !is_numeric_family(name) {
+            if name == "roots"
+                && crate::builtins::method_table::is_user_real_instance(self, first)
+            {
+                return Some(self.call_method_with_values(
+                    first.clone(),
+                    name,
+                    args[1..].to_vec(),
+                ));
+            }
             return None;
         }
         if !(is_nil || first.is_package_value()) {
