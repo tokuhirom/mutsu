@@ -8,6 +8,7 @@
 //! bareword target and the subscript op; a plain subscript op never
 //! parameterizes.
 use super::*;
+use crate::opcode::subscript_target_sites::SubscriptTarget;
 
 /// How a value subscript treats its type object (rakudo's `Any.AT-POS`).
 #[derive(Clone, Copy, PartialEq)]
@@ -43,6 +44,19 @@ pub(super) fn not_parametric_error(name: Symbol) -> RuntimeError {
         ]
         .into_iter()
         .collect(),
+    )
+}
+
+/// `$t[0;1]` where `$t` holds the type object `name`: `AT-POS` has no
+/// candidate for `dims` indices.
+// Cost: O(d), d = dims, plus the message.
+pub(super) fn multi_dim_type_object_error(name: Symbol, dims: usize) -> RuntimeError {
+    let indices = vec!["BOOTInt"; dims].join(", ");
+    RuntimeError::typed_msg(
+        "X::Multi::NoMatch",
+        format!(
+            "Cannot resolve caller AT-POS({name}:U: {indices}); none of these signatures matches"
+        ),
     )
 }
 
@@ -93,11 +107,13 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The operands of the positional subscript op at `ip` are on the stack, and
-    /// the target is a type object that no container holds: a literal type, a
-    /// call's result or a read-only binding (`sub f($x) { $x[0] }`).
-    /// Only an index compiled to one op is looked through.
-    // Cost: O(1); a tag read when the target is no type object.
+    /// The operands of the positional subscript op at `ip` are on the stack:
+    /// note whether the target is a type object that no container holds, by
+    /// what the compiler recorded about the target
+    /// (`opcode/subscript_target_sites.rs`).
+    // Cost: O(1); a tag read when the target is no type object, else
+    // O(log s + k), s = recorded sites in the chunk, k = items of the List an
+    // element was read from.
     pub(super) fn note_bare_type_object_target(&mut self, code: &CompiledCode, ip: usize) {
         let [.., target, _] = self.stack.as_slice() else {
             return;
@@ -105,30 +121,45 @@ impl Interpreter {
         if target.package_symbol().is_none() {
             return;
         }
-        let one_op_index = matches!(
-            ip.checked_sub(1).and_then(|at| code.ops.get(at)),
-            Some(OpCode::LoadConst(_) | OpCode::GetLocal(_) | OpCode::GetUpvalue { .. })
-        );
-        let producer = ip.checked_sub(2).and_then(|at| code.ops.get(at));
-        let bare = match producer.filter(|_| one_op_index) {
-            Some(
-                OpCode::LoadConst(_)
-                | OpCode::GetBareWord(_)
-                | OpCode::CallFunc { .. }
-                | OpCode::CallFuncNamed { .. }
-                | OpCode::CallOnCodeVar { .. }
-                | OpCode::CallOnValue { .. }
-                | OpCode::IndirectTypeLookup,
-            ) => true,
+        self.dispatch.bare_type_object_target = match code.subscript_target_at(ip) {
+            None => false,
+            Some(SubscriptTarget::Value) => true,
+            Some(SubscriptTarget::ReadBy(at)) => self.op_reads_bare_value(code, at),
+        };
+    }
+
+    /// Whether what the op at `at` read is a value no container holds.
+    // Cost: O(k), k = items of the List an element was read from, else O(1).
+    fn op_reads_bare_value(&self, code: &CompiledCode, at: usize) -> bool {
+        match code.ops.get(at) {
+            Some(OpCode::GetBareWord(_) | OpCode::LoadConst(_)) => true,
             Some(OpCode::GetLocal(slot)) => code.locals.get(*slot as usize).is_some_and(|name| {
                 // A sigilless term, whose slot holds any container itself.
                 name.starts_with('\\')
                     || matches!(name.as_str(), "self" | "?CLASS" | "?ROLE")
                     || self.name_is_readonly_binding_for(name, None)
             }),
+            // An item of a List or a Map in a variable, unless it is a
+            // variable's container (`my $l = ($x, 1)`).
+            Some(OpCode::Index { .. } | OpCode::IndexInvocantRef { .. }) => {
+                let Some(OpCode::GetLocal(slot)) =
+                    at.checked_sub(2).and_then(|at| code.ops.get(at))
+                else {
+                    return false;
+                };
+                let Some(list) = self.locals.get(*slot as usize) else {
+                    return false;
+                };
+                let is_cell = |item: &Value| matches!(item.view(), ValueView::ContainerRef(_));
+                match list.deref_container().view() {
+                    ValueView::Array(items, kind) => {
+                        kind.is_immutable_list() && !items.iter().any(is_cell)
+                    }
+                    _ => false,
+                }
+            }
             _ => false,
-        };
-        self.dispatch.bare_type_object_target = bare;
+        }
     }
 
     /// `target[index]` for a type object `target` that is not a type name.
@@ -162,6 +193,22 @@ impl Interpreter {
         self.type_object_element(target, index, source)
     }
 
+    /// The missing element of a container that holds the type object `ty`:
+    /// `Any`, or what a typed array starts its elements as.
+    // Cost: O(n), n = length of the type's name.
+    fn missing_element_of_type(&self, ty: &Value) -> Value {
+        if let Some(name) = ty.package_symbol()
+            && let Some(element) = name
+                .as_str()
+                .strip_prefix("Array[")
+                .and_then(|rest| rest.strip_suffix(']'))
+            && !element.contains(',')
+        {
+            return self.nominal_element_type_object(element);
+        }
+        Value::package(crate::symbol::wk::any())
+    }
+
     // Cost: O(k), k = indices, plus one call for a WhateverCode index.
     fn type_object_element(
         &mut self,
@@ -169,7 +216,10 @@ impl Interpreter {
         index: &Value,
         source: TypeObjectSource,
     ) -> Result<Value, RuntimeError> {
-        if let Some(position) = self.eval_whatever_code_index(index, 1) {
+        // `*` is the number of elements, which a type object has none of; the
+        // array a container gets has one place.
+        let elems = i64::from(source == TypeObjectSource::Container);
+        if let Some(position) = self.eval_whatever_code_index(index, elems) {
             return self.type_object_element(target, &position, source);
         }
         if let Some(list) = crate::vm::vm_var_assign_index_named::finite_int_range_as_list(index) {
@@ -219,7 +269,7 @@ impl Interpreter {
         };
         Ok(match (source, position) {
             (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_out_of_range_failure(i),
-            (TypeObjectSource::Container, _) => Value::package(crate::symbol::wk::any()),
+            (TypeObjectSource::Container, _) => self.missing_element_of_type(target),
             (TypeObjectSource::Value, 0) => target.clone(),
             (TypeObjectSource::Value, i) => {
                 crate::vm::vm_var_index_ops::make_scalar_index_out_of_range_failure(i)

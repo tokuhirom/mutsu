@@ -14,7 +14,7 @@
 //! ([`LightClosureShape::of`]): every op must come from a short list of ops
 //! that read their operands from the stack, a local slot or the closure's
 //! upvalue array and nothing else — no by-name read or write, no call, no
-//! declaration, no control exception, no `$_`. Such a body cannot reach the
+//! other declaration, no control exception, no `$_`. Such a body cannot reach the
 //! env overlay, the call frames or the caller's variables, so there is nothing
 //! to install, snapshot or write back. What remains is what any value op can
 //! still reach indirectly (a user `infix:<+>`, a `.Str` on an object): such a
@@ -31,6 +31,10 @@
 //! (`bare_word_memo_env_free`); a `&name(...)` call reaches a captured
 //! `my &name` by upvalue; and a core type return spec (`--> Bool:D`) is
 //! checked after the body as the full entry checks it.
+//!
+//! A `my` scalar the body declares is one more slot, when the slot is the
+//! variable's only home (`LightClosureShape::params`, ADR-23196 C0). Such a
+//! body runs in an env tier of its own, as a light routine call's does.
 //!
 //! The call itself is checked too ([`Interpreter::try_call_closure_light`]):
 //! the arguments must bind as the light binds (`closure_light_bind`,
@@ -83,7 +87,8 @@ impl Interpreter {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
         let bind = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
-        let base = self.bind_closure_light(bind, args.len(), |_, i| args[i].clone())?;
+        let base =
+            self.bind_closure_light(bind, args.len(), cc.locals.len(), |_, i| args[i].clone())?;
         Some(self.run_closure_light(data, cc, shape, base, compiled_fns))
     }
 
@@ -184,8 +189,12 @@ impl Interpreter {
             return None;
         }
         let base = match &spread {
-            Some(args) => self.bind_closure_light(bind, args.len(), |_, i| args[i].clone())?,
-            None => self.bind_closure_light(bind, arity, |me, i| me.stack[start + i].clone())?,
+            Some(args) => {
+                self.bind_closure_light(bind, args.len(), cc.locals.len(), |_, i| args[i].clone())?
+            }
+            None => self.bind_closure_light(bind, arity, cc.locals.len(), |me, i| {
+                me.stack[start + i].clone()
+            })?,
         };
         self.stack.truncate(start - 1);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
@@ -269,9 +278,16 @@ impl Interpreter {
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || !data.assumed_positional.is_empty()
             || !data.assumed_named.is_empty()
-            || args.len() != cc.locals.len()
+            || args.len() != shape.params as usize
         {
             return None;
+        }
+        // A declared `my` lives in its slot alone only while nothing in the
+        // process keeps something under its name (`env_free_decl_slot`).
+        for slot in args.len()..cc.locals.len() {
+            if !self.env_free_name_checks(cc, &cc.locals[slot], slot, (false, false)) {
+                return None;
+            }
         }
         for index in shape.upvalues.iter() {
             if !matches!(data.upvalues.get(*index as usize), Some(Some(_))) {
@@ -454,9 +470,10 @@ impl Interpreter {
         &mut self,
         bind: LightBind<'_>,
         arity: usize,
+        num_locals: usize,
         arg_at: impl Fn(&Self, usize) -> Value,
     ) -> Option<crate::runtime::locals::CallerFrame> {
-        let base = self.locals.push_frame(arity);
+        let base = self.locals.push_frame(num_locals);
         for i in 0..arity {
             let arg = arg_at(self, i);
             let val = match bind {
@@ -495,6 +512,20 @@ impl Interpreter {
         self.coherence.pending_rw_writeback_sources.clear();
         self.dispatch.discard_pending_call_arg_sources();
         self.dispatch.call_arg_source_slots.clear();
+
+        // A body with a `my` gets what a light routine call gives its own
+        // (`call_compiled_function_positional_light`): an env tier the
+        // declaration's by-name clears stay in, a readonly scope that journals
+        // the mark it lifts, and store marks apart from the caller's.
+        let declares = shape.declares(cc);
+        let _mark_context_guard =
+            declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
+        let caller_env = declares.then(|| {
+            let frame = crate::env::Env::scoped_child(self.env().clone());
+            std::mem::replace(self.env_mut(), frame)
+        });
+        let _readonly_guard =
+            declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
 
         let saved_line = self.cur_source_line;
         let saved_stack_depth = self.stack.len();
@@ -548,6 +579,7 @@ impl Interpreter {
             Ok(Ok(())) => Ok(Value::NIL),
             Ok(Err(e)) => Err(e),
             Err(payload) => {
+                self.finish_closure_light_env(cc, caller_env);
                 self.finish_closure_light(
                     saved_stack_depth,
                     routine_base,
@@ -559,6 +591,7 @@ impl Interpreter {
                 std::panic::resume_unwind(payload);
             }
         };
+        self.finish_closure_light_env(cc, caller_env);
         self.finish_closure_light(
             saved_stack_depth,
             routine_base,
@@ -589,6 +622,63 @@ impl Interpreter {
             spec_str,
         )) && !self.is_definite_return_spec(spec_str))
         .then_some(spec_str)
+    }
+
+    /// The `WrapVarRef; CaptureVarCell` that ends a light body whose value is
+    /// one of its own `my` scalars (`my $x = $a + $b; $x`): put a fresh cell
+    /// holding the value on the stack, which `CaptureVarCell` passes through.
+    /// The general pair boxes the slot and publishes the cell under the
+    /// variable's name, after asking every by-name table whether the name is
+    /// an alias, a readonly binding or a `Proxy`. Here nothing runs after the
+    /// pair, so neither the slot nor the name is read again, and the checks
+    /// below settle that no table holds the name. An aggregate or an object is
+    /// handed out as itself, not in a cell, so only an inert scalar is served.
+    ///
+    /// `false`, with nothing touched, for anything else.
+    // Cost: O(1) expected (latch loads and hash-set probes).
+    pub(super) fn hand_out_light_tail_scalar(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        name_idx: u32,
+        slot: u32,
+    ) -> bool {
+        let slot = slot as usize;
+        let sym = code.const_sym(name_idx);
+        let Some(Some(shape)) = code.light_closure_shape.get() else {
+            return false;
+        };
+        if ip + 2 != code.ops.len()
+            || slot < shape.params as usize
+            || code.local_sym(slot) != Some(sym)
+            || !self
+                .locals
+                .get(slot)
+                .is_some_and(Value::is_inert_scalar_store_payload)
+            || self.lexicals.readonly_kind_sym(sym).is_some()
+            || !self.env_free_name_checks(code, &code.locals[slot], slot, (false, false))
+        {
+            return false;
+        }
+        let cell = self.stack.pop().unwrap_or(Value::NIL).into_container_ref();
+        // The shape admits untyped declarations only.
+        if let ValueView::ContainerRef(cell) = cell.view() {
+            cell.mark_declared_untyped();
+        }
+        self.stack.push(cell);
+        true
+    }
+
+    /// Drop the env tier a body with a `my` ran in, as `finish_light_env`
+    /// drops a light routine call's: only a runtime-named write is carried on.
+    // Cost: O(1); O(w), w = pending runtime-named writes, when there are any.
+    fn finish_closure_light_env(&mut self, cc: &CompiledCode, caller_env: Option<crate::env::Env>) {
+        let Some(caller_env) = caller_env else {
+            return;
+        };
+        let carried = self.light_runtime_name_writes(|sym| cc.locals_sym.contains(&sym));
+        *self.env_mut() = caller_env;
+        self.restore_light_runtime_name_writes(carried);
     }
 
     fn finish_closure_light(

@@ -156,7 +156,7 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
             }
             ValueView::BigInt(n) => Value::complex(n.to_f64().unwrap_or(0.0), 0.0),
             ValueView::BigRat(n, d) if d != &num_bigint::BigInt::from(0) => {
-                Value::complex(n.to_f64().unwrap_or(0.0) / d.to_f64().unwrap_or(1.0), 0.0)
+                Value::complex(crate::value::bigrat_to_f64(n, d), 0.0)
             }
             _ => value,
         },

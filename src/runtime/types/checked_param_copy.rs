@@ -12,12 +12,59 @@ impl Interpreter {
         predicate_verified: bool,
     ) -> Result<Value, RuntimeError> {
         let value = self.check_and_coerce_param_type(pd, value, None, None, predicate_verified, false)?;
-        Ok(if pd.name.starts_with(['@', '%']) {
-            value.deitemize_for_sigil_bind().into_param_copy(pd.name.chars().next().unwrap())
-        } else {
-            // A `$` copy is a fresh Scalar holding the same Array or Hash,
-            // as in rakudo (#22954).
-            value
-        })
+        self.param_container_copy(&pd.name, value)
+    }
+
+    /// The value the `is copy` parameter `name` owns for the argument `value`: `@x is copy` is `my @x = value` and `%h is copy` is
+    /// `my %h = value`, a fresh mutable Array or Hash of the argument's
+    /// elements whatever Positional or Associative it was (a `Range`, a
+    /// `Seq`, a `Bag`, #23229). A `$` copy is a fresh Scalar holding the same
+    /// Array or Hash, as in rakudo (#22954).
+    // Cost: O(1) for a `$` parameter or an unshared plain container; O(n),
+    // n = elements copied or produced, otherwise. An unbounded `Range` or a
+    // lazy `Seq` stays lazy.
+    pub(crate) fn param_container_copy(
+        &mut self,
+        name: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let sigil = match name.chars().next() {
+            Some(sigil @ ('@' | '%')) => sigil,
+            _ => return Ok(value),
+        };
+        let value = value.deitemize_for_sigil_bind();
+        if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            return Ok(value.into_param_copy(sigil));
+        }
+        if sigil == '%' {
+            return Ok(if crate::runtime::utils::is_quanthash_instance(&value) {
+                crate::runtime::coerce_to_hash(value)
+            } else {
+                value
+            });
+        }
+        if let ValueView::LazyList(list) = value.view() {
+            return if list.preserve_lazy_on_array_assign() {
+                Ok(self.lazy_array_value(&list, name))
+            } else {
+                let list = crate::gc::Gc::clone(&list);
+                Ok(Value::real_array(self.force_lazy_list_vm(&list)?))
+            };
+        }
+        if let ValueView::Seq(body) = value.view() {
+            if let Some(lazy) = self.lazy_array_from_seq(&body)? {
+                return Ok(lazy);
+            }
+            // An endless Seq cannot be read whole.
+            if body.is_lazy() {
+                return Ok(value);
+            }
+            let body = std::sync::Arc::clone(&body);
+            return Ok(Value::real_array(self.reify_seq_body(&body)?));
+        }
+        if let Some(elements) = self.array_assign_decomposed_instance(&value)? {
+            return Ok(elements);
+        }
+        Ok(crate::runtime::coerce_to_array(value))
     }
 }

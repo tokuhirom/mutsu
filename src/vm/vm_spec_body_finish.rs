@@ -9,24 +9,23 @@ use super::vm_spec_ops::IndexFrom;
 use super::*;
 
 impl SpecBody {
-    /// The compiled body of the slot-frame method `def` (declared by `owner`,
-    /// compiled as `cc`) whose slot body is `body`, specialized for the
+    /// The compiled body of the routine `target` (compiled as `cc`) whose
+    /// frame runs `body`, specialized for the
     /// arguments `args` (`compile_once`). A loop whose body does not compile
     /// is left to the frame (it continues the method from the loop op), and
     /// the rest compiles again without it.
     // Cost: O(n * l), n = body ops, l = loops left to the frame (at most
     // `MAX_SPEC_LOOPS`), once per plan.
     pub(super) fn compile(
-        def: &crate::runtime::MethodDef,
+        target: super::vm_spec_target::SpecTarget<'_>,
         cc: &CompiledCode,
         body: &CompiledCode,
-        owner: Symbol,
         args: &[Value],
     ) -> Option<Self> {
         let mut skip: Vec<usize> = Vec::new();
         loop {
             let mut in_loop = None;
-            let compiled = Self::compile_once(def, (cc, body), owner, args, (&skip, &mut in_loop));
+            let compiled = Self::compile_once(target, (cc, body), args, (&skip, &mut in_loop));
             match in_loop {
                 Some(at) if compiled.is_none() && skip.len() < MAX_SPEC_LOOPS => skip.push(at),
                 _ => return compiled,
@@ -108,6 +107,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
             s,
             SOp::Call { .. }
                 | SOp::CallValue { .. }
+                | SOp::CallSub { .. }
                 | SOp::CallAttrCode { .. }
                 | SOp::New { .. }
                 | SOp::AttrPush(_)

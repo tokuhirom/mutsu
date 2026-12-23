@@ -7,7 +7,8 @@ use super::vm_spec_body_make::MakeScope;
 use super::vm_spec_body_shape::local_index;
 use super::*;
 
-/// Whether named parameter `idx` of `def` can be bound at the run's entry
+/// Whether parameter `idx` of `def`, a named one or a positional
+/// `@x is copy`, can be bound at the run's entry
 /// into a local of the run's own (`spec_seed_param`): one the frame's fast
 /// binder binds without a container of the caller, an attribute or code. The
 /// run's argument gate (`lean_args_ok`) has admitted the arguments by then.
@@ -16,6 +17,9 @@ pub(super) fn spec_seed_ok(def: &crate::runtime::MethodDef, idx: usize) -> bool 
     let Some(pd) = def.param_defs.get(idx) else {
         return false;
     };
+    if crate::opcode::FastParamCheck::is_copied_array(pd) {
+        return true;
+    }
     let alias = crate::vm::named_alias_inner(pd).is_some();
     pd.named
         && !pd.slurpy
@@ -84,7 +88,7 @@ fn values_chain(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> bool {
     }
 }
 
-/// The `SetLocalDecl` slot of a `my %h = k => v, ...` whose list of Pairs
+/// The `SetLocalDecl` slot of a `my %h = k => v, ...` (or `= k => v`) whose list of Pairs
 /// body op `at` is part of, and the number of Pairs.
 // Cost: O(d), d = ops up to the declaration's store.
 fn pair_list_decl(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
@@ -96,6 +100,15 @@ fn pair_list_decl(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
             | OpCode::WrapVarRef { .. }
             | OpCode::LexImportInfix { .. }
             | OpCode::MakePair => j += 1,
+            // `my %h = :$x`: the one Pair itself.
+            OpCode::SetLocalDecl {
+                slot,
+                typechecked: false,
+                ..
+            } if j > at || matches!(body.ops.get(at.checked_sub(1)?), Some(OpCode::MakePair)) => {
+                return matches!(body.ops.get(j.checked_sub(1)?), Some(OpCode::MakePair))
+                    .then_some((*slot, 1));
+            }
             OpCode::MakeArray(n) => {
                 return match body.ops.get(j + 1)? {
                     OpCode::SetLocalDecl {
@@ -199,6 +212,37 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
                 2,
             )
         }
+        OpCode::LexImportCall { chain_idx } => {
+            let Some(OpCode::GetBareWord(name)) = body.ops.get(at + 1) else {
+                return None;
+            };
+            let (chain, name) = (*chain_idx, *name);
+            (SOp::ImportWord { chain, name }, 2)
+        }
+        // `|%h<k>`: the slip reads the entry through any container, so the
+        // value serves where a method's receiver would need the cell.
+        OpCode::IndexInvocantRef {
+            is_positional: false,
+            vivify: false,
+            cell: false,
+            ..
+        } if matches!(
+            (body.ops.get(at + 1), body.ops.get(at + 2)),
+            (Some(OpCode::MakeSlip), _)
+                | (
+                    Some(OpCode::LexImportBuiltinOp { .. }),
+                    Some(OpCode::MakeSlip)
+                )
+        ) =>
+        {
+            (SOp::IndexKey, 1)
+        }
+        OpCode::SetLocalDecl { .. } => {
+            let (h, n) = pair_list_decl(body, at)?;
+            let k = hash_local(&h)?;
+            let n = u8::try_from(n).ok()?;
+            (SOp::HashDeclList { k, n }, 1)
+        }
         OpCode::SetLocalRaw(slot) if sc.declared.contains(slot) => {
             (SOp::TempSet(local_index(sc.declared, *slot)?), 1)
         }
@@ -245,6 +289,44 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
         } => (SOp::HashRowStore(hash_local(slot)?), 1),
         _ => return None,
     })
+}
+
+/// Whether a body may store into scalar parameter `idx` (`SOp::SeedSet`): an
+/// `is copy` one whose type, if any, its plan checks.
+// Cost: O(t), t = traits.
+pub(super) fn seed_store_ok(def: &crate::runtime::MethodDef, idx: usize) -> bool {
+    def.param_defs.get(idx).is_some_and(|pd| {
+        !pd.name.starts_with('@')
+            && pd.traits.iter().any(|t| t == "copy")
+            && (pd.type_constraint.is_none() || def.named_fast(idx).is_some())
+    }) && spec_seed_ok(def, idx)
+}
+
+/// The slot `@x = |e` refills when its `MakeSlip` is body op `at`.
+// Cost: O(1).
+pub(super) fn slip_refill_slot(body: &CompiledCode, at: usize) -> Option<u32> {
+    match body.ops.get(at..at + 3)? {
+        [
+            OpCode::MakeSlip,
+            OpCode::CheckReadOnly(_),
+            OpCode::SetLocal(slot),
+        ] if body
+            .locals
+            .get(*slot as usize)
+            .is_some_and(|n| n.starts_with('@')) =>
+        {
+            Some(*slot)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a compiled loop runs over the `my` `k` itself: a refill of it
+/// inside the loop is the frame's, whose iterator keeps the old elements.
+// Cost: O(n), n = ops.
+pub(super) fn loop_reads_local(ops: &[SOp], k: u8) -> bool {
+    ops.windows(2)
+        .any(|w| matches!(w, [SOp::LocalGet(s), SOp::ForStart { .. }] if *s == k))
 }
 
 /// The slot of a `with` condition's temp that body op `at` first stores.
