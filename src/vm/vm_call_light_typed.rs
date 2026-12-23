@@ -71,11 +71,16 @@ impl Interpreter {
         // A plain `@x`/`%x` positional is bound as the container it is only
         // for an argument the light bind can take as it is
         // (`vm_light_aggregate_params`); any other call keeps the binder.
-        let plan = cf.named_call_plan.as_deref().filter(|_| {
-            cf.aggregate_positional_params == 0
+        // The same holds for a user-typed or coercing parameter
+        // (`vm_call_light_nominal`); a call with out-of-band names asked
+        // before it came here, while the names were still at hand.
+        let plan = cf.named_call_plan.as_deref().filter(|plan| {
+            (cf.aggregate_positional_params == 0
                 || super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
                     cf, args, named_spec,
-                )
+                ))
+                && (named_spec.is_some()
+                    || self.light_nominal_named_args_admitted(cf, plan, args, None))
         });
         let Some(plan) = plan else {
             let pkg_sym = self.current_package_sym();
@@ -332,6 +337,15 @@ impl Interpreter {
                         // The declared constraint, or the `Any` an untyped
                         // routine parameter or an `Any $x` requires (#10878).
                         let failed = match cf.param_defs[i].type_constraint.as_deref() {
+                            // Checked before the frame was opened
+                            // (`light_nominal_named_args_admitted`).
+                            _ if matches!(
+                                cf.param_fast_types.get(i),
+                                Some(crate::opcode::FastParamCheck::Nominal { .. })
+                            ) =>
+                            {
+                                None
+                            }
                             Some(tc) if !self.light_type_check_by_name(&val, tc) => Some(tc),
                             // An untyped `&c` requires a `Callable`, as on the
                             // positional-light path.
@@ -493,7 +507,7 @@ impl Interpreter {
                     }
                 }
             }
-            // A default that reads an earlier positional (`:$target = $n`)
+            // A default that reads an earlier parameter (`:$target = $n`)
             // stands in for a passed value: the same checks then apply.
             let from_earlier: Option<Value> = if found_val.is_none() {
                 npb.fill_from_slot
@@ -597,7 +611,9 @@ impl Interpreter {
                 break 'bind;
             }
             // A fast-typed named parameter (`Bool :$flag`) checks what it was given.
+            // A coercing one was given a value of the target type.
             if npb.typed
+                && !npb.coerces
                 && let Some(tc) = cf.param_defs[i].type_constraint.as_deref()
                 && !self.light_type_check_by_name(&v, tc)
             {
