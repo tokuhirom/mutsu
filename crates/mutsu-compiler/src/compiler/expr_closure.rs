@@ -65,9 +65,21 @@ impl Compiler {
         if !is_block
             && (crate::ast::body_reads_args_array(body) || crate::ast::body_reads_args_hash(body))
             && let Expr::AnonSubParams {
-                params, param_defs, ..
+                mut params,
+                mut param_defs,
+                ..
             } = crate::ast::make_anon_sub(body.to_vec())
         {
+            // A slurpy the code around has declared is read from there.
+            let direct = crate::ast::collect_unattached_placeholders(body);
+            let is_outer = |name: &str| {
+                self.implicit_slurpy_is_declared_outside(name)
+                    || self.lexically_in_method
+                        && name == "%_"
+                        && !direct.iter().any(|ph| ph == "%_")
+            };
+            params.retain(|name| !is_outer(name));
+            param_defs.retain(|pd| !is_outer(&pd.name));
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
             self.compile_expr_anon_sub_params(

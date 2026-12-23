@@ -85,6 +85,8 @@ pub(crate) fn sub_reads_block_var(data: &SubData) -> bool {
         return false;
     };
     cc.reads_routine_magical
+        // The routine `samewith` means is pushed by the call as well.
+        || cc.uses_samewith
         || cc.ops.iter().any(|op| {
         crate::opcode::CompiledCode::op_code_var_read_const_idx(op).is_some_and(|idx| {
             matches!(

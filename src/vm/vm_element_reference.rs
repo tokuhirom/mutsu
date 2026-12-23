@@ -38,6 +38,83 @@ impl Interpreter {
         }
     }
 
+    /// The elements a slice of a container that does not exist yet names
+    /// (`$s<a b>`, `%h<x>[0, 1]` while `$s` / `%h<x>` holds `Any`): one deferred
+    /// element per key, which its first write creates, the container included.
+    /// `None` when `target` is no such container, and for a subscript that
+    /// lists no keys of its own (`*`, a `WhateverCode`, an endless range).
+    // Cost: O(k * p), k = selected elements, p = length of the target's path.
+    pub(crate) fn deferred_slice(
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        let (root, path) = match target.view() {
+            ValueView::ContainerRef(cell) if crate::value::is_container_hole(&cell.load()) => {
+                (crate::value::EntryRoot::Cell(cell.clone()), Vec::new())
+            }
+            ValueView::HashEntryRef { root, path, .. }
+                if crate::value::is_container_hole(&target.hash_entry_read()) =>
+            {
+                (root.clone(), path.clone())
+            }
+            _ => return None,
+        };
+        let keys = match index.view() {
+            ValueView::Array(keys, kind) if !kind.is_itemized() => keys.to_vec(),
+            ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+                if !crate::value::flat::is_infinite_range(index) =>
+            {
+                crate::runtime::utils::value_to_list(index)
+            }
+            _ => return None,
+        };
+        let elements = keys
+            .iter()
+            .map(|key| {
+                let key = key.deref_container();
+                let one_element = match key.view() {
+                    ValueView::Int(_) => !is_positional || index_to_usize(&key).is_some(),
+                    ValueView::Str(_) => !is_positional,
+                    _ => false,
+                };
+                one_element.then(|| {
+                    let mut path = path.clone();
+                    path.push(crate::vm::vm_var_deferred_token::deferred_path_step(
+                        &key,
+                        is_positional,
+                    ));
+                    Value::hash_entry_ref(root.clone(), path)
+                })
+            })
+            .collect::<Option<Vec<Value>>>()?;
+        Some(Value::array(elements).with_bound_slice_flag())
+    }
+
+    /// The container `$bag.AT-KEY(k)` / `$buf.AT-POS(i)` answers where the
+    /// program asked the call for one (`my $x := $bag.AT-KEY("a")`).
+    // Cost: O(1).
+    pub(crate) fn element_reference_call(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        let is_positional = match method {
+            "AT-POS" => true,
+            "AT-KEY" => false,
+            _ => return None,
+        };
+        let [index] = args else {
+            return None;
+        };
+        self.element_reference(target, index, is_positional)
+    }
+
     /// [`Self::element_reference`] of the target and the index on top of the
     /// stack, which it takes when it answers one.
     // Cost: as `element_reference`.
@@ -82,11 +159,14 @@ impl Interpreter {
         }
         let kind = NativeRefKind::of_buf_class(class);
         let len = crate::value::value_buf::buf_len_or_zero(&attributes);
+        let reference = |i: usize| native_pos_ref(target.clone(), i as i64, kind);
+        if matches!(index.view(), ValueView::Whatever) {
+            return Some(Value::array((0..len).map(reference).collect()));
+        }
         let index = self
             .resolve_generic_range_for_assign(index, len)
             .unwrap_or_else(|| index.clone());
         let index = self.resolve_whatever_index_for_target(index, Some(target));
-        let reference = |i: usize| native_pos_ref(target.clone(), i as i64, kind);
         if let Some(i) = index_to_usize(&index) {
             return Some(reference(i));
         }

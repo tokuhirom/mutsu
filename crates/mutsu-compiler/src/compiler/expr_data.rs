@@ -1019,6 +1019,9 @@ impl Compiler {
                 && matches!(target, Expr::ArrayVar(_));
             if !((use_autovivify || raw_receiver) && self.emit_bind_chain_raw_target(target)) {
                 self.compile_expr(target);
+                if is_terminal && saved_raw_list_elem_terminal {
+                    self.emit_attribute_container_target(target);
+                }
             }
             let single_read = self.code.ops.len() == read_at + 1;
             let target_kind = is_positional
@@ -1133,6 +1136,26 @@ impl Compiler {
         self.scalar_bind_autovivify = saved_av;
         self.bind_terminal = saved_terminal;
         self.raw_list_elem_terminal = saved_raw_list_elem;
+    }
+
+    /// The compiled receiver `target` of a subscript whose element is wanted as
+    /// a container: ask for the attribute's own container when `target` reads
+    /// one (`$!h<a b>`, `$obj.h<a>`), so that a write to the element creates the
+    /// collection in an attribute that still holds `Any`.
+    // Cost: O(1).
+    pub(super) fn emit_attribute_container_target(&mut self, target: &Expr) {
+        match target {
+            Expr::Var(name) => {
+                if let Some(attr) = Self::rw_tail_attribute_name(name) {
+                    let idx = self.code.add_constant(Value::str(attr));
+                    self.code.emit(OpCode::AttrContainerRef(idx));
+                }
+            }
+            Expr::MethodCall { .. } if Self::is_accessor_shaped_arg(target) => {
+                self.mark_trailing_method_call_as_accessor_ref();
+            }
+            _ => {}
+        }
     }
 
     /// In a container-producing (bind / `return-rw`) subscript chain, read a

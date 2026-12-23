@@ -88,7 +88,7 @@ impl Compiler {
     /// `{ my &b = { @_[0] = 3 }; b($v); @_ }` the inner block has its own
     /// array, in `{ @_; { @_ }() }` it reads the outer one.
     // Cost: O(1), two name lookups.
-    fn implicit_slurpy_is_declared_outside(&self, name: &str) -> bool {
+    pub(super) fn implicit_slurpy_is_declared_outside(&self, name: &str) -> bool {
         let (own, enclosing) = if name == "@_" {
             (self.implicit_underscore, self.enclosing_underscore_implicit)
         } else {
@@ -135,7 +135,8 @@ impl Compiler {
     /// an enclosing routine or block declares.
     // Cost: O(1).
     pub(super) fn placeholder_is_outer_slurpy(&self, ph: &str) -> bool {
-        self.lexically_in_method && ph == "%_" || self.implicit_slurpy_is_declared_outside(ph)
+        (self.lexically_in_method || self.outer_named_args) && ph == "%_"
+            || self.implicit_slurpy_is_declared_outside(ph)
     }
 
     /// Whether the block of an `if cond { ... }` takes the condition as its
@@ -174,11 +175,13 @@ impl Compiler {
         );
         let method_defs;
         let method_params;
+        let mut has_method_hash = false;
         let (params, param_defs) = if method_literal {
             method_defs = crate::method_signature_shared::effective_method_param_defs(
                 param_defs,
                 self.static_class_hidden,
             );
+            has_method_hash = method_defs.len() > param_defs.len();
             method_params = method_defs
                 .iter()
                 .map(|pd| pd.name.clone())
@@ -350,6 +353,7 @@ impl Compiler {
         }
         let saved_method_context = self.lexically_in_method;
         self.lexically_in_method |= method_literal;
+        self.next_body_has_method_hash = has_method_hash;
         self.next_body_is_pointy = declarator == crate::ast::RoutineDeclarator::PointyBlock;
         let mut compiled = if is_pointy {
             self.compile_closure_body(params, param_defs, body)
