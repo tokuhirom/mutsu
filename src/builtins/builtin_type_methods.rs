@@ -445,7 +445,7 @@ mod tests {
         const NUMERIC_COERCIONS: &[&str] = &[
             "Numeric", "Int", "Num", "Rat", "Bool", "Str", "gist", "raku",
         ];
-        let snapshot = include_str!("rakudo_method_tables.txt");
+        let snapshot = mutsu_core::rakudo_data::METHOD_TABLES;
         for ty in ["Str", "Int", "Num", "Rat", "Complex", "Bool", "Cool"] {
             let names = builtin_type_method_names(ty);
             let rakudo_names: Vec<&str> = snapshot

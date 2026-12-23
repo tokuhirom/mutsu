@@ -6,7 +6,7 @@
 # Every Raku *method* carries an implicit `*%_`, so an adverb the method does
 # not declare cannot change its answer. This script probes that property
 # directly: for every (owner, method, argument-shape) triple derived from
-# `src/builtins/rakudo_method_tables.txt` (the methods Rakudo declares, probed
+# `crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt` (the methods Rakudo declares, probed
 # with zero, one and two arguments) it evaluates
 #
 #     RECEIVER.method(ARGS)          and          RECEIVER.method(ARGS, :qqzz9)
@@ -98,7 +98,7 @@ my $SKIP = set <
 >;
 
 sub rows() {
-    my $path = 'src/builtins/rakudo_method_tables.txt';
+    my $path = 'crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt';
     my @out;
     for $path.IO.lines -> $line {
         my ($kind, $owner, *@names) = $line.split("\t");

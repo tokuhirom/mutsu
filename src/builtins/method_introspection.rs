@@ -27,7 +27,7 @@ use crate::packed_strs::{PackedStrs, keys, packed_strs};
 use rustc_hash::FxHashSet;
 use std::sync::OnceLock;
 
-const SNAPSHOT: &str = include_str!("rakudo_method_tables.txt");
+const SNAPSHOT: &str = mutsu_core::rakudo_data::METHOD_TABLES;
 
 /// One list of the snapshot: its names in order, and the same as a set.
 #[derive(Default)]

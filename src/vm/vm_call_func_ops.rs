@@ -1282,7 +1282,13 @@ impl Interpreter {
         // which a multi name never enters, so a plain sub pays nothing.
         if !skip_name_caches
             && !call_has_slip
-            && self.try_multi_light_call(code, name_idx, arity, compiled_fns, site)?
+            && self.try_multi_light_call(
+                code,
+                code.const_sym(name_idx),
+                arity,
+                compiled_fns,
+                site,
+            )?
         {
             return Ok(());
         }
@@ -2972,66 +2978,14 @@ impl Interpreter {
                     // `nextsame`/`callsame`/`callwith`/`samewith` from the selected
                     // candidate still work because compile_and_call_function_def pushes
                     // the same multi-dispatch + samewith frames the interpreter would.
-                    let fetches_proxy = Self::def_fetches_returned_proxy(&def);
-                    // The winner binds as a multi winner does (the arm above):
-                    // through the positional light bind when its signature and
-                    // these arguments qualify. The call site's own code is at
-                    // hand here, which a sigilless parameter's promotion of a
-                    // caller variable needs; `compile_and_call_function_def`
-                    // has none and so declined every such winner (#15786).
-                    // A proto whose own gate is a function of the argument
-                    // types (no `where`, literal or subset parameter) passed
-                    // this key once and will again, so the winner is recorded
-                    // for the type-keyed multi light call, which then skips
-                    // the proto's signature match as well (#22600).
-                    // A proto whose parameters read a value keeps a gate of
-                    // integer comparisons run per call; any other value-reading
-                    // proto stays on this path.
-                    if let Some(proto) = self.resolve_proto_function_memoized(name)
-                        && let Some(gate) = if !self.def_has_value_dependent_param(&proto) {
-                            Some(None)
-                        } else {
-                            self.proto_gate(&args, &proto, site).map(Some)
-                        }
-                    {
-                        let guard =
-                            Arc::new(crate::runtime::resolution_caches::ProtoGuard { proto, gate });
-                        self.note_multi_light_def_call(
-                            code,
-                            (name, name_sym),
-                            &args,
-                            &def,
-                            Some(guard),
-                            site,
-                        );
-                    }
-                    if !call_has_named
-                        && let Some(result) = self.try_trivial_proto_winner_light(
-                            code,
-                            &def,
-                            name_sym,
-                            &args,
-                            compiled_fns,
-                            site,
-                        )
-                    {
-                        return result;
-                    }
-                    // The binder names a raw / `is rw` parameter's caller
-                    // variable from these, as on the single-sub arm below.
-                    self.dispatch
-                        .set_pending_call_arg_sources_shared(arg_sources.clone());
-                    let result = self.compile_and_call_function_def_named(
+                    self.run_trivial_proto_winner(
+                        code,
+                        (name, name_sym),
                         &def,
-                        args,
+                        (args, arg_sources),
                         compiled_fns,
-                        None,
-                        name_sym,
                         site,
-                    );
-                    self.dispatch.set_pending_call_arg_sources(None);
-                    let result = result?;
-                    loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))
+                    )
                 } else if let Some(e) = proto_failed {
                     // The trivial proto's candidate resolution raised: that is
                     // the call's error, raised once (#20035).
@@ -3565,7 +3519,9 @@ impl Interpreter {
             .filter_map(|param| param.type_constraint.as_deref())
             .peekable();
         let proto_allows_candidate = proto_constraints.peek().is_some()
-            && proto_constraints.all(|constraint| constraint.ends_with(":D"));
+            && proto_constraints.all(|constraint| constraint.ends_with(":D"))
+            // A value the proto refuses is refused, whatever its type says.
+            && !crate::runtime::dispatch_proto_rewrite::proto_constrains_a_value(&proto.param_defs);
         // When the proto lets any candidate through, its match decides only
         // whether a dying check falls through; a signature with no code to
         // run (no `where`, sub-signature, user subset or coercion) cannot

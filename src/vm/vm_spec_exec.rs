@@ -60,18 +60,13 @@ impl Interpreter {
     pub(super) fn run_spec_body(&mut self, run: &SpecRun<'_>, stores: &mut SpecStores) -> RunEnd {
         let spec = run.spec;
         let mut stack = SpecStack::new();
-        // The body's `my` scalars: `Any` until stored, as a fresh `my $x`.
-        let mut locals: [Value; MAX_SPEC_LOCALS] = std::array::from_fn(|i| {
-            if spec.array_locals & (1 << i) != 0 {
-                Value::real_array(Vec::new())
-            } else if spec.hash_locals & (1 << i) != 0 {
-                Value::hash(crate::value::HashData::default())
-            } else if i < usize::from(spec.locals) {
-                Value::package(crate::symbol::wk::any())
-            } else {
-                Value::NIL
-            }
-        });
+        let mut locals = super::vm_spec_stack::SpecLocals::new(spec);
+        for &(k, param) in &spec.seeds {
+            let Some(v) = self.spec_seed_param(run, usize::from(param)) else {
+                return RunEnd::Bail;
+            };
+            locals[usize::from(k)] = v;
+        }
         let mut effected = false;
         let mut lr = LoopRun::new();
         let mut pc = 0usize;
@@ -274,6 +269,14 @@ impl Interpreter {
                 .local_slots
                 .iter()
                 .zip(locals.iter())
+                .enumerate()
+                // The frame binds a scalar parameter itself, to the same
+                // value; an `@` copy the body may have stored into is ours.
+                .filter(|(k, (_, v))| {
+                    v.as_array().is_some()
+                        || !run.spec.seeds.iter().any(|(s, _)| usize::from(*s) == *k)
+                })
+                .map(|(_, slot)| slot)
                 .map(|(slot, v)| (*slot, v.clone()))
                 .collect(),
             drain,
@@ -496,11 +499,21 @@ impl Interpreter {
                 // back itemized from a real `my`: refuse it.
                 // An assignment stores the container's value.
                 let v = stack.peek(0)?.deref_container();
-                if !(v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some()) {
+                if !(v.is_inert_scalar_store_payload()
+                    || v.plain_instance_class().is_some()
+                    || matches!(v.view(), ValueView::Sub(_)))
+                {
                     return None;
                 }
                 stack.pop()?;
                 *locals.get_mut(usize::from(k))? = v;
+            }
+            SOp::TempSet(k) => {
+                let v = stack.peek(0)?;
+                if v.is_container_ref() || v.is_varref() || v.is_proxy_value() {
+                    return None;
+                }
+                *locals.get_mut(usize::from(k))? = stack.pop()?;
             }
             SOp::Decont => {
                 let v = stack.peek(0)?.deref_container();
@@ -623,7 +636,12 @@ impl Interpreter {
                 let [target, index] = stack.top(2)? else {
                     return None;
                 };
-                let v = self.spec_index(target, index, matches!(op, SOp::Index))?;
+                let positional = matches!(op, SOp::Index);
+                let v = match self.spec_index(target, index, positional) {
+                    Some(v) => v,
+                    None if positional => return None,
+                    None => self.spec_index_cell_key(target, index, true)?,
+                };
                 stack.pop()?;
                 stack.set_top(v)?;
             }
@@ -692,6 +710,25 @@ impl Interpreter {
                 *locals.get_mut(usize::from(k))? = v;
             }
             // The frame runs the op.
+            SOp::ValuesChain { at, arity } => {
+                if let Err(e) = self.spec_values_chain(body, stack, (at, arity))? {
+                    return Some(Step::Err(e));
+                }
+            }
+            SOp::ListPair { chain, name } => self.spec_list_pair(body, stack, (chain, name))?,
+            SOp::HashDeclList { k, n } => {
+                let v = self.spec_hash_decl_list(run, stack, (k, n))?;
+                *locals.get_mut(usize::from(k))? = v;
+            }
+            SOp::IndexArgCode(offset) => self.spec_index_arg_code(stack, offset)?,
+            SOp::HashStore(k) => self.spec_hash_store(stack, locals.get(usize::from(k))?)?,
+            SOp::HashRowStore(k) => {
+                let hash = locals.get(usize::from(k))?;
+                self.spec_hash_row_store(run, stack, hash, (stores, effected))?;
+            }
+            SOp::AttrElemStore(idx) => {
+                self.spec_attr_elem_store(run, idx, stack, (stores, effected))?;
+            }
             SOp::Deopt => return None,
             SOp::AttrPush(_) | SOp::AttrPushValue(_) | SOp::AttrClear(_) => {
                 self.spec_attr_array_op(run, op, stack, stores, effected)?;

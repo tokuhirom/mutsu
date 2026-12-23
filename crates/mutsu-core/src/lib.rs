@@ -137,6 +137,8 @@ pub mod profile;
 #[doc(hidden)]
 pub mod rakuast_model;
 #[doc(hidden)]
+pub mod rakudo_data;
+#[doc(hidden)]
 pub mod regex_diagnostics;
 #[doc(hidden)]
 pub mod regex_syntax;
