@@ -6353,8 +6353,9 @@ hash.insert(
                         Some(_) => {
                             let checked = self.typed_leaf_value(&container, val.clone())?;
                             object_step_containers.push(Box::new(container));
-                            current =
-                                &mut **object_step_containers.last_mut().unwrap() as *mut Value;
+                            if let Some(owned) = object_step_containers.last_mut() {
+                                current = &mut **owned as *mut Value;
+                            }
                             checked
                         }
                         None => val.clone(),
