@@ -25,9 +25,11 @@ use super::vm_loop_kernel_types::{ListKind, LoopShape, LoopVar};
 use super::*;
 use crate::opcode::OpCode;
 
-/// Lists shorter than this are not worth a kernel entry: the entry reads and
-/// writes back every carried slot.
-const MIN_LIST_ITEMS: usize = 16;
+/// A list this long compiles the kernel at the loop's first entry. A shorter
+/// one runs a kernel only once its loop has been entered often
+/// (`LOOP_ENTRY_THRESHOLD`): the compilation is what needs repaying, since an
+/// entry costs no more than the general driver's setup.
+const HOT_LIST_ITEMS: usize = 16;
 
 impl Interpreter {
     /// Run the loop at `body_start - 1` over `items` natively, when it is a
@@ -54,8 +56,7 @@ impl Interpreter {
         let Some(slot) = slot else {
             return Ok(None);
         };
-        if items.len() < MIN_LIST_ITEMS
-            || !list_kernel_spec(spec)
+        if !list_kernel_spec(spec)
             || self.async_state.gather_for_loop_resume.is_some()
             || self.async_state.gather_resume_body_ip.is_some()
         {
@@ -107,7 +108,7 @@ impl Interpreter {
                     list,
                     items: str_items,
                 }),
-                true,
+                items.len() >= HOT_LIST_ITEMS,
                 compiled_fns,
             )? {
                 LoopOutcome::Declined => None,
@@ -135,15 +136,18 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<usize>, RuntimeError> {
-        // Another thread could restructure the array under the kernel.
-        if crate::value::container_lock::multi_mutator_threads_live()
+        let ValueView::Array(items, _) = array.view() else {
+            return Ok(None);
+        };
+        // The scan of the region comes last: a short loop pays for it at every
+        // entry. Another thread could restructure the array under the kernel.
+        if !list_kernel_spec(spec)
+            || !items.first().is_some_and(|v| v.as_int().is_some() || v.is_str_value())
+            || crate::value::container_lock::multi_mutator_threads_live()
             || region_may_change_an_array(code, body_start, loop_end)
         {
             return Ok(None);
         }
-        let ValueView::Array(items, _) = array.view() else {
-            return Ok(None);
-        };
         // `items` is a handle on the node, which keeps it alive for the run.
         self.try_list_loop_kernel(code, spec, &items, body_start, loop_end, compiled_fns)
     }
