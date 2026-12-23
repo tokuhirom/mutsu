@@ -50,6 +50,12 @@ impl Interpreter {
         let Some(held) = err.take_refused_element() else {
             return Err(err);
         };
+        // An accessor that is not rw refuses the write-back too, but the program
+        // assigned nothing to it.
+        if site == crate::opcode::compound_store_sites::CompoundStore::WriteBack {
+            self.stack.push(held);
+            return Ok(());
+        }
         Err(match site.step_routine() {
             Some(op) => {
                 crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(op, Some(&held))

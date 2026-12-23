@@ -180,6 +180,16 @@ impl Interpreter {
                         attrs.insert(attr_sym, val);
                     }
                 }
+                // An alias of a native type (`constant T = int64; has T $.i`)
+                // spells its seed as a type name, but a native slot starts at
+                // zero.
+                None if attr.default_is_seed
+                    && let Some(zero) = attr_type_constraint
+                        .as_deref()
+                        .and_then(crate::runtime::methods_object::native_scalar_default) =>
+                {
+                    attrs.insert_seed(attr_sym, zero);
+                }
                 // A seed default already evaluated for this class (see
                 // `NativeCtorPlan::seed_defaults`).
                 None if attr.default_is_seed
@@ -239,15 +249,20 @@ impl Interpreter {
                     // An initializer evaluating to `Nil` resets the Scalar to
                     // its default, as a literal `= Nil` does.
                     let val = if *sigil == '$' && val.is_nil() {
+                        if let Some(c) = attr_type_constraint.as_ref()
+                            && let Some(Err(e)) = self.types.native_store_value(c, &val)
+                        {
+                            eval_error = Some(e);
+                            break;
+                        }
                         self.attr_store_nil_default(cn_resolved, attr_name, '$', val)
                     } else {
                         val
                     };
                     // A non-native default whose value does not match the
                     // attribute's type constraint needs the interpreter — fall
-                    // through. Native-typed attributes are exempt (their default
-                    // is stored without a type check); coercion-typed attributes
-                    // are exempt too (their default is coerced in the final pass).
+                    // through. Native-typed and coercion-typed attributes are
+                    // exempt: the final pass converts their default.
                     if let Some(c) = attr_type_constraint.as_ref()
                         && crate::runtime::methods_object::native_scalar_default(c).is_none()
                         && !crate::runtime::methods_object::is_native_coercion_ctor_constraint(c)
@@ -301,7 +316,8 @@ impl Interpreter {
             return None;
         }
         // Final pass: coerce every coercion-typed `$` attribute (`has Int() $.x`)
-        // through its target type. This uniformly covers a provided value, a
+        // through its target type, and unbox into every native-typed one. This
+        // uniformly covers a provided value, a
         // literal/computed default, and the bare type-object default of an
         // uninitialized attribute (which coerces to itself). The shared
         // `coerce_value_for_constraint` is the exact path the interpreter uses, so
@@ -319,11 +335,16 @@ impl Interpreter {
             let Some(tc) = tc else {
                 continue;
             };
-            if crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc)
+            let native = crate::runtime::methods_object::native_scalar_default(tc).is_some();
+            if (native || crate::runtime::methods_object::is_native_coercion_ctor_constraint(tc))
                 && let Some(val) = attrs.get(attr_sym).cloned()
             {
-                let coerced = self.coerce_value_for_constraint(tc, val);
-                attrs.rewrite(attr_sym, coerced);
+                match self.attr_converted_value(tc, val) {
+                    Ok(converted) => {
+                        attrs.rewrite(attr_sym, converted);
+                    }
+                    Err(e) => return Some(Err(e)),
+                }
             }
         }
         // Tag typed `@`/`%` attributes (`has Int @.nums`) with element-type

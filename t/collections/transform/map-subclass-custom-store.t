@@ -8,7 +8,7 @@ plan 8;
 
 class MyMap is Map { }
 my %vm is MyMap = a => 1;
-my $map = Map.new((a => 1));
+my $map := Map.new((a => 1));
 
 for <push append> -> $method {
     dies-ok { $map."$method"() }, "Map.$method does not exist";

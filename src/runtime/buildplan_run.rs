@@ -187,9 +187,7 @@ impl Interpreter {
             return Ok(crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(value, sigil));
         }
         let value = match self.types.plan_attr_def(task).and_then(|def| def.type_constraint) {
-            Some(tc) if crate::runtime::types::is_coercion_constraint(&tc) => {
-                self.coerce_value_for_constraint(&tc, value)
-            }
+            Some(tc) => self.attr_converted_value(&tc, value)?,
             _ => value,
         };
         let value = self.check_attr_store_type(&task.owner, bare, sigil, value)?;

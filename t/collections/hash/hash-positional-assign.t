@@ -18,6 +18,8 @@ throws-like { %i[0] := 42 }, X::Bind, '%i[0] := 42 cannot bind';
 throws-like { %i[1] := 42 }, X::Bind, '%i[1] := 42 cannot bind';
 
 my $r = { a => 1 };
-throws-like { $r[0] = 42 }, X::Hash::Store::OddNumber, 'same through a scalar holding a hash';
+$r[0] = 42;
+is $r, 42, 'index 0 of a hash in a scalar assigns the scalar';
+$r = { a => 1 };
 $r[0] = b => 2;
-is-deeply $r, { b => 2 }, 'a pair list stored through the scalar replaces the contents';
+is-deeply $r, (b => 2), 'a Pair stored there is the new value of the scalar';

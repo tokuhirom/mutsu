@@ -59,6 +59,18 @@ impl Interpreter {
             )
     }
 
+    /// Whether `name` is only the last segment of the compound name `package`
+    /// was declared by (`localtime` of `class Time::localtime {}`).
+    // Cost: O(n), n = length of the names.
+    fn is_leaf_of_compound_name(&self, package: Symbol, name: &str) -> bool {
+        crate::qualified::unqualified_part(package).as_str() == name
+            && self
+                .types
+                .registry()
+                .compound_declared_types
+                .contains_key(package.as_str())
+    }
+
     /// The value an `EXPORT` hook installed under the CORE term keyword `name`,
     /// if one did — the run-time half of `OpCode::GetShadowableTerm` (#9047).
     ///
@@ -560,16 +572,20 @@ impl Interpreter {
         // A package bound under the name for another reason (a role's sigilless
         // type parameter `\dimension` bound to the enum `Lengths`) is a term,
         // not the type this routine shares its spelling with.
-        let bound_to_other_package = imported_routine
+        // So is a type declared under the short name and imported next to the
+        // routine (`enum Day is export; sub Day is export`): only `&Day` is the
+        // routine then. `Time::localtime`, declared by its full name, is not
+        // called `localtime`.
+        let bound_to_package = imported_routine
             && [self.env().get(name).cloned(), self.term_binding(name)]
                 .into_iter()
                 .flatten()
                 .any(|v| {
                     matches!(v.view(), ValueView::Package(p)
-                        if crate::qualified::unqualified_part(p).as_str() != name && p != crate::sym!("Any"))
+                        if p != crate::sym!("Any") && !self.is_leaf_of_compound_name(p, name))
                 });
         if imported_routine
-            && !bound_to_other_package
+            && !bound_to_package
             && self.has_type(name)
             && (self.has_declared_function(name) || self.has_multi_function(name))
             // A module that exports a type under this name brings the name in
@@ -969,7 +985,7 @@ impl Interpreter {
                 // (a role's sigilless type parameter `\dimension` bound to the
                 // enum `Lengths`) is a term, and the term wins.
                 let named_by_leaf = matches!(v.view(), ValueView::Package(pkg)
-                    if crate::qualified::unqualified_part(pkg).as_str() == name);
+                    if self.is_leaf_of_compound_name(pkg, name));
                 // A package binding can share a short name with an imported
                 // routine (`class Time::localtime` and the exported
                 // `localtime` sub). In term position the callable wins; the

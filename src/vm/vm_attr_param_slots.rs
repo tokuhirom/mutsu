@@ -211,7 +211,11 @@ impl Interpreter {
                 _ if value.is_nil() => true,
                 (_, Some(AttrStoreKind::Nominal)) => self
                     .get_attr_type_constraint(owner.as_str(), bare)
-                    .is_some_and(|tc| self.type_matches_value(&tc, &value)),
+                    .is_some_and(|tc| {
+                        // A sized native type wraps what it stores.
+                        crate::runtime::methods_object::native_scalar_default(&tc).is_none()
+                            && self.type_matches_value(&tc, &value)
+                    }),
                 (_, Some(kind)) => kind.accepts(&value),
                 (_, None) => false,
             };
