@@ -5656,6 +5656,13 @@ impl Compiler {
             // `(@a,)` / `(%h,)`: the item IS the Array/Hash, which is a
             // container but not a `Scalar`, so `$_ = 5` is still refused.
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
+            // `(@a[0, 1],)`, `((1, 2),)`: the item is a List, not the
+            // containers it holds (#23213).
+            Expr::Index { index, .. } => Self::for_index_is_slice(index),
+            Expr::MultiDimIndex { dimensions, .. } => {
+                dimensions.iter().any(Self::multidim_dim_is_slice_syntax)
+            }
+            Expr::ArrayLiteral(_) => true,
             // A `Range` item yields the Range object itself here, and an
             // arithmetic/string operator mints a fresh value whatever its
             // operands are (`for $x + 1, $y { }`), so unlike
