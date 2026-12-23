@@ -30,6 +30,17 @@ impl Interpreter {
         let prefix_global = format!("GLOBAL::{name}/");
         let mut candidates = Vec::new();
         let registry = self.types.routines();
+        // A package's own `proto` starts a family of its own: the candidates
+        // of a `proto` the mainline declares are not part of it. (A mainline
+        // `multi` without one joins a family it imported.)
+        let own_family = exact_local != exact_global
+            && registry
+                .proto_functions
+                .contains_key(&Symbol::intern(&exact_local))
+            && registry
+                .proto_functions
+                .get(&Symbol::intern(&exact_global))
+                .is_some_and(|def| crate::qualified::is_global_package(def.package));
         // Every key scanned has `name`'s base name; the caller materialized
         // its deferred registrations (ADR-21203).
         debug_assert!(
@@ -47,9 +58,9 @@ impl Interpreter {
             // `multi_prefix`), so the key SHAPE itself is `Code.multi`'s
             // source of truth, not how many candidates happened to survive
             // the dedup below.
-            let is_multi_key =
-                key_s.starts_with(&prefix_local) || key_s.starts_with(&prefix_global);
-            if key_s == exact_local || key_s == exact_global || is_multi_key {
+            let is_multi_key = key_s.starts_with(&prefix_local)
+                || (!own_family && key_s.starts_with(&prefix_global));
+            if key_s == exact_local || (!own_family && key_s == exact_global) || is_multi_key {
                 candidates.push((def.clone(), is_multi_key));
             }
         }
