@@ -950,7 +950,7 @@ impl Interpreter {
                         crate::vm::vm_map_kernel::MapKernel::for_callback(code, slot, src.expected_len(), false)
                     });
                 let mut light = (topic_slot.is_none() && !has_next_phaser)
-                    .then(|| vm.light_item_block(&data, arity))
+                    .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
                 let mut i = 0usize;
                 let mut by_last = false;

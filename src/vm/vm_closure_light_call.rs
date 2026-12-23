@@ -569,6 +569,7 @@ impl Interpreter {
         // included (as the positional light call does).
         let frame_caller_code = self.current_code;
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
+        let entry_call_depth = self.call_frames.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if spec_framed {
                 match self.try_closure_spec(data, cc, upvalues, params, compiled_fns, true) {
@@ -608,6 +609,7 @@ impl Interpreter {
             Ok(Ok(())) => Ok(Value::NIL),
             Ok(Err(e)) => Err(e),
             Err(payload) => {
+                self.unwind_call_frames_to(entry_call_depth);
                 self.finish_closure_light_env(cc, caller_env);
                 self.finish_closure_light(
                     saved_stack_depth,

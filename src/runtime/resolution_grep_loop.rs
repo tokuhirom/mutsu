@@ -431,7 +431,7 @@ impl Interpreter {
                 });
                 let mut light = topic_slot
                     .is_none()
-                    .then(|| vm.light_item_block(&data, arity))
+                    .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
                 let mut i = 0usize;
                 let mut stop = false;

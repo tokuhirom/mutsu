@@ -354,7 +354,7 @@ impl Interpreter {
                     )?;
                 }
                 let mut light = (topic_slot.is_none() && rw_param.is_none() && !has_next_phaser)
-                    .then(|| vm.light_item_block(&data, arity))
+                    .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
                 while !by_last && !src.satisfied(result, produced_base) && src.has(i + 1) {
                     if arity > 1 && !src.has(i + arity) {

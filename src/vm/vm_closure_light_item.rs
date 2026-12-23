@@ -25,12 +25,12 @@ pub(crate) struct LightItemBlock {
 
 impl Interpreter {
     /// The block `data` when a loop taking `arity` elements a call may run it
-    /// light.
-    // Cost: O(s), s = the block's top-level statements; the first call for a
-    // body adds the O(n) scan of its n ops.
+    /// light. `loop_code`: the body as the loop compiled it.
+    // Cost: O(s + n), s = the block's top-level statements, n = its ops.
     pub(crate) fn light_item_block(
         &self,
         data: &crate::gc::Gc<SubData>,
+        loop_code: &CompiledCode,
         arity: usize,
     ) -> Option<LightItemBlock> {
         let cc = data.compiled_code.as_ref()?;
@@ -46,6 +46,12 @@ impl Interpreter {
                 .body
                 .iter()
                 .any(|s| matches!(s, crate::ast::Stmt::Phaser { .. }))
+            // A tail subscript hands back the element's container (#16919).
+            // Only the loop's own compile marks one inside a branch.
+            || loop_code
+                .ops
+                .iter()
+                .any(|op| matches!(op, OpCode::IndexTailElem { .. }))
         {
             return None;
         }
