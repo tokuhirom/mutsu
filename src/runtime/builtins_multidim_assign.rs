@@ -765,16 +765,19 @@ impl Interpreter {
 
         // The accessor handed back the attribute's own container: store into
         // it, so every `:=` alias of the attribute sees the write (#10897).
-        if bound_cell.is_none()
-            && method_args.is_empty()
+        if method_args.is_empty()
             && self.store_accessor_element_in_place(
                 &target,
                 &method,
                 &current,
                 &index,
-                &effective_value,
+                bound_cell.as_ref().unwrap_or(&effective_value),
+                bound_cell.is_some(),
             )?
         {
+            if let Some((source, cell)) = source_install {
+                self.set_env_with_main_alias(&source, cell);
+            }
             return Ok(effective_value);
         }
 
