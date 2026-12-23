@@ -559,6 +559,14 @@ impl Interpreter {
                 {
                     arg_for_checks = Some(fetched);
                 }
+                // A reference to a `Buf` element or a QuantHash weight is no
+                // object of its own: every parameter checks what it reads.
+                if let Some(value) = arg_for_checks
+                    .as_ref()
+                    .and_then(crate::vm::vm_element_reference::fetch_element_ref)
+                {
+                    arg_for_checks = Some(value);
+                }
                 // Whether an actual argument was passed for this param (vs. an
                 // unsupplied optional filled with its type object below). It
                 // decides which value a `where` post-constraint is tested

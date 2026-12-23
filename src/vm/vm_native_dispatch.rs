@@ -387,6 +387,10 @@ impl Interpreter {
             if crate::runtime::native_attr_ref::is_native_attr_ref_routine(name) {
                 return self.try_native_attr_ref_routine(name, args);
             }
+            // The same for a QuantHash's weight (`Proxy`, #23213).
+            if let Some(result) = self.try_quanthash_elem_ref_routine(name, args) {
+                return Some(result);
+            }
             // The same for a native lexical reference (`IntLexRef`, #11498).
             if let Some(result) = self.try_native_lex_ref_routine(name, args) {
                 return Some(result);

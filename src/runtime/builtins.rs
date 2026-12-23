@@ -1000,6 +1000,11 @@ impl Interpreter {
             "__mutsu_native_posref_fetch" | "__mutsu_native_posref_store" => self
                 .try_native_pos_ref_routine(name, &args)
                 .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
+            // The FETCH/STORE of a QuantHash's weight (#23213).
+            // Cost: O(1) expected (one entry read or written).
+            "__mutsu_quanthash_elemref_fetch" | "__mutsu_quanthash_elemref_store" => self
+                .try_quanthash_elem_ref_routine(name, &args)
+                .unwrap_or_else(|| Err(RuntimeError::new(format!("Unknown function: {name}")))),
             // The FETCH/STORE of a native attribute reference to a CStruct
             // field (#14744).
             // Cost: O(f) (one layout lookup, one field read or write).

@@ -1,0 +1,186 @@
+//! The containers a subscript of a `Buf` or a mutable QuantHash names (#23213).
+//!
+//! Neither keeps its elements in cells: a `Buf` element is a few bytes, a
+//! `BagHash` weight an entry a zero store removes. Where the program wants the
+//! element's container (a `:=`, a topic, an `is rw` argument, a list item),
+//! rakudo hands out a `UIntPosRef` or a `Proxy`, and so do the producers here:
+//! [`crate::runtime::native_pos_ref`] and
+//! [`crate::runtime::quanthash_elem_ref`]. A plain read keeps the value.
+
+use super::*;
+use crate::runtime::native_pos_ref::{NativeRefKind, native_pos_ref};
+use crate::runtime::quanthash_elem_ref::{is_mutable_quanthash, quanthash_elem_ref};
+use crate::vm::vm_var_multidim_helpers::index_to_usize;
+
+impl Interpreter {
+    /// The container `target[index]` (`target{index}` unless `is_positional`)
+    /// names, or the `List` of those a slice selects. `None` for a receiver
+    /// that is no `Buf` or mutable QuantHash, and for a subscript that names no
+    /// element (a negative position, a Junction), which the plain read answers.
+    // Cost: O(1) for one element, O(k) for a slice, k = its elements.
+    pub(crate) fn element_reference(
+        &mut self,
+        target: &Value,
+        index: &Value,
+        is_positional: bool,
+    ) -> Option<Value> {
+        let held;
+        let target = if target.is_container_ref() {
+            held = target.deref_container();
+            held.descalarize()
+        } else {
+            target.descalarize()
+        };
+        if is_positional {
+            self.buf_element_reference(target, index)
+        } else {
+            quanthash_element_reference(target, index)
+        }
+    }
+
+    /// [`Self::element_reference`] of the target and the index on top of the
+    /// stack, which it takes when it answers one.
+    // Cost: as `element_reference`.
+    pub(crate) fn take_element_reference(&mut self, is_positional: bool) -> Option<Value> {
+        let [.., target, index] = self.stack.as_slice() else {
+            return None;
+        };
+        let (target, index) = (target.clone(), index.clone());
+        let reference = self.element_reference(&target, &index, is_positional)?;
+        self.stack.truncate(self.stack.len() - 2);
+        Some(reference)
+    }
+
+    /// Replace each element reference among the `n` values on top of the stack
+    /// by the value it reads: the items of a list literal.
+    // Cost: O(n).
+    pub(crate) fn fetch_element_refs_on_top(&mut self, n: u32) {
+        let start = self.stack.len().saturating_sub(n as usize);
+        for item in &mut self.stack[start..] {
+            if let Some(value) = fetch_element_ref(item.unwrap_varref()) {
+                *item = value;
+            }
+        }
+    }
+
+    // Cost: O(1) for one element, O(k) for a slice, k = its elements.
+    fn buf_element_reference(&mut self, target: &Value, index: &Value) -> Option<Value> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        let class = class_name.as_str();
+        if !crate::value::buf_class_names::is_buf_like_class(class)
+            || !crate::value::value_buf::has_buf_elems(&attributes)
+            || self.has_user_method(class, "AT-POS")
+        {
+            return None;
+        }
+        let kind = NativeRefKind::of_buf_class(class);
+        let len = crate::value::value_buf::buf_len_or_zero(&attributes);
+        let index = self
+            .resolve_generic_range_for_assign(index, len)
+            .unwrap_or_else(|| index.clone());
+        let index = self.resolve_whatever_index_for_target(index, Some(target));
+        let reference = |i: usize| native_pos_ref(target.clone(), i as i64, kind);
+        if let Some(i) = index_to_usize(&index) {
+            return Some(reference(i));
+        }
+        let positions = match index.view() {
+            ValueView::Array(items, kind) if !kind.is_itemized() => items
+                .iter()
+                .map(index_to_usize)
+                .collect::<Option<Vec<usize>>>()?,
+            // A range selects the elements there are.
+            _ => {
+                let mut positions =
+                    crate::vm::vm_var_assign_typed::slice_indices_from_index(&index)?;
+                positions.retain(|i| *i < len);
+                positions
+            }
+        };
+        Some(Value::array(positions.into_iter().map(reference).collect()))
+    }
+}
+
+/// The value an element reference reads; `None` for anything else, a user's
+/// `Proxy` included.
+// Cost: O(1), O(1) expected for a weight.
+pub(crate) fn fetch_element_ref(value: &Value) -> Option<Value> {
+    if !value.is_proxy_value() {
+        return None;
+    }
+    crate::runtime::native_pos_ref::fetch_native_pos_ref(value)
+        .or_else(|| crate::runtime::quanthash_elem_ref::fetch_quanthash_elem_ref(value))
+}
+
+// Cost: O(1) for one key, O(k) for a slice, k = its keys.
+fn quanthash_element_reference(target: &Value, index: &Value) -> Option<Value> {
+    if !is_mutable_quanthash(target) {
+        return None;
+    }
+    let reference = |key: Value| quanthash_elem_ref(target.clone(), key);
+    let list = |keys: Vec<Value>| Some(Value::array(keys.into_iter().map(reference).collect()));
+    match index.view() {
+        ValueView::Junction { .. } | ValueView::Sub(_) => None,
+        ValueView::Whatever => list(match target.view() {
+            ValueView::Set(set, _) => set.iter().map(|k| set.typed_key(k)).collect(),
+            ValueView::Bag(bag, _) => bag.iter().map(|(k, _)| bag.typed_key(k)).collect(),
+            ValueView::Mix(mix, _) => mix.iter().map(|(k, _)| mix.typed_key(k)).collect(),
+            _ => return None,
+        }),
+        ValueView::Array(keys, kind) if !kind.is_itemized() => list(keys.to_vec()),
+        ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+            if !crate::value::flat::is_infinite_range(index) =>
+        {
+            list(crate::runtime::utils::value_to_list(index))
+        }
+        _ if super::vm_hyper_method_ops::hyper_subscript_index_is_slice(index) => None,
+        _ => Some(reference(index.deref_container())),
+    }
+}
+
+/// The error of `target[i] := v` / `target{k} := v` when `target` keeps its
+/// elements in no container to replace: a `Buf`, or a QuantHash. `None` for
+/// any other target. The user's own `BIND-POS` / `BIND-KEY` is the caller's to
+/// have dispatched first.
+// Cost: O(1).
+pub(crate) fn element_bind_refusal(target: &Value, is_positional: bool) -> Option<RuntimeError> {
+    let target = target.deref_container();
+    let target = target.descalarize();
+    let mut attrs = crate::value::ValueMap::default();
+    if is_positional {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        if !crate::value::buf_class_names::is_buf_like_class(class_name.as_str())
+            || !crate::value::value_buf::has_buf_elems(&attributes)
+        {
+            return None;
+        }
+    } else {
+        if !matches!(
+            target.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        ) {
+            return None;
+        }
+        attrs.insert(
+            "target".to_string(),
+            Value::str(crate::value::what_type_name(target)),
+        );
+    }
+    Some(RuntimeError::typed("X::Bind", attrs))
+}

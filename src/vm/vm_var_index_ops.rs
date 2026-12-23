@@ -378,6 +378,15 @@ impl Interpreter {
             self.stack.push(elem);
             return Ok(());
         }
+        // A `Buf` or a mutable QuantHash has no element cells (#23213). A Pair's
+        // value and a named argument (`raw_list_elem` unset) read the value.
+        if terminal
+            && raw_list_elem
+            && let Some(reference) = self.take_element_reference(is_positional)
+        {
+            self.stack.push(reference);
+            return Ok(());
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
         // A Failure key is read here as on the plain subscript: a block's
@@ -4560,14 +4569,20 @@ fn stash_symbols(target: &Value) -> Option<Value> {
 }
 
 /// The containers a slice of a plain mutable hash by a flat list of keys
-/// selects, the deferred token of each missing one included, or `None` for
-/// any other receiver or subscript.
-// Cost: O(k), k = keys.
+/// selects, the deferred token of each missing one included, or those of all
+/// its values for `*`. `None` for any other receiver or subscript.
+// Cost: O(k), k = keys (all of them for `*`).
 fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
     let ValueView::Hash(map) = hash.view() else {
         return None;
     };
-    if map.key_type.is_some() || hash.is_immutable_map() {
+    if hash.is_immutable_map() {
+        return None;
+    }
+    if matches!(index.view(), ValueView::Whatever) {
+        return hash.hash_element_cells(|_, cell| cell);
+    }
+    if map.key_type.is_some() {
         return None;
     }
     let ValueView::Array(keys, _) = index.view() else {

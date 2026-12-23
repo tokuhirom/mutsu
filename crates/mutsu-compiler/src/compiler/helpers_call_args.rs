@@ -245,6 +245,18 @@ impl Compiler {
         None
     }
 
+    /// Tag the element container a subscript just left on the stack as the
+    /// source of a bind, so the store sees one.
+    // Cost: O(1).
+    fn emit_bind_index_tag(&mut self) {
+        let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
+        let name_idx = self.code.add_constant(Value::str(tmp));
+        self.code.emit(OpCode::WrapVarRef {
+            name_idx,
+            slot: u32::MAX,
+        });
+    }
+
     /// Compile a subscript call argument as the element's container, for the
     /// lvalue chain of a `return-rw` operand (see `rw_return_operand`). This is
     /// the single-dimension twin of the `MultiDimIndexBindRef` argument path
@@ -883,6 +895,11 @@ impl Compiler {
                 ndims: dimensions.len() as u32,
                 is_positional: *is_positional,
             });
+            // `my \x = @a[0; 1]` binds the cell, as the one-dimensional
+            // subscript below does (#23213).
+            if is_bind_target {
+                self.emit_bind_index_tag();
+            }
             return;
         }
         // Inside a `return-rw` operand a single-dimension subscript argument is
@@ -966,12 +983,7 @@ impl Compiler {
             // `IndexArgRef` so a callee that binds the caller's container
             // receives the element's own location (ADR-0059 Slice 3, which
             // retired the copy-in/copy-out `__mutsu_index_rw_arg_*` temps).
-            let tmp = format!("__mutsu_bind_index_ref_{}", self.code.constants.len());
-            let name_idx = self.code.add_constant(Value::str(tmp));
-            self.code.emit(OpCode::WrapVarRef {
-                name_idx,
-                slot: u32::MAX,
-            });
+            self.emit_bind_index_tag();
         } else if is_bind_target
             && let Expr::Var(name) = arg
             && Self::is_package_scalar_name(name)

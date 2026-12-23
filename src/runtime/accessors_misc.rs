@@ -370,6 +370,11 @@ impl Interpreter {
             return;
         }
         match save.elem {
+            // A `Buf` element or a QuantHash weight was saved through its
+            // reference (#23213).
+            Some((reference, _)) if reference.is_proxy_value() => {
+                let _ = self.store_proxy_lvalue(&reference, save.value);
+            }
             Some((container, key)) => {
                 // The element existed when it was saved (or was vivified by the
                 // temporizing assignment), so this write cannot need to grow

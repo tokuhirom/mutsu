@@ -703,6 +703,15 @@ impl Interpreter {
         if let Some(captured_name) = pd.captured_type_name() {
             self.bind_type_capture(captured_name, &value);
         }
+        // A value parameter given a `Buf` element or a QuantHash weight by
+        // reference (a multi call keeps it for the candidate that writes it)
+        // binds what it reads (#23213).
+        if !pd.binds_caller_container()
+            && !pd.is_variadic()
+            && let Some(read) = crate::vm::vm_element_reference::fetch_element_ref(&value)
+        {
+            value = read;
+        }
         // A `Proxy` argument is type-checked by what its FETCH answers
         // (`sub f(Str $s is raw)` accepts a Proxy over a Str). An `is rw` /
         // `is raw` parameter that must keep the caller's Proxy re-binds it from
@@ -3541,6 +3550,7 @@ impl Interpreter {
                         && !pd.traits.iter().any(|t| t == "raw")
                         && ((!arg_is_container_ref
                             && !arg_is_multidim_slice
+                            && !args[positional_idx].is_proxy_value()
                             && arg_source_name.is_none())
                             || arg_is_source_type_object
                             || pd.type_constraint.as_deref().is_some_and(is_coercion_constraint));
@@ -4229,7 +4239,11 @@ impl Interpreter {
                             self.env.insert_sym_noting(readonly_key, Value::TRUE);
                         } else if matches!(
                             value.view(),
-                            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+                            // A Proxy (a `Buf` element or a QuantHash weight,
+                            // #23213) is a container too.
+                            ValueView::ContainerRef(_)
+                                | ValueView::HashEntryRef { .. }
+                                | ValueView::Proxy { .. }
                         ) || is_multidim_slice_cells(&value)
                         {
                             // A multi-dimensional subscript lvalue (`@a[0;1;2]`)
