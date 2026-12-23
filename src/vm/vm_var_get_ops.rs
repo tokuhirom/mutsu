@@ -975,6 +975,8 @@ impl Interpreter {
                 // no-paren listop argument (`ok-time localtime`).
                 if imported_routine
                     && named_by_leaf
+                    // The running package's own type is what its code names.
+                    && self.resolve_type_in_current_package(name).is_none()
                     && let Some(def) = loan_env!(self, resolve_function_with_types(name, &[]))
                         .ok()
                         .flatten()

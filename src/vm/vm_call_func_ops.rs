@@ -153,11 +153,9 @@ impl Interpreter {
     /// does not occlude `Int('42')`; the declaration is reachable only through
     /// the explicitly `&`-sigiled `&Int('42')`.
     ///
-    /// Restricted to the core coercers on purpose: a bareword call to a *user*
-    /// class's name is also a coercion in rakudo (and dies with
-    /// `X::Coerce::Impossible` when the class has no coercion method), but
-    /// mutsu has no such coercion protocol yet, so those names keep resolving
-    /// to whatever routine is declared.
+    /// Any other type sharing its name with a routine is told apart by the
+    /// parser, which compiles `Name(...)` as an invocation of the type object
+    /// (`CallSite::invokes_type`).
     pub(crate) fn name_is_core_type_coercer(name: &str) -> bool {
         matches!(
             name,
