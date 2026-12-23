@@ -135,6 +135,7 @@ impl Interpreter {
                 .and_then(|plan| plan.fill.clone())
             {
                 Some(default) => default,
+                None if let Some(default) = self.omitted_type_default(method_def, idx) => default,
                 None if pd.default.is_some() && method_def.default_prologue(idx) => {
                     outcome = NamedParamBind::DeferredDefault;
                     crate::runtime::types::missing_optional_param_value(pd)

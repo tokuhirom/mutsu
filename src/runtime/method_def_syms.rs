@@ -225,12 +225,12 @@ impl super::MethodDef {
                     .map(|pd| match crate::vm::named_alias_inner(pd) {
                         // An alias's plan is its outer parameter's, as if it
                         // had no inner one (`named_arg_value` reads both names).
-                        Some(_) => NamedFast::of_param(&crate::ast::ParamDef {
+                        Some(_) => NamedFast::of_method_param(&crate::ast::ParamDef {
                             sub_signature: None,
                             named_alias: false,
                             ..pd.clone()
                         }),
-                        None => NamedFast::of_param(pd),
+                        None => NamedFast::of_method_param(pd),
                     })
                     .collect()
             })

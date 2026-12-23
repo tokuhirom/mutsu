@@ -1,0 +1,78 @@
+//! `/`, `div`, `**` and exact-rational `+ - *` in a compiled body of the
+//! specializing tier (ADR-23196 C1), on the plain values the interpreter's
+//! own operators answer without a coercion, a junction or an overflow scope.
+//! A user `infix` keeps every compiled body out (`USER_INFIX_DECLS`).
+
+use super::vm_method_kernel_value::NumCmp;
+use super::vm_spec_ops::DivOp;
+use super::*;
+use crate::builtins::arith::{RatOp, plain_rat_small};
+
+/// `a op b`, or `None` for operands the frame's op has to coerce, widen or
+/// refuse (a zero divisor's Failure belongs to the frame).
+// Cost: O(log min(|n|, |d|)) for a Rat result (its gcd); O(1) otherwise.
+pub(super) fn divide(op: DivOp, a: &Value, b: &Value) -> Option<Value> {
+    match op {
+        DivOp::Div => plain_rat_small(a, b, RatOp::Div).or_else(|| {
+            let (x, y) = float_pair(a, b)?;
+            (y != 0.0).then(|| Value::num(x / y))
+        }),
+        DivOp::IntDiv => {
+            let (x, y) = (a.as_int()?, b.as_int()?);
+            let q = (y != 0).then(|| x.checked_div(y))??;
+            // Floored, as `int_div`.
+            let down = x % y != 0 && (x < 0) != (y < 0);
+            Some(Value::int(q - i64::from(down)))
+        }
+        DivOp::Pow => {
+            if let (Some(x), Some(y)) = (a.as_int(), b.as_int()) {
+                return Some(Value::int(x.checked_pow(u32::try_from(y).ok()?)?));
+            }
+            a.as_num()?;
+            (b.as_int().is_some() || b.as_num().is_some())
+                .then(|| crate::builtins::arith_pow(a.clone(), b.clone()))
+        }
+    }
+}
+
+/// `a op b` (`+ - *`) with at least one plain Rat.
+// Cost: O(log min(|n|, |d|)), the gcd.
+pub(super) fn rat_arith(op: u8, a: &Value, b: &Value) -> Option<Value> {
+    let op = match op {
+        b'+' => RatOp::Add,
+        b'-' => RatOp::Sub,
+        b'*' => RatOp::Mul,
+        _ => return None,
+    };
+    plain_rat_small(a, b, op)
+}
+
+/// `a cmp b` with at least one plain Rat, the other a Rat or Int, exactly.
+/// `None` for any other operands, or a Rat with a zero denominator.
+// Cost: O(1).
+pub(super) fn rat_cmp(cmp: NumCmp, a: &Value, b: &Value) -> Option<bool> {
+    let (an, ad, bn, bd) = crate::builtins::arith::plain_rat_pair(a, b)?;
+    if ad <= 0 || bd <= 0 {
+        return None;
+    }
+    let order = (i128::from(an) * i128::from(bd)).cmp(&(i128::from(bn) * i128::from(ad)));
+    Some(match cmp {
+        NumCmp::Eq => order.is_eq(),
+        NumCmp::Ne => order.is_ne(),
+        NumCmp::Lt => order.is_lt(),
+        NumCmp::Le => order.is_le(),
+        NumCmp::Gt => order.is_gt(),
+        NumCmp::Ge => order.is_ge(),
+    })
+}
+
+/// Two numbers of which at least one is a Num, as Nums.
+// Cost: O(1).
+fn float_pair(a: &Value, b: &Value) -> Option<(f64, f64)> {
+    match (a.as_num(), b.as_num()) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (Some(x), None) => Some((x, b.as_int()? as f64)),
+        (None, Some(y)) => Some((a.as_int()? as f64, y)),
+        (None, None) => None,
+    }
+}

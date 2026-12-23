@@ -167,7 +167,8 @@ impl Interpreter {
 
     /// Cost: O(e) callable calls, e = elements, plus whatever each step costs on
     /// its growing accumulator; the builtin `.reduce(&[~])` appends in place,
-    /// O(t) amortized in the result's chars t.
+    /// O(t) amortized in the result's chars t, and `.reduce(&[*])` over plain
+    /// Ints is a balanced product (`int_product`).
     pub(crate) fn reduce_items(
         &mut self,
         callable: Value,
@@ -310,6 +311,15 @@ impl Interpreter {
                     && matches!(callable.view(), ValueView::Routine { name, .. }
                         if name.as_str() == "infix:<~>")
                     && !self.user_infix_override("infix:<~>");
+                // The builtin `&[*]` over plain Ints is their product, as `[*]` is.
+                if step == 1
+                    && matches!(callable.view(), ValueView::Routine { name, .. }
+                        if name.as_str() == "infix:<*>")
+                    && !self.user_infix_override("infix:<*>")
+                    && let Some(product) = crate::builtins::arith::int_product(&items)
+                {
+                    return Ok(product);
+                }
                 let mut acc = items[0].clone();
                 let mut idx = 1usize;
                 let mut out = Ok(());

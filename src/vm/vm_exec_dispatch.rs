@@ -3424,6 +3424,12 @@ impl Interpreter {
             // Cost: O(c), c = the chunk's container-ref capture names (a linear
             // `Vec::contains`), O(1) when it has none.
             OpCode::WrapVarRef { name_idx, slot } => {
+                if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
+                    && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 // The value of a named argument `:$x`: the next op turns the
                 // VarRef into the variable's cell, so no binder reads the
                 // declared type it would otherwise carry (#19399).
