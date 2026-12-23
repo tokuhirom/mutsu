@@ -5372,6 +5372,15 @@ impl Interpreter {
                 self.exec_multi_dim_index_bind_ref_op(*ndims, *is_positional)?;
                 *ip += 1;
             }
+            // Cost: O(1), O(e) for a row of a shaped array, e = its elements.
+            OpCode::ForElementSource(_) => {
+                let element = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack
+                    .push(crate::vm::vm_for_loop_topic_source::element_loop_source(
+                        element,
+                    ));
+                *ip += 1;
+            }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).
             OpCode::HyperSlice(adverb) => {
                 self.exec_hyper_slice_op(*adverb)?;
@@ -5511,6 +5520,11 @@ impl Interpreter {
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
                 let positional = *positional;
                 let index = self.stack.pop().unwrap_or(Value::NIL);
+                let index = if positional {
+                    self.itemized_as_single_subscript(index, true)?
+                } else {
+                    index
+                };
                 // The compiler pushed the container itself below the index, read
                 // the way any other occurrence of that variable is read — a
                 // by-name lookup here missed a `gather` body's captured outer
@@ -5536,6 +5550,11 @@ impl Interpreter {
                     indices.push(self.stack.pop().unwrap_or(Value::NIL));
                 }
                 indices.reverse();
+                for (index, positional) in indices.iter_mut().zip(positionals) {
+                    if *positional {
+                        *index = self.itemized_as_single_subscript(index.clone(), true)?;
+                    }
+                }
 
                 // The root container sits below the indices (see
                 // `TagElementSource`).

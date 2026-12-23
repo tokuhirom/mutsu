@@ -411,6 +411,7 @@ impl OpCode {
             | OpCode::MultiDimIndexAssignNested { .. }
             | OpCode::MultiDimIndexAssignGeneric { .. }
             | OpCode::MultiDimIndexBindRef { .. }
+            | OpCode::ForElementSource(..)
             | OpCode::HyperSlice(..)
             | OpCode::StringConcat(..)
             | OpCode::Last(..)
