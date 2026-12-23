@@ -533,7 +533,12 @@ impl Interpreter {
         block: &Value,
         leaf: &Value,
     ) -> Result<(Value, Value), RuntimeError> {
-        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(leaf.deref_container()));
+        // A leaf that is a variable's own container is handed over as it is.
+        if leaf.is_container_ref() {
+            let res = self.call_sub_value(block.clone(), vec![leaf.clone()])?;
+            return Ok((res.deref_container(), leaf.clone()));
+        }
+        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(leaf.clone()));
         let res = self.call_sub_value(
             block.clone(),
             vec![Value::container_ref(cell.clone())])?;

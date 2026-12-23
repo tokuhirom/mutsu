@@ -643,8 +643,13 @@ impl Compiler {
             target = inner;
         }
         matches!(target, Expr::Var(_) | Expr::BareWord(_))
-            // A literal that mixes variables and values (`($x, 2)`).
+            // A literal that mixes variables and values (`($x, 2)`), or its
+            // elements in another order (`($x, 2).reverse`).
             || matches!(target, Expr::ArrayLiteral(_))
+            || matches!(target, Expr::MethodCall { target, name, args, .. }
+                if args.is_empty()
+                    && matches!(name.as_str(), "reverse" | "kv")
+                    && Self::list_literal_has_bare_items(target))
             // A zero-argument `.values` yields containers for a Hash or an
             // Array but the values themselves for a `Map` or a bare-valued
             // hash (#19839): only the run time knows which it got.

@@ -41,7 +41,27 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
+    MethodRow {
+        owner: "Scalar",
+        name: "dynamic",
+        arity: 0,
+        handler: Handler::Narrow(dynamic),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
 ];
+
+/// `Scalar.dynamic`: only a `$*` variable is dynamic by its name.
+// Cost: O(1).
+fn dynamic(target: &Value, _args: &[Value]) -> Answer {
+    let ValueView::ContainerView(cell) = target.view() else {
+        return None;
+    };
+    let name = cell.descriptor_name().map(|name| name.resolve());
+    Some(Ok(Value::truth(name.is_some_and(|n| {
+        n.trim_start_matches('$').starts_with('*')
+    }))))
+}
 
 /// `Scalar.default`: the `is default` value, else the declared type.
 // Cost: O(1).
