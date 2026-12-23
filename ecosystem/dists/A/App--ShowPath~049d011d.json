@@ -26,22 +26,23 @@
   "dist": "App::ShowPath",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Failed to parse module 'Test::META': Undeclared routine:",
         "nok": 0,
-        "ok": 2,
-        "plan": 2,
-        "secs": 3.2,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 24.35,
+        "secs": 23.29,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -56,7 +57,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "75f23f71",
+    "mutsu_commit": "5643697b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -67,13 +68,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/A/PP/APP_SHOWPATH/bf882c99a69038d5a0cbd4aee40f39d35132c4b5.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 2,
     "baseline_files": 1,
-    "mutsu_assertions": 2,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.2"
 }

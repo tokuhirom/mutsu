@@ -20,22 +20,23 @@
   "dist": "Env::Dotenv",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Failed to parse module 'Test::META': Undeclared routine:",
         "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 0.5,
-        "skip": 1,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.3,
+        "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/Dotenv.rakutest",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 27.19,
+        "secs": 30.91,
         "skip": 1,
         "todo": 0,
         "verdict": "pass"
@@ -50,7 +51,7 @@
     "date": "2026-12-22",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "75f23f71",
+    "mutsu_commit": "5643697b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -61,13 +62,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/E/NV/ENV_DOTENV/0ff0a5baf9bbf822447f64a69c649504a5fb5914.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 1,
     "baseline_files": 1,
-    "mutsu_assertions": 1,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.6"
 }

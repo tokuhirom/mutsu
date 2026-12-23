@@ -35,29 +35,30 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 1.54,
+        "secs": 1.51,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Failed to parse module 'Test::META': Undeclared routine:",
         "nok": 0,
-        "ok": 1,
-        "plan": 1,
-        "secs": 2.24,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/meta.t",
       "raku": {
         "nok": 0,
         "ok": 1,
         "plan": 1,
-        "secs": 20.7,
+        "secs": 18.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -69,10 +70,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-22",
+    "date": "2026-12-23",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "75f23f71",
+    "mutsu_commit": "5643697b",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -83,13 +84,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/R/ET/RETRY/b9546e9fd5082bf744568fa9c0154f4bb322ae96.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 7,
     "baseline_files": 2,
-    "mutsu_assertions": 7,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 6,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.0.5"
 }
