@@ -1841,7 +1841,15 @@ impl Interpreter {
                                 Some(Value::lazy_list(crate::gc::Gc::new(ll.with_list_context())))
                             }
                         }
-                        _ => None,
+                        // An `Array` with a lazy tail or an unbounded Range is
+                        // an Array to `+@a` and a List to `+a` (#23268).
+                        _ => super::slurpy_lazy::lazy_slurpy_part(&single).map(|part| {
+                            if pd.sigilless {
+                                Self::lazy_list_context(part)
+                            } else {
+                                Value::lazy_tailed_array(part)
+                            }
+                        }),
                     }
                 } else {
                     None
@@ -2414,7 +2422,11 @@ impl Interpreter {
                     // prefix. Matches Rakudo's `sub f(*@x){}; f(1..Inf)` → @x lazy.
                     // Only for the plain (non-alias) `*@` case with exactly one
                     // remaining positional argument. (lazy-arrays.md L4)
-                    let single_lazy_value: Option<Value> = if !is_alias_slurpy {
+                    let single_lazy_value: Option<Value> = if !is_alias_slurpy
+                        && !args[positional_idx..]
+                            .iter()
+                            .any(super::slurpy_lazy::is_scalar_held_lazy)
+                    {
                         let rest: Vec<Value> = args[positional_idx..]
                             .iter()
                             .map(|a| unwrap_varref_value(a.clone()))
@@ -2432,9 +2444,11 @@ impl Interpreter {
                                     ))
                                 } else {
                                     // A bare infinite range (`f(1..Inf)` / `f(1..*)`)
-                                    // also stays lazy: convert it to the same
-                                    // reify-on-index lazy array `my @a = 1..*` produces.
-                                    crate::runtime::utils::infinite_range_to_lazy_array(only)
+                                    // also stays lazy, as the reify-on-index array
+                                    // `my @a = 1..*` produces, and so does an
+                                    // `Array` with a lazy tail (#23268).
+                                    super::slurpy_lazy::lazy_slurpy_part(only)
+                                        .map(Value::lazy_tailed_array)
                                 }
                             }
                             _ => None,
@@ -2470,6 +2484,7 @@ impl Interpreter {
                     for arg in &args[positional_idx..] {
                         self.reify_map_grep_seq(arg)?;
                         self.reify_gather_seq(arg)?;
+                        self.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)?;
                     }
                     while positional_idx < args.len() {
                         let raw_arg = args[positional_idx].clone();
@@ -2496,6 +2511,12 @@ impl Interpreter {
                             };
                             let source_index = varref.as_ref().and_then(|(_, _, i)| *i);
                             if !pd.double_slurpy
+                                && let Some(part) =
+                                    super::slurpy_lazy::lazy_slurpy_part(&source_value)
+                            {
+                                lazy_slots.push(items.len());
+                                items.push(part);
+                            } else if !pd.double_slurpy
                                 && let ValueView::Array(arr, kind) = source_value.view()
                                 && !kind.is_itemized()
                             {
@@ -2575,7 +2596,8 @@ impl Interpreter {
                                 | ValueView::RangeExclStart(..)
                                 | ValueView::RangeExclBoth(..)
                                 | ValueView::GenericRange { .. } => true,
-                                ValueView::LazyList(ll) => !ll.is_genuinely_lazy(),
+                                ValueView::LazyList(_)
+                                | ValueView::Array(_, crate::value::ArrayKind::Lazy) => true,
                                 _ => false,
                             }
                         {
@@ -2607,8 +2629,7 @@ impl Interpreter {
                             positional_idx += 1;
                             continue;
                         }
-                        if !is_alias_slurpy
-                            && crate::runtime::types::signature::collect_lazy_slurpy_arg(
+                        if super::slurpy_lazy::collect_lazy_slurpy_arg(
                                 &arg,
                                 &mut items,
                                 &mut lazy_slots,
@@ -2666,7 +2687,13 @@ impl Interpreter {
                     // elements are never container-identical to the caller's.
                     // `*@a is raw` / `is rw` deliberately DO alias, and record
                     // that through `rw_bindings` — leave those items alone.
-                    let slurpy_value = if is_alias_slurpy {
+                    let slurpy_value = if is_alias_slurpy && !lazy_slots.is_empty() {
+                        Self::lazy_list_context(Self::lazy_literal_with_slipped_tail(
+                            items,
+                            &lazy_slots,
+                            false,
+                        ))
+                    } else if is_alias_slurpy {
                         // Rakudo binds a `List` (not an `Array`) for `*@a is raw`.
                         Value::array(items)
                     } else if !lazy_slots.is_empty() {
