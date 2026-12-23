@@ -1,6 +1,6 @@
 # ADR-23197: Subscripts under an imported `postcircumfix` keep their fast paths, and a `CArray` element gets one
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-23)
 - Date: 2026-12-23
 - Issue: [#23197](https://github.com/tokuhirom/mutsu/issues/23197), from the bare-metal measurement
   in [#23053](https://github.com/tokuhirom/mutsu/issues/23053)

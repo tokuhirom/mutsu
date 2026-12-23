@@ -1,6 +1,6 @@
 # ADR-23291: A name-free expression EVAL runs without unit preparation
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-23)
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#23291](https://github.com/tokuhirom/mutsu/issues/23291)
 - **Related**:
