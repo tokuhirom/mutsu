@@ -3,7 +3,7 @@ use Test;
 # `R` keeps the precedence of the operator under it, so a reversed operator is
 # tighter than the comma unless that operator is a list infix (#23345).
 
-plan 24;
+plan 28;
 
 sub pair-of($l, $r) { "$l: $r" }
 sub count(*@a) { @a.elems }
@@ -36,3 +36,9 @@ is-deeply (1, 2 RX~ 3, 4), ('31', '32', '41', '42').Seq, 'RX~';
 is-deeply (1, 2 RX- 3, 4), (2, 1, 3, 2).Seq, 'RX-';
 is-deeply (1, 2 Z~ 3, 4), ('13', '24').Seq, 'Z~ is unchanged';
 is-deeply (1, 2 X- 3, 4), (-2, -3, -1, -2).Seq, 'X- is unchanged';
+
+# `Z` and `X` over a loose operator still take the comma list on the right.
+is-deeply (<a b> X, 1, 2 X, <x y>).elems, 8, 'X, in a chain';
+is-deeply (1, 2 Z, 3, 4), ((1, 3), (2, 4)).Seq, 'Z,';
+is-deeply (1, 0 Zand 3, 4), (3, 0).Seq, 'Zand';
+is-deeply (1, 0 Xor 3, 4), (1, 1, 3, 4).Seq, 'Xor';
