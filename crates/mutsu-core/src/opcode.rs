@@ -12806,7 +12806,7 @@ impl CompiledCode {
                 OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
                     is_eval = matches!(
                         self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name)) if name.as_str() == "EVAL"
+                        Some(ValueView::Str(name)) if compiles_in_caller_scope(name.as_str())
                     );
                     is_eval
                 }
@@ -12870,8 +12870,8 @@ impl CompiledCode {
         }
         // The spellings that name a lexical by string, as opposed to running
         // a stashed body against the live env (see `static_name_lookup`).
-        const NAME_LOOKUP_CONSTANTS: [&str; 6] =
-            ["EVAL", "EVALFILE", "MY", "OUTER", "LEXICAL", "UNIT"];
+        const NAME_LOOKUP_CONSTANTS: [&str; 7] =
+            ["EVAL", "EVALFILE", "AST", "MY", "OUTER", "LEXICAL", "UNIT"];
         // Or'd into a preset value: the compiler presets it for a code that
         // declares a routine naming lexicals by string
         // (`Compiler::note_routines_naming_lexicals`).
@@ -13033,9 +13033,10 @@ impl CompiledCode {
         // pseudo-stash named through a string, an `EVAL` reached from a body
         // this chunk only stashes. A stray literal of the same text costs one
         // chunk its filtered capture, which is conservative, never wrong.
-        const REFLECTIVE_NAMES: [&str; 11] = [
+        const REFLECTIVE_NAMES: [&str; 12] = [
             "EVAL",
             "EVALFILE",
+            "AST",
             "CALLER",
             "CALLERS",
             "OUTER",
@@ -18554,7 +18555,7 @@ impl CompiledCode {
             OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
                 matches!(
                     self.constants.get(*name_idx as usize).map(Value::view),
-                    Some(ValueView::Str(name)) if name.as_str() == "EVAL"
+                    Some(ValueView::Str(name)) if compiles_in_caller_scope(name.as_str())
                 )
             }
             _ => false,
@@ -18563,6 +18564,14 @@ impl CompiledCode {
             .iter()
             .any(|c| c.writes_lexical_by_name())
     }
+}
+
+/// Whether the method `name` compiles its string invocant in the scope of the
+/// call, reading (and, in a `BEGIN`, writing) that scope's lexicals by name:
+/// `$code.EVAL`, `$code.AST`.
+// Cost: O(1).
+pub fn compiles_in_caller_scope(name: &str) -> bool {
+    matches!(name, "EVAL" | "AST")
 }
 
 fn nqp_op_names_lexical(id: u16, binds_only: bool) -> bool {

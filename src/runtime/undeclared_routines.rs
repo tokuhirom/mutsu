@@ -754,6 +754,8 @@ impl Interpreter {
                 && (self.has_type(name)
                     || self.types.has_class(name)
                     || Self::is_builtin_type(name)
+                    || Self::is_pseudo_package_name(name)
+                    || super::eval_name_scans::is_core_class_registered_on_use(name)
                     || super::eval_name_scans::is_core_term(name)))
         {
             return true;

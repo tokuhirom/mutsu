@@ -77,6 +77,8 @@ pub mod compiled_operator;
 #[doc(hidden)]
 pub mod const_pool_stats;
 #[doc(hidden)]
+/// The Raku sources compiled into mutsu: the core library and the deparser.
+pub mod core_library;
 pub mod env;
 #[doc(hidden)]
 pub mod env_capture_view;

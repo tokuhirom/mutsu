@@ -1,5 +1,8 @@
 use Test;
 
+# `.AST` compiles its string in this scope: the variables the quotes name.
+my ($a, $b) = 1, 2;
+
 # ADR-15334 section 3.1 item 7: the same snippets as a file, as an EVAL string
 # and as EVAL of the string's .AST must mean the same thing. Family: word
 # quotes (qw, qqw, qqww, << >>, « », %h«...») and their interpolating forms.

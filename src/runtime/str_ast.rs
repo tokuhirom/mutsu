@@ -66,7 +66,13 @@ impl Interpreter {
         // The end of the compile runs the unit's CHECK phasers and queued
         // check code, which may rewrite the tree `.AST` returns (ADR-18342
         // D6).
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
+        let warnings = crate::parser::take_parse_warnings();
+        let result = result.and_then(|tree| {
+            let tree = tree.to_value();
+            self.check_str_ast_names(&tree)?;
+            self.emit_parse_warnings(warnings);
+            self.run_str_ast_check_phase(tree)
+        });
         let result = result.map(|tree| {
             let tree = crate::rakuast::Item::from(tree);
             let tree = if compunit {
@@ -121,7 +127,13 @@ impl Interpreter {
         });
         drop(parsing);
         crate::parser::clear_parser_lib_paths();
-        let result = result.and_then(|tree| self.run_str_ast_check_phase(tree.to_value()));
+        let warnings = crate::parser::take_parse_warnings();
+        let result = result.and_then(|tree| {
+            let tree = tree.to_value();
+            self.check_str_ast_names(&tree)?;
+            self.emit_parse_warnings(warnings);
+            self.run_str_ast_check_phase(tree)
+        });
         if let Ok(tree) = &result {
             crate::rakuast_model::declared_ahead::record_unit_layout(tree);
         }
@@ -167,10 +179,71 @@ impl Interpreter {
     }
 }
 
+/// Whether a block of the unit `use`s a module. What it imports is lexical to
+/// the block and gone when the parse ends, so the names of such a unit are not
+/// judged (an `EVAL` runs the `use` first and reads what it bound).
+#[derive(Default)]
+struct NestedUse {
+    found: bool,
+    /// How many statement lists below the unit's own the walk is in.
+    depth: usize,
+}
+
+impl<'ast> crate::ast_visit::Visit<'ast> for NestedUse {
+    fn visit_stmts(&mut self, body: &'ast [crate::ast::Stmt]) {
+        self.depth += 1;
+        crate::ast_visit::walk_stmts(self, body);
+        self.depth -= 1;
+    }
+
+    fn visit_stmt(&mut self, stmt: &'ast crate::ast::Stmt) {
+        if let crate::ast::Stmt::Use { module, .. } = stmt {
+            self.found |= self.depth > 0
+                && !crate::runtime::undeclared_routines::module_imports_no_names(module);
+        }
+        if !self.found {
+            crate::ast_visit::walk_stmt(self, stmt);
+        }
+    }
+}
+
 /// What `Str.AST` checks on the parsed unit beyond the frontend's own
 /// checks: a term used before its declaration (ADR-15760 Amendment 1, 1c).
 fn str_ast_unit_check(
     stmts: &[crate::ast::Stmt],
 ) -> Result<(), crate::ast::parse_failure::ParseFailure> {
     crate::runtime::undeclared_routines::check_terms_in_source_order(stmts).map_err(Into::into)
+}
+
+impl Interpreter {
+    /// The CHECK-time errors an `EVAL` of the source of `tree` reports (an
+    /// undeclared routine, variable or type), which `Str.AST` reports too,
+    /// judged against the scope it is called in. A tree that does not lower is
+    /// not judged.
+    // Cost: O(n * l), n = nodes of the tree, l = cost of one registry/env lookup.
+    fn check_str_ast_names(&mut self, tree: &Value) -> Result<(), RuntimeError> {
+        let ValueView::RakuAst(list) = tree.view() else {
+            return Ok(());
+        };
+        // The checks ask about any name: register what was deferred, as an
+        // `EVAL` does.
+        self.materialize_all_pending();
+        // Lowering reads the unit's own `use v6.x`; the caller's revision is
+        // what stays in force.
+        let caller_version = crate::parser::current_language_version();
+        let names = crate::rakuast::frontend::lower_scope(&self.collect_operator_sub_names());
+        let checked = match crate::rakuast::lower(&names, list) {
+            Ok(stmts) => {
+                let mut nested = NestedUse::default();
+                crate::ast_visit::walk_stmts(&mut nested, &stmts);
+                let imports_unseen = nested.found
+                    || crate::runtime::undeclared_routines::imports_follow_use_lib(&stmts)
+                        || crate::unit_source_file::recompiling_unit_declaration();
+                self.check_eval_all(&stmts, imports_unseen)
+            }
+            Err(_) => Ok(()),
+        };
+        crate::parser::set_current_language_version(&caller_version);
+        checked
+    }
 }

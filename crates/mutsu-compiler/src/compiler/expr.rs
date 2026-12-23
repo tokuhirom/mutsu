@@ -64,6 +64,7 @@ impl Compiler {
         } else {
             false
         };
+        self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
         self.compile_expr_inner(expr);
