@@ -1,0 +1,1 @@
+- `is rw` accessors, `.sort`, `.deepmap`, `.reverse` and `.kv` keep the containers of a list's elements: `for $o.x, 3 { ... }` writes `$o.x`, and the bare `3` beside it is refused (#23146).

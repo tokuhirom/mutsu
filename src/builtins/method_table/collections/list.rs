@@ -235,10 +235,19 @@ pub(crate) fn values(target: &Value, _args: &[Value]) -> Result<Value, RuntimeEr
 
 // Cost: O(1); O(1) per key/value pulled.
 pub(crate) fn kv(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::seq_list_gen(
-        crate::value::ListGen::positional(target.clone(), crate::value::PositionalMode::Kv, false),
-        false,
-    ))
+    let pairs =
+        crate::value::ListGen::positional(target.clone(), crate::value::PositionalMode::Kv, false);
+    // A List's bare items have no container for a callback's topic.
+    Ok(
+        if matches!(
+            target.view(),
+            ValueView::Array(_, crate::value::ArrayKind::List)
+        ) {
+            Value::seq_list_gen_bare_values(pairs)
+        } else {
+            Value::seq_list_gen(pairs, false)
+        },
+    )
 }
 
 // Cost: O(1); O(1) per pair pulled.
@@ -486,7 +495,12 @@ pub(crate) fn reverse(target: &Value, _args: &[Value]) -> Option<Result<Value, R
             // the live elements rather than the receiver's element vector.
             let mut reversed = items.as_slice().to_vec();
             reversed.reverse();
-            Some(Ok(Value::seq(reversed)))
+            // A List's bare items have no container for a callback's topic.
+            Some(Ok(if kind == crate::value::ArrayKind::List {
+                Value::seq_bare_values(reversed)
+            } else {
+                Value::seq(reversed)
+            }))
         }
         ValueView::Range(a, b)
         | ValueView::RangeExcl(a, b)

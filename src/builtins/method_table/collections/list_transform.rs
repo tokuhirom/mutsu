@@ -289,6 +289,18 @@ pub(crate) fn sort(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             if crate::runtime::utils::sort_needs_dispatched_cmp(items.iter()) {
                 return None;
             }
+            // A List keeps its variables' containers (`($u, 2).sort[0] = 9`
+            // writes `$u`), ordered by what they held when the sort began.
+            if !kind.is_real_array() && items.iter().any(Value::is_container_ref) {
+                let mut keyed: Vec<(Value, Value)> = items
+                    .iter()
+                    .map(|v| (v.deref_container(), v.clone()))
+                    .collect();
+                keyed.sort_by(|a, b| crate::runtime::compare_values(&a.0, &b.0).cmp(&0));
+                return Some(Ok(Value::seq_element_containers(
+                    keyed.into_iter().map(|(_, item)| item).collect(),
+                )));
+            }
             let mut sorted = if kind == crate::value::ArrayKind::Shaped
                 && items
                     .iter()

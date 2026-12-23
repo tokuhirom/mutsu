@@ -173,6 +173,22 @@ pub(crate) fn bind_loop_topic(
     }
 }
 
+/// Refuse to bind an item without a container to an `is rw` parameter.
+// Cost: O(t), t = traits of the parameter.
+fn check_rw_loop_param(pd: &crate::ast::ParamDef, item: &Value) -> Result<(), RuntimeError> {
+    if item.is_container_ref()
+        || item.is_proxy_value()
+        || pd.name.starts_with(['@', '%', '&'])
+        || !pd.traits.iter().any(|t| t == "rw")
+    {
+        return Ok(());
+    }
+    Err(crate::runtime::utils::parameter_rw_not_container(
+        &crate::runtime::types::param_display_name(pd),
+        item,
+    ))
+}
+
 /// Whether `data`'s inline-loop body is compiled with a local slot for `$_`
 /// (`Compiler::seed_topic_local`): an implicit-topic block (no parameters)
 /// whose body cannot observe its topic's container. Whether the loop then
@@ -853,6 +869,15 @@ impl Interpreter {
                 Some(plan) => plan,
                 None => self.inline_loop_plan(&data, InlineLoopKind::Map, slot),
             };
+            // A List that holds a container holds its other items bare, and an
+            // `is rw` parameter refuses those (#23146). A List without one may
+            // be a slice, whose items mutsu does not hand over as containers.
+            let refuse_bare_rw = slot.immutable_source
+                && data
+                    .param_defs
+                    .iter()
+                    .any(|pd| pd.traits.iter().any(|t| t == "rw"))
+                && src.buf.iter().any(Value::is_container_ref);
             let (code, compiled_fns) = (&plan.code, &plan.fns);
             let declares_routines = crate::compiler::Compiler::stmts_declare_routines(&data.body);
             // Save/restore only temporary bindings introduced by map itself.
@@ -962,6 +987,9 @@ impl Interpreter {
                                 let bound = match data.param_defs.get(assumed_count) {
                                     Some(pd) => {
                                         vm.check_amp_loop_param(pd, &item)?;
+                                        if refuse_bare_rw {
+                                            check_rw_loop_param(pd, &item)?;
+                                        }
                                         vm.itemize_plain_scalar_param(pd, item.clone())
                                     }
                                     None if !p.starts_with(['@', '%', '&', '\\']) => {
@@ -1008,6 +1036,9 @@ impl Interpreter {
                                     let bound = match data.param_defs.get(assumed_count + idx) {
                                         Some(pd) => {
                                             vm.check_amp_loop_param(pd, &item)?;
+                                            if refuse_bare_rw {
+                                                check_rw_loop_param(pd, &item)?;
+                                            }
                                             vm.itemize_plain_scalar_param(pd, item)
                                         }
                                         None if !p.starts_with(['@', '%', '&', '\\']) => {
