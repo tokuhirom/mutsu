@@ -1,6 +1,7 @@
+use lib 't/lib';
 use Test;
 
-plan 13;
+plan 18;
 
 # An operator that takes only instances of a user class leaves the numeric
 # fast tiers on; one that two plain values can reach turns them off. Each
@@ -60,4 +61,17 @@ ok Vec.new(x => 1, y => 2) == Vec.new(x => 1, y => 2), 'comparison of instances'
         @r.unique.join
     ];
     is $r, 'pow', 'a shadowing operator takes plain numbers';
+}
+
+# The same from a module, which registers its routines before its types.
+{
+    use InfixKinds;
+    sub ops($a, $b) { ($a + $b, $a - $b, $a * $b) }
+    ops(10, $_) for ^400;
+    is ops(10, 4).join(' '), '14 6 40', 'imported operators leave plain numbers alone';
+    is ops(2, 1)[1], 'small', 'an imported operator on a subset takes plain numbers';
+    is (InfixKinds::Vec.new(x => 1) + InfixKinds::Vec.new(x => 2)).x, 3, 'an imported operator on a class';
+    class Label does InfixKinds::Tagged { }
+    is Label.new * Label.new, 'tagged', 'an imported operator on a role';
+    is 4 * 5, 20, 'and plain numbers beside it';
 }
