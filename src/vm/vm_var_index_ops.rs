@@ -3906,19 +3906,7 @@ impl Interpreter {
             // parametric throws X::NotParametric. Roles (handled above), built-in
             // container types, and subclasses of them DO accept `[T]`.
             (ValueView::Package(name), _) if self.is_non_parametric_type(name.as_str()) => {
-                let nm = name.resolve();
-                return Err(RuntimeError::typed(
-                    "X::NotParametric",
-                    [
-                        (
-                            "message".to_string(),
-                            Value::str(format!("{} cannot be parameterized", nm)),
-                        ),
-                        ("type".to_string(), Value::package(name)),
-                    ]
-                    .into_iter()
-                    .collect(),
-                ));
+                return Err(crate::vm::vm_type_subscript::not_parametric_error(name));
             }
             // Type parameterization: e.g. Array[Int] or Hash[Int,Str]
             (ValueView::Package(name), _) => {

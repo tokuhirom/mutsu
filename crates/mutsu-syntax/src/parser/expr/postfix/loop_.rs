@@ -2248,11 +2248,18 @@ fn postfix_expr_loop_from<'a>(
                     let ParsedBracketIndex::Single(index) = parsed else {
                         unreachable!()
                     };
+                    let spelling = if came_from_dot
+                        && (matches!(&expr, Expr::BareWord(_)) || expr.is_type_literal())
+                    {
+                        crate::ast::IndexSpelling::DottedBareword
+                    } else {
+                        Default::default()
+                    };
                     expr = Expr::Index {
                         target: Box::new(expr),
                         index: Box::new(index),
                         is_positional: true,
-                        spelling: Default::default(),
+                        spelling,
                     };
                 }
                 ParsedBracketIndex::MultiDim(dimensions) => {

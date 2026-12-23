@@ -604,7 +604,16 @@ impl Compiler {
     }
 
     /// Compile Index expression (`target[index]` or `target{index}`).
-    pub(super) fn compile_expr_index(&mut self, target: &Expr, index: &Expr, is_positional: bool) {
+    /// `may_name_type`: a bareword target may be a type to parameterize
+    /// (`Array[Int]`, not `Array.[0]`).
+    // Cost: O(n), n = nodes of the subscript.
+    pub(super) fn compile_expr_index(
+        &mut self,
+        target: &Expr,
+        index: &Expr,
+        is_positional: bool,
+        may_name_type: bool,
+    ) {
         // Rewritten once here, not by re-entering: the rewrite of a rewrite
         // would drop the inlined levels twice.
         let rewritten_target;
@@ -965,16 +974,7 @@ impl Compiler {
             // type, whose subscript parameterizes it (#19881, #23159). An
             // imported constant (NativeCall's `Pointer`) is bound as a term
             // here, but names what it holds; `my \T` does not.
-            if is_positional
-                && let Expr::BareWord(name) = target
-                && name != "self"
-                && self
-                    .constant_value(name)
-                    .is_none_or(|v| v.package_symbol().is_some())
-                && (self.names_imported_term(name)
-                    || !self.sigilless_locals.contains(name)
-                        && !self.enclosing_sigilless.contains(name))
-            {
+            if is_positional && may_name_type && self.bareword_names_type(target) {
                 // A parenthesized list or a scalar variable is one role type
                 // argument.
                 let grouped = matches!(index, Expr::Var(_))
@@ -997,6 +997,21 @@ impl Compiler {
         }
         self.bind_terminal = saved_terminal;
         self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+    }
+
+    /// Whether `target` is a bareword only the runtime can tell from a type.
+    // Cost: O(1) expected.
+    fn bareword_names_type(&self, target: &Expr) -> bool {
+        let Expr::BareWord(name) = target else {
+            return target.is_type_literal();
+        };
+        name != "self"
+            && self
+                .constant_value(name)
+                .is_none_or(|v| v.package_symbol().is_some())
+            && (self.names_imported_term(name)
+                || !self.sigilless_locals.contains(name)
+                    && !self.enclosing_sigilless.contains(name))
     }
 
     /// Compile the *index* half of a subscript. The index selects which element

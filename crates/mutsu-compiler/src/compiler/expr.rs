@@ -1371,9 +1371,10 @@ impl Compiler {
                 target,
                 index,
                 is_positional,
-                ..
+                spelling,
             } => {
-                self.compile_expr_index(target, index, *is_positional);
+                let names_type = *spelling != crate::ast::IndexSpelling::DottedBareword;
+                self.compile_expr_index(target, index, *is_positional, names_type);
             }
             // Multi-dimensional indexing: @a[$x;$y;$z]
             Expr::MultiDimIndex {

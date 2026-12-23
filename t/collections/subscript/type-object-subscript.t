@@ -2,7 +2,7 @@ use Test;
 
 # rakudo 2026.11 is the reference (#23159).
 
-plan 80;
+plan 87;
 
 sub dies-with($code, $type, $message, $desc = $code) {
     try EVAL $code;
@@ -124,3 +124,11 @@ sub raw-second(\x) { x[1] }
 throws-like { raw-second(Int).sink }, X::OutOfRange, 'which has one item, too';
 my \term = Str;
 is term[0].^name, 'Str', 'a sigilless term is a value';
+
+is Array.[0].^name, 'Array', 'a dotted subscript on a type name reads an element';
+throws-like { Array.[Int] }, Exception, message => /'type object'/, 'and takes no type argument';
+throws-like { Mu.[0] }, X::Multi::NoMatch, 'which Mu does not have';
+throws-like 'Any[0]', X::NotParametric, 'Any cannot be parameterized by an index';
+throws-like 'Any[1..3]', X::NotParametric, 'nor by a range';
+is EVAL(Q<Array.[0]>.AST).^name, 'Array', 'the tree of a dotted subscript reads an element';
+like Q<Array.[0]>.AST.raku, /ApplyPostfix/, 'and is a postfix';

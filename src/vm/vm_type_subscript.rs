@@ -29,6 +29,23 @@ pub(super) fn is_type_object_form(value: &Value) -> bool {
     }
 }
 
+/// `Int[0]`: the type takes no parameters.
+// Cost: O(n), n = chars of the name.
+pub(super) fn not_parametric_error(name: Symbol) -> RuntimeError {
+    RuntimeError::typed(
+        "X::NotParametric",
+        [
+            (
+                "message".to_string(),
+                Value::str(format!("{} cannot be parameterized", name.resolve())),
+            ),
+            ("type".to_string(), Value::package(name)),
+        ]
+        .into_iter()
+        .collect(),
+    )
+}
+
 impl Interpreter {
     /// Stack: `[target, index] -> [target, index]`, or `[(type,), 0]` when
     /// `target` is a type object: the subscript op that follows, whichever
@@ -51,6 +68,9 @@ impl Interpreter {
         let ValueView::Package(name) = target.view() else {
             return Ok(());
         };
+        if name == crate::symbol::wk::any() {
+            return Err(not_parametric_error(name));
+        }
         let index = self.stack.pop().unwrap_or(Value::NIL);
         self.stack.pop();
         let index = if grouped
