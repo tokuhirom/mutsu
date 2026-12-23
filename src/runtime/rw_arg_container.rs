@@ -124,13 +124,16 @@ pub(crate) fn positional_binds_container_at<'a>(
 }
 
 /// Whether a signature takes a named argument by the caller's container: a
-/// named `is rw`/`is raw` parameter, or a bare `|c` capture that forwards it
-/// (#20421). The gate for [`crate::opcode::RWARG_NAMED`].
+/// named `is rw`/`is raw` parameter, a bare `|c` capture that forwards it
+/// (#20421), or a `*%o` whose elements the body may write or pass on (#23305).
+/// The gate for [`crate::opcode::RWARG_NAMED`].
 // Cost: O(q), q = the signature's parameters.
 pub(crate) fn named_binds_container(params: &[crate::ast::ParamDef]) -> bool {
-    params
-        .iter()
-        .any(|p| (p.named && p.binds_caller_container()) || p.is_plain_capture())
+    params.iter().any(|p| {
+        (p.named && p.binds_caller_container())
+            || p.is_plain_capture()
+            || (p.slurpy && p.name.starts_with('%') && (p.elems_exposed || p.elems_slipped))
+    })
 }
 
 impl crate::runtime::type_state::TypeState {

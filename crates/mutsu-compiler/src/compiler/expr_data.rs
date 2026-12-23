@@ -601,7 +601,9 @@ impl Compiler {
                     }
                     if deferred_slips.is_empty() {
                         let operands: Vec<&Expr> = items.iter().collect();
-                        s.reread_late_written_operands(&operands, |s, i| s.compile_expr(&items[i]));
+                        s.reread_late_written_operands(&operands, |s, item, _| {
+                            s.compile_expr(item)
+                        });
                     }
                     s.emit_deferred_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
@@ -634,7 +636,7 @@ impl Compiler {
                 }
                 if deferred_slips.is_empty() {
                     let operands: Vec<&Expr> = elems.iter().collect();
-                    s.reread_late_written_operands(&operands, |s, i| s.compile_expr(&elems[i]));
+                    s.reread_late_written_operands(&operands, |s, elem, _| s.compile_expr(elem));
                 }
                 s.emit_deferred_slips(&deferred_slips);
                 if single_with_trailing_comma {
@@ -678,6 +680,10 @@ impl Compiler {
         // `tail_raw_receiver`); only this subscript's own receiver does.
         let raw_receiver = std::mem::take(&mut self.tail_raw_receiver);
         let is_terminal = use_autovivify && self.bind_terminal;
+        let cells = (is_terminal && is_positional)
+            .then(|| super::list_item_cells::containers_source(target))
+            .flatten();
+        let target = cells.as_ref().unwrap_or(target);
         let lazy_op = if is_terminal {
             OpCode::IndexAutovivifyLazyTerminal {
                 is_positional,

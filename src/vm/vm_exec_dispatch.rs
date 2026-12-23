@@ -3250,6 +3250,14 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::ItemizeArg => {
+                if !self.stack.last().is_some_and(Value::is_container_ref) {
+                    let val = self.stack.pop().unwrap_or(Value::NIL);
+                    self.stack.push(Self::itemize_value(val));
+                }
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::IndexBindValue => {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
                 let value = self.stack.pop().unwrap_or(Value::NIL);

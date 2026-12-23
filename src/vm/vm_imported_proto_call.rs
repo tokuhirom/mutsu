@@ -59,7 +59,7 @@ impl Interpreter {
             e
         };
         if self
-            .try_multi_light_call(code, name_sym, *arity, compiled_fns, &site)
+            .try_multi_light_call((code, true), name_sym, *arity, compiled_fns, &site)
             .map_err(|e| raise(self, e))?
         {
             return Ok(true);

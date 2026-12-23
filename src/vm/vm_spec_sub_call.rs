@@ -4,7 +4,8 @@
 //! `f($x, @a)` compiles to `CallSub`. The callee is the one the call op itself
 //! would take from the name's light-call cache (`light_cache_callee`); a name
 //! with no entry there, or arguments the light bind would hand to the general
-//! path, stop the body before the call, and the frame makes it. The callee
+//! path, stop the body before the call, and the frame makes it. A call with
+//! named arguments, and one of a `multi`, is `vm_spec_sub_named`'s. The callee
 //! runs as the call op runs it: its kernel, its TRIR chunk, or the light call,
 //! which enters the callee's own compiled body.
 //!
@@ -83,6 +84,28 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
                 },
             )
         }
+        // Named arguments out of band; the values are bare.
+        OpCode::CallFuncNamed {
+            name_idx,
+            arity,
+            spec_idx,
+            arg_sources_idx,
+            static_arg_types,
+            ..
+        } => {
+            let spec = body.named_arg_specs.get(*spec_idx as usize)?;
+            if super::vm_call_helpers::stack_args_have_slip(body, *arg_sources_idx)
+                || spec.entries.iter().any(|e| e.readonly)
+                || static_arg_types.owed_arg_consumer()
+                || body.lexical_routine_at(*name_idx).is_some()
+            {
+                return None;
+            }
+            Some(SOp::CallSub {
+                at: u16::try_from(at).ok()?,
+                arity: u8::try_from(*arity).ok()?,
+            })
+        }
         OpCode::WrapVarRef { .. } => {
             let call = consuming_call(body, at)?;
             sub_call_op(body, call)?;
@@ -112,7 +135,7 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::Div
             | OpCode::IntDiv
             | OpCode::Index { .. } => held = held.checked_sub(1).filter(|h| *h > 0)?,
-            OpCode::CallFunc { arity, .. } => {
+            OpCode::CallFunc { arity, .. } | OpCode::CallFuncNamed { arity, .. } => {
                 let arity = *arity as usize;
                 if arity >= held {
                     return Some(ip);
@@ -166,7 +189,12 @@ impl Interpreter {
             return Some(());
         }
         let no_fns = CompiledFns::default();
-        let (cf, ..) = self.spec_sub_callee(run, at, run.fns.unwrap_or(&no_fns))?;
+        let fns = run.fns.unwrap_or(&no_fns);
+        if let Some(OpCode::CallFuncNamed { name_idx, .. }) = run.body.ops.get(usize::from(at)) {
+            let cf = self.named_light_callee(run.body.const_sym(*name_idx), fns)?;
+            return cf.param_defs.iter().all(|pd| !pd.sigilless).then_some(());
+        }
+        let (cf, ..) = self.spec_sub_callee(run, at, fns)?;
         (!cf.has_rw_positional_param && !cf.has_sigilless_positional_param).then_some(())
     }
 
@@ -232,15 +260,7 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
     ) -> Option<Step> {
-        let Some(OpCode::CallFunc {
-            arg_sources_idx,
-            literal_native_args,
-            static_arg_types,
-            ..
-        }) = run.body.ops.get(usize::from(at))
-        else {
-            return None;
-        };
+        let op = run.body.ops.get(usize::from(at))?;
         let n = usize::from(arity);
         // As `spec_call_value`: a parkable task root and a pending writeback
         // need the calling frame.
@@ -254,7 +274,18 @@ impl Interpreter {
         // A method without nested routines has no table, as in its frame.
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
-        let (cf, name, package) = self.spec_sub_callee(run, at, fns)?;
+        let OpCode::CallFunc {
+            arg_sources_idx,
+            literal_native_args,
+            static_arg_types,
+            ..
+        } = op
+        else {
+            return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
+        };
+        let Some((cf, name, package)) = self.spec_sub_callee(run, at, fns) else {
+            return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
+        };
         let args = stack.top(n)?;
         if cf.param_defs.is_empty()
             || cf.has_rw_positional_param
@@ -315,6 +346,16 @@ impl Interpreter {
             }
         };
         self.stack.truncate(base);
+        self.spec_sub_done(done, stack)
+    }
+
+    /// The step after a sub call that ended with `done`.
+    // Cost: O(1).
+    pub(super) fn spec_sub_done(
+        &self,
+        done: Result<Value, RuntimeError>,
+        stack: &mut SpecStack,
+    ) -> Option<Step> {
         match done {
             Ok(v) => stack.push(v)?,
             Err(e) => return Some(Step::Err(e)),

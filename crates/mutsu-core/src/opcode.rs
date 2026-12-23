@@ -2071,6 +2071,9 @@ pub enum OpCode {
     /// item in list context. Emitted when `$` variable values are used inside
     /// `ArrayLiteral` or assigned to `@`/`%` targets.
     Itemize,
+    /// [`OpCode::Itemize`] for a `$.attr` call argument: the accessor's own
+    /// container, handed out when the parameter binds one, stays as it is.
+    ItemizeArg,
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.
@@ -16704,6 +16707,11 @@ pub const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 /// binds the caller's container (#20421). Over-approximating across the
 /// names, as across a `multi`'s candidates.
 pub const RWARG_NAMED: u32 = u32::MAX - 1;
+
+/// The source descriptor of a named argument that holds no container: one the
+/// compiler judged so in a call with other named arguments, or a variable the
+/// call site found bound to a value. No variable name starts with it.
+pub const BARE_NAMED_SOURCE: &str = "!";
 
 /// Out-of-band named-argument spec for a `CallFuncNamed` site: which of the
 /// call's stack values are named-arg values, and under which keys.

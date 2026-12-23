@@ -2194,15 +2194,22 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // type literal even when a same-named `sub` is declared too: the
         // type wins the bare/parenthesised term, and the sub stays
         // reachable as `&name()` (a `CallOn` of `CodeVar`).
-        if args.is_empty()
-            && crate::parser::stmt::simple::is_user_declared_type(&name)
-            && crate::parser::stmt::simple::is_user_declared_sub(&name)
-        {
+        if args.is_empty() && call_names_a_type(&name) {
             return Ok((
                 rest,
                 Expr::Literal(crate::ast::Literal::package(Symbol::intern(&format!(
                     "{name}(Any)"
                 )))),
+            ));
+        }
+        // `Foo(3)` invokes the type `Foo`, whatever routine shares its name.
+        if !args.is_empty() && call_names_a_type(&name) {
+            return Ok((
+                rest,
+                Expr::CallOn {
+                    target: Box::new(type_term(name)),
+                    args,
+                },
             ));
         }
         if let Some(entry) = pseudo_stash_member(&name) {
@@ -2679,6 +2686,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && last.chars().any(|c| c.is_ascii_lowercase())
     }) && !crate::parser::stmt::simple::is_user_declared_sub(&name)
         && !crate::parser::stmt::simple::is_imported_function(&name);
+    // A type's name is a complete term: a routine sharing it is reachable as
+    // `&name` only.
+    if call_names_a_type(&name) {
+        return Ok((rest, type_term(name)));
+    }
     if !is_unshadowed_keyword(&name)
         && !is_declarator_head
         && !is_nullary_term_keyword
@@ -3420,4 +3432,28 @@ fn opens_statement(input: &str) -> bool {
         .chars()
         .last()
         .is_none_or(|c| matches!(c, ';' | '{' | '}'))
+}
+
+/// Whether `name(...)` invokes a type rather than a routine: rakudo reads the
+/// name of a type it knows here as that type, so a `sub` of the same name is
+/// reachable as `&name(...)` only. The coercers the compiler spells as routine
+/// calls (`Int(...)`) keep their `Call`; the VM never gives those to a user's
+/// routine.
+// Cost: O(s + log t), s = open scopes, t = core type names.
+fn call_names_a_type(name: &str) -> bool {
+    use crate::parser::stmt::simple::{is_imported_function, is_user_declared_sub};
+    (is_user_declared_sub(name) || is_imported_function(name))
+        && (crate::parser::stmt::simple::is_user_declared_type(name)
+            || crate::core_type_names::contains(name))
+}
+
+/// The term a type's name reads as when a routine shares the name
+/// ([`call_names_a_type`]). A type of the program is resolved in its scope; a
+/// core type is itself, so the routine cannot answer for the bare word.
+// Cost: O(s), s = open scopes.
+fn type_term(name: String) -> Expr {
+    if crate::parser::stmt::simple::is_user_declared_type(&name) {
+        return Expr::BareWord(name);
+    }
+    Expr::Literal(crate::ast::Literal::package(Symbol::intern(&name)))
 }

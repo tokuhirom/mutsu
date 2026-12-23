@@ -1467,7 +1467,11 @@ impl Interpreter {
                     || self.types.is_subset_type_name(&name)
                     || Self::is_builtin_type(&name))
             {
-                return self.call_function(&name, args);
+                return self.call_function_at(
+                    &name,
+                    args,
+                    &crate::runtime::call_site::CallSite::of_type(),
+                );
             }
         }
 
@@ -1484,7 +1488,11 @@ impl Interpreter {
         {
             let name = enum_type.resolve();
             if !self.types.class_has_method(&name, "CALL-ME") {
-                return self.call_function(&name, args);
+                return self.call_function_at(
+                    &name,
+                    args,
+                    &crate::runtime::call_site::CallSite::of_type(),
+                );
             }
         }
 

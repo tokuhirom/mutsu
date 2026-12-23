@@ -51,8 +51,9 @@ is adverbed(1, :Debug), 'Debug', 'a :Debug adverb is still an adverb';
 
 # ... and even on a native type name, a *longer* adverb starting with `:D`
 # is an adverb, not a smiley.
-sub str($x, *%adv) { %adv.keys.sort.join(',') }
-is str(1, :Deep), 'Deep', ':Deep after a native type name is an adverb, not str:D';
+# `str` names the type here, and a coercion takes no named arguments.
+throws-like { str(1, :Deep) }, X::Coerce::Impossible, message => /'named arguments passed'/,
+    ':Deep after a native type name is an adverb, not str:D';
 
 # Signature position (which always worked) still does.
 sub takes-int(int:D $x) { 'd' }
