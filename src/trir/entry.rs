@@ -17,6 +17,7 @@ use crate::opcode::{CompiledCode, CompiledFns, CompiledFunction};
 use crate::runtime::Interpreter;
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
+use crate::vm::vm_scalar_param_bind::{ScalarParamBind, apply_scalar_param_bind};
 
 /// Where a native `is rw` parameter's result goes when the routine returns.
 #[derive(Clone, Copy)]
@@ -502,7 +503,25 @@ impl Interpreter {
                         }
                     }
                 }
-                self.trir.ol[frame.obase as usize + p.slot as usize] = val.clone();
+                // Leaves have no item flag, and an object of the user type a
+                // parameter names shows none but in its rendering: neither
+                // pays for resolving the bind.
+                let bound = if val.is_scalar_leaf()
+                    || (p.bind == ScalarParamBind::Nominal && val.plain_instance_class().is_some())
+                {
+                    val.clone()
+                } else {
+                    let mode = match (p.bind, &p.check) {
+                        (ScalarParamBind::Nominal, Some(check))
+                            if self.user_type_skips_item_wrap(&check.base) =>
+                        {
+                            ScalarParamBind::Decont
+                        }
+                        (mode, _) => mode,
+                    };
+                    apply_scalar_param_bind(mode, val.clone())
+                };
+                self.trir.ol[frame.obase as usize + p.slot as usize] = bound;
             }
         }
         Some(())

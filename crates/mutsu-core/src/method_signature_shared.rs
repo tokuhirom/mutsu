@@ -69,6 +69,7 @@ pub fn implicit_method_named_slurpy_param() -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),
@@ -124,6 +125,7 @@ fn implicit_method_positional_slurpy_param() -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
+        elems_exposed: Default::default(),
         target: Default::default(),
         spans: Default::default(),
         trait_host: Default::default(),

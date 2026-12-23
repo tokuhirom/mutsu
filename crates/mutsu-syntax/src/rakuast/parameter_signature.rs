@@ -44,6 +44,7 @@ pub(super) fn lower_pointy(
     let (params, mut param_defs) = signature_positional_params(names, node)?;
     let body = lower_block(names, node)?;
     crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     let return_type = match named_child(node, "signature") {
         Ok(signature)
             if signature

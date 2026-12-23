@@ -391,6 +391,15 @@ impl Value {
         )))
     }
 
+    /// Whether this element slot stands for a bare value: it holds the
+    /// read-only cell [`Self::bound_element`] made.
+    // Cost: O(1).
+    pub fn is_immutable_element(&self) -> bool {
+        self.is_container_ref()
+            && matches!(self.view(), ValueView::ContainerRef(cell)
+                if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Immutable))
+    }
+
     /// Construct an itemized `ContainerRef` holder from an existing cell.
     #[inline]
     pub fn container_ref_itemized(cell: Gc<crate::value::ContainerCell>) -> Self {

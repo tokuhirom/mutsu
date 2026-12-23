@@ -450,6 +450,7 @@ impl Compiler {
                 named_spec_idx,
             });
         }
+        self.mark_bare_args_site(args);
     }
 
     /// Compile method call on indexed target with mutating method.
@@ -1099,6 +1100,7 @@ impl Compiler {
             quoted,
             arg_sources_idx,
         });
+        self.mark_bare_args_site(args);
     }
 
     /// Compile dynamic method call: target."$name"(args)
