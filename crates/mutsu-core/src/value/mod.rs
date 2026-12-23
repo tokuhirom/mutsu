@@ -649,6 +649,8 @@ pub use slang_lang_value::SlangUseArgExt;
 mod type_rename_display;
 pub use error_typed::is_nominal_type_object_of;
 pub mod exception_message;
+mod exception_message_core;
+mod exception_message_syntax;
 pub mod flat;
 pub mod frame_fixtures;
 pub mod gist;

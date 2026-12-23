@@ -229,7 +229,7 @@ impl Interpreter {
                 if *sigil == '@' || *sigil == '%' {
                     // Skip container-level type check for @ and % attributes;
                     // element-level checking happens at assignment time.
-                } else if !self.type_matches_value_checked(&constraint, value)?
+                } else if !self.declared_type_accepts(&constraint, value)?
                     && !self.is_container_subclass(&constraint)
                 {
                     // Rakudo raises a typed X::TypeCheck::Assignment here (with
@@ -449,7 +449,7 @@ impl Interpreter {
                         _ => {}
                     }
                     for element in elements {
-                        if !self.type_matches_value_checked(&constraint, &element)? {
+                        if !self.declared_type_accepts(&constraint, &element)? {
                             return Err(self.type_check_element_failure(
                                 &display,
                                 &constraint,

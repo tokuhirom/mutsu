@@ -378,6 +378,9 @@ pub struct TrReturnCheck {
     /// resolves it through [`TrChunk::return_cache`] under this package
     /// (ADR-21102 §2.5).
     pub cached_package: Option<Symbol>,
+    /// The type `spec` names where the routine is declared
+    /// (`CompiledCode::return_written_type`).
+    pub written: Option<String>,
 }
 
 /// The next chunk identity. Wrapping is unreachable in practice (a program

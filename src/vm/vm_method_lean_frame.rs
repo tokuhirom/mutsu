@@ -752,6 +752,11 @@ impl Interpreter {
             .return_type_sym()
             .and_then(|spec| self.method_return_fast(owner_sym, spec));
         let effective = spec.filter(|_| return_fast.is_none());
+        // The caller's scope may name another type so (#23111).
+        let written = effective
+            .zip(cc.return_written_type.as_deref())
+            .and_then(|(spec, written)| self.written_type_spelling(written, spec));
+        let effective = written.as_deref().or(effective);
         self.finalize_method_result_fast(cc, final_result, spec, effective, return_fast)
     }
 }

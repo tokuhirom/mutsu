@@ -2035,7 +2035,7 @@ impl Interpreter {
                     && let Some(constraint) = self.element_store_constraint(decl, &var_name)
                 {
                     for v in &vals {
-                        if !v.is_nil() && !self.type_matches_value_checked(&constraint, v)? {
+                        if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
                             return Err(self.type_check_element_failure(&var_name, &constraint, v));
                         }
                     }
@@ -2372,7 +2372,7 @@ impl Interpreter {
                 // earlier value failure, or vice versa.
                 for (i, key) in keys.iter().enumerate() {
                     if let Some(constraint) = &key_constraint
-                        && !self.type_matches_value_checked(constraint, key)?
+                        && !self.declared_type_accepts(constraint, key)?
                     {
                         return Err(
                             self.typecheck_binding_parameter_failure("key", constraint, key)
@@ -2381,7 +2381,7 @@ impl Interpreter {
                     if let Some(constraint) = &slice_constraint
                         && let Some(value) = vals.get(i)
                         && !value.is_nil()
-                        && !self.type_matches_value_checked(constraint, value)?
+                        && !self.declared_type_accepts(constraint, value)?
                     {
                         return Err(self.type_check_element_failure(&var_name, constraint, value));
                     }
@@ -2647,7 +2647,7 @@ impl Interpreter {
                         );
                     if !matches!(key_type, "" | "Any" | "Mu" | "Str")
                         && !allomorph_ok
-                        && !self.type_matches_value_checked(key_type, &idx)?
+                        && !self.declared_type_accepts(key_type, &idx)?
                     {
                         return Err(self.type_check_binding_failure(key_type, &idx));
                     }
@@ -2661,7 +2661,7 @@ impl Interpreter {
                 if let Some(constraint) = array_elem_constraint
                     && !target_is_quanthash
                     && !val.is_nil()
-                    && !self.type_matches_value_checked(&constraint, &val)?
+                    && !self.declared_type_accepts(&constraint, &val)?
                 {
                     let err = self.type_check_element_failure(&var_name, &constraint, &val);
                     // A single-element store can resume (#14153); a slice
@@ -2711,7 +2711,7 @@ impl Interpreter {
                     && let Some(constraint) = self.element_store_constraint(decl, &var_name)
                 {
                     for v in rhs_values {
-                        if !v.is_nil() && !self.type_matches_value_checked(&constraint, v)? {
+                        if !v.is_nil() && !self.declared_type_accepts(&constraint, v)? {
                             return Err(self.type_check_element_failure(&var_name, &constraint, v));
                         }
                     }
@@ -3859,7 +3859,7 @@ impl Interpreter {
                             loan_env!(self, nominal_type_object_name_for_constraint(&constraint));
                         val = Value::package(Symbol::intern(&nominal));
                     }
-                } else if !self.type_matches_value_checked(&constraint, &val)? {
+                } else if !self.declared_type_accepts(&constraint, &val)? {
                     return Err(self.type_check_assignment_failure(
                         &resolved_name,
                         &constraint,
@@ -4423,7 +4423,7 @@ impl Interpreter {
             } else {
                 Value::hash(ValueMap::default())
             };
-            if !loan_env!(self, type_matches_value(&constraint, &inner_value)) {
+            if !loan_env!(self, declared_type_matches(&constraint, &inner_value)) {
                 return Err(RuntimeError::new(format!(
                     "Type check failed in assignment to {var_name}; expected {constraint} but got {} (autovivification)",
                     if outer_positional { "Array" } else { "Hash" }
@@ -5310,7 +5310,7 @@ impl Interpreter {
         } else {
             Value::hash(ValueMap::default())
         };
-        if loan_env!(self, type_matches_value(&ty, &probe)) {
+        if loan_env!(self, declared_type_matches(&ty, &probe)) {
             return None;
         }
         Some(self.type_check_element_failure(&slot_name, &ty, &probe))
