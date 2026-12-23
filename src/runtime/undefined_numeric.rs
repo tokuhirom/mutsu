@@ -386,6 +386,16 @@ pub(crate) fn builtin_type_object_refusal(type_name: &str, method: &str) -> Opti
     refusal(Kind::of_numeric_type(type_name)?, type_name, method, "")
 }
 
+/// The refusal of `.Num` on the built-in numeric type object `type_name`, which
+/// a `Num(Real)` parameter coerces with. `None` for `Num` itself and a type
+/// that is no `Real`.
+// Cost: O(1).
+pub(crate) fn num_coercion_refusal(type_name: &str) -> Option<RuntimeError> {
+    let kind = Kind::of_numeric_type(type_name)
+        .filter(|kind| !matches!(kind, Kind::Complex | Kind::Numeric))?;
+    conversion_refusal(kind, type_name, "Num").flatten()
+}
+
 /// What `method` answers for the `0` an undefined receiver numified to.
 // Cost: O(1).
 pub(crate) fn answer_for_zero(

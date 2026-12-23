@@ -388,9 +388,10 @@ impl Interpreter {
         for (operand, other) in [(&left, &right), (&right, &left)] {
             if wants_number(other)
                 && let ValueView::Package(name) = operand.view()
-                && Self::type_matches("Real", name.as_str())
+                && let Some(err) =
+                    crate::runtime::undefined_numeric::num_coercion_refusal(name.as_str())
             {
-                self.call_method_with_values(operand.clone(), "Num", Vec::new())?;
+                return Err(err);
             }
         }
         let (left, right) = self.coerce_str_compare_operands(left, right)?;

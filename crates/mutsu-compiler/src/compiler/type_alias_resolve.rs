@@ -158,9 +158,12 @@ impl Compiler {
         let mut renamed = false;
         for piece in tc.split_inclusive(is_separator) {
             let word = piece.trim_end_matches(is_separator);
+            // `C[T]` of a class with its own `^parameterize` is registered as
+            // spelled, so the name being parameterized stays.
+            let parameterized = piece.ends_with('[');
             match self
                 .written_param_type(word)
-                .filter(|n| n.contains('\u{0}'))
+                .filter(|n| !parameterized && n.contains('\u{0}'))
             {
                 Some(registered) => {
                     let (base, _) = crate::value::missing_param::strip_type_smiley(word);

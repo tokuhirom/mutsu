@@ -53,7 +53,7 @@ impl Interpreter {
             return Some(format!("{generic}[{}]{smiley}", args.join(",")));
         }
         // A qualified name is looked up from its package, and has no pin.
-        (!base.contains("::")
+        (!crate::qualified::is_qualified_str(base)
             && self.type_spelling_is_ambiguous(base)
             && self.has_type_direct(base))
         .then(|| format!("CORE::{constraint}"))
