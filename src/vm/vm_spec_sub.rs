@@ -51,6 +51,14 @@ impl SubSpec {
 }
 
 impl SubEntry {
+    /// The body was tried and is outside the tier, or bailed too often.
+    // Cost: O(1).
+    pub(super) fn given_up(&self) -> bool {
+        self.cell
+            .get()
+            .is_some_and(|body| body.is_none_or(|spec| spec.disabled.load(Relaxed)))
+    }
+
     // Cost: O(1).
     pub(super) fn target(&self) -> SpecTarget<'_> {
         SpecTarget {
@@ -125,16 +133,21 @@ pub(super) fn tier_def(params: Arc<Vec<String>>, param_defs: Arc<Vec<ParamDef>>)
     }
 }
 
-/// The signature of `cf` as the tier reads one.
+/// The signature of `cf` with the parameters `param_defs`, named `params`, as
+/// the tier reads one.
 // Cost: O(1), a few `Arc` clones and the return type's name.
-fn sub_def(cf: &CompiledFunction) -> MethodDef {
+pub(super) fn sub_def(
+    cf: &CompiledFunction,
+    params: Arc<Vec<String>>,
+    param_defs: Arc<Vec<ParamDef>>,
+) -> MethodDef {
     MethodDef {
         lexical_package: cf.package_sym(),
         return_type: cf.return_type.clone(),
         compiled_code: Some(cf.code.clone()),
         is_hidden_from_backtrace: cf.is_hidden_from_backtrace,
         source_file: cf.source_file.clone(),
-        ..tier_def(cf.params.clone(), cf.param_defs.clone())
+        ..tier_def(params, param_defs)
     }
 }
 
@@ -178,32 +191,63 @@ impl Interpreter {
         let sub = self.sub_spec_entry(cf);
         let entry = sub.entry.as_ref()?;
         let given = &self.stack[args_base..];
-        if given.len() != cf.param_defs.len() {
+        // A routine with named parameters is the named light bind's
+        // (`vm_spec_sub_named`).
+        if given.len() != cf.param_defs.len() || cf.named_call_plan.is_some() || entry.given_up() {
             return None;
         }
-        let tried = entry.cell.get();
-        if let Some(body) = tried {
-            let spec = body?;
-            if spec.disabled.load(Relaxed) {
-                return None;
-            }
-            if !spec.entry_tuple.iter().zip(given).all(|(kind, arg)| {
+        // Before the arguments are copied out.
+        if let Some(Some(spec)) = entry.cell.get()
+            && !spec.entry_tuple.iter().zip(given).all(|(kind, arg)| {
                 crate::opcode::spec_profile::observed_kind(
                     &super::vm_call_light::arg_binding_value(arg),
                 ) == *kind
-            }) {
-                super::vm_spec_tier::record_tuple_miss();
-                return None;
-            }
-        }
-        if !self.spec_process_gates_ok(&entry.atomic_names) {
+            })
+        {
+            super::vm_spec_tier::record_tuple_miss();
             return None;
         }
         let args: Vec<Value> = given
             .iter()
             .map(|a| super::vm_call_light::arg_binding_value(a).into_owned())
             .collect();
+        let done = self.run_sub_spec(
+            cf,
+            entry,
+            args,
+            (compiled_fns, func_name_sym, value_only_result),
+            resume,
+        )?;
+        self.stack.truncate(args_base);
+        Some(done)
+    }
+
+    /// Run the compiled body of `cf` on `args`, one value a parameter in the
+    /// order of `entry`'s signature. `None`: the frame runs the call, from the
+    /// start or from `resume`.
+    // Cost: O(p + n), p = parameters, n = body ops, plus the calls it makes;
+    // the first run adds the O(n) compile.
+    pub(super) fn run_sub_spec(
+        &mut self,
+        cf: &CompiledFunction,
+        entry: &SubEntry,
+        args: Vec<Value>,
+        (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
+        resume: &mut Option<Box<SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !self.spec_process_gates_ok(&entry.atomic_names) {
+            return None;
+        }
         let spec = entry.compiled(&cf.code, &args, func_name_sym)?;
+        if !spec
+            .entry_tuple
+            .iter()
+            .zip(&args)
+            .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
+        {
+            super::vm_spec_tier::record_tuple_miss();
+            return None;
+        }
         if !spec.args_proved.load(Relaxed) {
             if !self.lean_args_ok(&entry.def, &args) {
                 return None;
@@ -253,7 +297,6 @@ impl Interpreter {
             }
         };
         spec.bail_streak.store(0, Relaxed);
-        self.stack.truncate(args_base);
         Some(done)
     }
 
@@ -261,21 +304,27 @@ impl Interpreter {
     /// generation.
     // Cost: O(1), a hash probe; O(p + l) to make one, p = parameters,
     // l = locals.
-    fn sub_spec_entry(&mut self, cf: &CompiledFunction) -> Arc<SubSpec> {
+    pub(super) fn sub_spec_entry(&mut self, cf: &CompiledFunction) -> Arc<SubSpec> {
         let generation = self.types.registry_write_generation();
         let key = Arc::as_ptr(&cf.code) as usize;
         if let Some(found) = self.caches.spec_subs.get(generation, &key) {
             return found.clone();
         }
+        let def = match cf.named_call_plan.as_deref() {
+            Some(plan) => super::vm_spec_sub_named::positional_twin_def(cf, plan),
+            None => Some(sub_def(cf, cf.params.clone(), cf.param_defs.clone())),
+        };
         let made = Arc::new(SubSpec {
             _code: cf.code.clone(),
-            entry: self.sub_spec_shape_ok(cf).then(|| SubEntry {
-                def: sub_def(cf),
-                package: cf.package_sym(),
-                closure: false,
-                cell: SpecCell::default(),
-                atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
-            }),
+            entry: def
+                .filter(|def| self.sub_spec_shape_ok(cf, &def.param_defs))
+                .map(|def| SubEntry {
+                    def,
+                    package: cf.package_sym(),
+                    closure: false,
+                    cell: SpecCell::default(),
+                    atomic_names: super::vm_method_slot_frame::slot_frame_atomic_names(&cf.code),
+                }),
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
         made
@@ -325,9 +374,9 @@ impl Interpreter {
 
     /// Whether the light frame of `cf` binds and leaves nothing a compiled
     /// body does not reproduce: parameters as a lean method frame binds them,
-    /// no container result, no inner routine to register, no attribute read.
+    /// (`param_defs`, the signature the tier reads), no container result, no inner routine to register, no attribute read.
     // Cost: O(p + l), p = parameters, l = locals.
-    fn sub_spec_shape_ok(&self, cf: &CompiledFunction) -> bool {
+    fn sub_spec_shape_ok(&self, cf: &CompiledFunction, param_defs: &[ParamDef]) -> bool {
         !cf.is_rw
             && !cf.is_raw
             && !cf.is_cached
@@ -340,7 +389,7 @@ impl Interpreter {
             && cf.deprecated_info.is_none()
             && cf.code.is_routine
             && (0..cf.code.locals.len()).all(|i| cf.code.local_attr_key(i).is_none())
-            && cf.param_defs.iter().all(|pd| {
+            && param_defs.iter().all(|pd| {
                 super::vm_method_lean_shapes::lean_param_ok_where(pd, false, true)
                     && !pd.slurpy
                     && !pd.is_invocant

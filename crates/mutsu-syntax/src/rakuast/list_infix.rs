@@ -22,6 +22,49 @@ fn zip_chain_call(args: Vec<Expr>) -> Expr {
     )
 }
 
+/// Whether the metaoperator application `meta` over `op` is a list infix, so
+/// that the comma lists around it are its operands. `Z` and `X` always are;
+/// any other metaoperator keeps the precedence of the operator under it
+/// (`1, 2 R~ 3` is `1, (2 R~ 3)`, `1, 2 RZ 3, 4` is `(1, 2) RZ (3, 4)`).
+// Cost: O(k), k = length of `op`.
+pub(crate) fn is_list_infix_meta(meta: &str, op: &str) -> bool {
+    if matches!(meta, "Z" | "X") {
+        return true;
+    }
+    let mut op = op;
+    loop {
+        if matches!(
+            op,
+            "Z" | "X"
+                | ","
+                | "..."
+                | "...^"
+                | "…"
+                | "…^"
+                | "and"
+                | "or"
+                | "xor"
+                | "andthen"
+                | "orelse"
+                | "notandthen"
+        ) || is_list_infix_func(op)
+        {
+            return true;
+        }
+        match super::meta_infix::nested_meta(op) {
+            Some(("Z" | "X", _)) => return true,
+            Some((_, base)) => op = base,
+            None => return false,
+        }
+    }
+}
+
+/// Whether `expr` is a metaoperator application [`is_list_infix_meta`] accepts.
+// Cost: O(k), k = length of the operator.
+fn is_list_infix_node(expr: &Expr) -> bool {
+    matches!(expr, Expr::MetaOp { meta, op, .. } if is_list_infix_meta(meta, op))
+}
+
 /// Finalize a flat (comma-separated) parenthesized list.
 /// Lifts embedded meta-ops (X/Z), minmax, and handles Whatever-curry.
 pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
@@ -37,7 +80,7 @@ pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
     // If lifting produced a single MetaOp, return it unwrapped
     // (the Z/X meta-op already produces a list result)
     if lifted.len() == 1
-        && (matches!(&lifted[0], Expr::MetaOp { .. })
+        && (is_list_infix_node(&lifted[0])
             || matches!(lifted[0].peel_spelled(), Expr::Call { name, .. } if *name == Symbol::intern("zip")))
     {
         return maybe_curry_xz_metaop(lifted.into_iter().next().unwrap());
@@ -63,7 +106,7 @@ pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
 /// for the sequence operator (`...`). Returns an ordinary comma list untouched
 /// (no top-level meta-op/minmax), so the caller keeps its per-argument handling.
 pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
-    let has_metaop = items.iter().any(|e| matches!(e, Expr::MetaOp { .. }));
+    let has_metaop = items.iter().any(is_list_infix_node);
     if !has_metaop && lift_minmax_in_paren_list(&items).is_none() {
         return items;
     }
@@ -476,7 +519,7 @@ pub fn normalize_chained_zip_meta(expr: Expr) -> Expr {
 }
 
 fn lift_meta_ops_in_paren_list(items: Vec<Expr>) -> Vec<Expr> {
-    let meta_idx = items.iter().position(|e| matches!(e, Expr::MetaOp { .. }));
+    let meta_idx = items.iter().position(is_list_infix_node);
     if let Some(idx) = meta_idx
         && idx > 0
         && let Expr::MetaOp {
