@@ -3,7 +3,7 @@ use Test;
 # Methods that hand out an Array's elements hand out their containers, so a
 # loop over the result writes the Array.
 
-plan 43;
+plan 56;
 
 sub after(&code, **@items) { my @a = @items; code(@a); @a }
 
@@ -78,3 +78,18 @@ is-deeply after({ ++@^a.unique[1] }, 1, 2, 3), [1, 3, 3], 'prefix ++';
 is-deeply after({ @^a.skip(1)[0] += 5 }, 1, 2, 3), [1, 7, 3], '+=';
 is-deeply after({ my $x := @^a.skip(1)[0]; $x = 9 }, 1, 2, 3), [1, 9, 3], ':=';
 is-deeply after({ $_ = 9 for @^a.skip(1)[0, 1] }, 1, 2, 3), [1, 9, 9], 'a loop over a slice';
+
+# A method after one that already answers the containers when asked directly.
+is-deeply after({ .++ for @^a.reverse.head(2) }, 3, 1, 2), [3, 2, 3], 'reverse, head';
+is-deeply after({ .++ for @^a.reverse.tail(2) }, 3, 1, 2), [4, 2, 2], 'reverse, tail';
+is-deeply after({ .++ for @^a.reverse.reverse }, 3, 1, 2), [4, 2, 3], 'reverse, reverse';
+is-deeply after({ .++ for @^a.reverse.map({ $_ }) }, 3, 1, 2), [4, 2, 3], 'reverse, map';
+is-deeply after({ .++ for @^a.reverse.sort }, 3, 1, 2), [4, 2, 3], 'reverse, sort';
+is-deeply after({ .++ for @^a.sort.skip(1) }, 3, 1, 2), [4, 1, 3], 'sort, skip';
+is-deeply after({ .++ for @^a.sort.grep(* > 1) }, 3, 1, 2), [4, 1, 3], 'sort, grep';
+is-deeply after({ .++ for @^a.list.skip(1) }, 3, 1, 2), [3, 2, 3], 'list, skip';
+is-deeply after({ .++ for @^a.list.map({ $_ }) }, 3, 1, 2), [4, 2, 3], 'list, map';
+is-deeply after({ .++ for @^a.eager.rotate(1) }, 3, 1, 2), [4, 2, 3], 'eager, rotate';
+is-deeply after({ .++ for @^a.cache.unique }, 3, 1, 2), [4, 2, 3], 'cache, unique';
+throws-like { my @a = 1, 2; .++ for @a.list.List }, Exception, 'the List of an Array holds values';
+throws-like { my @a = 1, 2; .++ for @a.eager.List }, Exception, 'eager, List';
