@@ -104,9 +104,32 @@ pub fn is_all_quoted_items(content: &str) -> bool {
 
 /// Whether a `«...»` adverb value mentions a variable, and so has to be
 /// interpolated at BEGIN time rather than taken literally. A `«...»` without a
-/// sigil is just `qw`, which the parser canonicalizes itself.
+/// sigil is just `qw`, which the parser canonicalizes itself, and so is a
+/// sigil no name or block follows (`infix:«%»`, `infix:«&&»`).
+// Cost: O(n), n = length of `content`.
 pub fn guillemet_interpolates(content: &str) -> bool {
-    content.contains(['$', '@', '%', '&'])
+    content.char_indices().any(|(at, sigil)| {
+        let mut after = content[at + sigil.len_utf8()..].chars();
+        let next = after.next();
+        let names = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() || c == '_');
+        let opens = matches!(next, Some('(' | '{' | '[' | '<' | ':'));
+        match sigil {
+            '$' => {
+                names(next)
+                    || opens
+                    || matches!(next, Some('/' | '0'..='9' | '\u{A2}'))
+                    || (matches!(next, Some('*' | '!' | '?' | '.' | '^' | '=' | '~'))
+                        && (next == Some('!') || names(after.next())))
+            }
+            '@' | '%' | '&' => {
+                names(next)
+                    || opens
+                    || (matches!(next, Some('*' | '!' | '?' | '.' | '^' | '=' | '~'))
+                        && names(after.next()))
+            }
+            _ => false,
+        }
+    })
 }
 
 /// Wrap an adverb value's source spelling for later BEGIN-time evaluation.

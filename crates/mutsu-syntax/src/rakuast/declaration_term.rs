@@ -26,7 +26,7 @@ pub(super) fn is_declaration_term(stmt: &Stmt) -> bool {
             node.as_ref(),
             ParsedStmt::BindDecl(_)
                 | ParsedStmt::SigillessDecl(_)
-                | ParsedStmt::AttributeGroup(_)
+                | ParsedStmt::AttributeGroup { .. }
                 | ParsedStmt::AttributeColonArglist(_)
                 | ParsedStmt::MethodAssignDecl(_)
                 | ParsedStmt::SignatureBind { .. }

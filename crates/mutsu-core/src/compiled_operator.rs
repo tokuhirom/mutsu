@@ -150,7 +150,8 @@ const NEGATABLE_BASE_OPS: &[&str] = &[
     "=:=", "!=:=", "=>", "eqv", "eq", "ne", "lt", "gt", "le", "ge", "leg", "cmp", "~~", "min",
     "max", "gcd", "lcm", "and", "or", "not", "andthen", "orelse", "xor", "minmax", ",", "after",
     "before", "X", "Z", "x", "xx", "&", "|", "^", "o", "∘", "(-)", "∖", "(|)", "∪", "(&)", "∩",
-    "(^)", "⊖", "(.)", "⊍", "(==)", "≡", "≢",
+    "(^)", "⊖", "(.)", "⊍", "(==)", "≡", "≢", "(elem)", "∈", "(cont)", "∋", "(<=)", "⊆", "(>=)",
+    "⊇", "(<)", "⊂", "(>)", "⊃",
 ];
 
 pub use crate::op_names::{canonical_infix, is_builtin_infix, strip_hyper_delimiters};

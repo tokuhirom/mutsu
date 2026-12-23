@@ -46,6 +46,14 @@ fn pointy_topic_params(rest: &str) -> PResult<'_, crate::ast::parsed::BlockParam
         let (r, _) = ws(r)?;
         return Ok((r, crate::ast::parsed::BlockParams::List(defs)));
     }
+    // `given 1 -> $x --> Int { }`: the return type, as on `if`, is not kept.
+    let r = match r.strip_prefix("-->") {
+        Some(after) => {
+            let (after, _) = super::super::parse_return_type_annotation_pub(after)?;
+            ws(after)?.0
+        }
+        None => r,
+    };
     let params = crate::ast::parsed::BlockParams::Topic {
         name: Some(pd.name.clone()),
         def: Some(Box::new(pd)),

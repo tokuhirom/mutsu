@@ -434,17 +434,19 @@ impl Interpreter {
                                 code,
                                 list,
                                 as_regex,
-                            } => self.regex_code_interp_parsed(
-                                code,
-                                *list,
-                                *as_regex,
-                                chars,
-                                levels.top().caps(),
-                                (
-                                    program.atom_ic[i as usize],
-                                    frame.and_then(|f| frames[f as usize].owner_pkg),
-                                ),
-                            ),
+                            } => self.with_code_interp_self(code, chars, pos, pkg, |interp| {
+                                interp.regex_code_interp_parsed(
+                                    code,
+                                    *list,
+                                    *as_regex,
+                                    chars,
+                                    levels.top().caps(),
+                                    (
+                                        program.atom_ic[i as usize],
+                                        frame.and_then(|f| frames[f as usize].owner_pkg),
+                                    ),
+                                )
+                            }),
                             atom @ (RegexAtom::VarInterp(name)
                             | RegexAtom::VarInterpMarkless(name)
                             | RegexAtom::VarAssertion(name)) => match self.var_interp_target(

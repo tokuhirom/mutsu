@@ -42,6 +42,10 @@ pub fn is_expression_target(target: &Expr) -> bool {
         // `(temp $x) = 5`: assigns to what the `temp`/`let` saved
         // (`assign_target::temporized_lvalue`).
         Expr::DoStmt(stmt) => super::assign_target::temporized_lvalue_of(stmt).is_some(),
+        // `($c := @b) = 1, 2`: assigns to what was just bound.
+        Expr::AssignExpr { is_bind: true, .. } => {
+            super::assign_target::bound_variable(target).is_some()
+        }
         // `@a[0]:v = 1`: the adverbs make the read a value, which refuses.
         Expr::Ast(node) => matches!(node.as_ref(), ParsedExpr::SubscriptAdverbs(_)),
         _ => false,
@@ -71,7 +75,10 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
         | Expr::PositionalPair(_) => true,
-        Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
+        Expr::DoStmt(stmt) => matches!(
+            stmt.as_ref(),
+            Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_)
+        ),
         // `($x = 5) = 6`, `(@a[0] = 5) = 7`: an assignment yields its
         // target's container.
         Expr::Ast(node) => match node.as_ref() {
@@ -80,9 +87,19 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
             ParsedExpr::SubscriptAdverbs(adverbs) => adverbs.has_exists(),
             _ => false,
         },
-        Expr::AssignExpr { is_bind, .. } => !is_bind,
+        // `($c := $d) = 2` writes to what was just bound.
+        Expr::AssignExpr { .. } => true,
         Expr::IndexAssign { .. } | Expr::MultiDimIndexAssign { .. } => true,
         _ => false,
+    }
+}
+
+/// Whether `target` is a binding (`my $c := @b`, `$c := @b`).
+// Cost: O(n), n = length of the bound name.
+fn answers_bound_container(target: &Expr) -> bool {
+    match target {
+        Expr::DoStmt(stmt) => super::assign_target::temporized_lvalue_of(stmt).is_some(),
+        _ => super::assign_target::bound_variable(target).is_some(),
     }
 }
 
@@ -139,8 +156,10 @@ pub fn lower_expression(node: Assign) -> Expr {
             }
         }
         // `-$x = 5`, `c ?? $a !! $b = 1`, `$<c> = $0`, `($a || $b) = 1`,
-        // `(my $v) = 1, 2`: write through the expression's result.
-        target if is_callable_lvalue_target(&target) => {
+        // `(my $v) = 1, 2`: write through the expression's result. But
+        // `(my $c := @b) = 1, 2`: a binding answers the container it bound,
+        // which `assign_to_target_expr` writes.
+        target if !answers_bound_container(&target) && is_callable_lvalue_target(&target) => {
             super::assign_writeback::callable_lvalue_assign_expr(target, Vec::new(), source)
         }
         // Every other target is the one general dispatch: a variable, a

@@ -107,6 +107,16 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
         rest.starts_with('[')
             || parse_junctive_op(rest).is_some()
             || parse_junction_infix_op(rest).is_some()
+            // `$_ ~~ /a/ + 1`: an operator tighter than the smartmatch.
+            || crate::core_infix_names::longest_core_symbolic_infix(rest).is_some_and(|op| {
+                matches!(
+                    op,
+                    "+" | "-" | "\u{2212}" | "~" | "*" | "\u{D7}" | "/" | "\u{F7}" | "%" | "%%" | "**"
+                )
+            })
+            || ["x", "xx", "div", "mod", "but", "does"]
+                .iter()
+                .any(|word| crate::parser::stmt::keyword(word, rest).is_some())
     }
 
     let (r, _) = ws(rest)?;
