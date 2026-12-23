@@ -2,14 +2,8 @@ use Test;
 
 # X::Parameter::TypedSlurpy: a slurpy parameter may not carry an explicit type
 # constraint (even Mu/Any). See roast/S06-signature/slurpy-params.t lines 267-273.
-#
-# NOTE: only the single-star forms (`Type *@`, `Type *%`) are exercised here.
-# mutsu's parser cannot yet parse a type constraint before a `**`/`+` slurpy
-# (`Type **@a`, `Type +@a` fail to parse outright -- a separate pre-existing
-# limitation), so those never reach the validation below. The check in
-# parser/stmt/sub.rs already covers `**`/`+` for when the parser is fixed.
 
-plan 10;
+plan 14;
 
 # positional single-star slurpy
 throws-like 'sub f(Int *@a) { }', X::Parameter::TypedSlurpy, kind => 'positional',
@@ -22,6 +16,12 @@ throws-like 'sub f(Cool *@a) { }', X::Parameter::TypedSlurpy, kind => 'positiona
 # named single-star slurpy
 throws-like 'sub f(Int *%h) { }', X::Parameter::TypedSlurpy, kind => 'named',
     '*% with type constraint';
+
+# the other slurpy markers
+throws-like 'sub f(Int **@a) { }', X::Parameter::TypedSlurpy, kind => 'positional', '**@';
+throws-like 'sub f(Int +@a) { }', X::Parameter::TypedSlurpy, kind => 'positional', '+@';
+throws-like 'sub f(Int +%h) { }', X::Parameter::TypedSlurpy, kind => 'named', '+%';
+throws-like '-> Int +@a { }', X::Parameter::TypedSlurpy, kind => 'positional', '+@ of a pointy block';
 
 # untyped slurpies are fine
 lives-ok { EVAL 'sub f(*@a) { }' }, 'untyped *@ ok';

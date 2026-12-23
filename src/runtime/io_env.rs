@@ -702,8 +702,19 @@ impl Interpreter {
         &mut self,
         items: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        self.build_hash_from_items_warning_or(items, None)
+    }
+
+    /// [`Self::build_hash_from_items_warning`] for a hash whose elements reset
+    /// to `nil_value`, which a `Nil` value becomes.
+    // Cost: as `build_hash_from_items_warning`.
+    pub(crate) fn build_hash_from_items_warning_or(
+        &mut self,
+        items: Vec<Value>,
+        nil_value: Option<&Value>,
+    ) -> Result<Value, RuntimeError> {
         let items = Self::expand_hash_subclasses(items);
-        crate::runtime::utils::build_hash_from_items_with_key_coercion(items, |kk| {
+        crate::runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |kk| {
             if matches!(kk.view(), ValueView::Package(_)) {
                 Ok((self.coerce_type_object_hash_key(kk)?, false))
             } else {

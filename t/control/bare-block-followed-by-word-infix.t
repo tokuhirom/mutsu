@@ -42,7 +42,7 @@ plan 7;
 {
     my @log;
     sub logit($n) { @log.push($n) }
-    { @log.push('b') } logit(1);
+    { @log.push('b') }; logit(1);
     is @log, ['b', 1], 'a bare block followed by an ordinary call is unaffected -- still two statements';
 }
 

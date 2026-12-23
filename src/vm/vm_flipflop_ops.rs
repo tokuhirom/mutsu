@@ -334,8 +334,12 @@ impl Interpreter {
         "top".to_string()
     }
 
-    fn flip_flop_operand_truthy(&mut self, value: &Value, is_rhs: bool) -> bool {
-        match value.view() {
+    fn flip_flop_operand_truthy(
+        &mut self,
+        value: &Value,
+        is_rhs: bool,
+    ) -> Result<bool, RuntimeError> {
+        Ok(match value.view() {
             // `*` means "always" on the LHS and "never" on the RHS.
             ValueView::Whatever => !is_rhs,
             // A boolean operand is used directly (the common
@@ -347,9 +351,9 @@ impl Interpreter {
             // `$_ ~~ 4`".
             _ => {
                 let topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
-                self.vm_smart_match(&topic, value)
+                self.vm_try_smart_match(&topic, value)?
             }
-        }
+        })
     }
 
     fn eval_expr_range(
@@ -471,16 +475,16 @@ impl Interpreter {
                 let _ = self.eval_expr_range(code, lhs_start, lhs_end, compiled_fns)?;
             }
             let rhs_value = self.eval_expr_range(code, rhs_start, rhs_end, compiled_fns)?;
-            (false, self.flip_flop_operand_truthy(&rhs_value, true))
+            (false, self.flip_flop_operand_truthy(&rhs_value, true)?)
         } else {
             let lhs_value = self.eval_expr_range(code, lhs_start, lhs_end, compiled_fns)?;
-            if !self.flip_flop_operand_truthy(&lhs_value, false) {
+            if !self.flip_flop_operand_truthy(&lhs_value, false)? {
                 (false, false)
             } else if is_fff {
                 (true, false)
             } else {
                 let rhs_value = self.eval_expr_range(code, rhs_start, rhs_end, compiled_fns)?;
-                (true, self.flip_flop_operand_truthy(&rhs_value, true))
+                (true, self.flip_flop_operand_truthy(&rhs_value, true)?)
             }
         };
 

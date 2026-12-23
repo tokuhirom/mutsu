@@ -736,6 +736,10 @@ pub(crate) struct Registry {
     /// the attribute's container (`has $.x does Foo`). Applied to the attribute's
     /// value at construction so `$o.x` does the role.
     pub(crate) class_attribute_does_roles: Sharded<(String, String), Vec<String>>,
+    /// The blocks of `will complain` on types, by type name, and on
+    /// attributes, by (class, attr) (`runtime/will_complain.rs`).
+    pub(crate) type_complaints: Sharded<String, Value>,
+    pub(crate) attribute_complaints: Sharded<(String, String), Value>,
     /// Per-attribute container role mixins recorded by a custom `trait_mod:<is>`
     /// that mixes a role into `$attr.container.VAR` (e.g.
     /// `$a.container.VAR does doc($arg)`): (class, attr) -> list of mixin-override

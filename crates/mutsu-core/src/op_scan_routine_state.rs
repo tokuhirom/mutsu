@@ -123,6 +123,7 @@ impl CompiledCode {
                 | OpCode::Return
                 | OpCode::Not
                 | OpCode::Dup
+                | OpCode::ReplaceBelow(_)
                 | OpCode::Pop
                 | OpCode::JumpIfFalse(_)
                 | OpCode::JumpIfTrue(_)

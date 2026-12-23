@@ -35,7 +35,7 @@ pub(in crate::parser) use lambda::{
     block_or_hash_expr, braces_are_hash_composer, double_closure_error, parse_block_body,
     parse_block_body_routine, parse_block_body_routine_with_params, parse_tracked_block_body,
 };
-pub(in crate::parser) use reduction::reduction_call_style_expr;
+pub(in crate::parser) use reduction::{reduction_call_style_expr, user_short_circuit_infix};
 
 /// Simple whitespace consumer that doesn't use PResult (infallible).
 pub(super) fn ws_inner(input: &str) -> (&str, ()) {

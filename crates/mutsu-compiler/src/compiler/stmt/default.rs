@@ -20,13 +20,18 @@ impl Compiler {
     /// Shared by the statement-position declaration (`stmt.rs`) and the
     /// expression-position one (`expr_block.rs`), so `(my @a is default(1) =
     /// Nil, Any)` yields the same default-aware container as the statement.
-    pub(in crate::compiler) fn emit_default_before_array_initializer(
+    pub(in crate::compiler) fn emit_default_before_initializer(
         &mut self,
         name_idx: u32,
         slot: u32,
+        is_hash: bool,
         default_trait_expr: Option<&Expr>,
     ) {
-        self.compile_expr(&Expr::ArrayLiteral(Vec::new()));
+        self.compile_expr(&if is_hash {
+            Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
+        } else {
+            Expr::ArrayLiteral(Vec::new())
+        });
         self.code.emit(OpCode::MarkVarDeclContext);
         // `SetLocal` consumes the value it stores, so nothing is left to pop:
         // a `Pop` here discarded whatever an enclosing expression had already
@@ -50,13 +55,13 @@ impl Compiler {
     }
 
     /// `state @a is default(D) = RHS`: store the initializer into the
-    /// container [`Compiler::emit_default_before_array_initializer`] already
+    /// container [`Compiler::emit_default_before_initializer`] already
     /// gave its default, then hand that container (not the raw RHS list) to
     /// `StateVarInit`. The store sees the default, so an explicit `Any`
     /// element stays `Any` while a `Nil` one becomes the default. The whole
     /// sequence sits behind the state guard, so it runs on the first entry
     /// only.
-    pub(in crate::compiler) fn emit_state_array_store_into_defaulted(&mut self, slot: u32) {
+    pub(in crate::compiler) fn emit_state_store_into_defaulted(&mut self, slot: u32) {
         self.code.emit(OpCode::MarkExplicitInitializerContext);
         self.code.emit(OpCode::SetLocal(slot));
         self.code.emit(OpCode::GetLocal(slot));

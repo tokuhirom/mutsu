@@ -744,8 +744,29 @@ pub fn cache_sub_signature(key: SubSignatureKey, signature: Value) {
 
 pub use crate::ast::is_anonymous_param_name;
 
+/// A literal parameter with a trait or a `where` clause of its own
+/// (`1 is copy`, `1 where 2`) as a signature shows it: an anonymous `$` with a
+/// constraint (`Int $ is copy where { ... }`).
+// Cost: O(1), plus the parameter's copy for such a parameter.
+fn qualified_literal_as_shown(p: &ParamDef) -> Option<ParamDef> {
+    if !p.is_literal() || (p.traits.is_empty() && p.where_constraint.is_none()) {
+        return None;
+    }
+    let mut shown = p.clone();
+    shown.target = crate::ast::ParamTarget::Variable;
+    shown.name = crate::ast::ANON_SCALAR_PARAM.to_string();
+    if shown.where_constraint.is_none() {
+        let literal = shown.literal_value.take()?;
+        shown.where_constraint = Some(Box::new(crate::ast::Expr::Literal(literal)));
+    }
+    Some(shown)
+}
+
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
 pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
+    if let Some(shown) = qualified_literal_as_shown(p) {
+        return param_def_to_sig_param(&shown);
+    }
     // `+values` is sigilless and slurpy as `|c` is, but binds a list.
     let is_capture = p.slurpy && !p.onearg && (p.name == "_capture" || p.sigilless);
     let is_implicit_topic = p.block_param && p.name == "$_";
@@ -1338,7 +1359,8 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     }
     if let Some(ref lit) = p.literal_value {
         constraint_items.push(lit.clone());
-    } else if let Some(ref where_expr) = p.where_constraint {
+    }
+    if let Some(ref where_expr) = p.where_constraint {
         constraint_items.push(where_expr_to_value(where_expr));
     }
     attrs.insert(

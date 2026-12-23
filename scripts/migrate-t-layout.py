@@ -209,6 +209,7 @@ OVERRIDES: dict[str, str] = {
     "sub-slurpy-light-call": "routines/call",
     "sub-named-slurpy-light-call": "routines/call",
     "sub-named-slurpy-variable-args": "routines/call",
+    "sub-list-slurpy-with-named": "routines/call",
     "star-array-flattens-hash": "routines/signature",
     # The `(receiver kind, method)` table that lets a plain aggregate/Str skip
     # the native-dispatch probe gauntlet (#8888) is interpreter dispatch

@@ -2292,6 +2292,19 @@ fn collect_sub_signature_syms(
 }
 
 impl SubData {
+    /// Whether `Code.ACCEPTS` calls this code with the topic: rakudo's
+    /// `self.count ?? self($topic) !! self()`. A signature without a
+    /// positional (`-> { }`, `-> :$a { }`) has a count of 0.
+    // Cost: O(p), p = parameters.
+    pub fn takes_topic(&self) -> bool {
+        !self.empty_sig
+            && (self.param_defs.is_empty()
+                || self.param_defs.iter().any(|p| {
+                    !p.named
+                        && !(p.slurpy && (p.name.starts_with('%') || p.name.starts_with("**%")))
+                }))
+    }
+
     /// How a WhateverCode renders in `.raku` / `.gist`: the source it was
     /// written as (`*.not`, `* + 1`), or `WhateverCode.new` when the parser
     /// did not record it. `None` when this is not a WhateverCode.

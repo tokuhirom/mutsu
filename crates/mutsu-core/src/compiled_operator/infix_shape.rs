@@ -33,6 +33,10 @@ pub enum MetaLayer {
     Zip,
     /// `>>op<<`, `>>op>>`, `<<op<<`, `<<op>>` and their Unicode spellings.
     Hyper { dwim_left: bool, dwim_right: bool },
+    /// `op=`: the inner operator of an assignment metaoperator, for which an
+    /// undefined left operand stands for the operator's value of no arguments
+    /// (`@a X*= 5` starts an undefined element at `1`).
+    Assign,
     /// `!op` under another metaoperator (`X!~~`, `Z!eq`): the inner
     /// operator's result, negated.
     Negate,
@@ -114,6 +118,17 @@ impl<'a> InfixShape<'a> {
             leaf: rest,
             canonical: canonical_infix(rest),
         }
+    }
+
+    /// [`Self::lower`] for the operator an assignment metaoperator applies
+    /// (`+` of `X+=`); `=` itself applies none.
+    // Cost: O(n), n = length of the spelling.
+    pub fn lower_assigning(op: &'a str) -> Self {
+        let mut shape = Self::lower(op);
+        if !matches!(op, "" | "=") {
+            shape.layers.insert(0, MetaLayer::Assign);
+        }
+        shape
     }
 
     /// The borrowed cursor the VM walks. Cheap to copy, so recursing into an

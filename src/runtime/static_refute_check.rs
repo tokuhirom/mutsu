@@ -39,6 +39,10 @@
 //!   is a routine written without a signature (its `@_` / placeholders are
 //!   not in its parameter list) or one with a type capture or a sub-signature.
 //!
+//! A call of a core routine (`chars 1, 2`) is judged by the number of
+//! positionals its `proto` takes (#23218), when the unit neither declares nor
+//! can import a routine of the name.
+//!
 //! Every refuted call is reported, as rakudo does: several are one
 //! `X::Comp::Group`, each with its own position. The error points at the call (`<HERE>`). Its position is found in the text
 //! of the innermost statement that holds the call, by matching the calls to
@@ -257,12 +261,15 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 }
 
-/// Which of rakudo's two static checks judges a callee: an `only` sub's, or a
-/// multi's, which tries every candidate as the dispatcher would.
+/// Which of rakudo's static checks judges a callee: an `only` sub's, a
+/// multi's, which tries every candidate as the dispatcher would, or a core
+/// routine's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rules {
     Only,
     Multi,
+    /// A core routine's `proto`, by the number of positionals alone.
+    Core,
 }
 
 /// The parameter type a positional literal must match, or `None` when the
@@ -281,7 +288,7 @@ fn judged_type<'a>(
     }
     let declared = param.type_constraint.as_deref().map(|ty| match rules {
         Rules::Multi => ty.strip_suffix(":D").unwrap_or(ty),
-        Rules::Only => ty,
+        Rules::Only | Rules::Core => ty,
     });
     let ty = match (declared, param.name.chars().next()) {
         (Some(ty), _) => ty,
@@ -358,6 +365,7 @@ impl Interpreter {
                 continue;
             }
             let inner;
+            let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
                 Some(Some(params)) => {
@@ -366,6 +374,10 @@ impl Interpreter {
                 }
                 None => match callees.get(site.name) {
                     Some((rules, candidates, traited)) => (rules, candidates, traited),
+                    None if self.core_routine_refused(&survey, site) => {
+                        core = (Rules::Core, Vec::new(), Vec::new());
+                        (&core.0, &core.1, &core.2)
+                    }
                     None => continue,
                 },
             };
@@ -386,6 +398,7 @@ impl Interpreter {
             if redeclared {
                 continue;
             }
+            // `Rules::Core` has no candidates here: its arity was judged.
             let refuted = candidates
                 .iter()
                 .all(|params| self.refutes(params, &args, &survey.type_decls, *rules));

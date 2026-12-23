@@ -149,7 +149,7 @@ pub(super) fn trait_node(
             fields: vec![node_field(None, super::view::view_expr(names, term)?)],
         },
         RoutineTrait::Will { phase, block } => {
-            super::will_trait::view_node(names, phase, Some(block))?
+            super::will_trait::will_node(names, phase, Some(block))?
         }
         RoutineTrait::Parent { kind, name, args } => {
             // `is NAME` names a parent only when NAME is a type; any other name

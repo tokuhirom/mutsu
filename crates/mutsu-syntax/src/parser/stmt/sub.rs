@@ -37,7 +37,7 @@ pub use param_validate::{
     is_builtin_param_trait, placeholder_overrides_signature_error, placeholder_signature_exception,
 };
 pub(super) use param_validate::{
-    literal_value_from_expr, validate_param_trait, validate_param_trait_pub,
+    literal_value_from_expr, typed_slurpy_error, validate_param_trait, validate_param_trait_pub,
 };
 pub use routine_spans::{
     mark_only, note_written_name, note_written_spans, package_spans, routine_spans,

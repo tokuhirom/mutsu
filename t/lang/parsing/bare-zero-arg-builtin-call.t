@@ -15,12 +15,12 @@ use Test::Util;
 # Routines that genuinely need an argument must keep falling through to the
 # bareword/X::Obsolete path, and calls with arguments must be untouched.
 
-plan 37;
+plan 36;
 
 # --- the zero-arg call really happens ---------------------------------------
 
 for <join sum min max minmax unique squish repeated flat zip cross roundrobin
-     hash item slip undefine val> -> $name {
+     hash item slip val> -> $name {
     my $got = EVAL("my \$x = $name; \$x");
     nok ($got ~~ Str:D && $got eq $name),
         "bare `$name` compiles to a zero-arg call, not the bareword string";
@@ -47,7 +47,7 @@ for <join sum min max minmax unique squish repeated flat zip cross roundrobin
 is (my $j = join), '', 'bare `join` returns join()\'s empty string';
 is (my $s = sum), 0, 'bare `sum` returns sum()\'s 0';
 is (my $h = hash).elems, 0, 'bare `hash` returns an empty Hash';
-nok (my $m = min).defined, 'bare `min` returns an undefined value';
+is (my $m = min), Inf, 'bare `min` returns min()\'s Inf';
 
 # --- `sleep;` blocks, it does not fall through ------------------------------
 

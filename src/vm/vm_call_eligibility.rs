@@ -426,14 +426,17 @@ fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast:
                 .is_some_and(|chunks| chunks.default_chunk.is_some()))
 }
 
-/// Whether parameter `i` is a `*%o` the light named-call plan fills.
+/// Whether parameter `i` is a `*@r` or a `*%o` the light named-call plan fills.
 // Cost: O(1).
-fn light_plan_fills_named_slurpy(cf: &CompiledFunction, i: usize) -> bool {
+fn light_plan_fills_slurpy(cf: &CompiledFunction, i: usize) -> bool {
     matches!(
         cf.named_call_plan
             .as_deref()
             .and_then(|plan| plan.params.get(i)),
-        Some(crate::opcode::LightParamBind::NamedSlurpy { .. })
+        Some(
+            crate::opcode::LightParamBind::NamedSlurpy { .. }
+                | crate::opcode::LightParamBind::ArraySlurpy { .. }
+        )
     )
 }
 
@@ -541,9 +544,10 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
         // reach; the general binder does.
         && !cf.param_defs.iter().any(|pd| pd.declares_self_lexical())
         && cf.param_defs.iter().enumerate().all(|(i, pd)| {
-            // A plain `*%o`, whose Hash the light bind fills when the call's
-            // arguments admit it (`light_named_slurpy_args_admitted`).
-            if light_plan_fills_named_slurpy(cf, i) {
+            // A plain `*@r` or `*%o`, whose container the light bind fills when
+            // the call's arguments admit it (`named_light_aggregate_args_admitted`,
+            // `light_named_slurpy_args_admitted`).
+            if light_plan_fills_slurpy(cf, i) {
                 return true;
             }
             // A named default the light plan binds itself: a rename's
@@ -591,6 +595,17 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // such a sub always takes that path.
                 && crate::runtime::Interpreter::attr_twigil_base(&pd.name).is_none();
             if !common {
+                return false;
+            }
+            // The general binder does not enforce a named parameter's type
+            // after a positional slurpy; the light bind would (#23313).
+            if pd.named
+                && pd.type_constraint.is_some()
+                && cf
+                    .named_call_plan
+                    .as_deref()
+                    .is_some_and(|plan| plan.array_slurpy)
+            {
                 return false;
             }
             if pd.named {
@@ -1233,6 +1248,9 @@ impl Interpreter {
         arg_sources: Option<&[Option<String>]>,
     ) -> bool {
         if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+            || !crate::vm::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf, args, None,
+            )
             || !self.light_named_slurpy_args_admitted(cf, args, None, arg_sources)
         {
             return true;

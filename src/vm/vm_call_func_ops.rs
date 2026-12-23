@@ -474,12 +474,11 @@ impl Interpreter {
                             Some(spec),
                         )
                     })
-                    || (cf.aggregate_positional_params != 0
-                        && !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
-                            cf,
-                            &self.stack[base..],
-                            Some(spec),
-                        ))
+                    || !super::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                        cf,
+                        &self.stack[base..],
+                        Some(spec),
+                    )
                     || self.stack[base..].iter().any(|v| {
                         fn is_guarded(v: &Value) -> bool {
                             matches!(
@@ -1365,14 +1364,11 @@ impl Interpreter {
                     };
                     // Junction autothreading happens in the slow dispatch
                     // (maybe_autothread_func_call), which this cache hit
-                    // bypasses. A Junction in a positional slot of a mixed
-                    // signature must still thread, so skip the fast path
-                    // (named-only signatures never autothread, but the scan
-                    // is one view check per arg either way).
+                    // bypasses, for a positional and for a named argument.
                     let has_junction = self.stack.len() >= arity_usize
                         && self.stack[self.stack.len() - arity_usize..]
                             .iter()
-                            .any(|v| matches!(v.view(), ValueView::Junction { .. }));
+                            .any(super::vm_call_autothread::arg_is_junction);
                     if self.stack.len() >= arity_usize
                         && !named_share
                         && !has_junction
@@ -1463,7 +1459,7 @@ impl Interpreter {
                     let stack_has_junction = self.stack.len() >= arity_usize
                         && self.stack[self.stack.len() - arity_usize..]
                             .iter()
-                            .any(|v| matches!(v.view(), ValueView::Junction { .. }));
+                            .any(super::vm_call_autothread::arg_is_junction);
                     if self.stack.len() >= arity_usize && !call_has_slip && !stack_has_junction {
                         let start = self.stack.len() - arity_usize;
                         // Pooled args buffer (mirrors the two light-call cached
