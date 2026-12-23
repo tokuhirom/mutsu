@@ -1904,19 +1904,6 @@ impl Interpreter {
             None
         };
         let mut val = if name.starts_with('%') {
-            if has_explicit_initializer
-                && !is_constant
-                && !is_bind
-                && raw_popped.is_nil()
-                && let Some(constraint) = self.slot_type_constraint(code, idx, name, name_sym)
-            {
-                let err = runtime::utils::type_check_assignment_typed_error(
-                    name,
-                    &constraint,
-                    &Value::NIL,
-                );
-                return Err(self.with_complaint(err));
-            }
             // An immutable associative (Map, Set, Bag, Mix) is not reassigned.
             if !is_vardecl
                 && !is_bind

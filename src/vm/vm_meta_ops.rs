@@ -254,6 +254,12 @@ impl Interpreter {
         // Strip the trailing `=` to get the base op (`+=` -> `+`, `min=` -> `min`),
         // and decode its shape once for every pair below.
         let base_op = &op[..op.len() - 1];
+        // `XR-=`: the compiler swapped the operands, and `right`, written
+        // first, varies slowest.
+        let (base_op, swapped) = match base_op.strip_prefix('R') {
+            Some(base) => (base, true),
+            None => (base_op, false),
+        };
         let op_shape = crate::compiled_operator::InfixShape::lower_assigning(base_op);
         // `X=` / `Z=`: each pair stores the right value itself.
         let plain = base_op.is_empty();
@@ -277,7 +283,19 @@ impl Interpreter {
 
         // Per-op assignment results, in evaluation order.
         let mut results: Vec<Value> = Vec::new();
-        if meta == MetaKind::Cross {
+        if meta == MetaKind::Cross && swapped {
+            for r in &right_list {
+                for cell in left_cells.iter_mut() {
+                    let v = if plain {
+                        r.clone()
+                    } else {
+                        self.eval_infix_shape(op_shape.as_ref(), cell, r)?
+                    };
+                    *cell = v.clone();
+                    results.push(v);
+                }
+            }
+        } else if meta == MetaKind::Cross {
             // Cross: left index slowest, so all right values accumulate into the
             // first left cell before advancing to the next.
             for cell in left_cells.iter_mut() {
@@ -412,9 +430,34 @@ impl Interpreter {
                     }
                 }
             }
-            // Only `X` and `Z` chain list-associatively, so the compiler
-            // never emits this opcode for another meta-operator.
-            MetaKind::Reduce | MetaKind::Reverse | MetaKind::Negate => {
+            // `a R| b R| c` is `c | b | a`, and `a RZ~ b RZ~ c` is `c Z~ b Z~ a`.
+            MetaKind::Reverse => {
+                operands.reverse();
+                let spelled = op_sym.as_str();
+                let kind = match spelled {
+                    "|" => Some((crate::value::JunctionKind::Any, "infix:<|>")),
+                    "&" => Some((crate::value::JunctionKind::All, "infix:<&>")),
+                    "^" => Some((crate::value::JunctionKind::One, "infix:<^>")),
+                    _ => None,
+                };
+                if let Some((kind, routine)) = kind {
+                    self.stack.extend(operands);
+                    return self.exec_junction_n_op(count, kind, routine);
+                }
+                let list_meta = match spelled.as_bytes().first() {
+                    Some(b'X') => Some(MetaKind::Cross),
+                    Some(b'Z') => Some(MetaKind::Zip),
+                    _ => None,
+                };
+                if let Some(list_meta) = list_meta {
+                    self.stack.extend(operands);
+                    return self.exec_meta_op_nary(list_meta, Symbol::intern(&spelled[1..]), count);
+                }
+                self.combine_row(&crate::value::RowCombine::Infix(op_sym), operands)?
+            }
+            // Only `X`, `Z` and `R` over a list-associative operator chain, so
+            // the compiler never emits this opcode for another meta-operator.
+            MetaKind::Reduce | MetaKind::Negate => {
                 return Err(RuntimeError::new(format!(
                     "Unknown n-ary meta operator: {}",
                     meta.as_str()

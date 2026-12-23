@@ -734,6 +734,7 @@ impl Compiler {
                             Expr::Var(_)
                                 | Expr::ArrayVar(_)
                                 | Expr::HashVar(_)
+                                | Expr::CodeVar(_)
                                 | Expr::Whatever
                                 | Expr::Index { .. }
                                 | Expr::MultiDimIndex { .. }
@@ -1884,6 +1885,7 @@ impl Compiler {
                         default_trait_expr.unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
+                        && !scalar_bind_decont
                         && type_constraint.is_none()
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
@@ -1906,6 +1908,11 @@ impl Compiler {
                     } else {
                         expr
                     };
+                    let list_element = name
+                        .starts_with('&')
+                        .then(|| Self::destructured_element_or_nil(rhs_expr))
+                        .flatten();
+                    let rhs_expr = list_element.as_ref().unwrap_or(rhs_expr);
                     self.compile_assignment_rhs_for_target(name, rhs_expr);
                     // `my $ref := $obj.attr`: flag the trailing accessor
                     // dispatch to return the attribute slot's ContainerRef cell
@@ -2017,6 +2024,26 @@ impl Compiler {
                             has_default_trait,
                         ));
                     }
+                }
+                if type_constraint.is_none() && marks.pointy_param && name.starts_with('&') {
+                    let tc_idx = self.code.add_constant(Value::str("Callable".to_string()));
+                    let var_name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code
+                        .emit(OpCode::TypeCheckParam(tc_idx, Some(var_name_idx)));
+                } else if type_constraint.is_none()
+                    && !marks.begin_static_definite
+                    && (has_explicit_initializer
+                        || scalar_bind_decont
+                        || !Self::is_synthesized_decl_default(expr))
+                {
+                    let store = if constant.is_some() {
+                        CodeVarStore::Constant
+                    } else if scalar_bind_decont || bind_vardecl {
+                        CodeVarStore::Bind
+                    } else {
+                        CodeVarStore::Assign
+                    };
+                    self.emit_code_var_check(name, expr, store);
                 }
                 self.decl_in_flight = None;
                 let slot = match early_slot {
@@ -2891,6 +2918,11 @@ impl Compiler {
                         self.code.note_rebound_name(effective_name);
                     }
                 }
+                let store = match op {
+                    AssignOp::Bind => CodeVarStore::Bind,
+                    _ => CodeVarStore::Assign,
+                };
+                self.emit_code_var_check(effective_name, execution_expr, store);
                 self.emit_set_named_var(effective_name);
                 if matches!(op, AssignOp::Bind) {
                     self.fuse_bind_local_scalar(effective_name);
@@ -2908,7 +2940,7 @@ impl Compiler {
                 // the condition value as @_ in Raku).
                 let needs_at_underscore = binding_var.is_none()
                     && !*is_statement_modifier
-                    && Self::body_uses_legacy_args(then_branch);
+                    && self.branch_takes_own_args(cond, then_branch);
                 // A bare `if EXPR { ... $^a ... }` whose block has a scalar
                 // placeholder receives the condition value as that placeholder
                 // (like `if EXPR -> $a { ... }`), so `if 42 { $^a.say }` prints 42.

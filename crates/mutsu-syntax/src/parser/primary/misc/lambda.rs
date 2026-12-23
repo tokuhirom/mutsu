@@ -63,7 +63,7 @@ pub fn arrow_lambda(input: &str) -> PResult<'_, Expr> {
         _ => (&[], Vec::new()),
     };
     if let Some(err) =
-        crate::parser::stmt::sub::placeholder_overrides_signature_error(body, &param_defs)
+        crate::parser::stmt::sub::placeholder_overrides_pointy_error(body, &param_defs)
     {
         return Err(err);
     }

@@ -71,9 +71,9 @@ impl Interpreter {
                 let val = val.deref_container();
                 match sigil_of(key) {
                     // The code object itself, as the full constructor stores
-                    // it (`store_ctor_named_value`); `Nil` is its business.
+                    // it (`store_ctor_named_value`); anything else is its business.
                     '&' => {
-                        if val.is_nil() {
+                        if !matches!(val.view(), ValueView::Sub(_) | ValueView::Routine { .. }) {
                             return None;
                         }
                         let val = crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(val, '&');
@@ -92,6 +92,10 @@ impl Interpreter {
                             && matches!(val.view(), ValueView::Instance { .. })
                             && !val.is_match_instance()
                         {
+                            return None;
+                        }
+                        // So is an error, or a `Nil` to replace.
+                        if super::attr_assignment_source::needs_attr_type(&val, sigil_of(key)) {
                             return None;
                         }
                         // Coerce exactly as the interpreter's shared helper does

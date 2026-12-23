@@ -117,10 +117,7 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
             || matches!(right.view(), ValueView::Pair(..) | ValueView::ValuePair(..))
         {
-            return Err(RuntimeError::typed_msg(
-                "X::Multi::NoMatch",
-                "Cannot resolve caller; none of the candidates match",
-            ));
+            return Err(crate::runtime::mu_coercion_no_match_error("Real", "Pair"));
         }
         // Version-vs-Version comparison: order by parts, then the `+`/`-` flag.
         if let (

@@ -383,9 +383,13 @@ impl Interpreter {
                     && !value.is_lazy_list_value()
                     && !value.is_junction_value()
             }
-            '@' => matches!(value.view(), ValueView::Array(..)),
-            // A `&` attribute stores the code object as given.
-            '&' => !value.is_nil() && !value.is_junction_value(),
+            '@' => {
+                matches!(value.view(), ValueView::Array(..))
+                    && !super::attr_assignment_source::needs_attr_type(&value, '@')
+            }
+            // A `&` attribute stores the code object as given. Whether another
+            // object is a Callable is the general path's to answer.
+            '&' => matches!(value.view(), ValueView::Sub(_) | ValueView::Routine { .. }),
             _ => matches!(value.view(), ValueView::Hash(_)),
         };
         if !plain {

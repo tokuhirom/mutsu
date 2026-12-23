@@ -37,6 +37,42 @@ pub(super) fn collect_whatever_expr_decls(
     }
 }
 
+/// The implicit slurpies an expression reads before its first block.
+#[derive(Default)]
+struct LeadingSlurpyReads {
+    array: bool,
+    hash: bool,
+    block_seen: bool,
+}
+
+impl<'ast> crate::ast_visit::Visit<'ast> for LeadingSlurpyReads {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !self.block_seen {
+            crate::ast::walk_stmt_placeholder_scope(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.block_seen {
+            return;
+        }
+        if crate::ast::scope_scan::opens_own_scope(expr) && !crate::ast::is_blockless_prefix(expr) {
+            self.block_seen = true;
+            return;
+        }
+        crate::ast_visit::walk_expr(self, expr);
+    }
+
+    fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
+        match kind {
+            _ if self.block_seen || name != "_" => {}
+            crate::ast_visit::NameKind::ArrayVar => self.array = true,
+            crate::ast_visit::NameKind::HashVar => self.hash = true,
+            _ => {}
+        }
+    }
+}
+
 impl Compiler {
     /// Whether `name` is an implicit-slurpy spelling (`@_` / `%_`) that an
     /// enclosing scope declares as a lexical -- `sub f(*%_) { { %_ } }` -- so a
@@ -69,28 +105,45 @@ impl Compiler {
         !implicit && self.implicit_slurpy_is_outer_lexical(name)
     }
 
-    /// Record that this code's implicit `@_` / `%_` is read by `expr` itself
-    /// or as the container it subscripts or calls a method on; other operands
-    /// are compiled, and noted, on their own.
-    // Cost: O(d), d = subscripts and method calls chained on the variable.
+    /// Record that `expr` reads this code's implicit `@_` / `%_`, before the
+    /// first block in it: what follows a block is noted when it is compiled.
+    // Cost: O(n), n = size of `expr` outside blocks, while the first read of
+    // an implicit slurpy is still to come.
     pub(super) fn note_implicit_slurpy_read(&mut self, expr: &Expr) {
-        let mut operand = expr;
-        loop {
-            operand = match operand {
-                Expr::ArrayVar(name) if name == "_" => {
-                    self.implicit_underscore = false;
-                    return;
-                }
-                Expr::HashVar(name) if name == "_" => {
-                    self.implicit_named_underscore = false;
-                    return;
-                }
-                Expr::Index { target, .. }
-                | Expr::IndexAssign { target, .. }
-                | Expr::MethodCall { target, .. } => target,
-                _ => return,
-            };
+        if !self.implicit_underscore && !self.implicit_named_underscore {
+            return;
         }
+        let mut reads = LeadingSlurpyReads::default();
+        crate::ast_visit::Visit::visit_expr(&mut reads, expr);
+        self.implicit_underscore &= !reads.array;
+        self.implicit_named_underscore &= !reads.hash;
+    }
+
+    /// [`Self::note_implicit_slurpy_read`] for the statement of a prefix.
+    // Cost: O(n), n = size of `stmts`.
+    pub(super) fn note_implicit_slurpy_reads(&mut self, stmts: &[Stmt]) {
+        let mut reads = LeadingSlurpyReads::default();
+        for stmt in stmts {
+            crate::ast_visit::Visit::visit_stmt(&mut reads, stmt);
+        }
+        self.implicit_underscore &= !reads.array;
+        self.implicit_named_underscore &= !reads.hash;
+    }
+
+    /// Whether the placeholder `ph` a block without a signature of its own
+    /// reads is a variable around it: the `*%_` of a method, or a `@_` / `%_`
+    /// an enclosing routine or block declares.
+    // Cost: O(1).
+    pub(super) fn placeholder_is_outer_slurpy(&self, ph: &str) -> bool {
+        self.lexically_in_method && ph == "%_" || self.implicit_slurpy_is_declared_outside(ph)
+    }
+
+    /// Whether the block of an `if cond { ... }` takes the condition as its
+    /// own `@_`, rather than reading the `@_` around it.
+    // Cost: O(n), n = size of the condition and the branch.
+    pub(super) fn branch_takes_own_args(&mut self, cond: &Expr, branch: &[Stmt]) -> bool {
+        self.note_implicit_slurpy_read(cond);
+        Self::body_uses_legacy_args(branch) && !self.implicit_slurpy_is_declared_outside("@_")
     }
 
     /// Compile AnonSubParams expression.
@@ -221,19 +274,8 @@ impl Compiler {
             if has_explicit_sig && !body_placeholders.is_empty() {
                 // `collect_unattached_placeholders` already returns display names
                 // (`$^x`, `@_`).
-                let display = body_placeholders[0].clone();
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert(
-                    "message".to_string(),
-                    Value::str(format!(
-                        "Placeholder variable '{}' cannot override existing signature",
-                        display
-                    )),
-                );
-                attrs.insert("placeholder".to_string(), Value::str(display));
-                let err = Value::make_instance(
-                    crate::symbol::Symbol::intern("X::Signature::Placeholder"),
-                    attrs,
+                let err = super::control_block_placeholder::signature_placeholder_error(
+                    &body_placeholders[0],
                 );
                 let idx = self.code.add_constant(err);
                 self.code.emit(OpCode::LoadConst(idx));

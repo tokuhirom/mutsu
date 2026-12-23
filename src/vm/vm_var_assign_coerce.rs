@@ -605,13 +605,14 @@ impl Interpreter {
             ValueView::Slip(items) => {
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
-            // A single bare scalar or type object assigned to a hash is a
-            // one-element (odd) initializer: `my %h = 1` is
-            // X::Hash::Store::OddNumber. Hashes, pairs, sets, instances, Nil,
+            // A single bare scalar, type object or `Nil` assigned to a hash is
+            // a one-element (odd) initializer: `my %h = 1` is
+            // X::Hash::Store::OddNumber. Hashes, pairs, sets, instances,
             // etc. keep their existing coercion.
             _ if matches!(
                 value.clone().into_descalarized().view(),
-                ValueView::Int(_)
+                ValueView::Nil
+                    | ValueView::Int(_)
                     | ValueView::BigInt(_)
                     | ValueView::Num(_)
                     | ValueView::Str(_)
@@ -1097,7 +1098,7 @@ fn initializer_pair_value(item: &Value) -> Option<Value> {
 
 /// Whether a hash initializer (a list or one `Pair`) may store a `Nil`.
 // Cost: O(e), e = items of `value`.
-fn hash_initializer_has_nil(value: &Value) -> bool {
+pub(crate) fn hash_initializer_has_nil(value: &Value) -> bool {
     let nil_item =
         |item: &Value| item.is_nil() || initializer_pair_value(item).is_some_and(|v| v.is_nil());
     match value.view() {

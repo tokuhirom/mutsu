@@ -63,6 +63,7 @@ impl OpCode {
             | OpCode::Negate
             | OpCode::DerefContainer
             | OpCode::Itemize
+            | OpCode::ItemizeArg
             | OpCode::Not
             | OpCode::Concat
             | OpCode::NumEq
@@ -233,6 +234,7 @@ impl OpCode {
             | OpCode::GetScalarContainer { .. }
             | OpCode::WrapPackageVarRef { .. }
             | OpCode::GetCallTempRaw(..)
+            | OpCode::CheckCodeVarValue { .. }
             | OpCode::CoerceToList
             | OpCode::SeqToList
             | OpCode::ListToSeq

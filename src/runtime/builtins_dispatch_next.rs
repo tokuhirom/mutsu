@@ -374,6 +374,8 @@ impl Interpreter {
             && matches!(
                 target.view(),
                 ValueView::Instance { .. }
+                    | ValueView::Pair(..)
+                    | ValueView::ValuePair(..)
                     | ValueView::Sub(_)
                     | ValueView::WeakSub(_)
                     | ValueView::Routine { .. }
