@@ -1725,20 +1725,30 @@ impl Interpreter {
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     let max_idx = indices.iter().copied().max().unwrap_or(0);
+                    let mut elems = Vec::with_capacity(indices.len());
+                    for i in 0..indices.len() {
+                        let elem = self.auto_fetch_proxy(vals.get(i).unwrap_or(&Value::NIL))?;
+                        if let Some(refusal) =
+                            crate::runtime::native_pos_ref::buf_element_refusal(&cn, &elem)
+                        {
+                            return Err(refusal);
+                        }
+                        elems.push(elem);
+                    }
                     let mut resize_err = None;
                     crate::value::value_buf::with_buf_elems_mut(&attributes, |arr| {
                         if let Err(e) = Self::autoviv_resize(arr, max_idx + 1, Value::int(0)) {
                             resize_err = Some(e);
                             return;
                         }
-                        for (i, &pos) in indices.iter().enumerate() {
+                        for (elem, &pos) in elems.into_iter().zip(&indices) {
                             // Stored unconverted: encode_elems masks to the
                             // node's own element width (a Buf[uint64] element
                             // must keep all 8 bytes), and its `elem_to_u64`
                             // does the coercion. Pre-converting with `to_int`
                             // would saturate a `uint64` element above
                             // `i64::MAX` at `0x7FFF_FFFF_FFFF_FFFF`.
-                            arr[pos] = vals.get(i).cloned().unwrap_or(Value::NIL);
+                            arr[pos] = elem;
                         }
                     });
                     if let Some(e) = resize_err {
@@ -1761,7 +1771,12 @@ impl Interpreter {
                     // masks to the node's element width (Buf[uint64] keeps all
                     // 8 bytes) and coerces via `elem_to_u64`. Pre-converting
                     // with `to_int` would saturate an element above `i64::MAX`.
-                    let elem = val.clone();
+                    let elem = self.auto_fetch_proxy(&val)?;
+                    if let Some(refusal) =
+                        crate::runtime::native_pos_ref::buf_element_refusal(&cn, &elem)
+                    {
+                        return Err(refusal);
+                    }
                     let mut resize_err = None;
                     crate::value::value_buf::with_buf_elems_mut(&attributes, |arr| {
                         if let Err(e) = Self::autoviv_resize(arr, pos + 1, Value::int(0)) {
@@ -7521,6 +7536,11 @@ fn write_buf_element_if_buf_instance(
     let Ok(pos) = pos.parse::<usize>() else {
         return Ok(true);
     };
+    if let Some(refusal) =
+        crate::runtime::native_pos_ref::buf_element_refusal(class_name.as_str(), &val)
+    {
+        return Err(refusal);
+    }
     let mut resize_err = None;
     crate::value::value_buf::with_buf_elems_mut(&attributes, |buf_arr| {
         if let Err(e) = crate::runtime::Interpreter::autoviv_resize(buf_arr, pos + 1, Value::int(0))

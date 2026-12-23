@@ -57,36 +57,57 @@ impl NativeRefKind {
 
     /// The error rakudo raises for storing `v` where this kind of native
     /// integer is wanted, `None` for a value that is one (or for a `num`).
-    // Cost: O(1).
+    // Cost: O(1); O(d) for a BigInt, d = its digits.
     fn unbox_error(self, v: &Value) -> Option<RuntimeError> {
-        let what = match self {
-            Self::Int => "integer",
-            Self::UInt => "unsigned integer",
+        let (what, of) = match self {
+            Self::Int => ("integer", "a native int"),
+            Self::UInt => ("unsigned integer", "an unsigned int"),
             Self::Num => return None,
         };
-        let ty = match v.view() {
-            ValueView::Nil | ValueView::Package(_) => {
-                let of = if self == Self::Int { "a native" } else { "an unsigned" };
-                let name = if v.is_nil() {
-                    "Nil".to_string()
+        if v.as_int().is_some() {
+            return None;
+        }
+        if let Some(error) = super::box_native::unbox_type_object_error(v, of) {
+            return Some(error);
+        }
+        let payload = crate::value::numeric_payload::numeric_subclass_payload(v);
+        let message = match payload.as_ref().unwrap_or(v).view() {
+            ValueView::Int(_)
+            | ValueView::Bool(_)
+            | ValueView::Enum {
+                value: crate::value::EnumValue::Int(_),
+                ..
+            } => return None,
+            ValueView::BigInt(n) => {
+                let fits = i64::try_from(&**n).is_ok()
+                    || (self == Self::UInt && u64::try_from(&**n).is_ok());
+                if fits {
+                    return None;
+                }
+                if self == Self::UInt && n.sign() == num_bigint::Sign::Minus {
+                    "Cannot unbox negative bigint into native unsigned integer".to_string()
                 } else {
-                    crate::runtime::utils::value_type_name(v).to_string()
-                };
-                return Some(RuntimeError::new(format!(
-                    "Cannot unbox a type object ({name}) to {of} int."
-                )));
+                    format!(
+                        "Cannot unbox {} bit wide bigint into native integer. Did you mix int and Int or literals?",
+                        n.bits()
+                    )
+                }
             }
-            ValueView::Str(_)
-            | ValueView::Num(_)
-            | ValueView::Rat(..)
-            | ValueView::FatRat(..)
-            | ValueView::BigRat(..)
-            | ValueView::Complex(..) => crate::runtime::utils::value_type_name(v),
-            _ => return None,
+            ValueView::Instance { class_name, .. }
+                if crate::value::buf_class_names::is_buf_like_class(class_name.as_str()) =>
+            {
+                let int = if self == Self::Int { "a native int" } else { "an unsigned native int" };
+                format!(
+                    "This representation (VMArray) cannot unbox to {int} (for type {})",
+                    crate::value::type_name::unbox_debug_name(v)
+                )
+            }
+            _ => format!(
+                "This type cannot unbox to a native {what}: P6opaque, {}",
+                crate::value::type_name::unbox_debug_name(v)
+            ),
         };
-        Some(RuntimeError::new(format!(
-            "This type cannot unbox to a native {what}: P6opaque, {ty}"
-        )))
+        Some(RuntimeError::new(message))
     }
 
     /// The kind the typed `CArray` role `role` of `NativeCall/Types.rakumod`
@@ -220,6 +241,24 @@ pub(crate) fn fetch_native_pos_ref(v: &Value) -> Option<Value> {
     } else {
         None
     }
+}
+
+/// The refusal of `value` as an element of a `Buf` of class `class`, whose
+/// elements are native integers; `None` for a value that is one, and for a
+/// class that is no `Buf` (a `CArray` converts what it is given).
+// Cost: O(|class|); O(d) more for a BigInt, d = its digits.
+pub(crate) fn buf_element_refusal(class: &str, value: &Value) -> Option<RuntimeError> {
+    if !crate::value::buf_class_names::is_buf_like_class(class) {
+        return None;
+    }
+    let held;
+    let value = if value.is_container_ref() {
+        held = value.deref_container();
+        &held
+    } else {
+        value
+    };
+    NativeRefKind::of_buf_class(class).unbox_error(value.descalarize())
 }
 
 /// The storage holder, index and kind a native reference addresses.
