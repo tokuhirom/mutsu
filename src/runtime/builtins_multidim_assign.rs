@@ -241,6 +241,8 @@ impl Interpreter {
             _ => None,
         };
         let current = deref_lvalue_value(current);
+        // `$b.items[*-1] = v` on an `is Array` instance.
+        let index = self.storage_store_index(index, &current);
         let mut source_install = None;
         let bound_cell = if is_bind && matches!(current.view(), ValueView::Hash(_)) {
             Some(Value::container_ref(self.bind_key_source_cell(
