@@ -343,6 +343,14 @@ impl Interpreter {
                 env.insert(Self::CAPTURED_ROUTINE_KEY.to_string(), routine);
             }
         }
+        // So is the routine its `samewith` calls again: `@a.map({ samewith $_
+        // })` may run the block after that routine returned (#23373).
+        if compiled_code
+            .as_ref()
+            .is_some_and(|cc| cc.uses_samewith && !cc.is_routine)
+        {
+            self.dispatch.capture_samewith_context_into(&mut env);
+        }
         (
             owned_captures,
             authoritative_captures,

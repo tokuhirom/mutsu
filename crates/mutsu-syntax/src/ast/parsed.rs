@@ -595,6 +595,20 @@ pub struct RoutineSpans {
     /// every copy of its node (ADR-20879 R1).
     #[serde(default)]
     pub site: RoutineSite,
+    /// The `@_` / `%_` the body reads that the code around the declaration
+    /// has declared: the routine takes no implicit slurpy for them
+    /// (`ast::stray_placeholders::mark_outer_args`).
+    #[serde(default)]
+    pub outer_args: OuterArgs,
+}
+
+/// Which of `@_` and `%_` are variables of the code around a routine.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct OuterArgs {
+    pub array: bool,
+    pub hash: bool,
 }
 
 /// The site of a routine declaration (ADR-20879 R1): a hash of its unit's

@@ -2203,6 +2203,20 @@ pub struct Compiler {
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
     /// written out: taken by `compile_closure_body_of_kind`.
     next_body_is_pointy: bool,
+    /// Whether the body compiled next is that of a method whose signature does
+    /// not write the `*%_` it has.
+    next_body_has_method_hash: bool,
+    /// Whether a routine without an `@_` of its own stands between this code
+    /// and the scope that declares the `@_` it reads. The routine can run
+    /// after that scope is left, so the read goes through a capture.
+    enclosing_args_past_routine: bool,
+    /// Whether the `%_` this code reads is declared around it, although no
+    /// scope of this compilation frame says so: a method's, in a sub declared
+    /// before the method reads it.
+    outer_named_args: bool,
+    /// `RoutineSpans::outer_args` of the declaration whose body is compiled
+    /// next.
+    next_body_outer_args: crate::ast::parsed::OuterArgs,
     /// [`Self::implicit_underscore`] of the nearest enclosing code that
     /// declares `@_`: a nested block's own `@_` read is then not that code's
     /// (#13990).
@@ -2677,6 +2691,10 @@ impl Compiler {
             implicit_underscore: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
+            next_body_has_method_hash: false,
+            enclosing_args_past_routine: false,
+            outer_named_args: false,
+            next_body_outer_args: Default::default(),
             enclosing_underscore_implicit: false,
             enclosing_named_underscore_implicit: false,
             for_param_names: Vec::new(),
@@ -3705,6 +3723,20 @@ impl Compiler {
         }
     }
 
+    /// Hand `sub` the terms a `use` bound that are visible here.
+    // Cost: O(t), t = imported terms in scope.
+    fn inherit_imported_terms(&self, sub: &mut Compiler) {
+        sub.enclosing_imported_terms.extend(
+            self.imported_terms
+                .iter()
+                .chain(self.enclosing_imported_terms.iter())
+                .filter(|name| {
+                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
+                })
+                .cloned(),
+        );
+    }
+
     fn inherit_enclosing_scopes(&self, sub: &mut Compiler) {
         for op in &self.lexical_infix_ops {
             if !sub.lexical_infix_ops.contains(op) {
@@ -3715,15 +3747,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
-        sub.enclosing_imported_terms.extend(
-            self.imported_terms
-                .iter()
-                .chain(self.enclosing_imported_terms.iter())
-                .filter(|name| {
-                    self.imported_terms.contains(*name) || !self.sigilless_locals.contains(*name)
-                })
-                .cloned(),
-        );
+        self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
@@ -3764,6 +3788,9 @@ impl Compiler {
         } else {
             self.enclosing_underscore_implicit
         };
+        sub.outer_named_args = self.outer_named_args && !self.local_map.contains_key("%_");
+        sub.enclosing_args_past_routine = !self.local_map.contains_key("@_")
+            && (self.is_routine || self.enclosing_args_past_routine);
         sub.enclosing_named_underscore_implicit = if self.local_map.contains_key("%_") {
             self.implicit_named_underscore
         } else {

@@ -10,11 +10,12 @@
 //! too. The walk follows the source order and
 //! carries which of the two are declared at each point.
 
+use super::parsed::{OuterArgs, RoutineSite};
 use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
 use super::{Expr, ParamDef, RoutineDeclarator, Stmt};
-use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt};
 
 /// A placeholder in a body that cannot take it.
 #[derive(Debug, PartialEq, Eq)]
@@ -26,11 +27,7 @@ pub enum StrayPlaceholder {
 }
 
 /// Whether `@_` / `%_` is a variable at the current point.
-#[derive(Clone, Copy, Default)]
-struct Declared {
-    array: bool,
-    hash: bool,
-}
+type Declared = OuterArgs;
 
 impl Declared {
     // Cost: O(p), p = parameters.
@@ -48,6 +45,12 @@ impl Declared {
 struct StrayFinder {
     declared: Declared,
     found: Option<StrayPlaceholder>,
+    /// Whether `declared.hash` is the `%_` of a method that has not read it
+    /// yet: a routine that reads `%_` itself then takes its own.
+    method_hash_unread: bool,
+    /// The routines without parameters declared where `@_` or `%_` is a
+    /// variable.
+    routines: Vec<(RoutineSite, OuterArgs)>,
 }
 
 impl StrayFinder {
@@ -62,7 +65,9 @@ impl StrayFinder {
     /// Walk a nested scope: what it declares ends with it.
     fn nested(&mut self, declared: Declared, walk: impl FnOnce(&mut Self)) {
         let outer = std::mem::replace(&mut self.declared, declared);
+        let unread = self.method_hash_unread;
         walk(self);
+        self.method_hash_unread = unread;
         self.declared = outer;
     }
 }
@@ -141,16 +146,42 @@ impl<'ast> Visit<'ast> for StrayFinder {
             return;
         }
         match stmt {
-            Stmt::SubDecl { param_defs, .. } => {
+            Stmt::SubDecl {
+                params,
+                param_defs,
+                spans,
+                body,
+                ..
+            } => {
                 let mut inner = self.declared;
+                if let Some(spans) = spans
+                    && params.is_empty()
+                    && param_defs.is_empty()
+                    && (inner.array || inner.hash)
+                {
+                    let mut outer = inner;
+                    outer.hash &= !self.method_hash_unread
+                        || !super::collect_unattached_placeholders(body)
+                            .iter()
+                            .any(|ph| ph == "%_");
+                    self.routines.push((spans.site, outer));
+                }
                 inner.add_params(param_defs);
-                self.nested(inner, |v| walk_stmt(v, stmt));
+                let own_hash = param_defs.iter().any(|pd| pd.name == "%_");
+                self.nested(inner, |v| {
+                    v.method_hash_unread &= !own_hash;
+                    walk_stmt(v, stmt);
+                });
             }
             Stmt::MethodDecl { param_defs, .. } => {
                 let mut inner = self.declared;
                 inner.hash = true;
                 inner.add_params(param_defs);
-                self.nested(inner, |v| walk_stmt(v, stmt));
+                let unread = !param_defs.iter().any(|pd| pd.name == "%_");
+                self.nested(inner, |v| {
+                    v.method_hash_unread = unread;
+                    walk_stmt(v, stmt);
+                });
             }
             // A regex is a method, and an attribute's initializer runs as one.
             Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } | Stmt::HasDecl { .. } => {
@@ -169,7 +200,10 @@ impl<'ast> Visit<'ast> for StrayFinder {
         match kind {
             _ if name != "_" => {}
             NameKind::ArrayVar => self.declared.array = true,
-            NameKind::HashVar => self.declared.hash = true,
+            NameKind::HashVar => {
+                self.declared.hash = true;
+                self.method_hash_unread = false;
+            }
             _ => {}
         }
     }
@@ -232,6 +266,40 @@ pub fn find_stray_placeholder(stmts: &[Stmt]) -> Option<StrayPlaceholder> {
         finder.visit_stmt(stmt);
     }
     finder.found
+}
+
+/// Record on each routine declared without parameters the `@_` / `%_` of the
+/// code around it (`RoutineSpans::outer_args`). A unit with a stray
+/// placeholder is left alone: it does not compile.
+// Cost: that of `find_stray_placeholder`; O(n) when nothing is recorded.
+pub fn mark_outer_args(stmts: &mut [Stmt]) {
+    struct Marker(std::collections::HashMap<u64, OuterArgs>);
+    impl VisitMut for Marker {
+        fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+            if let Stmt::SubDecl {
+                spans: Some(spans), ..
+            } = stmt
+                && let Some(outer) = self.0.get(&spans.site.0)
+            {
+                spans.outer_args = *outer;
+            }
+            crate::ast_visit::walk_stmt_mut(self, stmt);
+        }
+    }
+    let mut finder = StrayFinder::default();
+    for stmt in stmts.iter() {
+        finder.visit_stmt(stmt);
+    }
+    if finder.found.is_some() || finder.routines.is_empty() {
+        return;
+    }
+    let sites = finder
+        .routines
+        .into_iter()
+        .filter(|(site, _)| site.0 != 0)
+        .map(|(site, outer)| (site.0, outer))
+        .collect();
+    crate::ast_visit::walk_stmts_mut(&mut Marker(sites), stmts);
 }
 
 #[cfg(test)]

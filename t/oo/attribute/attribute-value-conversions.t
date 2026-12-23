@@ -135,4 +135,21 @@ sub refused(&code, $message, $desc) {
     dies-ok { Aliased.new(i => Int) }, 'and refuses a type object';
 }
 
+# The container a conversion makes keeps the attribute's `is default` value.
+{
+    my class Defaults {
+        has %.keyed{Int} is rw is default(42) = 1 => 5;
+        has Int() @.list is default(43) = "1", "2";
+        method missing { %!keyed{7} }
+    }
+    my $d = Defaults.new;
+    is $d.keyed{1}, 5, 'an object-hash attribute holds its initializer';
+    is $d.keyed{7}, 42, 'and its default for another key';
+    is $d.missing, 42, 'inside the class too';
+    $d.keyed{8}++;
+    is $d.keyed{8}, 43, 'an increment starts at the default';
+    is Defaults.new(keyed => {}).keyed{1}, 42, 'as with a hash given to .new';
+    is $d.list[7], 43, 'an array with converted elements has its default';
+}
+
 done-testing;
