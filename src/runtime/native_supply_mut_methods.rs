@@ -695,11 +695,66 @@ impl Interpreter {
                                         None,
                                         0.0,
                                     );
-                                // Swap the collection this `whenever` started when
-                                // it ran for the real tap, with no emission in
-                                // between (#18524); its values reach the body
-                                // once the block's own tap is wired, below.
-                                let collected = {
+                                // Raku serializes all `whenever` handlers of one
+                                // supply block ("only in one whenever block at a
+                                // time"). Tag this source trigger with the block's
+                                // emitter id so a cross-thread emit into it holds
+                                // the block's serialize lock while the handler runs.
+                                crate::runtime::native_methods::set_supplier_serialize_group(
+                                    supplier_id,
+                                    emitter_supplier_id,
+                                );
+                                // Register the outer tap callback on the emitter
+                                // so that `$emitter.emit(val)` inside the body
+                                // forwards values to the outer tap subscriber.
+                                // Only register once even with multiple whenevers.
+                                // This comes before the source's tap: a value
+                                // another thread emits as soon as the source is
+                                // tapped runs the body at once, and what the body
+                                // emits must find the outer tap (#23271).
+                                let mut outer_tap_id = None;
+                                if !outer_tap_registered
+                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
+                                {
+                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
+                                        &attrs,
+                                        emitter_supplier_id,
+                                        &tap_cb,
+                                        delay_seconds,
+                                    );
+                                    outer_tap_registered = true;
+                                    outer_tap_id = last_supplier_tap_id(emitter_supplier_id);
+                                }
+                                let collected = if inner_attrs
+                                    .as_map()
+                                    .contains_key(crate::sym!("preserving"))
+                                {
+                                    // Supplier::Preserving source: replay the
+                                    // backlog buffered before this whenever
+                                    // subscribed, and tap the source only once it
+                                    // is drained. An emission that found a tap
+                                    // before the replay would count the whole
+                                    // backlog as delivered (#23271).
+                                    loop {
+                                        for v in supplier_take_preserved_backlog(supplier_id) {
+                                            self.call_supply_callback(body_cb.clone(), vec![v])?;
+                                        }
+                                        if register_supplier_tap_if_drained(supplier_id, || {
+                                            register_supplier_tap(
+                                                supplier_id,
+                                                wrapped_body_cb.clone(),
+                                                0.0,
+                                            )
+                                        }) {
+                                            break;
+                                        }
+                                    }
+                                    Vec::new()
+                                } else {
+                                    // Swap the collection this `whenever` started
+                                    // when it ran for the real tap, with no
+                                    // emission in between (#18524); its values
+                                    // reach the body below.
                                     let _gate = emit_gate();
                                     let collected = arr
                                         .get(4)
@@ -739,35 +794,11 @@ impl Interpreter {
                                         ]));
                                     }
                                 }
-                                // Raku serializes all `whenever` handlers of one
-                                // supply block ("only in one whenever block at a
-                                // time"). Tag this source trigger with the block's
-                                // emitter id so a cross-thread emit into it holds
-                                // the block's serialize lock while the handler runs.
-                                crate::runtime::native_methods::set_supplier_serialize_group(
-                                    supplier_id,
-                                    emitter_supplier_id,
-                                );
-                                // Register the outer tap callback on the emitter
-                                // so that `$emitter.emit(val)` inside the body
-                                // forwards values to the outer tap subscriber.
-                                // Only register once even with multiple whenevers.
-                                if !outer_tap_registered
-                                    && crate::runtime::native_supply_methods::supply_has_active_callback(&tap_cb)
-                                {
-                                    crate::runtime::native_supply_methods::register_outer_tap_with_do_callbacks(
-                                        &attrs,
-                                        emitter_supplier_id,
-                                        &tap_cb,
-                                        delay_seconds,
-                                    );
-                                    outer_tap_registered = true;
-                                    if let Some(tid) = last_supplier_tap_id(emitter_supplier_id) {
-                                        upstream_taps.push(Value::array(vec![
-                                            Value::int(emitter_supplier_id as i64),
-                                            Value::int(tid as i64),
-                                        ]));
-                                    }
+                                if let Some(tid) = outer_tap_id {
+                                    upstream_taps.push(Value::array(vec![
+                                        Value::int(emitter_supplier_id as i64),
+                                        Value::int(tid as i64),
+                                    ]));
                                 }
                                 // A scheduler-driven `Supply.interval` source is
                                 // ticked by its Scheduler's `.cue`, which a plain
@@ -805,15 +836,6 @@ impl Interpreter {
                                             ),
                                             attrs,
                                         ));
-                                    }
-                                }
-                                // Supplier::Preserving source: replay the backlog
-                                // buffered before this whenever subscribed (after
-                                // the outer tap is wired, so the body's `emit`
-                                // reaches the subscriber).
-                                if inner_attrs.as_map().contains_key(crate::sym!("preserving")) {
-                                    for v in supplier_take_preserved_backlog(supplier_id) {
-                                        self.call_supply_callback(body_cb.clone(), vec![v])?;
                                     }
                                 }
                                 for v in collected {
