@@ -1910,6 +1910,24 @@ impl Interpreter {
                 slf.multi_dim_assign_scalar(inner, dims, value, is_positional)
             });
         }
+        // An object that serves the subscript with its own `AT-POS`/`AT-KEY`:
+        // the step goes through it, into the container it answers.
+        if let Some(read) = self.step_accessor(target, is_positional) {
+            if dims.len() == 1 {
+                if let Some(stored) =
+                    self.assign_through_object_location(target, &dims[0], &value, is_positional)
+                {
+                    return stored;
+                }
+            } else {
+                let mut step = self.try_compiled_method_or_interpret(
+                    target.clone(),
+                    read,
+                    vec![dims[0].clone()],
+                )?;
+                return self.multi_dim_assign_scalar(&mut step, &dims[1..], value, is_positional);
+            }
+        }
         let key = self
             .resolve_assign_dim(target, &dims[0])?
             .into_iter()

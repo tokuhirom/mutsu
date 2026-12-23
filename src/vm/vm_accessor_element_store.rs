@@ -20,6 +20,17 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         let held = held.deref_container();
+        // An aggregate read out of a Scalar is itemized: that Scalar is what
+        // the accessor did not hand out.
+        if matches!(
+            held.view(),
+            ValueView::Scalar(_) | ValueView::Array(_, crate::value::ArrayKind::ItemArray)
+        ) {
+            return Err(self.assignment_ro_error_for(held.clone()).refusing(held));
+        }
+        // The value was itemized for an element slot; a whole-container store
+        // takes its elements.
+        let value = value.deitemize_element();
         if let Some(stored) = self.store_into_aggregate_lvalue(&held, value)? {
             return Ok(stored);
         }
@@ -64,7 +75,7 @@ impl Interpreter {
     /// (no inherited native storage) with an `AT-KEY`/`AT-POS` and no
     /// `ASSIGN-KEY`/`ASSIGN-POS`.
     // Cost: O(m), m = classes in the MRO.
-    fn step_accessor(&mut self, target: &Value, is_positional: bool) -> Option<&'static str> {
+    pub(crate) fn step_accessor(&mut self, target: &Value, is_positional: bool) -> Option<&'static str> {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };

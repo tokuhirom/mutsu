@@ -4629,6 +4629,33 @@ impl Interpreter {
             self.place_env_insert(place, &var_name, init);
         }
 
+        // An object in the element (`@a[0]<k> = v`, `%h<o>[1] = v`) serves the
+        // outer subscript itself; the walk below would replace it with a fresh
+        // container.
+        if !is_bind_value
+            && let Some(object) = self
+                .place_env_get_sym(place, var_sym)
+                .and_then(|root| {
+                    crate::vm::vm_var_assign_bind_path::subscript_peek_step(
+                        root,
+                        &inner_key,
+                        inner_positional,
+                    )
+                })
+                .filter(|element| {
+                    matches!(
+                        element.deref_container().descalarize().view(),
+                        ValueView::Instance { .. } | ValueView::Mixin(..)
+                    )
+                })
+            && let Some(stored) =
+                self.assign_through_object_location(&object, &outer_idx, &val, outer_positional)
+        {
+            stored?;
+            self.stack.push(val);
+            return Ok(());
+        }
+
         // Handle Array-as-outer-container (e.g. `@array[42][23] = 17`,
         // `@array[42]<key> = 17`). `inner_key` is the first/closer subscript
         // value (here "42"). `outer_key` is the outermost subscript value
