@@ -154,7 +154,7 @@ impl Interpreter {
         if normalized_op == "=:=" || normalized_op == "!=:=" {
             let cell_result = match (left.view(), right.view()) {
                 (ValueView::ContainerRef(_), ValueView::ContainerRef(_)) => {
-                    Some(Self::operands_are_one_container(&left, &right))
+                    Some(Self::operands_are_one_container(left, right))
                 }
                 // A RakuAST node is an immutable reference object: a `my sub f is
                 // raw { $*CU }` hands back the dynamic variable's cell, which is

@@ -523,7 +523,7 @@ impl<'a> TypeArgs<'a> {
                 .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | ':' | '\''))
                 .map_or(0, |at| at + head[at..].chars().next().map_or(1, char::len_utf8));
             let base = &head[start..];
-            if base.is_empty() || base.starts_with("::") || self.captures.contains(base) {
+            if base.is_empty() || base.starts_with(':') || self.captures.contains(base) {
                 continue;
             }
             let own = self.visible.contains(base) || self.pending.contains(base);

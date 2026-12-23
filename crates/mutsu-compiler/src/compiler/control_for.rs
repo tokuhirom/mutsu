@@ -185,7 +185,8 @@ impl Compiler {
             parts
         };
         // `for @CALLER::d` aliases the caller's elements (#23397).
-        let caller_elements = super::pseudo_stash_store::caller_variable_as_subscript(parts.iterable);
+        let caller_elements =
+            super::pseudo_stash_store::caller_variable_as_subscript(parts.iterable);
         let parts = match &caller_elements {
             Some(iterable) => ForParts { iterable, ..parts },
             None => parts,
