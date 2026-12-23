@@ -45,9 +45,17 @@ pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
                 return None;
             }
             check_root(target)?;
+            // An Array's `.List` holds the values.
+            if method == "List" && is_array_itself(target) {
+                return None;
+            }
             let new_target = match target.peel_parens() {
                 // The other rows already read the containers of a variable.
-                Expr::ArrayVar(_) => takes_values(method).then(|| {
+                // These do so only for a caller that asks for them, which the
+                // next method of a chain does not.
+                Expr::ArrayVar(_) => (takes_values(method)
+                    || matches!(method, "list" | "eager" | "cache" | "reverse" | "sort"))
+                .then(|| {
                     let cells = call_method((**target).clone(), "values");
                     // A Seq is not rotated in place of its Array: a List is.
                     if method == "rotate" {
@@ -188,6 +196,19 @@ fn takes_values(method: &str) -> bool {
         method,
         "map" | "unique" | "squish" | "rotate" | "skip" | "Slip" | "lazy" | "toggle"
     )
+}
+
+/// Whether `expr` is an array variable, also through the methods that answer
+/// their invocant (`@a.list`).
+// Cost: O(n), n = methods of the chain.
+fn is_array_itself(expr: &Expr) -> bool {
+    let mut expr = expr.peel_parens();
+    while let Expr::MethodCall { target, name, .. } = expr
+        && matches!(name.as_str(), "list" | "eager" | "cache")
+    {
+        expr = target.peel_parens();
+    }
+    matches!(expr, Expr::ArrayVar(_))
 }
 
 /// The methods whose row hands on the containers of the items it gets.
