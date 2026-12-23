@@ -47,10 +47,10 @@ impl Compiler {
     }
 
     /// [`Self::implicit_slurpy_is_outer_lexical`] for a block that could take
-    /// `name` as its own implicit slurpy. An enclosing block that itself got
-    /// the slurpy implicitly declares nothing: the innermost block that reads
-    /// `@_` owns it, so `{ my &b = { @_[0] = 3 }; b($v) }` writes the inner
-    /// block's own array.
+    /// `name` as its own implicit slurpy. An enclosing block that itself gets
+    /// the slurpy implicitly declares it at its first read: in
+    /// `{ my &b = { @_[0] = 3 }; b($v); @_ }` the inner block has its own
+    /// array, in `{ @_; { @_ }() }` it reads the outer one.
     // Cost: O(1), two name lookups.
     fn implicit_slurpy_is_declared_outside(&self, name: &str) -> bool {
         let (own, enclosing) = if name == "@_" {
@@ -67,6 +67,30 @@ impl Compiler {
             enclosing
         };
         !implicit && self.implicit_slurpy_is_outer_lexical(name)
+    }
+
+    /// Record that this code's implicit `@_` / `%_` is read by `expr` itself
+    /// or as the container it subscripts or calls a method on; other operands
+    /// are compiled, and noted, on their own.
+    // Cost: O(d), d = subscripts and method calls chained on the variable.
+    pub(super) fn note_implicit_slurpy_read(&mut self, expr: &Expr) {
+        let mut operand = expr;
+        loop {
+            operand = match operand {
+                Expr::ArrayVar(name) if name == "_" => {
+                    self.implicit_underscore = false;
+                    return;
+                }
+                Expr::HashVar(name) if name == "_" => {
+                    self.implicit_named_underscore = false;
+                    return;
+                }
+                Expr::Index { target, .. }
+                | Expr::IndexAssign { target, .. }
+                | Expr::MethodCall { target, .. } => target,
+                _ => return,
+            };
+        }
     }
 
     /// Compile AnonSubParams expression.
@@ -284,6 +308,7 @@ impl Compiler {
         }
         let saved_method_context = self.lexically_in_method;
         self.lexically_in_method |= method_literal;
+        self.next_body_is_pointy = declarator == crate::ast::RoutineDeclarator::PointyBlock;
         let mut compiled = if is_pointy {
             self.compile_closure_body(params, param_defs, body)
         } else if is_whatever_code {

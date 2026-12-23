@@ -1,6 +1,6 @@
 use Test;
 
-plan 44;
+plan 50;
 
 # A slurpy filled only with values that are in no container holds those bare
 # values, whichever slurpy it is and however the call is spelled.
@@ -98,3 +98,15 @@ reading(a => 1);
 sub relay(*%h) { my $x := %h<a>; receive(|%h) }
 sub receive(:$a is copy) { $a = 7; $a }
 is relay(a => 1), 7, 'an entry passed on fills an `is copy` parameter';
+
+# A block around it owns `@_` / `%_` from the first read of it on, or when its
+# signature declares it.
+is (-> *@_ { (1, 2).map({ $_ + @_.elems }).join(',') })(4, 5, 6), '4,5',
+    'a declared *@_ of a pointy block is seen by a block in it';
+is (-> *%_ { { %_.elems }() })(:a, :b), 2, '... and a declared *%_';
+is { @_.elems; { @_.elems }() }(1, 2), 2, 'a block reads the @_ read before it';
+is { %_.elems; { %_.elems }() }(:a, :b), 2, '... and the %_';
+is { my $n = { @_.elems }(); $n ~ @_.elems }(1, 2), '02', 'but not one read only later';
+
+# `.raku` tells an entry without a Scalar by the short Boolean form.
+is { %_.raku }(:a), '{:a}', 'a bare Boolean entry in .raku';

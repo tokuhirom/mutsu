@@ -1,6 +1,6 @@
 //! `OpCode::GetBareWord`, with the per-site type-object memo (ADR-0121 D3).
 //!
-//! A bareword term is resolved through `push_bare_word_value`'s whole chain
+//! A bareword term is resolved through `push_bare_word_value_in`'s whole chain
 //! on every execution. When that chain answers the type object of the name's
 //! own spelling (`P` → `P`), the answer depends only on what is declared, so
 //! the chunk remembers it for one registry write generation

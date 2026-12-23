@@ -139,22 +139,14 @@ impl Interpreter {
         (readonly || alias).then(|| value.clone())
     }
 
-    pub(crate) fn push_bare_word_value(
-        &mut self,
-        name_sym: Symbol,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
-        self.push_bare_word_value_in(name_sym, compiled_fns, false, false)
-    }
-
-    /// [`Self::push_bare_word_value`], told whether the name also spells a
+    /// Push the value of the bareword `name_sym`, told whether the name also spells a
     /// `$`-scalar of the reading scope (`over_scalar`, from
     /// [`OpCode::GetBareWordOverScalar`]): the `env[name]` entry is then that
     /// scalar and is no term, and a name nothing else claims is undeclared.
     /// `foreign_unit` says the reading code is a loaded module's own
     /// ([`crate::runtime::module_state::ModuleState::code_is_loaded_module_code`]): the program's type-only keys
     /// are no declaration of its frame.
-    // Cost: as `push_bare_word_value`.
+    // Cost: as `push_bare_word_value_in`.
     /// `real`, a qualified name under a lexical package's storage name
     /// (`Pk\0<id>::E`, #17477): the type, package or enum value it names.
     // Cost: O(1) expected, a few registry and env probes; O(v) when the
@@ -287,7 +279,7 @@ impl Interpreter {
     /// [`Self::push_bare_word_value_in`], also reporting in `route` whether
     /// the name fell through every declaration to the call-chain term arm
     /// (`callsame`, `nextcallee`, ...), which `GetBareWord` remembers per site.
-    // Cost: as `push_bare_word_value`.
+    // Cost: as `push_bare_word_value_in`.
     pub(super) fn push_bare_word_value_routed(
         &mut self,
         name_sym: Symbol,
@@ -1517,7 +1509,7 @@ impl Interpreter {
     /// The type the running package (or an enclosing one) declares under
     /// `name`, when `name` would otherwise read a bare enum member whose enum
     /// lives outside that package chain -- see the caller in
-    /// [`Self::push_bare_word_value`]. `None` in GLOBAL and whenever no such
+    /// [`Self::push_bare_word_value_in`]. `None` in GLOBAL and whenever no such
     /// enum member is in scope, so an ordinary bareword pays one probe.
     // Cost: O(p), p = enclosing packages of the running one.
     fn own_package_type_over_foreign_enum(&self, name: &str) -> Option<Value> {

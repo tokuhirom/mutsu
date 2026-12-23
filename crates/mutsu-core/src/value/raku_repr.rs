@@ -305,6 +305,10 @@ pub fn raku_hash_value_repr(key: &str, value: &Value, repr: &str) -> String {
     match value.view() {
         ValueView::Bool(true) => format!(":{}", key),
         ValueView::Bool(false) => format!(":!{}", key),
+        // An entry bound to a bare value has no Scalar either (#23158).
+        ValueView::ContainerRef(cell) if cell.is_readonly() => {
+            raku_hash_value_repr(key, &cell.load(), repr)
+        }
         ValueView::Scalar(inner) if inner.is_nil() => format!(":{}(Any)", key),
         ValueView::Nil => format!(":{}(Nil)", key),
         _ => format!(":{}({})", key, repr),
