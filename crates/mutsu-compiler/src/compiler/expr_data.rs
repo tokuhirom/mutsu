@@ -1112,6 +1112,7 @@ impl Compiler {
             }
             _ => self.compile_expr(index),
         }
+        self.note_fatal_slice_index(index);
 
         self.scalar_bind_autovivify = saved_av;
         self.bind_terminal = saved_terminal;

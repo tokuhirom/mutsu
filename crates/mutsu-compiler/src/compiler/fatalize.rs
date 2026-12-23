@@ -55,7 +55,14 @@ impl Compiler {
             | Expr::CallOn { .. }
             | Expr::MethodCall { .. }
             | Expr::DynamicMethodCall { .. }
-            | Expr::Unary { .. } => true,
+            | Expr::Unary { .. }
+            // A subscript is a call to its `postcircumfix:<...>` routine. An
+            // associative one of several dimensions keeps its Failure.
+            | Expr::Index { .. }
+            | Expr::MultiDimIndex {
+                is_positional: true,
+                ..
+            } => true,
             // Rakudo looks a dynamic variable up through a call, whose
             // Failure for an undeclared one (`X::Dynamic::NotFound`) is
             // fatalized like any other call result.
@@ -86,6 +93,64 @@ impl Compiler {
             ),
             _ => false,
         }
+    }
+
+    /// Whether `expr` is a positional subscript of a fatal scope that may be a
+    /// slice, whose elements are then checked too: `Some(None)` for a slice by
+    /// its spelling, `Some(Some(local))` when only the index's value tells.
+    // Cost: O(1).
+    pub(super) fn begin_fatal_slice(&mut self, expr: &Expr) -> Option<Option<u32>> {
+        let Expr::Index {
+            index,
+            is_positional: true,
+            ..
+        } = expr
+        else {
+            return None;
+        };
+        if !self.fatalize_active() || matches!(**index, Expr::Whatever) {
+            return None;
+        }
+        if Self::for_index_is_slice(index) {
+            return Some(None);
+        }
+        if matches!(**index, Expr::Literal(_) | Expr::WhateverCurry(..)) {
+            return None;
+        }
+        let slot = self.alloc_fresh_local("__mutsu_fatal_slice");
+        self.fatal_slice_indices
+            .push((&raw const **index as usize, slot));
+        Some(Some(slot))
+    }
+
+    /// Record whether the index just compiled selects several elements, when
+    /// [`Self::begin_fatal_slice`] asked for it.
+    // Cost: O(1).
+    pub(super) fn note_fatal_slice_index(&mut self, index: &Expr) {
+        if let Some(&(addr, slot)) = self.fatal_slice_indices.last()
+            && addr == &raw const *index as usize
+        {
+            self.fatal_slice_indices.pop();
+            self.code.emit(OpCode::NoteSliceIndex(slot));
+        }
+    }
+
+    /// The check of a slice's elements after its subscript, in a fatal scope.
+    // Cost: O(1).
+    pub(super) fn emit_slice_fatalize(&mut self, slot: Option<u32>) {
+        if self.fatalize_active() {
+            self.code.emit(OpCode::FatalizeSlice(slot));
+        }
+    }
+
+    /// The index of the last emitted op that is not a fatal scope's check of
+    /// the value it left.
+    // Cost: O(1).
+    pub(super) fn last_value_op(&self) -> Option<usize> {
+        self.code
+            .ops
+            .iter()
+            .rposition(|op| !matches!(op, OpCode::FatalizeCallResult | OpCode::FatalizeSlice(_)))
     }
 
     fn exempt_from_fatalize(&mut self, operand: &Expr) {

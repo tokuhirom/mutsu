@@ -556,6 +556,11 @@ pub struct ForLoopSpec {
     /// has any element at all (an empty source runs the block zero times and is
     /// fine). Computed by `Compiler::for_zero_positional_params`.
     pub zero_positional_params: bool,
+    /// The loop is compiled in a fatal scope (a `try` block, `use fatal`),
+    /// binds one element per iteration and collects nothing: an element that
+    /// is a Failure is thrown when the loop reaches it, before the body runs
+    /// (#23331).
+    pub fatal_items: bool,
     /// Names of multi-param bindings (for `-> $a, \b, $c` loops).
     /// Used to temporarily clear sigilless readonly flags before binding.
     pub multi_param_names: Vec<String>,
@@ -5287,6 +5292,18 @@ pub enum OpCode {
     /// was handled. Anything else stays on the stack untouched. Stack:
     /// `[result] -> [result]`.
     FatalizeCallResult,
+    /// In a fatal scope, records in a fresh local slot whether the subscript
+    /// index on top of the stack selects several elements, for the
+    /// [`Self::FatalizeSlice`] after the subscript. Only for an index whose
+    /// spelling does not tell. Stack: `[index] -> [index]`.
+    NoteSliceIndex(u32),
+    /// Follows a positional subscript in a fatal scope: a slice one of whose
+    /// elements is a Failure throws it, as rakudo's `@a[0, 1]` in a `try`
+    /// block does, also as the operand of a truth or definedness test
+    /// (#23331). The slot is the one a [`Self::NoteSliceIndex`] filled; `None`
+    /// when the index is a slice by its spelling. Stack: `[result] ->
+    /// [result]`.
+    FatalizeSlice(Option<u32>),
     Die {
         /// ADR-0072: emitted for a user `die` *statement* (`Stmt::Die`), which is
         /// in sink position and pushes nothing. Only such a site is eligible for

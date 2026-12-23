@@ -48,7 +48,8 @@ impl Compiler {
                 self.tail_raw_receiver = false;
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
-                if let Some(last) = self.code.ops.last_mut()
+                if let Some(at) = self.last_value_op()
+                    && let last = &mut self.code.ops[at]
                     && let OpCode::Index { is_positional } = *last
                 {
                     *last = OpCode::IndexTailElem { is_positional };
@@ -1231,7 +1232,10 @@ impl Compiler {
         let mut last = self.code.ops.len();
         while last > 0 {
             match self.code.ops[last - 1] {
-                OpCode::Decont | OpCode::ContainerizePair => last -= 1,
+                OpCode::Decont
+                | OpCode::ContainerizePair
+                | OpCode::FatalizeCallResult
+                | OpCode::FatalizeSlice(_) => last -= 1,
                 _ => break,
             }
         }
@@ -1578,7 +1582,8 @@ impl Compiler {
         if !matches!(target, Expr::Index { .. }) {
             return;
         }
-        if let Some(last) = self.code.ops.last_mut()
+        if let Some(at) = self.last_value_op()
+            && let last = &mut self.code.ops[at]
             && let OpCode::Index { is_positional } = *last
         {
             *last = OpCode::IndexInvocantRef {

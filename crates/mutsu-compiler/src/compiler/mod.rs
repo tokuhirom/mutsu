@@ -1275,6 +1275,11 @@ pub struct Compiler {
     /// fatal scope, by the expression or statement that consumes the operand,
     /// and drained when the operand is compiled.
     fatalize_exempt: Vec<usize>,
+    /// The indices (by address) of the positional subscripts being compiled
+    /// in a fatal scope whose spelling does not tell a slice from one element,
+    /// each with the local that records which it is
+    /// (`OpCode::NoteSliceIndex`).
+    fatal_slice_indices: Vec<(usize, u32)>,
     /// ADR-8751 stage 1: the lexical import set ids of the `use`-blocks
     /// enclosing the code being compiled, outermost first. A bareword call
     /// compiled while it is non-empty gets an `OpCode::LexImportCall`
@@ -2494,6 +2499,7 @@ impl Compiler {
             fatal_pragma_active: false,
             fatalize_calls: false,
             fatalize_exempt: Vec::new(),
+            fatal_slice_indices: Vec::new(),
             lexical_import_chain: Vec::new(),
             import_region_chain: Vec::new(),
             lexical_set_decl_mark: HashMap::new(),

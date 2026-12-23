@@ -317,6 +317,8 @@ impl Interpreter {
             | OpCode::Default { .. }
             | OpCode::Die { .. }
             | OpCode::FatalizeCallResult
+            | OpCode::NoteSliceIndex(..)
+            | OpCode::FatalizeSlice(..)
             | OpCode::ForLoop(..)
             | OpCode::GetCaptureVar(..)
             | OpCode::GetCodeVar(..)

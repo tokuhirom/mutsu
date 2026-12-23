@@ -491,6 +491,8 @@ impl OpCode {
             | OpCode::PushBlockFrame
             | OpCode::PopBlockFrame
             | OpCode::FatalizeCallResult
+            | OpCode::NoteSliceIndex(..)
+            | OpCode::FatalizeSlice(..)
             | OpCode::Die { .. }
             | OpCode::Fail(..)
             | OpCode::NormalizeReturnSlip
