@@ -777,6 +777,11 @@ impl Interpreter {
 
         // Try to coerce the value
         let coerced = self.try_coerce_value_for_return(base_target, value.clone())?;
+        // A conversion that answers a Failure returns it (`--> E(Int)` given a
+        // value the enum has not).
+        if super::types::is_failure_value(&coerced) {
+            return Ok(coerced);
+        }
 
         // Check if coercion produced a valid result
         if requires_definite && !super::types::value_is_defined(&coerced) {

@@ -1210,6 +1210,7 @@ mod static_outer;
 mod type_alias_resolve;
 mod type_decl_names;
 mod type_decl_value;
+mod type_redeclaration;
 mod will_complain;
 pub use hoist_nested_types::nested_type_decls;
 pub use package_runtime_body::CLASS_LEXICAL;
@@ -2135,6 +2136,10 @@ pub struct Compiler {
     /// (`class A {...}`) followed by its real definition is NOT a redeclaration,
     /// and a same-named class in an inner block shadows rather than redeclares.
     class_names_current_scope: std::collections::HashSet<String>,
+    /// The kind each type name of the current lexical block was declared as,
+    /// by enclosing package and name (`type_redeclaration.rs`).
+    type_names_current_scope:
+        std::collections::HashMap<(String, String), type_redeclaration::TypeDeclKind>,
     /// The subset of `class_names_current_scope` declared with `my`. A lexical
     /// class may shadow an outer package class with the same qualified source
     /// name, while two lexical declarations in one scope still redeclare.
@@ -2685,6 +2690,7 @@ impl Compiler {
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
+            type_names_current_scope: std::collections::HashMap::new(),
             lexical_class_names_current_scope: std::collections::HashSet::new(),
             qualified_class_names_current_scope: std::collections::HashSet::new(),
             outer_constant_names: std::collections::HashSet::new(),

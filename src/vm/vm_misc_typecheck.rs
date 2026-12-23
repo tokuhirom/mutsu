@@ -461,62 +461,33 @@ impl Interpreter {
             }
             return Err(self.typecheck_assignment_failure(constraint, &value, var_name));
         }
-        if !shadowed_by_subset && crate::runtime::native_types::is_native_int_type(base_constraint)
+        // `my MyByte $x;` where `MyByte` is a constant alias of a native type the
+        // compiler could not resolve (one imported from a module): the
+        // declaration has no initializer, so there is nothing to unbox.
+        if value.is_nil()
+            && !has_explicit_initializer
+            && !shadowed_by_subset
+            && crate::runtime::native_types::is_native_int_type(base_constraint)
         {
-            if value.is_nil() {
-                // `my MyByte $x;` where `MyByte` is a constant alias of a native
-                // type the compiler could not resolve (one imported from a
-                // module): the declaration has no initializer, so there is
-                // nothing to unbox.
-                if !has_explicit_initializer {
-                    return Ok(());
-                }
-                return Err(RuntimeError::new(format!(
-                    "Cannot unbox a type object (Nil) to {}.",
-                    base_constraint
-                )));
-            }
-            // An allomorph (`IntStr`, `$*USER`) stores its `Int` part: the
-            // native slot holds a plain integer, not the mixin.
-            if let ValueView::Mixin(inner, _) = value.view()
-                && matches!(inner.view(), ValueView::Int(_) | ValueView::BigInt(_))
-            {
-                let inner = inner.as_ref().clone();
-                self.validate_native_int_assignment(base_constraint, &inner)?;
-                *self.stack.last_mut().unwrap() = inner;
-                return Ok(());
-            }
-            self.validate_native_int_assignment(base_constraint, &value)?;
             return Ok(());
         }
-        // Native num/str types cannot hold type objects — reject Nil and Package values.
-        if !shadowed_by_subset && matches!(base_constraint, "num" | "num32" | "num64" | "str") {
-            if matches!(value.view(), ValueView::Nil | ValueView::Package(_)) {
-                return Err(RuntimeError::new(format!(
-                    "Cannot unbox a type object to {}.",
-                    base_constraint
-                )));
-            }
-            // A native `num32` scalar narrows to IEEE-754 single precision
-            // immediately at the declaration/store, mirroring the native-int
-            // branch just above (which mutates the stack value via
-            // `validate_native_int_assignment`) — not just later when
-            // something happens to coerce it. This is the single place both
-            // the statement-form (`my num32 $x = …;`) and expression-context
-            // (`f((my num32 $x = …))`, e.g. `nqp::iseq_n($_, (my num32
-            // $num32 = $_))`) declarations both compile through, so fixing it
-            // here (rather than in the SetLocal/SetGlobal store paths, which
-            // only cover the statement form and run too late for the
-            // expression form) covers both uniformly. `CBOR::Simple`'s float
-            // encoder relies on exactly this: it decides "can this Num
-            // shrink to a 4-byte CBOR float?" by writing into a `num32`
-            // temporary and checking `$_ == $num32` for a lossless
-            // round-trip — without truncation that check was always true, so
-            // every double got wrongly encoded as a 4-byte float.
-            if base_constraint == "num32"
-                && let ValueView::Num(f) = value.view()
-            {
-                *self.stack.last_mut().unwrap() = Value::num(f as f32 as f64);
+        // A native slot takes the value unboxed (`<3>` is 3 in an `int` and "3"
+        // in a `str`), wrapped or narrowed to its width, and refuses a value
+        // that holds another kind (#23382).
+        //
+        // A native `num32` narrows to IEEE-754 single precision here, at the
+        // declaration, and not just later when something happens to coerce it:
+        // both the statement form (`my num32 $x = …;`) and the expression one
+        // (`f((my num32 $x = …))`) compile through this op, and the
+        // SetLocal/SetGlobal store paths only cover the first. `CBOR::Simple`'s
+        // float encoder decides "can this Num shrink to a 4-byte CBOR float?"
+        // by writing into a `num32` temporary and comparing.
+        let probe = bind_mode.then(|| value.unwrap_varref().deref_container());
+        let source = probe.as_ref().unwrap_or(&value);
+        if let Some(stored) = self.types.native_store_value(base_constraint, source) {
+            let stored = stored?;
+            if !bind_mode {
+                *self.stack.last_mut().unwrap() = stored;
             }
             return Ok(());
         }

@@ -108,10 +108,8 @@ impl Interpreter {
             '&' => Ok(value),
             sigil => {
                 let value = match self.get_attr_type_constraint(class, bare) {
-                    Some(tc) if crate::runtime::types::is_coercion_constraint(&tc) => {
-                        self.coerce_value_for_constraint(&tc, value)
-                    }
-                    _ => value,
+                    Some(tc) => self.attr_converted_value(&tc, value)?,
+                    None => value,
                 };
                 if value.is_nil() {
                     return Ok(self.attr_store_nil_default(class, bare, sigil, value));

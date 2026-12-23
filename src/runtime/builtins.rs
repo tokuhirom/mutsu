@@ -279,6 +279,24 @@ impl Interpreter {
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
+        // `Int(1, :a)`, `Int($obj)`: a call of a core type (not a call the
+        // runtime makes, which has no site).
+        if fallback.is_some() && name.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
+            if args.iter().any(|arg| matches!(arg.view(), ValueView::Pair(..)))
+                && crate::core_type_names::contains(name.split('[').next().unwrap_or(name))
+                && let Some(refused) = super::type_invocation::named_coercion_error(name, &args)
+            {
+                return Err(refused);
+            }
+            if !fallback.is_some_and(|site| site.static_args.type_name_arg) {
+                if let Some(done) = self.coerce_by_user_method(name, &args) {
+                    return done;
+                }
+                if let Some(done) = self.coerce_type_object(name, &args) {
+                    return done;
+                }
+            }
+        }
         match name {
             // Error / control flow
             "die" => self.builtin_die(&args),
@@ -306,6 +324,7 @@ impl Interpreter {
             "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
+            "__mutsu_coercion_type" => self.builtin_coercion_type(&args),
             "__mutsu_reverse_xx" => self.builtin_reverse_xx(&args),
             // Cost: O(1).
             "__mutsu_array_cells" => self.builtin_array_cells(args, false),
@@ -364,6 +383,14 @@ impl Interpreter {
             "samewith" => self.builtin_samewith(&args),
             "nextcallee" => self.builtin_nextcallee(),
             // Type coercion
+            _ if fallback.is_some_and(|site| site.static_args.type_name_arg)
+                && super::builtins_coerce::is_core_coercer(name)
+                && let [arg] = args.as_slice()
+                && let Some(literal) =
+                    super::type_invocation::coercion_type_literal(name, arg) =>
+            {
+                Ok(literal)
+            }
             "Int" | "Num" | "Str" | "Bool" | "Uni" | "Rat" | "FatRat" | "Complex" | "Real"
             | "Numeric" | "Buf" | "Blob" | "buf8" | "buf16" | "buf32" | "buf64" | "blob8"
             | "blob16" | "blob32" | "blob64" => self.builtin_coerce(name, &args),

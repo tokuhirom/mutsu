@@ -24,15 +24,6 @@ impl Interpreter {
         let right = crate::vm::vm_hyper_ops::deitemize_hyper_operand(&right);
         let left = crate::vm::vm_hyper_ops::deitemize_hyper_operand(&left);
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
-        // QuantHash (Set/Bag/Mix) operands: reuse the plain-Hash hyper logic by
-        // projecting each to a `key => weight` Hash, then convert the result
-        // (and any write-back value) back to the donor operand's QuantHash
-        // type (`hyper_quanthash_result`).
-        let quant_result = crate::vm::vm_hyper_quanthash::hyper_quanthash_result(&left, &right);
-        let (left, right) = (
-            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&left)?,
-            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&right)?,
-        );
         // Resolve a concrete code-ref value when `name` refers to a lexical
         // `&name` variable (e.g. the `&op`/`&metaop` loop variables in
         // S03-metaops/infix.t). Such calls must go through the Interpreter closure
@@ -67,6 +58,25 @@ impl Interpreter {
             }
             found
         };
+        let op_name = match func_value.as_ref().map(Value::view) {
+            Some(ValueView::Sub(data)) => data.name.resolve(),
+            Some(ValueView::Routine { name, .. }) => name.resolve(),
+            _ => name.clone(),
+        };
+        let op_name = op_name
+            .strip_prefix("infix:<")
+            .and_then(|op| op.strip_suffix('>'))
+            .unwrap_or(op_name.trim_start_matches('&'));
+        self.refuse_unordered_hyper(&left, &right, op_name, dwim_left, dwim_right)?;
+        // QuantHash (Set/Bag/Mix) operands: reuse the plain-Hash hyper logic by
+        // projecting each to a `key => weight` Hash, then convert the result
+        // (and any write-back value) back to the donor operand's QuantHash
+        // type (`hyper_quanthash_result`).
+        let quant_result = crate::vm::vm_hyper_quanthash::hyper_quanthash_result(&left, &right);
+        let (left, right) = (
+            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&left)?,
+            crate::vm::vm_hyper_quanthash::quanthash_to_hash(&right)?,
+        );
         // Hash operands: apply the code-ref to each value key-by-key, mirroring
         // the dwim key-set semantics of `exec_hyper_op`.
         if matches!(left.view(), ValueView::Hash(..)) || matches!(right.view(), ValueView::Hash(..))

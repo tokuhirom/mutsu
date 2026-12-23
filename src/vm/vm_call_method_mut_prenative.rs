@@ -240,6 +240,11 @@ impl Interpreter {
         } else if !plain_array && !matches!(target.view(), ValueView::Hash(_)) {
             return None;
         }
+        // An `IterationBuffer` is one item to `.list` and `.end`
+        // (`Interpreter::iteration_buffer_view_method`).
+        if target.is_iteration_buffer_view() {
+            return None;
+        }
         // A wrapped built-in `elems` runs its wrapper on the full path (#22385).
         if self.types.wrap_chains_may_reach(target) {
             return None;

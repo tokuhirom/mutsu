@@ -74,11 +74,13 @@ impl Interpreter {
             // provided value through its target type, as `.new` does.
             let coerced = match plan.attr_constraints[i].as_ref() {
                 Some(tc)
-                    if attr.sigil == '$'
-                        && !coerced.is_nil()
-                        && crate::runtime::types::is_coercion_constraint(tc) =>
+                    if attr.sigil == '$' =>
                 {
-                    self.coerce_value_for_constraint(tc, coerced)
+                    match self.attr_converted_value(tc, coerced) {
+                        Ok(value) => value,
+                        // Raised when the argument is stored.
+                        Err(_) => continue,
+                    }
                 }
                 _ => coerced,
             };
@@ -141,12 +143,12 @@ impl Interpreter {
             });
         // A coercion-typed attribute (`has Int() $.x`)
         // coerces its provided value through the target
-        // type (built-in coercion or a user COERCE method).
+        // type (built-in coercion or a user COERCE method); a
+        // native one unboxes it.
         if sigil == '$'
             && let Some(tc) = attr_type_constraint.as_ref()
-            && crate::runtime::types::is_coercion_constraint(tc)
         {
-            value = self.coerce_value_for_constraint(tc, value);
+            value = self.attr_converted_value(tc, value)?;
         }
         // An `is Type` container attribute (`has @.a is
         // Buf`) is owned by its DECLARED container type,

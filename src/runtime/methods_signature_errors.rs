@@ -506,14 +506,31 @@ impl super::Interpreter {
             crate::value::ValueView::Package(_) | crate::value::ValueView::ParametricRole { .. }
         );
         if sigs.is_empty() {
-            // A proto with no candidates at all (`proto method new(|) {*}`).
-            let smiley = if concrete { ":D" } else { ":U" };
-            let sep = if profile.is_empty() { "" } else { ", " };
-            return make_no_match_error_with_message(format!(
-                "Cannot resolve caller {method_name}({}{smiley}{sep}{profile}); Routine does not have any candidates.  Is only the proto defined?",
-                declared_class_name(class_name),
-            ));
+            return self.proto_without_candidates(target, class_name, method_name, args);
         }
         make_multi_no_match_error_detailed(method_name, class_name, concrete, &profile, &sigs)
+    }
+
+    /// What calling a `proto method` with no candidates at all raises
+    /// (`proto method new(|) {*}`).
+    // Cost: O(n), n = arguments.
+    pub(crate) fn proto_without_candidates(
+        &mut self,
+        target: &Value,
+        class_name: &str,
+        method_name: &str,
+        args: &[Value],
+    ) -> RuntimeError {
+        let profile = self.format_call_arg_profile(args);
+        let smiley = match target.view() {
+            crate::value::ValueView::Package(_)
+            | crate::value::ValueView::ParametricRole { .. } => ":U",
+            _ => ":D",
+        };
+        let sep = if profile.is_empty() { "" } else { ", " };
+        make_no_match_error_with_message(format!(
+            "Cannot resolve caller {method_name}({}{smiley}{sep}{profile}); Routine does not have any candidates.  Is only the proto defined?",
+            declared_class_name(class_name),
+        ))
     }
 }
