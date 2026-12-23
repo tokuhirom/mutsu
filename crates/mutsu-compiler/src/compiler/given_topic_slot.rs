@@ -27,7 +27,8 @@
 //! - a nested `given` / `with`, which binds its own slot (its body is held to
 //!   the same rules).
 //!
-//! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused. A bare
+//! A write to `$_` itself (`$_ = ...`, `.=`, `++`, `:=`) is refused, and so is
+//! a step of its element (`.<a>++`), which finds the container by name. A bare
 //! `$_` positional argument of a named call while the topic is read-only
 //! passes the slot's content as it stands (`Compiler::readonly_topic_slot`):
 //! the source's cell when the topic aliases one, else the value, which an `is
@@ -119,6 +120,17 @@ impl SlotScan {
 
 fn is_topic(expr: &Expr) -> bool {
     matches!(expr, Expr::Var(name) if name == "_")
+}
+
+/// Whether `++` / `--` on `expr` steps `$_` or an element of it, at any depth:
+/// the step finds its container by name (`PostIncrementIndex`).
+// Cost: O(d), d = nesting depth of the subscripts and parentheses.
+fn steps_topic(expr: &Expr) -> bool {
+    let mut expr = expr.peel_parens();
+    while let Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } = expr {
+        expr = target.peel_parens();
+    }
+    is_topic(expr)
 }
 
 /// A bare word spelled as a type name is (`Int`, `Callable:D`).
@@ -247,7 +259,7 @@ impl<'ast> Visit<'ast> for SlotScan {
             Expr::IndexAssign { target, .. } => !is_topic(target),
             Expr::Binary { op, .. } => !refused_binary(op),
             Expr::Unary { op, expr, .. } | Expr::PostfixOp { op, expr } => {
-                !(matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && is_topic(expr))
+                !(matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) && steps_topic(expr))
             }
             Expr::AssignExpr { name, is_bind, .. } => !*is_bind && name != "_" && plain_name(name),
             Expr::CompoundAssign { target, .. } => !is_topic(target),
