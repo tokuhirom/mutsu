@@ -85,7 +85,7 @@ def method_names():
     An arm none of whose names is one is not a method dispatch: a named-argument key
     (`"i" | "ignorecase"`), an encoding or a type name, a message string."""
     names = set()
-    path = os.path.join(ROOT, "src/builtins/rakudo_method_tables.txt")
+    path = os.path.join(ROOT, "crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt")
     for line in open(path, encoding="utf-8"):
         fields = line.rstrip("\n").split("\t")
         if not line.startswith("#") and len(fields) > 2:
@@ -236,7 +236,7 @@ def arm_files_by_name():
 def declared_by_rakudo():
     """`owner -> {method names}` Rakudo declares in the type's own method table (the oracle snapshot)."""
     declared = {}
-    path = os.path.join(ROOT, "src/builtins/rakudo_method_tables.txt")
+    path = os.path.join(ROOT, "crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt")
     for line in open(path, encoding="utf-8"):
         fields = line.rstrip("\n").split("\t")
         if fields[0] in ("declared", "declared.e"):

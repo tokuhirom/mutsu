@@ -31,6 +31,10 @@ pub(crate) struct MultiLightWinner {
     /// only while the same proto is the visible one, and its value gate
     /// holds (#22600).
     pub(crate) proto: Option<Arc<ProtoGuard>>,
+    /// The compilation unit of the call that recorded it. The key names a
+    /// package, which several units can share, each with a family of its own
+    /// under the name; an owned winner serves only calls from this one.
+    pub(crate) caller_unit: Symbol,
 }
 
 /// A `{*}` proto a cached multi winner was resolved through: the proto that
