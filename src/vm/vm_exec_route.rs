@@ -351,7 +351,9 @@ impl Interpreter {
             | OpCode::Subst { .. }
             | OpCode::Take
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
-            OpCode::CheckPhaserEnd
+            OpCode::AssignTargets { .. }
+            | OpCode::AssignThroughTargets(..)
+            | OpCode::CheckPhaserEnd
             | OpCode::CheckPhaserStart { .. }
             | OpCode::ClearPackageStub { .. }
             | OpCode::CoverageHit(..)
@@ -368,8 +370,6 @@ impl Interpreter {
             | OpCode::InfixFunc { .. }
             | OpCode::MetaOp { .. }
             | OpCode::MetaOpAssign { .. }
-            | OpCode::AssignTargets { .. }
-            | OpCode::AssignThroughTargets(..)
             | OpCode::MetaOpNary { .. }
             | OpCode::PhaserEnd { .. }
             | OpCode::PublishOuterVar { .. }
