@@ -168,7 +168,9 @@ pub fn interpreter_version() -> String {
     // 146: `MetaAssignIdentity::EmptyMinmax` (#23232).
     // 147: `EnumDecl` and `SignatureVar` gained `complaint` (#23262).
     // 148: `OpCode::SmartMatchExpr` lost `rhs_numeric_literal` (#23295).
-    const CACHE_FORMAT_VERSION: u32 = 148;
+    // 149: `OpCode::CheckCodeVarValue` checks what a `&` variable is given (#23303).
+    // 150: `OpCode::MetaOpAssign` gained `right_outer` (#23320).
+    const CACHE_FORMAT_VERSION: u32 = 150;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

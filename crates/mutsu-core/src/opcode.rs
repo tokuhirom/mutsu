@@ -1176,11 +1176,13 @@ impl StaticArgTypes {
     const OWED_ARG_CONSUMER: u32 = 1 << 29;
     const BARE_POSITIONALS: u32 = 1 << 28;
     const BARE_NAMEDS: u32 = 1 << 27;
+    const TYPE_NAME_ARG: u32 = 1 << 26;
     const FACT_BITS: u32 = Self::VALUE_ONLY_RESULT
         | Self::OWED_ARG_RESULT
         | Self::OWED_ARG_CONSUMER
         | Self::BARE_POSITIONALS
-        | Self::BARE_NAMEDS;
+        | Self::BARE_NAMEDS
+        | Self::TYPE_NAME_ARG;
 
     // Cost: O(1).
     pub fn with_var_types(constant_idx: u32) -> Self {
@@ -1276,6 +1278,19 @@ impl StaticArgTypes {
             positional: self.0 & Self::BARE_POSITIONALS != 0,
             named: self.0 & Self::BARE_NAMEDS != 0,
         }
+    }
+
+    /// The same facts, with the site's only argument marked as a written type
+    /// name (`Int(Any)`): calling a type with one names a coercion type,
+    /// where a type object from anywhere else is coerced (#23323).
+    // Cost: O(1).
+    pub fn with_type_name_arg(self, yes: bool) -> Self {
+        Self(self.0 | if yes { Self::TYPE_NAME_ARG } else { 0 })
+    }
+
+    // Cost: O(1).
+    pub fn type_name_arg(self) -> bool {
+        self.0 & Self::TYPE_NAME_ARG != 0
     }
 
     // Cost: O(1).
@@ -5119,9 +5134,13 @@ pub enum OpCode {
     /// read eagerly. The compiler stores the top value (the mutated left
     /// value) back into the lvalue, which leaves the result `Seq` as the
     /// expression's value.
+    ///
+    /// `right_outer`: the operands were written the other way round (`@b XR-=
+    /// @a`), so `X` walks the right one slowest.
     MetaOpAssign {
         meta: crate::compiled_operator::MetaKind,
         op: Symbol,
+        right_outer: bool,
     },
     /// Settle the left side of an element-wise assignment that is not a plain
     /// variable (`@a.values »+=» 1`, `$c.a X= 5`) as the containers it denotes,

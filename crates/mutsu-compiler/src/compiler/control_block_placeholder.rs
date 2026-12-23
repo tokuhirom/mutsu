@@ -74,7 +74,7 @@ impl Compiler {
         let Some(ph) = crate::ast::collect_unattached_placeholders(body)
             .into_iter()
             .find(|ph| {
-                if self.lexically_in_method && ph == "%_" {
+                if self.placeholder_is_outer_slurpy(ph) {
                     return false;
                 }
                 // A CARET placeholder (`$^p`) already bound as the enclosing
@@ -125,16 +125,20 @@ impl Compiler {
         true
     }
 
-    /// A placeholder directly inside a signature-less `do`/`try`/`once`/
-    /// `gather`/`start`/`supply` body anywhere in the unit, a routine body
-    /// included: emit the `X::Placeholder::Block` die rakudo raises at compile
-    /// time, ahead of every statement, and return true (#16303).
-    // Cost: O(n), n = size of `stmts`' subtree.
+    /// A placeholder no signature can take, directly inside a `do`/`try`/
+    /// `once`/`gather` body or a pointy block anywhere in the unit, a routine
+    /// body included: emit the die rakudo raises at compile time, ahead of
+    /// every statement, and return true (#16303).
+    // Cost: that of `find_stray_placeholder`.
     pub(super) fn emit_stray_block_placeholder_die(&mut self, stmts: &[Stmt]) -> bool {
-        let Some(ph) = crate::ast::regex_placeholders::find_stray_block_placeholder(stmts) else {
-            return false;
+        use crate::ast::stray_placeholders::StrayPlaceholder;
+        let err = match crate::ast::stray_placeholders::find_stray_placeholder(stmts) {
+            None => return false,
+            Some(StrayPlaceholder::Block(ph)) => {
+                crate::method_signature_shared::placeholder_scope_error("block", &ph)
+            }
+            Some(StrayPlaceholder::Signature(ph)) => signature_placeholder_error(&ph),
         };
-        let err = crate::method_signature_shared::placeholder_scope_error("block", &ph);
         let idx = self.code.add_constant(err);
         self.code.emit(OpCode::LoadConst(idx));
         self.code.emit(OpCode::Die {
@@ -143,4 +147,25 @@ impl Compiler {
         });
         true
     }
+}
+
+/// The `X::Signature::Placeholder` for `placeholder` in code whose signature
+/// is written out.
+// Cost: O(1).
+pub(super) fn signature_placeholder_error(placeholder: &str) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!(
+            "Placeholder variable '{placeholder}' cannot override existing signature"
+        )),
+    );
+    attrs.insert(
+        "placeholder".to_string(),
+        Value::str(placeholder.to_string()),
+    );
+    Value::make_instance(
+        crate::symbol::Symbol::intern("X::Signature::Placeholder"),
+        attrs,
+    )
 }

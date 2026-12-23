@@ -46,8 +46,8 @@ throws-like '1.List::join', X::Method::InvalidQualifier,
 # --- X::Syntax::CannotMeta: .meta / .operator / .reason ---------------------
 throws-like { Q/my $a; $a R[and]= 42/.EVAL }, X::Syntax::CannotMeta,
     meta => "reverse the args of", operator => "=", reason => "too fiddly";
-throws-like { Q/my $a; $a X[or]= 42/.EVAL }, X::Syntax::CannotMeta,
-    meta => "cross with", operator => "=", reason => "too fiddly";
+throws-like { Q/my $a; $a S[or]= 42/.EVAL }, X::Syntax::CannotMeta,
+    meta => "sequence the args of", operator => "=", reason => "too fiddly";
 
 # --- X::Syntax::DuplicatedPrefix: .prefixes ---------------------------------
 throws-like "1%^^1", X::Syntax::DuplicatedPrefix, prefixes => "^^";

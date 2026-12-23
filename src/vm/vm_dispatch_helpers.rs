@@ -536,7 +536,13 @@ impl Interpreter {
         // numifies to its zero (#9359).
         let left = self.warn_uninitialized_numeric_operand(left, 0)?;
         let right = self.warn_uninitialized_numeric_operand(right, 1)?;
-        self.coerce_numeric_bridge_pair(left, right).map(Ok)
+        let (left, right) = self.coerce_numeric_bridge_pair(left, right)?;
+        Ok(
+            match crate::vm::vm_comparison_ops::failure_operand(&left, &right) {
+                Some(failure) => Err(failure),
+                None => Ok((left, right)),
+            },
+        )
     }
 
     /// Evaluate truthiness of a value, including dispatch to user-defined Bool methods.
@@ -1452,6 +1458,13 @@ impl Interpreter {
             // reached through a value coerces as the literal
             // `Array[Int](...)` does: by building the typed aggregate
             // (`$list.&(Array[Int])` in OEIS's tests).
+            if Self::parse_parametric_type_name(&name).is_some()
+                && !self.types.user_declared_classes.contains(&name)
+                && let Some(refused) =
+                    crate::runtime::type_invocation::named_coercion_error(&name, &args)
+            {
+                return Err(refused);
+            }
             if Self::parse_parametric_type_name(&name).is_some()
                 && !self.types.user_declared_classes.contains(&name)
                 && let Some(result) = self.try_native_aggregate_construct_for_package(sym, &args)

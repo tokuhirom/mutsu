@@ -580,6 +580,27 @@ impl Compiler {
             self.code.emit(OpCode::StartPrefix);
             return;
         }
+        // A `start` reading the `@_` / `%_` around it is that block too.
+        if *name == crate::sym!("start")
+            && let [arg @ Expr::AnonSubParams { params, .. }] = args
+            && let Some((body, block)) = crate::ast::start_block_body(arg)
+        {
+            if !block {
+                self.note_implicit_slurpy_reads(body);
+            }
+            if params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+                let block = Expr::AnonSub {
+                    body: body.to_vec(),
+                    is_rw: false,
+                    is_raw: false,
+                    is_block: true,
+                    doc: Default::default(),
+                };
+                self.compile_call_arg_with_escape(&block, true);
+                self.code.emit(OpCode::StartPrefix);
+                return;
+            }
+        }
         // A `my &f` binding visible right here SHADOWS any package/registry
         // routine of the same name, so the bare-name call must reach the
         // binding — exactly as `&f(...)` does. Without this, `my &f = ...; f(1)`
@@ -2413,6 +2434,7 @@ impl Compiler {
                     self.register_late_import_fallback(*name);
                 }
                 let static_arg_types = self.static_arg_types(args);
+                self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity: args.len() as u32,
@@ -2610,6 +2632,7 @@ impl Compiler {
                 }
                 if named_entries.is_empty() {
                     let static_arg_types = self.static_arg_types(args);
+                    self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,

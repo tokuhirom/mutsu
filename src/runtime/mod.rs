@@ -1846,6 +1846,9 @@ pub(crate) struct StaticCallSite {
     /// The arguments that are values without a container
     /// ([`crate::opcode::StaticArgTypes::with_bare_args`], #23118).
     pub(crate) bare_args: crate::opcode::BareArgs,
+    /// The only argument is a written type name
+    /// ([`crate::opcode::StaticArgTypes::with_type_name_arg`]).
+    pub(crate) type_name_arg: bool,
 }
 
 impl StaticCallSite {
@@ -1885,6 +1888,7 @@ impl StaticCallSite {
             owed_arg_result: false,
             // A TRIR site passes only variables.
             bare_args: crate::opcode::BareArgs::NONE,
+            type_name_arg: false,
         }
     }
 
@@ -1899,6 +1903,7 @@ impl StaticCallSite {
             value_only_result: s.value_only_result(),
             owed_arg_result: s.owed_arg_result(),
             bare_args: s.bare_args(),
+            type_name_arg: s.type_name_arg(),
         }
     }
 }

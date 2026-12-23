@@ -28,19 +28,29 @@ impl Interpreter {
             return Err(RuntimeError::typed("X::Placeholder::Block", attrs));
         }
         // A placeholder directly in a signature-less `do`/`try`/`once`/`gather`
-        // body, anywhere in the text (a routine body included), is rejected
-        // when the text is compiled (#16303).
-        if let Some(ph) = crate::ast::regex_placeholders::find_stray_block_placeholder(stmts) {
+        // body or a pointy block, anywhere in the text (a routine body included),
+        // is rejected when the text is compiled (#16303).
+        use crate::ast::stray_placeholders::{StrayPlaceholder, find_stray_placeholder};
+        if let Some(stray) = find_stray_placeholder(stmts) {
+            let (class, ph, message) = match stray {
+                StrayPlaceholder::Block(ph) => (
+                    "X::Placeholder::Block",
+                    ph.clone(),
+                    format!(
+                        "Placeholder variable '{ph}' may not be used here because the \
+                         surrounding block does not take a signature."
+                    ),
+                ),
+                StrayPlaceholder::Signature(ph) => (
+                    "X::Signature::Placeholder",
+                    ph.clone(),
+                    format!("Placeholder variable '{ph}' cannot override existing signature"),
+                ),
+            };
             let mut attrs = ValueMap::default();
-            attrs.insert("placeholder".to_string(), Value::str(ph.clone()));
-            attrs.insert(
-                "message".to_string(),
-                Value::str(format!(
-                    "Placeholder variable '{ph}' may not be used here because the \
-                     surrounding block does not take a signature."
-                )),
-            );
-            return Err(RuntimeError::typed("X::Placeholder::Block", attrs));
+            attrs.insert("placeholder".to_string(), Value::str(ph));
+            attrs.insert("message".to_string(), Value::str(message));
+            return Err(RuntimeError::typed(class, attrs));
         }
         if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
             .into_iter()
