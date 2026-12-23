@@ -1278,6 +1278,8 @@ impl Interpreter {
                         | "infix:<and>"
                         | "infix:<or>"
                         | "infix:<not>"
+                        | "infix:<~~>"
+                        | "infix:<!~~>"
                 )
             {
                 // Find the leftmost positional Junction arg
