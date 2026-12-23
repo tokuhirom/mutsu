@@ -7,7 +7,7 @@ use v6.e.PREVIEW;
 
 # The owners: those the committed snapshot already lists, and any named on the
 # command line (a class mutsu has gained rows for).
-my $snapshot = $*PROGRAM.parent.parent.add('src/builtins/rakudo_method_tables.txt');
+my $snapshot = $*PROGRAM.parent.parent.add('crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt');
 my @listed = $snapshot.e
     ?? $snapshot.lines.grep(!*.starts-with('#')).map({ .split("\t")[1] }).grep(*.defined)
     !! ();

@@ -42,6 +42,10 @@ pub(crate) fn deitemize_zen(val: Value) -> Value {
         ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemSeq => {
             Value::seq_body(body.as_bare_seq_view())
         }
+        // So is a `$`-held List that reifies as it is read (`$seq.list`).
+        ValueView::Seq(body) if body.view() == crate::value::SeqView::ItemList => {
+            Value::seq_body(body.as_list_view())
+        }
         ValueView::Scalar(inner) if inner.is_container_ref() => inner.deref_container(),
         ValueView::Scalar(inner) => (*inner).clone(),
         _ => val,

@@ -223,6 +223,7 @@ impl TrirCompiler<'_> {
                 is_rw,
                 type_name: crate::static_str::StaticStr(type_name),
                 check,
+                bind: crate::param_bind_shape::scalar_param_bind(pd),
                 sigilless: pd.sigilless,
                 value_at_entry: false,
                 implicit_any: tc.is_none() && !pd.block_param,

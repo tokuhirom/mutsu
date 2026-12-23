@@ -253,7 +253,7 @@ impl Interpreter {
 }
 
 #[inline]
-pub(super) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Value {
+pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Value {
     // Binding a Raku parameter hllizes a raw collection or BOOT scalar box
     // argument (ADR-12666, #12881). A container (`is rw`, `\v` of a
     // variable) keeps what it holds.

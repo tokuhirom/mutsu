@@ -1,10 +1,15 @@
 use super::*;
+use crate::value::SeqView;
 
 impl Interpreter {
     // Cost: O(e), e = elements in a deferred map/grep index; eager sequences
     // cost O(e) to copy and other values are O(1).
     fn normalize_delete_seq_index(&mut self, value: &Value) -> Result<Option<Value>, RuntimeError> {
         match value.view() {
+            // One held in a `$` container is a single subscript.
+            ValueView::Seq(body) if matches!(body.view(), SeqView::ItemSeq | SeqView::ItemList) => {
+                Ok(Some(self.itemized_seq_subscript(value.clone())?))
+            }
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
                 if body.is_map_grep_source() {
@@ -314,6 +319,7 @@ impl Interpreter {
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+        let idx = self.itemized_seq_subscript(idx)?;
         // Method-produced key lists are lazy `Seq`s (`%h.keys`, `grep`, and
         // `map` all use this representation).  In a hash subscript they are
         // ordinary multi-key slices, just like a parenthesized list; leaving
@@ -850,6 +856,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+        let idx = self.itemized_seq_subscript(idx)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).
         if kind != SubscriptKind::Unknown
