@@ -33,6 +33,9 @@ impl Interpreter {
         // raku, whereas a bare `[1,2,3]` literal flattens to its elements.
         let rest = &args[1..];
         let mut actual_args: Vec<Value> = Vec::with_capacity(rest.len());
+        for arg in rest {
+            self.pull_nested_slurpy_seqs(arg, true)?;
+        }
         crate::runtime::types::flatten_into_slurpy(rest, &mut actual_args);
         super::sprintf::validate_sprintf_directives(&fmt, actual_args.len())?;
         super::sprintf::validate_sprintf_arg_types(&fmt, &actual_args)?;

@@ -43,6 +43,7 @@ pub(in crate::runtime) use role_set::{
 mod roles;
 pub(crate) mod running_package;
 mod signature;
+pub(crate) mod slurpy_lazy;
 mod subset_predicate_call;
 mod topic_compare;
 mod lexical_type_identity;
