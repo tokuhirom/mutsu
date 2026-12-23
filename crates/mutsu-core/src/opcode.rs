@@ -3904,7 +3904,7 @@ pub enum OpCode {
     /// element token or an itemized value is ONE item, a slice or a bare list
     /// stays the list it is. The operand is the constant holding the source's
     /// name for an "uninitialized value" warning, read by the compiler only.
-    /// Stack: [v] → [list]
+    /// Stack: `[v] → [list]`
     ForElementSource(Option<u32>),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
@@ -17006,6 +17006,22 @@ impl FastParamCheck {
     /// take that bind is decided per call
     /// (`Interpreter::positional_light_aggregate_args_admitted`).
     pub fn light_aggregate_sigil(pd: &ParamDef) -> Option<char> {
+        Self::plain_aggregate_sigil(pd).filter(|_| pd.no_traits())
+    }
+
+    /// Is `pd` a positional `@x is copy`, plain in every other respect (as
+    /// [`Self::light_aggregate_sigil`])? It binds an Array of its own.
+    // Cost: O(1).
+    pub fn is_copied_array(pd: &ParamDef) -> bool {
+        matches!(pd.traits.as_slice(), [t] if t == "copy")
+            && pd.trait_args.is_empty()
+            && Self::plain_aggregate_sigil(pd) == Some('@')
+    }
+
+    /// The sigil of a positional aggregate parameter that is plain but for
+    /// its traits.
+    // Cost: O(1).
+    fn plain_aggregate_sigil(pd: &ParamDef) -> Option<char> {
         let mut chars = pd.name.chars();
         let sigil = chars.next().filter(|c| matches!(c, '@' | '%'))?;
         let plain = chars.next().is_some_and(|c| c.is_alphabetic())
@@ -17020,7 +17036,6 @@ impl FastParamCheck {
             && pd.type_constraint.is_none()
             && pd.type_capture.is_none()
             && pd.where_constraint.is_none()
-            && pd.no_traits()
             && pd.literal_value.is_none()
             && pd.sub_signature.is_none()
             && pd.outer_sub_signature.is_none()

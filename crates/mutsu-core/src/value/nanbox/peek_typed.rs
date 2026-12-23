@@ -42,6 +42,14 @@ const fn word_kind_in(bits: u64, first: Kind, last: Kind) -> bool {
         <= kind_pattern(last) - kind_pattern(first)
 }
 
+/// Whether word `bits` is an object `Instance`, `$`-itemized or not.
+// Cost: O(1).
+#[inline(always)]
+pub(super) const fn word_is_instance(bits: u64) -> bool {
+    word_kind_in(bits, Kind::Instance, Kind::InstanceItemized)
+}
+const _: () = assert!(Kind::InstanceItemized as u8 == Kind::Instance as u8 + 1);
+
 // The ranges below rely on these kinds being declared contiguously.
 const _: () = assert!(
     Kind::ContainerRefBoundDecont as u8 == Kind::ContainerRef as u8 + 3
@@ -198,9 +206,34 @@ impl NanBox {
         let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
         attrs.peek(|map| {
             !map.has_undeclared()
-                && map
-                    .layout()
-                    .is_some_and(|layout| !layout.declares_container_storage())
+                && map.layout().is_some_and(|layout| {
+                    !layout.declares_container_storage() && !layout.is_iterable()
+                })
+        })
+    }
+
+    /// Whether this is an object that iterates in list context: its class
+    /// does `Iterable`, or it holds an Array/Hash subclass's backing store. A
+    /// lazy `Match` answers `false` without being forced.
+    // Cost: O(1): one tag test and, for an object, a read of the attribute
+    // map's layout (two hash probes for one with undeclared attributes).
+    #[inline]
+    pub(in crate::value) fn is_iterable_instance(&self) -> bool {
+        let bits = self.0.get();
+        if !word_is_instance(bits) {
+            return false;
+        }
+        // SAFETY: Instance words carry a Gc<InstanceAttrs>, live for the
+        // &self borrow.
+        let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
+        attrs.peek(|map| {
+            map.layout().is_some_and(|layout| layout.is_iterable())
+                || ((map.has_undeclared()
+                    || map
+                        .layout()
+                        .is_none_or(|layout| layout.declares_container_storage()))
+                    && (map.contains_key(crate::symbol::wk::array_storage())
+                        || map.contains_key(crate::symbol::wk::hash_storage())))
         })
     }
 
@@ -211,7 +244,7 @@ impl NanBox {
     #[inline]
     pub(in crate::value) fn as_instance(&self) -> Option<InstancePeek<'_>> {
         let bits = self.0.get();
-        if word_is_kind(bits, Kind::Instance) {
+        if word_is_instance(bits) {
             // SAFETY: Instance words carry a Gc<InstanceAttrs>, live for the
             // &self borrow.
             let attrs = unsafe { peek_gc::<InstanceAttrs>(bits) };
@@ -245,7 +278,7 @@ impl NanBox {
     #[inline]
     pub(in crate::value) fn plain_instance_class(&self) -> Option<Symbol> {
         let bits = self.0.get();
-        if word_is_kind(bits, Kind::Instance) {
+        if word_is_instance(bits) {
             // SAFETY: Instance words carry a Gc<InstanceAttrs>.
             Some(unsafe { peek_gc::<InstanceAttrs>(bits) }.class_name())
         } else {

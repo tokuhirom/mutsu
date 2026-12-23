@@ -165,7 +165,7 @@ impl Interpreter {
         if attr_sigil != '$' {
             return value;
         }
-        // Only an Array, a Hash or a Seq changes (the arms below): every
+        // Only an Array, a Hash, a Seq or an iterable object changes: every
         // other kind passes through from the tag, and an Array takes its arm
         // through the typed peek (ADR-22594).
         let array_bare = value.as_array().map(|(items, kind)| {
@@ -174,6 +174,9 @@ impl Interpreter {
         });
         if let Some(bare) = array_bare {
             return bare.unwrap_or(value);
+        }
+        if value.instance_is_itemized() {
+            return value.with_instance_itemized(false);
         }
         if !value.is_hash_view_value() && !value.is_seq_value() {
             return value;

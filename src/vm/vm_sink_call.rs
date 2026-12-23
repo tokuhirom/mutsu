@@ -105,10 +105,7 @@ fn value_is_itemized_aggregate(value: &crate::value::Value) -> bool {
         ValueView::Mixin(inner, _) => value_is_itemized_aggregate(inner),
         ValueView::Array(_, kind) => kind.is_itemized(),
         ValueView::Hash(_) => value.hash_is_itemized(),
-        // An Array/List/Hash subclass instance records the item mark as
-        // renderer metadata (`itemize_scalar_store_value`).
-        ValueView::Instance { attributes, .. } => attributes
-            .contains_key(crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY),
+        ValueView::Instance { .. } => value.instance_is_itemized(),
         _ => false,
     }
 }

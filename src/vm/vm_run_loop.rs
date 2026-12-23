@@ -1451,6 +1451,7 @@ impl Interpreter {
                 Value::seq_body(body.as_item_list_view())
             }
             ValueView::Seq(body) => Value::scalar(Value::seq_body(body.clone())),
+            ValueView::Instance { .. } => val.with_instance_itemized(true),
             // `{ ... } but R` is a Mixin wrapping the container, and the
             // itemization the `$` confers belongs to the container inside it:
             // `my $h = { a => 1 } but R; $h.raku` is `${:a(1)}`, exactly as it
@@ -1536,22 +1537,7 @@ impl Interpreter {
         // A plain instance takes its arm below through the header peek, not
         // the general view (ADR-22594).
         if val.plain_instance_class().is_some() {
-            if let Some(crate::value::InstancePeek { attributes, .. }) = val.as_instance()
-                && attributes.peek(|map| {
-                    (map.has_undeclared()
-                        || map
-                            .layout()
-                            .is_none_or(|layout| layout.declares_container_storage()))
-                        && (map.contains_key(crate::symbol::wk::array_storage())
-                            || map.contains_key(crate::symbol::wk::hash_storage()))
-                })
-            {
-                attributes.insert(
-                    crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY,
-                    Value::TRUE,
-                );
-            }
-            return val;
+            return val.with_instance_itemized(true);
         }
         // An Array/List takes its arm below through the typed peek; an
         // itemized one passes through (the `_` arm).
@@ -1610,27 +1596,6 @@ impl Interpreter {
             | ValueView::RangeExclStart(..)
             | ValueView::RangeExclBoth(..)
             | ValueView::GenericRange { .. } => val.item(),
-            // Array/Hash subclasses keep their bare Instance representation so
-            // type checks, lvalue writes, and subclass delegation remain
-            // transparent. Record scalar itemization only as renderer metadata.
-            // The layout answers for the declared slots without a probe, so a
-            // plain object with no undeclared attributes pays no hash lookup.
-            ValueView::Instance { attributes, .. }
-                if attributes.peek(|map| {
-                    (map.has_undeclared()
-                        || map
-                            .layout()
-                            .is_none_or(|layout| layout.declares_container_storage()))
-                        && (map.contains_key(crate::symbol::wk::array_storage())
-                            || map.contains_key(crate::symbol::wk::hash_storage()))
-                }) =>
-            {
-                attributes.insert(
-                    crate::builtins::methods_0arg::raku_repr::RAKU_SCALAR_ITEMIZED_KEY,
-                    Value::TRUE,
-                );
-                val
-            }
             // A `but`-mixed container keeps the itemization the `$` confers —
             // see the Mixin arm of `itemize_value`.
             ValueView::Mixin(inner, overrides) => Value::mixin_parts(

@@ -37,6 +37,15 @@ impl NanBox {
         NanBox(pack_gc(Kind::Instance, attributes))
     }
 
+    /// [`Self::from_instance`], `$`-itemized.
+    // Cost: O(1).
+    #[inline]
+    pub(in crate::value) fn from_itemized_instance(
+        attributes: crate::gc::Gc<crate::value::InstanceAttrs>,
+    ) -> NanBox {
+        NanBox(pack_gc(Kind::InstanceItemized, attributes))
+    }
+
     pub(in crate::value) fn from_repr(repr: ValueRepr) -> NanBox {
         let word = match repr {
             ValueRepr::Int(v) => {

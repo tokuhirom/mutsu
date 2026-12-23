@@ -237,7 +237,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
         lean_args: &mut Option<bool>,
-        resume: &mut Option<super::vm_spec_run::SpecResume>,
+        resume: &mut Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
         let (Some(kernel), Some(body)) = (&plan.kernel, plan.kernel_body.as_deref()) else {
             // The specializing tier's compiled body (ADR-22739) for a plan
@@ -279,7 +279,7 @@ impl Interpreter {
         attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: Vec<Value>,
         target: Value,
-        (lean_args, resume): (Option<bool>, Option<super::vm_spec_run::SpecResume>),
+        (lean_args, resume): (Option<bool>, Option<Box<super::vm_spec_run::SpecResume>>),
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
         let owner = plan.owner;
         let def = &*plan.def;

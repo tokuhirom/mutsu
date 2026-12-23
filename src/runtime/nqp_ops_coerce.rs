@@ -201,7 +201,7 @@ impl Interpreter {
             // Cost: O(d), d = digits of the operand.
             "tonum_I" => {
                 let n = operand(args, 0).to_bigint();
-                Value::num(crate::builtins::arith::bigint_ratio_to_f64(
+                Value::num(crate::value::bigrat_to_f64(
                     &n,
                     &NumBigInt::from(1),
                 ))

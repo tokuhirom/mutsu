@@ -51,17 +51,18 @@ pub const RAKU_RAW_KEY: &str = "__mutsu_raku_raw";
 /// placeholder erased the element's Iterable-ness and the comma was dropped.
 pub const RAKU_RAW_ITERABLE_KEY: &str = "__mutsu_raku_raw_iterable";
 
-/// Marker attached to an Array/Hash subclass when a scalar assignment stores
-/// it in a `$` slot. The instance itself stays bare for normal type and method
-/// semantics; only the `.raku` renderer observes this marker.
-pub const RAKU_SCALAR_ITEMIZED_KEY: &str = "__mutsu_raku_scalar_itemized";
-
+/// Whether `v` is a `$`-held instance of an Array/Hash subclass, whose `.raku`
+/// shows the container (`$[1, 2]`). An object of any other `Iterable` class
+/// renders as an object, without one.
+// Cost: O(1).
 pub fn raku_scalar_itemized(v: &Value) -> bool {
-    matches!(
-        v.view(),
-        ValueView::Instance { attributes, .. }
-            if attributes.contains_key(RAKU_SCALAR_ITEMIZED_KEY)
-    )
+    v.instance_is_itemized()
+        && matches!(
+            v.view(),
+            ValueView::Instance { attributes, .. }
+                if attributes.contains_key(crate::symbol::wk::array_storage())
+                    || attributes.contains_key(crate::symbol::wk::hash_storage())
+        )
 }
 
 /// Wrap an already-rendered `.raku` fragment so `raku_value` emits it verbatim.

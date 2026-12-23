@@ -207,8 +207,9 @@ impl Interpreter {
 
     /// Whether every `:$var` argument of the call at body op `at` meets a
     /// named parameter of `def` that binds a value: a plain scalar named
-    /// parameter of that name (no `is rw`/`is raw`, no sub-signature), in a
-    /// signature with no `*%h` or capture that could keep the container.
+    /// parameter that takes the key (no `is rw`/`is raw`; a sub-signature only
+    /// as a plain alias), in a signature with no capture that could keep the
+    /// container (a `*%h` gets only what no parameter takes).
     // Cost: O(n * p), n = named arguments, p = parameters.
     fn spec_wrapped_named_bind_values(
         body: &CompiledCode,
@@ -228,18 +229,14 @@ impl Interpreter {
         if spec.entries.iter().all(|e| e.wrap.is_none()) {
             return true;
         }
-        if def
-            .param_defs
-            .iter()
-            .any(|pd| pd.double_slurpy || pd.name.starts_with('|'))
-        {
+        if def.param_defs.iter().any(|pd| pd.name.starts_with('|')) {
             return false;
         }
         spec.entries.iter().filter(|e| e.wrap.is_some()).all(|e| {
             def.param_defs.iter().any(|pd| {
-                pd.named
-                    && pd.name == e.key
-                    && pd.sub_signature.is_none()
+                crate::vm::vm_named_param_keys::named_param_takes_key(pd, &e.key)
+                    && (pd.sub_signature.is_none()
+                        || crate::vm::vm_named_param_keys::named_alias_inner(pd).is_some())
                     && !pd.sigilless
                     && !pd.traits.iter().any(|t| t == "rw" || t == "raw")
             })

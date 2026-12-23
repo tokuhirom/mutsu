@@ -3,7 +3,7 @@
 //! `runtime::utils` (#10779); the runtime re-exports them.
 
 use crate::value::{Value, ValueView};
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::ToPrimitive;
 
 /// The `f64` a value numifies to, or `None` when it is not numeric.
 // Cost: O(1) for scalars; O(digits) for a `BigRat` that overflows `f64`.
@@ -37,38 +37,7 @@ pub fn to_float_value(val: &Value) -> Option<f64> {
                 Some(f64::NAN)
             }
         }
-        ValueView::BigRat(n, d) => {
-            if !d.is_zero() {
-                if let (Some(nn), Some(dd)) = (n.to_f64(), d.to_f64())
-                    && nn.is_finite()
-                    && dd.is_finite()
-                {
-                    Some(nn / dd)
-                } else {
-                    let scale_pow = 30u32;
-                    let scale = num_bigint::BigInt::from(10u8).pow(scale_pow);
-                    let scaled = (n * &scale) / d;
-                    if let Some(scaled_f) = scaled
-                        .to_f64()
-                        .or_else(|| scaled.to_string().parse::<f64>().ok())
-                    {
-                        Some(scaled_f / 10f64.powi(scale_pow as i32))
-                    } else if n.is_zero() {
-                        Some(0.0)
-                    } else if n.is_positive() {
-                        Some(f64::INFINITY)
-                    } else {
-                        Some(f64::NEG_INFINITY)
-                    }
-                }
-            } else if n.is_positive() {
-                Some(f64::INFINITY)
-            } else if n.is_negative() {
-                Some(f64::NEG_INFINITY)
-            } else {
-                Some(f64::NAN)
-            }
-        }
+        ValueView::BigRat(n, d) => Some(crate::value::bigrat_to_f64(n, d)),
         ValueView::Complex(r, i) => {
             if i == 0.0 {
                 Some(r)
