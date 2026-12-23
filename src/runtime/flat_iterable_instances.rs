@@ -10,7 +10,146 @@
 use super::*;
 use crate::value::ArrayKind;
 
+/// The core routines that iterate their list arguments, so that an `Array`
+/// subclass instance among them stands for its elements as an `Array` does.
+/// Routines about the object itself (`elems`, `push`) are absent.
+const LIST_ROUTINES: &[&str] = &[
+    "sort", "reverse", "max", "min", "minmax", "map", "grep", "first", "unique", "squish",
+    "repeated", "classify", "categorize", "pick", "roll", "reduce", "produce", "join", "sprintf",
+    "zip", "cross", "roundrobin", "all", "any", "one", "none", "set", "bag", "mix", "slip",
+    "combinations", "permutations",
+];
+
 impl Interpreter {
+    /// `args` of the core routine `name` with each bare instance that iterates
+    /// replaced by the list of its elements; `None` when nothing changes.
+    // Cost: O(n) tag tests for n arguments; beyond them, as
+    // [`Self::iterable_instance_list`] for each instance.
+    pub(crate) fn list_subclass_args(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        if !args.iter().any(Value::is_iterable_instance) || !LIST_ROUTINES.contains(&name) {
+            return Ok(None);
+        }
+        // `slip(@a, 4)` slips the array itself.
+        if name == "slip" && args.len() > 1 {
+            return Ok(None);
+        }
+        let mut lists = Vec::with_capacity(args.len());
+        for arg in args {
+            // `sort($a)` sorts the elements of its one argument, a `$` or not,
+            // and `join`/`sprintf` read an item as its text.
+            let list = if matches!(name, "max" | "min") && args.len() == 1 {
+                // One object that only does `Iterable` is its own maximum.
+                self.subclass_storage_list(arg)
+            } else if !arg.instance_is_itemized() {
+                self.iterable_instance_list(arg)?
+            } else if name == "sort" && args.len() == 1 {
+                self.iterable_instance_list(&arg.clone().with_instance_itemized(false))?
+            } else if matches!(name, "join" | "sprintf") {
+                self.subclass_storage_list(&arg.clone().with_instance_itemized(false))
+                    .map(Self::itemize_value)
+            } else {
+                None
+            };
+            lists.push(list.unwrap_or_else(|| arg.clone()));
+        }
+        Ok(Some(lists))
+    }
+
+    /// The list a bare instance of an `Array`, `List` or `Hash` subclass is in
+    /// list context: its elements or pairs, as the built-in container holding
+    /// them. `None` for a `$`-held instance, which is one item, for one whose
+    /// class has its own `iterator`, and for any other value.
+    // Cost: O(1) for a list, O(n) for the n pairs of a hash.
+    pub(crate) fn subclass_storage_list(&mut self, value: &Value) -> Option<Value> {
+        let storage = Self::bare_subclass_storage(value)?;
+        let ValueView::Instance { class_name, .. } = value.view() else {
+            return None;
+        };
+        (!self.has_user_method(class_name.as_str(), "iterator")).then_some(storage)
+    }
+
+    /// As [`Self::subclass_storage_list`], whether or not the class has its own
+    /// `iterator`: what a `+@x` parameter takes from its single argument, and
+    /// what a hash initializer takes from a Hash subclass among its items.
+    // Cost: O(1).
+    pub(crate) fn bare_subclass_storage(value: &Value) -> Option<Value> {
+        if !value.is_iterable_instance() || value.instance_is_itemized() {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = value.view() else {
+            return None;
+        };
+        let attrs = attributes.as_map();
+        let storage = attrs
+            .get(crate::symbol::wk::array_storage())
+            .or_else(|| attrs.get(crate::symbol::wk::hash_storage()))?
+            .deref_container();
+        Some(storage.deitemize_element())
+    }
+
+    /// `items` of a hash initializer with each bare Hash subclass instance
+    /// replaced by the hash it holds, so that its pairs are spliced
+    /// (`%h = %sub, k => 1`); an Array subclass is one key there.
+    // Cost: O(n) tag tests; beyond them, O(1) for each instance.
+    pub(crate) fn expand_hash_subclasses(items: Vec<Value>) -> Vec<Value> {
+        if !items.iter().any(Value::is_iterable_instance) {
+            return items;
+        }
+        items
+            .into_iter()
+            .map(|item| match Self::bare_subclass_storage(&item) {
+                Some(storage) if storage.is_hash_view_value() => storage,
+                _ => item,
+            })
+            .collect()
+    }
+
+    /// The list a bare `value` contributes to a flattening parameter
+    /// (`*@x`): the storage of an Array/Hash subclass, else what the
+    /// class's `iterator` gives. `None` when `value` is one item.
+    // Cost: O(1), or O(n) plus the `iterator` calls for n elements.
+    pub(crate) fn iterable_instance_list(
+        &mut self,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if !value.is_iterable_instance() || value.instance_is_itemized() {
+            return Ok(None);
+        }
+        if let Some(list) = self.subclass_storage_list(value) {
+            return Ok(Some(list));
+        }
+        Ok(self.try_iterable_instance_items(value)?.map(|items| {
+            Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+                ArrayKind::List,
+            )
+        }))
+    }
+
+    /// The single argument of `append`/`prepend` as the list whose elements it
+    /// adds, when it is a bare instance of an Array/Hash subclass; any other
+    /// argument as it is (an object of a class that only does `Iterable` is
+    /// one element there, as in rakudo).
+    // Cost: as [`Self::iterable_instance_list`].
+    pub(crate) fn list_subclass_operand(&mut self, arg: &Value) -> Result<Value, RuntimeError> {
+        let is_subclass = matches!(
+            arg.view(),
+            ValueView::Instance { attributes, .. }
+                if attributes.contains_key(crate::symbol::wk::array_storage())
+                    || attributes.contains_key(crate::symbol::wk::hash_storage())
+        );
+        if !is_subclass {
+            return Ok(arg.clone());
+        }
+        Ok(self
+            .iterable_instance_list(arg)?
+            .unwrap_or_else(|| arg.clone()))
+    }
+
     /// `target` (a list-like value) with every `Iterable` instance among the
     /// elements `flat` descends into replaced by a `List` of its elements;
     /// `None` when there is no such instance. `Array` elements are items
@@ -52,7 +191,14 @@ impl Interpreter {
         for item in items {
             match item.view() {
                 ValueView::Instance { .. } | ValueView::Mixin(..) => {
-                    if let Some(elements) = self.try_iterable_instance_items(item)? {
+                    if let Some(list) = self.subclass_storage_list(item) {
+                        out.push(list);
+                        changed = true;
+                        continue;
+                    }
+                    if !item.instance_is_itemized()
+                        && let Some(elements) = self.try_iterable_instance_items(item)?
+                    {
                         let elements = self
                             .expand_instance_items(&elements)?
                             .unwrap_or(elements);
