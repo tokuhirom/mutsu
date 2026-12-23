@@ -2076,7 +2076,17 @@ impl Interpreter {
                 // parameter gets its own container, as a supplied argument
                 // does above.
                 let val = if pd.traits.iter().any(|t| t == "copy") {
-                    val.detach_shared_container()
+                    if pd.name.starts_with(['@', '%']) {
+                        match self.param_container_copy(&pd.name, val) {
+                            Ok(val) => val,
+                            Err(error) => {
+                                unwind_fast_bind!();
+                                return Err(error);
+                            }
+                        }
+                    } else {
+                        val.detach_shared_container()
+                    }
                 } else {
                     val
                 };
