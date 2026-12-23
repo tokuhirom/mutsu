@@ -832,7 +832,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             if ws(rest).is_ok_and(|(r, _)| r.starts_with('{'))
                 && !crate::parser::stmt::simple::is_user_declared_sub("react") =>
         {
-            if let Ok((r, stmt)) = crate::parser::stmt::control::react_stmt(input) {
+            if let Ok((r, stmt)) = crate::parser::stmt::control::react_block(input) {
                 return Ok((
                     r,
                     Expr::spelled(Expr::DoStmt(Box::new(stmt)), || Spelling::BareStatement),
@@ -1180,7 +1180,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // my/our/state declaration in expression context
             // e.g., (my $x = 5) or (state $x = 3)
             match crate::parser::stmt::my_decl_expr_pub(input) {
-                Ok((r, stmt)) => return Ok((r, Expr::DoStmt(Box::new(stmt)))),
+                Ok((r, stmt)) => {
+                    // The declaration reads the space after its name. Give it
+                    // back: `my $x < 1` compares, `my $x<1>` subscripts.
+                    let consumed = input[..input.len() - r.len()].trim_end().len();
+                    return Ok((&input[consumed..], Expr::DoStmt(Box::new(stmt))));
+                }
                 Err(err) if err.is_fatal() => return Err(err),
                 Err(decl_err) => {
                     // `my grammar { ... }` / `my class { ... }` / `my role { ... }`:
@@ -1659,7 +1664,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             let (r, _) = ws(rest)?;
             // die/fail with no argument
-            if r.starts_with(';') || r.is_empty() || r.starts_with('}') || r.starts_with(')') {
+            if r.is_empty() || r.starts_with([';', '}', ')', ']']) || is_stmt_modifier_ahead(r) {
                 let call = if rest.starts_with('(') {
                     make_call_expr(name, input, vec![])
                 } else {
@@ -2035,7 +2040,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 || after.starts_with('\n')
                 || after.starts_with('\r')
                 || after.starts_with('\t')
-                || after.starts_with('}')
+                || after.starts_with(['}', ']'])
             {
                 // Trailing `::` stash lookup form (e.g. `A::`, `MY::`).
                 // Pseudo packages remain supported, and ordinary package stashes are accepted
@@ -2789,6 +2794,15 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             return Ok((r2, expr));
         }
         if hyphen_forward_call
+            && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
+        {
+            return Ok((r2, expr));
+        }
+        if !(is_type_like_name || is_user_sub || is_imported_sub || hyphen_forward_call)
+            && super::listop_head::is_undeclared_listop(&name)
+            // `if foo { ... }`: the block is the statement's.
+            && !((r.starts_with('{') || r.starts_with("->") || r.starts_with("<->"))
+                && crate::parser::expr::precedence::brace_goal::ends_at_brace())
             && let Ok((r2, expr)) = make_call_expr_from_listop_args(r, input, name.clone())
         {
             return Ok((r2, expr));

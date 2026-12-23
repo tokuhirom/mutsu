@@ -229,7 +229,8 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     let gobbled =
         |from: &str, to: &str| crate::parser::stmt_ending_brace::block_term_within(from, to);
     let (rest, iterable, rw_detected, iterable_gobbled_block) =
-        if let Some(rw_pos) = find_rw_pointy_block(rest) {
+        // At the start, `<->` opens a block that is the list itself.
+        if let Some(rw_pos) = find_rw_pointy_block(rest).filter(|pos| *pos > 0) {
             let expr_part = &rest[..rw_pos];
             let (after_expr, iterable) = header_expr(expr_part, parse_comma_or_expr)?;
             let (leftover, _) = ws(after_expr)?;

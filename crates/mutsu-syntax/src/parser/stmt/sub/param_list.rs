@@ -85,6 +85,8 @@ fn collect_sub_signature_vars(sub_params: &[ParamDef], out: &mut Vec<String>) {
             || name.is_empty()
             || matches!(name, "@" | "%" | "&")
             || sp.is_parens()
+            || sp.is_literal()
+            || sp.is_type_only()
             || bare.starts_with("__ANON_"));
         if declares {
             let display = if name.starts_with(['@', '%', '&']) || sp.sigilless {
@@ -277,11 +279,23 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
 
 /// Parse parameter list inside parens.
 pub fn parse_param_list(input: &str) -> PResult<'_, Vec<ParamDef>> {
-    let (rest, params) = parse_param_list_inner(input)?;
+    let (rest, params) = in_signature_scope(|| parse_param_list_inner(input))?;
     check_duplicate_params(&params)?;
     // The body scope opened next binds these (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());
     Ok((rest, params))
+}
+
+/// Run `parse` in a scope of the signature's own: a sigilless parameter is a
+/// term in its constraint and in the parameters after it (`\m, $n = m`), and
+/// not outside the signature.
+// Cost: that of a parser scope besides `parse`.
+pub fn in_signature_scope<T>(parse: impl FnOnce() -> T) -> T {
+    use crate::parser::stmt::simple::{pop_scope, push_scope_without_params};
+    push_scope_without_params();
+    let parsed = parse();
+    pop_scope();
+    parsed
 }
 
 pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {

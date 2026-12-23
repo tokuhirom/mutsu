@@ -62,6 +62,17 @@ pub fn parse_to_heredoc_delimiter(input: &str) -> PResult<'_, &'_ str> {
     }
 
     if let Some(close) = unicode_bracket_close(open) {
+        let repeated = count_repeated_bracket(input, open);
+        if repeated > 1 {
+            let (opener, closer) = (open.to_string(), close.to_string());
+            return read_multi_bracketed(
+                input,
+                &opener.repeat(repeated),
+                &closer.repeat(repeated),
+                false,
+                false,
+            );
+        }
         let (rest, delimiter) = read_bracketed(input, open, close, false)?;
         return Ok((rest, delimiter));
     }
@@ -114,13 +125,18 @@ pub fn parse_to_heredoc_with_flags<'a>(
         let term_pos = search_pos + leading_ws_bytes;
         if heredoc_start[term_pos..].starts_with(delimiter) {
             let after_delim = &heredoc_start[term_pos + delimiter.len()..];
+            // Blanks may follow the terminator on its line.
+            let after_delim = match after_delim.trim_start_matches([' ', '\t']) {
+                blank if blank.is_empty() || blank.starts_with(['\n', '\r']) => blank,
+                _ => after_delim,
+            };
             if after_delim.is_empty()
                 || after_delim.starts_with('\n')
                 || after_delim.starts_with('\r')
                 || after_delim.starts_with(';')
             {
                 content_end = Some(search_pos);
-                terminator_end = Some(term_pos + delimiter.len());
+                terminator_end = Some(heredoc_start.len() - after_delim.len());
                 terminator_indent = ws_column_width(line);
                 break;
             }

@@ -477,11 +477,43 @@ pub fn control_stmt(input: &str) -> PResult<'_, Stmt> {
 
 /// Parse phasers: BEGIN, END, etc.
 pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
+    phaser_with_modifier(input, false)
+}
+
+/// A phaser where a term goes: an infix after its block takes it as the left
+/// operand (`POST { 1 } and 1`).
+pub fn phaser_term(input: &str) -> PResult<'_, Stmt> {
+    phaser_with_modifier(input, true)
+}
+
+fn phaser_with_modifier(input: &str, as_term: bool) -> PResult<'_, Stmt> {
+    let (rest, (bare, stmt)) = unmodified_phaser(input, as_term)?;
+    // `LEAVE .close with 1 if 1`: the statement took the first modifier, the
+    // phaser takes the next. After a `;` a new statement starts.
+    if bare && input[..input.len() - rest.len()].trim_end().ends_with(';') {
+        return Ok((rest, stmt));
+    }
+    crate::parser::stmt::same_line_modifier(rest, stmt)
+}
+
+/// A phaser without the modifier after it, and whether it was written over a
+/// statement rather than a block.
+///
+/// `BEGIN { ... } for ^3`: a statement modifier after a block-form phaser
+/// governs only the statement's value (the phaser's result), so its topic or
+/// condition still runs, while the phaser is installed unconditionally and
+/// runs as it always does -- a `BEGIN` once at compile time, a `FIRST` once
+/// per loop, a `LEAVE` on every exit, whatever the modifier says (#18148).
+/// The modifier lowering keeps the phaser beside the modifier over an empty
+/// statement. A bare-form phaser's statement already took its own modifier
+/// (`BEGIN say "x" for ^2`).
+fn unmodified_phaser(input: &str, as_term: bool) -> PResult<'_, (bool, Stmt)> {
     // `DOC BEGIN`/`DOC CHECK`/`DOC INIT`: a statement prefix over a phaser
     // that only `--doc` runs.
     if let Some(r) = keyword("DOC", input) {
         let (r, _) = ws1(r)?;
-        let (r, phaser) = super::begin_at_parse::with_doc_phaser_parse(|| phaser_stmt(r))?;
+        let (r, (bare, phaser)) =
+            super::begin_at_parse::with_doc_phaser_parse(|| unmodified_phaser(r, as_term))?;
         if !matches!(
             phaser,
             Stmt::Phaser {
@@ -491,7 +523,7 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         ) {
             return Err(PError::expected("DOC BEGIN, DOC CHECK or DOC INIT"));
         }
-        return Ok((r, Stmt::DocPhaser(Box::new(phaser))));
+        return Ok((r, (bare, Stmt::DocPhaser(Box::new(phaser)))));
     }
     let (rest, kind) = if let Some(r) = keyword("BEGIN", input) {
         (r, PhaserKind::Begin)
@@ -535,13 +567,14 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
             return Err(PError::expected("phaser keyword"));
         }
         let (r, _) = ws(r)?;
-        let (r, _body) = if r.starts_with('{') {
+        let bare = !r.starts_with('{');
+        let (r, _body) = if !bare {
             block(r)?
         } else {
             let (r, s) = statement(r)?;
             (r, vec![s])
         };
-        return parse_statement_modifier(r, Stmt::Block(Vec::new()));
+        return Ok((r, (bare, Stmt::Block(Vec::new()))));
     } else {
         return Err(PError::expected("phaser keyword"));
     };
@@ -564,7 +597,14 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
     let bare = !rest.starts_with('{');
     let brace = rest;
     let (rest, body) = if rest.starts_with('{') {
-        block(rest)?
+        let (after, body) = block(rest)?;
+        // `INIT { 1 } andthen 2`, `BEGIN { 1 } == 1`: the phaser is the
+        // infix's left operand, which the expression statement reads (#22962,
+        // #23182). Decided before a `BEGIN` runs, which must happen once.
+        if !as_term && block_is_operand(after) {
+            return Err(PError::expected("statement (phaser is an infix operand)"));
+        }
+        (after, body)
     } else {
         let (r, s) = statement(rest)?;
         // A statement-form LOOP phaser shares the enclosing block's lexical
@@ -584,7 +624,7 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         && let Stmt::Expr(e) = &body[0]
         && let Some(v) = fold_compile_time_version(e)
     {
-        return Ok((rest, Stmt::Expr(Expr::Literal(v))));
+        return Ok((rest, (bare, Stmt::Expr(Expr::Literal(v)))));
     }
     // A unit-level `BEGIN` may run now, as on rakudo (ADR-17558 slice 5).
     let mut ran_left = None;
@@ -592,7 +632,7 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         let at = crate::parser::primary::unit_offset_of(brace);
         match super::begin_at_parse::run_unit_begin_at(&body, bare, at) {
             super::begin_at_parse::UnitBegin::Ran(replay) if replay.is_empty() => {
-                return block_phaser_modifier(rest, bare, Stmt::Block(Vec::new()));
+                return Ok((rest, (bare, Stmt::Block(Vec::new()))));
             }
             // What it left in the unit's variables, for the prologue to write
             // into them at this position (ADR-17558 §7.17).
@@ -606,7 +646,7 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
                     bare: false,
                     scope: 0,
                 };
-                return block_phaser_modifier(rest, bare, replay);
+                return Ok((rest, (bare, replay)));
             }
             // A module's that a cache hit would not replay keeps its body
             // beside the replay (ADR-21056 A2).
@@ -623,11 +663,11 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
                     bare,
                     scope: 0,
                 };
-                return block_phaser_modifier(rest, bare, phaser);
+                return Ok((rest, (bare, phaser)));
             }
             // A bare `BEGIN my $x = ...` stays the unit's declaration.
             super::begin_at_parse::UnitBegin::Declared(decl) => {
-                return block_phaser_modifier(rest, bare, *decl);
+                return Ok((rest, (bare, *decl)));
             }
             // A `Str.AST` unit keeps it, marked as run (ADR-18342 D3).
             super::begin_at_parse::UnitBegin::RanKept(left, value) => {
@@ -675,36 +715,7 @@ pub fn phaser_stmt(input: &str) -> PResult<'_, Stmt> {
         },
         None => phaser,
     };
-    block_phaser_modifier(rest, bare, phaser)
-}
-
-/// `BEGIN { ... } for ^3`: a statement modifier after a block-form phaser
-/// governs only the statement's value (the phaser's result), so its topic or
-/// condition still runs, while the phaser is installed unconditionally and
-/// runs as it always does -- a `BEGIN` once at compile time, a `FIRST` once
-/// per loop, a `LEAVE` on every exit, whatever the modifier says (#18148).
-/// The modifier lowering keeps the phaser beside the modifier over an empty
-/// statement. A bare-form phaser's statement already took its own modifier
-/// (`BEGIN say "x" for ^2`).
-// Cost: O(w) plus the modifier's parse, w = whitespace after the phaser.
-fn block_phaser_modifier(rest: &str, bare: bool, stmt: Stmt) -> PResult<'_, Stmt> {
-    if bare {
-        return Ok((rest, stmt));
-    }
-    // `INIT { 1 } andthen 2`: the phaser is the infix's left operand, which
-    // the expression statement reads (#22962).
-    // A `BEGIN`/`CHECK` ran while it was parsed, so it is never re-read.
-    if !matches!(
-        stmt,
-        Stmt::Phaser {
-            kind: PhaserKind::Begin | PhaserKind::Check,
-            ..
-        }
-    ) && starts_with_infix_operand_marker(rest.trim_start_matches([' ', '\t']))
-    {
-        return Err(PError::expected("statement (phaser is an infix operand)"));
-    }
-    crate::parser::stmt::same_line_modifier(rest, stmt)
+    Ok((rest, (bare, phaser)))
 }
 
 /// Fold `$*RAKU.version` / `$*PERL.version` to a Version literal of the current
@@ -801,6 +812,24 @@ fn starts_with_infix_operand_marker(input: &str) -> bool {
         }
     }
     is_user_defined_infix(&input[..end])
+}
+
+/// Whether the `}` before `rest` closes the first operand of a longer
+/// expression on the same line rather than a statement: an infix (`{ $_ } == 1`,
+/// `BEGIN { 1 } // 2`, `{ $_ } ?? 1 !! 2`, `{ $_ } Z 1`) or a postfix glued to it
+/// (`{ 1 }[0]`, `{ 1 }».abs`).
+// Cost: O(k), k = the infixes in scope.
+pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
+    if rest.starts_with(['[', '\u{00BB}']) || rest.starts_with(">>.") {
+        return true;
+    }
+    let r = rest.trim_start_matches([' ', '\t']);
+    starts_with_infix_operand_marker(r)
+        || r.starts_with("??")
+        || keyword("X", r).is_some()
+        || keyword("Z", r).is_some()
+        || crate::core_infix_names::longest_core_symbolic_infix(r)
+            .is_some_and(|op| !matches!(op, "," | "..."))
 }
 
 /// Parse a block statement: { ... }
@@ -906,14 +935,7 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     // so `statement()` falls through to `simple::expr_stmt`, which re-parses
     // `{ ... }` as a term via `block_or_hash_expr` and continues into the
     // infix expression.
-    let ws_before_next = &rest[..rest.len() - r_ws.len()];
-    // A core symbolic infix counts too (`{ $_ } == 1`, `{ $_ } ~~ Int`,
-    // #22962).
-    if !ws_before_next.contains('\n')
-        && (starts_with_infix_operand_marker(r_ws)
-            || crate::core_infix_names::longest_core_symbolic_infix(r_ws)
-                .is_some_and(|op| !matches!(op, "," | "...")))
-    {
+    if block_is_operand(rest) {
         return Err(PError::expected("statement (block is an infix operand)"));
     }
     // Without a statement modifier the block is a statement of its own, built

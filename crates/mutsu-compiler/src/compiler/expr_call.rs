@@ -780,8 +780,9 @@ impl Compiler {
             && args.len() == 3
             && let Expr::AssignExpr { name: var_name, .. } = call.callable
         {
-            // `($c = 3) = 4`, `($c := $d) = 4`: an assignment (or a binding) yields
-            // the target's container as an lvalue, so the outer assignment writes through to the same
+            // `($c := $d) = 4` assigns through the binding just made.
+            // `($c = 3) = 4`: an assignment yields the assigned container as an
+            // lvalue, so the outer assignment writes through to the same
             // variable. Run the inner assignment for its side effect, then
             // assign the RHS to the same variable. (No Dup: the assign op
             // pushes its own result — see the VarDecl arm above.)
@@ -944,6 +945,11 @@ impl Compiler {
             // a literal is never one.
             if !matches!(call.value, Expr::ArrayLiteral(_) | Expr::Literal(_)) {
                 self.code.emit(OpCode::ConsumeReifiedSeq);
+            }
+            // `($a, $b) = 5`: a value that does not iterate is a one-element
+            // list, a hash the list of its pairs.
+            if !matches!(call.value, Expr::ArrayLiteral(_)) {
+                self.code.emit(OpCode::ListAssignRhs);
             }
             // Store RHS in a temp variable for indexing
             let tmp_name = format!(

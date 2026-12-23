@@ -480,7 +480,9 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         parse_assign_expr_or_comma_no_word_logical(rest)
             .map_err(|e| malformed_initializer(e, rhs_input))?
     } else {
-        expression_no_word_logical(rest).map_err(|e| malformed_initializer(e, rhs_input))?
+        let (rest, expr) =
+            expression_no_word_logical(rest).map_err(|e| malformed_initializer(e, rhs_input))?;
+        crate::parser::stmt::assign::with_block_argument(rhs_input, rest, expr)
     };
     // Detect "two terms in a row" in an initializer (`my $x = 1 1`, `my @a = 1
     // 1`, `my %h = a=>1 2`): a pure-value RHS immediately followed on the same
