@@ -62,7 +62,9 @@ impl Interpreter {
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }
-        if let Err(e) = self.reify_map_grep_seq_args(&args) {
+        if !Self::forwards_to_next_candidate(name)
+            && let Err(e) = self.reify_map_grep_seq_args(&args)
+        {
             return Some(Err(e));
         }
         Some(self.dispatch_interpreter_terminal(code, name, args, arg_sources.take(), site))
