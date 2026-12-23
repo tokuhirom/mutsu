@@ -105,7 +105,10 @@ pub(super) fn build_sigilless_bind_stmt(
         return Stmt::SyntheticBlock(vec![inner_decl, bind]);
     }
     let binds_a_container = match &expr {
-        Expr::Var(_) | Expr::Index { .. } | Expr::MethodCall { .. } => true,
+        Expr::Var(_)
+        | Expr::Index { .. }
+        | Expr::MultiDimIndex { .. }
+        | Expr::MethodCall { .. } => true,
         // A routine call's result is the routine's to decide: an `is raw` or
         // `is rw` routine returning its `is rw` parameter hands back the
         // caller's container (`my \r = g($x); r = 5` writes `$x`), any other
@@ -115,7 +118,10 @@ pub(super) fn build_sigilless_bind_stmt(
         Expr::Grouped(inner) => {
             matches!(
                 inner.as_ref(),
-                Expr::Var(_) | Expr::Index { .. } | Expr::MethodCall { .. }
+                Expr::Var(_)
+                    | Expr::Index { .. }
+                    | Expr::MultiDimIndex { .. }
+                    | Expr::MethodCall { .. }
             ) || binds_into_package_stash(inner)
         }
         Expr::Ternary {

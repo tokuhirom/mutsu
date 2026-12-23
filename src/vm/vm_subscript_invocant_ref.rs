@@ -171,7 +171,7 @@ impl Interpreter {
     /// an undefined element is replaced by a fresh `Array` stored through the
     /// location, and the element's container node is answered.
     // Cost: O(1) for a cell store.
-    fn vivify_element_array(&mut self, element: Value) -> Result<Value, RuntimeError> {
+    pub(super) fn vivify_element_array(&mut self, element: Value) -> Result<Value, RuntimeError> {
         if !element.is_container_ref() && !matches!(element.view(), ValueView::HashEntryRef { .. })
         {
             return Ok(element);
@@ -224,8 +224,15 @@ impl Interpreter {
             && super::vm_given_topic_alias::holds_undefined_container(
                 &self.stack[self.stack.len() - 2],
             );
-        if undefined_root && self.index_arg_callee_binds_container(code, mark) {
-            return self.exec_index_autovivify_lazy_op(true, mark.is_positional);
+        // `f(@a.map({ $_ })[0])`: the item a Seq holds may be a container.
+        let seq_root = self.stack.len() >= 2
+            && matches!(self.stack[self.stack.len() - 2].view(), ValueView::Seq(_));
+        if (undefined_root || seq_root) && self.index_arg_callee_binds_container(code, mark) {
+            return self.exec_index_autovivify_lazy_op_raw_list_elem(
+                true,
+                mark.is_positional,
+                true,
+            );
         }
         if self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self

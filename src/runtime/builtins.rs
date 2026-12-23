@@ -326,6 +326,10 @@ impl Interpreter {
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_coercion_type" => self.builtin_coercion_type(&args),
             "__mutsu_reverse_xx" => self.builtin_reverse_xx(&args),
+            // Cost: O(1).
+            "__mutsu_array_cells" => self.builtin_array_cells(args, false),
+            // Cost: O(n), n = elements of the array.
+            "__mutsu_array_cell_list" => self.builtin_array_cells(args, true),
             "__mutsu_reverse_andthen" => self.builtin_reverse_andthen(&args),
             "__mutsu_andthen_finalize" => self.builtin_andthen_finalize(&args),
             "__mutsu_metaop_shortcircuit" => self.builtin_metaop_shortcircuit(&args),

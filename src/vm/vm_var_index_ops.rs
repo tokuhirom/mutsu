@@ -443,6 +443,13 @@ impl Interpreter {
         // argument with a *computed* index (`g(%h{@k[$i]}<z>)`) be compiled in
         // container mode (#10044): only the run-time value can tell.
         if lazy_index_selects_many(&index) {
+            if raw_list_elem
+                && terminal
+                && let Some(slice) = Self::deferred_slice(&target, &index, is_positional)
+            {
+                self.stack.push(slice);
+                return Ok(());
+            }
             let resolved = target.deref_container().descalarize().clone();
             // An Array carrying a `postcircumfix:<[ ]>` candidate that accepts
             // this slice (an imported `CArray` one) is subscripted by that
@@ -2153,7 +2160,14 @@ impl Interpreter {
                 if i < 0 {
                     Value::NIL
                 } else {
-                    items.get(i as usize).cloned().unwrap_or(Value::NIL)
+                    // The prefix pulled for this subscript answers it; the
+                    // rest of a live view stays unread.
+                    items
+                        .live_generation()
+                        .get(i as usize)
+                        .or_else(|| items.get(i as usize))
+                        .cloned()
+                        .unwrap_or(Value::NIL)
                 }
             }
             // A list slice of a Seq that kept its source's element cells
@@ -2857,6 +2871,22 @@ impl Interpreter {
             // object's `.list` (rakudo's `postcircumfix:<[ ]>(\SELF, Whatever:D)`);
             // only a lone Whatever, not one inside a slice (`[*, 1]`, `[(*,)]`).
             // Cost: O(1) dispatch plus the user `list` method.
+            // `$buf[*]`: every element. A user's `AT-POS` is the next arm's.
+            // Cost: O(n), n = elements.
+            (
+                ValueView::Instance {
+                    class_name,
+                    attributes,
+                    ..
+                },
+                ValueView::Whatever,
+            ) if is_positional
+                && crate::runtime::utils::is_native_elems_class(class_name.as_str())
+                && crate::value::value_buf::has_buf_elems(&attributes)
+                && !self.has_user_method(class_name.as_str(), "AT-POS") =>
+            {
+                Value::array(buf_elems(&attributes).unwrap_or_default())
+            }
             (ValueView::Instance { class_name, .. }, ValueView::Whatever)
                 if is_positional
                     && class_name.as_str() != "IO::Path::Parts"
@@ -2976,8 +3006,9 @@ impl Interpreter {
                         }
                         // A WhateverCode among a Blob/Buf slice's indices
                         // (`$buf[1, *-1]`) resolves against the buffer's
-                        // length, as the single-index form does.
-                        ValueView::Sub(_)
+                        // length, as the single-index form does. A nested
+                        // list (`$buf[(1, 0), 0]`) selects a nested list.
+                        ValueView::Sub(_) | ValueView::Array(..) | ValueView::Whatever
                             if is_positional
                                 && matches!(target.view(), ValueView::Instance { class_name, .. }
                                     if crate::runtime::utils::is_native_elems_class(class_name.as_str())) =>
