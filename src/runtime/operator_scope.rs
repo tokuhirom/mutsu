@@ -147,9 +147,9 @@ impl Interpreter {
     fn any_user_class(&self, types: &[Symbol]) -> bool {
         types.iter().any(|t| {
             let name = t.as_str();
+            let last = crate::qualified::last_segment(*t);
             let nested = |key: &str| {
-                key.strip_suffix(name)
-                    .is_some_and(|package| package.ends_with("::"))
+                crate::qualified::last_segment(Symbol::intern(key)) == last
             };
             self.types.is_lean_nominal_class(name) && {
                 let registry = self.types.registry();
