@@ -232,6 +232,7 @@ impl OpCode {
             | OpCode::GetScalarContainer { .. }
             | OpCode::WrapPackageVarRef { .. }
             | OpCode::GetCallTempRaw(..)
+            | OpCode::CheckCodeVarValue { .. }
             | OpCode::CoerceToList
             | OpCode::SeqToList
             | OpCode::ListToSeq

@@ -1894,6 +1894,11 @@ impl Compiler {
                     } else {
                         expr
                     };
+                    let list_element = name
+                        .starts_with('&')
+                        .then(|| Self::destructured_element_or_nil(rhs_expr))
+                        .flatten();
+                    let rhs_expr = list_element.as_ref().unwrap_or(rhs_expr);
                     self.compile_assignment_rhs_for_target(name, rhs_expr);
                     // `my $ref := $obj.attr`: flag the trailing accessor
                     // dispatch to return the attribute slot's ContainerRef cell
@@ -2005,6 +2010,19 @@ impl Compiler {
                             has_default_trait,
                         ));
                     }
+                }
+                if type_constraint.is_none()
+                    && !marks.begin_static_definite
+                    && (has_explicit_initializer || !Self::is_synthesized_decl_default(expr))
+                {
+                    let store = if constant.is_some() {
+                        CodeVarStore::Constant
+                    } else if scalar_bind_decont || bind_vardecl {
+                        CodeVarStore::Bind
+                    } else {
+                        CodeVarStore::Assign
+                    };
+                    self.emit_code_var_check(name, expr, store);
                 }
                 self.decl_in_flight = None;
                 let slot = match early_slot {
@@ -2879,6 +2897,11 @@ impl Compiler {
                         self.code.note_rebound_name(effective_name);
                     }
                 }
+                let store = match op {
+                    AssignOp::Bind => CodeVarStore::Bind,
+                    _ => CodeVarStore::Assign,
+                };
+                self.emit_code_var_check(effective_name, execution_expr, store);
                 self.emit_set_named_var(effective_name);
                 if matches!(op, AssignOp::Bind) {
                     self.fuse_bind_local_scalar(effective_name);

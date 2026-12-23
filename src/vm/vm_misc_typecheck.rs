@@ -1,5 +1,6 @@
 use super::vm_misc_ops::*;
 use super::*;
+use crate::opcode::CodeVarStore;
 use crate::value::ValueMap;
 
 pub(super) enum TypeCheckMode {
@@ -935,5 +936,74 @@ impl Interpreter {
         }
         self.resolve_type_in_current_package(base)
             .filter(|resolved| resolved != base && self.has_type(resolved))
+    }
+
+    /// Check the value on top of the stack against the `&` variable `name` it
+    /// is about to be stored into, and turn an assigned `Nil` into what the
+    /// variable resets to: its default, else its type (#23303).
+    // Cost: O(1).
+    pub(super) fn check_code_var_value(
+        &mut self,
+        name: &str,
+        store: CodeVarStore,
+    ) -> Result<(), RuntimeError> {
+        if let Some(attr) = name.strip_prefix("&!") {
+            return self.check_code_attr_value(attr);
+        }
+        let Some(top) = self.stack.last() else {
+            return Ok(());
+        };
+        let value = match top.view() {
+            ValueView::VarRef { value, .. } => value.deref_container(),
+            _ => top.deref_container(),
+        };
+        // A `Proxy` answers for itself when it is read.
+        if matches!(
+            value.view(),
+            ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Proxy { .. }
+        ) {
+            return Ok(());
+        }
+        // The store checks a variable that has a type of its own.
+        if store != CodeVarStore::Constant && self.var_type_constraint(name).is_some() {
+            return Ok(());
+        }
+        if value.is_nil() && store == CodeVarStore::Assign {
+            let reset = self
+                .var_default(name)
+                .cloned()
+                .unwrap_or_else(|| Value::package(crate::sym!("Callable")));
+            if let Some(top) = self.stack.last_mut() {
+                *top = reset;
+            }
+            return Ok(());
+        }
+        if self.type_matches_value("Callable", &value) {
+            return Ok(());
+        }
+        Err(match store {
+            CodeVarStore::Assign => self.type_check_assignment_failure(name, "Callable", &value),
+            CodeVarStore::Bind => self.type_check_binding_failure("Callable", &value),
+            CodeVarStore::Constant => self.type_check_constant_failure(name, "Callable", &value),
+        })
+    }
+
+    /// [`Self::check_code_var_value`] for `&!attr = VALUE` in a method.
+    // Cost: O(d), d = classes in the MRO (the type lookup).
+    fn check_code_attr_value(&mut self, attr: &str) -> Result<(), RuntimeError> {
+        let Some(invocant) = self.get_env_self() else {
+            return Ok(());
+        };
+        let ValueView::Instance { class_name, .. } = invocant.view() else {
+            return Ok(());
+        };
+        let Some(value) = self.stack.pop() else {
+            return Ok(());
+        };
+        let class_name = class_name.as_str();
+        let value = self.attr_store_nil_default(class_name, attr, '&', value);
+        let value = self.check_attr_store_type(class_name, attr, '&', value)?;
+        self.stack.push(value);
+        Ok(())
     }
 }

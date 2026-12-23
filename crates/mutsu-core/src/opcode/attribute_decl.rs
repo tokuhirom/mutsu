@@ -194,7 +194,12 @@ impl CompiledAttrDecl {
             is_rw: *is_rw,
             is_readonly: *is_readonly,
             type_constraint: hash_key_type.as_deref().map_or_else(
-                || type_constraint.clone(),
+                // An untyped `&` attribute holds a Callable (#23303).
+                || {
+                    type_constraint
+                        .clone()
+                        .or_else(|| (*sigil == '&').then(|| "Callable".to_string()))
+                },
                 |key| {
                     Some(crate::ast::keyed_hash::join(
                         type_constraint.as_deref(),

@@ -122,6 +122,18 @@ impl Interpreter {
         utils::type_check_assignment_typed_error_with_repr(var_name, expected, val, &repr)
     }
 
+    /// The `X::Comp::TypeCheck` for declaring the constant `name` (constraint
+    /// `expected`) as `val`.
+    pub(crate) fn type_check_constant_failure(
+        &mut self,
+        name: &str,
+        expected: &str,
+        val: &Value,
+    ) -> RuntimeError {
+        let repr = self.type_check_got_repr(val);
+        utils::type_check_constant_error_with_repr(name, expected, val, &repr)
+    }
+
     /// The `X::TypeCheck::Binding` for `:=` binding `val` to a variable typed
     /// `expected`, its message carrying the object's real `.raku`.
     pub(crate) fn type_check_binding_failure(

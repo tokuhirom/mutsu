@@ -687,6 +687,18 @@ impl Compiler {
                                     ));
                                 }
                             }
+                            if type_constraint.is_none()
+                                && (*has_initializer || !Self::is_synthesized_decl_default(expr))
+                            {
+                                let store = if constant.is_some() {
+                                    CodeVarStore::Constant
+                                } else if bind.is_some() {
+                                    CodeVarStore::Bind
+                                } else {
+                                    CodeVarStore::Assign
+                                };
+                                self.emit_code_var_check(name, expr, store);
+                            }
                             self.code.emit(OpCode::Dup);
                             if readonly_marked_names.contains(&name.as_str()) {
                                 // The var was just marked readonly (a `:=` scalar
