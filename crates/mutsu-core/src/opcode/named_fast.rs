@@ -13,7 +13,7 @@ pub struct NamedFast {
     pub fill: Option<crate::value::Value>,
 }
 
-/// [`NamedFast::of_param`] reduced to what the light named-call plan stores:
+/// The plan of `NamedFast::of_param_in` reduced to what the light named-call plan stores:
 /// `None` when the fast path cannot serve `pd`, else its constant default.
 // Cost: O(1).
 pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value::Value>> {
@@ -80,7 +80,7 @@ impl NamedFast {
             && pd.default.is_none()
             && match self.check {
                 FastParamCheck::Unconstrained | FastParamCheck::RequiresAny => true,
-                // `of_param` never plans one; refuse in the safe direction.
+                // `of_param_in` never plans one; refuse in the safe direction.
                 FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. } => false,
                 FastParamCheck::Fast { kind, smiley, .. } => {
                     smiley.is_none() && !matches!(kind, FastParamType::UInt)
@@ -88,12 +88,15 @@ impl NamedFast {
             }
     }
 
-    // Cost: O(1).
-    pub fn of_param(pd: &crate::ast::ParamDef) -> Option<Self> {
-        Self::of_param_in(pd, false, false)
+    /// The plan for a method's parameter. An `is copy` one has a plan too: the
+    /// method binders give it its own container (`bind_named_param_fast`), and
+    /// a constant default is a value no store can reach through it.
+    // Cost: O(t), t = traits.
+    pub fn of_method_param(pd: &crate::ast::ParamDef) -> Option<Self> {
+        Self::of_param_in(pd, false, true)
     }
 
-    /// [`NamedFast::of_param`], also admitting a named alias's outer
+    /// The plan for a plain named scalar, also admitting a named alias's outer
     /// parameter (`:degree(:$d)`) when `rename_ok`: its sub-signature is a
     /// rename the light named-call plan binds itself; and an `is copy`
     /// parameter when `copy_ok`.
@@ -162,7 +165,7 @@ impl NamedFast {
             // A `Mu`-only argument to an untyped parameter is refused by the
             // caller's `named_mu_only_arg` gate.
             FastParamCheck::Unconstrained | FastParamCheck::RequiresAny => true,
-            // `of_param` never plans a `Nominal`; refuse in the safe direction.
+            // `of_param_in` never plans a `Nominal`; refuse in the safe direction.
             FastParamCheck::ImplicitCallable | FastParamCheck::Nominal { .. } => false,
             FastParamCheck::Fast {
                 kind,

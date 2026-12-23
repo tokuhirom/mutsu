@@ -191,6 +191,27 @@ impl Interpreter {
     }
 }
 
+/// Whether an `@x is copy` parameter
+/// ([`crate::opcode::FastParamCheck::is_copied_array`]) can copy `arg` without
+/// the general binder: a plain `Array`/`List` with no element type.
+// Cost: O(1).
+pub(super) fn copied_array_arg_admitted(arg: &Value) -> bool {
+    light_aggregate_arg_admitted('@', arg)
+        && arg
+            .unwrap_varref()
+            .as_array()
+            .is_some_and(|(data, _)| data.value_type.is_none())
+}
+
+/// The Array an `@x is copy` parameter binds for an argument
+/// [`copied_array_arg_admitted`] let through.
+// Cost: O(n), n = elements; O(1) for an argument nothing else holds.
+pub(super) fn copied_array_value(arg: Value) -> Value {
+    crate::runtime::types::unwrap_varref_value(arg)
+        .deitemize_for_sigil_bind()
+        .into_param_copy('@')
+}
+
 /// Whether every plain `@x`/`%x` positional parameter
 /// ([`crate::opcode::FastParamCheck::light_aggregate_sigil`]) receives, at
 /// THIS call, an argument the light bind can take as it is: an

@@ -436,6 +436,9 @@ struct SupplierRuntimeState {
     /// un-publish the terminal event and the react would never finish. The
     /// reset runs when the last hold is released (#12209).
     reset_deferred: bool,
+    /// On-demand taps still wiring themselves to this emitter
+    /// ([`TapSetupHold`]); a reset waits for them.
+    tap_setups: usize,
 }
 
 impl SupplierRuntimeState {
@@ -443,7 +446,7 @@ impl SupplierRuntimeState {
     /// reused, unless a react still has to replay them at sink registration.
     // Cost: O(e), e = buffered emits.
     fn reset_terminal(&mut self) {
-        if !self.setup_holds.is_empty() {
+        if !self.setup_holds.is_empty() || self.tap_setups > 0 {
             self.reset_deferred = true;
             return;
         }
@@ -497,7 +500,7 @@ impl SupplierRuntimeState {
     fn release_setup_hold(&mut self, waker_id: usize) {
         self.setup_holds.retain(|w| w.id() != waker_id);
         self.hold_starts.remove(&waker_id);
-        if self.reset_deferred && self.setup_holds.is_empty() {
+        if self.reset_deferred && self.setup_holds.is_empty() && self.tap_setups == 0 {
             self.reset_terminal();
         } else {
             self.trim_plain();
@@ -527,6 +530,38 @@ impl SupplierRuntimeState {
                 .cloned(),
         );
         waits
+    }
+}
+
+/// Keeps the terminal state and the emits of an on-demand supply's emitter
+/// readable while its tap is being set up. The producer may finish on another
+/// thread at any point of the setup, and `.done` resets the supplier right
+/// after running the callbacks registered so far: without the hold the setup
+/// would find a live-looking supplier with no history, and the values, `done`
+/// and `closing` it has not wired yet would be lost.
+pub(crate) struct TapSetupHold(u64);
+
+impl TapSetupHold {
+    // Cost: O(1) plus the registry lock.
+    pub(crate) fn new(supplier_id: u64) -> Self {
+        if let Ok(mut map) = supplier_state_map().lock() {
+            map.entry(supplier_id).or_default().tap_setups += 1;
+        }
+        TapSetupHold(supplier_id)
+    }
+}
+
+impl Drop for TapSetupHold {
+    // Cost: O(1), or O(e) for a reset that waited, e = buffered emits.
+    fn drop(&mut self) {
+        if let Ok(mut map) = supplier_state_map().lock()
+            && let Some(state) = map.get_mut(&self.0)
+        {
+            state.tap_setups = state.tap_setups.saturating_sub(1);
+            if state.reset_deferred {
+                state.reset_terminal();
+            }
+        }
     }
 }
 
@@ -1043,6 +1078,24 @@ pub(in crate::runtime) fn supplier_mark_preserved_consumed(supplier_id: u64) {
         let state = map.entry(supplier_id).or_default();
         state.preserved_consumed = state.emitted_count;
     }
+}
+
+/// Run `register` unless the supplier is done, as one step with respect to
+/// [`supplier_done`]: what it registers is in place before the flag is set, so
+/// the thread that finishes the supplier finds it. Returns whether it ran.
+///
+/// `register` runs under the state registry's lock and may take the
+/// subscription registry's (nothing takes the two in the other order).
+// Cost: O(1) plus `register`.
+pub(crate) fn unless_supplier_done(supplier_id: u64, register: impl FnOnce()) -> bool {
+    let Ok(mut map) = supplier_state_map().lock() else {
+        return false;
+    };
+    if map.entry(supplier_id).or_default().done {
+        return false;
+    }
+    register();
+    true
 }
 
 /// Mark the supplier done and wake its sinks and pending promises. Returns

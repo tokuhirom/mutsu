@@ -66,6 +66,9 @@ pub(crate) enum LoopSource {
     Array,
     /// `@l.kv`: a plain List's or Array's indices and values.
     Kv,
+    /// `while COND { ... }`: no items; the condition's ops end at the body
+    /// code's ip `cond_end`. The counter is the number of finished iterations.
+    While { cond_end: u32 },
 }
 
 impl LoopSource {
@@ -78,7 +81,11 @@ impl LoopSource {
     /// The operands `ForStart` takes.
     // Cost: O(1).
     pub(super) fn takes(self) -> u8 {
-        1 + u8::from(matches!(self, LoopSource::Span { .. }))
+        match self {
+            LoopSource::While { .. } => 0,
+            LoopSource::Span { .. } => 2,
+            _ => 1,
+        }
     }
 }
 
@@ -224,6 +231,67 @@ pub(super) fn for_loop_shape(body: &CompiledCode, at: usize) -> Option<LoopShape
         loop_at,
         source,
     })
+}
+
+/// The ends of the condition and the body of the `WhileLoop` at op `at`, when
+/// it is a plain statement: no label, no value, no topic of its own.
+// Cost: O(1).
+pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)> {
+    match body.ops.get(at)? {
+        OpCode::WhileLoop {
+            cond_end,
+            body_end,
+            label: None,
+            collect: false,
+            isolate_topic: false,
+        } if body.state_locals.is_empty()
+            && *cond_end as usize > at + 1
+            && body_end > cond_end
+            && (*body_end as usize) < body.ops.len() =>
+        {
+            Some((*cond_end, *body_end as usize))
+        }
+        _ => None,
+    }
+}
+
+/// The test that ends the condition of loop `l` with the stack at `depth`.
+/// `None` for a condition a frame could not run again from its start: one
+/// that calls or stores.
+// Cost: O(n), n = the condition's ops.
+pub(super) fn while_test(
+    ops: &[super::vm_spec_body::SOp],
+    loops: &[SpecLoop],
+    l: usize,
+    depth: usize,
+) -> Option<super::vm_spec_body::SOp> {
+    use super::vm_spec_body::SOp;
+    let lp = loops.get(l)?;
+    let cond = ops.get(usize::from(lp.first)..)?;
+    let stores = cond.iter().any(|s| {
+        matches!(
+            s,
+            SOp::LocalSet(_)
+                | SOp::TempSet(_)
+                | SOp::SeedSet { .. }
+                | SOp::SlipRefill(_)
+                | SOp::AttrStore(_)
+                | SOp::AccessorElemStore(_)
+                | SOp::HashStore(_)
+                | SOp::Make { .. }
+                | SOp::Accessor(..)
+                | SOp::AggAccessor(..)
+                | SOp::Deopt
+                | SOp::Ret
+        )
+    });
+    if stores
+        || super::vm_spec_body_finish::ops_have_calls(cond)
+        || depth != usize::from(lp.depth) + 1
+    {
+        return None;
+    }
+    Some(SOp::WhileTest(u8::try_from(l).ok()?))
 }
 
 /// Whether a local's name starting with `c` is a plain `$` variable's.

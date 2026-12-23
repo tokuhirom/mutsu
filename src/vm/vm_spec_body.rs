@@ -29,7 +29,8 @@ use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
-    LoopShape, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape, loop_param_local_ok,
+    LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
+    loop_param_local_ok, while_shape, while_test,
 };
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
@@ -38,7 +39,7 @@ use super::vm_spec_body_shape::{
     plain_scalar_name, stack_effect,
 };
 use super::vm_spec_body_typed::{TypedScope, deopt_join, local_decl, transparent_block, typed_op};
-use super::vm_spec_ops::MAX_SPEC_OPS;
+use super::vm_spec_ops::{DivOp, MAX_SPEC_OPS};
 pub(super) use super::vm_spec_ops::{
     MAX_SPEC_BAIL_STREAK, MAX_SPEC_LOCALS, MAX_SPEC_STACK, MAX_SPEC_STORES, SOp,
 };
@@ -48,19 +49,19 @@ use crate::vm::vm_method_frame_plan::LocalInit;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
 impl SpecBody {
-    /// The compiled body of the slot-frame method `def` (declared by `owner`,
-    /// compiled as `cc`) whose slot body is `body`, specialized for the
+    /// The compiled body of the routine `target` (compiled as `cc`) whose
+    /// frame runs `body`, specialized for the
     /// arguments `args`; `None` when an op is outside what S2 compiles. The
     /// loops starting at the body ops in `skip` are left to the frame;
     /// `in_loop` is the loop being compiled when the compile fails.
     // Cost: O(n), n = body ops, once per plan.
     pub(super) fn compile_once(
-        def: &crate::runtime::MethodDef,
+        target: super::vm_spec_target::SpecTarget<'_>,
         (cc, body): (&CompiledCode, &CompiledCode),
-        owner: Symbol,
         args: &[Value],
         (skip, in_loop): (&[usize], &mut Option<usize>),
     ) -> Option<Self> {
+        let def = target.def;
         let n = body.ops.len();
         let ret = spec_return_of(def)?;
         if n == 0 || n > MAX_SPEC_OPS {
@@ -69,7 +70,7 @@ impl SpecBody {
             }
             return None;
         }
-        let plan = def.frame_plan(owner, cc);
+        let plan = def.frame_plan(target.owner, cc);
         let inv_offset = usize::from(def.param_defs.iter().any(|pd| pd.is_invocant));
         // An action's `method m($/)`: its one positional is `$/`.
         let match_param = def
@@ -107,6 +108,7 @@ impl SpecBody {
         let mut arrays: Vec<u32> = Vec::new();
         let mut hashes: Vec<u32> = Vec::new();
         let mut seeds: Vec<(u8, u16)> = Vec::new();
+        let mut stored_seeds: u16 = 0;
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -132,6 +134,18 @@ impl SpecBody {
                 let next = close_loop(&mut loops, l, (depth, ops.len()))?;
                 ops.push(next);
                 src_ip.push(at);
+            }
+            // The end of a `while` condition: its test, then the body.
+            if let Some((l, _)) = open_loop
+                && let LoopSource::While { cond_end } = loops.get(l)?.source
+                && cond_end as usize == i
+            {
+                ops.push(while_test(&ops, &loops, l, depth)?);
+                // A stop here continues the frame with the condition.
+                src_ip.push(at - 1);
+                depth -= 1;
+                let end = loops.get(l)?.body_end as usize;
+                at_target.push((end, depth));
             }
             let op = &body.ops[i];
             // `$/.values[k]`: three body ops as one.
@@ -301,6 +315,29 @@ impl SpecBody {
                         takes,
                     }
                 }
+                OpCode::WhileLoop { .. }
+                    if open_loop.is_none()
+                        && !skip.contains(&i)
+                        && loops.len() < MAX_SPEC_LOOPS
+                        && let Some((cond_end, end)) = while_shape(body, i)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < end) =>
+                {
+                    let l = loops.len();
+                    loops.push(SpecLoop {
+                        loop_ip: u32::from(at),
+                        body_end: u32::try_from(end).ok()?,
+                        param: 0,
+                        arrays: 0,
+                        restore: false,
+                        depth: u8::try_from(depth).ok()?,
+                        first: u16::try_from(ops.len() + 1).ok()?,
+                        next: 0,
+                        source: LoopSource::While { cond_end },
+                    });
+                    open_loop = Some((l, end));
+                    *in_loop = Some(i);
+                    SOp::WhileStart(u8::try_from(l).ok()?)
+                }
                 OpCode::RestoreForParam if open_loop.is_some_and(|(_, end)| end == i) => {
                     let (l, _) = open_loop.take()?;
                     *in_loop = None;
@@ -331,7 +368,11 @@ impl SpecBody {
                     SOp::LocalGet(local_index(&declared, *idx)?)
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
-                    LocalInit::Param(p) if def.param_defs.get(*p as usize)?.named => {
+                    LocalInit::Param(p)
+                        if def.param_defs.get(*p as usize).is_some_and(|pd| {
+                            pd.named || crate::opcode::FastParamCheck::is_copied_array(pd)
+                        }) =>
+                    {
                         let p16 = u16::try_from(*p).ok()?;
                         if super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
                             SOp::Named(p16)
@@ -352,7 +393,9 @@ impl SpecBody {
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
                     }
-                    LocalInit::Invocant => SOp::SelfValue,
+                    LocalInit::Invocant if target.receiver => SOp::SelfValue,
+                    // The rest reads the receiver's attributes.
+                    _ if !target.receiver => return None,
                     _ if super::vm_method_slot_frame::slot_attr_read(cc, *idx as usize) => {
                         SOp::Attr(*idx)
                     }
@@ -495,6 +538,38 @@ impl SpecBody {
                     SOp::AccessorElemStore(u16::try_from(i).ok()?)
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
+                // `@x = |e` on the run's own copy of an `@` parameter.
+                OpCode::MakeSlip
+                    if let Some(k) = super::vm_spec_body_hash::slip_refill_slot(body, i)
+                        .and_then(|slot| local_index(&declared, slot))
+                        && seeds.iter().any(|(s, _)| *s == k)
+                        && !super::vm_spec_body_hash::loop_reads_local(&ops, k) =>
+                {
+                    width = 3;
+                    SOp::SlipRefill(k)
+                }
+                // `$p = e` on an `is copy` parameter.
+                OpCode::CheckReadOnly(_)
+                    if let Some(OpCode::SetLocal(idx)) = body.ops.get(i + 1)
+                        && let Some(LocalInit::Param(p)) = plan.locals.get(*idx as usize)
+                        && super::vm_spec_body_hash::seed_store_ok(def, *p as usize)
+                        && (declared.contains(idx) || declared.len() < MAX_SPEC_LOCALS) =>
+                {
+                    let param = u16::try_from(*p).ok()?;
+                    let k = match local_index(&declared, *idx) {
+                        Some(k) => k,
+                        None => {
+                            declared.push(*idx);
+                            loop_params.push(*idx);
+                            let k = local_index(&declared, *idx)?;
+                            seeds.push((k, param));
+                            k
+                        }
+                    };
+                    stored_seeds |= 1 << k;
+                    width = 2;
+                    SOp::SeedSet { k, param }
+                }
                 // `$!a = e`: the readonly check of a private scalar attribute,
                 // which a method's own attributes never fail (`$!a` is
                 // writable in its class), then its store.
@@ -549,6 +624,9 @@ impl SpecBody {
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),
+                OpCode::Div => SOp::Divide(DivOp::Div),
+                OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
+                OpCode::Pow => SOp::Divide(DivOp::Pow),
                 OpCode::NumEq => SOp::NumCmp(NumCmp::Eq),
                 OpCode::NumNe => SOp::NumCmp(NumCmp::Ne),
                 OpCode::NumLt => SOp::NumCmp(NumCmp::Lt),
@@ -582,6 +660,7 @@ impl SpecBody {
                 OpCode::Return if depth == 1 => SOp::Ret,
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
+                _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
                 // `make`'s argument marker: `make` binds its argument raw,
                 // and the value is all a compiled `Make` takes.
                 _ if folds_into_make(body, op, (i, match_param)) => {
@@ -711,6 +790,7 @@ impl SpecBody {
                 .filter_map(|s| local_index(&declared, *s))
                 .fold(0u16, |m, k| m | (1 << k)),
             seeds: seeds.into_boxed_slice(),
+            stored_seeds,
         })
     }
 

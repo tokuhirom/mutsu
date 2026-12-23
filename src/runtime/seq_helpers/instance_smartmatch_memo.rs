@@ -173,7 +173,11 @@ impl Interpreter {
     /// `left` against `type_name`.
     // Cost: O(1).
     pub(crate) fn note_type_lane_witness(&mut self, left: &Value, type_name: Symbol, matched: bool) {
-        if left.plain_instance_class().is_some() || left.is_mixin_value() {
+        if left.plain_instance_class().is_some()
+            || left.is_mixin_value()
+            || left.is_array_view_value()
+            || left.is_hash_view_value()
+        {
             self.caches.type_lane_witness = Some((type_name, matched));
         }
     }

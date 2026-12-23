@@ -129,7 +129,14 @@ pub(super) fn make_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             slot,
             typechecked: false,
             ..
-        } if sc.hashes.contains(slot) => (SOp::HashDecl(local_index(sc.declared, *slot)?), 1),
+        } if sc.hashes.contains(slot)
+            && !matches!(
+                at.checked_sub(1).and_then(|p| ops.get(p)),
+                Some(OpCode::MakePair)
+            ) =>
+        {
+            (SOp::HashDecl(local_index(sc.declared, *slot)?), 1)
+        }
         _ => return None,
     })
 }
