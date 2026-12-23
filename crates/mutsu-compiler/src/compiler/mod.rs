@@ -1152,6 +1152,7 @@ mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
+mod list_item_cells;
 mod literal_index_assign;
 mod loop_param_slots;
 mod method_body_captures;

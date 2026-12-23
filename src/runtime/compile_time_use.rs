@@ -757,6 +757,24 @@ impl Interpreter {
         (table, hook)
     }
 
+    /// Whether a loaded module exports a type as `name` (`enum Day is export`),
+    /// as opposed to declaring `Q::Day` beside an exported routine `Day`.
+    // Cost: O(m) hash probes, m = modules with exports.
+    pub(crate) fn module_exports_type_named(&self, name: &str) -> bool {
+        let modules: Vec<String> = self
+            .module
+            .world
+            .exported_vars
+            .read()
+            .iter()
+            .filter(|(_, symbols)| symbols.contains_key(name))
+            .map(|(module, _)| module.clone())
+            .collect();
+        modules.iter().any(|module| {
+            self.types.names_type_of(module, name) || self.exports_type_object(module, name)
+        })
+    }
+
     /// Whether the value `module` exports under the sigil-less `name` is a
     /// type object: an export stash entry bound to a type (NativeLibs
     /// re-binding NativeCall's `CArray`, `long`), a lexical class's export.

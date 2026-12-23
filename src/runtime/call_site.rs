@@ -40,6 +40,9 @@ pub(crate) struct CallSite {
     /// (`set_pending_call_arg_sources`): the bind then takes those.
     /// `Some(None)` when the call has none.
     pub(crate) arg_sources: Option<Option<std::sync::Arc<Vec<Option<String>>>>>,
+    /// The callee is a type object, so the call is that type's `CALL-ME` or a
+    /// coercion to it: a routine sharing the type's name is not the callee.
+    pub(crate) invokes_type: bool,
 }
 
 impl CallSite {
@@ -73,6 +76,16 @@ impl CallSite {
             literal_native_args,
             skip_constraint_recheck: false,
             arg_sources: None,
+            invokes_type: false,
+        }
+    }
+
+    /// The call of a type object ([`Self::invokes_type`]).
+    #[inline]
+    pub(crate) fn of_type() -> Self {
+        Self {
+            invokes_type: true,
+            ..Self::default()
         }
     }
 
