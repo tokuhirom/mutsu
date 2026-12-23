@@ -5339,6 +5339,10 @@ impl Interpreter {
                 ndims,
                 is_positional,
             } => {
+                // `$s[0;1] = 1` is the type object's own `ASSIGN-POS` to refuse.
+                if !*is_positional {
+                    self.vivify_typed_scalar(code, *name_idx, None, false, None)?;
+                }
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 self.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -5352,6 +5356,11 @@ impl Interpreter {
                 ndims,
                 is_positional,
             } => {
+                let positional = crate::vm::vm_typed_scalar_vivify::first_subscript_flag(
+                    code,
+                    *prefix_flags_idx,
+                );
+                self.vivify_typed_scalar(code, *name_idx, None, positional, None)?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 self.exec_multi_dim_index_assign_nested_op(
                     code,
@@ -5800,6 +5809,7 @@ impl Interpreter {
                 target_slot,
                 viv_hash,
             } => {
+                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *is_positional)?;
                 let pre = self.attr_elem_op_prologue(code, *name_idx, *target_slot);
                 self.exec_index_elem_autoviv_op(
                     code,
@@ -5837,6 +5847,7 @@ impl Interpreter {
                 inner_positional,
                 target_slot,
             } => {
+                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -5860,6 +5871,11 @@ impl Interpreter {
                 positional_flags_idx,
                 target_slot,
             } => {
+                let positional = crate::vm::vm_typed_scalar_vivify::first_subscript_flag(
+                    code,
+                    *positional_flags_idx,
+                );
+                self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {

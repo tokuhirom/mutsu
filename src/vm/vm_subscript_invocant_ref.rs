@@ -85,6 +85,8 @@ impl Interpreter {
             && let Some(target) = self.stack.get(self.stack.len() - 2)
             && vivify_target_is_location(target)
         {
+            let (target, index) = (target.clone(), self.stack.last().cloned());
+            self.vivify_typed_cell(&target, is_positional, index.as_ref())?;
             self.exec_index_autovivify_lazy_op(false, is_positional)?;
             if let Some(location) = self.stack.last().cloned() {
                 self.vivify_typed_hole(&location)?;

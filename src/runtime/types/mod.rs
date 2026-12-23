@@ -43,12 +43,14 @@ pub(in crate::runtime) use role_set::{
 mod roles;
 pub(crate) mod running_package;
 mod signature;
+pub(crate) mod slurpy_lazy;
 mod subset_predicate_call;
 mod topic_compare;
 mod lexical_type_identity;
 mod type_matching;
 mod uni_type_check;
 pub(crate) use type_matching::is_core_scalar_check_name;
+pub(crate) use type_matching::split_generic_args;
 mod type_matching_static;
 mod type_registry;
 

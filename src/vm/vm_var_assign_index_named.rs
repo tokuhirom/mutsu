@@ -2395,6 +2395,9 @@ impl Interpreter {
                 // parameterised one says what its elements must be -- the same
                 // reduction the single-element store path applies.
                 let slice_constraint = match self.element_store_constraint(decl, &var_name) {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }
@@ -2637,6 +2640,9 @@ impl Interpreter {
                 // stored value against the whole `array[uint8]` spelling
                 // rejected every legal store.
                 let array_elem_constraint = match array_elem_constraint {
+                    _ if crate::runtime::term_names::term_spelling(&var_name).is_some() => {
+                        self.bound_container_element_constraint(index_target_deref.as_ref())
+                    }
                     Some(c) if !var_name.starts_with('@') && !var_name.starts_with('%') => {
                         self.scalar_container_element_constraint(&c)
                     }

@@ -209,7 +209,7 @@ impl Interpreter {
             ValueView::Package(name) => !self.has_user_method_including_role(name.as_str(), method),
             _ => true,
         };
-        if !builtin {
+        if !builtin || self.constructor_keeps_seqs(target, method) {
             return Ok(args);
         }
         // `append` and `prepend` iterate a lone bare Seq only: an itemized one
