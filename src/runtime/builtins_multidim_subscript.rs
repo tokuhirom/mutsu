@@ -1110,7 +1110,7 @@ fn format_adverb_rows(
         }
         return match kind {
             "kv" => Value::array(vec![key, value]),
-            "p" => Value::value_pair(key.descalarize().clone(), value),
+            "p" => Value::value_pair(key.descalarize().clone().deitemize_for_sigil_bind(), value),
             "k" => key,
             "v" => value,
             _ => Value::NIL,
