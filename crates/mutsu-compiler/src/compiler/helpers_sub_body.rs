@@ -784,7 +784,7 @@ impl Compiler {
                 .unwrap_or_else(|| spec.clone())
         });
         let mut cf = CompiledFunction {
-            code: std::sync::Arc::new(sub_compiler.code),
+            code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
             light_call_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
@@ -890,6 +890,7 @@ impl Compiler {
             && !cf.code.uses_callframe
             && cf.code.lexical_import_chains.is_empty()
         {
+            let bareword_term = |name: &str| sub_compiler.trir_bareword_term(name);
             let mut chunk = crate::trir_compile::compile_routine(
                 crate::symbol::Symbol::intern(name),
                 param_defs,
@@ -902,6 +903,8 @@ impl Compiler {
                     frame_lexicals: &frame_lexicals,
                     captured_fatal_mode: cf.captured_fatal_mode,
                     closure_templates: Some((&cf.code, &whatever_sites)),
+                    bareword_term: Some(&bareword_term),
+                    outer_is_unit: cf.code.outer_is_unit,
                     // A return type TRIR checks through its own cache: one
                     // whose resolution needs no env, keyed by the routine's
                     // declaring package (ADR-21102 §2.5).
@@ -1623,12 +1626,15 @@ impl Compiler {
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);
-        sub_compiler.implicit_underscore = param_defs
-            .iter()
-            .any(|pd| pd.name == "@_" && pd.block_param);
-        sub_compiler.implicit_named_underscore = param_defs
-            .iter()
-            .any(|pd| pd.name == "%_" && pd.block_param);
+        let written_out = std::mem::take(&mut self.next_body_is_pointy);
+        let implicit = |name: &str| {
+            !written_out
+                && param_defs
+                    .iter()
+                    .any(|pd| pd.name == name && pd.block_param)
+        };
+        sub_compiler.implicit_underscore = implicit("@_");
+        sub_compiler.implicit_named_underscore = implicit("%_");
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         sub_compiler.is_routine = is_routine;
         sub_compiler.routine_top_stmt = is_routine;

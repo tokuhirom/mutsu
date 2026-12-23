@@ -117,6 +117,24 @@ pub fn extend_slang_name<'a>(
     }
 }
 
+/// Where the identifier at the start of `input`, which the core grammar ends
+/// at byte `end`, ends under a slang's overriding `identifier` token: at `end`
+/// or past it (Slang::Subscripts' `$x₁`, `constant bar₅`). Every name is read
+/// through here, so only a non-ASCII character is offered to the token: an
+/// ASCII one after a name is punctuation of the core grammar (`$a?`, `$b!`),
+/// which [`extend_slang_name`] offers at the sites that may take it.
+// Cost: O(1) before an ASCII character; otherwise O(r), r = registered hook
+// rules, plus [`run_category`] when the token is overridden.
+pub fn slang_identifier_end(input: &str, end: usize) -> usize {
+    if input.as_bytes().get(end).is_none_or(u8::is_ascii) || !overrides("identifier") {
+        return end;
+    }
+    match run_category(&["identifier"], input) {
+        Some(Ok((after, _))) => end.max(input.len() - after.len()),
+        _ => end,
+    }
+}
+
 /// Whether the slang's overriding `methodop` token, run where a method name
 /// starts (`name_start`, after the `.` or `!`), takes the parenthesized
 /// arguments at `paren` (the `(` after whitespace): Slang::Tuxic's lets

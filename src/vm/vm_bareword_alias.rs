@@ -25,7 +25,7 @@ impl Interpreter {
     /// The value of the bareword `real` (the qualified name a short package
     /// prefix stands for), or `None` when it resolves to nothing either
     /// (#20504).
-    // Cost: as `push_bare_word_value` for `real`.
+    // Cost: as `push_bare_word_value_in` for `real`.
     pub(super) fn bare_word_value_under(
         &mut self,
         real: &str,

@@ -50,6 +50,9 @@ impl Compiler {
 
     pub(super) fn compile_expr(&mut self, expr: &Expr) {
         self.expr_depth += 1;
+        if self.implicit_underscore || self.implicit_named_underscore {
+            self.note_implicit_slurpy_read(expr);
+        }
         // In a `try` block or under `use fatal`, a call's Failure result is
         // thrown (rakudo's FATALIZE, #18624), unless the call is the operand
         // of a truth or definedness test (`compiler::fatalize`).

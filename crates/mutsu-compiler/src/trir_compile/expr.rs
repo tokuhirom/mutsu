@@ -97,11 +97,20 @@ impl TrirCompiler<'_> {
                 if self.declines_returning_redispatch(name) {
                     return None;
                 }
-                self.ops.push(TrOp::ClassOperand(Box::new(
-                    crate::opcode_sites::ClassOperandSite::term(crate::symbol::Symbol::intern(
-                        name,
-                    )),
-                )));
+                match self.bareword_term.map(|term| term(name)) {
+                    Some(super::BarewordTerm::Known(v)) => return self.compile_known_term(&v),
+                    Some(super::BarewordTerm::Binding) => {
+                        let n = name.clone();
+                        self.note_decline(|| format!("enclosing term {n}"));
+                        return None;
+                    }
+                    Some(super::BarewordTerm::ByName) | None => {}
+                }
+                let site = crate::opcode_sites::ClassOperandSite::term(
+                    crate::symbol::Symbol::intern(name),
+                )
+                .in_scope(self.class_operand_scope());
+                self.ops.push(TrOp::ClassOperand(Box::new(site)));
                 Some(TrKind::Obj)
             }
             Expr::Var(name) => self.compile_var(name),
@@ -251,6 +260,32 @@ impl TrirCompiler<'_> {
         let e = Expr::Var(name.to_string());
         self.compile_unary(op, &e, true)?;
         Some(())
+    }
+
+    /// Where this body's by-name lookups start ([`ClassOperandScope`]).
+    ///
+    /// [`ClassOperandScope`]: crate::opcode_sites::ClassOperandScope
+    // Cost: O(1).
+    pub(super) fn class_operand_scope(&self) -> crate::opcode_sites::ClassOperandScope {
+        use crate::opcode_sites::ClassOperandScope;
+        if self.outer_is_unit {
+            ClassOperandScope::UnitRoutine
+        } else {
+            ClassOperandScope::Routine
+        }
+    }
+
+    /// A bareword whose value is known at compile time
+    /// (`BarewordTerm::Known`). It is a scalar or a type object, so sharing
+    /// the constant is exact whatever its type.
+    // Cost: O(1) amortized.
+    fn compile_known_term(&mut self, v: &Value) -> Option<TrKind> {
+        if matches!(v.view(), ValueView::Int(_) | ValueView::Num(_)) {
+            return self.compile_literal(v);
+        }
+        let idx = self.add_const(v.clone());
+        self.ops.push(TrOp::ConstObj(idx));
+        Some(TrKind::Obj)
     }
 
     fn compile_literal(&mut self, v: &Value) -> Option<TrKind> {

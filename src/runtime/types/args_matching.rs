@@ -1,6 +1,25 @@
 use super::*;
 use crate::value::ValueView;
 
+/// The value the `where` clause of `pd` is asked about when `arg` is passed. An
+/// `@` parameter binds a Seq through its cached List view (see
+/// `bind_param_value`), so the clause sees that List (`:@d! where @d ~~
+/// List:D`), and reading it does not use up the Seq: a candidate it refuses
+/// leaves the argument whole for the next one (Data::TypeSystem's
+/// `has-homogeneous-shape(@l where $_.all ~~ Pair)`).
+// Cost: O(1).
+fn value_where_sees(pd: &crate::ast::ParamDef, arg: Value) -> Value {
+    if !pd.name.starts_with('@') {
+        return arg;
+    }
+    let body = match arg.deref_container().view() {
+        ValueView::Seq(body) => std::sync::Arc::clone(&body),
+        _ => return arg,
+    };
+    body.mark_cache_requested();
+    Value::seq_list_view(&body)
+}
+
 impl Interpreter {
     /// Make a `$/` argument visible to a dispatch-time `where` predicate.
     ///
@@ -946,9 +965,10 @@ impl Interpreter {
                         return Ok(false);
                     }
                 } else if let Some(where_expr) = &pd.where_constraint {
-                    let Some(arg) = where_default.as_ref().or(arg_for_checks.as_ref()) else {
+                    let Some(arg) = where_default.or_else(|| arg_for_checks.clone()) else {
                         return Ok(false);
                     };
+                    let arg = &value_where_sees(pd, arg);
                     let saved = self.env.clone();
                     self.install_match_context_for_where(&pd.name, arg);
                     self.env.insert_sym(crate::symbol::wk::topic(), arg.clone());
@@ -1305,17 +1325,7 @@ impl Interpreter {
                             }
                         }
                     };
-                    // An `@` parameter binds a Seq through its cached List view
-                    // (see `bind_param_value`), so the `where` clause must see
-                    // the List, not the Seq (`:@d! where @d ~~ List:D`).
-                    let val = match val.deref_container().view() {
-                        ValueView::Seq(body) if pd.name.starts_with('@') => {
-                            let body = std::sync::Arc::clone(&body);
-                            body.mark_cache_requested();
-                            Value::seq_list_view(&body)
-                        }
-                        _ => val,
-                    };
+                    let val = value_where_sees(pd, val);
                     let saved = self.env.clone();
                     self.install_match_context_for_where(&pd.name, &val);
                     // Bind every sibling named parameter supplied in this call so a

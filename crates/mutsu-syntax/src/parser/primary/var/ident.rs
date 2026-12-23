@@ -53,6 +53,7 @@ pub fn parse_ident_with_hyphens<'a>(input: &'a str) -> PResult<'a, &'a str> {
         }
         break;
     }
+    let end = crate::parser::stmt::simple::slang_identifier_end(input, end);
     Ok((&input[end..], &input[..end]))
 }
 
@@ -145,6 +146,7 @@ pub fn parse_interpolation_qualified_ident_with_hyphens_or_empty(input: &str) ->
                 break;
             }
         }
+        let end = crate::parser::stmt::simple::slang_identifier_end(rest, end);
         if parsed_any {
             full.push_str("::");
         }
