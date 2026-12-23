@@ -129,8 +129,6 @@ fn int(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         | ValueView::Sub(_)
         | ValueView::WeakSub(_)
         | ValueView::Routine { .. }
-        | ValueView::Pair(..)
-        | ValueView::ValuePair(..)
         | ValueView::Whatever
         | ValueView::HyperWhatever => {
             return Some(Err(crate::runtime::mu_coercion_no_match_error(
@@ -210,8 +208,6 @@ fn numeric(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError
         | ValueView::Sub(_)
         | ValueView::WeakSub(_)
         | ValueView::Routine { .. }
-        | ValueView::Pair(..)
-        | ValueView::ValuePair(..)
         | ValueView::Whatever
         | ValueView::HyperWhatever => {
             return Some(Err(crate::runtime::mu_coercion_no_match_error(

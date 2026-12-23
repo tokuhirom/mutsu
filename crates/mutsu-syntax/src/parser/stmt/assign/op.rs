@@ -157,10 +157,12 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
     // `@a X[+]= 5`: the bracketed spelling of `X+=`.
     if let Some(len) = super::reversed_meta::bracketed_assign_base(after_meta, meta != "R") {
         let (base, rest) = after_meta.split_at(len);
-        // An operator reversed inside the brackets keeps them: `Z[R-]=`
-        // writes the left operand, `ZR-=` the right one.
+        // Under `X` / `Z` the brackets stay, as rakudo names the operator
+        // (`X[+]=`), except around an infix that has no other assignment form.
         let flat = super::bracket::flatten_bracket_op(base);
-        let base = if meta != "R" && flat.starts_with('R') {
+        let base = if meta != "R"
+            && !crate::parser::expr::precedence_meta_ops::is_looser_than_assignment(&flat)
+        {
             base.to_string()
         } else {
             flat
