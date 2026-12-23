@@ -89,9 +89,13 @@ impl Interpreter {
         }
         let hashes = std::mem::take(&mut self.dispatch.call_slip_hashes);
         let sources = sources.filter(|sources| sources.len() == args.len())?;
-        // A body that only reads its `*%o` needs no cells.
+        // A body that only reads its `*%o` needs no cells. The caller asks for
+        // the implicit `%_` only when the body reads it.
         let collects = param_defs.iter().any(|pd| {
-            (pd.slurpy && pd.name.starts_with('%') && pd.elems_exposed) || pd.is_plain_capture()
+            (pd.slurpy
+                && pd.name.starts_with('%')
+                && (pd.elems_exposed || pd.elems_slipped || pd.name == "%_"))
+                || pd.is_plain_capture()
         });
         if !collects && !param_defs.iter().any(ParamDef::binds_caller_container) {
             return None;

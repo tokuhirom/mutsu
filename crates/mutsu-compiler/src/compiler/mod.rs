@@ -5033,7 +5033,10 @@ impl Compiler {
                     self.declare_local(name);
                 }
             }
-            let source = if !self.is_readonly_param_operand(arg)
+            let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
+                if self.reads_bare_binding(right));
+            let source = if !bare_named
+                && !self.is_readonly_param_operand(arg)
                 && let Some(name) = self.positional_arg_source_name(arg)
             {
                 let name = self.hidden_slot_source_name(name);

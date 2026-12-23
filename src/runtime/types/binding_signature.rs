@@ -2308,6 +2308,17 @@ impl Interpreter {
                                 &mut rw_bindings,
                                 param_defs,
                             );
+                            // The topic of a loop over values, a sigilless
+                            // term: a variable that holds no container.
+                            let kept = if pd.elems_exposed
+                                && !kept.is_container_ref()
+                                && arg_source.is_some_and(|source| {
+                                    self.named_source_is_readonly(source)
+                                }) {
+                                Value::bound_element(kept)
+                            } else {
+                                kept
+                            };
                             hash_items.insert(k.clone(), kept);
                         }
                     }

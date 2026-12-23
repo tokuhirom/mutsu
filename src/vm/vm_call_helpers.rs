@@ -2,6 +2,7 @@ use super::*;
 
 pub(crate) use crate::opcode::arg_descriptor::CallArgKinds;
 use crate::opcode::arg_descriptor::{arg_source_entry_is_slip, arg_source_entry_slip_source};
+use crate::runtime::types::BARE_NAMED_SOURCE;
 use crate::symbol::Symbol;
 
 /// A call site's argument-source names, shared between the call op and the callee.
@@ -144,6 +145,26 @@ impl Interpreter {
     }
 
     pub(super) fn decode_arg_sources_shared(
+        &mut self,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+    ) -> Option<(SharedArgNames, bool)> {
+        let (mut names, has_slip) = self.decode_unmarked_arg_sources(code, arg_sources_idx)?;
+        // `f(x => $_)` over values: the callee's frame hides the caller's
+        // topic, so what it holds is asked here.
+        let decode = decoded_arg_sources(code, arg_sources_idx?)?;
+        for &(i, var) in &decode.named_maybe_bare {
+            if var.with_str(|name| self.name_is_readonly_binding_for(name, Some(var))) {
+                std::sync::Arc::make_mut(&mut names)[i] = Some(BARE_NAMED_SOURCE.to_string());
+            }
+        }
+        Some((names, has_slip))
+    }
+
+    /// [`Self::decode_arg_sources_shared`] before the named arguments that hold
+    /// no container are marked.
+    // Cost: O(s) for the s slotted sources, O(1) otherwise (the names are shared).
+    fn decode_unmarked_arg_sources(
         &mut self,
         code: &CompiledCode,
         arg_sources_idx: Option<u32>,
@@ -864,9 +885,16 @@ pub(super) fn decoded_arg_sources(
             })
             .collect();
         Some(crate::opcode::ArgSourceDecode {
-            names: std::sync::Arc::new(names),
             slots,
             has_slip: decode_arg_slip_positions_at(code, idx).is_some(),
+            named_maybe_bare: names
+                .iter()
+                .enumerate()
+                .filter_map(|(i, name)| {
+                    let (_, var) = name.as_deref()?.split_once('=')?;
+                    (var == "_" || var.starts_with('\\')).then(|| (i, Symbol::intern(var)))
+                })
+                .collect(),
             slip_sources: items
                 .iter()
                 .enumerate()
@@ -875,6 +903,7 @@ pub(super) fn decoded_arg_sources(
                     decode_arg_source_entry(source).map(|(name, slot)| (i, name, slot))
                 })
                 .collect(),
+            names: std::sync::Arc::new(names),
             names_without_slotted: std::sync::OnceLock::new(),
         })
     })

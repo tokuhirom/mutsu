@@ -44,6 +44,10 @@ enum CapturePosition {
     Named,
 }
 
+/// The source descriptor of a named argument whose variable the call site found
+/// to hold no container. No variable name starts with it.
+pub(crate) const BARE_NAMED_SOURCE: &str = "!";
+
 impl Interpreter {
     /// The value a `|c` capture stores for positional argument `raw_arg`
     /// (already known not to be a named Pair). `source` is the caller's
@@ -244,6 +248,17 @@ impl Interpreter {
             rw_bindings.push((encode_capture_named_rw_param(capture_key, key), source));
         }
         cell
+    }
+
+    /// Whether the variable of a named argument's source descriptor
+    /// (`key=var`) holds no container: the topic of a loop over values, a
+    /// sigilless term, `my $v := 5`.
+    // Cost: O(k), k = descriptor length.
+    pub(crate) fn named_source_is_readonly(&self, source: &str) -> bool {
+        source == BARE_NAMED_SOURCE
+            || source
+                .split_once('=')
+                .is_some_and(|(_, var)| self.name_is_readonly_binding(var))
     }
 
     /// Whether the frame that issued the call being bound declares a local

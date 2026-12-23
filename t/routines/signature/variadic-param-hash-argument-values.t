@@ -4,7 +4,7 @@ use Test;
 # no container, a variable's or a hash element's container is the caller's own
 # (#23284, #23285). The expected values are rakudo's.
 
-plan 47;
+plan 54;
 
 sub runs(*%o) { my $c = 0; for %o<l> { $c++ }; $c }
 sub adverb-runs(*%o) { my $c = 0; for %o<l>:v { $c++ }; $c }
@@ -154,4 +154,19 @@ is (-> *%o { my $c = 0; for %o<l> { $c++ }; $c })(l => @l), 3, 'a block';
     dies-ok { for 1..2 -> $i { set(x => $i) } }, 'a loop variable over values';
     sub from-copy($p is copy) { set(x => $p); $p }
     is from-copy(1), 7, 'an is copy parameter is a container';
+    dies-ok { for 1..2 { set(x => $_) } }, 'the topic of a loop over values';
+    my @a = 1, 2;
+    for @a { set(x => $_) }
+    is-deeply @a, [7, 7], '... and of a loop over containers';
+    constant K = 4;
+    dies-ok { set(x => K) }, 'a constant';
+    my $v := 5;
+    dies-ok { set(x => $v) }, 'a variable bound to a value';
+    sub from-raw(\p) { set(x => p) }
+    dies-ok { from-raw(1) }, 'a sigilless parameter given a value';
+    my $z = 1;
+    from-raw($z);
+    is $z, 7, '... and given a variable';
+    class Setter { method set(*%o) { %o<x> = 7 } }
+    dies-ok { for 1..2 { Setter.set(x => $_) } }, 'the topic, to a method';
 }

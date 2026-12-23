@@ -83,11 +83,18 @@ impl Compiler {
 
     /// Whether `expr` reads a scalar that is bound to a value rather than held
     /// in a container: a readonly parameter, the topic of a loop over values,
-    /// `my $v := 5`. Such a value may still be `Iterable`, which decides
+    /// `my $v := 5`; or names a constant. Such a value may still be `Iterable`, which decides
     /// nothing for a named argument.
     // Cost: O(d), d = the depth of the lexical scope chain.
-    fn reads_bare_binding(&self, expr: &Expr) -> bool {
-        matches!(expr, Expr::Var(name) if self.is_readonly_scalar_param(name))
+    pub(super) fn reads_bare_binding(&self, mut expr: &Expr) -> bool {
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        match expr {
+            Expr::Var(name) => self.is_readonly_scalar_param(name),
+            Expr::BareWord(name) => self.compile_time_constant(name).is_some(),
+            _ => false,
+        }
     }
 
     /// Whether `expr` is a parenthesized list of [`Self::is_bare_value_arg`]s
