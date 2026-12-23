@@ -65,6 +65,13 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NoOpImport { .. }
         | SOp::PairOf { .. }
         | SOp::HashDecl(_)
+        | SOp::ValuesChain { .. }
+        | SOp::TempSet(_)
+        | SOp::Elems
+        | SOp::ListPair { .. }
+        | SOp::HashDeclList { .. }
+        | SOp::IndexArgCode(_)
+        | SOp::HashStore(_)
         | SOp::Deopt => true,
         SOp::Call { .. }
         | SOp::CallValue { .. }
@@ -76,6 +83,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrClear(_)
         | SOp::AttrHashAssign(_)
         | SOp::AccessorElemStore(_)
+        | SOp::HashRowStore(_)
+        | SOp::AttrElemStore(_)
         | SOp::AggAccessor(..)
         // A leaf body runs where no frame continues it mid-loop.
         | SOp::ForStart { .. }
@@ -141,5 +150,14 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::NoOpImport { .. }
             | SOp::PairOf { .. }
             | SOp::HashDecl(_)
+            | SOp::ValuesChain { .. }
+            | SOp::TempSet(_)
+            | SOp::Elems
+            | SOp::ListPair { .. }
+            | SOp::HashDeclList { .. }
+            | SOp::IndexArgCode(_)
+            | SOp::HashStore(_)
+            | SOp::HashRowStore(_)
+            | SOp::AttrElemStore(_)
     )
 }
