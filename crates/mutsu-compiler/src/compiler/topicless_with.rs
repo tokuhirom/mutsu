@@ -13,8 +13,14 @@ impl super::Compiler {
     /// Compile the block of a `with` without its topic, leaving the block's
     /// value on the stack as every `given` does. `false`, with nothing
     /// emitted, when the block can observe `$_` or needs a scope of its own.
+    /// `element_tagged`: the condition left the element-source tag that a
+    /// topicalizer consumes; none runs here, so the tag is dropped.
     // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn compile_topicless_with_block(&mut self, body: &[Stmt]) -> bool {
+    pub(super) fn compile_topicless_with_block(
+        &mut self,
+        body: &[Stmt],
+        element_tagged: bool,
+    ) -> bool {
         if !topic_unused(body)
             || Self::inlined_body_binds_supplied_value(body)
             || Self::has_let_deep(body)
@@ -23,6 +29,9 @@ impl super::Compiler {
             || super::body_scans::declares_dynamic_local(body)
         {
             return false;
+        }
+        if element_tagged {
+            self.code.emit(OpCode::ClearElementSource);
         }
         let block_local = Self::branch_declares_block_local(body).then(|| {
             self.code.emit(OpCode::BlockLocalScope {

@@ -2238,6 +2238,10 @@ pub struct Compiler {
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
     with_element_source_capture: Option<(String, Vec<bool>)>,
+    /// The condition of the `with` whose block compiles next tagged its
+    /// element, and that block's `given` is to consume the tag (or, when it
+    /// binds no topic, to clear it: `topicless_with.rs`).
+    with_element_tag_pending: bool,
     /// Set true immediately before compiling a *synthesized* `Stmt::Block`
     /// (an if/while/loop/control branch body the compiler wraps at compile time,
     /// not a genuine source `{ ... }`). The `Stmt::Block` arm consumes it to
@@ -2647,6 +2651,7 @@ impl Compiler {
             inline_callback_topic: false,
             loop_element_names: std::collections::HashMap::new(),
             with_element_source_capture: None,
+            with_element_tag_pending: false,
             last_source_line: None,
             last_stmt_from: None,
             begin_site_seq: std::collections::HashMap::new(),

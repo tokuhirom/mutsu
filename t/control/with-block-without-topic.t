@@ -3,7 +3,7 @@ use Test;
 # A `with` whose block does not name its topic compiles without one: the block
 # behaves as before.
 
-plan 21;
+plan 24;
 
 sub plain($x) { my $r = 'none'; with $x { $r = 'ran' }; $r }
 is plain(1), 'ran', 'defined: the block runs';
@@ -51,3 +51,20 @@ is E.new(e => [1, Any, 3]).m, 2, 'an element condition and a hash in the block';
 sub typed($x, $y) { my $r = 0; with $x { $r = 1 if $y ~~ Int:D; $r = 2 if $y !~~ Cool }; $r }
 is typed(1, 5), 1, 'a type match in the block';
 is typed(1, Any), 2, 'a negated type match in the block';
+
+# The element a taken `with` tested is not the next topicalizer's topic.
+{
+    my %h = k => 1;
+    my @l = 3;
+    my $n = 0;
+    with %h<k> { $n = 1 }
+    my $y;
+    $_ = 7 without $y;
+    is $y, 7, 'the next `without` modifier writes its own topic back';
+    with @l[0] { $n = 2 }
+    given $y { $_ = 8 }
+    is "$y @l[0] %h<k> $n", '8 3 1 2', 'and so does the next `given`';
+    my %e;
+    with %e<k> { $n = 3 } else { $_ = 9 }
+    is %e<k>, 9, 'an `else` block still aliases the element';
+}
