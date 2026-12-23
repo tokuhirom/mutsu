@@ -210,11 +210,18 @@ impl Interpreter {
             match val.view() {
                 ValueView::Slip(items) => {
                     spliced_slip = true;
+                    let spliced_at = elems.len();
                     crate::vm::vm_helpers_lazy_adaptor_build::extend_with_slip_items(
                         &mut elems,
                         &mut lazy_slots,
                         &items,
                     );
+                    if is_real_array {
+                        // An Array holds copies of the slipped elements.
+                        for item in &mut elems[spliced_at..] {
+                            *item = std::mem::replace(item, Value::NIL).into_deref();
+                        }
+                    }
                 }
                 ValueView::Array(_, kind) if kind.is_itemized() => elems.push(val),
                 // An item-view Seq (`$s.item`, ADR-21448 D3) is one element too.
@@ -303,7 +310,12 @@ impl Interpreter {
                         // reads the cache: pull it now, as `my @a = $pipe` does.
                         elems.extend(self.force_lazy_list_vm(&ll)?);
                     } else {
-                        elems.extend(runtime::value_to_list(&val));
+                        // An Array holds copies of the listed elements.
+                        elems.extend(
+                            runtime::value_to_list(&val)
+                                .into_iter()
+                                .map(Value::into_deref),
+                        );
                     }
                 }
                 _ => elems.push(val),
@@ -357,7 +369,10 @@ impl Interpreter {
         let mut elems = Vec::with_capacity(raw.len());
         for val in raw {
             match val.view() {
-                ValueView::Slip(items) => elems.extend(items.iter().cloned()),
+                // ... of copies of the slipped elements.
+                ValueView::Slip(items) => {
+                    elems.extend(items.iter().cloned().map(Value::into_deref))
+                }
                 // ADR-0049 slice 1: a bare `Nil` is a real element here, not a
                 // List-context no-op -- it decays to the array's own default
                 // below (`[Nil,].elems` is `1`, not a silently dropped `0`).

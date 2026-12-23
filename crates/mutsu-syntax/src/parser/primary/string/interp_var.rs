@@ -219,10 +219,9 @@ pub fn try_interpolate_var<'a>(
                     } else {
                         Some(Expr::desugar_block(stmts))
                     }
-                } else if let Ok((leftover, expr)) = expression(inner.trim())
-                    && leftover.trim().is_empty()
-                {
-                    Some(expr)
+                } else if let Ok((leftover, expr)) = expression(inner.trim()) {
+                    interp_error::refuse_second_term(leftover);
+                    leftover.trim().is_empty().then_some(expr)
                 } else {
                     None
                 };

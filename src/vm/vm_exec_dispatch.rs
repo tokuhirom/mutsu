@@ -3175,6 +3175,11 @@ impl Interpreter {
                 self.exec_make_slip_at_op(*depth as usize)?;
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
+            OpCode::ArrayElementCells(depth) => {
+                self.exec_array_element_cells_op(*depth as usize);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
             OpCode::NormalizeReturnSlip => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -4014,14 +4019,8 @@ impl Interpreter {
             // -- Mixin / Type check --
             // Cost: O(m) + role composition, m = keys of an existing mixin map
             // (cloned) (see exec_but_mixin_op).
-            OpCode::ButMixin => {
-                self.exec_but_mixin_op(code)?;
-                *ip += 1;
-            }
-            // Cost: O(m) + role composition, m = keys of the existing mixin map
-            // (cloned per element).
-            OpCode::ButMixinTupleElem { first } => {
-                self.exec_but_mixin_tuple_elem_op(*first)?;
+            OpCode::ButMixin { tuple } => {
+                self.exec_but_mixin_op(code, *tuple)?;
                 *ip += 1;
             }
             // Cost: O(d), d = MRO depth of the left operand (plus a copy of the
@@ -4032,14 +4031,19 @@ impl Interpreter {
             }
             // Cost: role composition, plus the drain of any by-name caller write
             // a `submethod BUILD`/`TWEAK` recorded (see exec_does_op).
-            OpCode::Does => {
-                self.exec_does_op(code)?;
+            OpCode::Does { tuple } => {
+                self.exec_does_op(code, *tuple)?;
                 *ip += 1;
             }
             // Cost: role composition plus the recorded-write drain, as Does
             // (see exec_does_var_op).
-            OpCode::DoesVar(name_idx, slot, is_bareword) => {
-                self.exec_does_var_op(code, *name_idx, *slot, *is_bareword)?;
+            OpCode::DoesVar {
+                name_idx,
+                slot,
+                is_bareword,
+                tuple,
+            } => {
+                self.exec_does_var_op(code, *name_idx, *slot, *is_bareword, *tuple)?;
                 *ip += 1;
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
@@ -5212,15 +5216,19 @@ impl Interpreter {
                 self.exec_key_upvalue_at_op(code, *index, *name_idx, *key)?;
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::WrapGroupedRoleArg => {
-                self.exec_wrap_grouped_role_arg_op();
+            // Cost: O(1) unless the target is a type object, then as its
+            // parameterization (memoized for type arguments).
+            OpCode::TypeNameSubscript { grouped } => {
+                self.exec_type_name_subscript_op(*grouped)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
             // exec_index_op_with_positional).
             OpCode::Index { is_positional } => {
                 self.view_composed_aggregate_operand(1);
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 if self.rw_return_context {
                     self.exec_index_autovivify_lazy_op(true, *is_positional)?;
                 } else {
@@ -5242,12 +5250,18 @@ impl Interpreter {
                 slice_cells,
                 cell,
             } => {
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_invocant_ref_op(*is_positional, *vivify, *slice_cells, *cell)?;
                 *ip += 1;
             }
             // Cost: O(1) (element cell for a single index), otherwise as Index.
             OpCode::IndexArgRef(mark) => {
                 self.view_composed_aggregate_operand(1);
+                if mark.is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_arg_ref_op(code, mark)?;
                 *ip += 1;
             }
@@ -5276,6 +5290,9 @@ impl Interpreter {
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices.
             OpCode::IndexTailElem { is_positional } => {
+                if *is_positional {
+                    self.note_bare_type_object_target(code, *ip);
+                }
                 self.exec_index_tail_elem_op(*is_positional)?;
                 *ip += 1;
             }
@@ -7894,7 +7911,7 @@ impl Interpreter {
                         *name_idx,
                         *trait_name_idx,
                         *has_arg,
-                        *slot,
+                        (*slot, *scope),
                         raw_init,
                     )
                 })?;

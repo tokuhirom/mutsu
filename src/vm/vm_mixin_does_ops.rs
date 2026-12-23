@@ -7,7 +7,13 @@ impl Interpreter {
     // Cost: O(m) + role composition, m = keys of an existing mixin map (cloned);
     // a role path adds the drain of any by-name caller write its
     // `submethod TWEAK`/`BUILD` recorded (O(1) when none).
-    pub(super) fn exec_but_mixin_op(&mut self, code: &CompiledCode) -> Result<(), RuntimeError> {
+    //
+    // `tuple`: the right operand is a literal list, whose elements compose.
+    pub(super) fn exec_but_mixin_op(
+        &mut self,
+        code: &CompiledCode,
+        tuple: bool,
+    ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
@@ -21,6 +27,12 @@ impl Interpreter {
             ValueView::Sub(data) => crate::builtins::method_table::code::closure_clone(&data),
             _ => left,
         };
+        if tuple {
+            let members = self.mixin_members(&right);
+            let composed = self.but_role_set(code, left, members)?;
+            self.stack.push(composed);
+            return Ok(());
+        }
         // `$obj but R` runs role R's `submethod TWEAK`/`BUILD` via the interpreter,
         // which can mutate a captured-outer caller lexical (`my $invoked; role R
         // { submethod TWEAK { $invoked = True } }`). A captured-and-mutated
@@ -37,10 +49,6 @@ impl Interpreter {
         // spellings, so `%h but Associative[Int,Int]` (a built-in parametric
         // role, no `RoleDef`, and a bracketed type-object spelling) fell all the
         // way through to `mixin_not_composable_error`.
-        // A plain single-role `but`/`does` is its own application: close any
-        // group a preceding `but (R1, R2)` left open (see
-        // `open_role_application_group`).
-        self.types.close_role_application_group();
         // `obj but R` on an instance is rakudo's `obj.clone.does(R)`: a copy
         // reblessed into the mixin type `C+{R}`, with a parametric role's
         // defaults bound and its `TWEAK` run like an in-place `does` (#17765).
@@ -51,6 +59,7 @@ impl Interpreter {
             self.stack.push(reblessed);
             return Ok(());
         }
+        self.check_role_alone(&left, &right)?;
         if matches!(left.view(), ValueView::Package(_))
             && self.is_role_application(&right)
             && let Some((role_name, ..)) = self.extract_role_application(&right)
@@ -100,33 +109,6 @@ impl Interpreter {
             self.stack.push(composed);
             return Ok(());
         }
-        // A list of roles on the RHS (`1 but (R1,)` — the single-element tuple
-        // reaches here; `(R1, R2)` is split into per-element ops by the compiler).
-        // Compose every role in the list, so `.^name` renders `Int+{R1}`.
-        if let ValueView::Array(items, _) = right.view()
-            && !items.is_empty()
-            && items.iter().all(|e| match e.view() {
-                ValueView::Package(name) => self.types.has_role(name.as_str()),
-                ValueView::Str(name) => self.types.has_role(&name),
-                _ => false,
-            })
-        {
-            if let Some(tn) = &left_type_object
-                && self.types.is_role_type_name(tn)
-            {
-                return Err(self.but_on_type_object_error(tn));
-            }
-            let roles: Vec<Value> = items.iter().cloned().collect();
-            let composed = match self.but_on_aggregate(&left, |this, view| {
-                loan_env!(this, eval_does_values_list(view, &roles))
-            }) {
-                Some(composed) => composed?,
-                None => loan_env!(self, eval_does_values_list(left, &roles))?,
-            };
-            self.apply_pending_caller_var_writeback(code);
-            self.stack.push(composed);
-            return Ok(());
-        }
         // A type object / class (not a role) on the RHS: into a type-object
         // invocant it is X::Does::TypeObject; otherwise not composable.
         if matches!(right.view(), ValueView::Package(_)) {
@@ -167,68 +149,86 @@ impl Interpreter {
         self.does_rebless_instance(&copy, &[application])
     }
 
-    /// Apply a `but` mixin for a single element from a tuple expansion,
-    /// with duplicate type conflict checking.
-    pub(super) fn exec_but_mixin_tuple_elem_op(&mut self, first: bool) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let right = self.types.normalize_role_type_object(&right);
-        let left = self.stack.pop().unwrap();
-        // A role element in the tuple (`1 but (R1, R2)`) is composed as a proper
-        // role mixin, not a value mixin: the single-role `but R` path composes
-        // via `eval_does_values` so `.^name` renders `Int+{R1,R2}`. Each tuple
-        // element pops the previous element's result as `left`, so composing
-        // role-by-role accumulates the mixed-in roles onto the same value.
-        let is_role = match right.view() {
-            ValueView::Package(name) => self.types.has_role(name.as_str()),
-            ValueView::Str(name) => self.types.has_role(&name),
-            _ => false,
-        };
-        if is_role {
-            // Every element of ONE `but (R1, R2)` is a single composition in
-            // raku (`Int+{R1,R2}`, a different type from the `Int+{R1}+{R2}`
-            // two sequential `but`s give). The compiler split the tuple into
-            // one op per element, so open a fresh application group on the
-            // first element and let the rest join it.
-            if first {
-                self.types.open_role_application_group();
-            }
-            let composed = loan_env!(self, eval_does_values(left, right))?;
-            self.stack.push(composed);
-            return Ok(());
-        }
-        let mixin_type = mixin_type_for_value(&right);
-        // Check for duplicate type conflict
-        if let ValueView::Mixin(_, existing) = left.view()
-            && existing.contains_key(&mixin_type)
+    /// `left but (A, B, "x")`: the elements of a literal list are the members
+    /// of one composition (`Int+{A,B,<anon|1>}`).
+    // Cost: the role compositions, plus the drain of a by-name caller write a
+    // `submethod BUILD`/`TWEAK` recorded (O(1) when none).
+    fn but_role_set(
+        &mut self,
+        code: &CompiledCode,
+        left: Value,
+        members: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let left_type_object = self.types.does_invocant_type_object(&left);
+        let has_role = members.iter().any(|m| self.is_role_application(m));
+        if has_role
+            && let Some(tn) = &left_type_object
+            && self.types.is_role_type_name(tn)
         {
-            return Err(RuntimeError::new(format!(
-                "Method '{}' must be resolved by class {}+{{}} because it exists in multiple roles",
-                mixin_type,
-                crate::runtime::utils::value_type_name(&left)
-            )));
+            return Err(self.but_on_type_object_error(tn));
         }
-        let result = apply_single_mixin(left, mixin_type, right);
-        self.stack.push(result);
+        self.refuse_type_members(&left, left_type_object.as_deref(), "but", &members)?;
+        let composed = if let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = left.view()
+            && members.iter().all(|m| self.is_role_application(m))
+        {
+            let copy = Value::make_instance(class_name, attributes.as_map().clone());
+            self.eval_does_values_list_mutating(copy, &members)?
+        } else {
+            self.ensure_type_object_mixin_class(&left, &members)?;
+            match self.but_on_aggregate(&left, |this, view| {
+                loan_env!(this, eval_does_values_list(view, &members))
+            }) {
+                Some(composed) => composed?,
+                None => loan_env!(self, eval_does_values_list(left, &members))?,
+            }
+        };
+        self.apply_pending_caller_var_writeback(code);
+        Ok(composed)
+    }
+
+    /// A class among the members of a mixin list is not composable.
+    fn refuse_type_members(
+        &self,
+        left: &Value,
+        left_type_object: Option<&str>,
+        op: &str,
+        members: &[Value],
+    ) -> Result<(), RuntimeError> {
+        for member in members {
+            if matches!(member.view(), ValueView::Package(_)) && !self.is_role_application(member) {
+                return Err(match left_type_object {
+                    Some(tn) if op == "but" => self.but_on_type_object_error(tn),
+                    Some(tn) => does_type_object_error(op, tn),
+                    None => mixin_not_composable_error(left, member),
+                });
+            }
+        }
         Ok(())
+    }
+
+    /// The members of the literal list on the right of a mixin operator.
+    // Cost: O(m), m = the members.
+    fn mixin_members(&self, right: &Value) -> Vec<Value> {
+        match right.view() {
+            ValueView::Array(items, _) => items
+                .iter()
+                .map(|item| {
+                    self.types
+                        .normalize_role_type_object(&item.clone().deref_container())
+                })
+                .collect(),
+            _ => vec![self.types.normalize_role_type_object(right)],
+        }
     }
 
     /// Apply a `but`-style mixin: wrap the left value with the right value
     /// keyed by its type name.
     pub(crate) fn apply_but_mixin(left: Value, right: Value) -> Result<Value, RuntimeError> {
-        // Handle Array RHS: `True but [1, 2]` generates a single "Array" mixin
-        if let ValueView::Array(_, kind) = right.view() {
-            if kind.is_real_array() {
-                return Ok(apply_single_mixin(left, "Array".to_string(), right));
-            }
-            // List values from method calls like .list -> "List" mixin
-            return Ok(apply_single_mixin(left, "List".to_string(), right));
-        }
-        if matches!(right.view(), ValueView::Seq(_)) {
-            return Ok(apply_single_mixin(left, "List".to_string(), right));
-        }
-
-        let mixin_type = mixin_type_for_value(&right);
-        Ok(apply_single_mixin(left, mixin_type, right))
+        Ok(apply_value_mixin(left, right, None))
     }
 
     pub(super) fn exec_isa_op(&mut self) {
@@ -261,6 +261,7 @@ impl Interpreter {
         &mut self,
         left: Value,
         right: Value,
+        tuple: bool,
     ) -> Result<Value, RuntimeError> {
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
@@ -271,15 +272,16 @@ impl Interpreter {
         // *concrete value* (e.g. `Method but True`) is still allowed, so this
         // check guards only the role / type-object-RHS branches below.
         let left_type_object = self.types.does_invocant_type_object(&left);
-        // Handle array of roles: `$obj does (RoleA, RoleB)`
-        if let ValueView::Array(items, ..) = right.view() {
-            let all_roles = items.iter().all(|item| self.is_role_application(item));
-            if all_roles && !items.is_empty() {
-                if let Some(tn) = &left_type_object {
-                    return Err(does_type_object_error("does", tn));
-                }
-                return loan_env!(self, eval_does_values_list_mutating(left, items.as_ref()));
+        // `$obj does (RoleA, RoleB, "x")`: the members compose as one set.
+        if tuple {
+            let members = self.mixin_members(&right);
+            if let Some(tn) = &left_type_object
+                && members.iter().any(|m| self.is_role_application(m))
+            {
+                return Err(does_type_object_error("does", tn));
             }
+            self.refuse_type_members(&left, left_type_object.as_deref(), "does", &members)?;
+            return loan_env!(self, eval_does_values_list_mutating(left, &members));
         }
         // Check if the RHS is a role that needs to be composed onto the value.
         // If so, delegate to the interpreter which manages role state.
@@ -307,6 +309,11 @@ impl Interpreter {
         ) {
             return Self::apply_but_mixin(left, right);
         }
+        // A list held in a variable is a value: it mixes in a `List`/`Array`
+        // method.
+        if matches!(right.view(), ValueView::Array(..) | ValueView::Seq(_)) {
+            return Self::apply_but_mixin(left, right);
+        }
         // When the RHS is an Instance, mix it in so that calling .$ClassName
         // on the result returns that instance.
         if matches!(right.view(), ValueView::Instance { .. }) {
@@ -328,7 +335,11 @@ impl Interpreter {
 
     // Cost: role composition, plus the drain of any by-name caller write a
     // `submethod BUILD`/`TWEAK` recorded (O(1) when none).
-    pub(super) fn exec_does_op(&mut self, code: &CompiledCode) -> Result<(), RuntimeError> {
+    pub(super) fn exec_does_op(
+        &mut self,
+        code: &CompiledCode,
+        tuple: bool,
+    ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
         // A `submethod BUILD`/`TWEAK` run by the composition reads and writes
@@ -347,7 +358,7 @@ impl Interpreter {
                     // Composed onto the variable's reflection below.
                     Some(reflection) => reflection,
                     None => {
-                        let result = self.vm_does_values(cell.load(), right)?;
+                        let result = self.vm_does_values(cell.load(), right, tuple)?;
                         cell.store(result);
                         self.stack.push(left);
                         return Ok(());
@@ -361,7 +372,7 @@ impl Interpreter {
         // applies it to each instance's attribute value.
         let attr_container = attr_container_target(&left);
         let attr_trait = attribute_trait_target(&left);
-        let result = self.vm_does_values(left, right)?;
+        let result = self.vm_does_values(left, right, tuple)?;
         if let Some((owner, attr_name)) = attr_container {
             self.types
                 .record_attr_container_mixin(&owner, &attr_name, &result);
@@ -403,9 +414,11 @@ impl Interpreter {
     }
 }
 
-/// Determine the mixin type name for a value (used by `but` operator).
-fn mixin_type_for_value(val: &Value) -> String {
+/// The method a value mixes in: `True but [1, 2]` answers `.Array`.
+pub(crate) fn value_mixin_method(val: &Value) -> String {
     match val.view() {
+        ValueView::Array(_, kind) if kind.is_real_array() => "Array".to_string(),
+        ValueView::Array(..) | ValueView::Seq(_) => "List".to_string(),
         ValueView::Bool(_) => "Bool".to_string(),
         ValueView::Int(_) | ValueView::BigInt(_) => "Int".to_string(),
         ValueView::Num(_) => "Num".to_string(),
@@ -451,12 +464,15 @@ fn mixin_method_name(name: String) -> String {
 /// `__mutsu_role__` marker: those drive real role-method lookup, role-body
 /// composition, and several `.clone`/dispatch gates, none of which apply to
 /// a role that has no declaration behind it.
-fn apply_single_mixin(left: Value, mixin_type: String, right: Value) -> Value {
+///
+/// `group` is the application the value is composed in (one `but (A, "x")`);
+/// `None` makes the value its own.
+pub(crate) fn apply_value_mixin(left: Value, right: Value, group: Option<i64>) -> Value {
     let mut mixins = match left.view() {
         ValueView::Mixin(_, existing_mixins) => (**existing_mixins).clone(),
         _ => ValueMap::default().into(),
     };
-    mixins.insert(mixin_type, right);
+    mixins.insert(value_mixin_method(&right), right);
     let anon = crate::parser::next_anon_role_name();
     // The flag half: its PRESENCE is what says "value mixin, not
     // allomorph", which `allomorph_type_name` and the two type-match
@@ -470,7 +486,7 @@ fn apply_single_mixin(left: Value, mixin_type: String, right: Value) -> Value {
     // the same order/group stamps a named role carries, so two of them
     // coexist (`(1 but "x") but "y"` is `Int+{<anon|1>}+{<anon|2>}`) and
     // interleave with the named ones (`(1 but "x") but A` is
-    // `Int+{<anon|1>}+{A}`). Each `but` is its own application, so the
+    // `Int+{<anon|1>}+{A}`). A lone `but` is its own application, so its
     // group id is the sequence stamp itself.
     let seq = crate::value::next_instance_id() as i64;
     mixins.insert(
@@ -478,7 +494,10 @@ fn apply_single_mixin(left: Value, mixin_type: String, right: Value) -> Value {
         Value::TRUE,
     );
     mixins.insert(MetaNs::RoleSeq.owned_key_for_str(&anon), Value::int(seq));
-    mixins.insert(MetaNs::RoleGroup.owned_key_for_str(&anon), Value::int(seq));
+    mixins.insert(
+        MetaNs::RoleGroup.owned_key_for_str(&anon),
+        Value::int(group.unwrap_or(seq)),
+    );
     match left.view() {
         ValueView::Mixin(inner, _) => Value::mixin_with_state(inner.as_ref().clone(), mixins),
         _ => Value::mixin_with_state(left, mixins),

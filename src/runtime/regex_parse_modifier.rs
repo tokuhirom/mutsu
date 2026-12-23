@@ -871,47 +871,67 @@ pub(in crate::runtime) fn escape_regex_scalar_literal(input: &str) -> String {
     out
 }
 
-/// Starting at `start` (just past a scanned `$var` name), scan a chain of
-/// `.method(...)` calls (`.flip()`, `.flip().uc()`, `.substr(0,3)`), respecting
-/// nested parens in the argument lists. Returns the end index of the chain when
-/// it contains at least one parenthesized method call, else `None` (a bare
-/// `.method` without parens does not interpolate). Used to interpolate a
-/// `$var.method(...)` term inside a double-quoted regex literal.
+/// Starting at `start` (just past a scanned `$var` name), scan the postfix
+/// chain a double-quoted string would interpolate: calls (`.flip().uc()`) and
+/// subscripts (`<m>`, `[1]`, `{$k}`, each also after a `.`). As in a string,
+/// the chain ends at its last closing bracket, so a trailing bare `.method`
+/// is text. Returns the end index, or `None` when nothing follows the name.
+/// Used to interpolate a `$var.method(...)` or `$var<key>` term inside a
+/// double-quoted regex literal.
+// Cost: O(n), n = chars of the chain.
 fn scan_interp_method_chain(chars: &[char], start: usize) -> Option<usize> {
+    let mut end = None;
     let mut i = start;
-    let mut saw_call = false;
-    while i < chars.len() && chars[i] == '.' {
-        let mut k = i + 1;
-        let id_start = k;
-        while k < chars.len() && (chars[k].is_alphanumeric() || chars[k] == '_' || chars[k] == '-')
-        {
-            k += 1;
-        }
-        if k == id_start || k >= chars.len() || chars[k] != '(' {
-            break;
-        }
-        let mut depth = 0usize;
-        while k < chars.len() {
-            match chars[k] {
-                '(' => depth += 1,
-                ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        k += 1;
-                        break;
-                    }
-                }
-                _ => {}
+    while let Some(&c) = chars.get(i) {
+        let open = if c == '.' { i + 1 } else { i };
+        let mut k = open;
+        if c == '.' {
+            while k < chars.len()
+                && (chars[k].is_alphanumeric() || chars[k] == '_' || chars[k] == '-')
+            {
+                k += 1;
             }
-            k += 1;
         }
-        if depth != 0 {
+        let called = k > open;
+        let closer = match chars.get(k) {
+            Some('(') if called => ')',
+            // `.name` with no call yet: more of the chain may follow, and a
+            // subscript only after another `.` (`$f.txt[0]` is text).
+            Some('.') if called => {
+                i = k;
+                continue;
+            }
+            _ if called => break,
+            Some('<') => '>',
+            Some('[') => ']',
+            Some('{') => '}',
+            _ => break,
+        };
+        let Some(after) = matching_close(chars, k, closer) else {
             break;
-        }
-        i = k;
-        saw_call = true;
+        };
+        i = after;
+        end = Some(after);
     }
-    saw_call.then_some(i)
+    end
+}
+
+/// The index past the `closer` that matches the opening bracket at `open`.
+// Cost: O(n), n = chars up to it.
+fn matching_close(chars: &[char], open: usize, closer: char) -> Option<usize> {
+    let opener = chars[open];
+    let mut depth = 0usize;
+    for (at, &c) in chars.iter().enumerate().skip(open) {
+        if c == opener {
+            depth += 1;
+        } else if c == closer {
+            depth -= 1;
+            if depth == 0 {
+                return Some(at + 1);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

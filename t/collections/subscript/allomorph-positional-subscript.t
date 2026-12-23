@@ -12,6 +12,7 @@ my @b; @b[1] = [5, 6];
 is-deeply @b[1], [5, 6], '//= on an existing slot indexed by IntStr keeps the value';
 my %h = 1 => 'x';
 is %h{$r}, 'x', 'hash subscript unaffected';
-is-deeply (Any[1..3] ~~ Any), True, 'sanity';
+my $undefined;
+is-deeply $undefined[1..3].List, (Any, Any, Any), 'a range slice of an undefined scalar is a list of Any';
 my @c; @c[2] = [1, 2];
 is-deeply @c[1][1..3].List, (Any, Any, Any), 'range slice of a missing row is a list of Any';

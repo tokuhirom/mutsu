@@ -142,7 +142,8 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             let s = s.trim();
             if let Ok(n) = s.parse::<i64>() {
                 Expr::Literal(crate::ast::Literal::int(n))
-            } else if let Ok((_, expr)) = crate::parser::expr::expression(s) {
+            } else if let Ok((leftover, expr)) = crate::parser::expr::expression(s) {
+                interp_error::refuse_second_term(leftover);
                 expr
             } else {
                 Expr::Literal(literal_str(s.to_string()))
@@ -196,16 +197,19 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
                     let elems: Option<Vec<Expr>> = parts
                         .iter()
                         .map(|p| {
-                            crate::parser::expr::expression(p.trim())
-                                .ok()
-                                .map(|(_, e)| e)
+                            let (leftover, e) = crate::parser::expr::expression(p.trim()).ok()?;
+                            interp_error::refuse_second_term(leftover);
+                            Some(e)
                         })
                         .collect();
                     elems.map(Expr::ArrayLiteral)
                 } else {
                     crate::parser::expr::expression(content)
                         .ok()
-                        .map(|(_, e)| e)
+                        .map(|(leftover, e)| {
+                            interp_error::refuse_second_term(leftover);
+                            e
+                        })
                 };
                 if let Some(index) = index {
                     // The subscript is a `semilist`: its statements are

@@ -8,6 +8,7 @@ impl Interpreter {
         name_idx: u32,
         slot: Option<u32>,
         is_bareword: bool,
+        tuple: bool,
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
@@ -25,7 +26,7 @@ impl Interpreter {
                     .cloned()
             })
             .unwrap_or(left);
-        let updated = self.vm_does_values(composition_left, right)?;
+        let updated = self.vm_does_values(composition_left, right, tuple)?;
         if let Some((owner, attr_name)) = attr_trait
             && crate::value::attribute_class::is_composed_meta_object(&updated)
         {

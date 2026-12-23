@@ -716,7 +716,7 @@ fn handle_method_call_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     // A quoted method name (`my MMIOT $m .= "$meth"($arg)`, #20461), as the
     // postfix `."name"(...)` takes it: a plain one names the method, an
     // interpolating one is a dynamic name.
-    let quoted = crate::parser::expr::parse_quoted_method_name(rest);
+    let quoted = crate::parser::expr::parse_called_quoted_method_name(rest)?;
     let is_quoted = quoted.is_some();
     let (rest, dynamic_name, method_name) = if let Some((r, name)) = quoted {
         match name {
