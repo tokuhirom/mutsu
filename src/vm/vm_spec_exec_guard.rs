@@ -74,12 +74,26 @@ impl Interpreter {
                 stack.push(v)?;
             }
             SOp::Defined => {
-                let answer = spec_defined(stack.peek(0)?)?;
+                let v = stack.peek(0)?;
+                let answer = match spec_defined(v) {
+                    Some(answer) => answer,
+                    None => self.spec_object_defined(v)?,
+                };
                 stack.set_top(Value::truth(answer))?;
             }
             _ => return None,
         }
         Some(())
+    }
+
+    /// `.defined` of a plain object whose class has no `defined` of its own.
+    // Cost: O(1) expected (a memoized method probe).
+    fn spec_object_defined(&mut self, v: &Value) -> Option<bool> {
+        let class = v.plain_instance_class()?;
+        (class.as_str() != "Failure"
+            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.has_user_method_memo(class, crate::sym!("defined")))
+        .then_some(true)
     }
 
     /// `target`'s generated accessor through the accessor-lane entry the
@@ -232,6 +246,13 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
     ) -> Option<Step> {
+        let bare_args = matches!(
+            run.body.ops.get(usize::from(at)),
+            Some(OpCode::CallOnValue {
+                bare_args: true,
+                ..
+            })
+        );
         let n = usize::from(arity);
         // A parkable task root saves the calling frame's chain: only a
         // frame has one. A pending writeback belongs to a frame too.
@@ -263,7 +284,7 @@ impl Interpreter {
         self.stack.extend(args);
         let empty_fns = CompiledFns::default();
         let fns = run.plan.def.compiled_fns.as_deref().unwrap_or(&empty_fns);
-        let r = self.exec_call_on_value_op(run.body, u32::from(arity), None, true, fns);
+        let r = self.exec_call_on_value_op(run.body, u32::from(arity), None, bare_args, fns);
         if let Err(e) = r {
             self.stack.truncate(base);
             return Some(Step::Err(e));
@@ -290,12 +311,24 @@ fn spec_defined(v: &Value) -> Option<bool> {
         | ValueView::Int(_)
         | ValueView::Num(_)
         | ValueView::Str(_)
-        | ValueView::Bool(_) => Some(true),
+        | ValueView::Bool(_)
+        | ValueView::Hash(_)
+        | ValueView::Array(..) => Some(true),
         ValueView::Nil => Some(false),
         ValueView::Package(name)
             if crate::sym_in!(
                 name,
-                "Any" | "Mu" | "Callable" | "Code" | "Block" | "Sub" | "Int" | "Str" | "Num"
+                "Any"
+                    | "Mu"
+                    | "Callable"
+                    | "Code"
+                    | "Block"
+                    | "Sub"
+                    | "Int"
+                    | "Str"
+                    | "Num"
+                    | "WhateverCode"
+                    | "Whatever"
             ) =>
         {
             Some(false)

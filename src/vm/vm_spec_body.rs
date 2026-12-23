@@ -106,6 +106,7 @@ impl SpecBody {
         let mut typed_decls: Vec<u16> = Vec::new();
         let mut arrays: Vec<u32> = Vec::new();
         let mut hashes: Vec<u32> = Vec::new();
+        let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut i = 0usize;
         while i < n {
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
@@ -174,6 +175,25 @@ impl SpecBody {
                     }
                     continue;
                 }
+                // The same `my %h` in another branch, which shares its slot.
+                OpCode::SetVarDynamic { .. }
+                    if super::vm_spec_body_make::hash_decl_slot(body, i, &plan.locals)
+                        .is_some_and(|slot| hashes.contains(&slot)) =>
+                {
+                    i += 1;
+                    continue;
+                }
+                // A `with` condition's temp, declared by its first store.
+                OpCode::SetLocalRaw(_)
+                    if declared.len() < MAX_SPEC_LOCALS
+                        && let Some(slot) =
+                            super::vm_spec_body_hash::with_temp_slot(body, i, &plan.locals)
+                        && !declared.contains(&slot) =>
+                {
+                    declared.push(slot);
+                    typed.push(slot);
+                    SOp::TempSet(local_index(&declared, slot)?)
+                }
                 // `my %h` (its store is `HashDecl`).
                 OpCode::SetVarDynamic { .. }
                     if declared.len() < MAX_SPEC_LOCALS
@@ -188,6 +208,18 @@ impl SpecBody {
                     continue;
                 }
                 _ if let Some((s, w)) = super::vm_spec_body_make::make_op(
+                    body,
+                    i,
+                    &super::vm_spec_body_make::MakeScope {
+                        declared: &declared,
+                        hashes: &hashes,
+                    },
+                ) =>
+                {
+                    width = w;
+                    s
+                }
+                _ if let Some((s, w)) = super::vm_spec_body_hash::hash_op(
                     body,
                     i,
                     &super::vm_spec_body_make::MakeScope {
@@ -300,10 +332,22 @@ impl SpecBody {
                 }
                 OpCode::GetLocal(idx) => match plan.locals.get(*idx as usize)? {
                     LocalInit::Param(p) if def.param_defs.get(*p as usize)?.named => {
-                        if !super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
+                        let p16 = u16::try_from(*p).ok()?;
+                        if super::vm_spec_exec_named::spec_named_param_ok(def, *p as usize) {
+                            SOp::Named(p16)
+                        } else if declared.len() < MAX_SPEC_LOCALS
+                            && super::vm_spec_body_hash::spec_seed_ok(def, *p as usize)
+                        {
+                            // Bound once, at entry; the frame makes any
+                            // store into it, as into a loop's parameter.
+                            declared.push(*idx);
+                            loop_params.push(*idx);
+                            let k = local_index(&declared, *idx)?;
+                            seeds.push((k, p16));
+                            SOp::LocalGet(k)
+                        } else {
                             return None;
                         }
-                        SOp::Named(u16::try_from(*p).ok()?)
                     }
                     LocalInit::Param(p) => {
                         SOp::Param(u16::try_from((*p as usize).checked_sub(inv_offset)?).ok()?)
@@ -495,7 +539,8 @@ impl SpecBody {
                 // scope has nothing to set up or take back, unless it
                 // declares a routine or `state` or can take a `succeed`.
                 OpCode::BlockLocalScope { body_end, .. }
-                    if open_loop.is_none() && transparent_block(body, i, *body_end as usize) =>
+                    if open_loop.is_none_or(|(_, end)| *body_end as usize <= end)
+                        && transparent_block(body, i, *body_end as usize) =>
                 {
                     i += 1;
                     continue;
@@ -660,11 +705,12 @@ impl SpecBody {
             array_locals: arrays
                 .iter()
                 .filter_map(|s| local_index(&declared, *s))
-                .fold(0u8, |m, k| m | (1 << k)),
+                .fold(0u16, |m, k| m | (1 << k)),
             hash_locals: hashes
                 .iter()
                 .filter_map(|s| local_index(&declared, *s))
-                .fold(0u8, |m, k| m | (1 << k)),
+                .fold(0u16, |m, k| m | (1 << k)),
+            seeds: seeds.into_boxed_slice(),
         })
     }
 

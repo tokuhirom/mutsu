@@ -41,9 +41,23 @@ use crate::token_kind::TokenKind;
 /// Whether `body` (a `given`/`with` body) can read its topic from a slot alone.
 // Cost: O(n), n = AST nodes of the body.
 pub fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
+    scan_body(body, topic_readonly, false)
+}
+
+/// Whether `body` holds to the same rules and names no `$_` at all, so a
+/// topicalizer around it has nothing to bind. A match against a type name
+/// (`$x ~~ Int:D`) is then allowed: it binds `$_` for its right side only.
+// Cost: O(n), n = AST nodes of the body.
+pub(super) fn topic_unused(body: &[Stmt]) -> bool {
+    scan_body(body, true, true)
+}
+
+// Cost: O(n), n = AST nodes of the body.
+fn scan_body(body: &[Stmt], topic_readonly: bool, unused: bool) -> bool {
     let mut scan = SlotScan {
         ok: true,
         topic_readonly,
+        unused,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -57,6 +71,8 @@ pub fn topic_slot_closed(body: &[Stmt], topic_readonly: bool) -> bool {
 struct SlotScan {
     ok: bool,
     topic_readonly: bool,
+    /// The body may not name `$_` (`topic_unused`).
+    unused: bool,
 }
 
 impl SlotScan {
@@ -95,6 +111,11 @@ impl SlotScan {
 
 fn is_topic(expr: &Expr) -> bool {
     matches!(expr, Expr::Var(name) if name == "_")
+}
+
+/// A bare word spelled as a type name is (`Int`, `Callable:D`).
+fn is_type_word(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_uppercase())
 }
 
 /// A variable name a slot-closed body may read: not a pseudo-package
@@ -190,6 +211,14 @@ impl<'ast> Visit<'ast> for SlotScan {
             return;
         }
         let allowed = match expr {
+            Expr::Var(_) if self.unused && is_topic(expr) => false,
+            // A lower-case word may call a routine that acts on `$_`.
+            Expr::BareWord(name) if self.unused && !is_type_word(name) => name == "self",
+            Expr::Binary {
+                op: TokenKind::SmartMatch | TokenKind::BangTilde,
+                right,
+                ..
+            } if self.unused => matches!(&**right, Expr::BareWord(name) if is_type_word(name)),
             Expr::Literal(_)
             | Expr::Grouped(_)
             | Expr::StringInterpolation(_)

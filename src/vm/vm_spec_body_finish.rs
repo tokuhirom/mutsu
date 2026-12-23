@@ -114,6 +114,8 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrPushValue(_)
                 | SOp::AttrClear(_)
                 | SOp::AttrHashAssign(_)
+                | SOp::HashRowStore(_)
+                | SOp::AttrElemStore(_)
         )
     })
 }

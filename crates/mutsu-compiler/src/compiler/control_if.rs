@@ -188,7 +188,9 @@ impl Compiler {
         // execution, so its own `state` restarts each time — see
         // `OpCode::ResetStateLocals`.
         let then_state_reset = self.emit_branch_state_reset(then_branch, is_statement_modifier);
+        self.with_element_tag_pending = has_element_source_capture;
         self.compile_if_branch(then_branch, position, is_statement_modifier);
+        self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
         if let Some(saved) = saved_args {
             self.emit_if_args_restore(saved);

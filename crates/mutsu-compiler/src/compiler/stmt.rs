@@ -3423,6 +3423,16 @@ impl Compiler {
                 // clause and the body's own last statement may be the value the
                 // routine returns (#9060). Taken first so the topic never sees it.
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
+                let element_tagged = std::mem::take(&mut self.with_element_tag_pending);
+                // A `with X { ... }` whose block never uses its `$_` binds
+                // none: the block runs as an `if` branch's does.
+                if !rw_branch
+                    && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
+                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && self.compile_topicless_with_block(body, element_tagged)
+                {
+                    return;
+                }
                 // A pointy `-> $_ is copy` block starts with a parser-generated
                 // lexical declaration carrying `VarMarks::pointy_copy`: the
                 // topic becomes a fresh, writable copy with NO writeback to the

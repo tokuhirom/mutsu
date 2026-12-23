@@ -109,6 +109,19 @@ impl Interpreter {
         if let Some(v) = self.spec_index(target, index, false) {
             return Some(v);
         }
+        self.spec_index_cell_key(target, index, false)
+    }
+
+    /// `target{index}` of an entry that sits in its own container: the value
+    /// the container holds, a plain scalar or object, or (`rows`) an itemized
+    /// Array, which the frame's read gives as it is.
+    // Cost: O(1) expected (one hash probe).
+    pub(super) fn spec_index_cell_key(
+        &self,
+        target: &Value,
+        index: &Value,
+        rows: bool,
+    ) -> Option<Value> {
         if self.dispatch.skip_postcircumfix_overload
             || self.user_subscript_routine_may_answer(false)
         {
@@ -131,7 +144,10 @@ impl Interpreter {
                 return None;
             }
             let v = e.deref_container();
-            (v.is_inert_scalar_store_payload() || v.plain_instance_class().is_some()).then_some(v)
+            (v.is_inert_scalar_store_payload()
+                || v.plain_instance_class().is_some()
+                || (rows && matches!(v.view(), ValueView::Array(_, ArrayKind::ItemArray))))
+            .then_some(v)
         })
     }
 
