@@ -390,12 +390,11 @@ fn parse_list_infix_loop_impl<'a>(
                 BracketInfix::MetaOp(meta, op, len) => {
                     let r = &r[len..];
                     let (r, _) = ws(r)?;
-                    let needs_comma_list = meta == "Z"
-                        || meta == "X"
-                        || op == "..."
-                        || op == "...^"
-                        || op == "…"
-                        || op == "…^";
+                    let needs_comma_list = matches!(meta.as_str(), "Z" | "X")
+                || !matches!(
+                    op.as_str(),
+                    "," | "and" | "or" | "xor" | "andthen" | "orelse" | "notandthen"
+                ) && crate::rakuast::list_infix::is_list_infix_meta(&meta, &op);
                     let (r, right) = if needs_comma_list {
                         let (r, items) = operand.parse_comma_list(r)?;
                         if items.len() == 1 {
