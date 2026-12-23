@@ -207,6 +207,10 @@ fn parse_trait_argument(
             TraitArgument::Words(arg),
         ));
     }
+    if input.starts_with('{') {
+        let (rest, pairs) = crate::parser::stmt::class::circumfix_argument(input)?;
+        return Some((rest, pairs.clone(), TraitArgument::Parentheses(pairs)));
+    }
     let (after, argument) = crate::parser::stmt::class::trait_argument(input);
     match argument {
         Ok(Some(TraitArgument::Parentheses(Expr::ArrayLiteral(items)))) if items.is_empty() => None,
@@ -235,6 +239,21 @@ fn parse_anon_class_clauses(mut r: &str) -> PResult<'_, AnonClassClauses> {
             {
                 crate::parser::stmt::class::note_is(&mut clauses.written, &parent, Some(source));
                 clauses.custom_traits.push((parent, Some(arg)));
+                let (after, _) = ws(after)?;
+                r = after;
+                continue;
+            } else if let Ok((after, suffix)) = parse_optional_bracket_suffix(r2)
+                && let Some(args) = parse_bracket_arg_exprs(suffix)
+            {
+                let parent = format!("{parent}{suffix}");
+                clauses.parent_args.push((parent.clone(), args));
+                crate::parser::stmt::class::note_parent(
+                    &mut clauses.written,
+                    crate::ast::routine_trait::ParentKind::Is,
+                    &parent,
+                    &clauses.parent_args,
+                );
+                clauses.parents.push(parent);
                 let (after, _) = ws(after)?;
                 r = after;
                 continue;

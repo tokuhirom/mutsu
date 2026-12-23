@@ -248,7 +248,8 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         if parent_name.starts_with(|c: char| c.is_ascii_uppercase())
             || parent_name.starts_with("::")
             || (!super::class_decl::is_builtin_is_trait(&parent_name)
-                && !r2.starts_with(['<', '(']))
+                && !r2.starts_with(['<', '('])
+                && !(r2.starts_with('{') && super::class_decl::circumfix_argument(r2).is_some()))
         {
             let (r2, bracket_suffix) =
                 crate::parser::stmt::class::parse_optional_bracket_suffix(r2)?;

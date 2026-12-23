@@ -372,7 +372,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         after_header,
         header::Header {
             parent_roles,
-            is_hidden_role,
+            mut is_hidden_role,
             mut role_is_rw,
             is_export,
             export_tags,
@@ -432,7 +432,10 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     // (Gnome::Gio::EmblemedIcon: `unit role ...; also is Gnome::GObject::Object;`).
     let mut also_parents = Vec::new();
     body.retain(|stmt| {
-        if let Some(applied) = super::stmt_also_is_trait(stmt) {
+        if super::stmt_is_also_is_hidden(stmt) {
+            is_hidden_role = true;
+            false
+        } else if let Some(applied) = super::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
         } else if let Some(parent) = stmt_also_is_parent(stmt) {
