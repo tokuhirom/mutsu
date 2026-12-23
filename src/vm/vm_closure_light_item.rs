@@ -1,0 +1,154 @@
+//! The per-element call of a `.map`/`.grep` block as a light closure call
+//! (ADR-23196 C2).
+//!
+//! The inline loops bind each element into the consuming frame's env by name
+//! and run the block's body there, which a body that reads only its own
+//! parameters cannot observe. Such a block runs as a light closure call
+//! instead, and so, once its feedback settles, in the specializing tier.
+//!
+//! The loops have already switched to the block's compilation unit, package
+//! and pragmas, so an element pays only for the call itself.
+
+use super::*;
+use crate::light_closure_shape::LightClosureShape;
+use crate::value::SubData;
+
+/// A loop's block, while its elements go through the light call.
+pub(crate) struct LightItemBlock {
+    data: crate::gc::Gc<SubData>,
+    cc: Arc<CompiledCode>,
+    fns: Arc<CompiledFns>,
+    /// Cleared by the first element the call does not take: what declines one
+    /// element (its kind, a name the body needs) mostly declines them all.
+    live: bool,
+}
+
+impl Interpreter {
+    /// The block `data` when a loop taking `arity` elements a call may run it
+    /// light.
+    // Cost: O(s), s = the block's top-level statements; the first call for a
+    // body adds the O(n) scan of its n ops.
+    pub(crate) fn light_item_block(
+        &self,
+        data: &crate::gc::Gc<SubData>,
+        arity: usize,
+    ) -> Option<LightItemBlock> {
+        let cc = data.compiled_code.as_ref()?;
+        let shape = cc
+            .light_closure_shape
+            .get_or_init(|| LightClosureShape::of(cc))
+            .as_ref()?;
+        if shape.params as usize != arity
+            || data.is_decl_expr_thunk
+            || data.fixtures.is_some()
+            || self.has_wrap_chain(data)
+            || data
+                .body
+                .iter()
+                .any(|s| matches!(s, crate::ast::Stmt::Phaser { .. }))
+        {
+            return None;
+        }
+        Some(LightItemBlock {
+            data: data.clone(),
+            cc: cc.clone(),
+            fns: data.compiled_fns.clone().unwrap_or_default(),
+            live: true,
+        })
+    }
+
+    /// Call `block` on `items`, or answer `None` with nothing changed when
+    /// the loop has to run its body itself. An aggregate element is left to
+    /// the loop, which binds it without the item container a call gives it,
+    /// and so is an element that is a cell.
+    // Cost: as `try_call_closure_light`.
+    #[inline]
+    fn call_light_item(
+        &mut self,
+        block: &mut LightItemBlock,
+        items: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !block.live {
+            return None;
+        }
+        let out = if items
+            .iter()
+            .any(|v| v.is_container_ref() || v.needs_element_itemization())
+        {
+            None
+        } else {
+            self.try_call_closure_light(&block.data, &block.cc, items, &block.fns)
+        };
+        block.live = out.is_some();
+        out
+    }
+
+    /// One `.map` element (or group) through `block`, its value pushed on
+    /// `produced`; whether a `last` ended the map. A control exception can
+    /// only come from code the block calls, and means what it means to the
+    /// loop's own body run.
+    // Cost: as `call_light_item`, plus the reification of a finite lazy value.
+    pub(crate) fn light_map_item(
+        &mut self,
+        block: &mut LightItemBlock,
+        items: &[Value],
+        produced: &mut Vec<Value>,
+    ) -> Option<Result<bool, RuntimeError>> {
+        let when_matched = self.topic_state.when_matched();
+        let (value, last) = match self.call_light_item(block, items)? {
+            Ok(value) => (Some(value), false),
+            Err(e) if e.is_next() => (e.return_value, false),
+            Err(e) if e.is_last() => {
+                self.note_map_grep_last();
+                (e.return_value, true)
+            }
+            Err(e) if e.is_succeed() => {
+                self.topic_state.set_when_matched(when_matched);
+                (Some(e.return_value.unwrap_or(Value::NIL)), false)
+            }
+            Err(e) => return Some(Err(e)),
+        };
+        if let Some(value) = value {
+            match self.reify_finite_pipe_value(value) {
+                Ok(value) => crate::runtime::resolution_map_grep::push_map_value(produced, value),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        Some(Ok(last))
+    }
+
+    /// One `.grep` element (or group) through `block`: its predicate value,
+    /// `None` for an element a `next` skipped, and whether a `last` ended the
+    /// scan. See [`Self::light_map_item`].
+    // Cost: as `call_light_item`, once more per `redo`.
+    pub(crate) fn light_grep_item(
+        &mut self,
+        block: &mut LightItemBlock,
+        items: &[Value],
+    ) -> Option<Result<(Option<Value>, bool), RuntimeError>> {
+        loop {
+            let when_matched = self.topic_state.when_matched();
+            return Some(match self.call_light_item(block, items)? {
+                Err(e) if e.is_redo() => continue,
+                Ok(value) => Ok((Some(value), false)),
+                Err(e) if e.is_next() => Ok((None, false)),
+                Err(e) if e.is_last() => {
+                    self.note_map_grep_last();
+                    Ok((None, true))
+                }
+                Err(e) if e.is_succeed() => {
+                    self.topic_state.set_when_matched(when_matched);
+                    Ok((Some(e.return_value.unwrap_or(Value::NIL)), false))
+                }
+                Err(e) => Err(e),
+            });
+        }
+    }
+
+    /// Record that a `last` ended the running `.map`/`.grep`.
+    // Cost: O(1).
+    fn note_map_grep_last(&mut self) {
+        self.async_state.map_grep_last_depth =
+            Some(crate::runtime::loop_handler_depth::loop_handler_depth());
+    }
+}

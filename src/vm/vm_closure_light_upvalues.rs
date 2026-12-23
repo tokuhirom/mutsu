@@ -16,14 +16,16 @@ impl Interpreter {
     /// the light body `shape` reads present; `None` when one of them has no
     /// answer here and the full call has to look for it.
     ///
-    /// A missing entry is read from the capture only when a routine around
-    /// the closure declares the variable: such a name never means a file-scope
-    /// or `our` variable (`running_code_routine_scoped`), whose stores a
-    /// by-name read asks before the capture.
+    /// A by-name read asks the stores of a compunit's file-scope and `our`
+    /// variables before the capture, so a missing entry is read from the
+    /// capture only when they cannot answer: a routine around the closure
+    /// declares the variable (`running_code_routine_scoped`), or none of
+    /// them holds the name.
     // Cost: O(u) when every entry is recorded, u = upvalues the body reads;
     // else a copy of the closure's upvalues and a probe of its capture for
-    // each entry that is not.
+    // each entry that is not, after a hash probe of each store.
     pub(super) fn light_upvalues<'d>(
+        &self,
         data: &'d crate::value::SubData,
         cc: &CompiledCode,
         shape: &LightClosureShape,
@@ -39,9 +41,14 @@ impl Interpreter {
         let mut filled = recorded.clone();
         for index in shape.upvalues.iter().filter(missing) {
             let sym = *cc.upvalue_syms.get(*index as usize)?;
-            if !cc.is_routine_scoped_free(sym)
-                || sym.with_str(|name| name.starts_with(['@', '%', '&', '*', '!', '.']))
-            {
+            let from_capture = sym.with_str(|name| {
+                name.starts_with(|c: char| c.is_alphabetic())
+                    && !crate::qualified::is_qualified(sym)
+                    && (cc.is_routine_scoped_free(sym)
+                        || (!self.lexicals.unit_lexicals.read().contains_name(name)
+                            && self.env_read_frame_probes_miss(name, sym)))
+            });
+            if !from_capture {
                 return None;
             }
             let value = data.env.get_sym(sym)?;

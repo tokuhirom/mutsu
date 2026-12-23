@@ -292,7 +292,7 @@ impl Interpreter {
                 return None;
             }
         }
-        let upvalues = Self::light_upvalues(data, cc, shape)?;
+        let upvalues = self.light_upvalues(data, cc, shape)?;
         // A `&name(...)` callee is called by index only when it is a plain
         // code value: a `multi` family's dispatcher is re-resolved by name.
         for &(index, name_idx) in shape.code_var_upvalues.iter() {
