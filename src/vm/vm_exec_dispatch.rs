@@ -5483,6 +5483,12 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(1); O(n) for a Buf of n elements, and for an Array
+            // wanted as a List.
+            OpCode::HeldCells(cells) => {
+                self.exec_held_cells_op(*cells)?;
+                *ip += 1;
+            }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).
             OpCode::HyperSlice(adverb) => {
                 self.exec_hyper_slice_op(*adverb)?;

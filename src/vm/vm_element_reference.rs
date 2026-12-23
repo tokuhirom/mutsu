@@ -128,6 +128,29 @@ impl Interpreter {
         Some(reference)
     }
 
+    /// `OpCode::HeldCells`: the value on top of the stack read for the
+    /// containers of its elements.
+    // Cost: O(1); O(n) for a Buf of n elements, and for an Array of n wanted as
+    // a List.
+    pub(crate) fn exec_held_cells_op(
+        &mut self,
+        cells: crate::opcode::HeldCells,
+    ) -> Result<(), RuntimeError> {
+        use crate::opcode::HeldCells;
+        let held = self.stack.pop().unwrap_or(Value::NIL);
+        let bare = held.deref_container();
+        let bare = bare.descalarize();
+        let read = match bare.view() {
+            ValueView::Instance { .. } => self.buf_element_reference(bare, &Value::WHATEVER),
+            ValueView::Array(_, kind) if cells != HeldCells::Buf && kind.is_real_array() => {
+                Some(self.builtin_array_cells(vec![bare.clone()], cells == HeldCells::List)?)
+            }
+            _ => None,
+        };
+        self.stack.push(read.unwrap_or(held));
+        Ok(())
+    }
+
     /// Replace each element reference among the `n` values on top of the stack
     /// by the value it reads: the items of a list literal.
     // Cost: O(n).

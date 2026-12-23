@@ -20,7 +20,7 @@ impl Compiler {
     /// subscript slice must carry its elements' cells into the Slip so an
     /// `is rw` parameter can bind them after the argument list is spread.
     pub(super) fn compile_slip_operand(&mut self, operand: &Expr) {
-        let cells = super::list_item_cells::containers_source(operand);
+        let cells = super::list_item_cells::kept_source(operand);
         let operand = cells.as_ref().unwrap_or(operand);
         self.compile_expr(operand);
         self.mark_trailing_index_as_invocant_ref(operand, false, true, false);

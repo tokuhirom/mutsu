@@ -16,8 +16,9 @@
 //! The walks below follow one path (a method chain, a block's value position)
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{ContextKind, Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, walk_expr};
+use crate::opcode::HeldCells;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -27,6 +28,11 @@ use crate::token_kind::TokenKind;
 const CELLS: &str = "__mutsu_array_cells";
 /// [`CELLS`], as a List.
 const CELL_LIST: &str = "__mutsu_array_cell_list";
+/// The calls standing for an [`OpCode::HeldCells`](crate::opcode::OpCode) of
+/// their argument.
+const HELD_BUF: &str = "__mutsu_held_buf_cells";
+const HELD_SEQ: &str = "__mutsu_held_cells";
+const HELD_LIST: &str = "__mutsu_held_cell_list";
 
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
@@ -60,6 +66,9 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
                 return None;
             }
             check_root(target)?;
+            if let Some(held) = held_list(target) {
+                return held_source(iterable, held, method, args, inner);
+            }
             // An Array's `.List` holds the values, and its `.list`, `.eager`
             // and `.cache` are the Array itself, not a list of its elements.
             if matches!(method, "List" | "list" | "eager" | "cache") && is_array_itself(target) {
@@ -168,6 +177,125 @@ fn link_source(iterable: &Expr, inner: bool) -> Option<Expr> {
     }
 }
 
+/// [`link_source`] of a method on `held`, a value that may turn out to be an
+/// Array or a `Buf`: `$x.map({ $_ })`, `%h<a>.reverse`.
+// Cost: O(n), n = AST nodes of `call`.
+fn held_source(
+    call: &Expr,
+    held: &Expr,
+    method: &str,
+    args: &[Expr],
+    inner: bool,
+) -> Option<Expr> {
+    let Expr::MethodCall { target, .. } = call else {
+        return None;
+    };
+    let answers_itself = matches!(method, "list" | "eager" | "cache");
+    let cells = match method {
+        "rotate" => HeldCells::List,
+        _ if takes_values(method) || matches!(method, "reverse" | "sort") => HeldCells::Seq,
+        // Behind another method the Array's own `.list` is read for its
+        // elements; the others hand out the containers of an Array already.
+        _ if inner && answers_itself => HeldCells::Seq,
+        _ => HeldCells::Buf,
+    };
+    // `$x.list.map(...)`: the inner `.list` is rewritten, not its variable.
+    let held = if std::ptr::eq(held, target.peel_parens()) {
+        cells_of(held, cells)
+    } else {
+        link_source(target, true)?
+    };
+    let mut call = call.clone();
+    if let Expr::MethodCall {
+        target,
+        args: new_args,
+        ..
+    } = &mut call
+    {
+        **target = held;
+        if let ("map", [block]) = (method, args) {
+            // A block that computes its value hands out no container.
+            *new_args = vec![container_block(block)?];
+        }
+    }
+    Some(if inner && method == "rotate" {
+        call_helper(CELL_LIST, call)
+    } else {
+        call
+    })
+}
+
+/// `held` read for its element containers.
+// Cost: O(n), n = AST nodes of `held`.
+fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
+    let name = match cells {
+        HeldCells::Buf => HELD_BUF,
+        HeldCells::Seq => HELD_SEQ,
+        HeldCells::List => HELD_LIST,
+    };
+    call_helper(name, held.clone())
+}
+
+/// The value `held_cells_call` is compiled for, when `expr` is one of the calls
+/// [`cells_of`] builds.
+// Cost: O(1).
+pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
+    let Expr::Call { name, args, .. } = expr else {
+        return None;
+    };
+    let cells = match name.as_str() {
+        HELD_BUF => HeldCells::Buf,
+        HELD_SEQ => HeldCells::Seq,
+        HELD_LIST => HeldCells::List,
+        _ => return None,
+    };
+    args.first().map(|held| (held, cells))
+}
+
+/// The value at the bottom of `target` when it is no `@` or `%` variable but
+/// may hold a list: a scalar, an element, an accessor's answer. Methods that
+/// answer their invocant are looked through.
+// Cost: O(n), n = methods of the chain.
+fn held_list(target: &Expr) -> Option<&Expr> {
+    let held = array_behind(target);
+    let accessor = matches!(
+        held,
+        Expr::MethodCall { name, args, modifier: None, quoted: false, .. }
+            if args.is_empty() && !keeps_containers(name.as_str()) && !takes_values(name.as_str())
+    );
+    let listed = match held {
+        Expr::Contextualizer {
+            kind: ContextKind::List,
+            inner,
+        }
+        | Expr::ZenSlice(inner) => !matches!(inner.peel_parens(), Expr::ArrayVar(_)),
+        _ => false,
+    };
+    (accessor || listed || matches!(held, Expr::Var(_) | Expr::Index { .. })).then_some(held)
+}
+
+/// [`containers_source`] where the program only keeps the list (`$r = LIST`,
+/// `(LIST, 1)`). What a scalar holds is looked at for the methods that list
+/// its elements; an element or an accessor's answer is left alone, so that
+/// reading one costs what it did.
+// Cost: O(n), n = AST nodes of `iterable`.
+pub(super) fn kept_source(iterable: &Expr) -> Option<Expr> {
+    let mut link = iterable.peel_parens();
+    let lists = |method: &str| {
+        takes_values(method) || matches!(method, "list" | "List" | "Seq" | "values")
+    };
+    while let Expr::MethodCall { target, name, .. } = link {
+        if let Some(held) = held_list(target) {
+            if !matches!(held, Expr::Var(_)) || !lists(name.as_str()) {
+                return None;
+            }
+            break;
+        }
+        link = target.peel_parens();
+    }
+    containers_source(iterable)
+}
+
 /// The list `value` stored in the variable `name`, handing out containers:
 /// `$r = @a.map({ $_ })` keeps the elements' containers where an `@` or `%`
 /// variable copies the values. A binding keeps them whatever the sigil.
@@ -176,7 +304,11 @@ pub(super) fn stored_containers(name: &str, bind: bool, value: &Expr) -> Option<
     if !bind && name.starts_with(['@', '%', '&']) {
         return None;
     }
-    containers_source(value)
+    if bind {
+        containers_source(value)
+    } else {
+        kept_source(value)
+    }
 }
 
 /// The subscript `element` with its target rewritten by [`containers_source`].
@@ -219,7 +351,7 @@ fn check_root(expr: &Expr) -> Option<()> {
         {
             check_root(target)
         }
-        _ => None,
+        _ => held_list(expr).map(|_| ()),
     }
 }
 
@@ -332,6 +464,7 @@ fn keeps_containers(method: &str) -> bool {
             | "eager"
             | "cache"
             | "pairs"
+            | "kv"
     )
 }
 

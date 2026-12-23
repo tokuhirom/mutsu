@@ -741,7 +741,7 @@ impl Compiler {
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
-                            .then(|| super::list_item_cells::containers_source(elem))
+                            .then(|| super::list_item_cells::kept_source(elem))
                             .flatten();
                         let elem = cells.as_ref().unwrap_or(elem);
                         if is_root_list && Self::is_nqp_loop_call(elem) {
@@ -885,6 +885,13 @@ impl Compiler {
             // reserved special form handled by the compiler, so lower the call to
             // an ordinary assignment (which binds arg0 as an lvalue and applies
             // type checks). Same for the bind form `infix:<:=>`.
+            // `$x.map({ $_ })` read for the containers `$x` holds.
+            Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
+                if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
+                    self.compile_expr(held);
+                    self.code.emit(OpCode::HeldCells(cells));
+                }
+            }
             Expr::Call { name, args, .. }
                 if args.len() == 2
                     && matches!(name.resolve().as_str(), "infix:<=>" | "infix:<:=>") =>
