@@ -88,6 +88,14 @@ pub(crate) fn note_user_infix_decl(on_core_operands: bool) {
     crate::spec_gate::note_change();
 }
 
+/// Take back `n` counts of `USER_INFIX_DECLS` whose operators turned out to
+/// need an instance of a user class. Every reader asks the count again before
+/// each native run, so a lower one only lets it run.
+#[inline]
+pub(crate) fn retract_user_infix_decls(n: u32) {
+    USER_INFIX_DECLS.fetch_sub(n, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Process-wide, monotonic count of `$CALLER::x := ...` variable-binding
 /// aliases ever created (`Interpreter::var_bindings` inserts). Zero proves
 /// `resolve_binding` is a no-op everywhere, letting the Tier B inline

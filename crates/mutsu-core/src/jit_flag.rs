@@ -61,7 +61,7 @@ fn jit_enabled_from_env() -> bool {
     }
 }
 
-/// Process-wide, monotonic count of the user-declared infix operators that
+/// Process-wide count of the user-declared infix operators that
 /// might take two plain core values (`sub infix:<+>($a, $b)`, an operator an
 /// `EXPORT` hook handed over, a `proto infix:<+>`). A `multi` with a parameter
 /// of a user class is not one of them (`Interpreter::note_infix_decl`). The
@@ -70,8 +70,10 @@ fn jit_enabled_from_env() -> bool {
 /// can only be non-empty after some registration bumped this counter, so
 /// zero proves no override exists anywhere and nonzero conservatively routes
 /// every inline fast path through the helper (which re-checks precisely).
-/// Never decremented — save/restore sites that shrink a set leave the
-/// counter high, which only costs speed, never correctness.
+/// Save/restore sites that shrink a set leave the counter high, which only
+/// costs speed, never correctness; it goes down only for a declaration that
+/// was counted before its parameter types were known
+/// (`Interpreter::settle_infix_decls`).
 pub static USER_INFIX_DECLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The count of every user-declared infix operator, those that take only
