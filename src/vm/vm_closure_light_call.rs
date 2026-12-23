@@ -271,6 +271,14 @@ impl Interpreter {
         args: &[Value],
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
+        // A light frame can't join a `start` task's chain of parkable frames
+        // (`claim_task_root`), so an `await` below it would hold the thread.
+        if !self.async_state.task_park.active.is_empty()
+            && crate::runtime::start_task::frame_can_replay(&data.param_defs, cc)
+            && self.code_reaches_await(cc)
+        {
+            return None;
+        }
         // Per-process latches the slot read and the upvalue read consult by
         // name once set, and the lvalue context a `GetLocal` serves a
         // container for.

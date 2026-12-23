@@ -1,3 +1,4 @@
+use super::proto_method_lookup::ProtoMethodCall;
 use super::*;
 
 impl Interpreter {
@@ -602,8 +603,12 @@ impl Interpreter {
         if let Some(chain) = self.dispatcher_wrap_chain(&cn, method) {
             return Some(self.run_dispatcher_wrap_chain(&cn, method, args, target, &chain));
         }
-        if self.proto_method_is_transparent(&cn, &owner, method, &proto) {
-            return None;
+        match self.proto_method_call(&cn, &owner, method, &proto) {
+            ProtoMethodCall::RunsProto => {}
+            ProtoMethodCall::Transparent => return None,
+            ProtoMethodCall::NoCandidates => {
+                return Some(Err(self.proto_without_candidates(target, &cn, method, args)));
+            }
         }
         // env_dirty substrate (docs/captured-outer-cell-sharing.md §10): a multi
         // candidate dispatched through the proto body's `{*}` runs via the slow

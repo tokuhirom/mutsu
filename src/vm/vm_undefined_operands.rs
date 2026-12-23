@@ -122,6 +122,7 @@ impl Interpreter {
                 ));
             }
         }
+        let (left, right) = (numify_path_operand(left)?, numify_path_operand(right)?);
         if !is_undefined_operand(&left) && !is_undefined_operand(&right) {
             return Ok((
                 self.integer_operand_of_object(op, left)?,
@@ -463,6 +464,9 @@ impl Interpreter {
                 counted =
                     self.try_compiled_method_or_interpret(item.clone(), "Numeric", Vec::new())?;
                 &counted
+            } else if crate::runtime::undefined_numeric::is_io_path(item) {
+                counted = numify_path_operand(item.clone())?;
+                &counted
             } else {
                 item
             };
@@ -470,4 +474,16 @@ impl Interpreter {
         }
         Ok(total)
     }
+}
+
+/// An `IO::Path` is `Cool`: as an operand it is its string, which must spell a
+/// number. Any other value is handed back.
+// Cost: O(1) for another value, else O(n), n = the path's length.
+fn numify_path_operand(value: Value) -> Result<Value, RuntimeError> {
+    if !crate::runtime::undefined_numeric::is_io_path(&value) {
+        return Ok(value);
+    }
+    let text = Value::str(value.to_string_value());
+    crate::runtime::utils::check_str_numeric(&text)?;
+    Ok(text)
 }

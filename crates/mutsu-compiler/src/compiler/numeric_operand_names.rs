@@ -142,6 +142,18 @@ impl Compiler {
         }
     }
 
+    /// [`Self::note_coercion_receiver`] for `Int($x)`: the argument of a call
+    /// of the type `callee` that is about to be emitted.
+    pub(super) fn note_coercer_argument(&mut self, callee: Symbol, args: &[Expr]) {
+        if let [arg] = args
+            && callee
+                .with_str(|n| matches!(n, "Str" | "Stringy" | "Numeric" | "Int" | "Real" | "UInt"))
+        {
+            let name = self.interpolation_part_name(arg.peel_parens());
+            self.code.note_interp_part_names(vec![name]);
+        }
+    }
+
     /// [`Self::note_coercion_receiver`] for the routine call `name(ARG)` about
     /// to be emitted. These are the routines whose candidate reads its argument
     /// as `x.Numeric`, the container kept; `floor` and `log` take it by value.

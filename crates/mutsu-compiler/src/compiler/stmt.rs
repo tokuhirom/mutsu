@@ -1,4 +1,5 @@
 use super::block_imported_vars::ImportedVarSource;
+use super::type_redeclaration::TypeDeclKind;
 use super::*;
 use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
@@ -696,6 +697,11 @@ impl Compiler {
         }
         match expr {
             Expr::IndexAssign { .. } | Expr::MultiDimIndexAssign { .. } => true,
+            // `$obj.attr = ...` answers the attribute's container.
+            Expr::LvalueCall { form, args } => matches!(
+                crate::lvalue_call::classify(form.name(), args),
+                Some(crate::lvalue_call::LvalueCall::AssignMethod(_))
+            ),
             // `$x .= meth` is a scalar assignment too (the parser marks its
             // expansion as a `CompoundAssign`, see `wrap_dot_assign`): the
             // stored Failure of `$x .= pred` stays unthrown, as for `$x = ...`.
@@ -1337,17 +1343,13 @@ impl Compiler {
                         spelled
                     );
                     if !self.constant_vars_current_scope.insert(redecl_key) {
-                        let sym = spelled.trim_start_matches(['$', '@', '%', '&']).to_string();
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("symbol".to_string(), Value::str(sym));
-                        attrs.insert("what".to_string(), Value::str_from("symbol"));
-                        let err = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
-                        let idx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(idx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
+                        self.emit_redeclaration(spelled.trim_start_matches(['$', '@', '%', '&']));
+                        return;
+                    }
+                    if constant.is_some_and(|sigil| sigil.as_str().is_empty())
+                        && !spelled.starts_with(['$', '@', '%', '&'])
+                        && !self.claim_type_name(spelled, TypeDeclKind::Constant)
+                    {
                         return;
                     }
                     self.constant_vars.insert(spelled.clone());
@@ -5385,6 +5387,10 @@ impl Compiler {
                 // but the short `v` only in the declaring block, so they get the
                 // same treatment. The type name of such an enum is a package
                 // symbol and is left alone.
+                let values = variants.iter().map(|(value, _)| value.clone()).collect();
+                if !self.claim_type_name(&name.resolve(), TypeDeclKind::Enum(values)) {
+                    return;
+                }
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
@@ -5400,6 +5406,7 @@ impl Compiler {
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
             Stmt::ClassDecl {
                 name,
+                name_expr,
                 body,
                 is_lexical,
                 marks,
@@ -5463,17 +5470,11 @@ impl Compiler {
                             .qualified_class_names_current_scope
                             .contains(&redeclaration_key);
                     if already_declared && !may_shadow_outer_package_class {
-                        let sym = cname.rsplit("::").next().unwrap_or(&cname).to_string();
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("symbol".to_string(), Value::str(sym));
-                        attrs.insert("what".to_string(), Value::str_from("symbol"));
-                        let err = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
-                        let cidx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(cidx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
+                        self.emit_redeclaration(cname.rsplit("::").next().unwrap_or(&cname));
+                        return;
+                    }
+                    // `class ::(cname) {}` is not named until it runs.
+                    if name_expr.is_none() && !self.claim_type_name(&cname, TypeDeclKind::Class) {
                         return;
                     }
                     self.class_names_current_scope
@@ -5553,8 +5554,16 @@ impl Compiler {
             // role-body-placeholder-mu-supply (#7550).
             Stmt::RoleDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
             Stmt::RoleDecl {
-                name, is_lexical, ..
+                name,
+                is_lexical,
+                body,
+                ..
             } => {
+                if !Self::is_stub_class_body(body)
+                    && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                {
+                    return;
+                }
                 if *is_lexical {
                     self.shadow_constant_with_lexical_type(&name.resolve());
                     self.lexical_types_in_scope.insert(name.resolve());
@@ -5571,6 +5580,8 @@ impl Compiler {
                 // #11078: the role twin of the class arm's env-sync bound.
                 self.note_role_decl_env_sync(idx);
             }
+            Stmt::SubsetDecl { name, decl_id, .. }
+                if !self.claim_type_name(&name.resolve(), TypeDeclKind::Subset(*decl_id)) => {}
             Stmt::SubsetDecl {
                 name,
                 is_my: true,
@@ -5665,6 +5676,11 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
+                // A read-only variable refuses the new value (`temp $x = 3`).
+                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                    let name_idx = self.code.add_constant(Value::str(name.clone()));
+                    self.code.emit(OpCode::CheckReadOnly(name_idx));
+                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).

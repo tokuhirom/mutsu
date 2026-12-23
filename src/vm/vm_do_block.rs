@@ -74,6 +74,10 @@ impl Interpreter {
         // so its exit reads back only what it wrote by name, and saves just the
         // local slots it may have to revert rather than the whole frame (#9170).
         let lexical = isolation == crate::opcode::DoBlockIsolation::Lexical;
+        // The read-only marks of the block's own names end with it: they are by
+        // name, and an outer variable of the same name stays writable.
+        let readonly_guard =
+            lexical.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
         let saved_env = if isolation != crate::opcode::DoBlockIsolation::None {
             let isolate_set = isolate_decl_names(code, isolate_decls_idx, lexical);
             let revert_slots: Vec<(usize, Value)> = if lexical {
@@ -152,6 +156,7 @@ impl Interpreter {
             }
             Err(e) => Err(e),
         };
+        drop(readonly_guard);
         if let Some(saved) = side_base {
             self.routine_stack_side_mut().leave(saved);
         }

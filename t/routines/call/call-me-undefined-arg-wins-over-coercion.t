@@ -43,9 +43,9 @@ plan 5;
 }
 
 {
-    # A type with NO `CALL-ME` still gets the coercion-type-term answer for
-    # an undefined argument -- this branch is not being removed, only gated.
+    # A type with NO `CALL-ME` coerces the argument, and an undefined one that
+    # is not of the type has nothing to coerce.
     my class Bar { }
-    is Bar(my $z).raku, 'Bar(Any)',
-        'a type with no CALL-ME still builds the coercion type term for an undefined arg';
+    throws-like { Bar(my $z) }, X::Coerce::Impossible,
+        'a type with no CALL-ME refuses an undefined argument it cannot coerce';
 }

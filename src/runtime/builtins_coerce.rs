@@ -9,25 +9,12 @@ impl Interpreter {
     /// `Array((1,2), 3).elems` is 2), so the args list is materialized directly.
     /// A lone argument instead coerces like the method form (`List(x)` is
     /// `x.List`), per the single-argument rule.
-    /// A single type-object argument (`Array(Int)`) is a parametric type request
-    /// rather than a value coercion, so it passes through as a `Type(Type)`
-    /// package rendering, mirroring [`Self::builtin_coerce`].
     // Cost: O(n), n = elements of the result (one argument: as its `.List` / `.Array`).
     pub(super) fn builtin_container_coerce(
         &mut self,
         name: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        // `Array(Int)` etc.: a lone type-object argument is a parametric type,
-        // not a value list. Render it like the scalar coercions do.
-        if args.len() == 1
-            && let ValueView::Package(sym) = args[0].view()
-        {
-            return Ok(Value::package(Symbol::intern(&format!(
-                "{name}({})",
-                sym.resolve()
-            ))));
-        }
         // `Seq()` is the coercion type term `Seq(Any)`; a lone argument is its
         // `.Seq`; several arguments are the elements of a fresh Seq.
         if name == "Seq" {
@@ -80,14 +67,6 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(Value::package(crate::sym!("Map(Any)")));
         }
-        if args.len() == 1
-            && let ValueView::Package(sym) = args[0].view()
-        {
-            return Ok(Value::package(Symbol::intern(&format!(
-                "Map({})",
-                sym.resolve()
-            ))));
-        }
         self.try_native_hash_construct(crate::sym!("Map"), &None, args)
     }
 
@@ -101,13 +80,6 @@ impl Interpreter {
             // `Int()` with no args is a coercion type term `Int(Any)`, not a call.
             return Ok(Value::package(Symbol::intern(&format!("{name}(Any)"))));
         };
-        if let Some(source) = match value.view() {
-            ValueView::Package(sym) => Some(sym.resolve()),
-            ValueView::Nil => Some("Any".to_string()),
-            _ => None,
-        } {
-            return Ok(Value::package(Symbol::intern(&format!("{name}({source})"))));
-        }
         if is_buf_coercer(name) {
             // A buffer already of the target type is the coercion's result
             // itself, as for any coercion type (`Blob($utf8)` is `$utf8`).
@@ -116,6 +88,12 @@ impl Interpreter {
             }
             return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(Symbol::intern(name), args));
         }
+        // Several arguments are one List to coerce (`Int(3, 4)` is 2).
+        let value = match args {
+            [_] => value,
+            _ if name == "Uni" => value,
+            _ => Value::array(args.to_vec()),
+        };
         let coerced = match name {
             // `Rat($x)` / `FatRat($x)` / `Complex($x)` delegate to the method
             // form (`$x.Rat` …), which carries the full native coercion logic
@@ -133,24 +111,43 @@ impl Interpreter {
                 if self.type_matches_value(name, &value) {
                     return Ok(value);
                 }
-                return self.call_method_with_values(value, name, vec![]);
+                let result = self.call_method_with_values(value, name, vec![]);
+                return self.settle_native_warning(result);
             }
-            "Str" => self.call_method_with_values(value, "Str", vec![])?,
+            "Str" => {
+                let result = self.call_method_with_values(value, "Str", vec![]);
+                self.settle_native_warning(result)?
+            }
             "Bool" => Value::truth(value.truthy()),
             "Uni" => {
-                // Uni(codepoint) creates a Uni from a single codepoint value
-                let cp = match value.view() {
-                    ValueView::Int(i) => i as u32,
-                    ValueView::Num(f) => f as u32,
-                    _ => value.to_string_value().parse::<u32>().unwrap_or(0),
-                };
-                let text: String = char::from_u32(cp).into_iter().collect();
+                // `Uni(65, 66)`: one codepoint an argument.
+                let text: String = args
+                    .iter()
+                    .filter_map(|arg| {
+                        char::from_u32(match arg.view() {
+                            ValueView::Int(i) => i as u32,
+                            ValueView::Num(f) => f as u32,
+                            _ => arg.to_string_value().parse::<u32>().unwrap_or(0),
+                        })
+                    })
+                    .collect();
                 Value::uni(String::new(), text)
             }
             _ => Value::NIL,
         };
         Ok(coerced)
     }
+}
+
+/// Whether `name` is a core type whose call has an arm of its own in
+/// `call_function_arms`.
+// Cost: O(n), n = name length.
+pub(super) fn is_core_coercer(name: &str) -> bool {
+    matches!(
+        name,
+        "Int" | "Num" | "Str" | "Bool" | "Uni" | "Rat" | "FatRat" | "Complex" | "Real"
+            | "Numeric" | "IO" | "Array" | "List" | "Hash" | "Seq" | "Map"
+    ) || is_buf_coercer(name)
 }
 
 /// Whether calling the type `name` coerces to a buffer: `Buf`, `Blob`, their

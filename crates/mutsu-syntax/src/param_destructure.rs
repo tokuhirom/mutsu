@@ -518,19 +518,11 @@ pub fn rw_sub_params(
     params.into()
 }
 
-/// Append a read-only mark for each plain scalar that `sub_params` binds and
-/// `body` writes: a parameter is assignable only as `is copy`, `is rw`,
+/// Append a read-only mark for each plain scalar that `sub_params` binds: a parameter is assignable only as `is copy`, `is rw`,
 /// `is raw` or sigilless, and an `@`, `%` or `&` parameter holds its own
 /// container.
-///
-/// The mark is by name, and a routine the body calls would find it on its own
-/// outer variable of that name. Only a body with a write to refuse gets one.
-// Cost: O(p * n), p = sub-parameters, nested ones included, n = AST nodes of `body`.
-pub fn mark_readonly_targets(
-    sub_params: &[crate::ast::ParamDef],
-    body: &[Stmt],
-    stmts: &mut Vec<Stmt>,
-) {
+// Cost: O(p), p = sub-parameters, nested ones included.
+pub fn mark_readonly_targets(sub_params: &[crate::ast::ParamDef], stmts: &mut Vec<Stmt>) {
     let mut pending: Vec<&crate::ast::ParamDef> = sub_params.iter().collect();
     while let Some(sub) = pending.pop() {
         if let Some(nested) = &sub.sub_signature {
@@ -543,7 +535,6 @@ pub fn mark_readonly_targets(
                 .traits
                 .iter()
                 .any(|t| t == "rw" || t == "raw" || t == "copy")
-            && crate::ast::scalar_writes::writes_scalar(body, &sub.name)
         {
             stmts.push(Stmt::MarkReadonly(
                 sub.name.clone(),
@@ -598,7 +589,11 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
     if binds_container {
         crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
     } else {
-        decl_stmt(name.clone(), value_expr)
+        let mut decl = decl_stmt(name.clone(), value_expr);
+        if let Stmt::VarDecl { marks, .. } = &mut decl {
+            marks.pointy_readonly = !sub.traits.iter().any(|t| t == "copy");
+        }
+        decl
     }
 }
 
@@ -613,12 +608,10 @@ fn nested_temp_name(target_name: &str, sub_name: &str, position: usize) -> Strin
 /// [`destructure_binds`] for a construct whose parameters the scope passes read
 /// from the lowered statements alone (`given`/`with`): a `|rest` capture is a
 /// fresh sigilless lexical, so it is declared and marked rather than assigned.
-/// `body` is the block the parameters are for.
 // Cost: O(n), n = statements produced plus sub-parameters.
 pub fn destructure_declaring(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
-    body: &[Stmt],
     bind_stmts: &mut Vec<Stmt>,
 ) {
     let from = bind_stmts.len();
@@ -640,5 +633,5 @@ pub fn destructure_declaring(
             );
         }
     }
-    mark_readonly_targets(sub_params, body, bind_stmts);
+    mark_readonly_targets(sub_params, bind_stmts);
 }

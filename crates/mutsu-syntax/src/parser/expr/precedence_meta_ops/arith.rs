@@ -7,7 +7,7 @@ use crate::parser::expr::postfix::{
 };
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult};
-use crate::parser::stmt::assign::parse_meta_compound_assign_op;
+use crate::parser::stmt::assign::{parse_compound_assign_op, parse_meta_compound_assign_op};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -227,6 +227,10 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
                 continue;
             }
         }
+        // `$a RR+= 2` is an assignment.
+        if r.starts_with("RR") && parse_compound_assign_op(r).is_some() {
+            break;
+        }
         if let Some((_, meta, _)) = parse_meta_compound_assign_op(r)
             && meta == "R"
         {
@@ -427,6 +431,10 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 rest = new_rest;
                 continue;
             }
+        }
+        // `$a RR+= 2` is an assignment.
+        if r.starts_with("RR") && parse_compound_assign_op(r).is_some() {
+            break;
         }
         if let Some((_, meta, _)) = parse_meta_compound_assign_op(r)
             && meta == "R"

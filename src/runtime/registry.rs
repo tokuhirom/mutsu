@@ -1391,6 +1391,22 @@ impl Registry {
             })
     }
 
+    /// Whether `owner` itself, not a role it composes, declares the public
+    /// non-multi method `name`.
+    // Cost: O(c), c = candidates in the row.
+    pub(crate) fn declares_only_method_itself(&self, owner: Symbol, name: Symbol) -> bool {
+        self.method_entries
+            .get(&MethodEntryKey { owner, name })
+            .is_some_and(|entry| {
+                entry.user_candidates.iter().any(|m| {
+                    !m.is_multi
+                        && !m.is_private
+                        && m.role_origin.is_none()
+                        && m.original_role.is_none()
+                })
+            })
+    }
+
     /// Whether the proto of `(class_name, method_name)` carries
     /// `is hidden-from-backtrace` (see `MethodEntry::proto_hidden_from_backtrace`).
     // Cost: O(1).

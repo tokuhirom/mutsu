@@ -2194,7 +2194,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // type literal even when a same-named `sub` is declared too: the
         // type wins the bare/parenthesised term, and the sub stays
         // reachable as `&name()` (a `CallOn` of `CodeVar`).
-        if args.is_empty() && call_names_a_type(&name) {
+        if args.is_empty() && call_names_a_type(&name, input) {
             return Ok((
                 rest,
                 Expr::Literal(crate::ast::Literal::package(Symbol::intern(&format!(
@@ -2203,7 +2203,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             ));
         }
         // `Foo(3)` invokes the type `Foo`, whatever routine shares its name.
-        if !args.is_empty() && call_names_a_type(&name) {
+        if !args.is_empty() && call_names_a_type(&name, input) {
             return Ok((
                 rest,
                 Expr::CallOn {
@@ -2686,7 +2686,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         && !crate::parser::stmt::simple::is_imported_function(&name);
     // A type's name is a complete term: a routine sharing it is reachable as
     // `&name` only.
-    if call_names_a_type(&name) {
+    if call_names_a_type(&name, input) {
         return Ok((rest, type_term(name)));
     }
     if !is_unshadowed_keyword(&name)
@@ -3437,12 +3437,35 @@ fn opens_statement(input: &str) -> bool {
 /// reachable as `&name(...)` only. The coercers the compiler spells as routine
 /// calls (`Int(...)`) keep their `Call`; the VM never gives those to a user's
 /// routine.
-// Cost: O(s + log t), s = open scopes, t = core type names.
-fn call_names_a_type(name: &str) -> bool {
+///
+/// A type of the program is one where the unit spells a routine of its name at
+/// all: a `sub` declared further down or an `&name` variable, which no scope
+/// lists here, does not take the call either.
+// Cost: O(s + log t), s = open scopes, t = core type names; O(u) more, u = the
+// unit's length, for the name of a type of the program.
+fn call_names_a_type(name: &str, input: &str) -> bool {
     use crate::parser::stmt::simple::{is_imported_function, is_user_declared_sub};
-    (is_user_declared_sub(name) || is_imported_function(name))
-        && (crate::parser::stmt::simple::is_user_declared_type(name)
-            || crate::core_type_names::contains(name))
+    let of_program = crate::parser::stmt::simple::is_user_declared_type(name);
+    if is_user_declared_sub(name) || is_imported_function(name) {
+        return of_program || crate::core_type_names::contains(name);
+    }
+    of_program && unit_spells_routine(name, input)
+}
+
+/// Whether the text of the unit `input` is a rest of holds `sub name` or
+/// `&name`, `name` without its package.
+// Cost: O(u), u = the unit's length.
+fn unit_spells_routine(name: &str, input: &str) -> bool {
+    let Some((text, _)) = crate::parser::primary::unit_text_at(input) else {
+        return false;
+    };
+    let short = name.rsplit("::").next().unwrap_or(name);
+    text.match_indices(short).any(|(at, _)| {
+        let before = &text[..at];
+        let ends = !text[at + short.len()..]
+            .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':'));
+        ends && (before.ends_with('&') || before.trim_end().ends_with("sub"))
+    })
 }
 
 /// The term a type's name reads as when a routine shares the name

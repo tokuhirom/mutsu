@@ -364,6 +364,8 @@ impl Compiler {
             // constant (e.g. the imaginary unit `i`) inside the body, as `my \x = ...`
             // does, so a bareword read resolves the parameter, not the constant.
             self.compile_closure_body_with_term_param(&params, &wc_param_defs, body, param)
+        } else if pointy_alias_param {
+            self.compile_pointy_body(param, body)
         } else {
             self.compile_closure_body(&params, &wc_param_defs, body)
         };

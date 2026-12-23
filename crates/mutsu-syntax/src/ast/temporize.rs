@@ -63,12 +63,13 @@ pub fn variable_expr(key: &str) -> Expr {
 }
 
 /// The element lvalue `name[index]` / `name<index>` a single-level save names.
-/// A positional (array) subscript is told by the container's sigil, or by an
-/// index that is not a string literal; the parser keeps the index only.
 // Cost: O(n), n = size of the index (it is cloned).
-pub fn element_expr(name: &str, index: &Expr, spelling: super::IndexSpelling) -> Expr {
-    let is_positional =
-        name.starts_with('@') || !matches!(index, Expr::Literal(v) if v.as_str().is_some());
+pub fn element_expr(
+    name: &str,
+    index: &Expr,
+    is_positional: bool,
+    spelling: super::IndexSpelling,
+) -> Expr {
     Expr::Index {
         target: Box::new(variable_expr(name)),
         index: Box::new(index.clone()),
@@ -194,7 +195,16 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
                 None if matches!(target.as_ref(), Expr::MethodCall { .. }) => String::new(),
                 None => return None,
             };
-            if single_level(&element) {
+            // `Stmt::Let` tells a `[...]` from a `{...}` by the sigil, which a
+            // scalar does not say.
+            let keys_a_scalar = !is_positional && matches!(target.as_ref(), Expr::Var(_));
+            if keys_a_scalar && let Assigned::Compound(assignment) = assigned {
+                return Some(Stmt::SyntheticBlock(vec![
+                    save_nested(&name, element, is_temp),
+                    Stmt::Expr(assignment),
+                ]));
+            }
+            if single_level(&element) && !keys_a_scalar {
                 (None, name, Some(index.as_ref().clone()))
             } else {
                 // A deeper subscript or a parenthesised container: the

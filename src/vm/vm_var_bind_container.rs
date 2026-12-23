@@ -62,7 +62,7 @@ impl Interpreter {
             }
             self.check_array_bind_value_type(name, value)?;
         } else {
-            self.check_hash_bind_value_type(name, value)?;
+            self.check_hash_bind_value_type(None, name, value)?;
             if matches!(
                 value.view(),
                 ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)

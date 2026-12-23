@@ -41,9 +41,12 @@
 //! `my $x = do { $x }`) is legal -- it sees the new binding -- so only a
 //! reference at the declaration's own scope depth counts. Dynamic variables
 //! (`my $*X = $*X`) are exempt: rakudo lets that read the fresh `Any`.
+//!
+//! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`).
 
 mod errors;
 mod heredoc;
+mod rebind;
 mod visit;
 
 pub use errors::scope_diagnostic_error;
@@ -62,6 +65,8 @@ struct Scope {
     /// The line each `my`/`state` declaration of this scope is on.
     decl_lines: std::collections::HashMap<String, i64>,
     ref_outer: HashSet<String>,
+    /// Whether each name this scope declares can be the target of `:=`.
+    rebinds: std::collections::HashMap<String, rebind::Rebind>,
 }
 
 impl Scope {
@@ -71,6 +76,7 @@ impl Scope {
             declared: HashSet::new(),
             decl_lines: std::collections::HashMap::new(),
             ref_outer: HashSet::new(),
+            rebinds: std::collections::HashMap::new(),
         }
     }
 }
@@ -82,6 +88,8 @@ pub enum ScopeDiagnostic {
     OuterRedeclaration(String, i64),
     /// `X::Syntax::Variable::Initializer` for `(sigil+name, line)`.
     SelfInitializer(String, i64),
+    /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
+    Rebind(String, rebind::Rebind, i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.
     HeredocHiddenName(String, i64),
     /// `X::Syntax::Heredoc::AmbiguousName` for `(sigil+name, line)`.
@@ -106,6 +114,8 @@ struct Ctx {
     initializing: Vec<Initializing>,
     /// The keys whose own `where` clause is being walked, innermost last.
     declaring_where: Vec<String>,
+    /// Whether the walk is inside the body of a `BEGIN`.
+    in_begin: bool,
     /// The first offense found, if any.
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
@@ -263,6 +273,7 @@ impl UnitScan {
             line: 0,
             initializing: Vec::new(),
             declaring_where: Vec::new(),
+            in_begin: false,
             found: None,
             next_scope_id: 1,
             heredocs: Vec::new(),
@@ -335,6 +346,7 @@ fn split_sigil(name: &str) -> (char, &str) {
 
 /// Walk a declaration; `check_self` arms the self-initializer check.
 fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
+    ctx.note_var_decl(stmt);
     let Stmt::VarDecl {
         anonymous: _,
         name,
