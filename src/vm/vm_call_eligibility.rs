@@ -250,7 +250,7 @@ impl Interpreter {
             && (trust == LightBindTrust::Constraints || self.light_nominal_args_admitted(cf, args))
     }
 
-    /// Method analogue of [`crate::vm::vm_call_eligibility::named_light_call_needs_binder`]:
+    /// Method analogue of [`Self::named_light_call_needs_binder`]:
     /// true when an `@`/`%` *variable* is passed by name into a plain readonly
     /// scalar `$` named param of a method (`method m(:$n) { $n.push }` called as
     /// `$o.m(n => @a)`). Raku binds the same mutable container; the slot-only
@@ -426,14 +426,17 @@ fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast:
                 .is_some_and(|chunks| chunks.default_chunk.is_some()))
 }
 
-/// Whether parameter `i` is a `*%o` the light named-call plan fills.
+/// Whether parameter `i` is a `*@r` or a `*%o` the light named-call plan fills.
 // Cost: O(1).
-fn light_plan_fills_named_slurpy(cf: &CompiledFunction, i: usize) -> bool {
+fn light_plan_fills_slurpy(cf: &CompiledFunction, i: usize) -> bool {
     matches!(
         cf.named_call_plan
             .as_deref()
             .and_then(|plan| plan.params.get(i)),
-        Some(crate::opcode::LightParamBind::NamedSlurpy { .. })
+        Some(
+            crate::opcode::LightParamBind::NamedSlurpy { .. }
+                | crate::opcode::LightParamBind::ArraySlurpy { .. }
+        )
     )
 }
 
@@ -541,9 +544,10 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
         // reach; the general binder does.
         && !cf.param_defs.iter().any(|pd| pd.declares_self_lexical())
         && cf.param_defs.iter().enumerate().all(|(i, pd)| {
-            // A plain `*%o`, whose Hash the light bind fills when the call's
-            // arguments admit it (`light_named_slurpy_args_admitted`).
-            if light_plan_fills_named_slurpy(cf, i) {
+            // A plain `*@r` or `*%o`, whose container the light bind fills when
+            // the call's arguments admit it (`named_light_aggregate_args_admitted`,
+            // `light_named_slurpy_args_admitted`).
+            if light_plan_fills_slurpy(cf, i) {
                 return true;
             }
             // A named default the light plan binds itself: a rename's
@@ -591,6 +595,17 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // such a sub always takes that path.
                 && crate::runtime::Interpreter::attr_twigil_base(&pd.name).is_none();
             if !common {
+                return false;
+            }
+            // The general binder does not enforce a named parameter's type
+            // after a positional slurpy; the light bind would (#23313).
+            if pd.named
+                && pd.type_constraint.is_some()
+                && cf
+                    .named_call_plan
+                    .as_deref()
+                    .is_some_and(|plan| plan.array_slurpy)
+            {
                 return false;
             }
             if pd.named {
@@ -1030,63 +1045,6 @@ pub(super) fn is_plain_scalar_param_name(name: &str) -> bool {
             .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
 }
 
-/// Whether this call of a routine the named light path serves by shape
-/// ([`is_light_call_eligible`]) must take the general binder for its
-/// arguments: a plain `:@x!` / `:%x!` is given a value that is not a container
-/// the light bind may share, a `*%o` would collect a variable's container, or
-/// an `@`/`%` *variable* is passed by name to a plain readonly
-/// scalar `$` *named* param (`sub f(:$n) { $n.push }` called as
-/// `f(n => @a)`). Raku binds the same mutable container; the slot-only
-/// named light-call path binds a copy whose `.push` COW-detaches, so such a
-/// call must take the slow `bind_function_args_values` path (which promotes
-/// the bound value to a shared cell and registers the rw writeback — see the
-/// named branch in binding.rs). The source variable name is encoded
-/// "key=source" in `arg_sources` (`positional_arg_source_name`); a
-/// `$`-scalar source (`:$n` over `my $n = @a`) is excluded (it shares by
-/// reference already, like the positional scalar source).
-pub(super) fn named_light_call_needs_binder(
-    cf: &CompiledFunction,
-    args: &[Value],
-    arg_sources: Option<&[Option<String>]>,
-) -> bool {
-    if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
-        || !super::vm_light_named_slurpy::light_named_slurpy_args_admitted(
-            cf,
-            args,
-            None,
-            arg_sources,
-        )
-    {
-        return true;
-    }
-    let Some(sources) = arg_sources else {
-        return false;
-    };
-    args.iter().enumerate().any(|(i, arg)| {
-        let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
-            return false;
-        };
-        if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
-            || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
-        {
-            return false;
-        }
-        let has_container_source = sources
-            .get(i)
-            .and_then(|s| s.as_ref())
-            .and_then(|enc| enc.split_once('='))
-            .is_some_and(|(_, src)| src.starts_with('@') || src.starts_with('%'));
-        if !has_container_source {
-            return false;
-        }
-        cf.param_defs.iter().any(|pd| {
-            pd.named
-                && named_param_share_match_key(pd) == key.as_str()
-                && is_eligible_named_scalar_share_param(pd)
-        })
-    })
-}
-
 /// The Pair key a named param matches (`:$n` -> "n", `:foo($x)` -> "foo").
 /// Scalar named params are stored sigil-less, so this strips a leading `:`.
 fn named_param_share_match_key(pd: &crate::ast::ParamDef) -> &str {
@@ -1263,5 +1221,65 @@ impl crate::runtime::lexical_state::LexicalState {
         if let Some(prev) = saved {
             self.state_scope_id.set(prev);
         }
+    }
+}
+
+impl Interpreter {
+    /// Whether this call of a routine the named light path serves by shape
+    /// ([`is_light_call_eligible`]) must take the general binder for its
+    /// arguments: a plain `:@x!` / `:%x!` is given a value that is not a
+    /// container the light bind may share, a `*%o` would hold a variable whose
+    /// container did not arrive (`light_named_slurpy_args_admitted`), or an
+    /// `@`/`%` *variable* is passed by name to a plain readonly scalar `$`
+    /// *named* param (`sub f(:$n) { $n.push }` called as `f(n => @a)`). Raku
+    /// binds the same mutable container; the slot-only named light-call path
+    /// binds a copy whose `.push` COW-detaches, so such a call must take the
+    /// slow `bind_function_args_values` path (which promotes the bound value
+    /// to a shared cell and registers the rw writeback -- see the named branch
+    /// in binding.rs). The source variable name is encoded "key=source" in
+    /// `arg_sources` (`positional_arg_source_name`); a `$`-scalar source
+    /// (`:$n` over `my $n = @a`) is excluded (it shares by reference already,
+    /// like the positional scalar source).
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(super) fn named_light_call_needs_binder(
+        &self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        arg_sources: Option<&[Option<String>]>,
+    ) -> bool {
+        if !crate::vm::vm_light_aggregate_params::light_named_aggregates_admitted(cf, args)
+            || !crate::vm::vm_light_aggregate_params::named_light_aggregate_args_admitted(
+                cf, args, None,
+            )
+            || !self.light_named_slurpy_args_admitted(cf, args, None, arg_sources)
+        {
+            return true;
+        }
+        let Some(sources) = arg_sources else {
+            return false;
+        };
+        args.iter().enumerate().any(|(i, arg)| {
+            let ValueView::Pair(key, val) = arg.unwrap_varref().view() else {
+                return false;
+            };
+            if !matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..))
+                || crate::vm::vm_light_aggregate_params::named_container_arg_shared_as_is(val)
+            {
+                return false;
+            }
+            let has_container_source = sources
+                .get(i)
+                .and_then(|s| s.as_ref())
+                .and_then(|enc| enc.split_once('='))
+                .is_some_and(|(_, src)| src.starts_with('@') || src.starts_with('%'));
+            if !has_container_source {
+                return false;
+            }
+            cf.param_defs.iter().any(|pd| {
+                pd.named
+                    && named_param_share_match_key(pd) == key.as_str()
+                    && is_eligible_named_scalar_share_param(pd)
+            })
+        })
     }
 }

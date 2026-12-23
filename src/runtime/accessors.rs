@@ -512,7 +512,7 @@ impl Interpreter {
         let exception = Value::make_instance(crate::sym!("X::TypeCheck::Return"), attrs);
         let mut err = RuntimeError::new(msg);
         err.exception = Some(Box::new(exception));
-        err
+        self.with_complaint(err)
     }
 
 

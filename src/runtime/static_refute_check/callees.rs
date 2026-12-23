@@ -61,6 +61,22 @@ impl<'ast> Survey<'ast> {
     }
 }
 
+impl Interpreter {
+    /// Whether `site` calls a core routine with a number of positionals its
+    /// `proto` cannot take, and nothing the unit declares, imports or runs
+    /// under (an EVAL's surroundings) can be what the name means.
+    // Cost: O(n log b), n = length of the name, b = bytes of the core `proto`
+    // table; plus the lookups of the name when the count is refused.
+    pub(super) fn core_routine_refused(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        crate::builtins::rakudo_protos::proto_arity(site.name)
+            .is_some_and(|arity| !arity.takes(site.args.len()))
+            && !survey.imports
+            && !survey.decls.contains_key(site.name)
+            && self.fn_keys_for_base(site.name).is_empty()
+            && !self.env.contains_key(&format!("&{}", site.name))
+    }
+}
+
 /// Core traits, which leave the signature as written.
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
@@ -133,6 +149,7 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
+            Rules::Core => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)

@@ -46,6 +46,8 @@ pub enum MetaAssignIdentity {
     /// The word infixes `mod` and `div` have no zero-argument candidate: the
     /// call dies with "Too few positionals passed; expected 2 arguments".
     TooFewPositionals,
+    /// `minmax()` is `Inf..-Inf` (`$r minmax= $x`).
+    EmptyMinmax,
     /// `infix:<gcd>()` has no zero-argument meaning.
     NoZeroArgGcd,
     /// `infix:<lcm>()` has none that Rakudo can pick.
@@ -65,29 +67,6 @@ pub enum MetaAssignIdentity {
     EmptySet,
     /// `infix:<(+)>()` and `(.)` are `bag()`.
     EmptyBag,
-}
-
-/// What an undefined left element of `X OP=` / `Z OP=` starts as, for the base
-/// operator spelled `op`; `None` when the operator takes the element itself.
-// Cost: O(1).
-pub fn meta_assign_identity_of(op: &str) -> Option<MetaAssignIdentity> {
-    Some(match op {
-        "+" | "-" | "+|" | "+^" => MetaAssignIdentity::Zero,
-        // `infix:<&&>()` is `True`, which hands back the right side as `1` does.
-        "*" | "**" | "&&" | "and" => MetaAssignIdentity::One,
-        "~" => MetaAssignIdentity::EmptyStr,
-        "/" => MetaAssignIdentity::NoZeroArgDiv,
-        "%" => MetaAssignIdentity::NoZeroArgMod,
-        "div" | "mod" => MetaAssignIdentity::TooFewPositionals,
-        "gcd" => MetaAssignIdentity::NoZeroArgGcd,
-        "lcm" => MetaAssignIdentity::NoZeroArgLcm,
-        "+&" => MetaAssignIdentity::AllBits,
-        "+<" => MetaAssignIdentity::NoZeroArgShiftLeft,
-        "+>" => MetaAssignIdentity::NoZeroArgShiftRight,
-        "%%" => MetaAssignIdentity::NoZeroArgDivisible,
-        "x" => MetaAssignIdentity::NoZeroArgRepeat,
-        _ => return None,
-    })
 }
 
 /// The JIT is the only consumer of this conversion pair: the interpreter
@@ -112,6 +91,7 @@ impl MetaAssignIdentity {
             MetaAssignIdentity::NoZeroArgShiftRight => 12,
             MetaAssignIdentity::NoZeroArgDivisible => 13,
             MetaAssignIdentity::NoZeroArgRepeat => 14,
+            MetaAssignIdentity::EmptyMinmax => 15,
         }
     }
 
@@ -151,6 +131,7 @@ impl MetaAssignIdentity {
             12 => MetaAssignIdentity::NoZeroArgShiftRight,
             13 => MetaAssignIdentity::NoZeroArgDivisible,
             14 => MetaAssignIdentity::NoZeroArgRepeat,
+            15 => MetaAssignIdentity::EmptyMinmax,
             _ => MetaAssignIdentity::Zero,
         }
     }

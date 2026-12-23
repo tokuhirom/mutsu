@@ -471,15 +471,9 @@ impl Interpreter {
                                 } else if base_op == "minmax" {
                                     // [minmax](x) = x..x for scalars,
                                     // or min(x)..max(x) for array/list x.
-                                    let (lo, hi) = minmax_bounds_of_value(&acc);
-                                    acc = match (lo.view(), hi.view()) {
-                                        (ValueView::Int(l), ValueView::Int(h)) => {
-                                            crate::builtins::arith::range::int_range(
-                                                l, h, false, false,
-                                            )
-                                        }
-                                        _ => Value::generic_range(lo, hi, false, false),
-                                    };
+                                    acc = crate::runtime::minmax_bounds::minmax_of(
+                                        std::iter::once(&acc),
+                                    )?;
                                 }
                             }
                             out.push(acc.clone());
@@ -688,14 +682,9 @@ impl Interpreter {
                         "max" if is_undefined_operand(&list[0]) => {
                             Some(Value::num(f64::NEG_INFINITY))
                         }
-                        "minmax" => {
-                            let (lo, hi) = minmax_bounds_of_value(&list[0]);
-                            Some(
-                                crate::runtime::builtins_collection::make_inclusive_range_pub(
-                                    lo, hi,
-                                ),
-                            )
-                        }
+                        "minmax" => Some(crate::runtime::minmax_bounds::minmax_of(
+                            std::iter::once(&list[0]),
+                        )?),
                         "%%" => Some(Value::TRUE),
                         "+|" | "+&" | "+^" => Some(list[0].clone()),
                         "~|" | "~&" | "~^" if !value_is_buf(&list[0]) => {

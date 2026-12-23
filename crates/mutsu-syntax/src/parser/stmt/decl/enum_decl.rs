@@ -153,6 +153,7 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
             is_my: false,
             base_type: None,
             roles: Vec::new(),
+            complaint: None,
             language_version: super::super::simple::current_language_version(),
         },
     ))
@@ -407,11 +408,13 @@ pub(super) fn parse_enum_decl_body_with_type(
     let mut is_export = false;
     let mut export_tags: Vec<String> = Vec::new();
     let mut roles: Vec<String> = Vec::new();
+    let mut complaint = None;
     let rest = parse_enum_trait_clauses(
         rest,
         &mut is_export,
         &mut export_tags,
         &mut roles,
+        &mut complaint,
         &mut spans.order,
     )?;
     let spans = Some(spans);
@@ -472,6 +475,7 @@ pub(super) fn parse_enum_decl_body_with_type(
                         is_my,
                         base_type,
                         roles,
+                        complaint,
                         language_version: super::super::simple::current_language_version(),
                     },
                 ));
@@ -502,6 +506,7 @@ pub(super) fn parse_enum_decl_body_with_type(
             is_my,
             base_type,
             roles,
+            complaint,
             language_version: super::super::simple::current_language_version(),
         },
     ))

@@ -64,6 +64,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::LoadTrue
             | OpCode::LoadFalse
             | OpCode::Dup
+            | OpCode::ReplaceBelow(_)
             | OpCode::Pop
             | OpCode::ListAssignRhs
             | OpCode::MarkPromiseSink

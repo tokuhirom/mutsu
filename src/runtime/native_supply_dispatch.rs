@@ -1334,7 +1334,7 @@ impl Interpreter {
                     if cond_idx < conditions.len() {
                         let cond = &conditions[cond_idx];
                         // Use smartmatch (val ~~ cond) to check if the condition matches
-                        let matched = self.smart_match(&val, cond);
+                        let matched = self.try_smart_match(&val, cond)?;
                         if matched {
                             // Emit the current group and start a new one with this value
                             result.push(Value::array(current_group));
