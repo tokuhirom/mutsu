@@ -193,8 +193,10 @@ fn declaration_value(stmt: &Stmt) -> Option<Expr> {
             Some(Stmt::Expr(list)) => Some(list.clone()),
             _ => None,
         },
-        crate::ast::sequence!(parts) => parts.iter().find_map(read),
-        other => read(other),
+        other => match other {
+            crate::ast::sequence!(parts) => parts.iter().find_map(read),
+            _ => read(other),
+        },
     }
 }
 
