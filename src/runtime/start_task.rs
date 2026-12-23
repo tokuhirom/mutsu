@@ -289,11 +289,12 @@ impl crate::value::promise_wake::TracedWaiter for StartTask {
                 match state {
                     crate::value::ForLoopResumeState::List {
                         items,
+                        live,
                         body_stack,
                         collected,
                         ..
                     } => {
-                        for value in items.iter().chain(body_stack).chain(collected) {
+                        for value in items.iter().chain(live).chain(body_stack).chain(collected) {
                             value.gc_trace(visit);
                         }
                     }

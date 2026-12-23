@@ -43,12 +43,12 @@ pub(super) fn build(index: usize) -> ClassDef {
             },
         // Lock::Async
         22 => ClassDef {
-                parents: vec!["Lock".to_string()],
+                parents: Vec::new(),
                 attributes: Default::default(),
                 native_methods: crate::builtins::method_table::handle_names("Lock::Async")
                     .map(str::to_string)
                     .collect(),
-                mro: sym_mro(&["Lock::Async", "Lock"]),
+                mro: sym_mro(&["Lock::Async"]),
                 attribute_types: HashMap::new(),
                 attribute_smileys: HashMap::new(),
                 attribute_built: HashMap::new(),

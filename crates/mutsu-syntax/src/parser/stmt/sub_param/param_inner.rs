@@ -806,9 +806,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         {
             // True/False in signature position are literal Bool values, not type names.
             // In Raku, `sub f(True)` means "type Bool, smartmatched against True".
-            // Smartmatch against True always succeeds, so the literal check is just
-            // a Bool type constraint. Smartmatch against False always fails, so
-            // sub f(False) would reject all calls (equivalent to an impossible constraint).
+            // Smartmatch against True always succeeds, and against False always
+            // fails, but either makes the candidate narrower than a plain Bool.
             if (tc == "True" || tc == "False")
                 && (r2.starts_with(')')
                     || r2.starts_with(',')
@@ -825,8 +824,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                     ),
                     crate::parser::primary::current_line_number(r2),
                 );
-                let mut p = ParamDef::type_only();
-                p.type_constraint = Some("Bool".to_string());
+                let mut p = ParamDef::bool_literal(tc == "True");
                 p.named = named;
                 p.slurpy = slurpy;
                 return Ok((r2, p));

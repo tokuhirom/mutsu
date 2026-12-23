@@ -58,6 +58,17 @@ impl Interpreter {
             crate::binding_desc::DeclaredConstraint::NativeInt => Some(["int", "int64"]),
             crate::binding_desc::DeclaredConstraint::NativeNum => Some(["num", "num64"]),
             crate::binding_desc::DeclaredConstraint::NativeStr => Some(["str", "str"]),
+            // `$x is copy`, `my Int $x`: the slot's own baked constraint, which
+            // this very value satisfies unchanged. What the cell records is
+            // checked below as for an untyped slot.
+            crate::binding_desc::DeclaredConstraint::NonNative
+                if self
+                    .stack
+                    .last()
+                    .is_some_and(|v| self.native_typed_store_is_identity(code, idx, v)) =>
+            {
+                None
+            }
             _ => return Ok(false),
         };
         if !self

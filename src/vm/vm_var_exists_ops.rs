@@ -246,6 +246,19 @@ impl Interpreter {
             if kind != SubscriptKind::Positional {
                 idx = self.prepare_hash_subscript_index(&target, idx)?;
             }
+            // A value with no keys answers `False` for each key, as an empty
+            // Hash does (`vm_keyless_subscript`).
+            let target = if kind == SubscriptKind::Associative
+                && self.is_keyless_subscript_target(&target, "EXISTS-KEY")
+            {
+                if matches!(idx.view(), ValueView::Whatever) {
+                    let keys = 0..crate::runtime::value_to_list(&target).len() as i64;
+                    idx = Value::array(keys.map(Value::int).collect());
+                }
+                Value::hash(ValueMap::default())
+            } else {
+                target
+            };
             // A nested single-dim slice (`@a[(3, (30, (5,)))]:exists`) preserves
             // its index-tree shape in the result, so it recurses rather than
             // walking a flat pair list. Distinct from a multidim `@a[1;2]` walk.

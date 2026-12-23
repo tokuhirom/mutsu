@@ -318,9 +318,11 @@ pub(super) enum SOp {
     CallAttrCode { at: u16, arity: u8 },
     /// `for ^$n -> $i {`: loop `l` takes the range's end; an empty range
     /// jumps to `end` (`vm_spec_body_loop`).
-    ForStart { l: u8, end: u16 },
+    ForStart { l: u8, end: u16, takes: u8 },
     /// The end of loop `l`'s body: the next iteration from op `body`, or on.
     ForNext { l: u8, body: u16 },
+    /// `last` in loop `l`: on past its `ForNext`.
+    ForLast(u8),
     /// `my T $x = e`'s check of the top value against the constraint of
     /// constant `tc`; `memo` indexes the body's type memos
     /// (`vm_spec_body_typed`).

@@ -1,6 +1,6 @@
 # ADR-18580: Multi sub and operator calls run a keyed call-site plan
 
-- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Accepted (2026-12-22). Conditions: D2 applies only to a winner
+- **Status**: Accepted (2026-11-22, by the maintainer); Amendment 1 Accepted (2026-12-22); Amendment 2 Accepted (tokuhirom, 2026-12-23). Conditions: D2 applies only to a winner
   picked by a keyed program, never to a plain call, and its PR carries the `S06-multi` /
   `S12-subset` roast files, `t/routines/dispatch` and an ecosystem parity table.
 - **Issue**: [#18580](https://github.com/tokuhirom/mutsu/issues/18580) (`bench-multi-dispatch@section`
@@ -293,3 +293,171 @@ runs its chunk (checked by the call counts of `run_trir_routine`): 9,597 -> 7,70
   today's behaviour, so the fix is independent of this amendment.
 - #23050: `nextsame` called from a sub that a multi candidate calls makes the multi call return
   the next candidate's value, where rakudo returns from the sub. Present on main with D6 off.
+
+## Amendment 2: a call of an imported multi family skips the dispatcher funnel (#22600)
+
+- **Status**: Accepted (tokuhirom, 2026-12-23)
+- **Issue**: [#22600](https://github.com/tokuhirom/mutsu/issues/22600)
+
+### A2.1 Context
+
+`use M;` binds a multi family `M` exports to a *dispatcher value*: a code object that captured the
+family's candidates. A call of it does not reach the call-site caches of D3 and Amendment 1. It runs
+`exec_lex_import_call_site` -> `exec_call_on_code_var_op` -> `vm_call_on_value_at` ->
+`call_sub_value_container` -> `call_captured_candidates` -> `call_captured_multi_winner`, the path a
+code object of unknown shape takes.
+
+Measured on `perf/trir-admits-traited-routines` (main of 2026-12-22 plus the exported-sub fix),
+profiling build, callgrind slope over 2,000 calls of `$r = f($i, 1)`, loop included:
+
+| the imported routine | Ir per call |
+| --- | ---: |
+| `only sub onl(Int:D $a, Int:D $b) is export { $a }` | 4,272 |
+| `multi sub mul(Int:D, Int:D) is export` + `multi sub mul(Str:D, Int:D)` | 22,715 |
+| `multi sub mwh(Int:D $a where * >= 0, Int:D)` + `multi sub mwh(Int:D, Int:D)` | 24,102 |
+
+Where the 22.7k goes (inclusive, per call, `mul`):
+
+| part | Ir |
+| --- | ---: |
+| finding the import binding, and asking whether the plain by-name call would do | ~2,900 |
+| `exec_call_on_code_var_op` and `vm_call_on_value_at` around the call (argument vector, sources) | ~1,400 |
+| `call_sub_value_container`: what kind of code object is this, is its family live by name | ~5,000 |
+| `call_captured_candidates`: candidate vector, plan key, program | ~4,000 |
+| `call_captured_multi_winner`: frames, winner admission | ~2,000 |
+| the winner on the light bind | ~4,800 |
+
+All but the last two answer questions whose answers do not change between two calls with the same
+argument types: the binding, the dispatcher's kind, by-name liveness, and the winner.
+
+**What it is worth.** Any program that calls an exported multi in a loop pays it. In Anton's
+Quantile-regression, `chebyshev-t($k, $x, :method)` costs 171.7k Ir per call, of which the funnel is
+~20k; `b-spline-basis` costs several hundred thousand with the same ~20k. So the gain there is a
+single-digit percentage of a call and less of the program; the micro rows roughly halve (A2.3 has
+the prototype's measurements).
+
+### A2.2 Decision
+
+**D9. A table of settled imported calls, which owns nothing.** `imported_multi_cache` maps
+
+- the dispatcher, by the identity of its `SubData`,
+- the running package, the innermost routine's lexical package and the running compilation unit,
+- the argument type keys, named arguments included (`multi_arg_type_keys_with_named`),
+
+to the captured plan the funnel reached (`BareMultiPlan`: the stage program and the deferral chain).
+It is probed in `exec_lex_import_call_site`, as soon as the site's binding is known to be a
+dispatcher value, and not for a call with a `|` argument or in lvalue context.
+
+*Lifetime.* Both the dispatcher and the plan are held **weakly**. An entry therefore never keeps a
+captured environment, or an object with a `DESTROY` in one, alive, and adds no edge for the cycle
+collector to look at: the plan stays owned by `bare_multi_plan_cache` and the dispatcher by the import
+set, as today. An address cannot be reused while a weak handle names it, so comparing it is safe; a
+dead plan answers "miss".
+
+*Size.* The table is a fixed array of 64 entries, indexed by a hash of the dispatcher and the
+argument keys; a new entry replaces what its slot held. Nothing has to be swept: an entry of a dead
+dispatcher or of an earlier generation costs its slot until something else takes it, and at worst 64
+emptied `SubData` allocations wait for that. A `use` inside a routine, a block or an `EVAL`, which can
+make a new dispatcher each time it runs, replaces entries and cannot add to them.
+
+**D10. Only what the funnel settled is recorded.** The funnel records an entry when, and only when,
+it took the captured-candidate walk through a keyed plan and none of its other exits: no by-name
+call, no `proto` with a body, no `.assuming` primer, no core routine, no wrapper, no autothreading,
+no `is rw` candidate, no `add_dispatchee`d candidate. The table has no classification of its own
+that could disagree with the funnel's.
+
+A dispatcher whose keyed call came back unrecorded is noted in a second fixed array of 64 (a weak
+handle and the generations of D11), and its calls skip the argument keys until a generation moves.
+
+**D11. When an entry stands.** It carries the registry generation, the `proto` generation, the subset
+count and the operator-import generation, compared exactly, which cover a new candidate, a `proto`,
+a block's registrations coming and going, and an `EVAL` that declares. The import itself needs no
+tag: the site still looks its binding up, so another import gives another dispatcher. What lives on
+the routine rather than in the registry is asked per call: once anything in the process has been
+wrapped, or had a role composed into a routine, the table is not used at all, and a dispatcher with
+an added dispatchee never is. A `Proxy`, a Junction or a callsite-line marker among the arguments
+declines before the key is looked up, and the funnel runs as today.
+
+**D12. A hit does what `call_captured_multi_winner` does.** Value checks (`where`, subset) run
+through the stage program on every call, once. The deferral frame and the samewith context (over
+the dispatcher value) are always pushed, for D7's reasons, and the declaring package's statics are
+injected as today. The winner runs, in this order, on `multi_trir` (D6, through the entry that
+enters the callee's compilation unit), on the verified positional light bind where
+`call_captured_winner_light` admits it, and otherwise on the general closure call. So a winner with
+named parameters saves the funnel but keeps its present binder: binding it on the named light path
+was measured at -1.2% of a `b-spline-basis` call and dropped, because the body could then read its
+caller's environment by name. A call no candidate accepts goes on to the funnel's own tail (the
+slurpy catch-all, the built-in operator, `X::Multi::NoMatch`) with the verdict in hand, so a `where`
+that said no is not run again.
+
+**D13. Checks.** `MUTSU_IMPORTED_MULTI_CACHE=off` turns the probe off. In a debug build a hit whose
+family reads no value repeats the funnel's decisions (kind, liveness, pick) and asserts the same
+winner and chain; a value-reading family is left out of the assertion because repeating it would run
+user code twice.
+
+### A2.3 Measured on a prototype
+
+Branch `perf/22600-imported-multi-cache`, profiling build, callgrind slope (2,000 -> 6,000 calls; 100 ->
+400 and 50 -> 200 for the last two), loop included, the same binary with
+`MUTSU_IMPORTED_MULTI_CACHE=off` and on:
+
+| | off | on | |
+| --- | ---: | ---: | ---: |
+| `mul($i, 1)`, two positional candidates | 21,831 | 9,862 | -55% |
+| `mwh($i, 1)`, one candidate with a `where` | 24,552 | 12,497 | -49% |
+| `nmd($i, k => 1)`, a required named argument | 47,342 | 34,822 | -26% |
+| `chebyshev-t` (named argument, Quantile) | 173,565 | 159,200 | -8.3% |
+| `b-spline-basis` (named argument, Quantile) | 527,426 | 511,491 | -3.0% |
+
+An earlier draft estimated 6-8k for the first row, 8-10k for the second and -11% for `chebyshev-t`.
+The prototype falls short of all three: the winner's own call (argument copies, frames, statics)
+costs more than was assumed. The `chebyshev-t` wall time (five alternating runs of 20,000 calls) is
+inside the noise of the machine, so no wall-time gain is claimed for Quantile.
+
+What the table costs a call it does not help:
+
+| | off | on | |
+| --- | ---: | ---: | ---: |
+| always a miss: 200 argument classes in rotation, each new to its slot | 27,226 | 28,428 | +1,202 (+4.4%) |
+| never recorded: a family with an `is rw` candidate | 120,183 | 120,352 | +169 (+0.1%) |
+
+The first is the argument keys, computed once by the probe and once more by the funnel, plus the
+recording. It takes more live argument-type tuples than the table has slots. A call site that
+alternates a few types hits.
+
+### A2.4 Consequences and risk
+
+- The risk is a stale entry: calling a candidate the funnel would no longer pick. D10 keeps the
+  recording side honest, D11 names what can change, and D13's assertion runs over the whole `t/` and
+  roast in the debug build. A hole shows as an assertion there, or as a wrong candidate in release
+  for an event no test covers.
+- Tests, each compared with rakudo: an import in a block and the same name outside it; two modules
+  exporting the same family name to two units; a candidate added by `EVAL` between two calls of one
+  site; `.wrap` and `.unwrap` of the import and of one candidate; `callsame`, `nextsame`, `samewith`
+  and `callwith` from the winner; a `where` that counts its runs, matching and not; a Junction and a
+  `Proxy` argument; a module-private helper and operator of the same name as the program's
+  (`t/modules/import-export/imported-routine-typed-tier.t` has the last two families already).
+- On a repeated call, that is on a hit: `callframe`, a dynamic variable through `CALLERS::`, the
+  winner's name in a backtrace, `return`, the `--> Type` check, `X::Multi::NoMatch`. The prototype
+  passes these and rakudo agrees (19 tests).
+- Threads: four threads calling one import while a fifth wraps and unwraps it. The table belongs to
+  one interpreter, so threads do not share it. The prototype ran this 8 times with the right sums and
+  no crash.
+- Lifetime: a unit test that drops a dispatcher with a live entry and finds its environment released,
+  and one that records more dispatchers than there are slots and finds the table no longer. In the
+  prototype, 1,000 `EVAL`s that each `use` the module and call the import twice take the same resident
+  memory with the table on and off (60 -> 65 MB, flat from the 400th on).
+- The existing suites `t/modules/import-export` and `t/routines/dispatch` (937 files) pass on the
+  prototype with the table on and off. A debug build with D13's assertion ran all of `t/` without a mismatch.
+
+### A2.5 Alternatives
+
+- **Bind an imported family by name in the importer.** The call would take D3's path as it is. But
+  two units import different families under one name, which is why ADR-8751 moved imports out of the
+  registry; by-name visibility rules would come back.
+- **Only trim the funnel.** Its steps are 0.3-1k each and none dominates; the last slices of this kind
+  gave 1-3% each.
+- **Hold the dispatcher strongly.** Saves two weak upgrades per hit, but then a dead import's captured
+  environment lives until its slot is reused, and `DESTROY` with it.
+- **Cache per call site instead of per interpreter.** Saves the hash probe (~0.3k) but needs a
+  mutable slot per site shared between threads. It can be added over the same entry later.

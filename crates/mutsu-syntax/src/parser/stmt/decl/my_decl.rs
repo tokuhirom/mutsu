@@ -516,6 +516,7 @@ fn my_decl_hoisting<'a>(
     // Parse variable traits and build the state
     let (rest, mut state) = parse_variable_traits(
         rest,
+        declaration_name_input,
         apply_modifier,
         is_state,
         is_our,
@@ -568,6 +569,7 @@ fn my_decl_hoisting<'a>(
 #[allow(clippy::too_many_arguments)]
 fn parse_variable_traits<'a>(
     input: &'a str,
+    declared: &str,
     apply_modifier: bool,
     is_state: bool,
     is_our: bool,
@@ -605,6 +607,9 @@ fn parse_variable_traits<'a>(
                 return Err(PError::fatal(
                     "X::Comp::Trait::Unknown: Unknown variable trait 'is readonly'".to_string(),
                 ));
+            }
+            if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {
+                super::duplicate_trait::warn("default", declared);
             }
             let is_builtin = is_supported_variable_trait(&trait_name);
             if is_hash && (trait_name == "Mix" || trait_name == "MixHash") {
@@ -891,6 +896,9 @@ fn parse_variable_traits<'a>(
             // Captured before whitespace is skipped, same adjacency rule as
             // in the first `is`-trait loop above.
             let r2_immediate = r2;
+            if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {
+                super::duplicate_trait::warn("default", declared);
+            }
             let is_builtin = is_supported_variable_trait(&trait_name);
             let include_in_traits = !is_builtin || trait_name == "default";
             let (r2, _) = ws(r2)?;

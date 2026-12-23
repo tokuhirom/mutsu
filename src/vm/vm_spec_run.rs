@@ -105,6 +105,7 @@ impl Interpreter {
             || plan.container_params
             || plan.named_slurpy
             || plan.where_guard.is_some()
+            || plan.per_call_args
             || plan.attr_defaults != (false, false)
         {
             return None;

@@ -154,17 +154,29 @@ pub(crate) fn lean_frame_eligible_with(
         && (shapes != LeanShapes::PhaseStep
             || interp.types.attr_default_classes(owner_name, receiver.as_str()) == (false, false))
         && def.param_defs.iter().enumerate().all(|(idx, pd)| {
-            (lean_param_ok_where(pd, shapes == LeanShapes::GuardedMethod)
+            (lean_param_ok_where(
+                pd,
+                shapes == LeanShapes::GuardedMethod,
+                shapes != LeanShapes::PhaseStep,
+            )
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
                 || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
-                    // that nothing in scope renames.
+                    // that nothing in scope renames, with or without `:D`. A
+                    // method call also takes a subset that is one integer
+                    // comparison (`UInt`): `lean_args_ok` answers it for a
+                    // plain `Int` argument on every call
+                    // (`MethodCallPlan::per_call_args`).
+                    let class = tc.strip_suffix(":D").unwrap_or(tc);
                     matches!(
                         interp.resolved_param_constraint_cow(pd, tc),
                         std::borrow::Cow::Borrowed(_)
-                    ) && (lean_type_ok(tc) || interp.types.is_lean_nominal_class(tc))
+                    ) && (lean_type_ok(tc)
+                        || interp.types.is_lean_nominal_class(class)
+                        || (shapes != LeanShapes::PhaseStep
+                            && interp.int_compare_subset(class).is_some()))
                 })
         })
 }
@@ -274,11 +286,20 @@ impl Interpreter {
                 // A user class (admitted by `lean_frame_eligible`): an instance
                 // of exactly that class, or its type object (a nominal type
                 // with no smiley accepts it, and binds it as it is), passes.
+                // With `:D` only the instance does. A plain `Int` is no
+                // instance: the constraint is then a subset of one integer
+                // comparison, checked here, or a class it fails.
                 // Anything else -- a subclass instance, a junction -- goes to
                 // the general binder, which decides it in full.
                 Some(tc) => match a.as_instance() {
-                    Some(instance) => instance.class_name.as_str() == tc,
-                    None => matches!(a.view(), ValueView::Package(p) if p.as_str() == tc),
+                    Some(instance) => {
+                        instance.class_name.as_str() == tc.strip_suffix(":D").unwrap_or(tc)
+                    }
+                    None => match a.view() {
+                        ValueView::Package(p) => p.as_str() == tc,
+                        ValueView::Int(_) => self.type_matches_value(tc, a),
+                        _ => false,
+                    },
                 },
             }
         })

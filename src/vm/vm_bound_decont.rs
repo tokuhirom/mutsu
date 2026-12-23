@@ -114,6 +114,13 @@ impl Interpreter {
     // `MAX_BINDING_CHAIN`).
     pub(crate) fn binding_reads_bound_decont(holder: &Value) -> bool {
         const MAX_BINDING_CHAIN: usize = 64;
+        // An `IterationBuffer` is not iterable: it stays one item.
+        if holder.is_iteration_buffer_view() {
+            return false;
+        }
+        if holder.is_container_ref() && holder.deref_container().is_iteration_buffer_view() {
+            return false;
+        }
         let mut word = holder.clone();
         for _ in 0..MAX_BINDING_CHAIN {
             if word.is_bound_decont_holder() {
@@ -171,12 +178,16 @@ pub(super) fn name_takes_bound_decont_holder(name: &str) -> bool {
 }
 
 /// Whether a slot-authoritative local holds an aggregate without a Scalar
-/// around it: an unitemized Array/Hash, or an alias cell over one.
+/// around it: an unitemized Array/Hash, or an alias cell over one, or the
+/// Seq a topic is (`given @b.map(...) { my @a = $_ }`; a `$` store makes it an
+/// item).
 // Cost: O(1).
 fn unitemized_aggregate_holder(holder: &Value) -> bool {
     match holder.view() {
         ValueView::Array(_, kind) => !kind.is_itemized(),
         ValueView::Hash(_) => !holder.hash_is_itemized(),
+        ValueView::Seq(_) => !holder.is_item_seq(),
+        ValueView::LazyList(list) => !list.is_itemized(),
         ValueView::ContainerRef(cell) => {
             let inner = cell.load();
             match inner.view() {
@@ -185,6 +196,11 @@ fn unitemized_aggregate_holder(holder: &Value) -> bool {
                 }
                 ValueView::Hash(_) => {
                     !holder.container_ref_is_itemized() && !inner.hash_is_itemized()
+                }
+                // The cell a block captured the topic in.
+                ValueView::Seq(_) => !holder.container_ref_is_itemized() && !inner.is_item_seq(),
+                ValueView::LazyList(list) => {
+                    !holder.container_ref_is_itemized() && !list.is_itemized()
                 }
                 _ => false,
             }

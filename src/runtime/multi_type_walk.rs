@@ -20,6 +20,9 @@ pub(crate) struct WalkOwner {
     /// The package a bare user type name in the signature is resolved from:
     /// the package that declared the candidate.
     pub(crate) package: Symbol,
+    /// The class a method candidate belongs to, whose role type parameters
+    /// (`method m(T $x)` in `role R[::T]`) the signature may name.
+    pub(crate) class: Option<Symbol>,
 }
 
 impl Interpreter {
@@ -305,10 +308,21 @@ impl Interpreter {
                 let effective = self.effective_dispatch_constraint(constraint, Some(&arg));
                 let nominal =
                     self.dispatch_nominal_base(crate::runtime::dispatch::constraint_base_name(effective), Some(&arg));
-                let base = self.resolve_signature_type_name(nominal.as_ref(), owner.package);
+                let base = match self.role_type_parameter(nominal.as_ref(), owner.class) {
+                    Some(bound) => bound,
+                    None => self.resolve_signature_type_name(nominal.as_ref(), owner.package),
+                };
                 if slot <= PROFILE_LEN {
                     slot_nominal = Some(Symbol::intern(&base));
-                    slot_declared = slot_nominal;
+                    let (declared, value_refined) = self.declared_type_of(&base);
+                    slot_declared = Some(declared);
+                    if value_refined {
+                        slot_nominal = slot_declared;
+                        slot_refined = true;
+                    }
+                    if declared.with_str(|ty| ty.contains('[')) {
+                        profile.mark_parametric();
+                    }
                     // The distance below is the bare name's; the declared type
                     // keeps its arguments, which is what tells `Array[Int]`
                     // from `Array`.
@@ -316,6 +330,13 @@ impl Interpreter {
                         && nominal.as_ref() == crate::runtime::dispatch::constraint_base_name(effective)
                     {
                         slot_declared = Some(Symbol::intern(&format!("{base}{type_args}")));
+                        profile.mark_parametric();
+                    }
+                    // `Int @a` constrains the elements: the parameter's own
+                    // type is `Positional[Int]`.
+                    if let Some(role) = sigil_role(&pd.name) {
+                        let element = slot_declared.map_or(&*base, |ty| ty.as_str());
+                        slot_declared = Some(Symbol::intern(&format!("{role}[{element}]")));
                         profile.mark_parametric();
                     }
                 }
@@ -431,6 +452,55 @@ impl Interpreter {
         })
     }
 
+    /// The type a role's type parameter `name` stands for in `class`.
+    // Cost: O(1), plus O(r) for a class with role parameters, r = how many.
+    fn role_type_parameter(&self, name: &str, class: Option<Symbol>) -> Option<String> {
+        if crate::runtime::utils::is_known_type_constraint(name) {
+            return None;
+        }
+        let registry = self.types.registry();
+        let bound = registry
+            .class_role_param_bindings
+            .get(class?.as_str())?
+            .get(name)?;
+        match bound.view() {
+            ValueView::Package(bound) => Some(bound.resolve().to_string()),
+            _ => None,
+        }
+    }
+
+    /// The type the resolved constraint name `base` declares, and whether it
+    /// also requires one certain value. A value constant (`multi f(Inf)`,
+    /// `constant G = ...; multi f(G)`, an enum value) is its value's type
+    /// refined by an equality check, as a literal parameter is; a `constant`
+    /// or an import alias of a type is that type, and `blob8` is
+    /// `Blob[uint8]`.
+    // Cost: O(1) expected, one term lookup for a name that is no core type.
+    fn declared_type_of(&self, base: &str) -> (Symbol, bool) {
+        if matches!(base, "Inf" | "NaN") {
+            return (crate::sym!("Num"), true);
+        }
+        let catalogued = super::dispatch_candidates::catalog_buf_type_name(base);
+        if catalogued != base || crate::runtime::utils::is_known_type_constraint(base) {
+            return (Symbol::intern(catalogued), false);
+        }
+        let Some(bound) = self.type_name_binding(base) else {
+            return (Symbol::intern(base), false);
+        };
+        match bound.view() {
+            ValueView::Package(name) => (name, false),
+            // `constant S = Str but R` is a type of its own.
+            ValueView::Mixin(inner, mixins)
+                if let ValueView::Package(inner) = inner.view() =>
+            {
+                (composed_type_name(inner, mixins), false)
+            }
+            ValueView::Enum { enum_type, .. } => (enum_type, true),
+            ValueView::Instance { class_name, .. } => (class_name, true),
+            _ => (Symbol::intern(super::value_type_name(&bound)), true),
+        }
+    }
+
     /// A bare user type name in a candidate's signature names the type
     /// visible from the package that DECLARED it (`my role ContentX` inside
     /// `role XML::Class` registers as `XML::Class::ContentX`); measuring the
@@ -523,6 +593,38 @@ impl Interpreter {
     }
 }
 
+/// Separates the parts of a [`composed_type_name`].
+const PART: char = '\u{1}';
+
+/// The name candidates are compared by for the type `inner but R1 but R2`: the
+/// scope that can read the constant it is bound to is gone by then, so it
+/// spells its parts.
+// Cost: O(n), n = bytes of the names.
+fn composed_type_name(inner: Symbol, mixins: &crate::value::MixinOverrides) -> Symbol {
+    let mut roles: Vec<&str> = mixins
+        .keys()
+        .filter_map(|key| key.as_str().strip_prefix(crate::meta_ns::MetaNs::Role.prefix()))
+        .collect();
+    roles.sort_unstable();
+    let mut name = inner.resolve().to_string();
+    for role in roles {
+        name.push(PART);
+        name.push_str(role);
+    }
+    Symbol::intern(&name)
+}
+
+/// The base type and the roles of a [`composed_type_name`].
+// Cost: O(n), n = bytes of `name`.
+pub(super) fn composed_type_parts(name: Symbol) -> Option<(Symbol, Vec<Symbol>)> {
+    name.with_str(|name| {
+        let mut parts = name.split(PART).map(Symbol::intern);
+        let base = parts.next()?;
+        let roles: Vec<Symbol> = parts.collect();
+        (!roles.is_empty()).then_some((base, roles))
+    })
+}
+
 /// `value_type_name(Nil)` reports "Any", so a `Nil` argument needs its own
 /// MRO: a `(Nil)` candidate must out-narrow e.g. `(Str() $s)` for a
 /// literal Nil argument (URI's `authority(Nil)`).
@@ -535,4 +637,16 @@ fn nil_type_distance(constraint: &str) -> usize {
         .iter()
         .position(|&ancestor| ancestor == base)
         .unwrap_or(UNRELATED_DISTANCE)
+}
+
+/// The role an `@`, `%` or `&` parameter requires of its argument, by the
+/// parameter's name.
+// Cost: O(1).
+fn sigil_role(name: &str) -> Option<&'static str> {
+    match name.as_bytes().first()? {
+        b'@' => Some("Positional"),
+        b'%' => Some("Associative"),
+        b'&' => Some("Callable"),
+        _ => None,
+    }
 }

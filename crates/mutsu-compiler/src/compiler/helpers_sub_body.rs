@@ -841,6 +841,7 @@ impl Compiler {
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
             light_signature_cache: std::sync::OnceLock::new(),
+            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };
@@ -1309,13 +1310,6 @@ impl Compiler {
                         {
                             continue;
                         }
-                        // The block is a literal re-cloned on every call of this
-                        // routine, so its own `state` restarts per call — the
-                        // statement-position `Stmt::Block` arm gets that from its
-                        // own `OpCode::ResetStateLocals`, and flattening it here
-                        // must not lose it (`sub f { { state $c = 0; say $c++ } }`
-                        // says `0` every call).
-                        let state_reset = sub_compiler.emit_nested_block_state_reset(stmts);
                         // A tail block carrying ENTER/LEAVE/KEEP/UNDO/PRE/POST must
                         // run them through a real `BlockScope`; inlining drops the
                         // phasers entirely. Same rule as the mainline tail-block site
@@ -1326,7 +1320,6 @@ impl Compiler {
                         } else {
                             sub_compiler.compile_tail_block_inline(stmts);
                         }
-                        sub_compiler.patch_nested_block_state_reset(state_reset);
                         continue;
                     }
                     crate::ast::sequence!(stmts) => {

@@ -20,6 +20,7 @@ pub(super) type ElementTraits = (Option<ParamTrait>, Option<crate::ast::Expr>);
 /// `is default(EXPR)` value.
 pub(super) fn parse_element_traits<'a>(
     input: &'a str,
+    declared: &str,
     name: &str,
 ) -> Result<(&'a str, ElementTraits), PError> {
     let mut r = input;
@@ -38,7 +39,9 @@ pub(super) fn parse_element_traits<'a>(
             let (after, value) = crate::parser::expr::expression(after)?;
             let (after, _) = ws(after)?;
             let (after, _) = parse_char(after, ')')?;
-            container_default = Some(value);
+            if container_default.replace(value).is_some() {
+                super::super::duplicate_trait::warn("default", declared);
+            }
             r = ws(after)?.0;
             continue;
         }

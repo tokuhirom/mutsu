@@ -400,6 +400,7 @@ impl crate::runtime::type_state::TypeState {
             && plan.kernel_body.is_some()
             // A guarded plan replays only past its guard.
             && plan.where_guard.is_none()
+            && !plan.per_call_args
             && plan.lean
             && !plan.private
             && !plan.container_params

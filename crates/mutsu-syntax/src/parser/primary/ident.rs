@@ -21,6 +21,30 @@ pub(super) fn identifier_or_call(
 ) -> crate::parser::parse_result::PResult<'_, crate::ast::Expr> {
     identifier_call::identifier_or_call(input)
         .map(|(rest, expr)| (rest, crate::ast::Expr::source_identifier(expr, input)))
+        .map(|(rest, expr)| (rest, keep_written_call_name(expr, input)))
+}
+/// A call `expr` of an extended name read at `input`, remembering the name's
+/// colonpairs as written when a parenthesized one made the canonical name
+/// (`a:x(3)` calls `a:x<3>`), for a parse that keeps spellings.
+// Cost: O(1) unless the parse keeps spellings and the name is extended, then
+// O(n), n = the name's length, plus the lookup of the declared name.
+fn keep_written_call_name(expr: crate::ast::Expr, input: &str) -> crate::ast::Expr {
+    use crate::ast::{Expr, spelled};
+    let (Expr::Call { name, .. } | Expr::UserRoutineCall { name, .. }) = &expr else {
+        return expr;
+    };
+    if !spelled::kept() || !name.as_str().contains(':') {
+        return expr;
+    }
+    let written = crate::parser::stmt::ident_pub(input)
+        .ok()
+        .and_then(|(rest, base)| crate::parser::stmt::declared_paren_name(&base, input, rest))
+        .filter(|(_, canonical)| name.as_str() == canonical)
+        .map(|(after, _)| Box::from(&input[..input.len() - after.len()]));
+    match written {
+        Some(written) => Expr::spelled(expr, || spelled::Spelling::CallName(written)),
+        None => expr,
+    }
 }
 pub use identifier_call::slipped_control_stmt;
 pub use identifier_call::sub_after_keyword;

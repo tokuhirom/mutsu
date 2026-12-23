@@ -96,6 +96,7 @@ impl Interpreter {
                 }
                 crate::value::ForLoopResumeState::List {
                     items,
+                    live,
                     next_index,
                     container_binding,
                     resume_body_ip,
@@ -115,15 +116,12 @@ impl Interpreter {
                             crate::vm::vm_run_loop::resume_code_fp(code),
                         )
                     });
-                    let _ = self.exec_for_loop_body(
+                    self.exec_resumed_list_loop(
                         code,
                         spec,
-                        &items,
-                        None,
-                        body_start,
-                        loop_end,
+                        (&items, live, next_index),
+                        (body_start, loop_end),
                         compiled_fns,
-                        next_index,
                     )?;
                     *ip = loop_end;
                     return Ok(());

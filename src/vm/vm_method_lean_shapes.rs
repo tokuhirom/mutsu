@@ -68,8 +68,16 @@ pub(super) fn plain_class_name(tc: &str) -> bool {
 /// (`vm_method_call_plan_where`), as the multi dispatch does before the full
 /// binder trusts it. A regex match keeps the full binder: its `$/` is the
 /// body's.
+///
+/// With `fills`, an optional parameter whose omitted value is a constant
+/// (`$k = 2`, `$k?`) is admitted: the plan supplies that value
+/// (`MethodCallPlan::fills`).
 // Cost: O(1).
-pub(super) fn lean_param_ok_where(pd: &crate::ast::ParamDef, where_trusted: bool) -> bool {
+pub(super) fn lean_param_ok_where(
+    pd: &crate::ast::ParamDef,
+    where_trusted: bool,
+    fills: bool,
+) -> bool {
     if pd.is_invocant {
         return pd.implicit_invocant
             && pd.type_constraint.is_none()
@@ -96,14 +104,13 @@ pub(super) fn lean_param_ok_where(pd: &crate::ast::ParamDef, where_trusted: bool
         && !pd.double_slurpy
         && !pd.sigilless
         && !pd.onearg
-        && !pd.optional_marker
         && !pd.does_target
         && !pd.block_param
-        && pd.default.is_none()
-        && pd
-            .type_constraint
-            .as_deref()
-            .is_none_or(|tc| lean_type_ok(tc) || plain_class_name(tc))
+        && ((!pd.optional_marker && pd.default.is_none())
+            || (fills && CompiledFunction::const_fill_for_param(pd).is_some()))
+        && pd.type_constraint.as_deref().is_none_or(|tc| {
+            lean_type_ok(tc) || plain_class_name(tc.strip_suffix(":D").unwrap_or(tc))
+        })
         && !pd.is_type_only()
         && pd.type_capture.is_none()
         && pd.literal_value.is_none()
@@ -206,4 +213,21 @@ pub(super) fn lean_plain_named_ok(
             Some(plan) => pd.default.is_none() || plan.fill.is_some(),
             None => pd.default.is_none() && pd.type_constraint.is_none(),
         }
+}
+
+/// The values the omitted trailing positional parameters of `def` bind in a
+/// call with these arguments, in parameter order: a function of the argument
+/// count, which a plan's key fixes. `None` when one has no constant value.
+// Cost: O(a + p), a = arguments, p = parameters.
+pub(super) fn omitted_positional_fills(
+    def: &crate::runtime::MethodDef,
+    args: &[Value],
+) -> Option<Box<[Value]>> {
+    let given = args.iter().filter(|a| !a.is_string_pair_value()).count();
+    def.param_defs
+        .iter()
+        .filter(|pd| !pd.is_invocant && !pd.named && !pd.is_variadic())
+        .skip(given)
+        .map(CompiledFunction::const_fill_for_param)
+        .collect()
 }

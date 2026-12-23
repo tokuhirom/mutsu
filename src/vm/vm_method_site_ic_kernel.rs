@@ -155,8 +155,9 @@ impl Interpreter {
     ) -> Option<(&'p super::vm_method_kernel::MethodKernel, &'p CompiledCode)> {
         // A guarded plan (`vm_method_call_plan_where`) is replayed only past
         // its guard, which a caller running the kernel on the type keys alone
-        // (a loop or JIT arm) does not ask.
-        if plan.where_guard.is_some() {
+        // (a loop or JIT arm) does not ask; nor does it do a plan's per-call
+        // work on the arguments.
+        if plan.where_guard.is_some() || plan.per_call_args {
             return None;
         }
         Self::method_site_ic_kernel_of_any(arity, arg_keys, plan)
@@ -266,7 +267,7 @@ impl Interpreter {
         {
             return None;
         }
-        self.try_method_kernel(kernel, body, target, args)
+        self.try_method_kernel(kernel, body, target, &plan.filled_args(args))
     }
 }
 

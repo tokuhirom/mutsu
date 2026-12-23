@@ -124,7 +124,10 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
             // follows, this is "Two terms in a row" (X::Syntax::Confused),
             // e.g. `["a" "b"]`.
             if expression(r).is_ok() {
-                return Err(two_terms_confused());
+                return Err(PError::fatal_at(
+                    "Confused. Two terms in a row".to_string(),
+                    r,
+                ));
             }
             // We have parsed a valid array composer but cannot find the
             // closing `]` (e.g. `[1,2` at end of input): X::Comp::FailGoal.
@@ -211,27 +214,6 @@ pub fn finalize_array_sections(
         crate::rakuast::sections::lower_array_sections(sections, Vec::new(), true, trailing_comma),
         || crate::ast::spelled::Spelling::ArraySections(source),
     )
-}
-
-/// Build a fatal `X::Syntax::Confused` parse error with reason
-/// "Two terms in a row".
-fn two_terms_confused() -> PError {
-    let reason = "Two terms in a row";
-    let message = format!("Confused: {}", reason);
-    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-    attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(message.clone()),
-    );
-    attrs.insert(
-        "reason",
-        crate::ast::compile_error::ErrAttr::str(reason.to_string()),
-    );
-    let exception = crate::ast::compile_error::CompileError::make_instance(
-        Symbol::intern("X::Syntax::Confused"),
-        attrs,
-    );
-    PError::fatal_with_exception(message, Box::new(exception))
 }
 
 /// Build a fatal `X::Comp::FailGoal` parse error for an unterminated array
