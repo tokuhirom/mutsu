@@ -73,7 +73,14 @@ impl Interpreter {
             _ => self.tag_container_metadata(current, info),
         };
         match slot {
-            Some(slot) => self.locals[slot] = tagged,
+            Some(slot) => {
+                // The store of an `our` declaration, whose slot only stands
+                // for the package variable, asks the binding by name.
+                if !code.declares_slot(slot) {
+                    self.set_env_with_main_alias(name, tagged.clone());
+                }
+                self.locals[slot] = tagged;
+            }
             None => self.set_env_with_main_alias(name, tagged),
         }
     }

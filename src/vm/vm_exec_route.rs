@@ -358,6 +358,7 @@ impl Interpreter {
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
             OpCode::AssignTargets { .. }
             | OpCode::AssignThroughTargets(..)
+            | OpCode::CheckCodeVarValue { .. }
             | OpCode::CheckPhaserEnd
             | OpCode::CheckPhaserStart { .. }
             | OpCode::ClearPackageStub { .. }

@@ -138,6 +138,97 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// Whether every named attributive parameter of `def` (declared by
+    /// `owner`) gets, from `args` or its default, a value the fast binders may
+    /// store as it is: its type fits the attribute and it holds no `Nil` to
+    /// replace. The general binder converts or refuses any other
+    /// (`Interpreter::attributive_param_value`).
+    // Cost: O(p * a + e), p = attributive parameters, a = arguments,
+    // e = elements of the `@`/`%` arguments.
+    pub(crate) fn attributive_args_fit(
+        &mut self,
+        owner: Symbol,
+        def: &crate::runtime::MethodDef,
+        args: &[Value],
+        cell: &crate::value::InstanceAttrs,
+    ) -> bool {
+        for (idx, pd) in def.param_defs.iter().enumerate() {
+            if pd.is_invocant || !pd.named {
+                continue;
+            }
+            let Some((bare, is_private)) = crate::value::attr_twigil_base(&pd.name) else {
+                continue;
+            };
+            let sigil = crate::value::attr_twigil_sigil(&pd.name).unwrap_or('$');
+            // The fast binders leave out an element default (`is default`).
+            if matches!(sigil, '@' | '%')
+                && self
+                    .class_attribute_default_with_role_fallback(owner.as_str(), bare)
+                    .is_some()
+            {
+                return false;
+            }
+            let supplied = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
+            let omitted = supplied.is_none();
+            let value = match supplied {
+                Some(value) => value.deref_container(),
+                // An omitted `@`/`%`/`&` parameter resets its attribute.
+                None if sigil != '$' => continue,
+                None => match def.named_fast(idx).and_then(|plan| plan.fill.clone()) {
+                    Some(default) => default,
+                    None => crate::runtime::types::missing_optional_param_value(pd),
+                },
+            };
+            // The fast binders leave a computed default to the method body,
+            // which does not check it.
+            let computed = omitted
+                && pd.default.is_some()
+                && def.named_fast(idx).is_none_or(|plan| plan.fill.is_none());
+            let kind = {
+                let map = cell.as_map();
+                let (_, slot) =
+                    attributive_param_key(owner, def, idx, (is_private, sigil), &map, None);
+                slot.and_then(|slot| Some(map.layout()?.store_kind(slot)))
+            };
+            let fits = match (sigil, kind) {
+                _ if computed && !matches!(kind, Some(AttrStoreKind::Untyped)) => false,
+                ('&', _) => true,
+                ('@', Some(AttrStoreKind::PlainArray)) => match value.view() {
+                    ValueView::Array(items, _) => !items.iter().any(holds_nil),
+                    _ => false,
+                },
+                ('%', Some(AttrStoreKind::PlainHash)) => match value.view() {
+                    ValueView::Hash(map) => {
+                        map.value_type.is_none()
+                            && map.key_type.is_none()
+                            && !map.values().any(holds_nil)
+                    }
+                    _ => false,
+                },
+                ('@' | '%', _) => false,
+                // The fast binders reset the attribute themselves.
+                _ if value.is_nil() => true,
+                (_, Some(AttrStoreKind::Nominal)) => self
+                    .get_attr_type_constraint(owner.as_str(), bare)
+                    .is_some_and(|tc| self.type_matches_value(&tc, &value)),
+                (_, Some(kind)) => kind.accepts(&value),
+                (_, None) => false,
+            };
+            if !fits {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether an element's container holds `Nil`.
+// Cost: O(1).
+fn holds_nil(item: &Value) -> bool {
+    item.with_deref(Value::is_nil)
+}
+
 /// The [`AttrSlotHint`] for `def`'s attributive parameters, declared by
 /// `owner`, on instances of `map`'s layout; `None` when `map` has no
 /// layout. Built once per phase step and class.
