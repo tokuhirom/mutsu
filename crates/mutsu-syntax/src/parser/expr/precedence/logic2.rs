@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if input.starts_with("not")
@@ -103,7 +104,10 @@ pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = and_and_expr_mode(input, mode)?;
     let mut last_list_assoc_op: Option<LogicalOp> = None;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -121,6 +125,16 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &|s| and_and_expr_mode(s, mode),
             )?
         {
+            rest = new_rest;
+            continue;
+        }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::TightOr,
+            &|s| tight_operand(s, mode, and_and_expr_mode),
+        )? {
             rest = new_rest;
             continue;
         }
@@ -232,10 +246,28 @@ fn followed_by_fat_arrow(rest: &str) -> bool {
     trimmed.starts_with("=>") && !trimmed.starts_with("==>")
 }
 
+/// The right operand of a reversed `&&` or `||`: a loose `not`/`so`, or what
+/// the next tighter level reads.
+// Cost: O(n), n = length of the operand.
+fn tight_operand(
+    input: &str,
+    mode: ExprMode,
+    tighter: fn(&str, ExprMode) -> PResult<'_, Expr>,
+) -> PResult<'_, Expr> {
+    if is_loose_not_or_so_prefix(input) {
+        not_expr_mode(input, mode)
+    } else {
+        tighter(input, mode)
+    }
+}
+
 /// &&
 pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = comparison_expr_mode(input, mode)?;
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -253,6 +285,16 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &|s| comparison_expr_mode(s, mode),
             )?
         {
+            rest = new_rest;
+            continue;
+        }
+        if let Some(new_rest) = reversed_infix(
+            r,
+            &mut left,
+            built_here_before,
+            ReverseLevel::TightAnd,
+            &|s| tight_operand(s, mode, comparison_expr_mode),
+        )? {
             rest = new_rest;
             continue;
         }
@@ -348,7 +390,15 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
     }
     let (mut rest, mut left) = operand_of(input, mode, and_level, next_fn)?;
     let mut last_junction: Option<JunctionInfixOp> = None;
+    let level = if and_level {
+        ReverseLevel::JunctionAnd
+    } else {
+        ReverseLevel::JunctionOr
+    };
+    // Whether `left` is an application this loop built (#18907).
+    let mut built_here = false;
     loop {
+        let built_here_before = std::mem::replace(&mut built_here, true);
         let (r, _) = ws(rest)?;
         // No operator of this level, which is tighter than item assignment,
         // can start here (ADR-19807 stage 1).
@@ -393,6 +443,12 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
             if jlen > 0 && ulen >= jlen {
                 break;
             }
+        }
+        if let Some(new_rest) = reversed_infix(r, &mut left, built_here_before, level, &|s| {
+            operand_of(s, mode, and_level, next_fn)
+        })? {
+            rest = new_rest;
+            continue;
         }
         if let Some((op, len)) = parse_junctive_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);

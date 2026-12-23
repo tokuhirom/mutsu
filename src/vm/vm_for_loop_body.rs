@@ -1487,7 +1487,6 @@ impl Interpreter {
                     && source_mutable_quant
                     && let Some(ref source) = container_binding
                     && let Err(err) = self.write_back_quanthash_value_item(
-                        code,
                         source,
                         &param_name,
                         idx,
@@ -1507,7 +1506,6 @@ impl Interpreter {
                     && (spec.kv_mode || spec.values_mode)
                     && let Some(ref source) = container_binding
                     && let Err(err) = self.write_back_quanthash_rw(
-                        code,
                         source,
                         &spec.rw_param_names,
                         &param_name,

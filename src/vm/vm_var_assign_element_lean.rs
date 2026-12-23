@@ -29,6 +29,7 @@
 //!   node;
 //! - the container's embedded metadata (an ordinary `Array` / `Hash`, no type
 //!   meta, default or native backing; an array slot that takes a plain store,
+//!   or an index a little past the end of an untyped array,
 //!   a hash entry that is absent or a plain value);
 //! - the value and index on the stack (a non-negative `Int` index, or a `Str`
 //!   or `Int` key; a plain scalar value).
@@ -37,6 +38,9 @@
 //! the unchanged general store, which stays the authority on semantics.
 
 use super::*;
+
+/// The most holes a lean array store opens past the end.
+const MAX_LEAN_GAP: usize = 1024;
 
 /// The container node a store addresses: an ordinary `Array` (or itemized
 /// `Array`) node, or a `Hash` node.
@@ -162,7 +166,17 @@ impl Interpreter {
         {
             return false;
         }
-        if !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(&items, i)
+        // A store a little past the end of an untyped array opens a gap of
+        // `Any` holes, which `store_element` makes and records; a far one is
+        // the general store's, which reports a failed allocation.
+        let opens_gap = i > items.len()
+            && i - items.len() <= MAX_LEAN_GAP
+            && ops.constraint.is_none()
+            && !items.is_lazy();
+        if !opens_gap
+            && !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(
+                &items, i,
+            )
         {
             return false;
         }

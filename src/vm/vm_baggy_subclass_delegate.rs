@@ -89,7 +89,7 @@ impl Interpreter {
         // counterpart to delegate to: a named `%b<k> = v` on a plain QuantHash
         // is handled inline by the element-assign opcode, not by an
         // `ASSIGN-KEY` method. Apply it here through the shared pure helper
-        // (`quanthash_with_weight`) so both routes agree on the weight
+        // (`store_quanthash_weight`) so both routes agree on the weight
         // coercion and the zero-removes rule.
         //
         // The write goes IN PLACE through the shared attribute cell rather
@@ -121,16 +121,16 @@ impl Interpreter {
             };
             let mut outcome: Result<Value, RuntimeError> = Ok(result);
             let applied = attributes.with_attr_mut("__baggy_data__", |slot| {
-                match crate::vm::vm_loop_writeback_quant::quanthash_with_weight(
+                match crate::vm::vm_loop_writeback_quant::store_quanthash_weight(
                     slot,
                     key,
                     Some(&elem),
                     &assigned,
                 ) {
-                    Ok(Some(updated)) => *slot = updated,
+                    Ok(true) => {}
                     // An immutable `Set`/`Bag`/`Mix` base: the same
                     // X::Assignment::RO a plain one raises.
-                    Ok(None) => {
+                    Ok(false) => {
                         outcome = Err(RuntimeError::assignment_ro_typename(
                             crate::runtime::value_type_name(slot),
                             &crate::runtime::utils::gist_value(slot),
