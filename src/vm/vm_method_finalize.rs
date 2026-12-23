@@ -233,7 +233,8 @@ impl Interpreter {
             // in a debug build instead of silently diverging.
             debug_assert_eq!(
                 &*entry.resolved,
-                self.resolve_return_spec_in(def_package, spec, written).as_str(),
+                self.resolve_return_spec_in(def_package, spec, written)
+                    .as_str(),
                 "ADR-21102: cached return type of a capture-free routine diverged"
             );
             return (
@@ -242,7 +243,9 @@ impl Interpreter {
                 Some(entry.definite),
             );
         }
-        let resolved: std::sync::Arc<str> = self.resolve_return_spec_in(def_package, spec, written).into();
+        let resolved: std::sync::Arc<str> = self
+            .resolve_return_spec_in(def_package, spec, written)
+            .into();
         let memo_type = self.declared_type_memo_key(&resolved);
         let definite = self.is_definite_return_spec(&resolved);
         // Resolution or the key's admission may have written the registry:

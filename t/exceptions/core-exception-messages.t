@@ -2,7 +2,7 @@ use Test;
 
 # `.message` of core exceptions a program builds itself is rakudo's (#23144).
 class C { }
-role R { }
+role R { has $.zz }
 
 my @rows =
     (X::IO::Chmod.new(path=>"p",mode=>0o644,os-error=>"oops"), "Failed to set the mode of 'p' to '0o644': oops"),

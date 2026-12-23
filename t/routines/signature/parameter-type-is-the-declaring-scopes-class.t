@@ -3,7 +3,7 @@ use Test;
 # A parameter's type is the class visible where the signature is written. A
 # caller's `my class` that only shares its name is another type (#23111).
 
-plan 25;
+plan 31;
 
 class C { method who { 'outer' } }
 
@@ -20,7 +20,10 @@ class K {
     has C $.a is rw;
     method plain(C $x)      { $x.who }
     method definite(C:D $x) { $x.who }
+    method returned($x --> C) { $x }
+    method store($x)        { $!a = $x }
 }
+class Built { has C $.a; submethod BUILD { } }
 
 sub refused(&code, $what) {
     my $error = 'nothing';
@@ -47,6 +50,15 @@ for 1, 2 -> $pass {
     refused { K.new(a => C.new) },   'an attribute of .new';
     my $k = K.new;
     refused { $k.a = C.new },        'an attribute store';
+    refused { $k.store(C.new) },     'an attribute store in a method';
+    refused { K.returned(C.new) },   'the return type of a method';
+    is $k.a.who, 'outer',            'an unset attribute holds the declared class';
+    is Built.new.a.who, 'outer',     'after a BUILD too';
+    $k.a = OUTER::C.new;
+    $k.a = Nil;
+    is $k.a.who, 'outer',            'and after a store of Nil';
+    is (try { K.returned(C.new); CATCH { default { .message } } }) // $!.message,
+        'Type check failed for return value; expected C but got C (C.new)', 'the message names the class';
 }
 is plain(C.new), 'outer', 'the declared class is accepted';
 is candidate(C.new), 'outer', 'by a multi too';

@@ -14,206 +14,978 @@ use crate::word_wrap::naive_word_wrap;
 /// rakudo word-wraps the text, and the text ([`fill`] reads it). Sorted by
 /// class.
 const TEMPLATES: &[(&str, bool, &str)] = &[
-    ("X::Anon::Augment", false, "Cannot augment anonymous {package-kind}"),
-    ("X::Anon::Multi", false, "An anonymous {routine-type|routine} may not take a {multiness} declarator"),
-    ("X::ArrayShapeMismatch", false, "Cannot {action|assign} an array of shape {source-shape} to an array of shape {target-shape}"),
-    ("X::Assignment::ArrayShapeMismatch", false, "Cannot {action|assign} an array of shape {source-shape} to an array of shape {target-shape}"),
-    ("X::Assignment::RO::Comp", false, "Cannot assign to readonly variable {variable}"),
-    ("X::Assignment::ToShaped", false, "Assignment to array with shape {shape} must provide structured data"),
-    ("X::Attribute::NoPackage", false, "You cannot declare attribute '{name}' here; maybe you'd like a class or a role?"),
-    ("X::Attribute::Package", false, "A {package-kind} cannot have attributes, but you tried to declare '{name}'"),
-    ("X::Attribute::Regex", true, "Attribute '{symbol}' not available inside of a regex, since regexes are methods on the Cursor class. Consider storing the attribute in a lexical, and using that in the regex."),
-    ("X::Attribute::Scope::Package", false, "Cannot use {scope}-scoped attribute in {disallowed}[[allowed|, only {allowed}]]."),
-    ("X::Attribute::Undeclared", false, "Attribute {symbol} not declared in {package-kind} {package-name}"),
-    ("X::Augment::NoSuchType", false, "You tried to augment {package-kind} {package}, but it does not exist"),
-    ("X::Backslash::NonVariableDollar", false, "Non-variable $ must be backslashed"),
-    ("X::Backslash::UnrecognizedSequence", false, "Unrecognized backslash sequence: '\\{sequence}'[[suggestion|. Did you mean {suggestion}?]]"),
-    ("X::Bind::NativeType", false, "Cannot bind to natively typed variable '{name}'; use assignment instead"),
+    (
+        "X::Anon::Augment",
+        false,
+        "Cannot augment anonymous {package-kind}",
+    ),
+    (
+        "X::Anon::Multi",
+        false,
+        "An anonymous {routine-type|routine} may not take a {multiness} declarator",
+    ),
+    (
+        "X::ArrayShapeMismatch",
+        false,
+        "Cannot {action|assign} an array of shape {source-shape} to an array of shape {target-shape}",
+    ),
+    (
+        "X::Assignment::ArrayShapeMismatch",
+        false,
+        "Cannot {action|assign} an array of shape {source-shape} to an array of shape {target-shape}",
+    ),
+    (
+        "X::Assignment::RO::Comp",
+        false,
+        "Cannot assign to readonly variable {variable}",
+    ),
+    (
+        "X::Assignment::ToShaped",
+        false,
+        "Assignment to array with shape {shape} must provide structured data",
+    ),
+    (
+        "X::Attribute::NoPackage",
+        false,
+        "You cannot declare attribute '{name}' here; maybe you'd like a class or a role?",
+    ),
+    (
+        "X::Attribute::Package",
+        false,
+        "A {package-kind} cannot have attributes, but you tried to declare '{name}'",
+    ),
+    (
+        "X::Attribute::Regex",
+        true,
+        "Attribute '{symbol}' not available inside of a regex, since regexes are methods on the Cursor class. Consider storing the attribute in a lexical, and using that in the regex.",
+    ),
+    (
+        "X::Attribute::Scope::Package",
+        false,
+        "Cannot use {scope}-scoped attribute in {disallowed}[[allowed|, only {allowed}]].",
+    ),
+    (
+        "X::Attribute::Undeclared",
+        false,
+        "Attribute {symbol} not declared in {package-kind} {package-name}",
+    ),
+    (
+        "X::Augment::NoSuchType",
+        false,
+        "You tried to augment {package-kind} {package}, but it does not exist",
+    ),
+    (
+        "X::Backslash::NonVariableDollar",
+        false,
+        "Non-variable $ must be backslashed",
+    ),
+    (
+        "X::Backslash::UnrecognizedSequence",
+        false,
+        "Unrecognized backslash sequence: '\\{sequence}'[[suggestion|. Did you mean {suggestion}?]]",
+    ),
+    (
+        "X::Bind::NativeType",
+        false,
+        "Cannot bind to natively typed variable '{name}'; use assignment instead",
+    ),
     ("X::Bind::Slice", false, "Cannot bind to {type:type} slice"),
-    ("X::Bind::ZenSlice", false, "Cannot bind to {type:type} zen slice"),
-    ("X::Buf::Pack", false, "Unrecognized directive '{directive}'"),
-    ("X::Buf::Pack::NonASCII", false, "non-ASCII character '{char}' while processing an 'A' template in pack"),
-    ("X::Caller::NotDynamic", false, "Cannot access '{symbol}' through CALLER, because it is not declared as dynamic"),
-    ("X::Cannot::Capture", false, "Cannot unpack or Capture `{what:gist}`.\nTo create a Capture, add parentheses: \\(...)\nIf unpacking in a signature, perhaps you needlessly used parentheses? -> ($x) {{} vs. -> $x {{}\nor missed `:` in signature unpacking? -> &c:(Int) {{}"),
-    ("X::Cannot::Map", false, "Cannot map a {what|(<unknown type>)} using {using|(<an unknown expression>)}[[suggestion|\n{suggestion}]]"),
-    ("X::Cannot::New", false, "Cannot make a {class:type|Mu} object using .new"),
-    ("X::Channel::ReceiveOnClosed", false, "Cannot receive a message on a closed channel"),
-    ("X::Channel::SendOnClosed", false, "Cannot send a message on a closed channel"),
-    ("X::Coerce", false, "from '{from-type:type|Mu}' into '{target-type:type|Mu}'"),
-    ("X::Comp::Trait::NotOnNative", false, "Can't use trait '{type} {subtype}' on a native[[native| {native}]]."),
-    ("X::Comp::Trait::Unknown", false, "Can't use unknown trait '{type|unknown type}' -> '{subtype|unknown subtype}' in {declaring} declaration."),
-    ("X::Comp::WheneverOutOfScope", false, "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block"),
-    ("X::Composition::NotComposable", false, "{composer:type} is not composable, so {target-name} cannot compose it"),
-    ("X::Constructor::BadType", true, "Class '{type:type|Mu}' is insufficiently type-like to be instantiated. Did you mean 'class'?"),
-    ("X::Constructor::Positional", false, "Default constructor for '{type:type}' only takes named arguments"),
+    (
+        "X::Bind::ZenSlice",
+        false,
+        "Cannot bind to {type:type} zen slice",
+    ),
+    (
+        "X::Buf::Pack",
+        false,
+        "Unrecognized directive '{directive}'",
+    ),
+    (
+        "X::Buf::Pack::NonASCII",
+        false,
+        "non-ASCII character '{char}' while processing an 'A' template in pack",
+    ),
+    (
+        "X::Caller::NotDynamic",
+        false,
+        "Cannot access '{symbol}' through CALLER, because it is not declared as dynamic",
+    ),
+    (
+        "X::Cannot::Capture",
+        false,
+        "Cannot unpack or Capture `{what:gist}`.\nTo create a Capture, add parentheses: \\(...)\nIf unpacking in a signature, perhaps you needlessly used parentheses? -> ($x) {{} vs. -> $x {{}\nor missed `:` in signature unpacking? -> &c:(Int) {{}",
+    ),
+    (
+        "X::Cannot::Map",
+        false,
+        "Cannot map a {what|(<unknown type>)} using {using|(<an unknown expression>)}[[suggestion|\n{suggestion}]]",
+    ),
+    (
+        "X::Cannot::New",
+        false,
+        "Cannot make a {class:type|Mu} object using .new",
+    ),
+    (
+        "X::Channel::ReceiveOnClosed",
+        false,
+        "Cannot receive a message on a closed channel",
+    ),
+    (
+        "X::Channel::SendOnClosed",
+        false,
+        "Cannot send a message on a closed channel",
+    ),
+    (
+        "X::Coerce",
+        false,
+        "from '{from-type:type|Mu}' into '{target-type:type|Mu}'",
+    ),
+    (
+        "X::Comp::Trait::NotOnNative",
+        false,
+        "Can't use trait '{type} {subtype}' on a native[[native| {native}]].",
+    ),
+    (
+        "X::Comp::Trait::Unknown",
+        false,
+        "Can't use unknown trait '{type|unknown type}' -> '{subtype|unknown subtype}' in {declaring} declaration.",
+    ),
+    (
+        "X::Comp::WheneverOutOfScope",
+        false,
+        "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block",
+    ),
+    (
+        "X::Composition::NotComposable",
+        false,
+        "{composer:type} is not composable, so {target-name} cannot compose it",
+    ),
+    (
+        "X::Constructor::BadType",
+        true,
+        "Class '{type:type|Mu}' is insufficiently type-like to be instantiated. Did you mean 'class'?",
+    ),
+    (
+        "X::Constructor::Positional",
+        false,
+        "Default constructor for '{type:type}' only takes named arguments",
+    ),
     ("X::ControlFlow", false, "{illegal} without {enclosing}"),
-    ("X::DateTime::InvalidDeltaUnit", false, "Cannot use unit {unit} with Date.delta"),
-    ("X::DateTime::TimezoneClash", false, "DateTime.new(Str): :timezone argument not allowed with a timestamp offset"),
-    ("X::Declaration::OurScopeInRole", false, "Cannot declare our-scoped {declaration} inside of a role\n(the scope inside of a role is generic, so there is no unambiguous\npackage to install the symbol in)"),
-    ("X::Declaration::Scope", false, "Cannot use '{scope}' with {declaration} declaration"),
-    ("X::Declaration::Scope::Multi", false, "Cannot use '{scope}' with individual multi candidates. Please declare an {scope}-scoped proto instead"),
-    ("X::Delete", false, "Cannot delete from {target|this left-hand side}"),
-    ("X::Does::TypeObject", false, "Cannot use 'does' operator on a type object {type:type|Mu}."),
-    ("X::Dynamic::NotFound", false, "Dynamic variable {name} not found"),
-    ("X::Dynamic::Package", true, "Dynamic variables cannot have package-like names (with '::'), so '{symbol}' is not allowed."),
-    ("X::Dynamic::Postdeclaration", true, "Illegal post-declaration of dynamic variable '{symbol}'. Earlier access must be written as 'CALLERS::<{symbol}>' if that's what you meant."),
-    ("X::EXPORTHOW::Conflict", false, "'EXPORTHOW::{directive}::{declarator}' conflicts with an existing meta-object imported into this lexical scope"),
-    ("X::EXPORTHOW::InvalidDirective", false, "Unknown EXPORTHOW directive '{directive}' encountered during import"),
-    ("X::EXPORTHOW::NothingToSupersede", false, "There is no package declarator '{declarator}' to supersede"),
-    ("X::Encoding::AlreadyRegistered", false, "An encoding with name '{name}' has already been registered"),
-    ("X::Encoding::Unknown", false, "Unknown string encoding '{name}'"),
-    ("X::Enum::NoValue", false, "No value '{value}' found in enum {type:type}"),
-    ("X::Eval::NoSuchLang", false, "No compiler available for language '{lang}'"),
-    ("X::Exhausted", false, "Could not create another {what}[[reason| because of: {reason}]]"),
-    ("X::Experimental", false, "Use of {feature} is experimental; please 'use experimental :{use};'"),
-    ("X::Export::NameClash", false, "A symbol '{symbol}' has already been exported"),
-    ("X::HyperOp::NonDWIM", false, "Lists on either side of non-dwimmy hyperop of {operator} are not of the same length[[recursing| while recursing]]\nleft: {left-elems} elements, right: {right-elems} elements"),
-    ("X::HyperWhatever::Multiple", false, "Multiple HyperWhatevers and Whatevers may not be used together"),
-    ("X::IO::BinaryAndEncoding", false, "Cannot open a handle in binary mode (:bin) and also specify an encoding"),
-    ("X::IO::BinaryMode", false, "Cannot do '{trying}' on a handle in binary mode"),
-    ("X::IO::Chdir", false, "Failed to change the working directory to '{path}': {os-error}"),
-    ("X::IO::Chown", false, "Failed to change owner of '{path}' to {uid}/{gid}: {os-error}"),
-    ("X::IO::Copy", false, "Failed to copy '{from}' to '{to}': {os-error}"),
-    ("X::IO::Cwd", false, "Failed to get the working directory: {os-error}"),
-    ("X::IO::Dir", false, "Failed to get the directory contents of '{path}': {os-error}"),
-    ("X::IO::Directory", false, "'{path}' is a directory, cannot do '.{trying}' on a directory[[use|, try '{use}()' instead]]"),
-    ("X::IO::DoesNotExist", false, "Failed to find '{path}' while trying to do '.{trying}'"),
+    (
+        "X::DateTime::InvalidDeltaUnit",
+        false,
+        "Cannot use unit {unit} with Date.delta",
+    ),
+    (
+        "X::DateTime::TimezoneClash",
+        false,
+        "DateTime.new(Str): :timezone argument not allowed with a timestamp offset",
+    ),
+    (
+        "X::Declaration::OurScopeInRole",
+        false,
+        "Cannot declare our-scoped {declaration} inside of a role\n(the scope inside of a role is generic, so there is no unambiguous\npackage to install the symbol in)",
+    ),
+    (
+        "X::Declaration::Scope",
+        false,
+        "Cannot use '{scope}' with {declaration} declaration",
+    ),
+    (
+        "X::Declaration::Scope::Multi",
+        false,
+        "Cannot use '{scope}' with individual multi candidates. Please declare an {scope}-scoped proto instead",
+    ),
+    (
+        "X::Delete",
+        false,
+        "Cannot delete from {target|this left-hand side}",
+    ),
+    (
+        "X::Does::TypeObject",
+        false,
+        "Cannot use 'does' operator on a type object {type:type|Mu}.",
+    ),
+    (
+        "X::Dynamic::NotFound",
+        false,
+        "Dynamic variable {name} not found",
+    ),
+    (
+        "X::Dynamic::Package",
+        true,
+        "Dynamic variables cannot have package-like names (with '::'), so '{symbol}' is not allowed.",
+    ),
+    (
+        "X::Dynamic::Postdeclaration",
+        true,
+        "Illegal post-declaration of dynamic variable '{symbol}'. Earlier access must be written as 'CALLERS::<{symbol}>' if that's what you meant.",
+    ),
+    (
+        "X::EXPORTHOW::Conflict",
+        false,
+        "'EXPORTHOW::{directive}::{declarator}' conflicts with an existing meta-object imported into this lexical scope",
+    ),
+    (
+        "X::EXPORTHOW::InvalidDirective",
+        false,
+        "Unknown EXPORTHOW directive '{directive}' encountered during import",
+    ),
+    (
+        "X::EXPORTHOW::NothingToSupersede",
+        false,
+        "There is no package declarator '{declarator}' to supersede",
+    ),
+    (
+        "X::Encoding::AlreadyRegistered",
+        false,
+        "An encoding with name '{name}' has already been registered",
+    ),
+    (
+        "X::Encoding::Unknown",
+        false,
+        "Unknown string encoding '{name}'",
+    ),
+    (
+        "X::Enum::NoValue",
+        false,
+        "No value '{value}' found in enum {type:type}",
+    ),
+    (
+        "X::Eval::NoSuchLang",
+        false,
+        "No compiler available for language '{lang}'",
+    ),
+    (
+        "X::Exhausted",
+        false,
+        "Could not create another {what}[[reason| because of: {reason}]]",
+    ),
+    (
+        "X::Experimental",
+        false,
+        "Use of {feature} is experimental; please 'use experimental :{use};'",
+    ),
+    (
+        "X::Export::NameClash",
+        false,
+        "A symbol '{symbol}' has already been exported",
+    ),
+    (
+        "X::HyperOp::NonDWIM",
+        false,
+        "Lists on either side of non-dwimmy hyperop of {operator} are not of the same length[[recursing| while recursing]]\nleft: {left-elems} elements, right: {right-elems} elements",
+    ),
+    (
+        "X::HyperWhatever::Multiple",
+        false,
+        "Multiple HyperWhatevers and Whatevers may not be used together",
+    ),
+    (
+        "X::IO::BinaryAndEncoding",
+        false,
+        "Cannot open a handle in binary mode (:bin) and also specify an encoding",
+    ),
+    (
+        "X::IO::BinaryMode",
+        false,
+        "Cannot do '{trying}' on a handle in binary mode",
+    ),
+    (
+        "X::IO::Chdir",
+        false,
+        "Failed to change the working directory to '{path}': {os-error}",
+    ),
+    (
+        "X::IO::Chown",
+        false,
+        "Failed to change owner of '{path}' to {uid}/{gid}: {os-error}",
+    ),
+    (
+        "X::IO::Copy",
+        false,
+        "Failed to copy '{from}' to '{to}': {os-error}",
+    ),
+    (
+        "X::IO::Cwd",
+        false,
+        "Failed to get the working directory: {os-error}",
+    ),
+    (
+        "X::IO::Dir",
+        false,
+        "Failed to get the directory contents of '{path}': {os-error}",
+    ),
+    (
+        "X::IO::Directory",
+        false,
+        "'{path}' is a directory, cannot do '.{trying}' on a directory[[use|, try '{use}()' instead]]",
+    ),
+    (
+        "X::IO::DoesNotExist",
+        false,
+        "Failed to find '{path}' while trying to do '.{trying}'",
+    ),
     ("X::IO::Flush", false, "Cannot flush handle: {os-error}"),
-    ("X::IO::Link", false, "Failed to create link called '{name}' on target '{target}': {os-error}"),
-    ("X::IO::Lock", false, "Could not obtain {lock-type} lock: {os-error}"),
-    ("X::IO::Move", false, "Failed to move '{from}' to '{to}': {os-error}"),
-    ("X::IO::NotAFile", false, "'{path}' is not a regular file while trying to do '.{trying}'"),
-    ("X::IO::Null", false, "Cannot use null character (U+0000) as part of the path"),
-    ("X::IO::Rename", false, "Failed to rename '{from}' to '{to}': {os-error}"),
-    ("X::IO::Rmdir", false, "Failed to remove the directory '{path}': {os-error}"),
-    ("X::IO::Symlink", false, "Failed to create symlink called '{name}' on target '{target}': {os-error}"),
-    ("X::IO::Unknown", false, "Unknown IO error trying '{trying}'"),
-    ("X::IO::Unlink", false, "Failed to remove the file '{path}': {os-error}"),
-    ("X::IllegalDimensionInShape", false, "Illegal dimension in shape: {dim}. All dimensions must be integers bigger than 0"),
-    ("X::IllegalOnFixedDimensionArray", false, "Cannot {operation} a fixed-dimension array"),
-    ("X::Import::MissingSymbols", false, "Trying to import from '{from}', but the following symbols are missing: {missing}"),
-    ("X::Import::NoSuchTag", false, "Error while importing from '{source-package}': no such tag '{tag}'"),
-    ("X::Import::Positional", true, "Error while importing from '{source-package}': no EXPORT sub was provided by that distribution, but you appear to have provided a positional argument in the 'use' statement. Maybe the 'use' statement was not terminated?"),
-    ("X::Inheritance::NotComposed", false, "'{child-name}' cannot inherit from '{parent-name}' because '{parent-name}' isn't composed yet (maybe it is stubbed)"),
-    ("X::Inheritance::SelfInherit", false, "'{name}' cannot inherit from itself."),
-    ("X::Inheritance::Unsupported", false, "{parent:type} does not support inheritance, so {child-typename} cannot inherit from it"),
-    ("X::Invalid::ComputedValue", false, "{name}[[method| on {method}]] computed to {value}, which cannot be used[[reason| because {reason}]]"),
-    ("X::Invalid::Value", false, "Invalid value '{value}' for :{name} on method {method}"),
-    ("X::InvalidType", true, "Invalid typename '{typename}'[[suggestions|. Did you mean {suggestions:quoted}?]]"),
-    ("X::InvalidTypeSmiley", false, "Invalid type smiley ':{name}' used, only ':D', ':U' and ':_' are allowed"),
+    (
+        "X::IO::Link",
+        false,
+        "Failed to create link called '{name}' on target '{target}': {os-error}",
+    ),
+    (
+        "X::IO::Lock",
+        false,
+        "Could not obtain {lock-type} lock: {os-error}",
+    ),
+    (
+        "X::IO::Move",
+        false,
+        "Failed to move '{from}' to '{to}': {os-error}",
+    ),
+    (
+        "X::IO::NotAFile",
+        false,
+        "'{path}' is not a regular file while trying to do '.{trying}'",
+    ),
+    (
+        "X::IO::Null",
+        false,
+        "Cannot use null character (U+0000) as part of the path",
+    ),
+    (
+        "X::IO::Rename",
+        false,
+        "Failed to rename '{from}' to '{to}': {os-error}",
+    ),
+    (
+        "X::IO::Rmdir",
+        false,
+        "Failed to remove the directory '{path}': {os-error}",
+    ),
+    (
+        "X::IO::Symlink",
+        false,
+        "Failed to create symlink called '{name}' on target '{target}': {os-error}",
+    ),
+    (
+        "X::IO::Unknown",
+        false,
+        "Unknown IO error trying '{trying}'",
+    ),
+    (
+        "X::IO::Unlink",
+        false,
+        "Failed to remove the file '{path}': {os-error}",
+    ),
+    (
+        "X::IllegalDimensionInShape",
+        false,
+        "Illegal dimension in shape: {dim}. All dimensions must be integers bigger than 0",
+    ),
+    (
+        "X::IllegalOnFixedDimensionArray",
+        false,
+        "Cannot {operation} a fixed-dimension array",
+    ),
+    (
+        "X::Import::MissingSymbols",
+        false,
+        "Trying to import from '{from}', but the following symbols are missing: {missing}",
+    ),
+    (
+        "X::Import::NoSuchTag",
+        false,
+        "Error while importing from '{source-package}': no such tag '{tag}'",
+    ),
+    (
+        "X::Import::Positional",
+        true,
+        "Error while importing from '{source-package}': no EXPORT sub was provided by that distribution, but you appear to have provided a positional argument in the 'use' statement. Maybe the 'use' statement was not terminated?",
+    ),
+    (
+        "X::Inheritance::NotComposed",
+        false,
+        "'{child-name}' cannot inherit from '{parent-name}' because '{parent-name}' isn't composed yet (maybe it is stubbed)",
+    ),
+    (
+        "X::Inheritance::SelfInherit",
+        false,
+        "'{name}' cannot inherit from itself.",
+    ),
+    (
+        "X::Inheritance::Unsupported",
+        false,
+        "{parent:type} does not support inheritance, so {child-typename} cannot inherit from it",
+    ),
+    (
+        "X::Invalid::ComputedValue",
+        false,
+        "{name}[[method| on {method}]] computed to {value}, which cannot be used[[reason| because {reason}]]",
+    ),
+    (
+        "X::Invalid::Value",
+        false,
+        "Invalid value '{value}' for :{name} on method {method}",
+    ),
+    (
+        "X::InvalidType",
+        true,
+        "Invalid typename '{typename}'[[suggestions|. Did you mean {suggestions:quoted}?]]",
+    ),
+    (
+        "X::InvalidTypeSmiley",
+        false,
+        "Invalid type smiley ':{name}' used, only ':D', ':U' and ':_' are allowed",
+    ),
     ("X::Ism::Unknown", false, "The '{name}' ism is unknown."),
-    ("X::Item", false, "Cannot index {aggregate:type} with {index}"),
-    ("X::Language::ModRequired", false, "Raku {version} requires {modifier} modifier"),
-    ("X::Language::TooLate", false, "Too late to switch language version. Must be used as the very first statement."),
-    ("X::Language::Unsupported", false, "No compiler available for Raku {version}"),
-    ("X::LibEmpty", false, "Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?"),
-    ("X::LibNone", false, "Must specify at least one repository.  Did you mean 'use lib \"lib\"' ?"),
-    ("X::Lock::Async::NotLocked", false, "Cannot unlock a Lock::Async that is not currently locked"),
-    ("X::Lock::ConditionVariable::Duplicate", false, "Lock already has a condition variable"),
-    ("X::Lock::ConditionVariable::New", false, "Cannot directly create a ConditionVariable; use the 'condition' method on a lock"),
-    ("X::Lock::ConditionVariable::NoMutex", false, "Can only wait on a condition variable when holding mutex"),
-    ("X::Lock::ConditionVariable::WrongThread", false, "Can only call wait on the thread which holds the mutex"),
-    ("X::Lock::Unlock::NoMutex", false, "Attempt to unlock mutex not held yet"),
-    ("X::Lock::Unlock::WrongThread", false, "Attempt to unlock mutex by thread not holding it"),
-    ("X::Make::MatchRequired", false, "The make function expects $/ to contain a Match, but it contains {got:type|Nil}"),
-    ("X::Method::Duplicate", false, "Package '{typename}' already has a {method-type} '{method}' (did you mean to declare a multi method?)"),
-    ("X::Method::InvalidQualifier", false, "Cannot dispatch to method {method} on {qualifier-type:type} because it is not inherited or done by {invocant:type}"),
-    ("X::Method::Private::Permission", true, "Cannot call private method '{method}' on package '{source-package}' because it does not trust the '{calling-package}' package."),
-    ("X::Method::Private::Unqualified", true, "Calling private method '{method}' must be fully qualified with the package containing that private method."),
-    ("X::Mixin::NotComposable", false, "Cannot mix in non-composable type {rolish:type} into object of type {target:type}"),
-    ("X::MultipleTypeSmiley", false, "Multiple type smileys cannot be used, did you forget a ':' somewhere?"),
-    ("X::MustBeParametric", false, "{type:type} *must* be parameterized"),
-    ("X::NQP::NotFound", false, "Could not find nqp::{op}, did you forget 'use nqp;' ?"),
-    ("X::NYI::BigInt", false, "Big integer {big} not yet supported on {side|right}hand side of '{op}' operator"),
-    ("X::NoCoreRevision", false, "No CORE for language revision {lang-rev}"),
-    ("X::NoDispatcher", false, "{redispatcher} is not in the dynamic scope of a dispatcher"),
+    (
+        "X::Item",
+        false,
+        "Cannot index {aggregate:type} with {index}",
+    ),
+    (
+        "X::Language::ModRequired",
+        false,
+        "Raku {version} requires {modifier} modifier",
+    ),
+    (
+        "X::Language::TooLate",
+        false,
+        "Too late to switch language version. Must be used as the very first statement.",
+    ),
+    (
+        "X::Language::Unsupported",
+        false,
+        "No compiler available for Raku {version}",
+    ),
+    (
+        "X::LibEmpty",
+        false,
+        "Repository specification can not be an empty string.  Did you mean 'use lib \".\"' ?",
+    ),
+    (
+        "X::LibNone",
+        false,
+        "Must specify at least one repository.  Did you mean 'use lib \"lib\"' ?",
+    ),
+    (
+        "X::Lock::Async::NotLocked",
+        false,
+        "Cannot unlock a Lock::Async that is not currently locked",
+    ),
+    (
+        "X::Lock::ConditionVariable::Duplicate",
+        false,
+        "Lock already has a condition variable",
+    ),
+    (
+        "X::Lock::ConditionVariable::New",
+        false,
+        "Cannot directly create a ConditionVariable; use the 'condition' method on a lock",
+    ),
+    (
+        "X::Lock::ConditionVariable::NoMutex",
+        false,
+        "Can only wait on a condition variable when holding mutex",
+    ),
+    (
+        "X::Lock::ConditionVariable::WrongThread",
+        false,
+        "Can only call wait on the thread which holds the mutex",
+    ),
+    (
+        "X::Lock::Unlock::NoMutex",
+        false,
+        "Attempt to unlock mutex not held yet",
+    ),
+    (
+        "X::Lock::Unlock::WrongThread",
+        false,
+        "Attempt to unlock mutex by thread not holding it",
+    ),
+    (
+        "X::Make::MatchRequired",
+        false,
+        "The make function expects $/ to contain a Match, but it contains {got:type|Nil}",
+    ),
+    (
+        "X::Method::Duplicate",
+        false,
+        "Package '{typename}' already has a {method-type} '{method}' (did you mean to declare a multi method?)",
+    ),
+    (
+        "X::Method::InvalidQualifier",
+        false,
+        "Cannot dispatch to method {method} on {qualifier-type:type} because it is not inherited or done by {invocant:type}",
+    ),
+    (
+        "X::Method::Private::Permission",
+        true,
+        "Cannot call private method '{method}' on package '{source-package}' because it does not trust the '{calling-package}' package.",
+    ),
+    (
+        "X::Method::Private::Unqualified",
+        true,
+        "Calling private method '{method}' must be fully qualified with the package containing that private method.",
+    ),
+    (
+        "X::Mixin::NotComposable",
+        false,
+        "Cannot mix in non-composable type {rolish:type} into object of type {target:type}",
+    ),
+    (
+        "X::MultipleTypeSmiley",
+        false,
+        "Multiple type smileys cannot be used, did you forget a ':' somewhere?",
+    ),
+    (
+        "X::MustBeParametric",
+        false,
+        "{type:type} *must* be parameterized",
+    ),
+    (
+        "X::NQP::NotFound",
+        false,
+        "Could not find nqp::{op}, did you forget 'use nqp;' ?",
+    ),
+    (
+        "X::NYI::BigInt",
+        false,
+        "Big integer {big} not yet supported on {side|right}hand side of '{op}' operator",
+    ),
+    (
+        "X::NoCoreRevision",
+        false,
+        "No CORE for language revision {lang-rev}",
+    ),
+    (
+        "X::NoDispatcher",
+        false,
+        "{redispatcher} is not in the dynamic scope of a dispatcher",
+    ),
     ("X::NoSuchSymbol", false, "No such symbol '{symbol}'"),
-    ("X::NoZeroArgMeaning", false, "No zero-argument meaning for: {name}"),
-    ("X::Nominalizable::NoKind", false, "Perl6::Metamodel::ClassHOW does not declare 'nominalizable_kind' method"),
-    ("X::NotEnoughDimensions", false, "Cannot {operation} a {needed-dimensions} dimension {aggregate|array} with only {got-dimensions} dimensions"),
-    ("X::NotFoundInRepository", false, "Could not find {file} in:\n    {repos:lines}"),
-    ("X::NotParametric", false, "{type:type} cannot be parameterized"),
-    ("X::Numeric::CannotConvert", false, "Cannot convert {source:name} to {target:name}[[reason|: {reason}]]"),
-    ("X::Numeric::DivideByZero", false, "Attempt to divide[[numerator| {numerator}]] by zero[[using| using {using}]][[details| {details}]]"),
+    (
+        "X::NoZeroArgMeaning",
+        false,
+        "No zero-argument meaning for: {name}",
+    ),
+    (
+        "X::Nominalizable::NoKind",
+        false,
+        "Perl6::Metamodel::ClassHOW does not declare 'nominalizable_kind' method",
+    ),
+    (
+        "X::NotEnoughDimensions",
+        false,
+        "Cannot {operation} a {needed-dimensions} dimension {aggregate|array} with only {got-dimensions} dimensions",
+    ),
+    (
+        "X::NotFoundInRepository",
+        false,
+        "Could not find {file} in:\n    {repos:lines}",
+    ),
+    (
+        "X::NotParametric",
+        false,
+        "{type:type} cannot be parameterized",
+    ),
+    (
+        "X::Numeric::CannotConvert",
+        false,
+        "Cannot convert {source:name} to {target:name}[[reason|: {reason}]]",
+    ),
+    (
+        "X::Numeric::DivideByZero",
+        false,
+        "Attempt to divide[[numerator| {numerator}]] by zero[[using| using {using}]][[details| {details}]]",
+    ),
     ("X::Numeric::Overflow", false, "Numeric overflow"),
     ("X::Numeric::Underflow", false, "Numeric underflow"),
-    ("X::Numeric::Uninitialized", false, "Use of uninitialized value of type {type:type|Numeric} in numeric context"),
-    ("X::Package::SameNameAsEnclosing", true, "Declaring {kind} '{name}' inside an enclosing {enclosing-kind} of the same name silently replaces the {enclosing-kind} in the outer stash. This is legacy behavior specific to Raku 6.d and earlier; in Raku 6.e the same pattern installs the {kind} as a nested package instead. Rewrite as 'unit {kind} {name};' in its own file (or otherwise avoid the {enclosing-kind}+same-named-{kind} collision) to work the same way on either revision."),
-    ("X::Package::Stubbed", false, "The following packages were stubbed but not defined:\n    {packages:lines}"),
-    ("X::Package::UseLib", false, "Cannot 'use lib' inside a {what}"),
-    ("X::Pairup::OddNumber", false, "Odd number of elements found for .pairup()"),
-    ("X::Parameter::AfterDefault", true, "The {type} '{modifier}' came after the default value. Did you mean: ...{modifier} {default}?"),
-    ("X::Parameter::BadType", true, "Class '{type:type|Mu}' is insufficiently type-like to qualify a parameter. Did you mean 'class'?"),
-    ("X::Parameter::Default::TypeCheck", false, "Default value '{got:gist|Nil}' will never bind to a {what|parameter} of type {expected:type|Nil}"),
-    ("X::Parameter::InvalidType", true, "Invalid typename '{typename}' in parameter declaration.[[suggestions| Did you mean {suggestions:quoted}?]]"),
-    ("X::Parameter::RW", true, "Parameter '{symbol}' expects a writable container (variable) as an argument, but got '{got:gist}' ({got:type}) as a value without a container."),
-    ("X::Parameter::Twigil", true, "Parameters with a '{twigil}' twigil, like '{parameter}', are not allowed in signatures."),
-    ("X::Parameter::TypedSlurpy", false, "Slurpy {kind} parameters with type constraints are not supported"),
-    ("X::Parameter::WrongOrder", false, "Cannot put {misplaced} parameter {parameter} after {after} parameters"),
-    ("X::ParametricConstant", false, "Parameterization of constants is forbidden"),
-    ("X::Phaser::Multiple", false, "Only one {block} block is allowed"),
-    ("X::PhaserExceptions", false, "Multiple exceptions were thrown by LEAVE/POST phasers"),
-    ("X::Placeholder::Attribute", false, "Cannot use placeholder parameter {placeholder} in an attribute initializer"),
-    ("X::Placeholder::Block", true, "Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature."),
-    ("X::Placeholder::Mainline", false, "Cannot use placeholder parameter {placeholder} outside of a sub or block"),
-    ("X::Placeholder::NonPlaceholder", true, "'{variable_name}' has already been used as a non-placeholder in the surrounding {decl|block}, so you will confuse the reader if you suddenly declare {placeholder} here."),
-    ("X::PoisonedAlias", true, "Cannot directly use poisoned alias '{alias}' because it was declared by several {package-type}s.[[package-name| Please access it via explicit package name like: '{package-name}::{alias}']]"),
-    ("X::Pragma::CannotPrecomp", false, "{what|This compilation unit} cannot be precompiled and thus cannot be used in a module"),
-    ("X::Pragma::CannotWhat", false, "'{what} {name}' is not an option."),
-    ("X::Pragma::MustOneOf", false, "'{name}' pragma expects one parameter out of {alternatives}."),
-    ("X::Pragma::NoArgs", false, "The '{name}' pragma does not take any arguments."),
-    ("X::Pragma::OnlyOne", false, "The '{name}' pragma only takes one argument."),
-    ("X::Pragma::Unknown", false, "The '{name}' pragma is unknown."),
-    ("X::Pragma::UnknownArg", false, "Unknown argument '{arg:raku}' specified with the '{name}' pragma."),
-    ("X::Promise::Combinator", false, "Can only use {combinator} to combine defined Promise objects"),
-    ("X::PseudoPackage::InDeclaration", false, "Cannot use pseudo package {pseudo-package} in {action}"),
-    ("X::QuoteWords::Missing::Closer", true, "Unable to parse quote-words subscript; couldn't find '{closer}' (corresponding '{opener}' was at line {line})"),
-    ("X::REPL::InvalidEnvironment", false, "Invalid REPL environment: {reason}"),
-    ("X::Range::CannotIterate", true, "Range cannot be iterated over because its starting point '{min:raku}' does not have a '.succ' method"),
-    ("X::Range::Incomparable", false, "Value of type '{topic:type}' cannot be compared with range {what-endpoint} of type '{endpoint:type}'"),
-    ("X::Range::InvalidArg", false, "{got:type} objects are not valid endpoints for Ranges"),
-    ("X::Redeclaration::Outer", true, "Lexical symbol '{symbol}' is already bound to an outer symbol. The implicit outer binding must be rewritten as 'OUTER::<{symbol}>' before you can unambiguously declare a new '{symbol}' in this scope."),
-    ("X::Role::Attribute::Conflicts", false, "Attribute '{attribute}' conflicts in role '{target:type}' composition: declared in both '{from1:type}' and '{from2:type}'"),
-    ("X::Role::Attribute::Exists", false, "Attribute '{attribute}' already exists in the class '{target:type}', but a role also wishes to compose it"),
-    ("X::Role::BodyReturn", false, "Bad return value of role '{role:type}' body block; expected {expected} but got {got}"),
-    ("X::Role::Group::Documenting", false, "Parametric role group cannot be documented, use one of the candidates instead for '{role-name}'"),
-    ("X::Role::Initialization", false, "Can only supply an initialization value for a role if it has a single public attribute, but this is not the case for '{role:type}'"),
-    ("X::Role::Parametric::NoSuchCandidate", false, "No appropriate parametric role variant available for '{role:type|Mu}'[[hint|:\n    {hint:indented}]]"),
-    ("X::Routine::Unwrap", false, "Cannot unwrap routine: invalid wrap handle"),
-    ("X::Scheduler::CueInNaNSeconds", false, "Cannot pass NaN as a number of seconds to Scheduler.cue"),
-    ("X::Seq::Consumed", true, "The iterator of this {kind:type|Seq} is already in use/consumed by another {kind:type|Seq} (you might solve this by adding .cache on usages of the {kind:type|Seq}, or by assigning the {kind:type|Seq} into an array)"),
-    ("X::Seq::NotIndexable", false, "Cannot index a Seq; coerce it to a list or assign it to an array first"),
-    ("X::Sequence::Endpoint", false, "Incompatible endpoint for sequence: {from:raku} ... {endpoint:raku}"),
-    ("X::Set::Coerce", false, "Cannot coerce object of type {thing:type} to Set. To create a one-element set, pass it to the 'set' function"),
-    ("X::Signature::NameClash", false, "Name {name} used for more than one named parameter"),
-    ("X::Str::Match::x", false, "in Str.match, got invalid value of type {got:type} for :x, must be Int or Range"),
-    ("X::Str::Sprintf::Directives::BadType", false, "Directive %{directive} expected a {expected} value, not a {type}[[value| ({value})]] in format '{format}'"),
-    ("X::Str::Sprintf::Directives::Unsupported", false, "Directive {directive} is not valid in sprintf format '{sequence}'"),
-    ("X::Str::Subst::Adverb", false, "Cannot use :{name} adverb in Str.subst, got {got}"),
-    ("X::Str::Trans::IllegalKey", false, "in Str.trans, got illegal substitution key of type {key:type} (should be a Regex or Str)"),
-    ("X::Str::Trans::InvalidArg", false, "Only Pair objects are allowed as arguments to Str.trans, got {got:type}"),
-    ("X::Subscript::Negative", false, "Calculated index ({index}) is negative, but {type:type} allows only 0-based indexing"),
-    ("X::Supply::Migrate::Needs", false, ".migrate needs Supplies to be emitted"),
-    ("X::Supply::New", false, "Cannot directly create a Supply. You might want:\n - To use a Supplier in order to get a live supply\n - To use Supply.on-demand to create an on-demand supply\n - To create a Supply using a supply block"),
-    ("X::Symbol::Kind", false, "Cannot access '{symbol}' through {package}, because it is not declared as {kind}"),
-    ("X::Symbol::NotDynamic", false, "Cannot access '{symbol}' through {package}, because it is not declared as dynamic"),
-    ("X::Symbol::NotLexical", false, "Cannot access '{symbol}' through {package}, because it is not declared as lexical"),
-    ("X::Temporal::InvalidFormat", false, "Invalid {target|Date} string '{invalid-str}'; use {format} instead"),
-    ("X::Temporal::OutOfRange", false, "{what|Argument} out of range. Is: {got:gist|<unknown>}, should be in {range:gist|<unknown>}[[comment|; {comment}]]"),
-    ("X::TooLateForREPR", false, "Cannot change REPR of {type:type} now (must be set at initial declaration)"),
-    ("X::TooManyDimensions", false, "Cannot {operation} a {needed-dimensions} dimension {aggregate|array} with {got-dimensions} dimensions"),
-    ("X::Trait::NotOnNative", false, "Can't use trait '{type} {subtype}' on a native[[native| {native}]]."),
-    ("X::Trait::Unknown", false, "Can't use unknown trait '{type|unknown type}' -> '{subtype|unknown subtype}' in {declaring} declaration."),
-    ("X::UnitScope::Invalid", false, "A unit-scoped {what} definition is not allowed {where};\n{suggestion|Please use the block form.}"),
-    ("X::UnitScope::MustHaveUnit", false, "Semicolon form of '{what}' without 'unit' is illegal. You probably want to use 'unit {what}'"),
-    ("X::UnitScope::TooLate", false, "Too late for unit-scoped {what} definition;\nPlease use the block form."),
-    ("X::Useless::Declaration", true, "Useless declaration of a has-scoped method in {where}. Did you mean 'my method {name}'?"),
-    ("X::Value::Dynamic", false, "{what} value must be known at compile time"),
-    ("X::WheneverOutOfScope", false, "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block"),
-    ("X::Worry::P5::BackReference", false, "To refer to a positional match capture, just use $0 (numbering starts at 0).\nParenthesize as \\(...) if you intended a capture of a single numeric value."),
-    ("X::Worry::P5::LeadingZero", true, "Leading 0 has no meaning. If you meant to create an octal number, use '0o' prefix; like, '0o{value}'. If you meant to create a string, please add quotation marks."),
-    ("X::Worry::P5::Reference", false, "To pass an array, hash or sub to a function in Raku, just pass it as is.\nFor other uses of Perl's ref operator consider binding with ::= instead.\nParenthesize as \\(...) if you intended a capture of a single variable."),
-    ("X::Worry::Precedence::Range", false, "To {action} a range, parenthesize the whole range.\n(Or parenthesize the whole endpoint expression, if you meant that.)"),
+    (
+        "X::Numeric::Uninitialized",
+        false,
+        "Use of uninitialized value of type {type:type|Numeric} in numeric context",
+    ),
+    (
+        "X::Package::SameNameAsEnclosing",
+        true,
+        "Declaring {kind} '{name}' inside an enclosing {enclosing-kind} of the same name silently replaces the {enclosing-kind} in the outer stash. This is legacy behavior specific to Raku 6.d and earlier; in Raku 6.e the same pattern installs the {kind} as a nested package instead. Rewrite as 'unit {kind} {name};' in its own file (or otherwise avoid the {enclosing-kind}+same-named-{kind} collision) to work the same way on either revision.",
+    ),
+    (
+        "X::Package::Stubbed",
+        false,
+        "The following packages were stubbed but not defined:\n    {packages:lines}",
+    ),
+    (
+        "X::Package::UseLib",
+        false,
+        "Cannot 'use lib' inside a {what}",
+    ),
+    (
+        "X::Pairup::OddNumber",
+        false,
+        "Odd number of elements found for .pairup()",
+    ),
+    (
+        "X::Parameter::AfterDefault",
+        true,
+        "The {type} '{modifier}' came after the default value. Did you mean: ...{modifier} {default}?",
+    ),
+    (
+        "X::Parameter::BadType",
+        true,
+        "Class '{type:type|Mu}' is insufficiently type-like to qualify a parameter. Did you mean 'class'?",
+    ),
+    (
+        "X::Parameter::Default::TypeCheck",
+        false,
+        "Default value '{got:gist|Nil}' will never bind to a {what|parameter} of type {expected:type|Nil}",
+    ),
+    (
+        "X::Parameter::InvalidType",
+        true,
+        "Invalid typename '{typename}' in parameter declaration.[[suggestions| Did you mean {suggestions:quoted}?]]",
+    ),
+    (
+        "X::Parameter::RW",
+        true,
+        "Parameter '{symbol}' expects a writable container (variable) as an argument, but got '{got:gist}' ({got:type}) as a value without a container.",
+    ),
+    (
+        "X::Parameter::Twigil",
+        true,
+        "Parameters with a '{twigil}' twigil, like '{parameter}', are not allowed in signatures.",
+    ),
+    (
+        "X::Parameter::TypedSlurpy",
+        false,
+        "Slurpy {kind} parameters with type constraints are not supported",
+    ),
+    (
+        "X::Parameter::WrongOrder",
+        false,
+        "Cannot put {misplaced} parameter {parameter} after {after} parameters",
+    ),
+    (
+        "X::ParametricConstant",
+        false,
+        "Parameterization of constants is forbidden",
+    ),
+    (
+        "X::Phaser::Multiple",
+        false,
+        "Only one {block} block is allowed",
+    ),
+    (
+        "X::PhaserExceptions",
+        false,
+        "Multiple exceptions were thrown by LEAVE/POST phasers",
+    ),
+    (
+        "X::Placeholder::Attribute",
+        false,
+        "Cannot use placeholder parameter {placeholder} in an attribute initializer",
+    ),
+    (
+        "X::Placeholder::Block",
+        true,
+        "Placeholder variable '{placeholder}' may not be used here because the surrounding block does not take a signature.",
+    ),
+    (
+        "X::Placeholder::Mainline",
+        false,
+        "Cannot use placeholder parameter {placeholder} outside of a sub or block",
+    ),
+    (
+        "X::Placeholder::NonPlaceholder",
+        true,
+        "'{variable_name}' has already been used as a non-placeholder in the surrounding {decl|block}, so you will confuse the reader if you suddenly declare {placeholder} here.",
+    ),
+    (
+        "X::PoisonedAlias",
+        true,
+        "Cannot directly use poisoned alias '{alias}' because it was declared by several {package-type}s.[[package-name| Please access it via explicit package name like: '{package-name}::{alias}']]",
+    ),
+    (
+        "X::Pragma::CannotPrecomp",
+        false,
+        "{what|This compilation unit} cannot be precompiled and thus cannot be used in a module",
+    ),
+    (
+        "X::Pragma::CannotWhat",
+        false,
+        "'{what} {name}' is not an option.",
+    ),
+    (
+        "X::Pragma::MustOneOf",
+        false,
+        "'{name}' pragma expects one parameter out of {alternatives}.",
+    ),
+    (
+        "X::Pragma::NoArgs",
+        false,
+        "The '{name}' pragma does not take any arguments.",
+    ),
+    (
+        "X::Pragma::OnlyOne",
+        false,
+        "The '{name}' pragma only takes one argument.",
+    ),
+    (
+        "X::Pragma::Unknown",
+        false,
+        "The '{name}' pragma is unknown.",
+    ),
+    (
+        "X::Pragma::UnknownArg",
+        false,
+        "Unknown argument '{arg:raku}' specified with the '{name}' pragma.",
+    ),
+    (
+        "X::Promise::Combinator",
+        false,
+        "Can only use {combinator} to combine defined Promise objects",
+    ),
+    (
+        "X::PseudoPackage::InDeclaration",
+        false,
+        "Cannot use pseudo package {pseudo-package} in {action}",
+    ),
+    (
+        "X::QuoteWords::Missing::Closer",
+        true,
+        "Unable to parse quote-words subscript; couldn't find '{closer}' (corresponding '{opener}' was at line {line})",
+    ),
+    (
+        "X::REPL::InvalidEnvironment",
+        false,
+        "Invalid REPL environment: {reason}",
+    ),
+    (
+        "X::Range::CannotIterate",
+        true,
+        "Range cannot be iterated over because its starting point '{min:raku}' does not have a '.succ' method",
+    ),
+    (
+        "X::Range::Incomparable",
+        false,
+        "Value of type '{topic:type}' cannot be compared with range {what-endpoint} of type '{endpoint:type}'",
+    ),
+    (
+        "X::Range::InvalidArg",
+        false,
+        "{got:type} objects are not valid endpoints for Ranges",
+    ),
+    (
+        "X::Redeclaration::Outer",
+        true,
+        "Lexical symbol '{symbol}' is already bound to an outer symbol. The implicit outer binding must be rewritten as 'OUTER::<{symbol}>' before you can unambiguously declare a new '{symbol}' in this scope.",
+    ),
+    (
+        "X::Role::Attribute::Conflicts",
+        false,
+        "Attribute '{attribute}' conflicts in role '{target:type}' composition: declared in both '{from1:type}' and '{from2:type}'",
+    ),
+    (
+        "X::Role::Attribute::Exists",
+        false,
+        "Attribute '{attribute}' already exists in the class '{target:type}', but a role also wishes to compose it",
+    ),
+    (
+        "X::Role::BodyReturn",
+        false,
+        "Bad return value of role '{role:type}' body block; expected {expected} but got {got}",
+    ),
+    (
+        "X::Role::Group::Documenting",
+        false,
+        "Parametric role group cannot be documented, use one of the candidates instead for '{role-name}'",
+    ),
+    (
+        "X::Role::Initialization",
+        false,
+        "Can only supply an initialization value for a role if it has a single public attribute, but this is not the case for '{role:type}'",
+    ),
+    (
+        "X::Role::Parametric::NoSuchCandidate",
+        false,
+        "No appropriate parametric role variant available for '{role:type|Mu}'[[hint|:\n    {hint:indented}]]",
+    ),
+    (
+        "X::Routine::Unwrap",
+        false,
+        "Cannot unwrap routine: invalid wrap handle",
+    ),
+    (
+        "X::Scheduler::CueInNaNSeconds",
+        false,
+        "Cannot pass NaN as a number of seconds to Scheduler.cue",
+    ),
+    (
+        "X::Seq::Consumed",
+        true,
+        "The iterator of this {kind:type|Seq} is already in use/consumed by another {kind:type|Seq} (you might solve this by adding .cache on usages of the {kind:type|Seq}, or by assigning the {kind:type|Seq} into an array)",
+    ),
+    (
+        "X::Seq::NotIndexable",
+        false,
+        "Cannot index a Seq; coerce it to a list or assign it to an array first",
+    ),
+    (
+        "X::Sequence::Endpoint",
+        false,
+        "Incompatible endpoint for sequence: {from:raku} ... {endpoint:raku}",
+    ),
+    (
+        "X::Set::Coerce",
+        false,
+        "Cannot coerce object of type {thing:type} to Set. To create a one-element set, pass it to the 'set' function",
+    ),
+    (
+        "X::Signature::NameClash",
+        false,
+        "Name {name} used for more than one named parameter",
+    ),
+    (
+        "X::Str::Match::x",
+        false,
+        "in Str.match, got invalid value of type {got:type} for :x, must be Int or Range",
+    ),
+    (
+        "X::Str::Sprintf::Directives::BadType",
+        false,
+        "Directive %{directive} expected a {expected} value, not a {type}[[value| ({value})]] in format '{format}'",
+    ),
+    (
+        "X::Str::Sprintf::Directives::Unsupported",
+        false,
+        "Directive {directive} is not valid in sprintf format '{sequence}'",
+    ),
+    (
+        "X::Str::Subst::Adverb",
+        false,
+        "Cannot use :{name} adverb in Str.subst, got {got}",
+    ),
+    (
+        "X::Str::Trans::IllegalKey",
+        false,
+        "in Str.trans, got illegal substitution key of type {key:type} (should be a Regex or Str)",
+    ),
+    (
+        "X::Str::Trans::InvalidArg",
+        false,
+        "Only Pair objects are allowed as arguments to Str.trans, got {got:type}",
+    ),
+    (
+        "X::Subscript::Negative",
+        false,
+        "Calculated index ({index}) is negative, but {type:type} allows only 0-based indexing",
+    ),
+    (
+        "X::Supply::Migrate::Needs",
+        false,
+        ".migrate needs Supplies to be emitted",
+    ),
+    (
+        "X::Supply::New",
+        false,
+        "Cannot directly create a Supply. You might want:\n - To use a Supplier in order to get a live supply\n - To use Supply.on-demand to create an on-demand supply\n - To create a Supply using a supply block",
+    ),
+    (
+        "X::Symbol::Kind",
+        false,
+        "Cannot access '{symbol}' through {package}, because it is not declared as {kind}",
+    ),
+    (
+        "X::Symbol::NotDynamic",
+        false,
+        "Cannot access '{symbol}' through {package}, because it is not declared as dynamic",
+    ),
+    (
+        "X::Symbol::NotLexical",
+        false,
+        "Cannot access '{symbol}' through {package}, because it is not declared as lexical",
+    ),
+    (
+        "X::Temporal::InvalidFormat",
+        false,
+        "Invalid {target|Date} string '{invalid-str}'; use {format} instead",
+    ),
+    (
+        "X::Temporal::OutOfRange",
+        false,
+        "{what|Argument} out of range. Is: {got:gist|<unknown>}, should be in {range:gist|<unknown>}[[comment|; {comment}]]",
+    ),
+    (
+        "X::TooLateForREPR",
+        false,
+        "Cannot change REPR of {type:type} now (must be set at initial declaration)",
+    ),
+    (
+        "X::TooManyDimensions",
+        false,
+        "Cannot {operation} a {needed-dimensions} dimension {aggregate|array} with {got-dimensions} dimensions",
+    ),
+    (
+        "X::Trait::NotOnNative",
+        false,
+        "Can't use trait '{type} {subtype}' on a native[[native| {native}]].",
+    ),
+    (
+        "X::Trait::Unknown",
+        false,
+        "Can't use unknown trait '{type|unknown type}' -> '{subtype|unknown subtype}' in {declaring} declaration.",
+    ),
+    (
+        "X::UnitScope::Invalid",
+        false,
+        "A unit-scoped {what} definition is not allowed {where};\n{suggestion|Please use the block form.}",
+    ),
+    (
+        "X::UnitScope::MustHaveUnit",
+        false,
+        "Semicolon form of '{what}' without 'unit' is illegal. You probably want to use 'unit {what}'",
+    ),
+    (
+        "X::UnitScope::TooLate",
+        false,
+        "Too late for unit-scoped {what} definition;\nPlease use the block form.",
+    ),
+    (
+        "X::Useless::Declaration",
+        true,
+        "Useless declaration of a has-scoped method in {where}. Did you mean 'my method {name}'?",
+    ),
+    (
+        "X::Value::Dynamic",
+        false,
+        "{what} value must be known at compile time",
+    ),
+    (
+        "X::WheneverOutOfScope",
+        false,
+        "Cannot have a 'whenever' block outside the scope of a 'supply' or 'react' block",
+    ),
+    (
+        "X::Worry::P5::BackReference",
+        false,
+        "To refer to a positional match capture, just use $0 (numbering starts at 0).\nParenthesize as \\(...) if you intended a capture of a single numeric value.",
+    ),
+    (
+        "X::Worry::P5::LeadingZero",
+        true,
+        "Leading 0 has no meaning. If you meant to create an octal number, use '0o' prefix; like, '0o{value}'. If you meant to create a string, please add quotation marks.",
+    ),
+    (
+        "X::Worry::P5::Reference",
+        false,
+        "To pass an array, hash or sub to a function in Raku, just pass it as is.\nFor other uses of Perl's ref operator consider binding with ::= instead.\nParenthesize as \\(...) if you intended a capture of a single variable.",
+    ),
+    (
+        "X::Worry::Precedence::Range",
+        false,
+        "To {action} a range, parenthesize the whole range.\n(Or parenthesize the whole endpoint expression, if you meant that.)",
+    ),
 ];
 
 /// Fill `template` in from `attrs`: `{name}` is the attribute `name` (empty
@@ -264,9 +1036,7 @@ fn render(value: Option<&Value>, how: &str, default: &str) -> String {
     let set = value.filter(|v| match v.view() {
         ValueView::Nil => false,
         // The type object an unset attribute is declared with.
-        ValueView::Package(name) => {
-            !(name == crate::symbol::wk::any() || name.resolve() == "Mu")
-        },
+        ValueView::Package(name) => !(name == crate::symbol::wk::any() || name.resolve() == "Mu"),
         _ => true,
     });
     let Some(value) = set else {
@@ -393,7 +1163,12 @@ fn undeclared_symbols(attrs: &AttrMap) -> String {
 /// The message of the exception an attribute holds.
 // Cost: O(m), m = length of the message.
 fn nested_message(exception: &Value) -> String {
-    let ValueView::Instance { class_name, attributes, .. } = exception.view() else {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = exception.view()
+    else {
         return exception.to_string_value();
     };
     let attrs = attributes.as_map();
@@ -430,12 +1205,23 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
                 parts.push(format!("unexpected adverb{s} {}", quoted(&unexpected)));
             }
             if !nogo.is_empty() {
-                parts.push(format!("unsupported combination of adverbs ({})", quoted(&nogo)));
+                parts.push(format!(
+                    "unsupported combination of adverbs ({})",
+                    quoted(&nogo)
+                ));
             }
             let what = attr_str(attrs, "what");
-            let mut words = vec![capitalized(&parts.join(" and ")), "passed to".to_string(), what];
+            let mut words = vec![
+                capitalized(&parts.join(" and ")),
+                "passed to".to_string(),
+                what,
+            ];
             words.retain(|word| !word.is_empty());
-            wrapped(&format!("{} on '{}'.", words.join(" "), attr_str(attrs, "source")))
+            wrapped(&format!(
+                "{} on '{}'.",
+                words.join(" "),
+                attr_str(attrs, "source")
+            ))
         }
         "X::Attribute::Required" => {
             // A numeric `why` is the bare `is required`.
@@ -469,14 +1255,18 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
                 ))
             }
         }
-        "X::Coerce::Impossible" => {
-            fill("Impossible coercion from '{from-type:type|Mu}' into '{target-type:type|Mu}': {hint}", attrs)
-        }
+        "X::Coerce::Impossible" => fill(
+            "Impossible coercion from '{from-type:type|Mu}' into '{target-type:type|Mu}': {hint}",
+            attrs,
+        ),
         "X::Coerce::Role" => {
             let exception = defined_attr(attrs, "exception")?;
             format!(
                 "{} died with {} while trying to pun the target role; exception details:\n\n{}",
-                fill("Coercion from '{from-type:type|Mu}' into '{target-type:type|Mu}'", attrs),
+                fill(
+                    "Coercion from '{from-type:type|Mu}' into '{target-type:type|Mu}'",
+                    attrs
+                ),
                 type_name(exception),
                 indented(&nested_message(exception))
             )
@@ -513,7 +1303,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             };
             format!(
                 "{} (corresponding starter was at {place}{})",
-                fill("Unable to parse expression in {dba}; couldn't find final {goal}", attrs),
+                fill(
+                    "Unable to parse expression in {dba}; couldn't find final {goal}",
+                    attrs
+                ),
                 attr_str(attrs, "line-real")
             )
         }
@@ -602,10 +1395,12 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
         "X::HyperOp::Infinite" => {
             let operator = attr_str(attrs, "operator");
             match attr_str(attrs, "side").as_str() {
-                "both" => format!(
-                    "Lists on both sides of hyperop of {operator} are known to be infinite"
-                ),
-                side => format!("List on {side} side of hyperop of {operator} is known to be infinite"),
+                "both" => {
+                    format!("Lists on both sides of hyperop of {operator} are known to be infinite")
+                }
+                side => {
+                    format!("List on {side} side of hyperop of {operator} is known to be infinite")
+                }
             }
         }
         "X::IO::Chmod" | "X::IO::Mkdir" => {
@@ -676,7 +1471,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
                  {}, so cannot be converted!",
                 render(attrs.get("num"), "type", "")
             );
-            if attrs.get("num").is_some_and(|n| matches!(n.view(), ValueView::Int(_))) {
+            if attrs
+                .get("num")
+                .is_some_and(|n| matches!(n.view(), ValueView::Int(_)))
+            {
                 text.push_str(&format!(
                     "\n(If you really wanted to convert {num} to a base-{base} string, use \
                      {num}.base({base}) instead.)"
@@ -733,7 +1531,10 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             let proc = attributes.as_map();
             format!(
                 "The spawned command '{}' exited unsuccessfully (exit code: {}, signal: {})",
-                attr_strings(&proc, "command").first().cloned().unwrap_or_default(),
+                attr_strings(&proc, "command")
+                    .first()
+                    .cloned()
+                    .unwrap_or_default(),
                 attr_str(&proc, "exitcode"),
                 attr_str(&proc, "signal")
             )
@@ -761,10 +1562,14 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
         "X::Redeclaration::Multi" => {
             let ambiguous: Vec<String> = attr_items(attrs, "ambiguous")
                 .iter()
-                .map(|signature| match crate::value::signature::extract_sig_info(signature) {
-                    Some(info) => format!(":{}", crate::value::signature::signature_gist(&info)),
-                    None => crate::value::raku_repr::raku_value(signature),
-                })
+                .map(
+                    |signature| match crate::value::signature::extract_sig_info(signature) {
+                        Some(info) => {
+                            format!(":{}", crate::value::signature::signature_gist(&info))
+                        }
+                        None => crate::value::raku_repr::raku_value(signature),
+                    },
+                )
                 .collect();
             format!(
                 "{}\n\t{}",
@@ -805,10 +1610,12 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
             ),
             None => "Unable to deduce sequence for some unfathomable reason".to_string(),
         },
-        "X::Str::InvalidCharName" => match defined_attr(attrs, "name")?.to_string_value().as_str() {
-            "" => "Cannot use empty name as character name".to_string(),
-            name => format!("Unrecognized character name [{name}]"),
-        },
+        "X::Str::InvalidCharName" => {
+            match defined_attr(attrs, "name")?.to_string_value().as_str() {
+                "" => "Cannot use empty name as character name".to_string(),
+                name => format!("Unrecognized character name [{name}]"),
+            }
+        }
         "X::Str::Sprintf::Directives::Count" => {
             let count = |name| defined_attr(attrs, name).map_or(0.0, Value::to_f64) as i64;
             let (used, have) = (count("args-used"), count("args-have"));

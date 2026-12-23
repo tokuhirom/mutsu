@@ -69,6 +69,16 @@ fn expand_will_begin_groups(list: &mut Vec<Stmt>) {
     *list = expanded;
 }
 
+/// The names of the routines `list` itself declares.
+fn declared_routines(list: &[Stmt]) -> std::collections::HashSet<crate::symbol::Symbol> {
+    list.iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::SubDecl { name, .. } => Some(*name),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Walker<'_> {
     /// Walks `list` in a new scope `frame`, after `pre` has walked what is
     /// in that scope ahead of the list (a signature's defaults), then applies
@@ -80,13 +90,7 @@ impl Walker<'_> {
         pre: impl FnOnce(&mut Self),
     ) {
         expand_will_begin_groups(list);
-        frame.declared = list
-            .iter()
-            .filter_map(|stmt| match stmt {
-                Stmt::SubDecl { name, .. } => Some(*name),
-                _ => None,
-            })
-            .collect();
+        frame.declared = declared_routines(list);
         self.frames.push(frame);
         pre(self);
         let len = list.len();
