@@ -3,6 +3,55 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
+    /// `$obj.method[index] = value` for an index that may be no `Int`: the
+    /// index is converted to the one it names (`$p.a["1.5"]` is `$p.a[1]`),
+    /// then stored as [`Self::builtin_index_assign_method_lvalue`] does.
+    // Cost: as that function, plus O(k), k = indices of a slice.
+    pub(super) fn builtin_index_assign_method_pos_lvalue(
+        &mut self,
+        mut args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        use crate::vm::vm_positional_index_key::{positional_index_as_int, positional_store_index};
+        if let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =
+            crate::lvalue_call_values::classify_values(
+                crate::lvalue_call::INDEX_ASSIGN_METHOD_POS,
+                &args,
+            )
+        {
+            let at = call.index_pos;
+            let index = positional_store_index(call.index.unwrap_varref().deref_container())?;
+            args[at] = match index.view() {
+                ValueView::Array(items, kind) if !kind.is_itemized() => {
+                    Value::array(
+                        items
+                            .iter()
+                            .map(|item| positional_index_as_int(item.deref_container()))
+                            .collect(),
+                    )
+                }
+                _ => positional_index_as_int(index),
+            };
+        }
+        self.builtin_index_assign_method_lvalue(&args)
+    }
+
+    /// `index` resolved against the elements of the Array `container`: `*-1`
+    /// is the last one's, `*` and `1..*` are lists of indices. Any other
+    /// index, and one into a container that is no Array, passes unchanged.
+    // Cost: O(1), O(n) for `*` or an open Range, n = elements of `container`.
+    pub(super) fn length_relative_store_index(&mut self, index: Value, container: &Value) -> Value {
+        let relative = matches!(index.view(), ValueView::Sub(_) | ValueView::Whatever)
+            || crate::runtime::utils::subscript_range_end_unbounded(&index);
+        if !relative {
+            return index;
+        }
+        let container = container.deref_container();
+        let container = container.descalarize();
+        if !matches!(container.view(), ValueView::Array(..)) {
+            return index;
+        }
+        self.resolve_whatever_index_for_target(index, Some(container))
+    }
 
     /// `$obj.method{k1, k2} = v1, v2`: a slice store through an accessor is one
     /// element store per key, zipped with the RHS list. A key past the end of

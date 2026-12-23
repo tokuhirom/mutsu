@@ -1938,12 +1938,14 @@ impl Interpreter {
         } else {
             None
         };
-        let package_index_lvalue = name == crate::lvalue_call::INDEX_ASSIGN_METHOD
-            && matches!(
-                crate::lvalue_call_values::classify_values(&name, &args),
-                Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call))
-                    if matches!(call.invocant.view(), ValueView::Package(_))
-            );
+        let package_index_lvalue = matches!(
+            name.as_ref(),
+            crate::lvalue_call::INDEX_ASSIGN_METHOD | crate::lvalue_call::INDEX_ASSIGN_METHOD_POS
+        ) && matches!(
+            crate::lvalue_call_values::classify_values(&name, &args),
+            Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call))
+                if matches!(call.invocant.view(), ValueView::Package(_))
+        );
         // Snapshot the target's CURRENT env value so the writeback below can tell
         // whether the lvalue builtin actually changed it. Some lvalue methods do
         // NOT write `env[target]` at all (`Failure.handled = True` only flips a

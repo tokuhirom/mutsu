@@ -15,6 +15,7 @@
 //! | [`ASSIGN_CALLABLE`] | callable, call arguments, value, is-a-call flag (optional, see [`assign_call_on`]) |
 //! | [`INCDEC_NAMED_SUB`] | routine name, call arguments, increment kind |
 //! | [`INDEX_ASSIGN_METHOD`] | invocant, method name, method arguments, index, value |
+//! | [`INDEX_ASSIGN_METHOD_POS`] | the same |
 //! | [`INDEX_DELETE_METHOD`] | invocant, method name, method arguments, index |
 
 /// `$obj.attr = $v`, `$obj.method(...) = $v`: the invocant's rw method is
@@ -29,6 +30,9 @@ pub const ASSIGN_CALLABLE: &str = "__mutsu_assign_callable_lvalue";
 pub const INCDEC_NAMED_SUB: &str = "__mutsu_incdec_named_sub_lvalue";
 /// `$obj.method(...)[$i] = $v`.
 pub const INDEX_ASSIGN_METHOD: &str = "__mutsu_index_assign_method_lvalue";
+/// [`INDEX_ASSIGN_METHOD`] written with `[ ]` and an index that is no integer
+/// literal: the index is converted to the `Int` it names first.
+pub const INDEX_ASSIGN_METHOD_POS: &str = "__mutsu_index_assign_method_pos_lvalue";
 /// `$obj.method(...)[$i]:delete`.
 pub const INDEX_DELETE_METHOD: &str = "__mutsu_index_delete_method_lvalue";
 /// The assigned value's position in an [`ASSIGN_METHOD`] call. The VM uses
@@ -46,6 +50,7 @@ pub enum LvalueCallForm {
     IncDecNamedSub,
     IndexAssignMethod,
     IndexDeleteMethod,
+    IndexAssignMethodPos,
 }
 
 impl LvalueCallForm {
@@ -57,6 +62,7 @@ impl LvalueCallForm {
             Self::IncDecNamedSub => INCDEC_NAMED_SUB,
             Self::IndexAssignMethod => INDEX_ASSIGN_METHOD,
             Self::IndexDeleteMethod => INDEX_DELETE_METHOD,
+            Self::IndexAssignMethodPos => INDEX_ASSIGN_METHOD_POS,
         }
     }
 }
@@ -167,15 +173,23 @@ pub fn incdec_named_sub(routine: String, call_args: Vec<Expr>, op_label: &str) -
 /// An [`INDEX_ASSIGN_METHOD`] call: `invocant.method(args)[index] = value`,
 /// written back to the caller variable `writeback`. The method arguments are
 /// one bracket-array argument, left out when there are none.
+/// `is_positional` tells whether the subscript was written with `[ ]`.
 // Cost: O(n), n = size of the arguments.
 pub fn index_assign_method(
     invocant: Expr,
     method: &str,
     method_args: &[Expr],
     index: Expr,
+    is_positional: bool,
     value: Expr,
     writeback: String,
 ) -> Expr {
+    let names_int = matches!(&index, Expr::Literal(lit) if lit.as_int().is_some());
+    let form = if is_positional && !names_int {
+        LvalueCallForm::IndexAssignMethodPos
+    } else {
+        LvalueCallForm::IndexAssignMethod
+    };
     let mut args = vec![
         invocant,
         Expr::Literal(crate::ast::Literal::str(method.to_string())),
@@ -188,7 +202,7 @@ pub fn index_assign_method(
         value,
         Expr::Literal(crate::ast::Literal::str(writeback)),
     ]);
-    call(LvalueCallForm::IndexAssignMethod, args)
+    call(form, args)
 }
 
 /// An [`INDEX_DELETE_METHOD`] call: `invocant.method[index]:delete`, written
@@ -288,7 +302,7 @@ pub fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<'a>> {
 pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
     match callee {
         ASSIGN_METHOD => Some(4),
-        INDEX_ASSIGN_METHOD => Some(if argc >= 6 { 5 } else { 4 }),
+        INDEX_ASSIGN_METHOD | INDEX_ASSIGN_METHOD_POS => Some(if argc >= 6 { 5 } else { 4 }),
         INDEX_DELETE_METHOD => Some(3),
         _ => None,
     }
@@ -298,13 +312,14 @@ pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
-    const ALL: [&str; 6] = [
+    const ALL: [&str; 7] = [
         ASSIGN_METHOD,
         ASSIGN_NAMED_SUB,
         ASSIGN_CALLABLE,
         INCDEC_NAMED_SUB,
         INDEX_ASSIGN_METHOD,
         INDEX_DELETE_METHOD,
+        INDEX_ASSIGN_METHOD_POS,
     ];
 
     #[test]

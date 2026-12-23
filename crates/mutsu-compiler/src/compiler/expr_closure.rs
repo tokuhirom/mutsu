@@ -1168,6 +1168,7 @@ impl Compiler {
                 &method_name.resolve(),
                 method_args,
                 index.clone(),
+                outer_positional,
                 value.clone(),
                 writeback_name,
             );

@@ -165,6 +165,12 @@ impl Interpreter {
                 &index,
             ));
         }
+        // `$p.a[*-1] = v`: an index that depends on the number of elements
+        // is known only now. `*` and an open Range name several elements.
+        let index = self.length_relative_store_index(index, &current);
+        if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(&index) {
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
+        }
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, whatever handed the aggregate back.
         if !is_bind

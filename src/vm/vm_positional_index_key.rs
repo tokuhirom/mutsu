@@ -40,7 +40,7 @@ fn is_str(v: &Value) -> bool {
 /// `X::Str::Numeric`, as it names no element and is never a key
 /// (`%h["a"] = 1`, #23434). Every other subscript passes unchanged.
 // Cost: O(n), n = elements of a list subscript, or length of a string one.
-pub(super) fn positional_store_index(index: Value) -> Result<Value, RuntimeError> {
+pub(crate) fn positional_store_index(index: Value) -> Result<Value, RuntimeError> {
     let to_int = |v: &Value| -> Result<Value, RuntimeError> {
         if !is_str(v) {
             return Ok(v.clone());

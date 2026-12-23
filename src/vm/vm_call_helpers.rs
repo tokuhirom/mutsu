@@ -673,6 +673,7 @@ pub(super) fn callee_takes_arg_containers(name: &str) -> bool {
             | "__mutsu_temp_method_save"
             | crate::lvalue_call::ASSIGN_CALLABLE
             | crate::lvalue_call::INDEX_ASSIGN_METHOD
+            | crate::lvalue_call::INDEX_ASSIGN_METHOD_POS
             | crate::lvalue_call::INDEX_DELETE_METHOD
             | "__mutsu_index_var_meta"
             | "__mutsu_anon_index_var_meta"
