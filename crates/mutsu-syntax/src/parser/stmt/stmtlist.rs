@@ -832,9 +832,25 @@ fn stmt_list_inner(
                 }
                 if is_block_ending_stmt(&stmt, consumed)
                     && !has_statement_separator(r)
-                    && !routine_decl_continuation_follows(&stmt, r_ws)
+                    && !routine_decl_continuation_follows(&stmt, r, r_ws)
                 {
-                    return Err(super::statement_boundary::missing_block_separator());
+                    return Err(super::statement_boundary::missing_block_separator(
+                        &input_before_stmt[consumed.len()..],
+                    ));
+                }
+                // Whatever the statement is, a `}` that ends it wants a separator
+                // before more text on its line (`if 1 { } say 2`, #23233); only
+                // a bracket that closes around the list may follow.
+                if consumed.ends_with('}')
+                    && !consumed_raw[consumed.len()..]
+                        .contains(super::statement_boundary::LINE_ENDS)
+                    && !has_statement_separator(r)
+                    && !routine_decl_continuation_follows(&stmt, r, r_ws)
+                    && !r_ws.starts_with([')', ']'])
+                {
+                    return Err(super::statement_boundary::missing_block_separator(
+                        &input_before_stmt[consumed.len()..],
+                    ));
                 }
                 // A statement that stopped short of a separator on the same line
                 // left a term behind: `my $x = (1,2) cross (3,4)`, where `cross`
@@ -848,7 +864,8 @@ fn stmt_list_inner(
                 // missing block); either way nothing is silently split.
                 if !consumed.ends_with(';')
                     && !consumed.ends_with('}')
-                    && !consumed_raw[consumed.len()..].contains(['\n', '\r'])
+                    && !consumed_raw[consumed.len()..]
+                        .contains(super::statement_boundary::LINE_ENDS)
                     && !has_statement_separator(r)
                 {
                     stmt_list_inner(r_ws, false, false, true)?;

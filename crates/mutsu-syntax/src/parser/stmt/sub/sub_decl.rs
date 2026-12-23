@@ -414,7 +414,9 @@ fn sub_decl_body_parsed(
 
     let (rest, _) = ws(rest)?;
     // Parse traits (is test-assertion, is export, returns ..., etc.)
-    let (rest, mut traits) = parse_sub_traits(rest)?;
+    let at = rest;
+    let (rest, mut traits) = parse_sub_traits(at)?;
+    super::super::will_complain::refuse_routine(&traits.custom_traits, "a sub", &name, at)?;
     let declared_prec = register_parse_affecting_traits(&name, &traits);
     push_op_prec_trait(&name, multi, declared_prec, &mut traits);
     let (rest, _) = ws(rest)?;

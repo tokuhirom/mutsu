@@ -126,7 +126,8 @@ pub(in crate::parser) use compile_consts::note_slang_activation_scope;
 pub(in crate::parser) use compile_consts::{
     anon_state_is_per_call, clear_current_scope_self_available, current_scope_anon_state_count,
     current_scope_anon_state_names_from, current_scope_is_routine_body, enable_experimental_cached,
-    experimental_cached_enabled, finish_block_anon_states, is_test_assertion_callable,
+    enable_experimental_will_complain, experimental_cached_enabled,
+    experimental_will_complain_enabled, finish_block_anon_states, is_test_assertion_callable,
     lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
     lookup_int_constant, lookup_operator_constant, lookup_static_list_constant,
     mark_current_scope_routine_body, mark_current_scope_self_available, pop_scope,
@@ -346,6 +347,9 @@ pub(in crate::parser) struct LexicalScope {
     /// `X::Experimental` unless this is set in the scope or one enclosing it
     /// (inherited via `push_scope`).
     experimental_cached: bool,
+    /// `use experimental :will-complain`: `will complain` is refused unless
+    /// this is set in the scope or one enclosing it.
+    experimental_will_complain: bool,
     /// `use trace` lexical pragma: while true, every statement parsed in this
     /// scope (and the scopes nested in it) gets a `Stmt::Trace` hook ahead of
     /// it. Inherited via `push_scope`; `no trace` clears it for the rest of the
@@ -730,6 +734,7 @@ impl LexicalScope {
             imports_export_hook_module: parent.imports_export_hook_module,
             worries_suppressed: parent.worries_suppressed,
             experimental_cached: parent.experimental_cached,
+            experimental_will_complain: parent.experimental_will_complain,
             trace_pragma: parent.trace_pragma,
             fatal_pragma: parent.fatal_pragma,
             attributes_pragma: parent.attributes_pragma.clone(),

@@ -12,6 +12,3 @@ written through a `for` loop, `:=`, `AT-KEY`, an `is rw` parameter and the
 assignment metaoperators. A Buf refuses a value that is no integer with
 rakudo's message, `$buf[*]` lists the bytes, and `my \x = @a[0;0]` binds the
 element's container (#23277).
-
-An undefined left element of `X~=` starts as the empty string, and of the other
-`X OP=` / `Z OP=` as the operator's own value without arguments.

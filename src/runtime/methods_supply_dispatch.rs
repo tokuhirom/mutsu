@@ -720,9 +720,10 @@ impl Interpreter {
                 // `grep` uses smart-match semantics (`$_ ~~ matcher`), so a
                 // Callable is called, a type object type-checks, a Regex
                 // matches, etc.
-                let keep = self.smart_match_values(&value, &callable);
-                if keep {
-                    self.handle_supply_forward(downstream_supplier_id, value)?;
+                match self.try_smart_match(&value, &callable) {
+                    Ok(true) => self.handle_supply_forward(downstream_supplier_id, value)?,
+                    Ok(false) => {}
+                    Err(err) => self.quit_live_transform_stage(downstream_supplier_id, err)?,
                 }
             }
             TransformMode::Map => match self.call_supply_callback(callable, vec![value]) {

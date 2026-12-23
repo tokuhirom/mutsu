@@ -1,5 +1,5 @@
 use crate::runtime;
-use crate::value::{Value, ValueView};
+use crate::value::{RuntimeError, Value, ValueView};
 
 // ── 1-arg method dispatch ────────────────────────────────────────────
 /// Try to dispatch a 1-argument method call on a Value.
@@ -20,7 +20,13 @@ use crate::value::{Value, ValueView};
 /// a root whose imaginary part is a rounding-error epsilon back into a `Num` --
 /// is what made `4.roots(2)` answer `(2e0, -2e0)` where Rakudo answers
 /// `(2+0i, -2+2.4492935982947064e-16i)`.
-pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Value {
+pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Result<Value, RuntimeError> {
+    // `$n.Int` of a string that is no number is a `Failure`, which throws here.
+    if let Some(text) = n_arg.as_str()
+        && crate::runtime::str_numeric::str_numeric_failure(text).is_some()
+    {
+        return Err(crate::builtins::methods_0arg::str_numeric_error(text));
+    }
     let n_int = match n_arg.view() {
         ValueView::Int(i) => i,
         ValueView::Num(f) => f as i64,
@@ -29,20 +35,13 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Value {
             use num_traits::ToPrimitive;
             bi.to_i64().unwrap_or(0)
         }
-        ValueView::Str(s) => s.parse::<i64>().unwrap_or(0),
-        ValueView::Bool(b) => {
-            if b {
-                1
-            } else {
-                0
-            }
-        }
-        _ => runtime::to_int(n_arg),
+        ValueView::Bool(b) => i64::from(b),
+        _ => runtime::to_int(&runtime::coerce_to_numeric(n_arg.clone())),
     };
 
     // n < 1: a bare NaN, not a list.
     if n_int < 1 {
-        return Value::num(f64::NAN);
+        return Ok(Value::num(f64::NAN));
     }
 
     let n = n_int as usize;
@@ -59,7 +58,7 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Value {
 
     // n == 1: the receiver itself, as a Complex.
     if n == 1 {
-        return Value::complex(re, im);
+        return Ok(Value::complex(re, im));
     }
 
     // Polar form. A non-finite magnitude or angle has no meaningful root set;
@@ -67,7 +66,7 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Value {
     let r = (re * re + im * im).sqrt();
     let theta = im.atan2(re);
     if !r.is_finite() || !theta.is_finite() {
-        return Value::num(f64::NAN);
+        return Ok(Value::num(f64::NAN));
     }
 
     let mag = r.powf(1.0 / n as f64);
@@ -76,5 +75,5 @@ pub(crate) fn compute_roots(target: &Value, n_arg: &Value) -> Value {
         let angle = (theta + 2.0 * std::f64::consts::PI * k as f64) / n as f64;
         roots.push(Value::complex(mag * angle.cos(), mag * angle.sin()));
     }
-    Value::array(roots)
+    Ok(Value::seq(roots))
 }

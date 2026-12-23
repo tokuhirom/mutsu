@@ -903,10 +903,10 @@ impl Interpreter {
                 )));
             }
             _ => {
-                return Err(RuntimeError::new(format!(
-                    "X::Assignment::RO: cannot assign through .{} on non-instance",
-                    method
-                )));
+                // The call hands back a value, which has no container: the
+                // assignment is refused in that value's name.
+                let answer = self.call_method_with_values(target.clone(), method, method_args)?;
+                return Err(self.assignment_ro_error_for(answer));
             }
         };
 

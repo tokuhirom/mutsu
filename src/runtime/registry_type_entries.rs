@@ -427,6 +427,8 @@ impl Registry {
             role_attribute_types,
             role_attribute_smileys,
             class_attribute_does_roles,
+            type_complaints,
+            attribute_complaints,
             class_attribute_container_mixins,
             class_attribute_deprecated,
             class_attribute_trait_objects,
@@ -575,6 +577,8 @@ impl Registry {
         copy(role_attribute_types, &mut dst.role_attribute_types, names);
         copy(role_attribute_smileys, &mut dst.role_attribute_smileys, names);
         copy(class_attribute_does_roles, &mut dst.class_attribute_does_roles, names);
+        copy(type_complaints, &mut dst.type_complaints, names);
+        copy(attribute_complaints, &mut dst.attribute_complaints, names);
         copy(
             class_attribute_container_mixins,
             &mut dst.class_attribute_container_mixins,

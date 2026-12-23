@@ -95,6 +95,16 @@ pub fn expand_with_rhs(decl: &SignatureDecl) -> Result<(Vec<Stmt>, Expr), ParseF
     })
 }
 
+/// The variable trait of an element's `will complain`.
+// Cost: O(n), n = size of the block.
+fn complaint_entry(var: &crate::ast::SignatureVar) -> Option<(String, Option<Expr>)> {
+    let block = var.complaint.clone()?;
+    Some(crate::ast::routine_trait::will_entry(
+        crate::ast::will_complain::COMPLAIN,
+        block,
+    ))
+}
+
 /// `my ($a, @b);` -- one declaration per element, holding its default.
 fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
     let vars = &decl.vars;
@@ -122,11 +132,11 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
         } else {
             native_type_default(&effective_tc)
         };
-        let traits = if let Some(def_expr) = container_default {
-            vec![("default".to_string(), Some(def_expr.clone()))]
-        } else {
-            Vec::new()
-        };
+        let mut traits = Vec::new();
+        if let Some(def_expr) = container_default {
+            traits.push(("default".to_string(), Some(def_expr.clone())));
+        }
+        traits.extend(complaint_entry(dvar));
         stmts.push(Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 signature_element: true,
@@ -433,6 +443,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         {
             custom_traits.push(("default".to_string(), Some(def_expr.clone())));
         }
+        custom_traits.extend(complaint_entry(dvar));
         let decl = Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: binds_element && dvar.sigilless,

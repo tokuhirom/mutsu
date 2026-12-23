@@ -599,6 +599,10 @@ impl Compiler {
                             s.compile_expr(item);
                         }
                     }
+                    if deferred_slips.is_empty() {
+                        let operands: Vec<&Expr> = items.iter().collect();
+                        s.reread_late_written_operands(&operands, |s, i| s.compile_expr(&items[i]));
+                    }
                     s.emit_deferred_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
                 } else {
@@ -627,6 +631,10 @@ impl Compiler {
                     if !s.compile_deferred_slip(&deferred_slips, i, elem) {
                         s.compile_expr(elem);
                     }
+                }
+                if deferred_slips.is_empty() {
+                    let operands: Vec<&Expr> = elems.iter().collect();
+                    s.reread_late_written_operands(&operands, |s, i| s.compile_expr(&elems[i]));
                 }
                 s.emit_deferred_slips(&deferred_slips);
                 if single_with_trailing_comma {

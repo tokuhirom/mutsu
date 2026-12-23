@@ -38,6 +38,13 @@ pub(crate) fn plain_var_dynamic_possible() -> bool {
     PLAIN_DYNAMIC_SEEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Open the declaration paths [`plain_var_dynamic_possible`] gates, for the
+/// other metadata a declaration scopes with its variable.
+// Cost: O(1).
+pub(crate) fn note_scoped_var_meta() {
+    PLAIN_DYNAMIC_SEEN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether `env` resolves the plain lexical `bare` (sigil stripped) to a
 /// declaration marked `is dynamic`.
 // Cost: O(d), d = env tiers walked; O(1) while no plain dynamic exists.

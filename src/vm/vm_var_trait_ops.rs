@@ -145,6 +145,11 @@ impl Interpreter {
             trait_name_idx,
         ))
         .to_string();
+        if crate::ast::will_complain::is_entry(&trait_name) {
+            let block = self.stack.pop().unwrap_or(Value::NIL);
+            self.declare_var_complaint(name, block);
+            return Ok(());
+        }
         // `is TraitName` names its target class/role as WRITTEN in the source
         // (a constant string baked at compile time), but a lexical class
         // registers under a mangled storage name (ADR-0047 P1:

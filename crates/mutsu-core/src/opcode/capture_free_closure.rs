@@ -107,6 +107,7 @@ impl CompiledCode {
             | OpCode::MakePair
             | OpCode::ContainerizePair
             | OpCode::Dup
+            | OpCode::ReplaceBelow(_)
             | OpCode::Pop
             | OpCode::Jump(_)
             | OpCode::JumpIfFalse(_)

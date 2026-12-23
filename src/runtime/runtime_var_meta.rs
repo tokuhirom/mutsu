@@ -95,6 +95,7 @@ impl Interpreter {
 
 
     pub(crate) fn set_var_dynamic(&mut self, name: &str, dynamic: bool) {
+        self.shadow_var_complaint(name);
         let key = normalize_var_meta_name(name);
         // A plain lexical's `is dynamic` is scoped with its declaration, in the
         // env (`MetaNs::VarDynamic`, #22155); a twigil name (`$*x`) is dynamic

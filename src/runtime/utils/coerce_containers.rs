@@ -32,6 +32,13 @@ fn decay_nil_hash_value(v: Value) -> Value {
 /// (`%h<a>.raku` is `$[1, 2]`). Composed with the ADR-0049 `Nil` decay, which
 /// runs first (a decayed `Nil` becomes `Any`, which never itemizes).
 pub(crate) fn hash_stored_value(v: Value) -> Value {
+    hash_stored_value_or(v, None)
+}
+
+/// [`hash_stored_value`] into a hash whose elements reset to `nil_value`
+/// (`None` for an untyped hash without a default, which resets to `Any`).
+// Cost: O(1).
+fn hash_stored_value_or(v: Value, nil_value: Option<&Value>) -> Value {
     // Decontainerize first. Building a Hash from a list of Pairs is an
     // ASSIGNMENT of their values, not a bind — `%a = %reset.pairs` must copy
     // what `%reset`'s elements hold, never adopt the elements themselves. Since
@@ -39,8 +46,12 @@ pub(crate) fn hash_stored_value(v: Value) -> Value {
     // containers, storing the pair value as-is aliased the two hashes together,
     // so a later in-place mutation of one silently rewrote the other
     // (roast/S03-metaops/infix.t's `%a = %reset.pairs` reset lines).
-    decay_nil_hash_value(v.without_readonly_cell())
-        .deitemize_element()
+    let v = v.without_readonly_cell();
+    let v = match nil_value {
+        Some(nil_value) if v.deref_container().is_nil() => nil_value.clone(),
+        _ => decay_nil_hash_value(v),
+    };
+    v.deitemize_element()
         .itemize_for_element_store()
 }
 
@@ -374,12 +385,21 @@ pub(crate) fn coerce_to_hash(value: Value) -> Value {
 }
 
 pub(crate) fn build_hash_from_items(items: Vec<Value>) -> Result<Value, RuntimeError> {
+    build_hash_from_items_or(items, None)
+}
+
+/// [`build_hash_from_items`] for a hash whose elements reset to `nil_value`.
+// Cost: as `build_hash_from_items`.
+pub(crate) fn build_hash_from_items_or(
+    items: Vec<Value>,
+    nil_value: Option<&Value>,
+) -> Result<Value, RuntimeError> {
     // Stringify each non-`Str` key and record the original in `original_keys` so
     // an object-hash re-tag (`%h{Any} = ..., Foo, $o`) and `.antipairs`/`.invert`
     // can recover the real key. A bare type object stringifies to its gist here;
     // the empty-string-with-warning coercion is a *plain* (`Str`-keyed) hash
     // semantic, applied only by the interpreter-aware `build_hash_from_items_warning`.
-    build_hash_from_items_with_key_coercion(items, |kk| {
+    build_hash_from_items_with_key_coercion(items, nil_value, |kk| {
         Ok((
             Value::hash_key_encode(kk),
             !matches!(kk.view(), ValueView::Str(_)),
@@ -395,9 +415,11 @@ pub(crate) fn build_hash_from_items(items: Vec<Value>) -> Result<Value, RuntimeE
 /// `false`, matching Rakudo's plain-`Str` `""` key. Pair/Hash flattening and
 /// the "Odd number of elements" error are handled here regardless of the hook.
 /// Cost: O(e), e = items of the initializer list (plus pairs of any bare Hash
-/// item flattened in); one hash insert each. Backs `%h = @pairs` and `%(@a)`.
+/// item flattened in); one hash insert each. `nil_value` is what the target's
+/// elements reset to, stored for a `Nil` value (`None`: `Any`). Backs `%h = @pairs` and `%(@a)`.
 pub(crate) fn build_hash_from_items_with_key_coercion<F>(
     items: Vec<Value>,
+    nil_value: Option<&Value>,
     mut encode_key: F,
 ) -> Result<Value, RuntimeError>
 where
@@ -421,7 +443,7 @@ where
     while let Some(item) = iter.next() {
         match item.view() {
             ValueView::Pair(key, boxed_val) => {
-                map.insert(key.clone(), hash_stored_value(boxed_val.clone()));
+                map.insert(key.clone(), hash_stored_value_or(boxed_val.clone(), nil_value));
             }
             // A bare (non-itemized) hash in list context flattens into its
             // key=>value pairs (`%m = (%h,)` / `%(%h,)`). A hash sourced from a
@@ -439,11 +461,11 @@ where
                         if !matches!(key_obj.view(), ValueView::Str(_)) {
                             original_keys.insert(str_key.clone(), key_obj);
                         }
-                        map.insert(str_key, hash_stored_value(v.clone()));
+                        map.insert(str_key, hash_stored_value_or(v.clone(), nil_value));
                     }
                 } else {
                     for (k, v) in h.iter() {
-                        map.insert(k.clone(), hash_stored_value(v.clone()));
+                        map.insert(k.clone(), hash_stored_value_or(v.clone(), nil_value));
                     }
                 }
             }
@@ -451,7 +473,7 @@ where
             // storing the value under each of its members (`%h<a> == %h<b> == 1`),
             // matching Rakudo. Every other non-Str key stringifies as usual.
             ValueView::ValuePair(key, boxed_val) => {
-                let boxed_val = hash_stored_value(boxed_val.clone());
+                let boxed_val = hash_stored_value_or(boxed_val.clone(), nil_value);
                 for kk in hash_pair_keys(key) {
                     let (str_key, record_original) = encode_key(&kk)?;
                     if record_original {
@@ -471,7 +493,7 @@ where
                 if record_original {
                     original_keys.insert(str_key.clone(), item.clone());
                 }
-                map.insert(str_key, hash_stored_value(value));
+                map.insert(str_key, hash_stored_value_or(value, nil_value));
             }
         }
     }

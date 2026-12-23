@@ -210,6 +210,10 @@ pub enum MetaNs {
     /// variable like [`MetaNs::VarDefault`], so an inner `my $x` no longer
     /// erases an outer `my $x is dynamic` (#22155).
     VarDynamic,
+    /// `__mutsu_var_complaint::<name>` — the block of a lexical's `will
+    /// complain BLOCK` (sigil kept but `$`), or `Nil` where a later
+    /// declaration of the name hides one. Scoped like [`MetaNs::VarDynamic`].
+    VarComplaint,
     /// `__mutsu_lexical_dynamic::<*name>` — set in the frame that declared a
     /// lexical `my $*name`: that binding is the frame's own, not the
     /// process-level dynamic `PROCESS::<$name>` reports.
@@ -310,6 +314,7 @@ impl MetaNs {
         MetaNs::VarMeta,
         MetaNs::VarDefault,
         MetaNs::VarDynamic,
+        MetaNs::VarComplaint,
         MetaNs::LexicalDynamic,
         MetaNs::AttrAlias,
         MetaNs::Role,
@@ -367,6 +372,7 @@ impl MetaNs {
             MetaNs::VarMeta => "__mutsu_var_meta::",
             MetaNs::VarDefault => "__mutsu_var_default::",
             MetaNs::VarDynamic => "__mutsu_var_dynamic::",
+            MetaNs::VarComplaint => "__mutsu_var_complaint::",
             MetaNs::LexicalDynamic => "__mutsu_lexical_dynamic::",
             MetaNs::AttrAlias => "__mutsu_attr_alias::",
             MetaNs::Role => "__mutsu_role__",
@@ -619,7 +625,11 @@ mod tests {
     fn decl_meta_prefixes_match_the_declaration_record_namespaces() {
         assert_eq!(
             crate::symbol::DECL_META_PREFIXES,
-            [MetaNs::VarDefault.prefix(), MetaNs::VarDynamic.prefix()]
+            [
+                MetaNs::VarDefault.prefix(),
+                MetaNs::VarDynamic.prefix(),
+                MetaNs::VarComplaint.prefix()
+            ]
         );
         let key = MetaNs::VarDynamic.key(Symbol::intern("decl_meta_probe"));
         assert_eq!(
@@ -657,6 +667,7 @@ mod tests {
             (MetaNs::VarMeta, "__mutsu_var_meta::@a"),
             (MetaNs::VarDefault, "__mutsu_var_default::@a"),
             (MetaNs::VarDynamic, "__mutsu_var_dynamic::@a"),
+            (MetaNs::VarComplaint, "__mutsu_var_complaint::@a"),
             (MetaNs::LexicalDynamic, "__mutsu_lexical_dynamic::@a"),
             (MetaNs::AttrAlias, "__mutsu_attr_alias::@a"),
             (MetaNs::Role, "__mutsu_role__@a"),

@@ -168,7 +168,7 @@ impl AttributeTraits {
                             class: RakuAstClass::TraitDoes,
                             fields: vec![node_field(None, super::bareword::simple_type_node(name))],
                         })),
-                        "will" => Item::rakuast(Box::new(super::will_trait::view_node(
+                        "will" => Item::rakuast(Box::new(super::will_trait::will_node(
                             names,
                             name,
                             argument.as_ref(),
