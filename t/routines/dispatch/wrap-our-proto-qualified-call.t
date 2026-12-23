@@ -3,7 +3,7 @@ use Test;
 # `.wrap` on the `our proto` of a package (#23187): a call by the qualified
 # name, by the short name inside the package, and through `&M::f` all run it.
 
-plan 17;
+plan 21;
 
 module M {
     our proto sub kind($a, $?) {*}
@@ -53,3 +53,25 @@ is K::z(1), 'wz z', 'in a class';
 module A::B { our proto sub z($a) {*}; multi sub z(Int:D $a) { 'ab' } }
 &A::B::z.wrap(-> |c { 'w ' ~ callsame() });
 is A::B::z(1), 'w ab', 'in a nested package';
+
+# A package's own proto starts a family of its own.
+module Own {
+    our proto sub fam($a) {*}
+    multi sub fam(Int:D $a) { 'own' }
+    our sub count() { &fam.candidates.elems }
+    our sub call($a) { fam($a) }
+}
+proto sub fam($a) {*}
+multi sub fam(Int:D $a) { 'outer' }
+multi sub fam(Str:D $a) { 'outer str' }
+is Own::count(), 1, 'the outer family adds no candidate to it';
+&Own::fam.wrap(-> |c { 'w ' ~ callsame() });
+is Own::call(1), 'w own', 'and its wrapper runs';
+is fam(1), 'outer', 'the outer family is not wrapped';
+
+# `callwith` in an outer wrapper: the inner one's `callsame` passes those
+# arguments on.
+sub plain($a) { "f$a" }
+&plain.wrap(-> |c { 'in' ~ callsame() });
+&plain.wrap(-> |c { 'out ' ~ callwith('q') });
+is plain(1), 'out infq', 'callwith, then callsame';

@@ -52,7 +52,7 @@ impl Interpreter {
                 }
             }
             None => {
-                for (key, def) in registry.functions.iter() {
+                for (key, def) in registry.functions.iter_materialized() {
                     push(key, def);
                 }
             }
@@ -100,7 +100,9 @@ impl Interpreter {
         let indexed = self.peek_fn_keys_for_base(name);
         // `&M::f` of an `our proto`: the family's own package names it, so
         // the value captures the candidates a qualified call ranks (#23187).
-        if crate::qualified::is_qualified_str(name) {
+        if crate::qualified::is_qualified_str(name)
+            && !self.types.qualified_name_hidden_here(name)
+        {
             let own = Self::one_per_body(
                 self.qualified_multi_candidates_over(name, indexed.as_deref()),
             );
@@ -213,8 +215,25 @@ impl Interpreter {
         // not the core list builtin of the same name.
         if let Some(proto) = self.resolve_proto_function(name) {
             let owner = proto.package;
-            if !packages.contains(&owner) {
-                packages.insert(0, owner);
+            match packages.iter().position(|pkg| *pkg == owner) {
+                // An enclosing package's own `proto` starts a family: the
+                // family another `proto` starts further out is not part of it
+                // (`module M { proto f(|) {*}; ... }` beside a mainline `f`).
+                Some(at) => {
+                    let registry = self.types.routines();
+                    let outer = packages[at + 1..].iter().position(|pkg| {
+                        dispatch_key::qualified_lookup(pkg.as_str(), name).is_some_and(|key| {
+                            registry
+                                .proto_functions
+                                .get(&key)
+                                .is_some_and(|def| def.package == *pkg)
+                        })
+                    });
+                    if let Some(outer) = outer {
+                        packages.truncate(at + 1 + outer);
+                    }
+                }
+                None => packages.insert(0, owner),
             }
         }
         let mut seen_fps = Vec::new();
