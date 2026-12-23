@@ -437,7 +437,7 @@ impl Interpreter {
         target: &Value,
         values: &[Value],
     ) -> Result<(), RuntimeError> {
-        self.check_named_array_element_types(target, values, "@_")
+        self.check_named_array_element_types(target, values, "$")
     }
 
     /// [`Self::check_array_value_element_types`] for the array held by the

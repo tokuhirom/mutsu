@@ -442,12 +442,15 @@ impl Value {
                     // `(1,2).hyper ~~ Positional` is False), so binding one
                     // to an `@`/`Positional` parameter caches it to a List.
                     ValueView::Array(..)
-                        | ValueView::LazyList(_)
                         | ValueView::Range(_, _)
                         | ValueView::RangeExcl(_, _)
                         | ValueView::RangeExclStart(_, _)
                         | ValueView::RangeExclBoth(_, _)
                         | ValueView::GenericRange { .. }
+                ) || (
+                    // A lazy list is a List or a Seq by its view (`(1...*)`).
+                    matches!(self.view(), ValueView::LazyList(_))
+                        && crate::value::type_name::value_type_name(self) != "Seq"
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)

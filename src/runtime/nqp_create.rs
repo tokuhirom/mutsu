@@ -427,13 +427,21 @@ impl Interpreter {
             // install the store.
             attributes.insert(
                 "__mutsu_hash_storage",
-                self.associative_base_storage(class.as_str(), Vec::new()),
+                match self.typed_container_behind(&Value::package(class)) {
+                    Some(typed) => typed,
+                    None => self.associative_base_storage(class.as_str(), Vec::new()),
+                },
             );
         }
         if shape.positional && !attributes.contains_key(crate::symbol::wk::array_storage()) {
             attributes.insert(
                 "__mutsu_array_storage",
-                self.types.positional_base_storage(class.as_str(), Vec::new()),
+                match self.typed_container_behind(&Value::package(class)) {
+                    Some(typed) => typed,
+                    None => self
+                        .types
+                        .positional_base_storage(class.as_str(), Vec::new()),
+                },
             );
         }
         if shape.iteration_buffer {

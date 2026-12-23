@@ -150,13 +150,20 @@ impl Interpreter {
         self.call_method_with_values(args[0].clone(), "elems", vec![])
     }
 
+    /// The arguments of a set or bag constructor with their elements here: a
+    /// finite closure sequence forced, and each deferred Seq inside a list
+    /// argument run, since the flattening that follows is pure (#23268).
+    // Cost: O(e) plus the pulls, e = nested elements.
     fn reify_finite_closure_args(&mut self, args: &[Value]) -> Result<Vec<Value>, RuntimeError> {
         args.iter()
             .map(|arg| match arg.view() {
                 ValueView::LazyList(list) if list.has_finite_closure_endpoint() => {
                     self.force_lazy_list_vm(&list).map(Value::seq)
                 }
-                _ => Ok(arg.clone()),
+                _ => {
+                    self.pull_nested_slurpy_seqs(arg, true)?;
+                    Ok(arg.clone())
+                }
             })
             .collect()
     }

@@ -153,6 +153,20 @@ impl Interpreter {
                     }
                 }
             }
+            // `is Hash[Int]`: the storage carries the element type.
+            let value_type = match storage.view() {
+                ValueView::Hash(hash) => hash.value_type.clone(),
+                _ => None,
+            };
+            if value_type.is_some() {
+                for value in map.values() {
+                    if let Err(err) =
+                        self.check_computed_element_store(value_type.as_deref(), None, value)
+                    {
+                        return Some(Err(err));
+                    }
+                }
+            }
             let new_storage = Value::hash(map);
             // Replace the existing backing hash's contents in place: every
             // holder of this instance -- a method's `self`, the caller's
