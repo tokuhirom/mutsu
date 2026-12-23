@@ -16703,6 +16703,8 @@ pub struct NamedCallPlan {
     pub uses_arg_array: bool,
     /// Number of positional (non-named) parameters, for arity errors.
     pub positional_count: usize,
+    /// Whether `params` has a [`LightParamBind::NamedSlurpy`].
+    pub named_slurpy: bool,
 }
 
 impl NamedCallPlan {
@@ -16717,14 +16719,6 @@ impl NamedCallPlan {
             }
             LightParamBind::Positional(_) | LightParamBind::NamedSlurpy { .. } => false,
         })
-    }
-
-    /// Whether the routine has a `*%o` this plan fills.
-    // Cost: O(p), p = parameters.
-    pub fn has_named_slurpy(&self) -> bool {
-        self.params
-            .iter()
-            .any(|pb| matches!(pb, LightParamBind::NamedSlurpy { .. }))
     }
 }
 
@@ -17837,6 +17831,7 @@ impl CompiledFunction {
             params,
             uses_arg_array: self.code.locals.iter().any(|n| n == "@_"),
             positional_count,
+            named_slurpy: self.param_defs.iter().any(named_slurpy),
         }));
     }
 

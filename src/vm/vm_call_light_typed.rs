@@ -699,7 +699,7 @@ impl Interpreter {
         // general binder (a slurpy hash took it): `sub f(:$a) {}; f(:b(1))`
         // dies in Rakudo with "Unexpected named argument 'b' passed". An empty key (`'' => v` out of a hash) binds
         // nothing and is ignored there too.
-        if bind_err.is_none() && !plan.has_named_slurpy() {
+        if bind_err.is_none() && !plan.named_slurpy {
             let unknown = named_spec
                 .into_iter()
                 .flat_map(|s| s.entries.iter().map(|e| e.key.as_ref()))

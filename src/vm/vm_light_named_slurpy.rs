@@ -14,17 +14,17 @@ use super::*;
 use crate::opcode::{NamedArgsSpec, NamedCallPlan};
 
 /// Whether the named light bind of `cf` fills a `*%o`.
-// Cost: O(p), p = parameters.
+// Cost: O(1).
 pub(super) fn has_light_named_slurpy(cf: &CompiledFunction) -> bool {
     cf.named_call_plan
         .as_deref()
-        .is_some_and(NamedCallPlan::has_named_slurpy)
+        .is_some_and(|plan| plan.named_slurpy)
 }
 
 /// [`super::vm_call_eligibility::is_light_call_eligible`] for the winner of a
 /// multi call. The lane that serves one has no arg-source names, so it cannot
 /// tell which named arguments are variables a `*%o` would hold on to.
-// Cost: as that function, plus O(p), p = parameters.
+// Cost: as that function.
 pub(super) fn multi_named_light_shape(cf: &CompiledFunction, name: &str) -> bool {
     !has_light_named_slurpy(cf) && super::vm_call_eligibility::is_light_call_eligible(cf, name)
 }
@@ -55,7 +55,7 @@ fn leftover_named<'a>(
 /// Whether the named light bind may fill the `*%o` of `cf`, if it has one, at
 /// THIS call: every leftover argument is a value, and `arg_sources`, the call
 /// site's source names, name no variable for it.
-// Cost: O(p) without a `*%o`, else O(a * (s + p)) as `leftover_named`.
+// Cost: O(1) without a `*%o`, else O(a * (s + p)) as `leftover_named`.
 pub(super) fn light_named_slurpy_args_admitted(
     cf: &CompiledFunction,
     args: &[Value],
@@ -65,7 +65,7 @@ pub(super) fn light_named_slurpy_args_admitted(
     let Some(plan) = cf.named_call_plan.as_deref() else {
         return true;
     };
-    if !plan.has_named_slurpy() {
+    if !plan.named_slurpy {
         return true;
     }
     // A variable the call site wraps only where it builds a Pair.
