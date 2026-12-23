@@ -778,14 +778,10 @@ impl Compiler {
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
-            && let Expr::AssignExpr {
-                name: var_name,
-                is_bind: false,
-                ..
-            } = call.callable
+            && let Expr::AssignExpr { name: var_name, .. } = call.callable
         {
-            // `($c = 3) = 4`: an assignment yields the assigned container as an
-            // lvalue, so the outer assignment writes through to the same
+            // `($c = 3) = 4`, `($c := $d) = 4`: an assignment (or a binding) yields
+            // the target's container as an lvalue, so the outer assignment writes through to the same
             // variable. Run the inner assignment for its side effect, then
             // assign the RHS to the same variable. (No Dup: the assign op
             // pushes its own result — see the VarDecl arm above.)

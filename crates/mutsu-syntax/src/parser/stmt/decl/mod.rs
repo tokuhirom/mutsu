@@ -145,25 +145,46 @@ pub fn default_decl_expr(
     }
 }
 
-fn parse_comma_chained_decls<'a>(input: &'a str, first: Stmt) -> PResult<'a, Stmt> {
-    let (r, _) = ws(input)?;
-    if !r.starts_with(',') {
-        return Ok((input, first));
-    }
-    let after_comma = &r[1..];
-    let (after_ws, _) = ws(after_comma)?;
-    // Check if the next token is my/our/state (another declaration)
-    if keyword("my", after_ws).is_none()
-        && keyword("our", after_ws).is_none()
-        && keyword("state", after_ws).is_none()
-    {
-        return Ok((input, first));
-    }
-    // Parse the next declaration
-    let (rest, next) = my_decl::my_decl_inner(after_ws, false)?;
+/// Take the declarations that follow `first` after commas in one statement
+/// (`my $a = 1, my $b = 2, my $c = 3;`). A declaration inside an expression
+/// (`statement` false) is one term: the commas after it belong to the
+/// enclosing argument list or list (`f(my $p = 1, my $q = 2)`).
+// Cost: O(n), n = the text of the declarations taken.
+fn parse_comma_chained_decls<'a>(
+    input: &'a str,
+    first: Stmt,
+    statement: bool,
+) -> PResult<'a, Stmt> {
     use crate::ast::parsed::ParsedStmt;
+    if !statement {
+        return Ok((input, first));
+    }
+    let mut rest = input;
+    let mut chained = Vec::new();
+    loop {
+        let (r, _) = ws(rest)?;
+        let Some(after_comma) = r.strip_prefix(',') else {
+            break;
+        };
+        let (after_ws, _) = ws(after_comma)?;
+        // Only another declaration continues the chain.
+        if keyword("my", after_ws).is_none()
+            && keyword("our", after_ws).is_none()
+            && keyword("state", after_ws).is_none()
+        {
+            break;
+        }
+        let (r, next) = my_decl::my_decl_inner(after_ws, false)?;
+        chained.push(next);
+        rest = r;
+    }
+    if chained.is_empty() {
+        return Ok((input, first));
+    }
     let mut declarations = ParsedStmt::comma_operands(first);
-    declarations.extend(ParsedStmt::comma_operands(next));
+    for next in chained {
+        declarations.extend(ParsedStmt::comma_operands(next));
+    }
     Ok((
         rest,
         crate::parser::stmt::control::parsed_block::finish_total(ParsedStmt::CommaDecls(

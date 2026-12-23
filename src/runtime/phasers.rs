@@ -4,6 +4,7 @@ mod lift;
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::value::Value;
 use crate::value::ValueMap;
+pub(in crate::runtime) use lift::{ends_with_own_scalar, mark_bound_to_slot};
 use lift::{lift_phasers, recurse_into_stmt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

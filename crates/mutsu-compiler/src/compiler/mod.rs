@@ -2360,6 +2360,12 @@ pub struct Compiler {
     /// `.value = v` and an `is rw` alias over `.value`/`.kv` write it, as in
     /// rakudo. Consumed by the first anonymous declaration compiled.
     anon_scalar_as_cell: bool,
+    /// The address of the initializer of the anonymous scalar declaration that
+    /// is a call argument itself (`f(my $ = [1, 2])`), or 0. The argument is
+    /// tagged with its variable like `f(my $q = ...)`, so its value is not
+    /// itemized as well (`WrapScalar`). An address, so that a declaration
+    /// inside the initializer never takes it.
+    anon_scalar_arg: usize,
     /// When set, an `ArrayLiteral` does NOT box its scalar-variable elements into
     /// aliasing `ContainerRef` cells (the List container-aliasing behavior). Set
     /// while compiling a `for`-loop's synthetic single-element iterable wrap
@@ -2679,6 +2685,7 @@ impl Compiler {
             suppress_pair_capture: false,
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
+            anon_scalar_arg: 0,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
             sunk_list_assign_result: false,
@@ -6544,6 +6551,10 @@ impl Compiler {
         mode: PhaserBlockResult,
         try_region: Option<helpers_phaser_try::PhaserTryRegion>,
     ) {
+        // The block is a `:=` source (`$x := do { LEAVE ...; $s }`): its tail
+        // hands out its container, and no other statement sees the flag.
+        let rw_branch =
+            std::mem::take(&mut self.rw_tail_branch) && matches!(mode, PhaserBlockResult::Push);
         let idx = self.code.emit(OpCode::BlockScope {
             pre_end: 0,
             enter_end: 0,
@@ -6662,6 +6673,7 @@ impl Compiler {
             let nil_tail = stmts
                 .get(last_idx)
                 .is_some_and(crate::ast::is_nil_valued_tail_phaser);
+            self.rw_tail_branch = rw_branch && !nil_tail;
             self.compile_phaser_scope_try_body(&body_stmts, region, nil_tail);
         } else if last_is_enter {
             // The block result comes from the trailing ENTER phaser, so none of the
@@ -6715,7 +6727,16 @@ impl Compiler {
                                 name_idx,
                                 local_idx: Some(slot),
                             });
-                            raw_tail = true;
+                            raw_tail = !rw_branch;
+                        }
+                        PhaserBlockResult::Push
+                            if rw_branch
+                                && matches!(s, Stmt::Expr(expr)
+                                    if self.return_rw_container_name(expr).is_some()) =>
+                        {
+                            if let Stmt::Expr(expr) = s {
+                                self.compile_return_rw_arg(expr);
+                            }
                         }
                         // `Discard` leaves the value on the stack too (see the
                         // trailing `Pop` at the end of this function) so the

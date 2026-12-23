@@ -1218,7 +1218,12 @@ impl Compiler {
                     let tc_idx = self.code.add_constant(Value::str("Mu".to_string()));
                     self.code.emit(OpCode::WrapTypedContainer(tc_idx));
                 } else if anonymous_scalar && type_constraint.is_none() && !is_constant_decl {
-                    self.code.emit(OpCode::WrapScalar);
+                    // See `Compiler::anon_scalar_arg`.
+                    if self.anon_scalar_arg == std::ptr::from_ref(expr) as usize {
+                        self.code.emit(OpCode::Itemize);
+                    } else {
+                        self.code.emit(OpCode::WrapScalar);
+                    }
                 } else if anonymous_scalar
                     && !is_constant_decl
                     && let Some(tc) = type_constraint
@@ -1754,7 +1759,7 @@ impl Compiler {
                 } else {
                     // An inline `my $x` argument (`&f(my $x)`, `&f :k(my $x)`)
                     // takes a real lexical slot, as in a plain sub call.
-                    self.with_call_arg_decl_slot(arg, |s| s.compile_expr(arg));
+                    self.with_call_arg_decl_slot(arg, |s| s.compile_arg_expr(arg));
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(
@@ -1823,7 +1828,7 @@ impl Compiler {
                         },
                     );
                 } else {
-                    self.compile_expr(arg);
+                    self.compile_arg_expr(arg);
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(
