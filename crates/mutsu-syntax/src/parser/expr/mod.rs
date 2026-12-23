@@ -612,37 +612,51 @@ pub(in crate::parser) fn extend_listop_arg_list_infix<'a>(
     Ok((rest, expr))
 }
 
+/// The pair `expr => value`, when `=>` follows `expr`, which was parsed from
+/// `input` up to `rest`.
+// Cost: O(n), n = length of the value.
+pub(in crate::parser) fn fat_arrow_pair<'a>(
+    input: &str,
+    rest: &'a str,
+    expr: &Expr,
+) -> Result<Option<(&'a str, Expr)>, super::parse_result::PError> {
+    let (r, _) = ws(rest)?;
+    if !r.starts_with("=>") || r.starts_with("==>") {
+        return Ok(None);
+    }
+    let r = &r[2..];
+    let (r, _) = ws(r)?;
+    let (r, value) = parse_fat_arrow_value(r)?;
+    let consumed = consumed_span(input, rest).unwrap_or(input);
+    // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
+    // its value, not autoquoted (see the note in `expression`).
+    let leading_colons = consumed.trim_start().starts_with("::");
+    let is_bareword =
+        !leading_colons && matches!(expr, Expr::BareWord(name) if fat_arrow_quotable(name));
+    let left = match expr {
+        Expr::BareWord(name)
+            if !consumed.trim_start().starts_with('(')
+                && !leading_colons
+                && fat_arrow_quotable(name) =>
+        {
+            Expr::Literal(crate::ast::Literal::str(name.clone()))
+        }
+        _ => expr.clone(),
+    };
+    let pair = Expr::Binary {
+        left: Box::new(left),
+        op: TokenKind::FatArrow,
+        right: Box::new(value),
+        form: Default::default(),
+    };
+    let result = fat_arrow_result(is_bareword, pair);
+    Ok(Some((r, result)))
+}
+
 pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, mut expr) = precedence::call_arg_expr(input)?;
-    let (r, _) = ws(rest)?;
-    if r.starts_with("=>") && !r.starts_with("==>") {
-        let r = &r[2..];
-        let (r, _) = ws(r)?;
-        let (r, value) = parse_fat_arrow_value(r)?;
-        let consumed = consumed_span(input, rest).unwrap_or(input);
-        // A leading-`::` pseudo-package form (`::V`) is a symbol lookup evaluated to
-        // its value, not autoquoted (see the note in `expression`).
-        let leading_colons = consumed.trim_start().starts_with("::");
-        let is_bareword =
-            !leading_colons && matches!(&expr, Expr::BareWord(name) if fat_arrow_quotable(name));
-        let left = match expr {
-            Expr::BareWord(ref name)
-                if !consumed.trim_start().starts_with('(')
-                    && !leading_colons
-                    && fat_arrow_quotable(name) =>
-            {
-                Expr::Literal(crate::ast::Literal::str(name.clone()))
-            }
-            _ => expr,
-        };
-        let pair = Expr::Binary {
-            left: Box::new(left),
-            op: TokenKind::FatArrow,
-            right: Box::new(value),
-            form: Default::default(),
-        };
-        let result = fat_arrow_result(is_bareword, pair);
-        return Ok((r, result));
+    if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
+        return Ok((r, pair));
     }
     expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
