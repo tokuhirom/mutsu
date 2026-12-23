@@ -566,11 +566,14 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 && !pd.double_slurpy
                 && (pd.default.is_none()
                     || named_fast.as_ref().is_some_and(|fill| fill.is_some())
-                    // A default that is an earlier positional (`:$t = $n`)
+                    // A default that is an earlier parameter (`:$t = $n`)
                     // binds that slot's value, checked like a passed one.
                     || (named_fast.is_some()
-                        && crate::ast::default_reads_earlier_positional(&cf.param_defs, pd)
-                            .is_some())
+                        && matches!(
+                            cf.named_call_plan.as_deref().and_then(|plan| plan.params.get(i)),
+                            Some(crate::opcode::LightParamBind::Named(npb))
+                                if npb.fill_from_slot.is_some()
+                        ))
                     || planned_default)
                 && pd.code_signature.is_none()
                 && !pd.sigilless
@@ -638,10 +641,13 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
                 // `is_positional_light_call_eligible`).
                 !pd.optional_marker
                     && pd.sub_signature.is_none()
-                    && pd
+                    && (pd
                         .type_constraint
                         .as_deref()
                         .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
+                        // A user type or a core container type, answered per
+                        // call (`light_nominal_named_args_admitted`).
+                        || light_nominal_param_ok(cf, i))
                     // A plain `@x`/`%x` binds the caller's container when
                     // the call's argument admits it
                     // (`named_light_aggregate_args_admitted`).
