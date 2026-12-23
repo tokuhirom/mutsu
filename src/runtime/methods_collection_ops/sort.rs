@@ -53,8 +53,6 @@ pub(crate) fn inline_numeric_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
                 _ => compare_values(a, b).cmp(&0),
             }
         }
-        // `NaN <=> $x` is `Nil`, which sorts as `Same`.
-        (ValueView::Num(x), _) | (_, ValueView::Num(x)) if x.is_nan() => std::cmp::Ordering::Equal,
         _ => compare_values(a, b).cmp(&0),
     }
 }

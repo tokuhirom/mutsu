@@ -29,34 +29,6 @@ pub fn sort_needs_dispatched_cmp<'a>(items: impl IntoIterator<Item = &'a Value>)
     })
 }
 
-/// `a cmp b` of two floats: `NaN` sorts after every number, `Inf` included.
-// Cost: O(1).
-fn order_floats(a: f64, b: f64) -> i32 {
-    match a.partial_cmp(&b) {
-        Some(order) => order as i32,
-        None => a.is_nan() as i32 - b.is_nan() as i32,
-    }
-}
-
-/// `n` as a float, an infinity when it is out of range.
-// Cost: O(d), d = digits of `n`.
-fn big_to_f64(n: &num_bigint::BigInt) -> f64 {
-    n.to_f64().unwrap_or(if n.is_positive() {
-        f64::INFINITY
-    } else {
-        f64::NEG_INFINITY
-    })
-}
-
-// Cost: O(1).
-fn rat_or_nan(n: i64, d: i64) -> f64 {
-    if d != 0 {
-        crate::value::rat_to_f64(n, d)
-    } else {
-        f64::NAN
-    }
-}
-
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
@@ -145,13 +117,58 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
         (ValueView::Int(a), ValueView::BigInt(b)) => {
             num_bigint::BigInt::from(a).cmp(b.as_ref()) as i32
         }
-        (ValueView::Num(a), ValueView::Num(b)) => order_floats(a, b),
-        (ValueView::BigInt(a), ValueView::Num(b)) => order_floats(big_to_f64(a.as_ref()), b),
-        (ValueView::Num(a), ValueView::BigInt(b)) => order_floats(a, big_to_f64(b.as_ref())),
-        (ValueView::Int(a), ValueView::Num(b)) => order_floats(a as f64, b),
-        (ValueView::Num(a), ValueView::Int(b)) => order_floats(a, b as f64),
-        (ValueView::Num(a), ValueView::Rat(n, d)) => order_floats(a, rat_or_nan(n, d)),
-        (ValueView::Rat(n, d), ValueView::Num(b)) => order_floats(rat_or_nan(n, d), b),
+        (ValueView::Num(a), ValueView::Num(b)) => {
+            // NaN sorts after everything (including Inf)
+            match (a.is_nan(), b.is_nan()) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => -1,
+                _ => a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal) as i32,
+            }
+        }
+        (ValueView::BigInt(a), ValueView::Num(b)) => {
+            a.as_ref()
+                .to_f64()
+                .unwrap_or(if a.as_ref().is_positive() {
+                    f64::INFINITY
+                } else {
+                    f64::NEG_INFINITY
+                })
+                .partial_cmp(&b)
+                .unwrap_or(std::cmp::Ordering::Equal) as i32
+        }
+        (ValueView::Num(a), ValueView::BigInt(b)) => {
+            a.partial_cmp(&b.as_ref().to_f64().unwrap_or(if b.as_ref().is_positive() {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            }))
+            .unwrap_or(std::cmp::Ordering::Equal) as i32
+        }
+        (ValueView::Int(a), ValueView::Num(b)) => (a as f64)
+            .partial_cmp(&b)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            as i32,
+        (ValueView::Num(a), ValueView::Int(b)) => {
+            a.partial_cmp(&(b as f64))
+                .unwrap_or(std::cmp::Ordering::Equal) as i32
+        }
+        (ValueView::Num(a), ValueView::Rat(n, d)) => {
+            let rat_f = if d != 0 {
+                crate::value::rat_to_f64(n, d)
+            } else {
+                f64::NAN
+            };
+            a.partial_cmp(&rat_f).unwrap_or(std::cmp::Ordering::Equal) as i32
+        }
+        (ValueView::Rat(n, d), ValueView::Num(b)) => {
+            let rat_f = if d != 0 {
+                crate::value::rat_to_f64(n, d)
+            } else {
+                f64::NAN
+            };
+            rat_f.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal) as i32
+        }
         (ValueView::Num(n), ValueView::Str(s)) => {
             if let Some(ord) = compare_infinite_num_against_nonnumeric_str(n, &s) {
                 ord
