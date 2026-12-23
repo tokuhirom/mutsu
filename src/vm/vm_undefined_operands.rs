@@ -135,28 +135,12 @@ impl Interpreter {
                 ));
             }
         }
-        let (left, right) = (
-            self.numify_path_operand(left)?,
-            self.numify_path_operand(right)?,
-        );
+        let (left, right) = (numify_path_operand(left)?, numify_path_operand(right)?);
         if !is_undefined_operand(&left) && !is_undefined_operand(&right) {
             return Ok((left, right));
         }
         let names = self.numeric_operand_var_names();
         self.numify_undefined_operands(op, left, right, names)
-    }
-
-    /// An `IO::Path` is `Cool`: as an operand it is the number its string
-    /// spells, or the error of a string that spells none. Any other value is
-    /// handed back.
-    // Cost: O(1) for another value, else O(n), n = the path's length.
-    fn numify_path_operand(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if !crate::runtime::undefined_numeric::is_io_path(&value) {
-            return Ok(value);
-        }
-        let number = self.call_method_with_values(value, "Numeric", vec![])?;
-        crate::vm::vm_var_ops::throw_if_failure(&number)?;
-        Ok(number)
     }
 
     /// The number an undefined `value` counts as: the warning, or a user
@@ -284,7 +268,7 @@ impl Interpreter {
         for item in &mut items {
             if crate::runtime::undefined_numeric::is_io_path(item) {
                 has_path = true;
-                match self.numify_path_operand(item.clone()) {
+                match numify_path_operand(item.clone()) {
                     Ok(number) => *item = number,
                     Err(err) => return Some(Err(err)),
                 }
@@ -378,4 +362,16 @@ impl Interpreter {
         }
         Ok(total)
     }
+}
+
+/// An `IO::Path` is `Cool`: as an operand it is its string, which must spell a
+/// number. Any other value is handed back.
+// Cost: O(1) for another value, else O(n), n = the path's length.
+fn numify_path_operand(value: Value) -> Result<Value, RuntimeError> {
+    if !crate::runtime::undefined_numeric::is_io_path(&value) {
+        return Ok(value);
+    }
+    let text = Value::str(value.to_string_value());
+    crate::runtime::utils::check_str_numeric(&text)?;
+    Ok(text)
 }

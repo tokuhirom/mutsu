@@ -275,10 +275,10 @@ impl Compiler {
             .unwrap_or(op);
         // `(5, 6) »R-=« @a` is `@a »-=« (5, 6)`: a reversed assignment writes
         // its right operand.
-        if let Some(op) = reversed_assign_op(op) {
-            self.compile_expr_hyper_op(op, right, left, dwim_right, dwim_left);
-            return;
-        }
+        let (op, left, right, dwim_left, dwim_right) = match reversed_assign_op(op) {
+            Some(op) => (op, right.peel_parens(), left, dwim_right, dwim_left),
+            None => (op, left, right, dwim_left, dwim_right),
+        };
         // Detect assignment hyper-ops (e.g. >>+=>>, >>~=>>)
         // These need to compute with the base op and then assign back.
         // `»=»` is one of them: its base op IS `=`, which yields its right
