@@ -561,6 +561,10 @@ pub struct ForLoopSpec {
     /// Names of multi-param bindings (for `-> $a, \b, $c` loops).
     /// Used to temporarily clear sigilless readonly flags before binding.
     pub multi_param_names: Vec<String>,
+    /// The parameters the body prefix marks read-only by name
+    /// (`Stmt::MarkReadonly`). The loop puts back what the names were before
+    /// it, however it is left.
+    pub readonly_marked_names: Vec<String>,
     /// Whether each multi-param binding carries `is copy`, parallel to
     /// `multi_param_names`. This lets the VM reify a copied `@` parameter's
     /// List value into a mutable Array before the bind-prefix assignments run.
@@ -4451,7 +4455,11 @@ pub enum OpCode {
     /// Mark a variable as readonly (for `:=` binding / `constant`). The
     /// [`ReadonlyKind`] records *why*, which decides the exception an
     /// assignment through the name throws.
-    MarkVarReadonly(u32, ReadonlyKind),
+    ///
+    /// The third operand is the variable's local slot, `None` when it has none
+    /// or the op does not know it: a variable of an enclosing block that has
+    /// the same name keeps its own binding decision.
+    MarkVarReadonly(u32, ReadonlyKind, Option<u32>),
 
     // -- Loops (compound opcodes) --
     /// While loop. Condition opcodes follow at [ip+1..cond_end).
