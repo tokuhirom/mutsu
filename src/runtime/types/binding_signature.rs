@@ -270,7 +270,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -278,7 +278,7 @@ impl Interpreter {
                 r
             }
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true).map(|v| v.truthy())
+                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, true)
@@ -321,7 +321,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self.eval_param_where_value(pd, true).map(|v| v.truthy());
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -420,7 +420,7 @@ impl Interpreter {
                 let ph_keys = self.bind_where_placeholders(body, value);
                 let r = self
                     .eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy());
+                    .and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -432,7 +432,7 @@ impl Interpreter {
             // `where .method: args` is equivalent to `where { .method: args }`.
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
                 self.eval_param_where_value(pd, record_free_var_writes)
-                    .map(|v| v.truthy())
+                    .and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
@@ -2191,7 +2191,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -2689,7 +2689,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
-                                let r = self.eval_param_where_value(pd, false).map(|v| v.truthy());
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
