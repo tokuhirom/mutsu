@@ -590,7 +590,13 @@ impl Interpreter {
             SOp::VarTarget => {
                 stack.peek(0)?.plain_instance_class()?;
             }
-            SOp::IndexArgKey if !self.types.registry().container_binding_method_names.is_empty() => {
+            SOp::IndexArgKey
+                if !self
+                    .types
+                    .registry()
+                    .container_binding_method_names
+                    .is_empty() =>
+            {
                 return None;
             }
             SOp::IndexArgKey => {
