@@ -33,7 +33,27 @@ pub(super) static ROWS: &[MethodRow] = &[
         flags: RowFlags::OWNER_ONLY,
         named: &[],
     },
+    MethodRow {
+        owner: "Scalar",
+        name: "default",
+        arity: 0,
+        handler: Handler::Narrow(default),
+        flags: RowFlags::OWNER_ONLY,
+        named: &[],
+    },
 ];
+
+/// `Scalar.default`: the `is default` value, else the declared type.
+// Cost: O(1).
+fn default(target: &Value, _args: &[Value]) -> Answer {
+    let ValueView::ContainerView(cell) = target.view() else {
+        return None;
+    };
+    Some(Ok(cell.default_value().unwrap_or_else(|| {
+        let of = crate::value::lookup_container_constraint(&cell);
+        Value::package(Symbol::intern(of.as_deref().unwrap_or("Any")))
+    })))
+}
 
 /// `Scalar.of`.
 // Cost: O(1).
