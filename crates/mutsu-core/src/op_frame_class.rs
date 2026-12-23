@@ -370,6 +370,7 @@ impl OpCode {
             | OpCode::MakeRangeExclStart
             | OpCode::MakeRangeExclBoth
             | OpCode::MakeArray(..)
+            | OpCode::MakeArrayOfRefs(..)
             | OpCode::MakeRealArray(..)
             | OpCode::MakeRealArrayNoFlatten(..)
             | OpCode::MakeRealArrayOfVar { .. }

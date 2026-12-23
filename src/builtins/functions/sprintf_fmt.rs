@@ -36,6 +36,13 @@ pub(crate) fn native_sprintf(args: &[Value], z_mode: bool) -> Option<Result<Valu
     // list: `sprintf("%d %d", 1..2)` sees two args. `flatten_into_slurpy` performs
     // exactly the slurpy flatten, respecting itemization (a scalar-held array
     // stays one argument), and mirrors `Interpreter::builtin_sprintf`.
+    // A not-yet-run `.map` inside a list has to be pulled by the interpreter.
+    if rest
+        .iter()
+        .any(runtime::types::slurpy_lazy::holds_deferred_seq)
+    {
+        return None;
+    }
     let mut flattened: Vec<Value> = Vec::with_capacity(rest.len());
     runtime::types::flatten_into_slurpy(rest, &mut flattened);
     let actual_args = &flattened[..];
