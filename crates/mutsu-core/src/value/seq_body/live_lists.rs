@@ -51,6 +51,17 @@ fn node_addr(array: &Value) -> Option<usize> {
     }
 }
 
+/// The Array a mode writes back into or aliases.
+// Cost: O(1).
+fn mode_array(mode: &mut MapGrepMode) -> Option<&mut Value> {
+    match mode {
+        MapGrepMode::MapRw(array)
+        | MapGrepMode::GrepArray(array)
+        | MapGrepMode::GrepArrayValues(array) => Some(array),
+        _ => None,
+    }
+}
+
 /// Call `f` with each Array `source` still has to read, through its chained
 /// stages.
 // Cost: O(1) per stage.
@@ -58,10 +69,7 @@ fn each_live_array(source: &mut SeqSource, f: &mut dyn FnMut(&mut Value)) {
     match source {
         SeqSource::MapGrep { items, mode, .. } => {
             each_live_item_array(items, f);
-            if let MapGrepMode::MapRw(array)
-            | MapGrepMode::GrepArray(array)
-            | MapGrepMode::GrepArrayValues(array) = mode
-            {
+            if let Some(array) = mode_array(mode) {
                 f(array);
             }
         }
@@ -100,6 +108,18 @@ pub fn live_array(source: &mut SeqSource) -> Option<Value> {
     first
 }
 
+/// [`live_array`] for the items of a stage.
+// Cost: O(1) per stage.
+pub fn live_item_array(items: &mut MapGrepItems) -> Option<Value> {
+    let mut first = None;
+    each_live_item_array(items, &mut |array| {
+        if first.is_none() && node_addr(array).is_some() {
+            first = Some(array.clone());
+        }
+    });
+    first
+}
+
 /// Make `source` read `detached` where it still has to read the Array node at
 /// `addr`.
 // Cost: O(1) per stage.
@@ -109,6 +129,26 @@ pub fn redirect(source: &mut SeqSource, addr: usize, detached: &Value) {
             *array = detached.clone();
         }
     });
+}
+
+/// [`redirect`] for the `items` and `mode` of a `.map`/`.grep` source a pull
+/// has taken apart.
+// Cost: O(1) per stage.
+pub fn redirect_map_grep(
+    items: &mut MapGrepItems,
+    mode: &mut MapGrepMode,
+    addr: usize,
+    detached: &Value,
+) {
+    let mut follow = |array: &mut Value| {
+        if node_addr(array) == Some(addr) {
+            *array = detached.clone();
+        }
+    };
+    each_live_item_array(items, &mut follow);
+    if let Some(array) = mode_array(mode) {
+        follow(array);
+    }
 }
 
 /// Register the Seq or List whose state is `core` when it still has to pull

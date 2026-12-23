@@ -470,10 +470,15 @@ impl Interpreter {
         // `items` is the LIVE Array's node even once a second mutator thread
         // exists (#12484, ADR-0068 §16.1): every read and the promotion below
         // take its container stripe, and the callback runs with nothing held.
-        let stripe = || crate::gc::Gc::as_ptr(&items) as usize;
-        let lock = || crate::value::container_lock::ContainerStructGuard::acquire(stripe());
+        let lock = |node: &crate::gc::Gc<crate::value::ArrayData>| {
+            crate::value::container_lock::ContainerStructGuard::acquire(
+                crate::gc::Gc::as_ptr(node) as usize
+            )
+        };
+        let source = Value::array_with_kind(items.clone(), crate::value::ArrayKind::Array);
+        let live = crate::vm::LiveItems::new(&crate::value::MapGrepItems::Live(source.clone()));
         let start = {
-            let _guard = lock();
+            let _guard = lock(&items);
             range.start.min(items.len())
         };
         let mut matches = crate::value::PullOut::default();
@@ -481,12 +486,16 @@ impl Interpreter {
         // each slot's own container; every other callback reads the value.
         let cells = func.as_ref().is_some_and(binds_element_containers);
         let element = |i: usize| {
-            if cells && i < items.len() && !items.hole_at(i) {
-                return Value::array_with_kind(items.clone(), crate::value::ArrayKind::Array)
-                    .array_slot_ref(i, true);
+            if cells {
+                let array = live.array_or(&source);
+                if let ValueView::Array(node, _) = array.view()
+                    && i < node.len()
+                    && !node.hole_at(i)
+                {
+                    return array.array_slot_ref(i, true);
+                }
             }
-            let _guard = lock();
-            items.get(i).cloned()
+            live.get(i)
         };
         let grepped = match max_matches {
             Some(max_matches) => {
@@ -498,7 +507,7 @@ impl Interpreter {
                 let slice = if cells {
                     (start..range.end).map_while(element).collect()
                 } else {
-                    let _guard = lock();
+                    let _guard = lock(&items);
                     let end = range.end.min(items.len()).max(start);
                     items[start..end].to_vec()
                 };
@@ -512,6 +521,12 @@ impl Interpreter {
                 partial.consumed += matches.consumed;
                 return Err(e);
             }
+        };
+        // The matcher may have assigned the array wholesale: the slots it was
+        // called on are then the ones the array held before (#23222).
+        let grepped_array = live.array_or(&source);
+        let ValueView::Array(items, _) = grepped_array.view() else {
+            return Ok((Value::array(matches.produced), start));
         };
         let filtered = Value::array(matches.produced);
         let end = start + mutated_items.len();
@@ -541,7 +556,7 @@ impl Interpreter {
         let mut shared_cells: Vec<Value> = Vec::with_capacity(indices.len());
         // Held from the hole check through the in-place store: no user code
         // runs in between, so §7.4's "never across user code" holds.
-        let promotion_guard = lock();
+        let promotion_guard = lock(&items);
         // `alias` is false when the result's consumer copies the values and
         // nobody else can see the Seq (`MapGrepMode::GrepArrayValues`): no
         // cell is minted, and only the callback's own writes are published.

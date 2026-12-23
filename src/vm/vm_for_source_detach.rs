@@ -24,6 +24,7 @@
 //! data race in rakudo too.
 
 use super::*;
+use crate::value::MapGrepItems;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -52,7 +53,7 @@ thread_local! {
 
 /// A live array `for` loop's registration, removed when the loop ends
 /// (however it ends).
-pub(super) struct ForSourceRegistration {
+pub(crate) struct ForSourceRegistration {
     /// The node the loop reads, the key of a hand-over meant for it.
     node: Cell<usize>,
     /// `HANDOVERS` as this loop last saw it.
@@ -116,6 +117,82 @@ impl Drop for ForSourceRegistration {
         let now = handovers();
         if left == 0 && CLEARED_AT.with(|c| c.replace(now)) != now {
             POSTED.with(|p| p.borrow_mut().clear());
+        }
+    }
+}
+
+/// The elements of a `.map`/`.grep` source or an Array, read one at a time by
+/// a builtin that runs user code in between. As a live `for` loop does, it
+/// goes on with the elements it started with once that code assigns the array
+/// wholesale (#23222), and sees a push or an element store.
+pub(crate) struct LiveItems {
+    items: RefCell<MapGrepItems>,
+    registration: Option<ForSourceRegistration>,
+}
+
+impl LiveItems {
+    // Cost: O(1).
+    pub(crate) fn new(items: &MapGrepItems) -> Self {
+        let registration = match items {
+            MapGrepItems::Live(array) => ForSourceRegistration::register(array),
+            _ => None,
+        };
+        Self {
+            items: RefCell::new(items.clone()),
+            registration,
+        }
+    }
+
+    /// A reader of the Array or List behind `node`.
+    // Cost: O(1).
+    pub(crate) fn of_node(
+        node: &crate::gc::Gc<crate::value::ArrayData>,
+        kind: crate::value::ArrayKind,
+    ) -> Self {
+        Self::new(&MapGrepItems::Live(Value::array_with_kind(
+            node.clone(),
+            kind,
+        )))
+    }
+
+    // Cost: as `ForSourceRegistration::take_detached`.
+    fn follow(&self) {
+        if let Some(detached) = self
+            .registration
+            .as_ref()
+            .and_then(ForSourceRegistration::take_detached)
+        {
+            *self.items.borrow_mut() = MapGrepItems::Live(detached);
+        }
+    }
+
+    /// The element at `index` as it is now, `None` past the end.
+    // Cost: O(1).
+    pub(crate) fn get(&self, index: usize) -> Option<Value> {
+        self.follow();
+        self.items.borrow().get(index)
+    }
+
+    /// The Array the elements live in now, where a write to one belongs;
+    /// `source` when the items are not read from an Array.
+    // Cost: O(1).
+    pub(crate) fn array_or(&self, source: &Value) -> Value {
+        self.follow();
+        match &*self.items.borrow() {
+            MapGrepItems::Live(array) => array.clone(),
+            _ => source.clone(),
+        }
+    }
+
+    /// Replace the element at `index` where it lives now.
+    // Cost: O(1).
+    pub(crate) fn replace(&self, index: usize, value: Value) {
+        if let ValueView::Array(node, _) = self.array_or(&Value::NIL).view()
+            && index < node.len()
+        {
+            // SAFETY: aliased in-place mutation of a shared container; see
+            // `gc_contents_mut`. No borrow into the items is live here.
+            unsafe { crate::value::gc_contents_mut(&node) }.replace_elem_raw(index, value);
         }
     }
 }
