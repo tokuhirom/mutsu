@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::expr::precedence_meta_ops::{ReverseLevel, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
 pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
@@ -25,6 +26,14 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             left.as_ref().expect("left operand"),
         ) {
             break;
+        }
+        if let Some(left) = left.as_mut()
+            && let Some(r2) = reversed_infix(r, left, false, ReverseLevel::Chaining, &|s| {
+                structural_comparison_expr_mode(s, mode)
+            })?
+        {
+            rest = r2;
+            continue;
         }
         let rhs = |s| structural_comparison_expr_mode(s, mode);
         if let Some(r2) = set_relation_tail(r, &mut left, &rhs)? {

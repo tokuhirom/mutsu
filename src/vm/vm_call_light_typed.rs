@@ -92,6 +92,17 @@ impl Interpreter {
                 site,
             );
         };
+        // The specializing tier's body, when the routine has one (ADR-23196
+        // C3). A run it stopped continues in the frame below.
+        let mut spec_resume = None;
+        if let Some(done) = self.try_named_sub_spec(
+            cf,
+            (plan, args, named_spec),
+            (compiled_fns, func_name_sym),
+            &mut spec_resume,
+        ) {
+            return done;
+        }
         let saved_unit = self.enter_compilation_unit(cf);
         // Save caller locals and create callee locals
         // Open the callee's frame at its real size in one step: sizing it later
@@ -991,6 +1002,10 @@ impl Interpreter {
                 result = Err(e);
                 ip = cf.code.ops.len();
             }
+            let spec_resumed = spec_resume.is_some();
+            if spec_resumed {
+                ip = super::vm_spec_run::apply_spec_resume(self, &cf.code, spec_resume.take());
+            }
             let mut explicit_return: Option<Value> = None;
             let mut fail_bypass = false;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
@@ -1003,6 +1018,7 @@ impl Interpreter {
                 // match arms below.
                 let step = if ip == 0
                     && !is_task_root
+                    && !spec_resumed
                     && let Some(r) =
                         crate::vm::vm_jit::try_enter(self, &cf.code, compiled_fns, polls)
                 {
