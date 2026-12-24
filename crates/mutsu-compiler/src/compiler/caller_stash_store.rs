@@ -96,6 +96,10 @@ impl Compiler {
             });
             return true;
         }
+        // The caller's unit scope is read from the frame's own stash.
+        if stash.ends_with("UNIT::") {
+            return false;
+        }
         let name_idx = self.code.add_constant(Value::str(name));
         self.code.emit(OpCode::GetCallerVar {
             name_idx,
