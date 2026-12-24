@@ -1623,6 +1623,7 @@ pub(crate) fn subset_inline_predicate(
 ) -> Option<(&[crate::ast::Stmt], &str)> {
     subset_inline_predicate_shape(pred)
         .filter(|(body, _)| crate::ast::collect_placeholders_shallow(body).is_empty())
+        .filter(|(body, _)| !crate::compiler::body_scans::writes_topic(body))
 }
 
 /// [`subset_inline_predicate`] without the placeholder walk, for a type check

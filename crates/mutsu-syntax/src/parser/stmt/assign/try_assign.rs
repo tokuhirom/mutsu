@@ -697,6 +697,17 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
             b'%' => Expr::HashVar(var),
             _ => Expr::Var(name),
         };
+        // `($s [&infix:<~>]= "k")`; a plain name (`[&g]`) keeps its own node.
+        if meta == "reduce"
+            && let Some(callable) = super::bracket::infix_callable(&op)
+            && !matches!(&callable, Expr::CodeVar(name) if !name.contains(':'))
+        {
+            let call = Expr::CallOn {
+                target: Box::new(callable),
+                args: vec![var_expr.clone(), rhs],
+            };
+            return Ok((rest, super::written_assignment(var_expr, call)));
+        }
         let kind = crate::ast::parsed::BracketedMeta::from_spelling(&meta)
             .ok_or_else(|| PError::expected("bracketed metaoperator"))?;
         let depth = u8::try_from(depth)

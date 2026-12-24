@@ -113,6 +113,7 @@ impl Compiler {
             stack_offset,
             arg,
         );
+        self.mark_slip_arg(arg, stack_offset as usize, |_| callee.clone());
         self.mark_arg_index_as_container_candidate_callee(callee, positional, stack_offset, arg);
     }
 

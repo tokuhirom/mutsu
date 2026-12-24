@@ -291,7 +291,7 @@ impl Interpreter {
             if let ValueView::Pair(name, value) = arg.view()
                 && name == "enc"
             {
-                return Some(value.to_string_value());
+                return crate::runtime::methods_string_encoding::encoding_option(value);
             }
             None
         });
@@ -331,7 +331,7 @@ impl Interpreter {
                 match key.as_str() {
                     "append" => append = val.truthy(),
                     "createonly" => createonly = val.truthy(),
-                    "enc" => enc = Some(val.to_string_value()),
+                    "enc" => enc = crate::runtime::methods_string_encoding::encoding_option(val),
                     _ => {}
                 }
             }

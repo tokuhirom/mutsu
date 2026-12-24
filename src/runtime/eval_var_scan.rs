@@ -27,7 +27,7 @@ mod adverb_names;
 mod forward;
 mod suggest;
 mod type_vars;
-mod lowered_decls;
+mod regex_vars;
 mod refs;
 use refs::{VarRefs, later_param_in_where};
 pub(super) use forward::first_var_used_before_unit_declares;
@@ -737,11 +737,12 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
         }
     }
 
-    // Uses inside a regex (its code blocks, match variables) are not
-    // judged. Its `:my $x` declarations are in scope after the regex, as in
+    // A regex's `:my $x` declarations are in scope after the regex too, as in
     // rakudo ("helps scoping the $c variable within the regex and beyond").
     fn visit_regex_node(&mut self, node: &'ast RegexNode) {
-        self.declare_regex_vars(node);
+        if self.found.is_none() {
+            self.regex_node(node);
+        }
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {

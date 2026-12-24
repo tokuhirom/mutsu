@@ -61,6 +61,9 @@ impl Interpreter {
                 End::Regex(pat) => self
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
+                End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
+                    self.object_endpoint_accepts(&elem, ep)?
+                }
                 End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };
             if hit {
@@ -298,6 +301,24 @@ impl Interpreter {
                 vec![],
             ),
         };
+
+        // A lone enum member steps through the members of its enum.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let [seed] = seeds.as_slice()
+            && let Some(result) = self.eval_enum_sequence(seed, endpoint_kind.as_ref(), exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // Objects step towards an endpoint of their class (`$date ... $later`).
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(EndpointKind::Value(end)) = endpoint_kind.as_ref()
+            && let Some(result) = self.eval_object_sequence(&seeds, end, exclusive)?
+        {
+            return Ok(result);
+        }
 
         // The first seed that is the endpoint ends the sequence, whatever the
         // seeds after it would have made of it (`1, 1 ... 1` is `(1)`).
@@ -1014,7 +1035,7 @@ fn sequence_empty_endpoint_error() -> RuntimeError {
 /// Endpoint equality for a value-terminated `...`: numeric operands compare
 /// by value, a Str endpoint by the element's string form, everything else
 /// by structural equality.
-fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
+pub(super) fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
     match (
         crate::runtime::Interpreter::seq_value_to_f64(elem),
         crate::runtime::Interpreter::seq_value_to_f64(endpoint),

@@ -35,7 +35,7 @@ mod supply_collector;
 mod supply_derive;
 mod supply_derive_dedup;
 mod supply_derive_eager;
-mod supply_derive_buffer;
+pub(crate) mod supply_derive_buffer;
 mod supply_derive_classify;
 pub(in crate::runtime) mod supply_derive_step;
 mod supply_derive_multi;
@@ -60,7 +60,7 @@ mod descriptor_forward;
 pub(in crate::runtime) use act_loop::ActLoop;
 pub(in crate::runtime) use descriptor_forward::{forward_stream_bytes, request_native_descriptor};
 pub(in crate::runtime) use attr_publish::AttrPublisher;
-pub(in crate::runtime) use native_shim::native_method_shim;
+pub(in crate::runtime) use native_shim::{is_native_method_shim, native_method_shim};
 pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
 
 // Re-export items accessed from sibling `runtime` modules. A handful are also
@@ -215,11 +215,20 @@ impl Interpreter {
                     self.eval_call_on_value(value.clone(), vec![Value::int(total_len as i64)])?;
                 return self.resolve_supply_tail_count(Some(&computed), total_len);
             }
+            // Anything else counts as its `.Int` says (a list as its length).
             _ => {
-                return Err(RuntimeError::new(format!(
-                    "Cannot use '{}' as a tail count",
-                    value.to_string_value()
-                )));
+                let count = self.call_method_with_values(value.clone(), "Int", Vec::new())?;
+                match count.view() {
+                    ValueView::Int(_) | ValueView::BigInt(_) => {
+                        return self.resolve_supply_tail_count(Some(&count), total_len);
+                    }
+                    _ => {
+                        return Err(RuntimeError::new(format!(
+                            "Cannot use '{}' as a tail count",
+                            value.to_string_value()
+                        )));
+                    }
+                }
             }
         };
         Ok(parsed.clamp(0, total_len as i64) as usize)

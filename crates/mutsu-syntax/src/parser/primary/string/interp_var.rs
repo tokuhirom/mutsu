@@ -84,6 +84,13 @@ fn split_interp_var_name(var_rest: &str) -> Option<(&str, &str)> {
             break;
         }
     }
+    // `"@MY::x[0]"`, `"%Foo::h<k>"`: a package-qualified name.
+    while let Some(after) = body[end..].strip_prefix("::")
+        && after.starts_with(crate::parser::helpers::is_raku_identifier_start)
+        && let Some((part, _)) = split_interp_var_name(after)
+    {
+        end += 2 + part.len();
+    }
     let total = twigil_len + end;
     Some((&var_rest[..total], &var_rest[total..]))
 }

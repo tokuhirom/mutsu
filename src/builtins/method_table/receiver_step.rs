@@ -283,6 +283,7 @@ pub(crate) fn general_entry_owns(
     // it (#16022): the instance dispatch (`own_iteration_view`) answers.
     if interp.payload_instance_lists_own_iterator(target, method)
         || interp.payload_instance_reads_own_list(target, method)
+        || interp.quanthash_own_list_source(target, method).is_some()
     {
         return true;
     }

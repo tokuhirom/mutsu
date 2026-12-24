@@ -121,7 +121,7 @@ pub(crate) fn head_one(target: &Value, args: &[Value]) -> Option<Result<Value, R
                     _ => first(&items),
                 }
             } else {
-                (**start).clone()
+                start.range_endpoint()
             }
         }
         // ADR-0040: decompose the RECEIVER into its own elements, ignoring its

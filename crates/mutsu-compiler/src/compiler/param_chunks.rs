@@ -191,6 +191,23 @@ impl Compiler {
     /// against, or a truthy result for a `.method` on the topic.
     pub fn where_chunk_body(where_expr: &Expr) -> Vec<Stmt> {
         match where_expr {
+            // The block is called with the value under test, not run in place,
+            // so that its write to `$_` finds no container.
+            Expr::AnonSub {
+                body,
+                is_block: true,
+                ..
+            } if super::body_scans::writes_topic(body) => vec![Stmt::Expr(Expr::CallOn {
+                target: Box::new(where_expr.clone()),
+                args: vec![Expr::MethodCall {
+                    target: Box::new(Expr::Var("_".to_string())),
+                    name: crate::sym!("self"),
+                    args: Vec::new(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: false,
+                }],
+            })],
             Expr::AnonSub { body, .. } => body.clone(),
             expr => vec![Stmt::Expr(expr.clone())],
         }

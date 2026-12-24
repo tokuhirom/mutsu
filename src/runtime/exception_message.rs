@@ -64,7 +64,6 @@ impl Interpreter {
         }
         let message = payload
             .map(Value::to_string_value)
-            .filter(|text| !text.is_empty())
             .unwrap_or_else(|| "Unexplained error".to_string());
         if method == "gist"
             && let Some(backtrace) = attrs.get("backtrace")

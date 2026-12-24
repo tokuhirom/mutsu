@@ -13,6 +13,7 @@ use crate::ast::scope_scan::{
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::regex_tree::RegexNode;
+use crate::token_kind::TokenKind;
 
 /// Finds a `let`/`temp` save whose resolution belongs to the scanned block.
 ///
@@ -375,6 +376,38 @@ pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Collects the names of the `our` variables declared in the scanned package
+/// body, at any block depth. A nested routine or type is a scope whose own
+/// compilation decides.
+struct NestedOurNames<'a>(&'a mut std::collections::HashSet<String>);
+
+impl<'ast> Visit<'ast> for NestedOurNames<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        if let Stmt::VarDecl {
+            name, is_our: true, ..
+        } = stmt
+        {
+            self.0.insert(name.clone());
+        }
+        walk_stmt(self, stmt);
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Add the `our` names of `body` to `names`. See [`NestedOurNames`].
+// Cost: O(n), n = size of `body` outside nested routines and types.
+pub(super) fn collect_nested_our_names(
+    body: &[Stmt],
+    names: &mut std::collections::HashSet<String>,
+) {
+    walk_stmts(&mut NestedOurNames(names), body);
+}
+
 /// Collects the names of the variables declared in the scanned body's own
 /// scope, at statement level or inside an expression.
 #[derive(Default)]
@@ -432,6 +465,79 @@ impl<'ast> Visit<'ast> for NameMention<'_, '_> {
                 .is_some_and(|bare| bare == name.trim_start_matches(sigil))
         });
     }
+}
+
+/// Finds a write to `$_` outside nested code objects.
+#[derive(Default)]
+struct TopicWriteScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for TopicWriteScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::Assign { name, .. } if name == "_" => self.found = true,
+            // Each gives its block a topic of its own.
+            Stmt::Given { .. } | Stmt::For { .. } => {}
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        let is_topic = |e: &Expr| matches!(e, Expr::Var(name) if name == "_");
+        match expr {
+            _ if self.found => {}
+            Expr::AssignExpr { name, .. } if name == "_" => self.found = true,
+            Expr::CompoundAssign { target, .. } if is_topic(target) => self.found = true,
+            Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr,
+            }
+            | Expr::Unary {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr,
+                ..
+            } if is_topic(expr) => self.found = true,
+            Expr::TopicDotAssign(_)
+            | Expr::Subst { .. }
+            | Expr::Transliterate {
+                non_destructive: false,
+                ..
+            } => self.found = true,
+            _ if is_code_object(expr) => {}
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether the block body `stmts` writes the `$_` it was called with. Such a
+/// `where` block is called as a block: its argument is a value, so the write
+/// dies as rakudo's does, where a body run in place would just set `$_`.
+// Cost: O(n), n = size of `stmts` outside nested code objects.
+pub fn writes_topic(stmts: &[Stmt]) -> bool {
+    let mut scan = TopicWriteScan::default();
+    walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
+/// Whether a handler body names the scalar `variable` (spelled without its
+/// sigil).
+// Cost: O(h), h = size of the handler.
+pub(super) fn handler_names_variable(handler: &[Stmt], variable: &str) -> bool {
+    let mut names = OwnDeclNames::default();
+    names.0.insert(variable);
+    let mut scan = NameMention {
+        names: &names,
+        found: false,
+    };
+    for stmt in handler {
+        scan.visit_stmt(stmt);
+    }
+    scan.found
 }
 
 /// Whether a loop's `header` (condition and step) names a variable called like
@@ -531,6 +637,59 @@ pub(super) fn nested_our_subs(stmts: &[Stmt]) -> Vec<&Stmt> {
     };
     walk_stmts(&mut scan, stmts);
     scan.out
+}
+
+/// Collects the package-scoped `constant` declarations written inside a body
+/// (a block, branch, loop or routine) of a unit, outside any package block.
+#[derive(Default)]
+struct NestedConstantScan<'ast> {
+    out: Vec<&'ast Stmt>,
+}
+
+impl<'ast> Visit<'ast> for NestedConstantScan<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::VarDecl {
+                is_our: true,
+                constant: Some(_),
+                ..
+            } => self.out.push(stmt),
+            // Those belong to the package's own stash.
+            Stmt::ClassDecl { .. }
+            | Stmt::RoleDecl { .. }
+            | Stmt::Package { .. }
+            | Stmt::PackageRuntimeBody { .. }
+            | Stmt::AugmentClass { .. } => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+}
+
+/// The `our`-scoped constants of `stmts` that are not at its top level.
+// Cost: O(n), n = size of `stmts`.
+pub(super) fn nested_constants(stmts: &[Stmt]) -> Vec<&Stmt> {
+    let mut scan = NestedConstantScan::default();
+    for stmt in stmts {
+        if !matches!(stmt, Stmt::VarDecl { .. }) {
+            scan.visit_stmt(stmt);
+        }
+    }
+    scan.out
+}
+
+/// The types declared at the top level of `stmts`.
+// Cost: O(n), n = statements of the list.
+pub(super) fn declared_type_names(stmts: &[Stmt]) -> std::collections::HashSet<String> {
+    stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::SubsetDecl { name, .. }
+            | Stmt::EnumDecl { name, .. } => Some(name.resolve()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Collects `constant Name = Type` aliases anywhere in the unit.

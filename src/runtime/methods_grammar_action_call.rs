@@ -64,6 +64,11 @@ impl Interpreter {
         if self.has_user_method(cn, &shorthand) {
             return shorthand;
         }
+        // `method t:sym«bar»` is `method t:sym<bar>`.
+        let french = join_variant_name(rule_name, ":sym\u{ab}", sym_val, "\u{bb}");
+        if self.has_user_method(cn, &french) {
+            return french;
+        }
         bracketed
     }
 

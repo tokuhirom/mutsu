@@ -13,56 +13,26 @@ impl Interpreter {
         if let Some(ValueView::Int(pid)) = attributes.get("proc-pid").map(Value::view) {
             let pid_u32 = pid as u32;
             match method {
-                "print" => {
-                    // Write to the child's stdin
+                "print" | "say" | "put" => {
+                    let mut bytes = Vec::new();
+                    for arg in args {
+                        bytes.extend(self.encode_pipe_text(attributes, &arg.to_string_value())?);
+                    }
+                    if method != "print" {
+                        bytes.extend(self.encode_pipe_text(attributes, "\n")?);
+                    }
                     if let Ok(map) = super::native_methods::proc_stdin_map().lock()
                         && let Some(stdin_arc) = map.get(&pid_u32)
                         && let Ok(mut guard) = stdin_arc.lock()
                         && let Some(ref mut stdin) = *guard
                     {
                         use std::io::Write;
-                        for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
-                        }
+                        let _ = stdin.write_all(&bytes);
                         let _ = stdin.flush();
                     }
                     return Ok(Value::TRUE);
                 }
-                "say" => {
-                    // Write to the child's stdin with a trailing newline
-                    if let Ok(map) = super::native_methods::proc_stdin_map().lock()
-                        && let Some(stdin_arc) = map.get(&pid_u32)
-                        && let Ok(mut guard) = stdin_arc.lock()
-                        && let Some(ref mut stdin) = *guard
-                    {
-                        use std::io::Write;
-                        for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
-                        }
-                        let _ = stdin.write_all(b"\n");
-                        let _ = stdin.flush();
-                    }
-                    return Ok(Value::TRUE);
-                }
-                "put" => {
-                    // Same as say for IO handles
-                    if let Ok(map) = super::native_methods::proc_stdin_map().lock()
-                        && let Some(stdin_arc) = map.get(&pid_u32)
-                        && let Ok(mut guard) = stdin_arc.lock()
-                        && let Some(ref mut stdin) = *guard
-                    {
-                        use std::io::Write;
-                        for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
-                        }
-                        let _ = stdin.write_all(b"\n");
-                        let _ = stdin.flush();
-                    }
-                    return Ok(Value::TRUE);
-                }
+                "encoding" => return Ok(self.pipe_input_encoding(attributes)),
                 "flush" => {
                     if let Ok(map) = super::native_methods::proc_stdin_map().lock()
                         && let Some(stdin_arc) = map.get(&pid_u32)
@@ -161,6 +131,33 @@ impl Interpreter {
                 })
             }
             _ => Err(no_native_method(method)),
+        }
+    }
+}
+
+impl Interpreter {
+    /// `.encoding` of the pipe to a child's stdin; Nil for a binary one.
+    // Cost: O(e), e = registered encodings.
+    fn pipe_input_encoding(&self, attributes: &AttrMap) -> Value {
+        if attributes.get("bin").is_some_and(Value::truthy) {
+            return Value::NIL;
+        }
+        match attributes.get("enc") {
+            Some(enc) => Value::str(self.pipe_encoding_name(&enc.to_string_value())),
+            None => Value::str_from("utf8"),
+        }
+    }
+
+    /// `text` as the pipe to a child's stdin sends it.
+    // Cost: O(n + e), n = length of the text, e = registered encodings.
+    fn encode_pipe_text(
+        &self,
+        attributes: &AttrMap,
+        text: &str,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        match attributes.get("enc") {
+            Some(enc) => self.encode_with_encoding(text, &enc.to_string_value()),
+            None => Ok(text.as_bytes().to_vec()),
         }
     }
 }

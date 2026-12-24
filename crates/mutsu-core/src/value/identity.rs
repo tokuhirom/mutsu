@@ -281,11 +281,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 // mismatch, which `Option` equality already gives us.
                 return a_which == b_which;
             }
-            if a_name == b_name
-                && (is_stash_class_name(a_name)
-                    || crate::value::supply_class::is_supply_class(a_class)
-                    || a_name == "IO::Special")
-            {
+            if a_name == b_name && (is_stash_class_name(a_name) || a_name == "IO::Special") {
                 left.eqv(right)
             } else if a_name == b_name && (a_name == "ObjAt" || a_name == "ValueObjAt") {
                 // ObjAt/ValueObjAt instances are === when their WHICH content matches

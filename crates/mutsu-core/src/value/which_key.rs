@@ -83,13 +83,10 @@ pub fn value_which_key(value: &Value) -> String {
                     )
                 }
                 "DateTime" => {
-                    let (year, month, day, hour, minute, second, timezone) =
-                        crate::value::temporal_core::datetime_attrs(&attributes.as_map());
+                    let parts = crate::value::temporal_core::datetime_attrs(&attributes.as_map());
                     format!(
                         "DateTime|{}",
-                        crate::value::temporal_core::format_datetime(
-                            year, month, day, hour, minute, second, timezone,
-                        )
+                        crate::value::temporal_core::format_datetime(&parts)
                     )
                 }
                 // An ObjAt is keyed by the identity it carries -- the same

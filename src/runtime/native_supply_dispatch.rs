@@ -109,6 +109,13 @@ impl Interpreter {
                 // `Supply.migrate` class call has no supplier_id and dies here).
                 let source_sid = match attributes.get("supplier_id").map(Value::view) {
                     Some(ValueView::Int(sid)) => sid as u64,
+                    // A finite or on-demand source is tapped by each tap of
+                    // the stage.
+                    _ if attributes.contains_key("values")
+                        || attributes.contains_key("on_demand_callback") =>
+                    {
+                        return Ok(Self::make_finite_migrate_supply(Self::supply_from_attrs(attributes)));
+                    }
                     _ => {
                         return Err(RuntimeError::new(
                             "migrate can only be called on a live Supply",
@@ -803,55 +810,12 @@ impl Interpreter {
             "unique" => self.supply_unique(attributes, &args, false),
             "classify" => self.supply_classify(attributes, &args, false),
             "categorize" => self.supply_classify(attributes, &args, true),
+            // `self.grab: *.sort(&by)`: the list's own `sort` decides what a
+            // one-parameter `&by` means.
             "sort" => {
-                let source_values = self.supply_get_values(attributes)?;
-                let mut sorted = source_values.clone();
-                if let Some(comparator) = args.first() {
-                    let comp = comparator.clone();
-                    let mut err: Option<RuntimeError> = None;
-                    sorted.sort_by(|a, b| {
-                        if err.is_some() {
-                            return std::cmp::Ordering::Equal;
-                        }
-                        match self.call_supply_callback(
-                            comp.clone(),
-                            vec![a.clone(), b.clone()]) {
-                            Ok(result) => {
-                                // Handle Order enum (Less=-1, Same=0, More=1)
-                                let n = match result.view() {
-                                    ValueView::Enum { value, .. } => value.as_i64() as f64,
-                                    _ => result.to_f64(),
-                                };
-                                if n < 0.0 {
-                                    std::cmp::Ordering::Less
-                                } else if n > 0.0 {
-                                    std::cmp::Ordering::Greater
-                                } else {
-                                    std::cmp::Ordering::Equal
-                                }
-                            }
-                            Err(e) => {
-                                err = Some(e);
-                                std::cmp::Ordering::Equal
-                            }
-                        }
-                    });
-                    if let Some(e) = err {
-                        return Err(e);
-                    }
-                } else {
-                    sorted.sort_by(|a, b| {
-                        let cmp = super::utils::compare_values(a, b);
-                        if cmp < 0 {
-                            std::cmp::Ordering::Less
-                        } else if cmp > 0 {
-                            std::cmp::Ordering::Greater
-                        } else {
-                            std::cmp::Ordering::Equal
-                        }
-                    });
-                }
-                Ok(self.make_supply_from_values(sorted, attributes))
+                let list = Value::array(self.supply_get_values(attributes)?);
+                let sorted = self.call_method_with_values(list, "sort", args)?;
+                Ok(self.make_supply_from_values(Self::value_to_list(&sorted), attributes))
             }
             "squish" => self.supply_unique(attributes, &args, true),
             "head" => {
@@ -1040,27 +1004,10 @@ impl Interpreter {
                     return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
                 let source_values = self.supply_get_values(attributes)?;
-                let mut flattened = Vec::new();
-                for val in source_values {
-                    let extended = match val.view() {
-                        ValueView::Array(items, kind) if !kind.is_itemized() => {
-                            flattened.extend(items.iter().cloned());
-                            true
-                        }
-                        ValueView::Seq(items) => {
-                            flattened.extend(items.iter().cloned());
-                            true
-                        }
-                        ValueView::Slip(items) => {
-                            flattened.extend(items.iter().cloned());
-                            true
-                        }
-                        _ => false,
-                    };
-                    if !extended {
-                        flattened.push(val);
-                    }
-                }
+                let flattened = source_values
+                    .iter()
+                    .flat_map(crate::runtime::native_methods::supply_derive_buffer::flat_items)
+                    .collect();
                 Ok(self.make_supply_from_values(flattened, attributes))
             }
             "produce" => {
