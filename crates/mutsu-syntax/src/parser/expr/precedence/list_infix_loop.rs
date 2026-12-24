@@ -143,10 +143,7 @@ fn parse_list_infix_loop_impl<'a>(
                     r,
                 ));
             }
-            return Err(PError::expected_at(
-                "X::Syntax::CannotMeta: Cannot do . because it is too fiddly",
-                r,
-            ));
+            return Err(cannot_meta_error("cross with", ".", "dotty-infix", r.len()));
         }
         if r.starts_with("Z.") && !r.starts_with("Z..") {
             let after = &r[2..];
@@ -157,10 +154,7 @@ fn parse_list_infix_loop_impl<'a>(
                     r,
                 ));
             }
-            return Err(PError::expected_at(
-                "X::Syntax::CannotMeta: Cannot do . because it is too fiddly",
-                r,
-            ));
+            return Err(cannot_meta_error("zip with", ".", "dotty-infix", r.len()));
         }
         // Infixed function call: [&func], R[&func], X[&func], Z[&func]
         if let Some((modifier, name, len)) = parse_infix_func_op(r) {

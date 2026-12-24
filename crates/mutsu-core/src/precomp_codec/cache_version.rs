@@ -176,8 +176,10 @@ pub fn interpreter_version() -> String {
     // 153: `CompoundStore::WriteBack` marks a store the compiler added (#23408).
     // 154: `OpCode::SetCallerVar` gained a field (#23397).
     // 155: `OpCode::HeldCells` (#23277).
-    // 156: `OpCode::FlipFlopExpr` keeps its state in a slot (#23506).
-    const CACHE_FORMAT_VERSION: u32 = 156;
+    // 156: `TrOp::BoxB` (#23550).
+    // 157: `OpCode::FlipFlopExpr` keeps its state in a slot (#23506), and a class
+    // plan has `implicit_grammar_parent` (#23539).
+    const CACHE_FORMAT_VERSION: u32 = 157;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

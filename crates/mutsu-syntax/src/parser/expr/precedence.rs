@@ -13,11 +13,11 @@ use crate::token_kind::TokenKind;
 use super::contains_whatever;
 use super::operators::*;
 use super::precedence_meta_ops::{
-    BracketInfix, InfixTermOp, additive_expr, cannot_meta_loose_bracket_assign_error,
-    cannot_meta_ternary_error, concat_expr, infix_term_call, multiplicative_expr,
-    op_str_to_token_kind, parse_bracket_hyper_op, parse_bracket_infix_op, parse_infix_func_op,
-    parse_infix_term_op, parse_meta_op, power_expr, set_relation_tail, strip_sequence_op,
-    structural_expr,
+    BracketInfix, InfixTermOp, additive_expr, cannot_meta_error,
+    cannot_meta_loose_bracket_assign_error, cannot_meta_ternary_error, concat_expr,
+    infix_term_call, multiplicative_expr, op_str_to_token_kind, parse_bracket_hyper_op,
+    parse_bracket_infix_op, parse_infix_func_op, parse_infix_term_op, parse_meta_op, power_expr,
+    set_relation_tail, strip_sequence_op, structural_expr,
 };
 
 mod assign;
@@ -44,7 +44,7 @@ pub(super) use custom_infix::{
 };
 pub(in crate::parser) use operands::power_operand;
 pub(super) use operands::{loose_prefix_operand, multiplicative_operand};
-pub(super) use ternary::{ternary, ternary_mode, ternary_no_assign};
+pub(super) use ternary::{conditional_mode, ternary, ternary_mode, ternary_no_assign};
 // These take `pub(super)` types (ComparisonOp/FeedOp), so re-export at the same
 // visibility to avoid leaking a more-private type (private_interfaces).
 pub(super) use chain_cmp::{parse_comparison_op, parse_negated_meta_comparison_op};
@@ -76,7 +76,7 @@ pub use list_infix_loop::{
     parse_list_infix_loop, parse_list_infix_loop_no_feed, parse_list_infix_loop_with_operand,
 };
 pub use list_infix_top::{item_expr, list_infix_after, list_infix_top, list_infix_top_no_feed};
-pub use logic::{assign_not_expr_mode, or_expr_mode, or_expr_no_assign_mode, word_logical_tail};
+pub use logic::{assign_not_expr_mode, word_logical_tail};
 pub use logic2::{is_loose_not_or_so_prefix, junctive_expr_mode, not_expr_mode, or_or_expr_mode};
 pub use ternary::{comparison_nonassoc_key, structural_comparison_expr_mode};
 
