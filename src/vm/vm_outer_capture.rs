@@ -171,7 +171,13 @@ impl Interpreter {
         let untouched = match stored.view() {
             ValueView::Array(items, ..) => items.is_empty(),
             ValueView::Hash(map) => map.is_empty(),
-            _ => stored.is_any_type_object(),
+            // The type object a typed variable starts with is no store either;
+            // the slot's own value came later.
+            ValueView::Package(_) => {
+                stored.is_any_type_object()
+                    || !matches!(cur.clone().into_deref().view(), ValueView::Package(_))
+            }
+            _ => false,
         };
         let value = if initialized || untouched {
             cur.clone().into_deref()
