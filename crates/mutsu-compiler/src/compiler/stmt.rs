@@ -1262,7 +1262,7 @@ impl Compiler {
                             // The generated name is already unique per site.
                             decl_id: 0,
                         };
-                        self.emit_register_subset(subset_stmt);
+                        self.emit_register_subset(subset_stmt, false);
                         Some(anon)
                     }
                     _ => type_constraint.clone(),
@@ -5627,25 +5627,7 @@ impl Compiler {
                 // #11078: the role twin of the class arm's env-sync bound.
                 self.note_role_decl_env_sync(idx);
             }
-            Stmt::SubsetDecl { name, decl_id, .. }
-                if !self.claim_type_name(&name.resolve(), TypeDeclKind::Subset(*decl_id)) => {}
-            Stmt::SubsetDecl {
-                name,
-                is_my: true,
-                decl_id,
-                ..
-            } if *decl_id != 0 => {
-                // A `my subset` binds its spelling in the declaring block's
-                // env like a `my $x`, so a body run in its consumer's frame
-                // (an inlined `.map` callback) takes the binding back on exit
-                // (#18217), as for a `my enum`.
-                self.code.my_declared_sym.insert(*name);
-                self.note_block_lexical_subset(*name);
-                self.shadow_constant_with_enum_or_subset(&name.resolve());
-                self.record_block_lexical_type_decl(*name);
-                self.emit_register_subset(stmt.clone())
-            }
-            Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),
+            Stmt::SubsetDecl { .. } => self.compile_subset_decl(stmt, false),
             Stmt::Whenever {
                 supply,
                 params,

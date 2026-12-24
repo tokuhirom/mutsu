@@ -1575,6 +1575,8 @@ impl Compiler {
                             | Stmt::SubDecl { .. }
                             | Stmt::ClassDecl { .. }
                             | Stmt::RoleDecl { .. }
+                            | Stmt::SubsetDecl { .. }
+                            | Stmt::Package { .. }
                             | crate::ast::sequence!(_)
                     ) {
                         self.compile_tail_stmt_value(stmt);
