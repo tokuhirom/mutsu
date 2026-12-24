@@ -555,6 +555,8 @@ impl RuntimeError {
         };
         let message = if matches!(value.view(), super::ValueView::Nil) {
             "Cannot modify an immutable Nil value".to_string()
+        } else if let super::ValueView::Package(class) = held.view() {
+            format!("Cannot modify an immutable '{class}' type object")
         } else {
             format!(
                 "Cannot modify an immutable {} ({})",

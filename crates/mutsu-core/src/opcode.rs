@@ -2217,7 +2217,7 @@ pub enum OpCode {
     /// [`Self::CaptureVarCell`], but a slot holding a Hash/Array/object is
     /// boxed too, since a `$` variable is a Scalar whatever it holds. Emitted
     /// for each `$`-variable element of the argument list the parser relays to
-    /// `__mutsu_assign_named_sub_lvalue` / `__mutsu_incdec_named_sub_lvalue`
+    /// `__mutsu_assign_named_sub_lvalue`
     /// (`f($h) = 1`), where `MakeArray` would otherwise hand the routine the
     /// bare aggregate and an `is rw` parameter would reject it (#11077). A
     /// value that is not a `VarRef` passes through untouched.
@@ -2377,7 +2377,7 @@ pub enum OpCode {
     /// the argument's positional index, and the VM asks whether any registered
     /// candidate of that name declares a container-binding parameter there.
     /// The compiler cannot answer that itself: a routine may be declared after
-    /// its use site (the reason `__mutsu_incdec_named_sub_lvalue` resolves at
+    /// its use site (the reason `__mutsu_assign_named_sub_lvalue` resolves at
     /// run time too).
     ///
     /// Over-approximating is the safe direction — the *consumer*
@@ -4458,6 +4458,19 @@ pub enum OpCode {
     /// [rhs']`. `slot` is the name's local slot (`u32::MAX` when it is not a
     /// local of this code and lives in `env`).
     SigillessAggregateStore { name_idx: u32, slot: u32 },
+    /// The store half of `call() OP= v` (`ast::call_result`): pop the value
+    /// and store it into the container the local `slot` was bound to, which is
+    /// what the call returned. A value that is no container is refused, naming
+    /// it. Stack: `[value] → [stored]`.
+    AssignThroughLocal(u32),
+    /// Whether the local `slot`, bound to what a call returned, holds
+    /// something [`OpCode::AssignThroughLocal`] can store into. Stack:
+    /// `[] → [Bool]`.
+    LocalHoldsContainer(u32),
+    /// `++`/`--` on what a call returned: step the container the local `slot`
+    /// was bound to. `label_idx` is the operator (`postfix:<++>`), which a
+    /// value that is no container is refused with. Stack: `[] → [answer]`.
+    StepThroughLocal { slot: u32, label_idx: u32 },
     /// Settle a just-declared sigilless term's mutability from what it was
     /// actually bound to, marking it readonly when that is a plain VALUE.
     ///
@@ -10236,11 +10249,14 @@ impl CompiledCode {
                 | OpCode::SetLocal(slot)
                 | OpCode::SetLocalRaw(slot)
                 | OpCode::AssignExprLocal(slot)
+                | OpCode::AssignThroughLocal(slot)
+                | OpCode::LocalHoldsContainer(slot)
                 // Reads AND writes its slot, so it counts as an access on both
                 // halves of every scan that asks about one.
                 | OpCode::ConcatAssignLocal(slot, _)
                 | OpCode::StateVarInit(slot, _) => Some(*slot),
                 OpCode::GetLocalMetaAssign { slot, .. }
+                | OpCode::StepThroughLocal { slot, .. }
                 | OpCode::SetLocalDecl { slot, .. }
                 | OpCode::GetCodeVarLocal { slot, .. } => Some(*slot),
                 OpCode::CallOnCodeVar {

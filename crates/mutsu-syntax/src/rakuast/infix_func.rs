@@ -89,6 +89,26 @@ fn is_operator_name(name: &str, left: &Expr) -> bool {
     !name.is_empty() && !(name == "is" && matches!(left, Expr::BareWord(w) if w == "also"))
 }
 
+/// Whether `[NAME]` is read as a reduction with a flip-flop: not one whose
+/// name starts with a `^`.
+// Cost: O(1).
+pub fn is_reducible_flip_flop(name: &str) -> bool {
+    is_flip_flop_name(name) && !name.starts_with('^')
+}
+
+/// The node of the infix `name` in a place that takes any operator.
+// Cost: O(|name|).
+pub(super) fn infix_node(name: &str) -> RakuAstNode {
+    if !is_flip_flop_name(name) {
+        return plain_infix(name);
+    }
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::FlipFlop,
+        fields: vec![leaf_field(None, Item::str(name.to_string()))],
+    }
+}
+
 /// Whether `expr` is the trailing colonpair adverb `attach_trailing_adverbs`
 /// appends to an operator's operands.
 fn is_adverb(expr: &Expr) -> bool {
@@ -126,15 +146,7 @@ pub(super) fn view_node(
     if right.iter().skip(1).any(is_adverb) {
         return Err(unsupported_expr(&format!("{whole:?}")));
     }
-    let infix = if is_flip_flop_name(name) {
-        RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::FlipFlop,
-            fields: vec![leaf_field(None, Item::str(name.to_string()))],
-        }
-    } else {
-        plain_infix(name)
-    };
+    let infix = infix_node(name);
     if right.len() == 1 && !is_list_assoc(name) {
         let mut fields = vec![
             node_field(Some("left"), view_expr(names, left)?),

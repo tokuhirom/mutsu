@@ -973,6 +973,30 @@ impl Interpreter {
                 self.clear_match_state();
                 false
             }
+            // A lazy list is read one element at a time, so an endless one is
+            // searched only as far as the first match.
+            (ValueView::LazyList(list), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
+                let mut index = 0usize;
+                loop {
+                    let item = match self.force_lazy_list_vm_n(&list, index + 1) {
+                        Ok(items) => items.get(index).cloned(),
+                        Err(e) => {
+                            *err = Some(e);
+                            return false;
+                        }
+                    };
+                    let Some(item) = item else { break };
+                    if self.smart_match_into(&item, right, err) {
+                        return true;
+                    }
+                    if err.is_some() {
+                        return false;
+                    }
+                    index += 1;
+                }
+                self.clear_match_state();
+                false
+            }
             // Hash ~~ Regex: iterate keys, match each individually
             (ValueView::Hash(map), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
                 for key in map.keys() {

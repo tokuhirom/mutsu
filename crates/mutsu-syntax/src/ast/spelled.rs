@@ -220,9 +220,6 @@ pub enum Spelling {
     /// `@a».(args)`: the hyper call of each element, which the parser runs as
     /// `@a».CALL-ME(args)`; RakuAST keeps `MetaPostfix::Hyper(Call::Term)`.
     HyperCallTerm,
-    /// `|<< EXPR` / `|» EXPR`: the hyper slip, which the parser runs as the
-    /// plain `|EXPR`; RakuAST keeps `MetaPrefix::Hyper(Prefix("|"))`.
-    HyperSlip,
     /// `constant X := EXPR`: an initializer written with `:=`, which a
     /// constant runs the same as `=`; RakuAST keeps `Initializer::Bind`.
     ConstantBind,

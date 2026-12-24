@@ -187,6 +187,10 @@ impl TrirCompiler<'_> {
                 expr,
                 is_bind,
             } => {
+                if crate::ast::call_result::is_call_result_name(name) {
+                    self.note_decline(|| "a store through a call's result".to_string());
+                    return None;
+                }
                 if *is_bind {
                     return self.compile_bind(name, expr);
                 }

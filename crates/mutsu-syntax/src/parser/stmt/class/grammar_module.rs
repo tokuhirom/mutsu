@@ -245,11 +245,13 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         r = r2;
     }
     let mut is_hidden = false;
+    let mut is_rw = false;
     while let Some(r2) = keyword("is", r) {
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
-        if parent_name == "hidden" {
-            is_hidden = true;
+        if matches!(parent_name.as_str(), "hidden" | "rw") {
+            is_hidden |= parent_name == "hidden";
+            is_rw |= parent_name == "rw";
             super::class_decl::note_is(&mut written, &parent_name, None);
             r = ws(r2)?.0;
             continue;
@@ -348,8 +350,12 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
+    written.extend(super::written_also_traits(&body));
     body.retain(|stmt| {
-        if super::stmt_is_also_is_hidden(stmt) {
+        if super::stmt_is_also_is_rw(stmt) {
+            is_rw = true;
+            false
+        } else if super::stmt_is_also_is_hidden(stmt) {
             is_hidden = true;
             false
         } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
@@ -380,7 +386,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         name: Symbol::intern(&name),
         name_expr: None,
         parents,
-        class_is_rw: false,
+        class_is_rw: is_rw,
         is_hidden,
         is_lexical,
         hidden_parents: vec![],
@@ -426,7 +432,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     // `module FcName is export { ... }` (FontConfig::Raw) publishes the module
     // to the enclosing compunit's importers, like `class ... is export`.
-    let (rest, package_traits) = super::package_decl::parse_package_is_traits(rest)?;
+    let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
     super::package_syntax::require_block(rest, "module")?;
     // A module is a type name: a same-named `sub` declared later does not
     // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
@@ -441,6 +447,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);
     crate::ast::routine_trait::attach(&mut body, package_traits.source);
+    super::take_package_also(&mut body, &mut package_traits.custom);
     // Two `is export` declarations of the same symbol in one module clash.
     if let Some(clash) = find_export_name_clash(&body) {
         return Err(export_name_clash_error(&clash));

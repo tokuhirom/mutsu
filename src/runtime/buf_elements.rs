@@ -150,6 +150,10 @@ impl Interpreter {
             return Err(error);
         }
         self.pull_argument_seq(v, true)?;
+        // Iterating a multi-dimensional array yields its leaves, not its rows.
+        if let Some(leaves) = crate::runtime::utils::shaped_array_iteration_leaves(v) {
+            return Ok(leaves);
+        }
         Ok(match v.view() {
             ValueView::LazyList(list) => self.force_lazy_list_vm(&list)?,
             ValueView::Array(items, _) => items.to_vec(),

@@ -3,50 +3,6 @@ use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
-    /// Compile `++`/`--` applied to a call of a named routine (`++f()`,
-    /// `f()--`, ...).
-    ///
-    /// Raku's `prefix:<++>` binds its argument `is rw`, so this is legal exactly
-    /// when the routine hands back a container — an `is rw` routine, or one
-    /// whose tail is an explicit `return-rw`. The compiler cannot decide that
-    /// here (the routine may be declared later in the file), so it emits a call
-    /// to `__mutsu_incdec_named_sub_lvalue`, which resolves the routine at
-    /// runtime and falls back to the very same `X::Multi::NoMatch` the plain
-    /// `__mutsu_incdec_nomatch` path raises when it is not rw-capable.
-    ///
-    /// Returns `false` for compiler-internal lowerings, so the caller keeps its
-    /// existing fallback.
-    pub(super) fn compile_incdec_named_sub_lvalue(
-        &mut self,
-        expr: &Expr,
-        inc: bool,
-        prefix: bool,
-    ) -> bool {
-        let Expr::Call { name, args, .. } = expr else {
-            return false;
-        };
-        // `++nqp::atposref_i(@a, $i)` steps the element reference the op hands
-        // back (Fasta's hot loop); every other `nqp::` op is no lvalue.
-        if name.with_str(|n| {
-            n.starts_with("__mutsu_")
-                || (n.starts_with("nqp::") && !n.starts_with("nqp::atposref_"))
-        }) {
-            return false;
-        }
-        let op_label = match (prefix, inc) {
-            (true, true) => "prefix:<++>",
-            (true, false) => "prefix:<-->",
-            (false, true) => "postfix:<++>",
-            (false, false) => "postfix:<-->",
-        };
-        self.compile_expr(&crate::lvalue_call::incdec_named_sub(
-            name.resolve(),
-            args.clone(),
-            op_label,
-        ));
-        true
-    }
-
     /// Compile postfix ++ on variable/index/method target.
     pub(super) fn compile_expr_postfix_inc(&mut self, expr: &Expr) {
         // `($x)++` is `$x++` — the parenthesization marker the parser
@@ -132,7 +88,7 @@ impl Compiler {
                 // write back via IndexAssign, and return old value.
                 self.compile_nested_postfix_incdec(expr, true);
             }
-        } else if self.compile_postfix_incdec_method_lvalue(expr, true)
+        } else if self.compile_incdec_call_result(expr, true, false)
             || self.compile_multidim_incdec(expr, true, true)
         {
         } else if let Expr::AssignExpr {
@@ -148,7 +104,7 @@ impl Compiler {
             let slot = self.local_map.get(name).copied();
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
-        } else if !self.compile_incdec_named_sub_lvalue(expr, true, false) {
+        } else {
             self.compile_incdec_nomatch("postfix:<++>", expr);
         }
     }
@@ -246,7 +202,7 @@ impl Compiler {
                 // write back via IndexAssign, and return old value.
                 self.compile_nested_postfix_incdec(expr, false);
             }
-        } else if self.compile_postfix_incdec_method_lvalue(expr, false)
+        } else if self.compile_incdec_call_result(expr, false, false)
             || self.compile_multidim_incdec(expr, false, true)
         {
         } else if let Expr::AssignExpr {
@@ -262,7 +218,7 @@ impl Compiler {
             let slot = self.local_map.get(name).copied();
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
-        } else if !self.compile_incdec_named_sub_lvalue(expr, false, false) {
+        } else {
             self.compile_incdec_nomatch("postfix:<-->", expr);
         }
     }
