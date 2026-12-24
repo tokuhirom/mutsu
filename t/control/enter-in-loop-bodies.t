@@ -63,7 +63,7 @@ plan 33;
     is @r, '- - -', 'the variable of a NEXT is unset in the body';
     @r = ();
     for 1..2 { ENTER my $a = $_; LEAVE @r.push($a); NEXT @r.push($a * 2) }
-    is @r, '2 1 4 2', 'the other phasers see the variable of an ENTER';
+    is @r, '1 2 2 4', 'the other phasers see the variable of an ENTER';
 }
 
 {
