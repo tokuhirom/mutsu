@@ -7819,6 +7819,11 @@ impl Interpreter {
                 );
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::MainlineStart => {
+                self.control.mainline_unstarted = false;
+                *ip += 1;
+            }
             // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built; O(n * d) to fill a `$*CU` still pending from a parse-time `BEGIN`, d = scope depth. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree; a rewritten tree is lowered and run, with O(e log e) to remove the old unit's ENDs, e = registered ENDs.
             OpCode::RunCheckCode => {
                 // A `$*CU` a parse-time `BEGIN` kept holds the unit's
@@ -7874,6 +7879,7 @@ impl Interpreter {
                     // to the tree, which declares them again (a module or
                     // `EVAL` unit runs inside a compunit frame of its own).
                     let main_unit = self.control.compunit_leave_frames.is_empty();
+                    self.control.mainline_unstarted = false;
                     if main_unit {
                         self.control.drop_main_end_phasers();
                     } else {
