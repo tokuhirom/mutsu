@@ -346,13 +346,11 @@ impl Value {
             "Pod::Block" => matches!(
                 self.view(),
                 ValueView::Instance { class_name, .. }
-                    if class_name == crate::sym!("Pod::Block")
-                        || class_name == crate::sym!("Pod::Block::Comment")
-                        || class_name == crate::sym!("Pod::Block::Para")
-                        || class_name == crate::sym!("Pod::Block::Named")
-                        || class_name == crate::sym!("Pod::Heading")
-                        || class_name == crate::sym!("Pod::Block::Table")
-                        || class_name == crate::sym!("Pod::Item")
+                    if class_name.as_str().starts_with("Pod::Block")
+                        || crate::sym_in!(
+                            class_name,
+                            "Pod::Heading" | "Pod::Item" | "Pod::Defn" | "Pod::FormattingCode"
+                        )
             ),
             "Pod::Config" => matches!(
                 self.view(),
