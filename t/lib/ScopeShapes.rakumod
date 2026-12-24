@@ -5,7 +5,7 @@ use Test;
 #| scripts/scope-shapes.py) and compare the lines that differ from Rakudo with
 #| the list of known differences.
 sub scope-shapes-ok(Str $declaration) is export {
-    my $file = $*PROGRAM.parent(3).add("fixtures/scope-shapes/$declaration.txt");
+    my $file = "t/fixtures/scope-shapes/$declaration.txt".IO;
     my @shapes = $file.slurp.split(/^^ '=== '/).skip;
     plan +@shapes;
     for @shapes -> $shape {
@@ -17,11 +17,12 @@ sub scope-shapes-ok(Str $declaration) is export {
         my $process = Proc::Async.new: $*EXECUTABLE, '-', :w;
         my $printed = '';
         $process.stdout.tap: { $printed ~= $_ };
-        $process.stderr.tap: { };
+        $process.stderr.tap: -> $ { };
         my $done = $process.start;
         await $process.print: $program;
         $process.close-stdin;
-        await $done;
+        # A program that dies printed too little, which is what is compared.
+        my $ = await $done;
         my @got = $printed.lines;
 
         my @differs = @expected.keys
