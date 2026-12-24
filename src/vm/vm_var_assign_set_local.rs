@@ -2941,6 +2941,12 @@ impl Interpreter {
                 self.lexicals.mark_readonly_with(name, kind);
             }
             self.lexicals.mark_sigilless_alias_seen();
+            if is_vardecl
+                && resolved_source == "_"
+                && self.bind_own_topic(code, idx, name, bind_source_slot, &val)
+            {
+                return Ok(());
+            }
             // Create a shared ContainerRef for cross-scope binding (source in
             // outer call frame) OR same-scope rebinding (`:=` on existing vars).
             // ContainerRef ensures bidirectional container sharing: writing to

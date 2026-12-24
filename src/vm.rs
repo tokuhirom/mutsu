@@ -398,6 +398,7 @@ mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
 pub(crate) use vm_for_source_detach::{LiveItems, hand_over_before_clear};
 mod vm_accessor_element_store;
+mod vm_bind_own_topic;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
