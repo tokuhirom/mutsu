@@ -49,7 +49,12 @@ impl Compiler {
             else {
                 continue;
             };
-            if name.starts_with(['@', '%', '&']) {
+            // A name the setting has too is the setting's outside the body.
+            if name.starts_with(['@', '%', '&'])
+                || crate::ast::core_named_type::is_core_type_name(name)
+                || mutsu_syntax::rakuast::frontend::is_setting_term(name)
+                || matches!(name.as_str(), "X" | "CX" | "Metamodel" | "Rakudo")
+            {
                 continue;
             }
             // The unit's prologue leaves the value of an initializer it ran.
