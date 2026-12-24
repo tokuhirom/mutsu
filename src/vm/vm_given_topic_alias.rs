@@ -260,7 +260,9 @@ fn given_source_holds(current: &Value, topic: &Value) -> bool {
         topic.clone()
     };
     current.same_binding(&topic) || crate::value::identity::values_identical(&current, &topic)
+}
 
+impl Interpreter {
     /// Bind the local `idx`, called `name`, to the container of this frame's
     /// `$_`, whose value is `val`: both hold one cell from here on. The cell
     /// stays in this frame's own env, because every caller has a topic of its
