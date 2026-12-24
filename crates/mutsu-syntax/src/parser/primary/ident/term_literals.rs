@@ -297,7 +297,7 @@ pub fn whatever(input: &str) -> PResult<'_, Expr> {
 /// Does `rest` begin with a type smiley (`:D`, `:U`, `:_`) that terminates
 /// there — i.e. is the immediately-preceding identifier a definiteness-
 /// constrained type name rather than a bare term followed by an adverb?
-pub(super) fn starts_with_type_smiley(rest: &str) -> bool {
+pub(in crate::parser) fn starts_with_type_smiley(rest: &str) -> bool {
     let Some(after_colon) = rest.strip_prefix(':') else {
         return false;
     };
@@ -309,6 +309,23 @@ pub(super) fn starts_with_type_smiley(rest: &str) -> bool {
     !chars
         .next()
         .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The adverb glued to the core type name `name` that is no definiteness
+/// smiley (`Zz` for `Int:Zz`), with `rest` the text after the name. An adverb
+/// with a value (`Foo:auth<x>`) is part of a long name, not a smiley.
+// Cost: O(n), n = length of the adverb.
+pub(super) fn invalid_smiley<'a>(name: &str, rest: &'a str) -> Option<&'a str> {
+    let word = rest.strip_prefix(':')?;
+    if !word.starts_with(|c: char| c.is_ascii_alphabetic()) || starts_with_type_smiley(rest) {
+        return None;
+    }
+    let end = word
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .unwrap_or(word.len());
+    (!word[end..].starts_with(['<', '(', '[', '{', '\u{ab}', ':'])
+        && crate::known_types::is_known_type_constraint(name))
+    .then_some(&word[..end])
 }
 
 /// The same name gate used by identifier parsing for `Type:D` and native

@@ -23,8 +23,7 @@ signal.
 
 **When a finding is confirmed real (not a harness false positive — see "Known
 harness false positive" below), file it as an issue immediately** on
-`tokuhirom/mutsu`, labelled `todo:ticket` (or `todo:deep` for high-blast-radius
-ones) per `docs/issue-workflow.md`, and add a row to
+`tokuhirom/mutsu`, labelled `bug` per `docs/issue-workflow.md`, and add a row to
 [Ticketed](#ticketed-open) below linking the doc location to that
 issue. This is what keeps this backlog and the issue queue in sync — a finding
 sitting only in a sweep report, or only in an issue with no cross-link, is easy to

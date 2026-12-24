@@ -1,6 +1,6 @@
 use Test;
 
-plan 25;
+plan 27;
 
 # --- :i / :ignorecase ---
 {
@@ -97,14 +97,12 @@ plan 25;
     is +@m, 2, ':g with capture group finds 2 words';
 }
 
-# --- :ii / :samecase ---
+# --- :ii and :ss belong to substitutions ---
 {
-    ok "Hello" ~~ m:ii/hello/, ':ii implies :i for matching';
-}
-
-# --- :ss / :samespace ---
-{
-    ok "a  b" ~~ m:ss/a b/, ':ss implies :s for matching';
+    throws-like 'm:ii/hello/', X::Syntax::Regex::Adverb, adverb => 'ii', construct => 'm';
+    throws-like 'm:ss/a b/', X::Syntax::Regex::Adverb, adverb => 'ss', construct => 'm';
+    is ('Hello' ~~ S:ii/hello/world/), 'World', ':ii implies :i in a substitution';
+    is ('a  b' ~~ S:ss/a b/c d/), 'c  d', ':ss implies :s in a substitution';
 }
 
 done-testing;

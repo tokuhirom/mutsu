@@ -143,6 +143,28 @@ impl Compiler {
         });
         true
     }
+
+    /// An attribute used in the mainline (`$!p = 1` outside a class): emit the
+    /// `X::Syntax::NoSelf` die rakudo raises at compile time, ahead of every
+    /// statement, and return true (#23519).
+    // Cost: that of `mainline_attr_twigil`.
+    pub(super) fn emit_mainline_attribute_die(&mut self, stmts: &[Stmt]) -> bool {
+        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+            return false;
+        };
+        let mut attrs = std::collections::HashMap::new();
+        let message = format!("Variable {variable} used where no 'self' is available");
+        attrs.insert("message".to_string(), Value::str(message));
+        attrs.insert("variable".to_string(), Value::str(variable));
+        let err = Value::make_instance(crate::symbol::Symbol::intern("X::Syntax::NoSelf"), attrs);
+        let idx = self.code.add_constant(err);
+        self.code.emit(OpCode::LoadConst(idx));
+        self.code.emit(OpCode::Die {
+            user_throw: false,
+            list_arg: false,
+        });
+        true
+    }
 }
 
 /// The exception a stray placeholder is refused with.

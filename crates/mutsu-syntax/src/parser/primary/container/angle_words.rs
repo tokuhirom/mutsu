@@ -8,7 +8,7 @@ use crate::parser::primary::quote_adverbs::QuoteFlags;
 use crate::parser::primary::string::parse_quotewords_quoted_atom;
 use crate::symbol::Symbol;
 
-use super::allomorph::{angle_word_is_numeric_literal, angle_word_literal};
+use super::allomorph::{angle_number_term, angle_word_is_numeric_literal, angle_word_literal};
 
 /// Parse a < > quote-word list.
 pub fn angle_list(input: &str) -> PResult<'_, Expr> {
@@ -143,11 +143,11 @@ pub fn angle_words_expr(content: &str) -> Expr {
         // literal — padding whitespace disqualifies it. So build the allomorph
         // first and unwrap it only for a genuine literal term, which is what
         // makes `<42/10>` a Rat but `< 42/10 >` a RatStr.
-        let mut literal = angle_word_literal(words[0]);
-        if angle_word_is_numeric_literal(content) {
-            literal = literal.without_allomorph();
-        }
-        Expr::Literal(literal)
+        Expr::Literal(if angle_word_is_numeric_literal(content) {
+            angle_number_term(content)
+        } else {
+            angle_word_literal(words[0])
+        })
     } else {
         // Multi-element lists are always plain quote-words, so every
         // number-shaped word stays allomorphic.
@@ -397,11 +397,11 @@ fn split_quotish_words(
             break;
         }
         if let Some((r, quoted)) = parse_quoted_word(rest)? {
-            words.push(WordItem::Expr(quoted));
+            words.push(WordItem::Expr(crate::rakuast::quoted_word_val(quoted)));
             rest = r;
             continue;
         }
-        let word_len = find_quotish_word_end(rest, delims);
+        let word_len = find_quotish_word_end(rest, delims, &flags);
         if word_len == 0 {
             return Err(unclosed_word_quote(rest));
         }
@@ -417,7 +417,10 @@ fn split_quotish_words(
             rest = r;
             continue;
         }
-        if word.starts_with(':')
+        // `:16<ff>` is a word that is a number, not a term.
+        if word.starts_with(':') && crate::numeral::parse_numeral(word).is_ok() {
+            words.push(WordItem::Expr(Expr::Literal(angle_word_literal(word))));
+        } else if word.starts_with(':')
             && let Ok((remaining, expr)) = expression(word)
             && remaining.is_empty()
         {
@@ -539,7 +542,7 @@ fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
 }
 
 /// Where the colonpair that opens `input` (`:name`, `:<word>`, `:name<word>`,
-/// `:name(...)`) ends, or `None` when `input` does not open with one.
+/// `:name(...)`, `:name[...]`) ends, or `None` when `input` does not open with one.
 // Cost: O(n), n = length of the colonpair.
 fn colonpair_word_len(input: &str) -> Option<usize> {
     let after = input.strip_prefix(':')?;
@@ -563,6 +566,9 @@ fn colonpair_word_len(input: &str) -> Option<usize> {
     let (open, close) = match tail.chars().next() {
         Some('<') => ('<', '>'),
         Some('(') => ('(', ')'),
+        Some('[') => ('[', ']'),
+        Some('{') => ('{', '}'),
+        Some('«') => ('«', '»'),
         _ => return Some(len),
     };
     let mut depth = 0usize;
@@ -580,20 +586,30 @@ fn colonpair_word_len(input: &str) -> Option<usize> {
     (len > 1).then_some(len)
 }
 
-fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>) -> usize {
+fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>, flags: &QuoteFlags) -> usize {
     // A colonpair opening the word is a word of its own (`«a:<b>c»` is `a`, `b`,
     // `c`); one inside a word ends it first.
     if let Some(len) = colonpair_word_len(input) {
         return len;
     }
     let mut escaped = false;
+    // An interpolation belongs to its word, blanks and quotes in it included
+    // (`«$h{ "a" }»`, `«{ 1 + 2 }x»`).
+    let mut interpolated = 0;
     for (idx, c) in input.char_indices() {
+        if idx < interpolated {
+            continue;
+        }
         // `«\"»`, `«a \# b»`: an escaped character is text of the word.
         if std::mem::take(&mut escaped) {
             continue;
         }
         if c == '\\' {
             escaped = !input[idx + 1..].starts_with(|c: char| c.is_whitespace());
+            continue;
+        }
+        if let Some(after) = flags.word_interpolation_end(&input[idx..]) {
+            interpolated = input.len() - after.len();
             continue;
         }
         if idx > 0 && c == ':' && colonpair_word_len(&input[idx..]).is_some() {
