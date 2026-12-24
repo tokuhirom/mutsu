@@ -11,7 +11,7 @@ const EVERY_TAG: &str = "MANDATORY";
 
 /// Whether `name` is the bare name of a core type.
 // Cost: O(n), n = length of the name.
-fn is_core_type_name(name: &str) -> bool {
+pub fn is_core_type_name(name: &str) -> bool {
     crate::builtin_types::catalog::builtin_type_info(name).is_some()
         || crate::known_types::is_known_type_constraint(name)
 }
