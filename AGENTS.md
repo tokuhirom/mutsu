@@ -29,9 +29,8 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 
 | Skill | Read it when |
 | --- | --- |
-| [`mutsu-ticket-flow`](.agents/skills/mutsu-ticket-flow/SKILL.md) | Working `todo:ticket` issues end-to-end through merge |
+| [`mutsu-ticket-flow`](.agents/skills/mutsu-ticket-flow/SKILL.md) | Working backlog issues end-to-end through merge |
 | [`issue-backlog-pipeline`](.agents/skills/issue-backlog-pipeline/SKILL.md) | Orchestrating several issues at once with parallel worktree sub-agents |
-| [`lane-session-fanout`](.agents/skills/lane-session-fanout/SKILL.md) | Starting one remote session per free issue lane (`create_session`), keeping each on several tickets, relaunching finished lanes |
 | [`debugging`](.agents/skills/debugging/SKILL.md) | Before adding any `eprintln!`: AST dumps, `MUTSU_TRACE`, scripted `rust-gdb` |
 | [`perf-tuning`](.agents/skills/perf-tuning/SKILL.md) | Profiling, A/B-measuring and landing a perf change — a `todo:perf` issue, or before quoting any performance number |
 | [`clippy-clone-sweep`](.agents/skills/clippy-clone-sweep/SKILL.md) | A "clone sweep" / `clippy::nursery` pass for wasted `.clone()` calls |
@@ -49,8 +48,7 @@ skill gets both: the directory under `.agents/skills/` and the symlink
 | [docs/raku-doc-guide.md](docs/raku-doc-guide.md) | Which `raku-doc/` file answers which language/type question |
 | [docs/agent-environments.md](docs/agent-environments.md) | Local box vs. remote container: `gh` → MCP tool map, provisioning, cores, container-only roast failures |
 | [docs/ci-pipeline.md](docs/ci-pipeline.md) | CI job layout, the docs-only skip and its allowlist, cancelled-run aggregators |
-| [docs/issue-workflow.md](docs/issue-workflow.md) | The GitHub-issue work queue: labels, tiers, the full claim protocol |
-| [docs/lanes.md](docs/lanes.md) | Issue lanes: which issues can run in parallel, the lane priority order, what `scripts/next-issue` picks |
+| [docs/issue-workflow.md](docs/issue-workflow.md) | The GitHub-issue work queue: labels, tiers, which issue comes next, the full claim protocol |
 | [docs/flaky-test-policy.md](docs/flaky-test-policy.md) | Quarantine policy, flake history, the suspected-flake triage protocol |
 | [docs/benchmarks.md](docs/benchmarks.md) | Writing a benchmark, the `@section`/warm series, bench CI noise classes |
 | [docs/t-directory-layout.md](docs/t-directory-layout.md) | Which `t/` category a new test goes in |
@@ -143,7 +141,7 @@ Sessions run in two environments, and the recipes here are written for the first
 `[ -n "$CLAUDE_CODE_REMOTE" ] && echo remote || echo local` settles which (`command -v gh` no
 longer does) — check, don't assume, and don't conclude a task is impossible because a command is
 refused. [docs/agent-environments.md](docs/agent-environments.md) maps every `gh pr`/`gh issue`
-command to its `gh api` REST form; `git`, `scripts/next-issue` and every `cargo`/`make`/`prove`
+command to its `gh api` REST form; `git` and every `cargo`/`make`/`prove`
 command are identical in both. On the local box never wrap `gh` in `dotenvx run --` (the
 `GH_TOKEN` in `.env` is stale and would override the working token).
 
@@ -370,7 +368,7 @@ just document the design."** When the right fix is a substantial refactor, do th
 full, iterate on targeted tests, pass the pre-publication gate, and fix forward on the branch if CI
 still catches something. One coherent architectural PR beats ten micro-PRs dancing around the
 problem. Do not fear complex features: when a test needs several unrelated features, implement
-them all in the same PR. **A `todo:deep` issue is not a license to give up**: "too hard / too
+them all in the same PR. **An issue that needs a design is not a license to give up**: "too hard / too
 large / too risky" is never a reason to stop or release it — write the design, then implement it, or
 land the largest green slice and record the remainder (see `mutsu-ticket-flow`). A session that
 stops with a campaign or multi-slice issue still open ends by leaving a **short status note** on the
@@ -487,7 +485,7 @@ protocol and the flake history: [docs/flaky-test-policy.md](docs/flaky-test-poli
    auto-merge is the only way your PRs land.
 6. **A PR is done when GitHub reports it `MERGED`** and its merge commit is reachable from
    `origin/main` — not when checks pass or auto-merge was requested.
-7. **Before going idle, decide the next slice** from `PLAN.md` / the issue queue by lane / the
+7. **Before going idle, decide the next slice** from `PLAN.md` / the issue queue / the
    ecosystem, or put a strategic fork to the user.
 
 **A new gate is watched after it lands.** A gate is a `make checks` ratchet, a ban, an
@@ -525,17 +523,17 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   Just write the file; the directory is created with it. The monolithic `news/2026-06.md` and
   earlier archives, and `news/2026-07.md`, are frozen.
 - **A finding too large for this or the next session becomes a GitHub issue** on `tokuhirom/mutsu`
-  (one per finding), not a `PLAN.md` line. Label it `todo:ticket` (small, no design needed),
-  `todo:deep` (needs design/an ADR) or `todo:perf` (correct but slow; **must state its close
-  condition** — a ratio against rakudo, a return to a prior speed, or the right complexity order —
+  (one per finding), not a `PLAN.md` line. Label it `bug` (differs from Rakudo, or
+  missing), `refactor` (no behaviour change), `enhancement` (something else new) or `todo:perf`
+  (correct but slow; **must state its close condition** — a ratio against
+  rakudo, a return to a prior speed, or the right complexity order —
   announced to the user when work starts, and closed exactly when met; it also gets one of
   `perf:record` / `perf:structural` / `perf:bottleneck`, see `docs/issue-workflow.md`). A perf finding that also
-  fixes a wrong answer is `ticket`/`deep`. Also give it one `lane:*` label ([docs/lanes.md](docs/lanes.md)),
-  and make it a sub-issue of an open root-cause issue it is a symptom of. `tier:*` labels come from
-  triage, not the filer. The body
+  fixes a wrong answer is a `bug`. Make it a sub-issue of an open root-cause issue it is a symptom
+  of. `tier:*` labels come from triage, not the filer. The body
   — root cause, affected files, why it is large, a minimal repro with mutsu's and `raku`'s output —
   must let a cold session pick it up. Details: [docs/issue-workflow.md](docs/issue-workflow.md).
-- **Working a `todo:deep` or `todo:perf` issue, file every out-of-scope problem you hit** (user
+- **Working a multi-PR or `todo:perf` issue, file every out-of-scope problem you hit** (user
   decision, 2026-09-30): a separate bug, wrong answer, missing feature or slowness that the issue
   does not cover becomes its own issue (per the bullet above) before your PR is opened — not a line
   in the PR body or a chat report only. Link it from the PR body. This applies even to small
@@ -567,23 +565,20 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   disk). At most **3 agents that build** at once and **10 in total** on the 12-core box; one on a
   ~4-core remote container, where inline work usually beats a worktree. Details and rationale: the
   `issue-backlog-pipeline` skill. Clean up agent worktrees at least hourly (`reclaim-disk`).
-- **Task selection order:** PLAN.md priorities → the issue queue **by lane**
-  ([docs/lanes.md](docs/lanes.md)) → the ecosystem's failing-dist queue
-  (`scripts/ecosystem-tickets.py --queue`, [docs/ecosystem-parity.md](docs/ecosystem-parity.md)). Roast is not on this list: it is a regression guard (*Roast* above). For the issue queue,
-  `scripts/next-issue` names each free lane's next issue, highest-ranked lane first. One agent per
-  lane (its `Slots`), so parallel agents take different lanes and do not conflict. Campaign lanes
-  (currently the env and RakuAST campaigns, ranked first) follow their carrier
-  issue's plan; queue lanes follow the rule in that doc (`tier:S` > `tier:B` > `tier:N`, wrong
-  answers before slow ones, `ecosystem` first, then oldest; `tier:icebox` is out). `todo:perf` is
-  `lane:perf`: one solo profiling agent (`perf-tuning` skill).
+- **Task selection order:** PLAN.md priorities → the issue queue → the ecosystem's failing-dist
+  queue (`scripts/ecosystem-tickets.py --queue`, [docs/ecosystem-parity.md](docs/ecosystem-parity.md)).
+  Roast is not on this list: it is a regression guard (*Roast* above). The issue queue's order is in
+  [docs/issue-workflow.md](docs/issue-workflow.md) ("Which issue comes next"): `tier:S` > `tier:B` >
+  `tier:N`, wrong answers before slow ones, `ecosystem` first, then oldest; `tier:icebox` is out.
+  Parallel agents take issues that touch different files. `todo:perf` is worked by one solo
+  profiling agent (`perf-tuning` skill).
 - **A queue request is a standing instruction.** "Work the `tier:N` tickets and open the PRs",
   "drain the queue" and the like are complete; the mechanics are settled and **never asked back**:
-  one issue per PR; selection is the named filter in `scripts/next-issue` order, skipping claimed issues (a missing
-  `tier:*` is workable); claim and release every issue; every fix has a regression test, a `news/`
+  one issue per PR; selection is the named filter in queue order (`docs/issue-workflow.md`, "Which
+  issue comes next"), skipping claimed issues (a missing `tier:*` is workable); claim and release every issue; every fix has a regression test, a `news/`
   entry and `Closes #NNNN`; open the PR, enable auto-merge, watch CI, fix forward ("PR を出して" *is*
   the permission); go straight on to the next issue after each verified merge, with no ticket-count cap
-  (`mutsu-ticket-flow`); re-triaging to `todo:deep` or closing as already fixed are legitimate
-  outcomes. Ask only for a decision genuinely the user's (a rung-3 provider, a new or superseding
+  (`mutsu-ticket-flow`); closing as already fixed is a legitimate outcome. Ask only for a decision genuinely the user's (a rung-3 provider, a new or superseding
   ADR, weakening a CI gate, dropping a whitelisted test, or two materially different readings the
   issue cannot settle) — and even then park that one issue, continue the batch, and raise it in the
   final report.

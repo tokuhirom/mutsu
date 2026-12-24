@@ -44,7 +44,13 @@ pub fn capture_raku(positional: &[Value], named: &ValueMap) -> String {
     named_keys.sort();
     for k in named_keys {
         let v = &named[k];
-        if let ValueView::Bool(true) = v.view() {
+        // No colonpair spells an empty name.
+        if k.is_empty() {
+            parts.push(format!(
+                "\"\" => {}",
+                crate::value::raku_repr::raku_value(v)
+            ));
+        } else if let ValueView::Bool(true) = v.view() {
             parts.push(format!(":{}", k));
         } else if let ValueView::Bool(false) = v.view() {
             parts.push(format!(":!{}", k));
