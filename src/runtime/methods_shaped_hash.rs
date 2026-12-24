@@ -59,6 +59,7 @@ pub(crate) enum PrefixOp<'a> {
 }
 
 impl Interpreter {
+
     /// The storage key and key list of the keys `parts` of the shaped hash of
     /// dimension types `dims`: one key per dimension, each of its type.
     /// `operation` names the subscript in rakudo's dimension errors
@@ -83,13 +84,7 @@ impl Interpreter {
             keys.push(part);
         }
         let key = storage_key(&keys);
-        Ok((
-            key,
-            Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(keys)),
-                crate::value::ArrayKind::List,
-            ),
-        ))
+        Ok((key, Value::array_with_kind(crate::gc::Gc::new(crate::value::ArrayData::new(keys)), crate::value::ArrayKind::List)))
     }
 
     /// A single-key subscript (`%h<a>`, `%h{$keys}`) of a shaped hash whose
@@ -154,11 +149,7 @@ impl Interpreter {
                     .and_then(|keys| keys.get(&key))
                     .cloned()
                     .unwrap_or(Value::NIL);
-                let value = hash
-                    .map
-                    .get(&key)
-                    .map(|v| v.deref_container())
-                    .unwrap_or(Value::NIL);
+                let value = hash.map.get(&key).map(|v| v.deref_container()).unwrap_or(Value::NIL);
                 if matches!(op, PrefixOp::Delete) {
                     let data = crate::value::gc_data_mut(hash);
                     data.map.remove(&key);
@@ -178,14 +169,8 @@ impl Interpreter {
         let items = match op {
             PrefixOp::Exists { negated } => hits.iter().map(|_| Value::truth(!negated)).collect(),
             PrefixOp::Read(adverb) => match adverb {
-                "kv" => hits
-                    .into_iter()
-                    .flat_map(|(k, v)| [itemized(k), v])
-                    .collect(),
-                "p" => hits
-                    .into_iter()
-                    .map(|(k, v)| Value::value_pair(k, v))
-                    .collect(),
+                "kv" => hits.into_iter().flat_map(|(k, v)| [itemized(k), v]).collect(),
+                "p" => hits.into_iter().map(|(k, v)| Value::value_pair(k, v)).collect(),
                 "k" => hits.into_iter().map(|(k, _)| itemized(k)).collect(),
                 _ => hits.into_iter().map(|(_, v)| v).collect(),
             },
@@ -284,7 +269,9 @@ impl Interpreter {
         };
         Ok(Some(match hash.map.get(&key) {
             Some(value) => value.deref_container(),
-            None => Value::package(Symbol::intern(hash.value_type.as_deref().unwrap_or("Any"))),
+            None => Value::package(Symbol::intern(
+                hash.value_type.as_deref().unwrap_or("Any"),
+            )),
         }))
     }
 
@@ -302,10 +289,7 @@ impl Interpreter {
         let Some(types) = shaped_hash_dims(&target) else {
             return Ok(None);
         };
-        if !dims
-            .iter()
-            .any(|dim| matches!(dim.view(), ValueView::Whatever))
-        {
+        if !dims.iter().any(|dim| matches!(dim.view(), ValueView::Whatever)) {
             let mut values = Vec::new();
             for list in named_key_lists(dims) {
                 values.extend(self.shaped_hash_read(&target, &list)?);
@@ -344,9 +328,7 @@ impl Interpreter {
             })
         });
         Ok(Some(Value::array(
-            values
-                .map(|(_, value)| value.deref_container())
-                .collect::<Vec<_>>(),
+            values.map(|(_, value)| value.deref_container()).collect::<Vec<_>>(),
         )))
     }
 
@@ -397,10 +379,7 @@ impl Interpreter {
         values: Vec<Value>,
         stored: &mut Vec<Value>,
     ) -> Result<(), RuntimeError> {
-        if dims
-            .iter()
-            .any(|dim| matches!(dim.view(), ValueView::Whatever))
-        {
+        if dims.iter().any(|dim| matches!(dim.view(), ValueView::Whatever)) {
             return Err(RuntimeError::new(
                 "Cannot assign to *, as the order of keys is non-deterministic",
             ));
@@ -450,10 +429,7 @@ impl Interpreter {
             map.insert(stored.clone(), Self::itemize_value_for_element_store(value));
             keys.insert(stored, list);
         }
-        Ok(crate::runtime::utils::set_hash_original_keys(
-            Value::hash(map),
-            keys,
-        ))
+        Ok(crate::runtime::utils::set_hash_original_keys(Value::hash(map), keys))
     }
 
     /// `%h{a;b}:exists` / `:delete` on the shaped hash `target`: whether the
@@ -539,22 +515,12 @@ fn key_type_error(dim: usize, expected: &str, got: &Value, repr: &str) -> Runtim
     let got_type = crate::runtime::utils::got_type_name(got);
     let message = format!(
         "Type check failed in binding to 'key of dimension {dim}'; expected {expected} but got {got_type}{}",
-        if repr.is_empty() {
-            String::new()
-        } else {
-            format!(" {repr}")
-        }
+        if repr.is_empty() { String::new() } else { format!(" {repr}") }
     );
     let mut attrs = std::collections::HashMap::new();
-    attrs.insert(
-        "symbol".to_string(),
-        Value::str(format!("key of dimension {dim}")),
-    );
+    attrs.insert("symbol".to_string(), Value::str(format!("key of dimension {dim}")));
     attrs.insert("got".to_string(), got.clone());
-    attrs.insert(
-        "expected".to_string(),
-        crate::value::expected_type_object(expected),
-    );
+    attrs.insert("expected".to_string(), crate::value::expected_type_object(expected));
     attrs.insert("message".to_string(), Value::str(message.clone()));
     let mut err = RuntimeError::new(message);
     err.exception = Some(Box::new(Value::make_instance(
