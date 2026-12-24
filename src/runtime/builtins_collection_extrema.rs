@@ -285,6 +285,9 @@ where
     let expanded: Vec<Value> = if args.len() == 1 {
         if let Some(items) = args[0].as_list_items() {
             items.to_vec()
+        } else if args[0].is_range() {
+            // Only a Range with a `:by` gets here: `max($r, :by(-*))`.
+            crate::runtime::utils::value_to_list(&args[0])
         } else if let ValueView::LazyList(ll) = args[0].view()
             && !ll.is_genuinely_lazy()
             && let Some(cached) = ll.cache.lock().unwrap().clone()

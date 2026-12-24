@@ -175,7 +175,15 @@ fn expand_if_pointy(
     // one rule rather than needing their own: `*@a` flattens the single list
     // argument, `**@a` keeps it whole, `+@a` applies the one-argument rule to
     // it. `**@a` used to be special-cased here for exactly that reason.
-    let args = vec![source_expr];
+    // Named parameters alone take no argument (`if 1 -> :$n { }`).
+    let takes_positional = param_defs
+        .iter()
+        .any(|p| !p.named && !(p.name.starts_with('%') && (p.slurpy || p.double_slurpy)));
+    let args = if !takes_positional {
+        Vec::new()
+    } else {
+        vec![source_expr]
+    };
     let call_expr = Expr::CallOn {
         target: Box::new(Expr::AnonSubParams {
             params: param_defs.iter().map(|p| p.name.clone()).collect(),

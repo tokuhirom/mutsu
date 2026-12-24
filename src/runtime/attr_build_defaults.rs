@@ -46,6 +46,8 @@ pub(crate) struct AttrDeclScope<'a> {
     pub(crate) unit: Option<Symbol>,
     /// The class or role body the declaration appears in.
     pub(crate) package: Option<&'a str>,
+    /// The parameters of the declaring role.
+    pub(crate) role: Option<&'a super::registration_role_arguments::RoleArguments>,
 }
 
 impl<'a> AttrDeclScope<'a> {
@@ -55,6 +57,7 @@ impl<'a> AttrDeclScope<'a> {
             env: attr.captured_env.as_ref(),
             unit: attr.captured_unit,
             package: attr.declaring_package.map(|p| p.as_str()),
+            role: attr.role_param_bindings.as_ref(),
         }
     }
 }
@@ -72,6 +75,8 @@ pub(crate) struct DeferredAttrDefault {
     pub(crate) captured_unit: Option<crate::symbol::Symbol>,
     /// The class or role body that default was declared in (#8842).
     pub(crate) declaring_package: Option<Symbol>,
+    /// The parameters of the role that declares it.
+    pub(crate) role_param_bindings: Option<super::registration_role_arguments::RoleArguments>,
     /// An `is built(&code)` override, which takes precedence over `default`.
     pub(crate) build_override: Option<Value>,
     /// The value the slot was seeded with; the slot still holding it is half of
@@ -122,6 +127,7 @@ impl DeferredAttrDefault {
             captured_env: attr.captured_env.clone(),
             captured_unit: attr.captured_unit,
             declaring_package: attr.declaring_package,
+            role_param_bindings: attr.role_param_bindings.clone(),
             build_override: None,
             seed,
             default_is_seed: attr.default_is_seed,
@@ -366,6 +372,7 @@ impl Interpreter {
                             env: d.captured_env.as_ref(),
                             unit: d.captured_unit,
                             package: d.declaring_package.map(|p| p.as_str()),
+                            role: d.role_param_bindings.as_ref(),
                         },
                     )?;
                     let val = self.list_attr_value(val, d.sigil)?;
@@ -683,6 +690,7 @@ impl Interpreter {
             env: captured_env,
             unit: captured_unit,
             package: declaring_package,
+            role,
         } = scope;
         // The declaration's OWN package, which is `class_key` only when the
         // class being constructed is also the one that wrote the `has`. An
@@ -706,6 +714,7 @@ impl Interpreter {
             self.env.insert_sym(bang, a_val.clone());
             self.env.insert_sym(dot, a_val.clone());
         }
+        saved_attr_env.extend(self.install_attribute_role_arguments(role));
         // Temporarily switch to the class package so that class-scoped subs
         // (e.g. `sub inner`) are found when evaluating the initializer.
         let saved_package = self.current_package();
@@ -765,7 +774,7 @@ impl Interpreter {
         self.current_unit = saved_unit;
         self.types.constructing_class = saved_constructing;
         self.set_current_package(saved_package);
-        for (key, old_val) in saved_attr_env {
+        for (key, old_val) in saved_attr_env.into_iter().rev() {
             if let Some(v) = old_val {
                 self.env.insert_sym(key, v);
             } else {

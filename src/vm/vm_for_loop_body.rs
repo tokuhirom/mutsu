@@ -1086,10 +1086,10 @@ impl Interpreter {
                 // aliases through it -- dying there would trade a lost write for a
                 // spurious death. A sigilless `\v` parameter is excluded: raku
                 // binds it and dies later, at the assignment ("Cannot modify an
-                // immutable Int"), not here.
+                // immutable Int"), not here. An `is raw` one is the same.
                 if spec.do_writeback
                     && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map))
-                    && !spec.param_sigilless
+                    && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
                 {
@@ -1193,7 +1193,7 @@ impl Interpreter {
                 // the later assignment (`for $l.list -> $x is rw { }`, #10349).
                 if spec.do_writeback
                     && bare_buffer_item
-                    && !spec.param_sigilless
+                    && !(spec.param_sigilless || spec.param_raw)
                     && let Some(ref name) = param_name
                     && !name.starts_with(['@', '%', '&'])
                 {
@@ -1354,7 +1354,8 @@ impl Interpreter {
                 // sigilless `\v` names the bare value itself, so assigning to it is
                 // the value-level `X::Assignment::RO` rather than a readonly
                 // variable.
-                let bare_sigilless_source = spec.source_items_are_bare && spec.param_sigilless;
+                let binds_any = spec.param_sigilless || spec.param_raw;
+                let bare_sigilless_source = spec.source_items_are_bare && binds_any;
                 // This iteration's binding shadows any same-named readonly
                 // binding outside the loop, including an `is copy` loop param.
                 if let Some(ref name) = param_name {
@@ -1367,7 +1368,7 @@ impl Interpreter {
                     && !name.starts_with('%')
                 {
                     let sym = param_sym.unwrap_or_else(|| Symbol::intern(name));
-                    if (bare_buffer_item || bare_sigilless_source) && spec.param_sigilless {
+                    if (bare_buffer_item || bare_sigilless_source) && binds_any {
                         self.lexicals
                             .mark_readonly_sym_with(sym, crate::ast::ReadonlyKind::ImmutableValue);
                     } else {

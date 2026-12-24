@@ -1,6 +1,7 @@
 # ADR-17376: A readonly sigilless term's state lives in its slot, not in the env
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #17376 closed
+  2026-11-23)
 - **Issue**: [#17376](https://github.com/tokuhirom/mutsu/issues/17376) (carried by #17331, Monad
   `t/14_concurrent_types.t`)
 
