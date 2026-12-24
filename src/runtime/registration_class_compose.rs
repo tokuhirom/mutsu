@@ -357,7 +357,7 @@ impl Interpreter {
             }
             return Err(RuntimeError::typed_msg(
                 "X::Role::Parametric::NoSuchCandidate",
-                &format!(
+                format!(
                     "No appropriate parametric role variant available for '{base_role_name}':\n    \
                      Cannot resolve caller ({caller}); Routine does not have any candidates.  \
                      Is only the proto defined?"
