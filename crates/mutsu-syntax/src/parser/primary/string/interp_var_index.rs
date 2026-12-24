@@ -231,6 +231,11 @@ fn parse_one_postcircumfix_index(input: &str, target: Expr) -> (Expr, &str) {
             }
         }
     }
+    if let Some(text) = input.strip_prefix('[')
+        && !text.contains(']')
+    {
+        interp_error::refuse_open_subscript(text);
+    }
     (target, input)
 }
 // Interpolated variables use the same postcircumfix chaining rules as

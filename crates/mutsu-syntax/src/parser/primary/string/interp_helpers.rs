@@ -2,47 +2,15 @@ use crate::ast::Expr;
 use crate::symbol::Symbol;
 
 use super::helpers::literal_str;
+use super::interp_args::interp_call_args;
 use super::interp_hyper_subscript::try_parse_interp_hyper_subscript;
 use super::interp_var::index::parse_postcircumfix_index;
 /// Try to parse a postcircumfix call on an interpolated variable: "$var()" or "$var(args)".
 /// In Raku, `"$callable(args)"` invokes the callable during interpolation. Only triggers
-/// when `(` immediately follows the variable (or its index/postcircumfix). The argument
-/// text must not contain a nested string delimiter, since the surrounding string scanner
-/// does not balance quotes inside interpolation.
+/// when `(` immediately follows the variable (or its index/postcircumfix).
 pub fn try_parse_interp_call(input: &str, target: Expr) -> (Expr, &str) {
-    if !input.starts_with('(') {
+    let Some((args, after)) = interp_call_args(input) else {
         return (target, input);
-    }
-    // Find the matching close paren, respecting nesting.
-    let mut depth = 0usize;
-    let mut paren_end = None;
-    for (idx, ch) in input.char_indices() {
-        if ch == '(' {
-            depth += 1;
-        } else if ch == ')' {
-            depth -= 1;
-            if depth == 0 {
-                paren_end = Some(idx);
-                break;
-            }
-        }
-    }
-    let Some(pe) = paren_end else {
-        return (target, input);
-    };
-    let args_str = &input[1..pe];
-    let after = &input[pe + 1..];
-    let args = if args_str.trim().is_empty() {
-        vec![]
-    } else {
-        let mut args = vec![];
-        for arg in args_str.split(',') {
-            let arg = arg.trim();
-            if let Ok((_, e)) = crate::parser::expr::expression(arg) {
-                args.push(e);
-            }
-        }
-        args
     };
     (
         Expr::CallOn {
@@ -63,37 +31,7 @@ pub fn try_parse_interp_self_accessor_call<'a>(
     input: &'a str,
     attr_name: &str,
 ) -> Option<(Expr, &'a str)> {
-    if !input.starts_with('(') {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut paren_end = None;
-    for (idx, ch) in input.char_indices() {
-        if ch == '(' {
-            depth += 1;
-        } else if ch == ')' {
-            depth -= 1;
-            if depth == 0 {
-                paren_end = Some(idx);
-                break;
-            }
-        }
-    }
-    let pe = paren_end?;
-    let args_str = &input[1..pe];
-    let after = &input[pe + 1..];
-    let args = if args_str.trim().is_empty() {
-        vec![]
-    } else {
-        let mut args = vec![];
-        for arg in crate::parser::primary::string::interp_var::split_top_level_commas(args_str) {
-            let arg = arg.trim();
-            if let Ok((_, e)) = crate::parser::expr::expression(arg) {
-                args.push(e);
-            }
-        }
-        args
-    };
+    let (args, after) = interp_call_args(input)?;
     Some((
         Expr::MethodCall {
             target: Box::new(Expr::BareWord("self".to_string())),
@@ -212,34 +150,6 @@ fn chain_call(
     }
 }
 
-/// The byte offset of the `)` that closes the `(` `input` starts with, past the
-/// parentheses inside quoted strings (`.subst(")", "")`, `.trans('"' => '\'')`).
-// Cost: O(n), n = bytes up to the closer.
-fn closing_paren(input: &str) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut quote: Option<char> = None;
-    let mut chars = input.char_indices();
-    while let Some((idx, ch)) = chars.next() {
-        match (quote, ch) {
-            (Some(_), '\\') => {
-                chars.next();
-            }
-            (Some(open), _) if ch == open => quote = None,
-            (Some(_), _) => {}
-            (None, '\'' | '"') => quote = Some(ch),
-            (None, '(') => depth += 1,
-            (None, ')') => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(idx);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// File the refusal of a quoted method name that no call follows (`"$s.'uc'"`).
 // Cost: O(1).
 fn refuse_uncalled_quoted_name(rest: &str) {
@@ -280,9 +190,7 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                 let name = &after_amp[..end];
                 let after_name = &after_amp[end..];
                 if after_name.starts_with('(') {
-                    if let Some(pe) = closing_paren(after_name) {
-                        let args_str = &after_name[1..pe];
-                        let after_parens = &after_name[pe + 1..];
+                    if let Some((args, after_parens)) = interp_call_args(after_name) {
                         // Flush any pending paren-less `.method` entries collected
                         // before this one (e.g. `.uc.&mööse()`) as zero-arg calls.
                         for (pending_name, quoted, modifier) in chain.drain(..) {
@@ -295,22 +203,6 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
                                 hyper,
                             );
                         }
-                        let args = if args_str.trim().is_empty() {
-                            vec![]
-                        } else {
-                            let mut args = vec![];
-                            for arg in
-                                crate::parser::primary::string::interp_var::split_top_level_commas(
-                                    args_str,
-                                )
-                            {
-                                let arg = arg.trim();
-                                if let Ok((_, e)) = crate::parser::expr::expression(arg) {
-                                    args.push(e);
-                                }
-                            }
-                            args
-                        };
                         expr = Expr::DynamicMethodCall {
                             target: Box::new(expr),
                             name_expr: Box::new(Expr::CodeVar(name.to_string())),
@@ -393,35 +285,11 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
         chain.push((method_name.to_string(), is_quoted, method_prefix));
         // Check if followed by (...) — parse args
         if after_name.starts_with('(') {
-            // Find the matching closing paren, skipping any parens that appear
-            // inside a quoted string argument (e.g. `.join(", ")` or
-            // `.subst(")", "")`) so the delimiter-matching quote does not close
-            // the arg list early.
-            if let Some(pe) = closing_paren(after_name) {
-                let args_str = &after_name[1..pe];
-                let after_parens = &after_name[pe + 1..];
+            if let Some((mut last_args, after_parens)) = interp_call_args(after_name) {
                 // Build the full chain
                 for (i, (name, quoted, modifier)) in chain.iter().enumerate() {
                     let args = if i == chain.len() - 1 {
-                        // Last method gets the args. Split on top-level commas
-                        // only — a comma inside a quoted arg (`.join(", ")`) or a
-                        // nested bracket must not split the argument list.
-                        if args_str.trim().is_empty() {
-                            vec![]
-                        } else {
-                            let mut args = vec![];
-                            for arg in
-                                crate::parser::primary::string::interp_var::split_top_level_commas(
-                                    args_str,
-                                )
-                            {
-                                let arg = arg.trim();
-                                if let Ok((_, e)) = crate::parser::expr::expression(arg) {
-                                    args.push(e);
-                                }
-                            }
-                            args
-                        }
+                        std::mem::take(&mut last_args)
                     } else {
                         vec![]
                     };
