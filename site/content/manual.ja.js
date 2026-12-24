@@ -30,7 +30,7 @@ export default {
         <h3>mise を使う（推奨）</h3>
         <p>ビルド済みバイナリを GitHub Releases で配布しています（Linux / macOS、x86-64 / arm64 の 4 種）。<a href="https://mise.jdx.dev/" rel="noopener">mise</a> を使うと、インタプリタ <code>mutsu</code> と同梱パッケージマネージャ <code>mzef</code> の<strong>両方</strong>が PATH に入ります。</p>
         <pre><code>mise use -g github:tokuhirom/mutsu        # 最新リリース
-mise use -g github:tokuhirom/mutsu@0.24.0 # バージョン固定
+mise use -g github:tokuhirom/mutsu@1.0.0 # バージョン固定
 
 mutsu -e 'say "Hello, World!"'
 mzef --version</code></pre>
@@ -41,7 +41,7 @@ share/mutsu/zef            mzef が動かす、同梱された Zef
 share/mutsu/modules        同梱ライブラリ。素の "use" で見つかる</code></pre>
 
         <h3>Docker を使う</h3>
-        <p>両方のコマンドを含むイメージを GHCR で配布しています。タグはリリースに対応し、<code>:latest</code> が最新リリース、<code>:main</code> が開発ブランチです。</p>
+        <p>両方のコマンドを含むイメージを GHCR で配布しています。タグはリリースに対応し、<code>:latest</code> が最新リリースです。</p>
         <pre><code>docker run --rm -it ghcr.io/tokuhirom/mutsu              # REPL
 docker run --rm ghcr.io/tokuhirom/mutsu mutsu -e 'say (^10).sum'
 docker run --rm -v "$PWD:/work:ro" ghcr.io/tokuhirom/mutsu mutsu hello.raku</code></pre>
@@ -158,7 +158,7 @@ mzef search json             # 探す
 mzef uninstall JSON::Fast
 mzef update                  # エコシステムのインデックスを更新</code></pre>
         <p>インストール先は上で説明した site リポジトリで、素の <code>use</code> がすぐに拾います。</p>
-        <p><strong>ここはまだ荒削りです。</strong>CLI もインストール経路も動きますが、エコシステムは広く、すべてのディストリビューションが mutsu 上できれいにビルド・テストできるわけではありません。失敗したらそれは報告する価値のある mutsu のバグです。ライブラリに手を入れるのではなくインタプリタを直す、というのがこのプロジェクトの方針です。</p>`,
+        <p>Rakudo で動くディストリビューションが mutsu で失敗したら、それは報告する価値のある mutsu のバグです。ライブラリに手を入れるのではなくインタプリタを直す、というのがこのプロジェクトの方針です。ディストリビューションごとの結果は<a href="ecosystem.html">エコシステムのページ</a>で確認できます。ビルドスクリプトが MoarVM しか想定していないものも少しあります。その場合は<a href="#env">環境変数</a>の <code>MUTSU_VM_NAME</code> を参照してください。</p>`,
     },
 
     {
@@ -222,22 +222,16 @@ mutsu --dump-bytecode -e 'say 1 + 2'   # コンパイラが何を吐いたか</c
       title: 'どこまで互換なのか',
       body: `
         <p>mutsu は Raku 公式仕様テストスイート <a href="https://github.com/Raku/roast" rel="noopener">roast</a> のうち Rakudo が実行するファイル（<code>roast/spectest.data</code>）の <strong>{roastTotal} ファイル中 {roastPass} ファイル</strong>に通っています（{roastPct}%）。数え方はファイル単位で、<code>#?rakudo</code> の fudge を適用し、スキップしないすべての表明が通った場合だけ 1 と数えます。参照実装はあくまで Rakudo で、mutsu は毎日それに対して計測されています。</p>
+        <p>モジュールでも同じ比較をしています。各ディストリビューション自身のテストを両方の処理系で実行する方法です。2026-12-24 の時点で、Rakudo が通すテストファイルを mutsu がすべて通したディストリビューションは、zef では Rakudo でテストできる 1,369 件の全部、Raku Ecosystem Archive だけにあるものでは 570 件の全部でした。ディストリビューションごとの最新の結果は<a href="ecosystem.html">エコシステムのページ</a>にあります。</p>
+        <p>NQP のグラマーや <code>MoarVM::</code> のモジュールなど、Rakudo の内部に依存するコードは対象外です。</p>
 
         <h3>「まだ無いだろう」と思われがちだが、ある機能</h3>
         <ul>
           <li><strong>本物のスレッド。</strong><code>start</code>/<code>await</code>、<code>Thread</code>、<code>Lock</code>、<code>Promise</code> は OS スレッド上で動きます（協調的な擬似実装ではありません）。</li>
           <li><strong>Supply と react。</strong><code>supply</code>/<code>react</code>/<code>whenever</code> が動きます。</li>
-          <li><strong>NativeCall。</strong>同梱の <code>OpenSSL</code> バインディングを動かせる程度には実装済みで、HTTPS はこれで通っています。</li>
+          <li><strong>NativeCall。</strong>同梱の <code>OpenSSL</code> バインディングが動き、HTTPS はこれで通っています。</li>
           <li><strong>グラマー。</strong>アクションクラスと <code>make</code>/<code>.made</code> も含みます。</li>
           <li><strong>コンテナ。</strong><code>Proxy</code>、バインディング、<code>is rw</code> は仕様どおりに動きます。</li>
-        </ul>
-
-        <h3>既知の穴</h3>
-        <ul>
-          <li>コンパイル時診断がいくつか足りません。いちばん目につくのは、未宣言変数が strict モードの要求どおりにはコンパイル時に弾かれないことです。</li>
-          <li>珍しい例外型がいくつか足りません。Rakudo が持つ <code>X::</code> 型はほぼすべて揃っていて、足りないのはロールの <code>X::Await::Died</code>、<code>X::HyperRace::Died</code>、<code>X::Wrapper</code> だけです。これらにマッチする <code>CATCH</code> は発火しないことがあります。</li>
-          <li><code>RakuAST</code> はありますが、完成には程遠い状態です。</li>
-          <li>エコシステムの任意のディストリビューションを入れるのは、まだ安定してできるとは言えません。上の <a href="#packages">mzef</a> を参照。</li>
         </ul>
 
         <h3>速度</h3>
