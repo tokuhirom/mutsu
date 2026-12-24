@@ -89,23 +89,70 @@ Follow the [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill. Who do
 3. **The user** pushes the `vX.Y.Z` tag on that commit from their own machine.
 4. **The user** approves the `release` environment about an hour later, once every build has
    passed. The Docker image does not wait for this approval; it is published from the tag directly.
-5. **The session** verifies the release (the skill's step 6) and completes the record under
-   `docs/releases/`.
+5. **The session** [checks what was published](#check-what-was-published), tells the user the result
+   for each place, and completes the record under `docs/releases/`.
 6. **The user** edits the release notes when they need it, for a known issue for example: a session is
    not permitted to edit a GitHub Release, so it hands over the text. The generated notes stop at
    125,000 characters, so a cycle with many pull requests loses the end of the list.
 
+### Check what was published
+
+(user decision, 2026-12-25)
+
+A green `release.yml` is not the end: look at each place a user installs from, and report each one by
+name. All of them must serve the new version.
+
+```bash
+V=2.0.0
+# GitHub Release: published, the latest, four tarballs and the checksums
+gh api "repos/tokuhirom/mutsu/releases/tags/v$V" --jq '.draft, .published_at, .assets[].name'
+gh api repos/tokuhirom/mutsu/releases/latest --jq .tag_name
+# npm
+curl -s https://registry.npmjs.org/@tokuhirom/mutsu | jq '."dist-tags".latest'
+# crates.io: all four crates
+for c in mutsu-syntax mutsu-core mutsu-compiler mutsu; do
+  echo "$c $(curl -s -A release-check "https://crates.io/api/v1/crates/$c" | jq -r .crate.max_version)"
+done
+# Docker: X.Y.Z and latest are the same image, for amd64 and arm64
+T=$(curl -s 'https://ghcr.io/token?scope=repository:tokuhirom/mutsu:pull' | jq -r .token)
+for t in "$V" latest; do
+  curl -s -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    "https://ghcr.io/v2/tokuhirom/mutsu/manifests/$t" | tee >(sha256sum >&2) | jq -c '[.manifests[].platform.architecture]'
+done
+```
+
+Then download one tarball, compare it with `mutsu-vX.Y.Z-SHA256SUMS.txt`, and run its `mutsu --version`,
+a script that uses a bundled library, and `mzef --version`.
+
+npm can answer with the old version for a few minutes after the job ends. Ask again before calling it
+a failure.
+
 ## 4. After the release: merge the post branch back
 
-The post branch holds changes that `main`'s sweeps have never seen, so it gets its own check before
-it goes in:
+Merge it back right after the release, **without waiting for the sweeps** (user decision, 2026-12-25).
+Between releases the ecosystem numbers are expected to be below 100%; the gate applies to a release,
+not to `main`.
 
 1. Merge `main` (with the version bump) into the post branch.
-2. Run [RakuLaws](rakulaws.md) and compare with the known failures. It finds regressions that pass
-   the pull-request CI.
-3. Run both full ecosystem sweeps on the branch, and fix what regressed.
-4. Merge the branch into `main` with one pull request, close the issues its fixes left open, and
-   point new pull requests at `main` again.
+2. Open one pull request from the head of the post branch into `main`. It needs the usual CI and
+   nothing more. The post branch keeps moving, so take a fixed commit.
+3. As soon as that pull request is open, tell every running session to open its pull requests against
+   `main` again and to change the base of the open ones, so that nothing more lands on the post branch.
+4. **Check that nothing is left only on the post branch** (user decision, 2026-12-25). A pull request
+   with auto-merge can still land there after step 2. Both of these must print nothing:
+
+   ```bash
+   git fetch origin main post-vX.Y
+   git log --oneline origin/main..origin/post-vX.Y
+   gh api 'repos/tokuhirom/mutsu/pulls?state=open&base=post-vX.Y' --jq '.[].number'
+   ```
+
+   Bring over what is left with another pull request, and check again. Then drop the branch from
+   `ci.yml`.
+5. Close the issues whose fixes went into the post branch: `Closes` did not close them.
+6. Run both full ecosystem sweeps and [RakuLaws](rakulaws.md), and file or hand out what regressed.
+   This finds a lot after a busy cycle (36 distributions and 3 laws in v2.0), so do it early rather
+   than in the last days before the next release.
 
 ## 5. Survey upstream for the next release
 

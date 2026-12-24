@@ -1208,13 +1208,10 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             // A required named leaf (`:at-keyw($type)!`) fails the bind, as at
             // a top-level parameter (#14325).
             if sub_pd.named && sub_pd.required && sub_pd.default.is_none() {
-                return Err(RuntimeError::typed_msg(
-                    "X::AdHoc",
-                    format!(
-                        "Required named argument '{}' not passed in sub-signature",
-                        sub_pd.name
-                    ),
-                ));
+                return Err(RuntimeError::new(format!(
+                    "Required named argument '{}' not passed in sub-signature",
+                    sub_pd.name
+                )));
             }
             // If the param is required (not optional, no default), error
             if !sub_pd.optional_marker && sub_pd.default.is_none() && !sub_pd.named {
@@ -1439,7 +1436,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 }
             } else {
                 bind_sub_signature_from_value(interpreter, nested, &candidate)
-                    .map_err(in_nested_sub_signature)?;
+                    .map_err(|error| in_nested_sub_signature(error, sub_pd))?;
             }
         }
         // `:o(@)! (',', *%term)` nested in a sub-signature: the trailing
@@ -1522,15 +1519,63 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     Ok(())
 }
 
-/// An arity error of a sub-signature inside another one names both levels, as
+/// How rakudo ends the message of a value a sub-signature cannot take.
+const LEVEL: &str = " in sub-signature";
+
+/// An error of a sub-signature inside another one names both levels, as
 /// rakudo's does.
 // Cost: O(1).
-fn in_nested_sub_signature(mut error: RuntimeError) -> RuntimeError {
-    const LEVEL: &str = " in sub-signature";
-    if error.message.ends_with(LEVEL) {
+fn in_nested_sub_signature(mut error: RuntimeError, part: &ParamDef) -> RuntimeError {
+    if name_unpacked_param(&mut error, part) {
         error.message.to_mut().push_str(LEVEL);
     }
     error
+}
+
+/// Add the parameter `error` failed to take apart to its message; `false` when
+/// it is not an error of a sub-signature's shape.
+// Cost: O(|message|).
+fn name_unpacked_param(error: &mut RuntimeError, param: &ParamDef) -> bool {
+    if !error.message.contains(LEVEL) {
+        return false;
+    }
+    let name = super::binding_signature::param_display_name(param);
+    if name != "<anon>" && !matches!(name.as_str(), "$" | "@" | "%" | "&") && !param.is_parens() {
+        let message = error.message.to_mut();
+        message.push_str(" or parameter ");
+        message.push_str(&name);
+    }
+    true
+}
+
+impl Interpreter {
+    /// Bind the parts of the value `param` of the running routine took.
+    // Cost: as `bind_sub_signature_from_value`.
+    pub(super) fn bind_param_parts(
+        &mut self,
+        param: &ParamDef,
+        parts: &[ParamDef],
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        bind_sub_signature_from_value(self, parts, value).map_err(|mut error| {
+            if name_unpacked_param(&mut error, param) && error.message.contains(" positionals passed;") {
+                let routine = match self.routine_stack.last() {
+                    Some(frame)
+                        if !frame.name.is_empty()
+                            && frame.name != crate::sym!("<pointy-block>") =>
+                    {
+                        frame.name.resolve()
+                    }
+                    _ => "<anon>".to_string(),
+                };
+                error.message = error
+                    .message
+                    .replacen(" passed;", &format!(" passed to '{routine}';"), 1)
+                    .into();
+            }
+            error
+        })
+    }
 }
 
 /// The error for a part whose value is not of its declared type.
@@ -1549,7 +1594,9 @@ fn leaf_type_error(
     } else {
         format!("${name}")
     };
-    interpreter.typecheck_binding_parameter_failure(&shown, constraint, got)
+    // `(::T $a, T $b)`: the message shows the type `T` stands for.
+    let expected = interpreter.resolved_type_capture_name(constraint);
+    interpreter.typecheck_binding_parameter_failure(&shown, &expected, got)
 }
 
 /// The error for a value of `got` positional parts that `sub_params` cannot
@@ -1569,7 +1616,7 @@ fn sub_signature_arity_error(sub_params: &[ParamDef], got: usize) -> RuntimeErro
     };
     // This arity wording of rakudo has the singular, the plain one has not.
     let message = message.replace("at least 1 arguments", "at least 1 argument");
-    RuntimeError::new(format!("{message} in sub-signature"))
+    RuntimeError::new(format!("{message}{LEVEL}"))
 }
 
 pub(in crate::runtime) fn sub_signature_target_from_remaining_args(args: &[Value]) -> Value {

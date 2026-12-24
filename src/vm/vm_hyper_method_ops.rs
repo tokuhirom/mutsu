@@ -681,11 +681,13 @@ impl Interpreter {
                     "hypermethodcall",
                     "user-postfix-op",
                 );
-                let mut call_args = vec![item.clone()];
-                call_args.extend(args.clone());
                 let empty_fns = CompiledFns::default();
-                let val = self.call_function_compiled_first(&method, call_args, &empty_fns)?;
-                results.push(val);
+                let val = self.hyper_apply_leaves(item, &mut |vm, leaf| {
+                    let mut call_args = vec![leaf.clone()];
+                    call_args.extend(args.iter().cloned());
+                    vm.call_function_compiled_first(&method, call_args, &empty_fns)
+                })?;
+                push_hyper_result(&mut results, itemize_if_descended(item, val));
                 continue;
             }
             // Built-in postfix `++`/`--` on a shared `ContainerRef` element (e.g.
@@ -1522,10 +1524,9 @@ impl Interpreter {
         ))
     }
 
-    /// Recursively apply a *callable* (`>>.&sub` / `>>.&{block}`) to a value,
-    /// descending into nested Iterables and Hash values down to the leaves. A
-    /// callable hyper is never nodal, so — unlike a method hyper — it always
-    /// recurses. Mirrors `hyper_method_apply_recursive`'s descend/itemize rules.
+    /// Apply a *callable* (`>>.&sub` / `>>.&{block}`) that is not nodal to
+    /// the leaves of `item`.
+    // Cost: O(n) calls, n = the leaves of `item`.
     fn hyper_sub_apply_recursive(
         &mut self,
         callable: &Value,
@@ -1533,72 +1534,74 @@ impl Interpreter {
         extra_args: &[Value],
         modifier: Option<&str>,
     ) -> Result<Value, RuntimeError> {
-        match item.view() {
-            ValueView::Array(elems, kind) => {
-                let mut results = Vec::with_capacity(elems.len());
-                for sub in elems.iter() {
-                    let r = self.hyper_sub_apply_recursive(callable, sub, extra_args, modifier)?;
-                    push_hyper_result(&mut results, itemize_if_descended(sub, r));
-                }
-                Ok(Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                    kind,
-                ))
-            }
-            ValueView::Seq(elems) => {
-                let mut results = Vec::with_capacity(elems.len());
-                for sub in elems.iter() {
-                    let r = self.hyper_sub_apply_recursive(callable, sub, extra_args, modifier)?;
-                    push_hyper_result(&mut results, itemize_if_descended(sub, r));
-                }
-                Ok(Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                    ArrayKind::List,
-                ))
-            }
-            ValueView::Slip(elems) => {
-                let mut results = Vec::with_capacity(elems.len());
-                for sub in elems.iter() {
-                    let r = self.hyper_sub_apply_recursive(callable, sub, extra_args, modifier)?;
-                    push_hyper_result(&mut results, itemize_if_descended(sub, r));
-                }
-                Ok(Value::array_with_kind(
-                    crate::gc::Gc::new(crate::value::ArrayData::new(results)),
-                    ArrayKind::List,
-                ))
-            }
+        self.hyper_apply_leaves(item, &mut |vm, leaf| {
+            vm.hyper_callable_leaf(callable, leaf, extra_args, modifier)
+        })
+    }
+
+    /// Call `callable` with `item` as the first argument, under the
+    /// `.?` / `.+` / `.*` of the hyper.
+    // Cost: O(a) besides the call, a = `extra_args`.
+    fn hyper_callable_leaf(
+        &mut self,
+        callable: &Value,
+        item: &Value,
+        extra_args: &[Value],
+        modifier: Option<&str>,
+    ) -> Result<Value, RuntimeError> {
+        let mut call_args = Vec::with_capacity(extra_args.len() + 1);
+        call_args.push(item.clone());
+        call_args.extend_from_slice(extra_args);
+        let result = self.vm_call_on_value(callable.clone(), call_args, None);
+        match modifier {
+            Some("?") => Ok(result.unwrap_or_else(|_| Value::package(crate::symbol::wk::any()))),
+            Some("+") => Ok(iterable_instance_list(vec![result?])),
+            Some("*") => Ok(iterable_instance_list(result.into_iter().collect())),
+            _ => result,
+        }
+    }
+
+    /// Apply `leaf` to the leaves of `item`, descending into nested Iterables
+    /// and Hash values. Mirrors `hyper_method_apply_recursive`'s
+    /// descend/itemize rules.
+    // Cost: O(n) calls of `leaf`, n = the leaves of `item`.
+    fn hyper_apply_leaves(
+        &mut self,
+        item: &Value,
+        leaf: &mut dyn FnMut(&mut Self, &Value) -> Result<Value, RuntimeError>,
+    ) -> Result<Value, RuntimeError> {
+        // A list that contains itself recurses without end (docs/security.md).
+        if crate::native_stack::headroom_exhausted() {
+            return Err(RuntimeError::new(
+                crate::native_stack::DEEP_RECURSION_MESSAGE,
+            ));
+        }
+        let (elems, kind): (Vec<Value>, ArrayKind) = match item.view() {
+            ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
+            ValueView::Seq(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
+            ValueView::Slip(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
             ValueView::Hash(map) => {
                 let keys: Vec<String> = map.keys().cloned().collect();
                 let mut res_map = crate::value::user_key_map::with_capacity(keys.len());
                 for k in keys {
                     let v = map.get(&k).cloned().unwrap_or(Value::NIL);
-                    let r = self.hyper_sub_apply_recursive(callable, &v, extra_args, modifier)?;
+                    let r = self.hyper_apply_leaves(&v, leaf)?;
                     res_map.insert(k, itemize_if_descended(&v, r));
                 }
-                hash_with_replaced_map(item, res_map)
-                    .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"))
+                return hash_with_replaced_map(item, res_map)
+                    .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"));
             }
-            _ => {
-                // Leaf: invoke the callable with the element as the first argument.
-                let mut call_args = Vec::with_capacity(extra_args.len() + 1);
-                call_args.push(item.clone());
-                call_args.extend_from_slice(extra_args);
-                match modifier {
-                    Some("?") => Ok(self
-                        .vm_call_on_value(callable.clone(), call_args, None)
-                        .unwrap_or_else(|_| Value::package(crate::symbol::wk::any()))),
-                    Some("+") => {
-                        let val = self.vm_call_on_value(callable.clone(), call_args, None)?;
-                        Ok(Value::array(vec![val]))
-                    }
-                    Some("*") => match self.vm_call_on_value(callable.clone(), call_args, None) {
-                        Ok(v) => Ok(Value::array(vec![v])),
-                        Err(_) => Ok(Value::array(vec![])),
-                    },
-                    _ => self.vm_call_on_value(callable.clone(), call_args, None),
-                }
-            }
+            _ => return leaf(self, item),
+        };
+        let mut results = Vec::with_capacity(elems.len());
+        for sub in &elems {
+            let r = self.hyper_apply_leaves(sub, leaf)?;
+            push_hyper_result(&mut results, itemize_if_descended(sub, r));
         }
+        Ok(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(results)),
+            kind,
+        ))
     }
 
     // Cost: O(n), n = elements of a deferred Seq source (reified once).
@@ -1659,6 +1662,18 @@ impl Interpreter {
             None,
             arg_sources_idx,
         )
+    }
+
+    /// Whether a hyper hands `callable` whole elements: a routine declared
+    /// `is nodal`, or a core routine that is.
+    // Cost: O(1).
+    fn callable_is_nodal(&self, callable: &Value, name: &str) -> bool {
+        match callable.view() {
+            ValueView::Routine { .. } if is_nodal_list_method(name) => true,
+            _ => self
+                .declared_trait_answer(callable, crate::runtime::TraitQuery::Nodal)
+                .is_some(),
+        }
     }
 
     /// `@a>>.&callable(args)`: apply a Callable to each element (deepmap, or
@@ -1735,47 +1750,18 @@ impl Interpreter {
             items = weights;
             elems
         });
+        let callable_is_nodal = self.callable_is_nodal(&name_val, &callable_name);
         let mut results = Vec::with_capacity(items.len());
         for item in items.iter_mut() {
             let item_args = args.clone();
-            // A `>>.&callable` hyper descends to the leaves (deepmap) UNLESS the
-            // callable is *nodal* (`>>.&elems`, `>>.&reverse`, ...), which applies
-            // at the node level like `>>.elems`. A block or a plain sub is not
-            // nodal and always descends. Nodality follows Raku's `is nodal` trait;
-            // mutsu does not yet store that trait on a user `Sub` (it is parsed
-            // and discarded), so we approximate it by name: a callable whose name
-            // is in the nodal built-in set is treated as nodal. This gets the
-            // built-in routines and the `sub elems is nodal` shadow right; an
-            // anonymous block has an empty name and always descends.
-            // TODO: store the `is nodal` trait on SubData and read it here, so a
-            // plain `sub foo` never counts as nodal and a custom `sub bar is
-            // nodal` (non-builtin name) does.
-            let callable_is_nodal = is_nodal_list_method(&callable_name);
+            // A `>>.&callable` hyper descends to the leaves (deepmap) unless the
+            // callable is nodal (`>>.&elems`), which takes each element whole.
             if callable_is_nodal {
                 crate::vm::vm_stats::record_dispatch_entry_intercept(
                     "hypermethodcalldynamic",
                     "callable-nodal",
                 );
-                // Node level: apply the callable to each top-level element.
-                let mut call_args = Vec::with_capacity(item_args.len() + 1);
-                call_args.push(item.clone());
-                call_args.extend(item_args);
-                let val = match modifier {
-                    Some("?") => self
-                        .vm_call_on_value(name_val.clone(), call_args, None)
-                        .unwrap_or_else(|_| Value::package(crate::symbol::wk::any())),
-                    Some("+") => Value::array(vec![self.vm_call_on_value(
-                        name_val.clone(),
-                        call_args,
-                        None,
-                    )?]),
-                    Some("*") => match self.vm_call_on_value(name_val.clone(), call_args, None) {
-                        Ok(v) => Value::array(vec![v]),
-                        Err(_) => Value::array(vec![]),
-                    },
-                    _ => self.vm_call_on_value(name_val.clone(), call_args, None)?,
-                };
-                results.push(val);
+                results.push(self.hyper_callable_leaf(&name_val, item, &item_args, modifier)?);
                 continue;
             }
             crate::vm::vm_stats::record_dispatch_entry_intercept(
@@ -1822,7 +1808,7 @@ impl Interpreter {
             return Ok(());
         }
         // A `Buf`/`Blob` keeps its type when every result is storable (#21517).
-        if !is_nodal_list_method(&callable_name)
+        if !callable_is_nodal
             && let ValueView::Instance { class_name, .. } = target.view()
             && crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
             && let Some(buf) = crate::value::value_buf::buf_from_hyper_results(class_name, &results)
@@ -1832,7 +1818,9 @@ impl Interpreter {
         }
         // Preserve the container type of the target: Array->Array, List->List
         let result_kind = match target.view() {
-            ValueView::Array(_, kind) if kind.is_real_array() => ArrayKind::Array,
+            ValueView::Array(_, kind) if kind.is_real_array() && !callable_is_nodal => {
+                ArrayKind::Array
+            }
             _ => ArrayKind::List,
         };
         self.stack.push(Value::array_with_kind(

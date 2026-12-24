@@ -188,9 +188,9 @@ pub fn value_which_key(value: &Value) -> String {
         // `IntStr|Int|1|Str|1`: `IntStr.new(1, "one")` and `IntStr.new(1, "1")`
         // are distinct identities, which the role-name fold alone would collapse.
         ValueView::Mixin(inner, mixins) => {
-            if let Some(allo_name) = crate::value::types::allomorph_type_name(inner, mixins) {
-                let str_part = mixins
-                    .get("Str")
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() {
+                let allo_name = crate::value::types::what_type_name(value);
+                let str_part = crate::value::types::allomorph_text(mixins)
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 return format!("{}|{}|Str|{}", allo_name, value_which_key(inner), str_part);
