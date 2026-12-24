@@ -63,9 +63,14 @@ impl Interpreter {
             Err(e) if e.is_proceed() => {
                 did_proceed = true;
             }
-            Err(e) if e.is_succeed() => {
+            // `STMT when COND` is no clause: a `succeed` goes on to one.
+            Err(e) if e.is_any_succeed() => {
                 loan_env!(self, topic_state.set_when_matched(true));
-                return Err(e);
+                return Err(if statement_modifier {
+                    e
+                } else {
+                    e.into_clause_succeed()
+                });
             }
             // The `when` matched, so record the match before propagating any
             // other control signal (e.g. an is_return produced by `done`
