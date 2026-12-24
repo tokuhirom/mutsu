@@ -43,8 +43,10 @@ pub(crate) fn param_display_name(pd: &crate::ast::ParamDef) -> String {
     // An anonymous parameter (`$`, `$?`, `@?`, `%?`) carries a synthetic parser
     // placeholder as its name. Rakudo names it `<anon>` in a binding error, so
     // leaking `$__ANON_OPTIONAL__` / `$__ANON_STATE#` into the message would
-    // both be wrong and expose an internal spelling.
+    // both be wrong and expose an internal spelling. So does an invocant
+    // written as its type alone (`method m(Int: )`), which is kept as `self`.
     if pd.name.is_empty()
+        || pd.implicit_invocant
         || pd.is_literal()
         || crate::value::signature::is_anonymous_param_name(&pd.name)
     {

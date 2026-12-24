@@ -139,6 +139,40 @@ fn has_decl_list<'a>(
     ))
 }
 
+/// rakudo's `X::Declaration::Scope`: `scope` does not apply to a `decl`.
+// Cost: O(1).
+fn scope_error(scope: &str, decl: &str) -> PError {
+    let text = |s: &str| crate::ast::compile_error::ErrAttr::str(s.to_string());
+    let message = format!("Cannot use '{scope}' with {decl} declaration");
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert("scope", text(scope));
+    attrs.insert("declaration", text(decl));
+    attrs.insert("message", text(&message));
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Declaration::Scope"),
+        attrs,
+    );
+    PError::fatal_with_exception(message, Box::new(ex))
+}
+
+/// Refuses `anon $x` and `anon Int $x`, given the source after `anon`: a
+/// variable has no anonymous declaration.
+// Cost: O(n), n = the length of the type name.
+pub fn refuse_anon_variable(rest: &str) -> Result<(), PError> {
+    let is_variable = |source: &str| {
+        source
+            .strip_prefix(['$', '@', '%', '&'])
+            .is_some_and(|name| name.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+    };
+    let after_type = crate::parser::stmt::qualified_ident(rest)
+        .and_then(|(after, _)| ws(after))
+        .map_or(rest, |(after, _)| after);
+    if is_variable(rest) || is_variable(after_type) {
+        return Err(scope_error("anon", "variable"));
+    }
+    Ok(())
+}
+
 /// Detect `<scope> <declaration>` combinations that are illegal in Raku, e.g.
 /// `has sub`, `has package`. Returns a fatal `X::Declaration::Scope` (or
 /// `X::Declaration::Scope::Multi` for `multi`) parse error when `rest` begins
@@ -178,25 +212,7 @@ pub(in crate::parser::stmt) fn scope_declaration_error(scope: &str, rest: &str) 
 
     for (kw, decl) in DECLARATORS {
         if keyword(kw, rest).is_some() {
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "scope",
-                crate::ast::compile_error::ErrAttr::str(scope.to_string()),
-            );
-            attrs.insert(
-                "declaration",
-                crate::ast::compile_error::ErrAttr::str((*decl).to_string()),
-            );
-            let message = format!("Cannot use '{}' with {} declaration", scope, decl);
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(message.clone()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                Symbol::intern("X::Declaration::Scope"),
-                attrs,
-            );
-            return Some(PError::fatal_with_exception(message, Box::new(ex)));
+            return Some(scope_error(scope, decl));
         }
     }
 

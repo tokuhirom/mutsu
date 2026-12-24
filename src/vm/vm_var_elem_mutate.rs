@@ -29,6 +29,9 @@ impl Interpreter {
         target_slot: Option<u32>,
         viv_hash: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let key = self.stack.pop().unwrap_or(Value::NIL);
         let container = self.stack.pop().unwrap_or(Value::NIL);
         // A Junction key (`%h{ any ^2 }.push: 42`) threads the whole

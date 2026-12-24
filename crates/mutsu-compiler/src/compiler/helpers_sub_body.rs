@@ -1351,7 +1351,7 @@ impl Compiler {
                         }
                         continue;
                     }
-                    crate::ast::sequence!(stmts) => {
+                    crate::ast::sequence!(_) => {
                         // A parser wrapper (e.g. a tail `my $*x := ...` bind),
                         // not a real lexical scope -- see
                         // `compile_synthetic_block_inline`. `sub_compiler` is
@@ -1359,7 +1359,7 @@ impl Compiler {
                         // never pushes its own dynamic-var scope around the
                         // body itself, so an earlier read anywhere in this
                         // body must stay visible here.
-                        sub_compiler.compile_synthetic_block_inline(stmts);
+                        sub_compiler.compile_sequence_value(stmt);
                         continue;
                     }
                     Stmt::VarDecl { name, .. } => {
@@ -2020,10 +2020,10 @@ impl Compiler {
                     }
                     continue;
                 }
-                if is_value && let crate::ast::sequence!(stmts) = stmt {
+                if is_value && let crate::ast::sequence!(_) = stmt {
                     // See the `Stmt::SyntheticBlock` arm above -- a parser
                     // wrapper, not a real scope.
-                    sub_compiler.compile_synthetic_block_inline(stmts);
+                    sub_compiler.compile_sequence_value(stmt);
                     continue;
                 }
                 if is_value && let Stmt::VarDecl { name, .. } = stmt {
@@ -2191,7 +2191,7 @@ impl Compiler {
                             } else if matches!(stmt, crate::ast::sequence!(_)) {
                                 // A parser wrapper, not a real scope -- see
                                 // `compile_synthetic_block_inline`.
-                                sub_compiler.compile_synthetic_block_inline(stmts);
+                                sub_compiler.compile_sequence_value(stmt);
                             } else {
                                 sub_compiler.compile_tail_block_inline(stmts);
                             }

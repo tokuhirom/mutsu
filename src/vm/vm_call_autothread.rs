@@ -460,7 +460,7 @@ impl Interpreter {
                 Some(name) => {
                     let resolved_args: Vec<Value> = args.iter().map(unwrap_junction_deep).collect();
                     match self.resolve_method_with_owner(name.as_str(), method, &resolved_args)? {
-                        Some((_, def)) => self.autothread_indices_for_params(
+                        Some((_, def)) => self.autothread_indices_for_method_params(
                             args,
                             &junction_indices,
                             &def.param_defs,
@@ -509,7 +509,7 @@ impl Interpreter {
                         // runs its body, and its `{*}` threads (LibTmux's
                         // `proto method command(|operation)` refuses a
                         // Junction before dispatch).
-                        self.autothread_indices_for_params(args, &junction_indices, &pds)
+                        self.autothread_indices_for_method_params(args, &junction_indices, &pds)
                     }
                     ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => {
                         let resolved_args: Vec<Value> =
@@ -563,7 +563,7 @@ impl Interpreter {
                                     .collect()
                             }
                             Some((_, def)) => {
-                                let mut indices = self.autothread_indices_for_params(
+                                let mut indices = self.autothread_indices_for_method_params(
                                     args,
                                     &junction_indices,
                                     &def.param_defs,
@@ -740,7 +740,7 @@ impl Interpreter {
                 def.is_private == is_private
                     && candidate_binds_positional_count(&def.param_defs, positional_args)
                     && self
-                        .autothread_indices_for_params(args, &[idx], &def.param_defs)
+                        .autothread_indices_for_method_params(args, &[idx], &def.param_defs)
                         .is_empty()
             });
             if !whole {
@@ -760,7 +760,7 @@ impl Interpreter {
         idx: usize,
     ) -> bool {
         pds.iter()
-            .filter(|pd| !pd.named)
+            .filter(|pd| !pd.named && !pd.is_invocant)
             .nth(idx)
             .is_some_and(|pd| {
                 !(pd.slurpy || pd.onearg || pd.double_slurpy)
@@ -834,7 +834,7 @@ impl Interpreter {
         else {
             return Ok(None);
         };
-        Ok(Some(self.autothread_indices_for_params(
+        Ok(Some(self.autothread_indices_for_method_params(
             args,
             junction_indices,
             &def.param_defs,
@@ -857,6 +857,24 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// [`Self::autothread_indices_for_params`] for a method called with `args`
+    /// that leave the invocant out: a declared invocant (`method m(K $s: $x)`,
+    /// `method m(K: $x)`) is no position an argument binds to.
+    // Cost: O(j * p), j = junction arguments, p = parameters.
+    pub(crate) fn autothread_indices_for_method_params(
+        &mut self,
+        args: &[Value],
+        junction_indices: &[usize],
+        pds: &[crate::ast::ParamDef],
+    ) -> Vec<usize> {
+        match pds.split_first() {
+            Some((first, rest)) if first.is_invocant => {
+                self.autothread_indices_for_params(args, junction_indices, rest)
+            }
+            _ => self.autothread_indices_for_params(args, junction_indices, pds),
+        }
     }
 
     /// Try to get param_defs for a function to determine which params accept Junction.
