@@ -2867,6 +2867,9 @@ impl Interpreter {
                     .or_else(|| pd.name.strip_prefix("&:"))
                 {
                     rest
+                } else if pd.named && crate::ast::is_anonymous_param_name(&pd.name) {
+                    // `:$` answers to the empty name (`'' => v` out of a hash).
+                    ""
                 } else if pd.named {
                     // Named params like :@l, :%h or :&c have name "@l", "%h" or
                     // "&c"; strip the sigil to match the Pair key "l", "h", "c".
@@ -5317,6 +5320,9 @@ fn surplus_positional_error(
 // Cost: O(len(name)).
 fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     let name = pd.name.as_str();
+    if key.is_empty() {
+        return pd.named && crate::ast::is_anonymous_param_name(name);
+    }
     (pd.named && name == key)
         || [":", "@:", "%:", "&:"]
             .iter()

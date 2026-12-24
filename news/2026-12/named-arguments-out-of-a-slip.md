@@ -3,7 +3,8 @@
 A routine with only positional parameters bound the elements of a slipped hash
 to them: `sub f($x) { $x }; f(|%h)` returned a `Pair`. The elements are named
 arguments, so the call now dies as it does on Rakudo. A named argument with an
-empty name (`f(|%("" => 1))`) is refused too, unless a slurpy hash takes it.
+empty name (`f(|%("" => 1))`) is refused too, unless a slurpy hash or an
+anonymous `:$` takes it.
 
 Also fixed, all found by RakuLaws (#23527):
 

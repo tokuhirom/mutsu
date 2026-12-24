@@ -325,7 +325,7 @@ impl Interpreter {
         } else {
             return None;
         };
-        if bare == "_" || bare == "self" {
+        if bare == "_" || bare == "self" || crate::ast::is_anonymous_param_name(name) {
             return None;
         }
         bare.as_bytes()
