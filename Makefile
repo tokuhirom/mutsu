@@ -1,4 +1,4 @@
-.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-by-name-ops check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
+.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
 
 # Recipes run under bash with `pipefail`, because the two suite recipes pipe
 # into `tee` and POSIX sh reports only the *last* command's status -- `tee`'s,
@@ -65,7 +65,7 @@ test: checks
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of
 # lint, so a misplaced `t/` file or a ratchet overshoot fails the gate in
 # seconds instead of after `make lint` and the release build.
-checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-by-name-ops check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
+checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
 
 # Every configuration mutsu ships, linted the way CI lints it. A warning only
 # exists in the configuration you actually compile, so the default host build
@@ -129,13 +129,13 @@ check-panic-surface:
 # the caller already holds, so it belongs in crates/mutsu-syntax/src/qualified.rs's memoizing
 # constructor, built once per pair. A ban since #11507 took the last of the
 # 577 original sites to zero: any match fails.
+#
+# The compiler's half: only crates/mutsu-compiler/src/compiler/resolve.rs builds
+# an instruction that looks a name up at run time, because it states the reason
+# (ADR-23781 D2).
 check-name-scans:
 	scripts/check-name-scans.sh --self-test
 	scripts/check-name-scans.sh
-
-# Only crates/mutsu-compiler/src/compiler/resolve.rs builds an instruction that
-# looks a name up at run time, because it states the reason (ADR-23781 D2).
-check-by-name-ops:
 	python3 scripts/check-by-name-ops.py --self-test
 	python3 scripts/check-by-name-ops.py
 
