@@ -464,7 +464,7 @@ denominator change, per ADR-0085.
   every published run, both the fez and the REA-only sweep end with a
   `file-issues` job (`scripts/ecosystem-sweep-issues.py`): each in-scope
   distribution that is `partial`, `red` or `blocked_load` gets one open issue
-  labelled `eco-sweep` + `todo:ticket` (marker `<!-- eco-sweep-dist:
+  labelled `eco-sweep` + `bug` (marker `<!-- eco-sweep-dist:
   KIND:DIST -->`), commented when what fails changes and closed when the
   distribution is green again or recorded out of scope (`exclude.txt`,
   `accepted-divergences.toml`). These issues are where sweep failures are
@@ -507,7 +507,7 @@ dark README; browsers that ignore it get the light palette.
 | ~~**P2**~~ | ~~first full-corpus sweep; `ecosystem/` populated; `summary.*` + the first `history.tsv` row~~ | **done** — run 34566091231 (2026-09-11) measured all 1624 dists at one commit with 27/27 shards green: 41.2% dist / 53.6% file / 62.4% assertion parity, and the first history row is appended. It took three attempts; the two that lost data did so silently, and what they cost is recorded in `news/2026-09/` |
 | ~~**P3**~~ | ~~`ecosystem/history.svg` linked from `README.md`; `site/ecosystem.html` + manifest generator + `pages.yml` wiring~~ | **done** — `site/ecosystem.html` is generated from the ledger by `scripts/gen-ecosystem-manifest.py`, wired into `pages.yml` and the nav, and covered by `site/e2e.test.mjs`; the README's Status section now carries the figure and links the chart, which P2 was the thing producing |
 | ~~**P4**~~ | ~~the operator runbook (§8) — one entry point for a full sweep and for a shard, plus the `--rollup` + `history.tsv` append and the PR it lands as~~ | **done** — `.github/workflows/ecosystem-sweep.yml` (§8.1) is that entry point: it plans, builds once, measures, rolls up and commits to the `ecosystem-data` branch, nightly or on dispatch. The local `make`-level wrapper it once also called for was **dropped** (user decision, 2026-09-11) — see below |
-| **P5** | root-cause grouping of the actionable records into `todo:*` issues | **first batch done** — `scripts/ecosystem-tickets.py` clusters the ledger by root cause, ordered by distributions affected, and fifteen issues were filed from the corpus at `7807eb5` (section 9). Two harness fixes came out of it: a warning can no longer be recorded as a blocker, and a parse failure keeps its location. The remaining tail is a sampling job, not a queue to drain |
+| **P5** | root-cause grouping of the actionable records into GitHub issues | **first batch done** — `scripts/ecosystem-tickets.py` clusters the ledger by root cause, ordered by distributions affected, and fifteen issues were filed from the corpus at `7807eb5` (section 9). Two harness fixes came out of it: a warning can no longer be recorded as a blocker, and a parse failure keeps its location. The remaining tail is a sampling job, not a queue to drain |
 
 P1 and P2 are the campaign; P3-P5 make it repeatable. **P5's method is section
 9**, and the reading that started it still holds: of the 393 `blocked_load` records, 53
@@ -797,7 +797,7 @@ re-measured:
 
 Fifteen issues from the corpus measured at `7807eb5`, covering ~330 of the
 ~1200 non-green distribution slots:
-[#7988](https://github.com/tokuhirom/mutsu/issues/7988) (99 parse gaps, `todo:deep`),
+[#7988](https://github.com/tokuhirom/mutsu/issues/7988) (99 parse gaps),
 [#7989](https://github.com/tokuhirom/mutsu/issues/7989) (61, `OUR::` re-export),
 [#7991](https://github.com/tokuhirom/mutsu/issues/7991) (44, `HAS`),
 [#7993](https://github.com/tokuhirom/mutsu/issues/7993) (21, invalid typename),
@@ -834,7 +834,7 @@ out of one cluster.
 | issue | dists | root cause |
 |---|---|---|
 | [#8209](https://github.com/tokuhirom/mutsu/issues/8209) | 19 | a `{`/`}` inside a string literal ends a regex code assertion early (one line of `DSL::Shared`) |
-| [#8210](https://github.com/tokuhirom/mutsu/issues/8210) | 18 | `use Foo:if($cond)` — `Raku.legacy` unimplemented, so the `if` pragma dies in `EXPORT` (`todo:deep`) |
+| [#8210](https://github.com/tokuhirom/mutsu/issues/8210) | 18 | `use Foo:if($cond)` — `Raku.legacy` unimplemented, so the `if` pragma dies in `EXPORT` |
 | [#8211](https://github.com/tokuhirom/mutsu/issues/8211) | 12 | `.grep`/`.first`/`.classify` on a non-`%`-sigil Hash hand the block the Hash, not its Pairs |
 | [#8214](https://github.com/tokuhirom/mutsu/issues/8214) | 9 | a local `sub` cannot shadow a routine imported by `sub EXPORT` (false redeclaration) |
 | [#8213](https://github.com/tokuhirom/mutsu/issues/8213) | 8 | `OUTER::MY::` does not resolve, `MY::` sees outer lexicals, `<<$name>>` subscript throws |

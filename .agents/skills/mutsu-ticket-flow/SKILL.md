@@ -1,16 +1,16 @@
 ---
 name: mutsu-ticket-flow
-description: Implement mutsu backlog issues end-to-end, including slices of a deep campaign issue, deep-ticket triage, PR publication, and verified merges. Use when asked to fix, process or work through todo:ticket or todo:deep issues — the whole queue or a named slice of it, such as the tier:N tickets, the ones with no tier label yet, or "keep opening PRs for them".
+description: Implement mutsu backlog issues end-to-end, including slices of an issue that needs a design or several PRs, triage, PR publication, and verified merges. Use when asked to fix, process or work through backlog issues (bug, refactor, enhancement) — the whole queue or a named slice of it, such as the tier:N tickets, the ones with no tier label yet, or "keep opening PRs for them".
 metadata:
   short-description: Deliver mutsu tickets through merge
 ---
 
 # Mutsu Ticket Flow
 
-Use this skill for requests to fix or process `todo:ticket` or `todo:deep` issues on
-`tokuhirom/mutsu`. A processed ticket ends as either a correctly relabelled deep item or a PR whose
-merge is verified on GitHub and in `origin/main`. An issue that already carries `todo:deep` has its
-own section below — it is worked one named remainder at a time, not deferred.
+Use this skill for requests to fix or process issues on
+`tokuhirom/mutsu`. A processed ticket ends as a PR whose merge is verified on GitHub and in
+`origin/main`, or closed with the evidence that nothing is left to fix. An issue that needs a design
+or several PRs has its own section below — it is worked one named remainder at a time, not deferred.
 
 Never file, label, comment on or close an issue in any repository other than `tokuhirom/mutsu`.
 
@@ -21,7 +21,7 @@ is available in both; only the command surface differs.
 
 ## The request is already complete — do not ask what this file settles
 
-A request to work a slice of the queue ("the `todo:ticket` issues with no `tier:*` yet, oldest
+A request to work a slice of the queue ("the `bug` issues with no `tier:*` yet, oldest
 first, open the PRs", "process the `tier:N` tickets and keep the PRs coming") is a standing
 instruction. Everything about *how* is decided here, so asking it back — "one PR per issue?", "shall
 I continue with the next one?", "should I open the PR now?" — costs a round-trip and answers
@@ -30,13 +30,13 @@ nothing. The settled defaults:
 | Question you might be tempted to ask | The standing answer |
 | --- | --- |
 | One PR per issue, or one for the batch? | **One issue, one PR.** Never bundle. |
-| Which issues are in scope? | The filter the user named, in `scripts/next-issue` order ([docs/lanes.md](../../../docs/lanes.md); oldest-first within equal rank), skipping `working` / live claims. No `tier:*` is a workable state, not a blocker. |
+| Which issues are in scope? | The filter the user named, in queue order ([docs/issue-workflow.md](../../../docs/issue-workflow.md), "Which issue comes next"; oldest-first within equal rank), skipping `working` / live claims. No `tier:*` is a workable state, not a blocker. |
 | Should I claim it? | Yes — the comment protocol below, every time. The `working` label is derived from it; never set it by hand. |
 | Add a test? Write `news/`? `Closes #NNNN`? | Yes to all three, on every code fix. |
 | May I open the PR / enable auto-merge? | Yes. The request already said so; use the merge method, then watch CI and fix forward. |
 | Shall I continue to the next ticket? | Yes, straight on; there is no ticket-count cap (see below). |
-| This `todo:ticket` turns out to be deep / already fixed — is that OK? | Yes. Re-triage to `todo:deep` or close it with the evidence; both are legitimate outcomes. |
-| This issue is *already* `todo:deep` and looks too hard — may I skip it? | **No.** Work one remainder or write the design and implement it; see "'It is too hard' is not an outcome". |
+| This issue turns out to be already fixed — is that OK? | Yes. Close it with the evidence. |
+| This issue needs a design and looks too hard — may I skip it? | **No.** Work one remainder or write the design and implement it; see "'It is too hard' is not an outcome". |
 
 Ask only when the answer is genuinely the user's — a decision `AGENTS.md` reserves for them (a
 rung-3 native provider, a new or superseding ADR, weakening a CI gate, dropping a whitelisted test),
@@ -90,7 +90,7 @@ There is **no ticket-count cap**. Continue beyond the first ticket only when the
 asks to process multiple tickets or the queue. Any request that names a *set* — "the `tier:N`
 tickets", "the ones with no tier", "the queue", "one after another", "keep the PRs coming" — **is**
 that explicit ask; do not treat it as a single-ticket request and do not ask for confirmation before
-the second one. After each verified merge, take the lane's (or queue's) next issue and keep going
+the second one. After each verified merge, take the queue's next issue and keep going
 until the queue/campaign has no workable slice left, the user stops the session, or a genuine
 blocker occurs. For a single-ticket request, report the next actionable issue number after its
 verified merge but do not start it.
@@ -104,28 +104,22 @@ re-reading ADRs, lost context).
 1. Read the selected issue completely, including its comment thread. Reproduce its stated behavior
    when practical, inspect every linked ADR/design record, re-check each ADR's current status, and
    inspect affected code/tests.
-2. Keep the `todo:ticket` label only when evidence supports a small, self-contained implementation
-   without a new cross-cutting design.
-3. Relabel it `todo:deep` when the fix needs a new or unimplemented architectural decision, a broad
-   invariant across execution layers, a prerequisite campaign, or cannot be bounded as one PR. Post
-   a comment recording the repro/root-cause evidence you gathered and naming the owning
-   ADR/campaign, so the re-triage is not a bare label change.
-
-Re-triage touches no repository files, so it needs no `cargo fmt`, `cargo clippy`, `make test`, or
-`make roast` — but it is not "done" until the `Releasing:` comment is posted (which drops the
-`working` label) and the comment explaining the relabel is posted.
+2. When the evidence supports a small, self-contained implementation without a new cross-cutting
+   design, go on to "Implement and validate" below.
+3. When the fix needs a new or unimplemented architectural decision, a broad invariant across
+   execution layers, a prerequisite migration, or cannot be bounded as one PR, post a comment
+   recording the repro/root-cause evidence you gathered and naming the owning ADR, then continue
+   with "Working an issue that needs a design or several PRs".
 
 Never overlap full-suite runs. They share Cargo locks, temporary logs, and
 test-harness state; wait for one to finish before rerunning it for evidence.
 
 Do not special-case one method or test where the ticket establishes a general mechanism.
 
-## Working an issue that is ALREADY `todo:deep`
+## Working an issue that needs a design or several PRs
 
-The step above treats `todo:deep` as a *destination* — a label you move a ticket to. But
-`AGENTS.md`'s task-selection order works the two queues in parallel, so you will also be handed an
-issue that already carries it. Two shapes hide under the one label and they want different first
-moves:
+Size is not a label (`docs/issue-workflow.md`); you learn it from the issue and the code. Two shapes
+of large issue want different first moves:
 
 - **A campaign issue** names an owning ADR and lists its own open remainders.
   [#7543](https://github.com/tokuhirom/mutsu/issues/7543) is the archetype: "ADR-0068 §4 step 3",
@@ -139,7 +133,7 @@ moves:
 
 ### "It is too hard" is not an outcome
 
-`todo:deep` means *needs design and several steps*, not *do not attempt*. Whoever picks one up has
+A large issue means *needs design and several steps*, not *do not attempt*. Whoever picks one up has
 already been handed the permission to spend a whole session on it. So:
 
 - **Do not give up, defer, or hand it back because it is large, risky, cross-cutting or unfamiliar.**
@@ -150,8 +144,7 @@ already been handed the permission to spend a whole session on it. So:
 - **A prerequisite is the next slice, not a stop sign.** If the fix needs X first, do X in this run
   (or this PR) and then the fix. Only when X is itself a separate, independently mergeable PR do you
   ship X as the slice and file/continue the rest — and say what comes next.
-- **Re-triaging a `todo:deep` back to anything else, or posting `Releasing:` with "too difficult",
-  is not allowed.** The only legitimate exits are: the remainder is done; the evidence shows it is
+- **Posting `Releasing:` with "too difficult" is not allowed.** The only legitimate exits are: the remainder is done; the evidence shows it is
   already fixed or not a bug (cite it); or a decision genuinely reserved to the user is in the way
   (see the table above) — and then you park *that* issue with the question stated, not silently
   drop it.
@@ -192,7 +185,7 @@ the campaign at all. Do not manufacture a code change to make a slice feel finis
 because you found nothing to fix.
 
 **Do not widen the slice.** Findings outside it get their own issue with the right label — that run
-produced a `todo:ticket`, a `todo:deep` and a `todo:perf` this way
+produced three such issues this way
 ([#7604](https://github.com/tokuhirom/mutsu/issues/7604),
 [#7609](https://github.com/tokuhirom/mutsu/issues/7609),
 [#7613](https://github.com/tokuhirom/mutsu/issues/7613)) — and get named in the ADR section and the
@@ -346,11 +339,11 @@ accomplishment up as
 prune-and-reset loop above before starting the next ticket.
 
 Then choose the next actionable open issue **from the slice the user named** (the whole
-`todo:ticket` queue, or the `tier:N` / no-tier subset they asked for) — in `scripts/next-issue`
+queue, or the `tier:N` / no-tier subset they asked for) — in queue
 order (oldest first within equal rank), **skipping
 every issue labelled `working`** or carrying a live claim, plus deliberate non-divergence records,
-blocked tickets, and items whose
-current evidence makes them deep (relabel the latter through this workflow). Never start a dependent
+and
+blocked tickets. Never start a dependent
 ticket before its prerequisite merge is verified. For a single-ticket request, report that issue
 number and stop. Continue only when the user explicitly requested multiple tickets or queue
 processing; there is no ticket-count cap (see above).
