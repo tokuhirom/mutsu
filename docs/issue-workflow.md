@@ -67,7 +67,7 @@ profiling reveals to be a wrong answer rather than a slow one becomes a `bug`.
 
 ### `ecosystem` — the issue blocks keeping the ecosystem at 100%
 
-A third, **independent** label (not a kind, not a tier): put `ecosystem` *in addition to* the
+An **independent** label (not a kind, not a tier): put `ecosystem` *in addition to* the
 kind/tier labels on an issue **only when it blocks keeping the zef ecosystem at 100%** (user
 decision, 2026-11-22). That means a distribution's own test file in `ecosystem/` **fails, hangs,
 times out (the sweep's 240 s per-file limit, or the test's own time assertion) or is flaky** under
