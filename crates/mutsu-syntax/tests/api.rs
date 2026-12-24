@@ -643,3 +643,34 @@ fn rakudo_parity_23068() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// #23182: an `also is` trait with an argument, `will complain` on a type,
+/// and a reduction with a flip-flop.
+#[test]
+fn rakudo_parity_23182() {
+    const ROWS: &[&str] = &[
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; class C { also is rec(1); }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; class C { also is rec<a>; }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; role C { also is rec(1); }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; grammar C { also is rec(1); }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; module C { also is rec(1); }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; package C { also is rec; }",
+        "multi trait_mod:<is>(Mu:U $c, :$rec!) { }; unit class C; also is rec(1);",
+        "class C { also is hidden; }",
+        "grammar C { also is rw; }",
+        "use experimental :will-complain; class C will complain { 1 } { }",
+        "use experimental :will-complain; grammar C will complain { 1 } { }",
+        "[ff] 1, 2;",
+        "[\\fff] 1, 2;",
+        "[Rff^] 1, 2;",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}

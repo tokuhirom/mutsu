@@ -773,8 +773,6 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             let is_native = *is_native;
             if *is_grammar {
                 if name_expr.is_some()
-                    || *class_is_rw
-                    || *is_hidden
                     || !hidden_parents.is_empty()
                     || repr.is_some()
                     || has_package_traits(custom_traits)
@@ -804,32 +802,18 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 } else {
                     parents
                 };
-                // An `also is Parent;` lifted out of the body is a
-                // `Statement::Also` leading it, as for a class.
-                let mut header_parents = written.to_vec();
-                let mut also_statements = Vec::new();
-                for parent in body_parents {
-                    if let Some(at) = header_parents.iter().rposition(|p| p == parent) {
-                        header_parents.remove(at);
-                    }
-                    let node = super::routine_source::trait_node(
-                        names,
-                        &also_parent(parent, parent_args),
-                    )?;
-                    also_statements.push(super::role::also_is_statement(Item::rakuast(Box::new(
-                        node,
-                    ))));
-                }
+                let also =
+                    super::also_statements::parts(names, body, written, body_parents, parent_args)?;
                 let traits = header_trait_values(
                     names,
                     body,
                     &HeaderFields {
-                        parents: &header_parents,
+                        parents: &also.header_parents,
                         does_parents,
                         hidden_parents,
-                        is_rw: false,
-                        is_hidden: false,
-                        custom_traits: &[],
+                        is_rw: *class_is_rw && !super::also_statements::says(body, "rw"),
+                        is_hidden: *is_hidden,
+                        custom_traits,
                     },
                 )?;
                 if !traits.is_empty() {
@@ -841,7 +825,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 let grammar_body = super::implicit_signature::pkg(names, None, &unhoist(body))?;
                 fields.push(node_field(
                     Some("body"),
-                    super::role::with_leading_statements(grammar_body, also_statements),
+                    super::role::with_leading_statements(grammar_body, also.statements),
                 ));
                 let grammar = RakuAstNode {
                     origin: Default::default(),
@@ -905,27 +889,16 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 fields.push(leaf_field(Some("repr"), Item::str(r.clone())));
             }
             // `also is P;` in the body is a `Statement::Also`, not a trait.
-            let mut header_parents = parents.clone();
-            let mut also_statements = Vec::new();
-            for parent in body_parents {
-                if let Some(at) = header_parents.iter().rposition(|p| p == parent) {
-                    header_parents.remove(at);
-                }
-                let node =
-                    super::routine_source::trait_node(names, &also_parent(parent, parent_args))?;
-                also_statements.push(super::role::also_is_statement(Item::rakuast(Box::new(
-                    node,
-                ))));
-            }
-            also_statements.extend(super::also_rw::statement(marks.rw_also));
+            let also =
+                super::also_statements::parts(names, body, parents, body_parents, parent_args)?;
             let traits = header_trait_values(
                 names,
                 body,
                 &HeaderFields {
-                    parents: &header_parents,
+                    parents: &also.header_parents,
                     does_parents,
                     hidden_parents,
-                    is_rw: *class_is_rw && !marks.rw_also,
+                    is_rw: *class_is_rw && !super::also_statements::says(body, "rw"),
                     is_hidden: *is_hidden,
                     custom_traits,
                 },
@@ -940,7 +913,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             let class_body = super::implicit_signature::pkg(names, Some(*name), &unhoisted)?;
             fields.push(node_field(
                 Some("body"),
-                super::role::with_leading_statements(class_body, also_statements),
+                super::role::with_leading_statements(class_body, also.statements),
             ));
             let class = RakuAstNode {
                 origin: Default::default(),
@@ -1107,7 +1080,13 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 Some("name"),
                 name_from_identifier(&name.resolve()),
             ));
-            fields.push(node_field(Some("body"), block_node(names, &unhoist(body))?));
+            fields.push(node_field(
+                Some("body"),
+                super::role::with_leading_statements(
+                    block_node(names, &unhoist(body))?,
+                    super::also_statements::recorded(names, body)?,
+                ),
+            ));
             let mut node = RakuAstNode {
                 origin: Default::default(),
                 class,
@@ -2170,12 +2149,16 @@ pub(super) fn package_header_fields(
     fields
 }
 
+/// Whether a `custom_traits` entry is one the source wrote as a trait.
+// Cost: O(|name|).
+fn names_written_trait(name: &str) -> bool {
+    decl_traits::is_class_trait(name) || crate::ast::will_complain::is_entry(name)
+}
+
 /// Whether a package declaration's `custom_traits` hold anything but the
 /// traits the node expresses itself.
 pub(super) fn has_package_traits(custom_traits: &[(String, Option<Expr>)]) -> bool {
-    custom_traits
-        .iter()
-        .any(|(t, _)| !decl_traits::is_class_trait(t))
+    custom_traits.iter().any(|(t, _)| !names_written_trait(t))
 }
 
 /// The `expression` of a `Statement::Expression` node.
@@ -4280,23 +4263,6 @@ fn without_composed_header<'a>(body: &'a [Stmt], does_parents: &[String]) -> &'a
     &body[header..]
 }
 
-/// The `is` clause an `also is Parent;` statement of a class or grammar body
-/// stands for.
-// Cost: O(p), p = parents with arguments.
-fn also_parent(
-    parent: &str,
-    parent_args: &[(String, Vec<Expr>)],
-) -> crate::ast::routine_trait::RoutineTrait {
-    crate::ast::routine_trait::RoutineTrait::Parent {
-        kind: crate::ast::routine_trait::ParentKind::Is,
-        name: parent.to_string(),
-        args: parent_args
-            .iter()
-            .find(|(name, _)| name == parent)
-            .map(|(_, args)| args.clone()),
-    }
-}
-
 /// What the parser folded a class or grammar header into, to check against the
 /// record of what was written.
 struct HeaderFields<'a> {
@@ -4327,7 +4293,7 @@ fn header_trait_values(
             || fields
                 .custom_traits
                 .iter()
-                .any(|(name, _)| decl_traits::is_class_trait(name)))
+                .any(|(name, _)| names_written_trait(name)))
     {
         return Err(unsupported("class traits without a written-trait record"));
     }

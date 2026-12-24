@@ -24,7 +24,8 @@ pub mod token_heredoc;
 pub use attr_checks::{
     nested_type_names, null_regex_error, push_also_is_parent, reject_no_self_in_attr_where,
     reject_no_self_in_subs, reject_no_twigil_attr_at_body_level, stmt_also_is, stmt_also_is_parent,
-    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw,
+    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also,
+    written_also_traits,
 };
 
 // Shared token / braced-body helpers used across submodules.

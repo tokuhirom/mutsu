@@ -479,7 +479,6 @@ fn stmt_list_inner(
                     class_is_rw,
                     is_hidden,
                     implicit_grammar_parent,
-                    marks,
                     custom_traits,
                     parent_args,
                     ..
@@ -498,10 +497,10 @@ fn stmt_list_inner(
                     // so this also holds for `unit grammar G does R;` (whose
                     // `parents` already carries the role) and does NOT fire for an
                     // explicit `unit grammar G is Grammar;`.
+                    let also = class::written_also_traits(&tail_stmts);
                     tail_stmts.retain(|stmt| {
                         if class::stmt_is_also_is_rw(stmt) {
                             *class_is_rw = true;
-                            marks.rw_also = true;
                             false
                         } else if class::stmt_is_also_is_hidden(stmt) {
                             *is_hidden = true;
@@ -540,6 +539,7 @@ fn stmt_list_inner(
                     // it kept one, still leads the body.
                     tail_stmts.splice(0..0, std::mem::take(body));
                     *body = tail_stmts;
+                    crate::ast::routine_trait::append(body, also);
                 }
                 Stmt::RoleDecl {
                     body,
@@ -552,6 +552,10 @@ fn stmt_list_inner(
                     // as for the block form; left in, they run as a runtime
                     // "two terms in a row".
                     let mut also_parents = Vec::new();
+                    crate::ast::routine_trait::append(
+                        body,
+                        class::written_also_traits(&tail_stmts),
+                    );
                     tail_stmts.retain(|stmt| {
                         if class::stmt_is_also_is_rw(stmt) {
                             *is_rw = true;
