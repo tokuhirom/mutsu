@@ -28,4 +28,4 @@ is %kind<X::AdHoc>, 'RakuAST::Declaration::ResolvedConstant', 'exception class n
 is %kind<Metamodel::ClassHOW>, 'RakuAST::Declaration::ResolvedConstant', 'aliased metamodel name';
 is %kind<Int>, 'RakuAST::Declaration::External::Constant', 'single-part name is external';
 is %value<RakuAST::Lookup>, 'RakuAST::Lookup', 'its compile-time value is the type object';
-is %value<Metamodel::ClassHOW>, 'Perl6::Metamodel::ClassHOW', 'an alias answers the real class';
+is %value<Metamodel::ClassHOW>, 'Metamodel::ClassHOW', 'an alias answers the real class';

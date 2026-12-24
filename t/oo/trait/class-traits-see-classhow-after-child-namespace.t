@@ -11,6 +11,6 @@ use lib 't/lib';
 use ChildNsProbe::Util :answer;
 use ChildNsProbe;
 
-is ChildNsProbe.new.seen.join(','), 'Perl6::Metamodel::ClassHOW',
+is ChildNsProbe.new.seen.join(','), 'Metamodel::ClassHOW',
     'a method trait sees ClassHOW after a child module made the namespace';
 is ChildNsProbe.new.write, 'written', 'the class is usable';

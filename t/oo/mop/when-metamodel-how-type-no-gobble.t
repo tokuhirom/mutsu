@@ -32,10 +32,8 @@ given Foo.HOW {
 }
 is $branch, 'default', 'when Metamodel::GrammarHOW does not match a class HOW';
 
-# The fully-qualified `Perl6::Metamodel::ClassHOW` spelling is NOT
-# pre-declared for this check in rakudo either (verified: it gobbles the
-# block there too), so this stays scoped to the bare `Metamodel::*` spelling
-# rather than diverging from the reference by accepting more than rakudo does.
+# `Perl6::Metamodel::ClassHOW`, the name rakudo reported up to 2026.11, was
+# never a term there, before or after: it gobbles the block.
 throws-like
     'class QuxHOWTest { }; given QuxHOWTest.HOW { when Perl6::Metamodel::ClassHOW { 1 }; default { 1 } }',
     X::Comp::Group,

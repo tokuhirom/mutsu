@@ -22,7 +22,7 @@ use SameNamedInnerEnums;
 is SniGender::SniGender(1), 'sni-masculine', 'an imported module publishes its packages';
 is SniCount::SniCount(2), 'sni-two', 'every one of them';
 is SniGender::SniGender::sni-masculine, 'sni-masculine', 'a value is reachable through it';
-is SniGender::SniGender.HOW.^name, 'Perl6::Metamodel::EnumHOW', 'and so is the enum type';
+is SniGender::SniGender.HOW.^name, 'Metamodel::EnumHOW', 'and so is the enum type';
 
 class SniHolder { has SniGender::SniGender $.g }
 is SniHolder.new(g => SniGender::SniGender(0)).g, 'sni-neuter',

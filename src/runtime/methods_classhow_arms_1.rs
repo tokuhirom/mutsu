@@ -349,7 +349,7 @@ impl Interpreter {
             let how_is_class_like = matches!(
                 how.view(),
                 ValueView::Instance { class_name, .. }
-                    if crate::sym_in!(class_name, "Perl6::Metamodel::ClassHOW" | "Perl6::Metamodel::GrammarHOW")
+                    if crate::sym_in!(class_name, "Metamodel::ClassHOW" | "Metamodel::GrammarHOW")
             );
             if !how_is_class_like {
                 let name = self.mop_receiver_owner(&args[0]);

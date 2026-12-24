@@ -95,6 +95,9 @@ impl Compiler {
         let saved_terminal = std::mem::replace(&mut self.bind_terminal, true);
         let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
         self.compile_expr(element);
+        if Self::is_outer_entry(element) {
+            self.emit_outer_entry_cell();
+        }
         self.scalar_bind_autovivify = saved_autovivify;
         self.bind_terminal = saved_terminal;
         self.raw_list_elem_terminal = saved_raw_list_elem;
@@ -129,7 +132,7 @@ impl Compiler {
     /// deferred token of a missing element, then let
     /// `OpCode::ForElementSource` make the loop's list of what was read.
     // Cost: O(n), n = nodes of `iterable`.
-    fn compile_element_loop_source(&mut self, iterable: &Expr) {
+    pub(super) fn compile_element_loop_source(&mut self, iterable: &Expr) {
         self.compile_element_reference(iterable);
         let name = self
             .interpolation_part_name(iterable)
@@ -521,6 +524,12 @@ impl Compiler {
                 raw_list_elem: true,
             });
             self.emit_slice_fatalize(None);
+        } else if param.is_none()
+            && params.is_empty()
+            && let Some(source) = self.symbolic_container_source(iterable)
+        {
+            // `for $::($n) { $_ = 5 }`: the variable the name spells.
+            self.compile_choice_operand(&source, true);
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }

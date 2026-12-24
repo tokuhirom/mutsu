@@ -38,7 +38,7 @@ is $counted.pick(1) ~ $counted.pick('a'), 'intstr', 'so do its multi candidates'
 is $counted.reveal, 'private', 'and its private method';
 ok $counted ~~ Plain, 'and the role it does';
 is Counted.^candidates[0].HOW.^name, 'LoggingRoleHOW', "the declaration's HOW is the declarator's";
-is Counted.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', 'the group keeps the core one';
+is Counted.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', 'the group keeps the core one';
 
 logged-role Boxed[::T] { method of-type { T.^name } }
 logged-role Boxed[::T, ::U] { method of-type { T.^name ~ U.^name } }

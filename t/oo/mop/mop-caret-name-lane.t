@@ -31,7 +31,7 @@ class D { }
 D.^set_name("Renamed");
 is D.new.^name, 'Renamed', 'set_name is visible through .^name';
 
-is Metamodel::ClassHOW.new.^name, 'Perl6::Metamodel::ClassHOW', 'a metaclass instance';
+is Metamodel::ClassHOW.new.^name, 'Metamodel::ClassHOW', 'a metaclass instance';
 
 class E is Exception { }
 is E.new.^name, 'E', 'a subclass of a core class';

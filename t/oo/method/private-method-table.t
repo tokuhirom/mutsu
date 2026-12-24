@@ -4,7 +4,7 @@ plan 10;
 
 # #8836: `.^private_method_table` was entirely unimplemented
 # ("No such method 'private_method_table' for invocant of type
-# 'Perl6::Metamodel::ClassHOW'"). AttrX::Lazy uses it to verify a lazy
+# 'Metamodel::ClassHOW'"). AttrX::Lazy uses it to verify a lazy
 # attribute's builder method actually exists before installing the
 # accessor.
 
