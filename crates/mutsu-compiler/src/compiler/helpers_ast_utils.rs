@@ -271,6 +271,28 @@ impl Compiler {
     /// immutable value". Used to desugar a ternary lvalue on the LHS of `=` where
     /// one branch may not be assignable.
     pub(super) fn ternary_branch_assign(target: &Expr, value: &Expr) -> Expr {
+        match target.peel_parens() {
+            // Each branch on its own: one of them may not be assignable.
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                return Expr::Ternary {
+                    cond: cond.clone(),
+                    then_expr: Box::new(Self::ternary_branch_assign(then_expr, value)),
+                    else_expr: Box::new(Self::ternary_branch_assign(else_expr, value)),
+                };
+            }
+            Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Nil) => {
+                return Expr::AssignExpr {
+                    name: "Nil".to_string(),
+                    expr: Box::new(value.clone()),
+                    is_bind: false,
+                };
+            }
+            _ => {}
+        }
         Self::assign_expr_for_lvalue(target, value).unwrap_or_else(|| {
             Expr::desugar_block(vec![
                 Stmt::Expr(target.clone()),
@@ -661,6 +683,7 @@ impl Compiler {
         // `require_stubs`): both are compile-time declarations of the scope.
         self.hoist_require_stubs(stmts);
         self.note_predeclared_vars(stmts);
+        self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
         if self.unit_subs_prehoisted && !lexical_hoist {
@@ -862,6 +885,7 @@ impl Compiler {
     /// still performs the actual (re-)initialization.
     pub(super) fn hoist_typed_var_decls(&mut self, stmts: &[Stmt]) {
         self.note_predeclared_vars(stmts);
+        self.share_later_decls(stmts);
         self.hoist_pending_dynamic_decls(stmts);
         // Pre-register each declaration with the constraint its own compile
         // will persist, `use variables :D/:U`'s implicit smiley included: the

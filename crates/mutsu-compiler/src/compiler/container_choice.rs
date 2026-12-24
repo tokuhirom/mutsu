@@ -120,6 +120,59 @@ fn is_element(expr: &Expr) -> bool {
     matches!(expr, Expr::Index { .. })
 }
 
+/// `a ^^ b ^^ c` as the conditional that names the operand it answers, or
+/// `None` for another expression, or one whose operands cannot be read twice.
+// Cost: O(n * 2^a), n = size of the operands, a = operands (at most 4).
+pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
+    fn operands<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+        if let Expr::Binary {
+            left,
+            op: TokenKind::XorXor,
+            right,
+            ..
+        } = expr
+        {
+            operands(left, out);
+            out.push(right);
+        } else {
+            out.push(expr);
+        }
+    }
+    // The one true operand, `Nil` when there are two, the last when there is
+    // none.
+    fn pick(rest: &[&Expr], found: Option<&Expr>) -> Expr {
+        let (test, rest) = (rest[0], &rest[1..]);
+        let (then_expr, else_expr) = match (rest.is_empty(), found) {
+            (true, Some(found)) => (Expr::Literal(Literal::NIL), found.clone()),
+            (true, None) => return test.clone(),
+            (false, Some(_)) => (Expr::Literal(Literal::NIL), pick(rest, found)),
+            (false, None) => (pick(rest, Some(test)), pick(rest, None)),
+        };
+        Expr::Ternary {
+            cond: Box::new(test.clone()),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
+        }
+    }
+    let expr = expr.peel_parens();
+    if !matches!(
+        expr,
+        Expr::Binary {
+            op: TokenKind::XorXor,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let mut row = Vec::new();
+    operands(expr, &mut row);
+    (row.len() <= 4
+        && row
+            .iter()
+            .all(|operand| Compiler::choice_reads_twice(operand)))
+    .then(|| pick(&row, None))
+}
+
 impl Compiler {
     /// Run `compile` as an expression of its own: what is asked of the bind
     /// source or the argument around it is not asked of `compile`'s operands.
@@ -153,6 +206,9 @@ impl Compiler {
     /// symbolic name.
     // Cost: O(a), a = arms of the conditional.
     pub(super) fn is_container_choice(&self, expr: &Expr) -> bool {
+        if let Some(conditional) = xor_as_conditional(expr) {
+            return self.is_container_choice(&conditional);
+        }
         let Some(choice) = Choice::of(expr) else {
             return false;
         };
@@ -213,7 +269,8 @@ impl Compiler {
         if !self.is_container_choice(expr) {
             return false;
         }
-        match Choice::of(expr) {
+        let conditional = xor_as_conditional(expr);
+        match Choice::of(conditional.as_ref().unwrap_or(expr)) {
             Some(Choice::Ternary {
                 cond,
                 then_expr,
