@@ -3,7 +3,7 @@ use Test;
 # A `&name` parameter over an imported sub, the names of packages, and `temp` on
 # package variables (#23665).
 
-plan 26;
+plan 31;
 
 use lib "t/lib";
 use ShowExporter;
@@ -66,4 +66,18 @@ is EVAL(q[my role O4::M { }; O4.^name]), 'O4', 'and a my role';
     our @list = 1, 2;
     { temp @list = 3 }
     is-deeply @list, [1, 2], 'temp on an our array';
+}
+
+# --- a package block of an EVAL assigns the caller's variables
+{
+    my $got;
+    EVAL q[module P1 { $got = 5 }];
+    is $got, 5, 'a module block in an EVAL assigns a variable of the caller';
+    EVAL q[module P2 { sub foo { 42 }; BEGIN $got = foo() }];
+    is $got, 42, '... also in a BEGIN';
+    my @got;
+    EVAL q[package P3 { { @got = 1, 2 } }];
+    is-deeply @got, [1, 2], '... an array, in a nested block';
+    is EVAL(q[module P4 { our $got = 7; $got = 8 }; $P4::got]), 8, 'its own our variable is its own';
+    is $got, 42, '... and not the variable of the caller';
 }
