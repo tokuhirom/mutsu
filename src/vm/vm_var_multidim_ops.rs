@@ -101,11 +101,9 @@ impl Interpreter {
 
         // For shaped arrays, check bounds before reading
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
-        let dims = if is_shaped {
-            self.shaped_subscript(&target, &dims)?.unwrap_or(dims)
-        } else {
-            dims
-        };
+        if is_shaped {
+            self.shaped_subscript(&target, &dims)?;
+        }
 
         let target = if is_positional {
             target
@@ -310,7 +308,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
-        let dims = self.shaped_subscript(&target, &dims)?.unwrap_or(dims);
+        self.shaped_subscript(&target, &dims)?;
         let assoc_scalar_slice = assoc_multislice(is_positional)
             && dims.len() >= 2
             && walks_associative(&target)

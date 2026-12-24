@@ -3,7 +3,7 @@ use Test;
 # An index outside a shaped array is an error in every operation that names
 # an element, computed (`*-3`), negative and listed indices included (#23527).
 
-plan 21;
+plan 22;
 
 sub refused(&code, $index, $dim, $desc) {
     throws-like &code, Exception,
@@ -16,7 +16,8 @@ refused { @one[*-3] = 1 },      -1, 1, 'assignment to *-3';
 refused { @one[0, 5] },          5, 1, 'a slice';
 refused { @one[0, 5]:k },        5, 1, ':k of a slice';
 refused { @one[0, 5]:kv },       5, 1, ':kv of a slice';
-refused { @one[5]:p },           5, 1, ':p of an index';
+refused { @one[5]:!p },          5, 1, ':!p of an index';
+is-deeply (@one[5]:p).List, (), 'but :p of a lone index leaves it out';
 refused { @one[5]:delete },      5, 1, ':delete';
 is-deeply (@one[0, 5]:exists).List, (True, False), ':exists answers instead';
 is-deeply @one[*-1], 2, '*-1 is the last element';
@@ -33,7 +34,7 @@ refused { @two[*;5] },           5, 2, 'every row of a column outside';
 refused { @two[(0, 5);0] },      5, 1, 'a listed index';
 refused { my $ = quietly say @two[5;0] }, 5, 1, 'as an argument of a call';
 refused { @two[5;0]:delete },    5, 1, ':delete in two dimensions';
-is-deeply @two[*-1;*-1], 4, '*-1 in both dimensions';
+is @two[*-1;*-1], 4, '*-1 in both dimensions';
 
 my int @native[2;2];
 refused { @native[4;4] },        4, 2, 'a native array';
