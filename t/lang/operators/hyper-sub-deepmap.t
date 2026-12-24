@@ -4,7 +4,7 @@ use Test;
 # so it descends into nested Iterables down to the leaves (deepmap), unlike a
 # nodal method hyper such as `>>.elems`.
 
-plan 13;
+plan 14;
 
 # Descend into sublists and apply the block per leaf.
 is-deeply (<a b>, <c d e>)».&{ .elems }, ((1, 1), (1, 1, 1)),
@@ -50,8 +50,13 @@ is-deeply @b».&{ .elems }, ((1, 1), (1, 1, 1)),
 is-deeply @b».+&elems, ((2,), (3,)),
     'nodal-builtin >>.+&elems is node-level and single-candidate';
 
-# A user sub named after a nodal built-in (`sub elems`) is treated as nodal too,
-# mirroring `sub elems is nodal` in roast/S03-metaops/hyper.t: stays at the node
-# level. (A plain non-nodal-named sub keeps descending — see the `twice` case.)
-sub elems($thing) { $thing.elems }
-is-deeply @b».&elems, (2, 3), 'nodal-named user sub stays at node level';
+# Nodality is the trait, not the name: a user sub `elems` descends unless it is
+# declared `is nodal`. (In a block: the sub is visible in its whole scope.)
+{
+    sub elems($thing) { $thing.elems }
+    is-deeply @b».&elems, ((1, 1), (1, 1, 1)), 'a user sub named like a nodal built-in descends';
+}
+{
+    sub elems($thing) is nodal { $thing.elems }
+    is-deeply @b».&elems, (2, 3), 'a user sub declared nodal stays at node level';
+}
