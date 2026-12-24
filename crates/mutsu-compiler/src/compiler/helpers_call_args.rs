@@ -493,7 +493,12 @@ impl Compiler {
     /// one is. Every call-argument-escaping check must unwrap through this
     /// (not just re-match `Expr::Binary { op: FatArrow, .. }` locally) so the
     /// function-call and method-call compile paths cannot drift apart again.
-    pub(super) fn unwrap_named_arg_value(arg: &Expr) -> &Expr {
+    // Cost: O(p), p = the parentheses around the pair.
+    pub(super) fn unwrap_named_arg_value(mut arg: &Expr) -> &Expr {
+        // `Map.new((a => { $x }))`: a pair handed over as data.
+        while let Expr::Grouped(inner) | Expr::PositionalPair(inner) = arg {
+            arg = inner;
+        }
         match arg {
             Expr::Binary {
                 op: TokenKind::FatArrow,
