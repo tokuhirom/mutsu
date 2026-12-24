@@ -91,7 +91,7 @@ pub(super) fn comma_after_statement(consumed: &str, rest: &str) -> Option<PError
             rest,
         ));
     }
-    (consumed.ends_with('}') && CONTROL.iter().any(|word| starts_with(word)))
+    (consumed.ends_with('}') && CONTROL.iter().any(starts_with))
         .then(|| missing_block_separator(rest))
 }
 

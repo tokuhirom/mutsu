@@ -371,8 +371,8 @@ fn stmt_list_inner(
         let separators = r;
         let r = consume_semicolons(r);
         trace::empty_statements(separators, r, open_terminator);
-        if r.starts_with(',') {
-            return Err(PError::infix_in_term_position(",", &r[1..]));
+        if let Some(after) = r.strip_prefix(',') {
+            return Err(PError::infix_in_term_position(",", after));
         }
         // A `.AST` parse keeps each `;` that ends no statement (`Statement::Empty`);
         // an executing parse has no statement to build for it.
