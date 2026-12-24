@@ -31,7 +31,7 @@ pub(crate) fn is_bound_positional_store_target(holder: &Value) -> bool {
             crate::value::SeqView::List | crate::value::SeqView::ItemList
         ),
         ValueView::Instance { class_name, .. } => {
-            crate::runtime::utils::is_blob_like_class(class_name.as_str())
+            crate::value::buf_class_names::is_buf_or_blob_class(class_name.as_str())
         }
         _ => holder.is_range(),
     }
@@ -99,6 +99,11 @@ impl Interpreter {
         rhs: &Value,
     ) -> Result<(), RuntimeError> {
         let target = holder.deref_container();
+        if let ValueView::Instance { class_name, .. } = target.view()
+            && !crate::runtime::utils::is_blob_like_class(class_name.as_str())
+        {
+            return self.buf_store(&target, rhs);
+        }
         self.reify_unread_lists(&target)?;
         if !matches!(
             target.view(),
