@@ -457,6 +457,20 @@ pub enum SmartMatchLhs {
     },
 }
 
+/// What a `for` loop does when its source evaluates to a `Failure`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum FailedSource {
+    /// The source is a container or an itemized value (`for $x`,
+    /// `for $(f())`): the Failure is its one item.
+    IsItem,
+    /// The source is an element or a symbolic name (`for @a[$i]`): one that
+    /// holds a Failure is its item, one that is missing throws.
+    ThrowsIfMissing,
+    /// The source is a plain value (`for f()`): iterating the Failure throws.
+    Throws,
+}
+
 /// Payload of `OpCode::ForLoop`, boxed to keep `size_of::<OpCode>()` small.
 /// This is by far the widest instruction (it used to carry three `Vec<String>`s
 /// plus two `Option<String>`s inline, padding EVERY opcode in every
@@ -684,6 +698,8 @@ pub struct ForLoopSpec {
     /// a `for @a` over a real array skips promoting every element to a
     /// `ContainerRef` cell (#14495).
     pub topic_alias_unobservable: bool,
+    /// What a `Failure` in place of the source does.
+    pub failed_source: FailedSource,
 }
 
 impl ForLoopSpec {
@@ -751,15 +767,6 @@ pub struct CompiledMethodDecl {
     /// (`compile_method_def_in_place_with_dist`). D3-8a only *populates*
     /// this field; nothing reads it yet (that is D3-8b/c's cutover).
     pub compiled_routine_key: Option<Symbol>,
-    /// ADR-0019 D3-9: whether this method's body reads a bare `@_` outside
-    /// its nested blocks (`method_signature_shared::reads_own_bare_args`),
-    /// precomputed once here instead of re-scanning `body` at every
-    /// registration, including one declared inside a loop. Only meaningful
-    /// together with an empty `param_defs` (an explicit signature, even
-    /// `()`, opts out) — callers already gate on that themselves, mirroring
-    /// `apply_auto_positional_slurpy`'s own `original_param_defs_is_empty`
-    /// guard.
-    pub uses_bare_positional_args: bool,
     /// For a method the parser hoisted out of a nested block of the package
     /// body (`class C { do { method m { } } }`), the per-body index its
     /// in-block `Stmt::NestedMethodCapture` marker files the block's lexical
@@ -800,7 +807,6 @@ impl CompiledMethodDecl {
         else {
             unreachable!("CompiledMethodDecl::from_stmt called on a non-MethodDecl statement");
         };
-        let uses_bare_positional_args = crate::method_signature_shared::reads_own_bare_args(body);
         CompiledMethodDecl {
             value_prototype: *value_prototype,
             name: *name,
@@ -823,7 +829,6 @@ impl CompiledMethodDecl {
             export_tags: export_tags.clone(),
             is_hidden_from_backtrace: *is_hidden_from_backtrace,
             compiled_routine_key: None,
-            uses_bare_positional_args,
             nested_capture_index: *nested_capture_index,
         }
     }
@@ -7054,7 +7059,8 @@ pub struct CompiledClassDeclPlan {
     /// outer lexicals from class-body statics and lexicals declared later.
     pub method_outer_lexical_slots: Vec<(Symbol, u32)>,
     /// The declaring frame's local slots a class-body `:=` declaration binds
-    /// (`class C { my $w := $z }`, `my \x := $z`), a subset of
+    /// (`class C { my $w := $z }`, `my \x := $z`) or an attribute's
+    /// declaration expressions read (`has $.n = $z`), a subset of
     /// `method_outer_lexical_slots`. Registration boxes each into a shared
     /// cell before the body runs, so the body-scoped name aliases the outer
     /// variable's container instead of a snapshot of its value (#10682).
@@ -7208,6 +7214,21 @@ pub fn class_body_plan(body: &[Stmt]) -> Vec<ClassBodyOp> {
             classify_class_body_stmt(stmt, decl_line)
         })
         .collect()
+}
+
+impl CompiledClassDeclPlan {
+    /// Have registration box the declaring frame's slots named in `names`
+    /// too. A `my` of the frame is boxed where it is declared, a parameter
+    /// only here: `sub f($a) { class { has $.n = $a } }` constructs the class
+    /// after `f` has returned.
+    // Cost: O(n * s), n = `names`, s = the frame's lexical slots.
+    pub fn box_outer_slots(&mut self, names: &[Symbol]) {
+        for (name, slot) in &self.method_outer_lexical_slots {
+            if names.contains(name) && !self.body_bind_source_slots.contains(slot) {
+                self.body_bind_source_slots.push(*slot);
+            }
+        }
+    }
 }
 
 /// The outer-lexical slots a type body's `:=` declarations bind: for each
@@ -14193,6 +14214,11 @@ impl CompiledCode {
         for sym in &self.forced_free_var_writes {
             free.insert(*sym);
             free_writes.insert(*sym);
+            // An element store or a `.push` after `{ my @l }` was taken above
+            // for one of the block's own container.
+            if sym.with_str(|s| s.starts_with(['@', '%'])) {
+                free_container_writes.insert(*sym);
+            }
         }
         for sym in &self.atomic_target_syms {
             if sym.with_str(|s| own.contains(s)) {

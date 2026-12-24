@@ -181,6 +181,12 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                     (30u8, name, introspected).hash(&mut hasher);
                     return Some(hasher.finish());
                 }
+                if crate::value::buf_class_names::is_blob_like_class(name)
+                    && let Some(bytes) = crate::value::value_buf::buf_raw_bytes(&attributes)
+                {
+                    (32u8, name, bytes).hash(&mut hasher);
+                    return Some(hasher.finish());
+                }
                 if attributes.contains_key("__mutsu_version_value") {
                     (31u8, name).hash(&mut hasher);
                     crate::value::which_key::value_which_key(value).hash(&mut hasher);

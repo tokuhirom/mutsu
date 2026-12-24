@@ -374,3 +374,9 @@ impl BindingDesc {
         }
     }
 }
+
+/// Whether the local `name` is the hidden slot of a `for` loop's parameter.
+// Cost: O(1).
+pub fn is_hidden_for_param(name: &str) -> bool {
+    name.starts_with("__mutsu_for_param_") || name.starts_with("__mutsu_for_mparam_")
+}

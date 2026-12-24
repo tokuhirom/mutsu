@@ -284,7 +284,10 @@ impl Interpreter {
             };
             pairs.push(Value::value_pair(key, held.clone()));
         }
-        let built = crate::runtime::utils::build_hash_from_items(pairs)?;
+        let built =
+            crate::runtime::utils::build_hash_from_items_with_key_coercion(pairs, None, |key| {
+                Ok((crate::runtime::utils::value_which_key(key), true))
+            })?;
         Ok(crate::runtime::utils::into_object_hash(built, key_type))
     }
 

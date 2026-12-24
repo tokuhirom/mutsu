@@ -930,83 +930,69 @@ pub fn build_custom_compound_assign_expr(
     op_name: String,
     rhs: Expr,
 ) -> Result<Expr, PError> {
-    let lhs = match lhs {
-        Expr::Grouped(inner) => *inner,
-        other => other,
+    assign_combined(lhs, &|current| {
+        let left = match current {
+            list @ Expr::ArrayLiteral(_) => list,
+            current => super::op::autoviv_routine_compound_lhs(current, &op_name),
+        };
+        Expr::InfixFunc {
+            left: Box::new(left),
+            name: op_name.clone(),
+            right: vec![rhs.clone()],
+            modifier: None,
+        }
+    })
+}
+
+/// `lhs = combine(lhs)`, in each arm of a conditional (`($c ?? $a !! $b) [+]= 4`).
+// Cost: O(n), n = size of the target, plus `combine` for each arm.
+fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    let mut pending = vec![&mut lhs];
+    while let Some(target) = pending.pop() {
+        while let Expr::Grouped(inner) = target {
+            *target = std::mem::replace(inner.as_mut(), Expr::Whatever);
+        }
+        if let Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } = target
+        {
+            pending.extend([then_expr.as_mut(), else_expr.as_mut()]);
+            continue;
+        }
+        let place = std::mem::replace(target, Expr::Whatever);
+        *target = assign_combined_place(place, combine)?;
+    }
+    Ok(lhs)
+}
+
+/// `lhs = combine(lhs)`: the current value of the target, combined, and stored
+/// back through the target's own form of assignment.
+// Cost: O(n), n = size of the target, plus `combine`.
+fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    let assign = |name: String, target: Expr| Expr::AssignExpr {
+        name,
+        expr: Box::new(combine(target)),
+        is_bind: false,
     };
     Ok(match lhs {
-        Expr::Var(name) => Expr::AssignExpr {
-            name: name.clone(),
-            expr: Box::new(Expr::InfixFunc {
-                left: Box::new(super::op::autoviv_routine_compound_lhs(
-                    Expr::Var(name),
-                    &op_name,
-                )),
-                name: op_name,
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
-        Expr::ArrayVar(name) => Expr::AssignExpr {
-            name: format!("@{}", name),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::ArrayVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
-        Expr::HashVar(name) => Expr::AssignExpr {
-            name: format!("%{}", name),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::HashVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
+        Expr::Var(name) => assign(name.clone(), Expr::Var(name)),
+        Expr::ArrayVar(name) => assign(format!("@{name}"), Expr::ArrayVar(name)),
+        Expr::HashVar(name) => assign(format!("%{name}"), Expr::HashVar(name)),
+        // `(&f o= &g)` (#22962).
+        Expr::CodeVar(name) => assign(format!("&{name}"), Expr::CodeVar(name)),
         Expr::SymbolicDeref { sigil, expr } => Expr::SymbolicDerefAssign {
             sigil: sigil.clone(),
             expr: expr.clone(),
-            value: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::SymbolicDeref { sigil, expr }),
-                right: vec![rhs],
-                modifier: None,
-            }),
-        },
-        // `(&f o= &g)` (#22962).
-        Expr::CodeVar(name) => Expr::AssignExpr {
-            name: format!("&{name}"),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::CodeVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
+            value: Box::new(combine(Expr::SymbolicDeref { sigil, expr })),
         },
         Expr::Index {
             target,
             index,
             is_positional,
             ..
-        } => {
-            return Ok(compound_index_assign_expr(
-                *target,
-                *index,
-                is_positional,
-                |lhs_expr| Expr::InfixFunc {
-                    left: Box::new(super::op::autoviv_routine_compound_lhs(lhs_expr, &op_name)),
-                    name: op_name,
-                    right: vec![rhs],
-                    modifier: None,
-                },
-            ));
-        }
+        } => compound_index_assign_expr(*target, *index, is_positional, combine),
         // `$tmp.weekday mod= 7`: an rw accessor read, combined, and written
         // back, as `build_compound_assign_expr` does for the operators that have
         // a `CompoundAssignOp`.
@@ -1018,39 +1004,36 @@ pub fn build_custom_compound_assign_expr(
             ..
         } if name != crate::sym!("AT-POS") => {
             let target_var_name = crate::parser::method_lvalue_target_name(&target);
-            let current_value = Expr::MethodCall {
+            let value = combine(Expr::MethodCall {
                 target: target.clone(),
                 name,
                 args: args.clone(),
                 modifier: None,
                 quoted: false,
                 sugar: false,
-            };
-            let assigned_value = Expr::InfixFunc {
-                left: Box::new(super::op::autoviv_routine_compound_lhs(
-                    current_value,
-                    &op_name,
-                )),
-                name: op_name,
-                right: vec![rhs],
-                modifier: None,
-            };
+            });
             method_lvalue_roundtrip_assign_expr(
                 *target,
                 target_var_name,
                 name.resolve(),
                 args,
-                assigned_value,
+                value,
             )
+        }
+        // `f() [+]= 4`: written through the container an rw routine returns.
+        Expr::Call { name, args, .. }
+            if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) =>
+        {
+            let value = combine(Expr::Call {
+                name,
+                args: args.clone(),
+                listop: false,
+            });
+            crate::rakuast::named_sub_lvalue_assign_expr(name.resolve(), args, value)
         }
         // `($a, $b) mod= 1` assigns the one result to the list: `$a` takes it.
         Expr::ArrayLiteral(items) => {
-            let value = Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::ArrayLiteral(items.clone())),
-                right: vec![rhs],
-                modifier: None,
-            };
+            let value = combine(Expr::ArrayLiteral(items.clone()));
             crate::rakuast::callable_lvalue_assign_expr(
                 Expr::ArrayLiteral(items),
                 Vec::new(),
@@ -1139,6 +1122,15 @@ pub fn build_meta_assign_expr(
             left: Box::new(lhs),
             right: Box::new(rhs),
         },
+        // `$a.x [R-]= 4`, `$::($n) [foo]= 4`: the target combined with the source.
+        lhs if op != "=" => {
+            return assign_combined(lhs, &|current| Expr::MetaOp {
+                meta: meta.clone(),
+                op: op.clone(),
+                left: Box::new(current),
+                right: Box::new(rhs.clone()),
+            });
+        }
         _ => return Err(PError::expected("assignment expression")),
     })
 }

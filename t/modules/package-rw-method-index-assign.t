@@ -27,9 +27,11 @@ is-deeply %result, { a => { b => 1, c => 2 } },
     "package rw accessor updates the copied hash";
 
 my %array-original = a => [1];
-my %array-result = add-copy(%array-original, ["a"], 1, 2);
 
+# `{1}` on the array the path leads to is an associative store, which an array
+# does not take.
+throws-like { add-copy(%array-original, ["a"], 1, 2) }, Exception,
+    message => /'does not support associative indexing'/,
+    "package rw accessor refuses a key on an array";
 is-deeply %array-original, { a => [1] },
     "package rw accessor does not mutate the original array";
-is-deeply %array-result, { a => [1, 2] },
-    "package rw accessor updates the copied array";

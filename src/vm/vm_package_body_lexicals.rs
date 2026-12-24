@@ -267,7 +267,8 @@ impl Interpreter {
     /// Still needed for the `Named` shape only: a package-block lexical lives in
     /// the package store, not in a local slot of the running code, so no
     /// `StorePlace::Slot` ever reaches it (ADR-14632).
-    // Cost: O(f) around `store`, f = |code.routine_scoped_free| (usually 0;
+    // Cost: O(f) around `store`, f = the code's `routine_scoped_free` and
+    // `forced_free_var_syms` (both usually empty;
     // one store lookup, two env overlay probes and, when the store ran
     // against a package lexical, one store write).
     pub(super) fn with_package_lexical_seeded<T>(
@@ -286,7 +287,8 @@ impl Interpreter {
         // package store, so the write was lost.
         let seed = if name.starts_with(['@', '%'])
             && !self.lexicals.package_lexicals.read().is_empty()
-            && code.local_slots_of(sym).is_empty()
+            // A forced capture's slot is a nested block's own `my` (#23556).
+            && (code.local_slots_of(sym).is_empty() || code.forced_free_var_syms.contains(&sym))
             // A package-qualified name the read answers from `our_vars` first.
             && !((crate::qualified::is_package_hash(sym) || crate::qualified::is_package_array(sym))
                 && self.get_our_var(name).is_some())

@@ -708,6 +708,13 @@ impl Interpreter {
                 .attribute_build_overrides
                 .keys()
                 .any(|(owner, _)| owner == cn_resolved);
+        let early_tweaks = super::ctor_early_tweaks::early_tweaks(
+            &self.types.class_mro(cn_resolved),
+            &build_steps,
+            &tweak_steps,
+            &class_attrs,
+            has_build_overrides,
+        );
         let plan = std::sync::Arc::new(super::NativeCtorPlan {
             seed_defaults,
             deferred_seeds,
@@ -743,6 +750,7 @@ impl Interpreter {
             attr_binds,
             build_steps,
             tweak_steps,
+            early_tweaks,
             probe_skeleton,
             user_buildall,
             create_slots,

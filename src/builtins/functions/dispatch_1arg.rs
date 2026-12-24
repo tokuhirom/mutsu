@@ -761,7 +761,13 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
                     Value::seq(sorted)
                 }
-                _ => Value::NIL,
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    let mut sorted = crate::runtime::utils::value_to_list(arg);
+                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    Value::seq(sorted)
+                }
+                // Anything else is the interpreter's: a list of itself.
+                _ => return None,
             }))
         }
         "rotate" => {

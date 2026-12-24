@@ -85,7 +85,7 @@ impl Interpreter {
         // Snapshot it here so the install-by-key guard further down compares
         // against exactly what the compiler computed, not this function's
         // substituted copy.
-        let mut raw_param_defs_for_key_check = effective_param_defs.clone();
+        let raw_param_defs_for_key_check = effective_param_defs.clone();
         // Resolve the ::?CLASS pseudo-type in parameter type
         // constraints to the enclosing class (raku fixes ::?CLASS
         // at compile time to the declaring class), mirroring the
@@ -127,29 +127,6 @@ impl Interpreter {
         // (`method m(Int :$val! is mcp-type<number>)`) is applied here, in
         // the declaring scope, as for a sub's parameters.
         self.check_param_custom_traits(&effective_param_defs)?;
-        // Raku methods never get an implicit `*@_` (unlike subs) -- a
-        // signature-less method body that reads a bare `@_` directly (ADR-
-        // 0019 D3-9's precomputed `uses_bare_positional_args`, so this reads
-        // a bool instead of re-scanning `decl.body`) is rejected instead:
-        // the installed `MethodDef` body below is swapped for the synthetic
-        // die-only body, matching `Compiler::compile_method_body`'s
-        // identical check so the byte-parity match further down still
-        // lines up. Mirror the same implicit-`*@_` insertion onto the
-        // pre-substitution snapshot: it depends only on names/slurpy-ness
-        // (never on `type_constraint` content), so it commutes with the
-        // substitution above and stays byte-identical to what
-        // `compile_method_body` computed.
-        let needs_placeholder_die =
-            crate::method_signature_shared::needs_direct_positional_placeholder_die_from_flag(
-                decl.param_defs.is_empty(),
-                decl.uses_bare_positional_args,
-                &mut effective_param_defs,
-            );
-        crate::method_signature_shared::needs_direct_positional_placeholder_die_from_flag(
-            decl.param_defs.is_empty(),
-            decl.uses_bare_positional_args,
-            &mut raw_param_defs_for_key_check,
-        );
         let effective_params: Vec<String> = effective_param_defs
             .iter()
             .map(|p| p.name.clone())
@@ -222,11 +199,7 @@ impl Interpreter {
             lexical_import_chain: Default::default(),
             params: (effective_params.clone()).into(),
             param_defs: (effective_param_defs.clone()).into(),
-            body: std::sync::Arc::new(if needs_placeholder_die {
-                crate::method_signature_shared::direct_positional_placeholder_die_body()
-            } else {
-                decl.body.clone()
-            }),
+            body: std::sync::Arc::new(decl.body.clone()),
             is_rw: decl.is_rw,
             is_raw: decl.is_raw,
             is_private: decl.is_private,
