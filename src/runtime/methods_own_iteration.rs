@@ -157,7 +157,7 @@ impl Interpreter {
             && self.has_user_method(&class, "list")
     }
 
-    /// The answer of `list`, `minpairs` or `maxpairs` on an instance of a user
+    /// The answer of `minpairs` or `maxpairs` on an instance of a user
     /// quant-hash class that declares its own `pairs`, which these methods are
     /// written on, rather than the elements the instance carries.
     // Cost: O(1) to decline (memoized method probes); else that `pairs` plus
@@ -167,7 +167,7 @@ impl Interpreter {
         target: &Value,
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
-        if !matches!(method, "list" | "minpairs" | "maxpairs") || target.is_lazy_match_value() {
+        if !matches!(method, "minpairs" | "maxpairs") || target.is_lazy_match_value() {
             return None;
         }
         let ValueView::Instance {
@@ -185,14 +185,10 @@ impl Interpreter {
         if !self.has_user_method(&class, "pairs") || self.has_user_method(&class, method) {
             return None;
         }
-        if method != "list" && !self.types.class_is_setty(&class) {
+        if !self.types.class_is_setty(&class) {
             return Some(self.dispatch_minmaxpairs(target.clone(), method, None));
         }
-        let pairs = self.call_method_with_values(target.clone(), "pairs", Vec::new());
-        Some(match method {
-            "list" => pairs.and_then(|pairs| self.call_method_with_values(pairs, "list", Vec::new())),
-            _ => pairs,
-        })
+        Some(self.call_method_with_values(target.clone(), "pairs", Vec::new()))
     }
 
     /// The answer of `method` for a receiver with its own `iterator` or `list`,
