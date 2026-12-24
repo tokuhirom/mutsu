@@ -26,24 +26,15 @@ const HEADER: &str = "\
 //! MUTSU_UPDATE_GC_TABLE=1 cargo test --lib ucd::gc_gen
 //! ```
 //!
-//! Derived from Unicode 17.0.0 `extracted/DerivedGeneralCategory.txt`.
+//! Derived from Unicode 18.0.0 `extracted/DerivedGeneralCategory.txt`.
 //! `super::gc_gen` re-derives and verifies every codepoint on each test run.
 
 ";
 
-const UCD: &str = include_str!("data/DerivedGeneralCategory-17.0.0.txt");
+const UCD: &str = include_str!("data/DerivedGeneralCategory-18.0.0.txt");
 
 fn table() -> Vec<u8> {
-    let mut table = tbl::derive_ucd_table(UCD, &CATS, &["Cn", "Cs"]);
-    assert_eq!(
-        tbl::apply_moar_cjk_tails(
-            &mut table,
-            GeneralCategory::Cn as u8,
-            GeneralCategory::Lo as u8
-        ),
-        22,
-    );
-    table
+    tbl::derive_ucd_table(UCD, &CATS, &["Cn", "Cs"])
 }
 
 #[test]
@@ -58,9 +49,11 @@ fn category_names_match_the_enum() {
 }
 
 #[test]
-fn unicode_17_extension_j_is_lo() {
+fn unicode_18_characters_are_assigned() {
     let table = table();
-    assert_eq!(table[0x323B0], GeneralCategory::Lo as u8);
+    assert_eq!(table[0x3D000], GeneralCategory::Lo as u8);
+    // The reserved end of CJK extension D.
+    assert_eq!(table[0x2B81F], GeneralCategory::Cn as u8);
 }
 
 /// The committed tables must answer exactly what the Unicode data says, for

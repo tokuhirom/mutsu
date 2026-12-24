@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Regenerate the Unicode tables that no test regenerates from the UCD.
+
+Usage: scripts/gen-unicode-tables.py [VERSION] [UCD_DIR]
+
+Fetches the files of the given Unicode VERSION (default 18.0.0), or reads them
+from UCD_DIR, and rewrites in place:
+
+- src/builtins/unicode_blocks.rs: the ranges, names and value names (the code
+  around them is kept);
+- src/builtins/uniprop/age_table.rs: the names and ranges of `Age`;
+- crates/mutsu-syntax/src/ucd/numval_table.rs: adds the values of the letters and
+  other numbers VERSION added;
+- crates/mutsu-syntax/src/ucd/data/NewNames-VERSION.txt: the names of the
+  characters VERSION added, for `unicode_name_gen` (the `unicode_names2` crate
+  it reads the other names from is one version behind).
+
+Run `cargo fmt --all` afterwards. General_Category and Script have generators of
+their own (`gc_gen`, `unicode_script_gen`), and so have the grapheme breaks
+(gen-grapheme-break-data.py) and Indic_Syllabic_Category (gen-insc-table.raku).
+"""
+import pathlib
+import re
+import sys
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+version = sys.argv[1] if len(sys.argv) > 1 else "18.0.0"
+ucd_dir = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
+
+
+def fetch(name):
+    if ucd_dir:
+        return (ucd_dir / name).read_text(encoding="utf-8")
+    url = f"https://www.unicode.org/Public/{version}/ucd/{name}"
+    with urllib.request.urlopen(url, timeout=60) as r:
+        return r.read().decode("utf-8")
+
+
+def entries(text):
+    """(first field, other fields) of every data line."""
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            first, *rest = [f.strip() for f in line.split(";")]
+            yield first, rest
+
+
+def span(field):
+    lo, _, hi = field.partition("..")
+    return int(lo, 16), int(hi or lo, 16)
+
+
+def replace_item(src, start, end, body):
+    """Put `body` between the line that begins with `start` and the next `end`."""
+    i = src.index("\n", src.index("\n" + start) + 1) + 1
+    j = src.index("\n" + end, i - 1) + 1
+    return src[:i] + body + src[j:]
+
+
+def packed(strings):
+    ends, total = [], 0
+    for s in strings:
+        total += len(s)
+        ends.append(total)
+    text = "".join(f'        "{s}",\n' for s in strings)
+    return f"    concat!(\n{text}    ),\n    &[{', '.join(map(str, ends))}],\n"
+
+
+def blocks():
+    path = ROOT / "src/builtins/unicode_blocks.rs"
+    src = path.read_text(encoding="utf-8")
+    aliases = {}
+    for prop, names in entries(fetch("PropertyValueAliases.txt")):
+        if prop == "blk":
+            aliases[re.sub(r"[\W_]", "", names[1]).lower()] = names
+    rows = [(*span(r), names[0]) for r, names in entries(fetch("Blocks.txt"))]
+    values, ends = [], []
+    for _, _, name in rows:
+        own = []
+        for alias in aliases[re.sub(r"[\W_]", "", name).lower()]:
+            for spelling in (alias, alias.replace("_", "")):
+                if spelling not in own:
+                    own.append(spelling)
+        values += own
+        ends.append(len(values))
+    src = re.sub(r"\(Unicode [\d.]+,", f"(Unicode {version.rsplit('.', 1)[0]},", src, count=1)
+    src = re.sub(r"BLOCK_COUNT: usize = \d+", f"BLOCK_COUNT: usize = {len(rows)}", src)
+    src = replace_item(src, "pub(crate) static BLOCK_RANGES", "];",
+                       "".join(f"    (0x{a:04X}, 0x{b:04X}),\n" for a, b, _ in rows))
+    src = replace_item(src, "static BLOCK_NAMES", ");", packed([n for _, _, n in rows]))
+    src = replace_item(src, "static VALUE_NAMES", ");", packed(values))
+    src = replace_item(src, "static VALUE_NAME_ENDS", "];",
+                       "    " + ", ".join(map(str, ends)) + ",\n")
+    path.write_text(src, encoding="utf-8")
+
+
+def ages():
+    path = ROOT / "src/builtins/uniprop/age_table.rs"
+    src = path.read_text(encoding="utf-8")
+    age = ["Unassigned"] * 0x110000
+    for r, (name, *_) in entries(fetch("DerivedAge.txt")):
+        lo, hi = span(r)
+        age[lo:hi + 1] = [name] * (hi + 1 - lo)
+    # MoarVM has no age for the last two noncharacters.
+    age[0x10FFFE:] = ["Unassigned"] * 2
+    names = sorted(set(age) - {"Unassigned"}, key=lambda v: tuple(map(int, v.split("."))))
+    names.append("Unassigned")
+    runs, start = [], 0
+    for cp in range(1, 0x110001):
+        if cp == 0x110000 or age[cp] != age[start]:
+            runs.append(f"    (0x{start:X}, 0x{cp - 1:X}, {names.index(age[start])}),\n")
+            start = cp
+    src = re.sub(r"AGE_NAMES: \[&str; \d+\]", f"AGE_NAMES: [&str; {len(names)}]", src)
+    src = replace_item(src, "static AGE_NAMES", "];", "".join(f'    "{n}",\n' for n in names))
+    src = replace_item(src, "pub(super) static AGE_RANGES", "];", "".join(runs))
+    path.write_text(src, encoding="utf-8")
+    return age
+
+
+def numeric_values(age):
+    path = ROOT / "crates/mutsu-syntax/src/ucd/numval_table.rs"
+    src = path.read_text(encoding="utf-8")
+    table = src[src.index("static TABLE"):].split("\n];", 1)[0]
+    listed = {int(cp, 16) for cp in re.findall(r"^    \(0x([0-9A-F]+), ", table, re.M)}
+    short = version.rsplit(".", 1)[0]
+    rows = []
+    for code, fields in entries(fetch("UnicodeData.txt")):
+        cp, category, value = int(code, 16), fields[1], fields[7]
+        if value and (cp in listed or (category in ("Nl", "No") and age[cp] == short)):
+            num, _, den = value.partition("/")
+            rows.append(f"    (0x{cp:04X}, {num}, {den or 1}),\n")
+    src = re.sub(r"\d+ entries", f"{len(rows)} entries", src, count=1)
+    src = replace_item(src, "static TABLE", "];", "".join(rows))
+    path.write_text(src, encoding="utf-8")
+
+
+def new_names(age):
+    data = ROOT / "crates/mutsu-syntax/src/ucd/data"
+    short = version.rsplit(".", 1)[0]
+    lines = [f"# The Name of every character Unicode {version} added, from UnicodeData.txt.",
+             "# Ranges (`<..., First>`) are left out: their names are computed.",
+             "# Generated by scripts/gen-unicode-tables.py."]
+    for code, (name, *_) in entries(fetch("UnicodeData.txt")):
+        if age[int(code, 16)] == short and not name.startswith("<"):
+            lines.append(f"{code};{name}")
+    (data / f"NewNames-{version}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+blocks()
+age_table = ages()
+numeric_values(age_table)
+new_names(age_table)

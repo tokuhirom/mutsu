@@ -13,7 +13,7 @@ mod tbl;
 use std::fmt::Write as _;
 
 /// Script names in the pinned UCD, sorted for stable compact codes.
-const UCD: &str = include_str!("../../crates/mutsu-syntax/src/ucd/data/Scripts-17.0.0.txt");
+const UCD: &str = include_str!("../../crates/mutsu-syntax/src/ucd/data/Scripts-18.0.0.txt");
 
 fn scripts() -> Vec<&'static str> {
     let mut names: Vec<_> = tbl::property_ranges(UCD)
@@ -34,20 +34,14 @@ const HEADER: &str = "\
 //! MUTSU_UPDATE_GC_TABLE=1 cargo test --lib unicode_script_gen
 //! ```
 //!
-//! Derived from Unicode 17.0.0 `Scripts.txt`.
+//! Derived from Unicode 18.0.0 `Scripts.txt`.
 //! `super::unicode_script_gen` re-derives and verifies every codepoint.
 
 ";
 
 fn table() -> Vec<u8> {
     let scripts = scripts();
-    let mut table = tbl::derive_ucd_table(UCD, &scripts, &["Unknown"]);
-    let han = scripts.iter().position(|name| *name == "Han").unwrap() as u8;
-    assert_eq!(
-        tbl::apply_moar_cjk_tails(&mut table, scripts.len() as u8, han),
-        22
-    );
-    table
+    tbl::derive_ucd_table(UCD, &scripts, &["Unknown"])
 }
 
 /// The name table, emitted after the code tables so the names and the codes
