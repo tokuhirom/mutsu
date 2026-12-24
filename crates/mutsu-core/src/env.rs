@@ -29,7 +29,7 @@ mod frame_scope;
 mod outer_scope;
 mod rebind;
 mod record_lookup;
-mod routine_owned;
+pub mod routine_owned;
 pub use capture_shape::CaptureShape;
 pub use routine_owned::SavedMatchVar;
 mod seeded_overlay;

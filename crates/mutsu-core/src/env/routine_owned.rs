@@ -162,6 +162,17 @@ impl Env {
     // Cost: O(d), d = tiers between the write and the owning frame root.
     #[inline]
     pub fn assign_match_var(&mut self, value: Value) {
+        // `$/` is a `$` container: the list a `:g` match leaves there is one
+        // item (`for $/ { … }` runs once). `is_array_view_value` first, a tag
+        // probe: viewing the value would force a lazy Match.
+        let value = if value.is_array_view_value()
+            && let ValueView::Array(items, kind) = value.view()
+            && !kind.is_itemized()
+        {
+            Value::array_with_kind(items.clone(), kind.itemize())
+        } else {
+            value
+        };
         self.assign_routine_owned(crate::symbol::wk::match_var(), value);
     }
 
@@ -237,7 +248,22 @@ impl Env {
         SavedMatchVar::Binding(old)
     }
 
-    /// Undo a [`Self::publish_match_var`].
+    /// The `$/` of the running scope as it is now, for
+    /// [`Self::restore_match_var`] to put back.
+    // Cost: O(d), d = tiers to the owning frame root.
+    pub fn save_match_var(&self) -> SavedMatchVar {
+        let bound = self.get_routine_owned_sym(crate::symbol::wk::match_var());
+        if let Some(bound) = &bound
+            && bound.is_container_ref()
+            && let ValueView::ContainerRef(cell) = bound.view()
+        {
+            return SavedMatchVar::Cell(cell.clone(), cell.load());
+        }
+        SavedMatchVar::Binding(bound.cloned())
+    }
+
+    /// Undo a [`Self::publish_match_var`], or go back to a
+    /// [`Self::save_match_var`].
     // Cost: O(1).
     pub fn restore_match_var(&mut self, saved: SavedMatchVar) {
         let key = crate::symbol::wk::match_var();
