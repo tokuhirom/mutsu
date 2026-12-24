@@ -287,6 +287,25 @@ pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr>
     Ok((rest, left))
 }
 
+/// Whether `expr` names a container by some other form than a variable: an
+/// element, a method or routine call (`$.x` too), a symbolic name or a
+/// parenthesized term.
+// Cost: O(1).
+fn is_assignable_expression(expr: &Expr) -> bool {
+    if let Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) = expr {
+        return name.starts_with('.');
+    }
+    matches!(
+        expr,
+        Expr::Index { .. }
+            | Expr::MultiDimIndex { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Call { .. }
+            | Expr::SymbolicDeref { .. }
+            | Expr::Grouped(_)
+    )
+}
+
 pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (rest, expr) = not_expr_mode(input, mode)?;
     let (r, _) = ws(rest)?;
@@ -350,14 +369,14 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
     }
 
-    // Bracket meta-op compound assignment on an *indexed* lvalue: `%h<k> [R//]= $v`,
-    // `@a[$i] [+]= 1`. A bare-variable LHS is handled by the dedicated
+    // Bracket meta-op compound assignment on an lvalue that is no variable:
+    // `%h<k> [R//]= $v`, `@a[$i] [+]= 1`, `$o.x [+]= 1`, `$::($n) [+]= 1`. A bare-variable LHS is handled by the dedicated
     // statement-level / call-argument assign paths (which need `expression()` to
     // NOT swallow the `[op]=`, so their comma-boundary logic keeps working) — only
-    // subscripted lvalues, which reach here as the parsed `expr`, need this branch.
+    // the others, which reach here as the parsed `expr`, need this branch.
     // The list-infix / arithmetic loops above bail on `[op]=` so `r` still starts
     // with it.
-    if matches!(expr, Expr::Index { .. } | Expr::MultiDimIndex { .. })
+    if is_assignable_expression(&expr)
         && let Some((after_op, meta, op)) =
             crate::parser::stmt::assign::parse_bracket_meta_assign_op(r)
     {

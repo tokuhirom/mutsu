@@ -79,16 +79,16 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
             stmt.as_ref(),
             Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_)
         ),
-        // `($x = 5) = 6`, `(@a[0] = 5) = 7`: an assignment yields its
-        // target's container.
+        // `($x = 5) = 6`, `(@a[0] = 5) = 7`, `($x //= 5) = 6`: an assignment
+        // yields its target's container.
         Expr::Ast(node) => match node.as_ref() {
-            ParsedExpr::Assign(_) => true,
+            ParsedExpr::Assign(_) | ParsedExpr::CompoundAssign(_) => true,
             // `@a[0;1]:!exists = 1` is an immutable `Bool`.
             ParsedExpr::SubscriptAdverbs(adverbs) => adverbs.has_exists(),
             _ => false,
         },
         // `($c := $d) = 2` writes to what was just bound.
-        Expr::AssignExpr { .. } => true,
+        Expr::AssignExpr { .. } | Expr::CompoundAssign { .. } => true,
         Expr::IndexAssign { .. } | Expr::MultiDimIndexAssign { .. } => true,
         _ => false,
     }

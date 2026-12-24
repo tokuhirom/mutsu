@@ -143,7 +143,7 @@ fn array_at_pos_as_index(expr: &Expr) -> Option<Expr> {
 
 /// Whether binding to `expr` aliases an existing container: a variable, an
 /// element, a symbolic name (`$::($n)`), or a conditional (`?? !!`, `//`, `||`,
-/// `&&`) with such an arm.
+/// `&&`) with such an arm or one that may read an accessor.
 // Cost: O(b), b = branches of the conditional.
 pub(crate) fn binds_a_container(expr: &Expr) -> bool {
     // `my $x := (%h<k>)`: the compiler binds through the parentheses itself.
@@ -155,6 +155,15 @@ pub(crate) fn binds_a_container(expr: &Expr) -> bool {
         match branch.peel_parens() {
             Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. } => return true,
             Expr::SymbolicDeref { sigil, .. } if sigil == "$" => return true,
+            // `$c ?? $o.attr !! 3`; a lone accessor has its own bind.
+            Expr::MethodCall {
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty() && !std::ptr::eq(branch, expr) => return true,
+            // `$k //= 3` yields the variable it assigned to.
+            Expr::CompoundAssign { target, .. } => pending.push(target),
             Expr::Ternary {
                 then_expr,
                 else_expr,

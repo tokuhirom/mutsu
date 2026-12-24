@@ -5,3 +5,7 @@
   reaches it. A conditional did this already.
 - A pair value (`a => ($c ?? $x !! $y)`, `:a($x // 3)`) and a capture item
   (`\($x // 3)`) keep the variable too.
+- `$obj.attr [+]= 4`, `$::($name) [R-]= 4` and `f() [+]= 4` now parse: only
+  variables and elements took a bracketed operator before.
+- `($x //= 3)++`, `($x //= 3) = 4` and `f($x ||= 3)` reach the variable that was
+  assigned, and `for $a || $b -> $x is rw` aliases the one chosen.

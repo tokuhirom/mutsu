@@ -194,6 +194,19 @@ impl Compiler {
     pub(super) fn compile_container_choice(
         &mut self,
         expr: &Expr,
+        arm: impl FnMut(&mut Self, &Expr),
+    ) -> bool {
+        self.compile_choice(expr, true, arm)
+    }
+
+    /// [`Self::compile_container_choice`]; `arm_is_operand` when `arm` leaves
+    /// the operand itself on the stack, so that an accessor on the left is
+    /// called once, by `arm`, and its container tested.
+    // Cost: as `compile_container_choice`.
+    fn compile_choice(
+        &mut self,
+        expr: &Expr,
+        arm_is_operand: bool,
         mut arm: impl FnMut(&mut Self, &Expr),
     ) -> bool {
         if !self.is_container_choice(expr) {
@@ -229,11 +242,19 @@ impl Compiler {
                 }
                 let mut chosen = Vec::with_capacity(row.len());
                 for operand in std::iter::once(rest).chain(row.drain(1..).rev()) {
-                    let held = self.outside_container_position(|c| {
-                        let held = c.hold_operand(operand);
-                        c.compile_expr(held.as_ref().unwrap_or(operand));
-                        held
-                    });
+                    let is_call = arm_is_operand
+                        && matches!(operand.peel_parens(), Expr::MethodCall { .. })
+                        && Self::is_accessor_shaped_arg(operand);
+                    let held = if is_call {
+                        arm(self, operand);
+                        None
+                    } else {
+                        self.outside_container_position(|c| {
+                            let held = c.hold_operand(operand);
+                            c.compile_expr(held.as_ref().unwrap_or(operand));
+                            held
+                        })
+                    };
                     // `JumpIfNotNil` and `JumpIfTrue` leave the operand in place.
                     let jump = match test {
                         LeftTest::Defined => OpCode::JumpIfNotNil(0),
@@ -332,8 +353,8 @@ impl Compiler {
         true
     }
 
-    /// The expression that names the container of a symbolic name (`$::($n)`)
-    /// or of a pseudo-package's entry under a run-time key (`OUTER::{$n}`): a
+    /// The expression that names the container of a symbolic name (`$::($n)`),
+    /// of a compound assignment (`$k //= 3`, which is run here) or of a pseudo-package's entry under a run-time key (`OUTER::{$n}`): a
     /// variable, or a conditional over the variables the name may be. The name
     /// is evaluated here, once. `None`, with nothing emitted, for any other
     /// expression.
@@ -347,7 +368,7 @@ impl Compiler {
                 })?;
                 self.assigned_choice(&target, value)
             }
-            // `($c ?? $a !! $b) = v`
+            // `($c ?? $a !! $b) = v`, `($k //= 3) = v`
             Expr::LvalueCall { form, args } => {
                 let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
                     crate::lvalue_call::classify(form.name(), args)
@@ -355,12 +376,53 @@ impl Compiler {
                     return None;
                 };
                 let target = call.callable.peel_parens();
+                if matches!(target, Expr::CompoundAssign { .. }) {
+                    let source = self.compound_assigned_source(target)?;
+                    return Some(crate::rakuast::lower_expression_assign(
+                        crate::ast::parsed::Assign::written(source, args.get(2)?.clone()),
+                    ));
+                }
                 if !matches!(target, Expr::Ternary { .. }) || !self.is_container_choice(target) {
                     return None;
                 }
                 self.assigned_choice(target, args.get(2)?)
             }
+            compound @ Expr::CompoundAssign { .. } => self.compound_assigned_source(compound),
             expr => self.symbolic_variable_source(expr),
+        }
+    }
+
+    /// Run the compound assignment `expr` (`$k //= 3`), whose result is the
+    /// container it assigned to: the expression that names that one. `None`,
+    /// with nothing emitted, for any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    fn compound_assigned_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let Expr::CompoundAssign { target, rhs, .. } = expr else {
+            return None;
+        };
+        if !Self::reads_back(target, rhs) {
+            return None;
+        }
+        self.outside_container_position(|c| c.compile_expr(expr));
+        self.code.emit(OpCode::Pop);
+        Some(target.peel_parens().clone())
+    }
+
+    /// Whether `target`, assigned `target OP= rhs`, still names the same
+    /// container afterwards: a scalar variable, an accessor of one, or an
+    /// element whose subscript `rhs` cannot have changed.
+    // Cost: O(n), n = nodes of `target` and `rhs`.
+    fn reads_back(target: &Expr, rhs: &Expr) -> bool {
+        match target.peel_parens() {
+            Expr::Var(_) => true,
+            accessor @ Expr::MethodCall { target, .. } => {
+                Self::is_accessor_shaped_source(accessor) && matches!(target.as_ref(), Expr::Var(_))
+            }
+            element @ Expr::Index { index, .. } => {
+                Self::choice_reads_twice(element)
+                    && (matches!(index.as_ref(), Expr::Literal(_)) || Self::choice_reads_twice(rhs))
+            }
+            _ => false,
         }
     }
 
@@ -507,7 +569,10 @@ impl Compiler {
     pub(super) fn may_choose_container(&self, expr: &Expr) -> bool {
         matches!(
             expr.peel_parens(),
-            Expr::SymbolicDeref { .. } | Expr::SymbolicDerefAssign { .. } | Expr::LvalueCall { .. }
+            Expr::SymbolicDeref { .. }
+                | Expr::SymbolicDerefAssign { .. }
+                | Expr::LvalueCall { .. }
+                | Expr::CompoundAssign { .. }
         ) || Choice::of(expr).is_some()
             || matches!(expr.peel_parens(), Expr::Index { target, .. }
             if matches!(target.as_ref(), Expr::PseudoStash(_)))
@@ -710,7 +775,16 @@ impl Compiler {
             self.compile_expr(&var_of(&source));
             return true;
         }
-        self.compile_container_choice(target, |c, arm| c.compile_expr(&var_of(arm)))
+        // `($o.attr // 3).VAR`: the accessor is called once, for its container.
+        if let Some(Choice::ShortCircuit { left, .. }) = Choice::of(target)
+            && Self::is_accessor_shaped_source(left.peel_parens())
+            && self.compile_container_choice(target, Self::compile_list_choice_arm)
+        {
+            self.code
+                .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            return true;
+        }
+        self.compile_choice(target, false, |c, arm| c.compile_expr(&var_of(arm)))
     }
 
     /// Whether `expr` is a scalar's symbolic name, `$::($n)`.
@@ -751,7 +825,24 @@ impl Compiler {
                     None => {}
                 }
             }
-            _ => self.compile_expr(arm),
+            _ => {
+                self.compile_expr(arm);
+                if Self::is_accessor_shaped_source(arm) {
+                    self.mark_trailing_method_call_as_accessor_ref();
+                }
+            }
         }
+    }
+
+    /// Compile a pair's value or a capture's item whose container is kept: a
+    /// conditional, a symbolic name or an attribute accessor. `false`, with
+    /// nothing emitted, for any other expression.
+    // Cost: as `compile_list_choice_element`.
+    pub(super) fn compile_kept_container(&mut self, expr: &Expr) -> bool {
+        if Self::is_accessor_shaped_source(expr.peel_parens()) {
+            self.compile_list_choice_arm(expr.peel_parens());
+            return true;
+        }
+        self.may_choose_container(expr) && self.compile_list_choice_element(expr)
     }
 }

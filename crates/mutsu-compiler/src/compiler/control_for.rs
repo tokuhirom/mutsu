@@ -524,8 +524,7 @@ impl Compiler {
                 raw_list_elem: true,
             });
             self.emit_slice_fatalize(None);
-        } else if param.is_none()
-            && params.is_empty()
+        } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
             && let Some(source) = self.symbolic_container_source(iterable)
         {
             // `for $::($n) { $_ = 5 }`: the variable the name spells.
@@ -537,7 +536,9 @@ impl Compiler {
         {
             // `for @a[0] { $_++ }` binds the element's own container.
             self.compile_element_loop_source(&normalized_iterable);
-        } else if param.is_none() && params.is_empty() && Self::is_choice_topic(iterable) {
+        } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
+            && Self::is_choice_topic(iterable)
+        {
             // `for $c // 2 { $_ = 5 }`: the loop's single item is the operand
             // the choice picked, aliased when it is a variable (#20102).
             self.compile_choice_topic_items(iterable);

@@ -881,7 +881,7 @@ impl Compiler {
                         if matches!(item, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                         {
                             c.mint_named_pair = true;
-                        } else if c.compile_list_choice_element(item) {
+                        } else if c.compile_kept_container(item) {
                             continue;
                         }
                         c.compile_expr(item);
@@ -1029,6 +1029,15 @@ impl Compiler {
             }
             Expr::UserRoutineCall { name, args, .. } => {
                 self.compile_expr_user_routine_call(name, args);
+            }
+            // `($k //= 3) = 4` runs the first assignment, then writes its target.
+            Expr::LvalueCall { args, .. }
+                if matches!(
+                    args.first().map(Expr::peel_parens),
+                    Some(Expr::CompoundAssign { .. })
+                ) && let Some(source) = self.symbolic_container_source(expr) =>
+            {
+                self.compile_expr(&source);
             }
             Expr::LvalueCall { form, args } => {
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
