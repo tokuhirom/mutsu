@@ -687,6 +687,7 @@ impl Compiler {
             _ => 0,
         };
         let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
+        self.note_slip_argument(arg);
         self.compile_expr(arg);
         self.anon_scalar_arg = outer;
     }
@@ -795,6 +796,7 @@ impl Compiler {
             }
             return;
         }
+        self.note_slip_argument(arg);
         // Read-and-clear at entry, like `bind_target_direct` below.
         let is_call_arg = std::mem::take(&mut self.call_arg_direct);
         // `f(++$p)` where `$p` is one of THIS routine's native `is rw`

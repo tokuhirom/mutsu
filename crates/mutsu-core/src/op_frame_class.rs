@@ -249,7 +249,9 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
+            | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
             | OpCode::UnpackCheck { .. }
             | OpCode::Decont

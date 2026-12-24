@@ -82,9 +82,22 @@ pub(crate) fn for_method(method: &str, target: &Value) -> RuntimeError {
         "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash" => {
             RuntimeError::cannot_lazy_what(method)
         }
+        "sort" if target.is_range() => RuntimeError::cannot_lazy_action(method),
         "sort" => RuntimeError::cannot_lazy_with_action(".sort", list_type(target)),
         _ => RuntimeError::cannot_lazy(method),
     }
+}
+
+/// `.sort` of an endless ascending range is the range's own `Seq`, still lazy:
+/// it is sorted already. `None` for any other receiver, and where a comparator
+/// is given.
+// Cost: O(1).
+pub(crate) fn sorted_range(method: &str, target: &Value, args: &[Value]) -> Option<Value> {
+    if method != "sort" || !target.is_range() || args.iter().any(|arg| arg.as_sub().is_some()) {
+        return None;
+    }
+    let list = crate::runtime::unbounded_range::lazy_list(target)?;
+    Some(Value::lazy_list(crate::gc::Gc::new(list)))
 }
 
 /// The refusal of `rotate`, which `List` spells without the dot.

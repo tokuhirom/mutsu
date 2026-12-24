@@ -102,7 +102,7 @@ impl Interpreter {
         // For shaped arrays, check bounds before reading
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
-            self.check_shaped_array_bounds(&target, &dims, 0)?;
+            self.shaped_subscript(&target, &dims)?;
         }
 
         let target = if is_positional {
@@ -308,6 +308,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        self.shaped_subscript(&target, &dims)?;
         let assoc_scalar_slice = assoc_multislice(is_positional)
             && dims.len() >= 2
             && walks_associative(&target)
@@ -702,87 +703,6 @@ impl Interpreter {
             };
         }
         Ok(None)
-    }
-
-    /// Check that all scalar indices are within bounds for a shaped array.
-    /// `dim_offset` tracks the 1-based dimension number for error messages.
-    fn check_shaped_array_bounds(
-        &self,
-        target: &Value,
-        dims: &[Value],
-        dim_offset: usize,
-    ) -> Result<(), RuntimeError> {
-        if dims.is_empty() {
-            return Ok(());
-        }
-        let dim = &dims[0];
-        let rest = &dims[1..];
-
-        match dim.view() {
-            ValueView::Whatever => {
-                // * iterates all elements — no bounds check needed at this level,
-                // but recurse into each element for remaining dimensions
-                if let Some(items) = crate::vm::vm_multidim_level_read::multidim_level_items(target)
-                {
-                    for item in &items {
-                        self.check_shaped_array_bounds(item, rest, dim_offset + 1)?;
-                    }
-                }
-                Ok(())
-            }
-            ValueView::Array(indices, ..) => {
-                // Multiple indices — check each one
-                if !matches!(target.view(), ValueView::Array(..)) {
-                    return Ok(());
-                }
-                for idx in indices.iter() {
-                    if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
-                        self.check_shaped_level(target, i, rest, dim_offset)?;
-                    }
-                }
-                Ok(())
-            }
-            _ => {
-                // Scalar index
-                let resolved = if let ValueView::Rat(n, d) = dim.view() {
-                    Some(Value::int(n / d))
-                } else if let ValueView::Num(f) = dim.view() {
-                    Some(Value::int(f as i64))
-                } else {
-                    None
-                };
-                let idx = resolved.as_ref().unwrap_or(dim);
-                if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
-                    self.check_shaped_level(target, i, rest, dim_offset)?;
-                }
-                Ok(())
-            }
-        }
-    }
-
-    /// One scalar index `i` of [`Self::check_shaped_array_bounds`]: out of
-    /// range is an error, an element in range is checked for `rest`. A
-    /// non-array `target` has nothing to check.
-    // Cost: O(1), plus the check of `rest`.
-    fn check_shaped_level(
-        &self,
-        target: &Value,
-        i: usize,
-        rest: &[Value],
-        dim_offset: usize,
-    ) -> Result<(), RuntimeError> {
-        let Some(level) = crate::vm::vm_multidim_level_read::multidim_level_elem(target, i) else {
-            return Ok(());
-        };
-        match level.elem {
-            Some(elem) => self.check_shaped_array_bounds(&elem, rest, dim_offset + 1),
-            None => Err(RuntimeError::new(format!(
-                "Index {} for dimension {} out of range (must be 0..{})",
-                i,
-                dim_offset + 1,
-                level.len.saturating_sub(1)
-            ))),
-        }
     }
 
     /// Read the dimensions `rest` below a hash's value that is no hash: an
@@ -1359,6 +1279,7 @@ impl Interpreter {
         }
 
         if is_shaped {
+            self.shaped_subscript(&target_val.deref_container(), &dims)?;
             self.shaped_store_type_check(&target_val, &value, &dims, is_positional)?;
         }
         let assign_value = value.clone();

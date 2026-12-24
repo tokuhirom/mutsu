@@ -123,15 +123,16 @@ impl<'ast> Visit<'ast> for Exposed {
 }
 
 /// Whether `pd` is a `*@x` or `*%x` that rakudo may fill with bare values: `+@x` and
-/// `**@x` always make containers, and `is copy` / `is raw` / `is rw` bind
-/// something else.
+/// `**@x` always make containers, and `is copy` / `is rw` bind something else.
+/// A `*%x is raw` is filled like a plain one.
 // Cost: O(1).
 fn fills_with_bare_values(pd: &ParamDef) -> bool {
     pd.slurpy
         && !pd.double_slurpy
         && !pd.onearg
         && !pd.sigilless
-        && pd.traits.is_empty()
+        && (pd.traits.is_empty()
+            || pd.name.starts_with('%') && pd.traits.iter().all(|name| name == "raw"))
         && pd.name.starts_with(['@', '%'])
 }
 
