@@ -1214,6 +1214,14 @@ impl Interpreter {
                                     )
                                 })
                                 .or_else(|| {
+                                    self.builtin_ancestor_row(
+                                        &invocant,
+                                        &receiver_class,
+                                        &name,
+                                        &args,
+                                    )
+                                })
+                                .or_else(|| {
                                     Some(self.run_core_type_builtin(
                                         invocant.clone(),
                                         &name,

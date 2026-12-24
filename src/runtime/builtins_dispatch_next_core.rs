@@ -58,6 +58,29 @@ impl Interpreter {
         result
     }
 
+    /// Run the row the nearest built-in ancestor of an instance of a user
+    /// class declares for `name`: a by-name call on the instance would find the
+    /// user's method again (#23749). `None` for any other receiver, or when no
+    /// ancestor has a row for the call.
+    // Cost: O(m) to find the row, m = MRO depth, plus the handler's own cost.
+    pub(super) fn builtin_ancestor_row(
+        &mut self,
+        invocant: &Value,
+        receiver_class: &str,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(invocant.view(), ValueView::Instance { .. }) {
+            return None;
+        }
+        let mro = self.types.class_mro(receiver_class);
+        let level = super::resolution_method_rank::builtin_method_level(&mro, name)?;
+        let owner = mro[level];
+        crate::builtins::method_table::invoke_owner(self, &[owner.as_str()], name, args, || {
+            invocant.clone()
+        })
+    }
+
     /// When a grammar's own `method ws` (or `alpha`, `ident`, ...) defers with
     /// `callsame`/`nextsame` and the user candidates are exhausted, the
     /// built-in rule is the next candidate, exactly as `Match`'s method is in
