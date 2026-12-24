@@ -188,7 +188,16 @@ impl Topics {
 fn topic_name() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("outer topic {id}")
+    format!("{TOPIC_NAME}{id}")
+}
+
+/// What the names [`topic_name`] makes start with.
+const TOPIC_NAME: &str = "outer topic ";
+
+/// Whether `name` stands for the topic of a block, so a message says `$_`.
+// Cost: O(1).
+pub fn names_topic(name: &str) -> bool {
+    name.starts_with(TOPIC_NAME)
 }
 
 /// `my $name := $_`.

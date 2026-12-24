@@ -4130,7 +4130,7 @@ pub mod loop_cond_decl;
 mod lvalue;
 pub mod method_assign_decl;
 pub mod modifier_decl_hoist;
-mod outer_topic;
+pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
