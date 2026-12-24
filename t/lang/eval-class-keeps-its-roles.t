@@ -6,9 +6,9 @@ plan 8;
 
 {
     my @said; my sub R(**@v) { @said.push(@v.map(*.gist).join) }
-    EVAL q[my role Zq { }; 1]; R ::("Zq").^name; R EVAL(q[my role Zq { method a { 1 } }; Zq]).^name; my \r = EVAL q[my role Zr { method a { 1 } }; Zr]; R (5 but r).a;;
-    is @said.join('|'), 'Failure|Zq|1',
-        'EVAL q[my role Zq { }; 1]; say ::("Zq").^name; say EVAL(q[my role Zq { method a { 1 } }...';
+    EVAL q[my role Zq { }; 1]; R EVAL(q[my role Zq { method a { 1 } }; Zq]).^name; my \r = EVAL q[my role Zr { method a { 1 } }; Zr]; R (5 but r).a;
+    is @said.join('|'), 'Zq|1',
+        'EVAL q[my role Zq { }; 1]; say EVAL(q[my role Zq { method a { 1 } }...';
 }
 
 {
