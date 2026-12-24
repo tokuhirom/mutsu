@@ -32,6 +32,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::symbolic_name_store::{SymbolicName, symbolic_name};
 use super::{Compiler, lex_scope};
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
@@ -63,6 +64,28 @@ impl OuterWriteScan {
         {
             *self.names.entry(name).or_default() |= rebinds;
         }
+    }
+
+    /// Record the variable `$::(name) = v` stores to.
+    // Cost: O(n), n = size of `name`.
+    fn record_symbolic(&mut self, sigil: &str, name: &Expr) {
+        let written = match symbolic_name(sigil, name) {
+            None => return,
+            Some(SymbolicName::Entry { stash, key }) => {
+                let written = super::pseudo_stash_store::literal_variable_key(&key)
+                    .map(|(sigil, bare)| format!("{sigil}{bare}"));
+                if let Some(name) = &written
+                    && super::runtime_key_store::is_caller_stash(&stash)
+                {
+                    self.caller_names.insert(name.clone());
+                }
+                written
+            }
+            Some(SymbolicName::AnyLexical) => None,
+        };
+        self.names
+            .entry(written.unwrap_or_else(|| ANY_NAME.to_string()))
+            .or_default();
     }
 }
 
@@ -96,6 +119,17 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
             Expr::AssignExpr { name, is_bind, .. } => self.record(name, *is_bind),
+            Expr::SymbolicDerefAssign { sigil, expr, .. } => self.record_symbolic(sigil, expr),
+            Expr::CompoundAssign { target, .. }
+                if let Expr::SymbolicDeref { sigil, expr } = target.as_ref() =>
+            {
+                self.record_symbolic(sigil, expr);
+            }
+            Expr::PostfixOp { expr: operand, .. } | Expr::Unary { expr: operand, .. }
+                if let Expr::SymbolicDeref { sigil, expr } = operand.peel_parens() =>
+            {
+                self.record_symbolic(sigil, expr);
+            }
             // An Array/Hash is mutable through every path that reaches it --
             // a method call, an element store -- so any mention of one through
             // `OUTER::` counts as a write (#10857).
