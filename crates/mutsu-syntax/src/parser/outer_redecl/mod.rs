@@ -49,7 +49,7 @@ mod heredoc;
 mod rebind;
 mod visit;
 
-pub use errors::scope_diagnostic_error;
+pub use errors::{NO_BIND_TARGET, scope_diagnostic_error};
 
 use crate::ast::{ParamDef, Stmt};
 use crate::ast_visit::VisitMut;
@@ -67,6 +67,9 @@ struct Scope {
     ref_outer: HashSet<String>,
     /// Whether each name this scope declares can be the target of `:=`.
     rebinds: std::collections::HashMap<String, rebind::Rebind>,
+    /// The line of the first `&name := …` seen while nothing declared the
+    /// routine: a declaration that follows in this scope refuses it.
+    code_binds: std::collections::HashMap<String, i64>,
 }
 
 impl Scope {
@@ -77,6 +80,7 @@ impl Scope {
             decl_lines: std::collections::HashMap::new(),
             ref_outer: HashSet::new(),
             rebinds: std::collections::HashMap::new(),
+            code_binds: std::collections::HashMap::new(),
         }
     }
 }
@@ -88,10 +92,10 @@ pub enum ScopeDiagnostic {
     OuterRedeclaration(String, i64),
     /// `X::Syntax::Variable::Initializer` for `(sigil+name, line)`.
     SelfInitializer(String, i64),
-    /// `X::Bind` for a target with no container to replace, at `line`.
-    Unbindable(i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
     Rebind(String, rebind::Rebind, i64),
+    /// `X::Bind` on `line`: the left side of `:=` is no variable.
+    NoBindTarget(i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.
     HeredocHiddenName(String, i64),
     /// `X::Syntax::Heredoc::AmbiguousName` for `(sigil+name, line)`.

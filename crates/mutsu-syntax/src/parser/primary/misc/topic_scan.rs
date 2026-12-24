@@ -31,6 +31,10 @@ pub(super) fn body_references_topic(input: &str) -> bool {
     // rakudo, `{ a => "x$_" }` a Block). A `"` inside such braces opens an
     // inner string, not the end of this one.
     let mut str_brace = 0u32;
+    // Hash subscripts open in the string and at this level of the body: their
+    // key is an expression of the body itself (`{ k => %h{$_} }` is a Block).
+    let mut str_subscript = 0u32;
+    let mut subscripts = Subscripts::default();
     while i < bytes.len() {
         let c = bytes[i];
         if in_d {
@@ -39,6 +43,8 @@ pub(super) fn body_references_topic(input: &str) -> bool {
                     i += 2;
                     continue;
                 }
+                b'{' if str_brace == 0 && follows_variable(bytes, i) => str_subscript += 1,
+                b'}' if str_brace == 0 && str_subscript > 0 => str_subscript -= 1,
                 b'{' => str_brace += 1,
                 b'}' => str_brace = str_brace.saturating_sub(1),
                 b'"' if str_brace == 0 => in_d = false,
@@ -67,6 +73,8 @@ pub(super) fn body_references_topic(input: &str) -> bool {
                 continue;
             }
             b'"' => in_d = true,
+            b'{' if subscripts.open(bytes, i, depth) => {}
+            b'}' if subscripts.close(depth) => {}
             b'{' => depth += 1,
             b'}' => {
                 depth -= 1;
@@ -124,6 +132,64 @@ pub(super) fn body_references_topic(input: &str) -> bool {
         i += 1;
     }
     false
+}
+
+/// The hash subscripts open at the top level of a scanned body.
+#[derive(Default)]
+struct Subscripts(u32);
+
+impl Subscripts {
+    /// Whether the `{` at `at` opens a hash subscript of the body itself
+    /// (`%h{…}`, `f(1){…}`, `%h.{…}`), which is then counted.
+    // Cost: O(n), n = length of the name before it.
+    fn open(&mut self, bytes: &[u8], at: usize, depth: u32) -> bool {
+        let subscript = depth == 1 && follows_term(bytes, at);
+        self.0 += u32::from(subscript);
+        subscript
+    }
+
+    /// Whether the `}` being read closes a counted subscript.
+    // Cost: O(1).
+    fn close(&mut self, depth: u32) -> bool {
+        let closes = depth == 1 && self.0 > 0;
+        self.0 -= u32::from(closes);
+        closes
+    }
+}
+
+/// Whether the `{` at `at` is glued to the end of a term, which makes it a
+/// subscript and not a block.
+// Cost: O(n), n = length of the name before it.
+fn follows_term(bytes: &[u8], at: usize) -> bool {
+    let Some(prev) = at.checked_sub(1).map(|p| bytes[p]) else {
+        return false;
+    };
+    match prev {
+        b')' | b']' | b'}' | b'.' => true,
+        // `%h<a>{…}`, but not `=>{…}` or `->{…}`.
+        b'>' => !matches!(
+            at.checked_sub(2).map(|p| bytes[p]),
+            Some(b'=' | b'-' | b' ')
+        ),
+        // `%h{…}`, but not `:out{…}`, `do{…}` or `sub{…}`.
+        _ => follows_variable(bytes, at),
+    }
+}
+
+/// Whether the `{` at `at` is glued to a variable's name, which makes it a
+/// subscript, also in a double-quoted string, and not a closure.
+// Cost: O(n), n = length of the name.
+fn follows_variable(bytes: &[u8], at: usize) -> bool {
+    let name = bytes[..at]
+        .iter()
+        .rev()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'!' | b'.'))
+        .count();
+    let sigil = (at - name).checked_sub(1);
+    name > 0
+        && sigil.is_some_and(|p| {
+            matches!(bytes[p], b'$' | b'@' | b'%') && (p == 0 || bytes[p - 1] != b'\\')
+        })
 }
 
 /// The closing delimiter (or end of input) of a single-quoted string.
@@ -313,9 +379,12 @@ fn is_implicit_topic_call(bytes: &[u8], at: usize) -> bool {
 pub(super) fn body_has_placeholder_vars(input: &str) -> bool {
     let bytes = input.as_bytes();
     let mut depth = 1u32;
+    let mut subscripts = Subscripts::default();
     let mut i = 0;
     while let Some(&byte) = bytes.get(i) {
         match byte {
+            b'{' if subscripts.open(bytes, i, depth) => {}
+            b'}' if subscripts.close(depth) => {}
             b'{' => depth += 1,
             b'}' => {
                 depth -= 1;

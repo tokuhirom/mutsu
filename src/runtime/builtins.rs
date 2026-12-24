@@ -321,6 +321,7 @@ impl Interpreter {
             "__mutsu_custom_store" => self.builtin_custom_store(&args),
             "__mutsu_star_lvalue_rhs" => self.builtin_star_lvalue_rhs(&args),
             "__mutsu_sig_bind" => self.builtin_sig_bind(&args),
+            "__mutsu_slip_positionals" => self.builtin_slip_positionals(&args),
             "__mutsu_list_assign_rhs" => self.builtin_list_assign_rhs(&args),
             "__mutsu_bind_positional_element" => self.builtin_bind_positional_element(&args),
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),

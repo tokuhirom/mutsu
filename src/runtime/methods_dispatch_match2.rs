@@ -296,8 +296,7 @@ impl Interpreter {
                 | ValueView::WeakSub(_)
                 | ValueView::Regex(_)
                 | ValueView::RegexWithAdverbs(_)
-        ) || (matches!(unwrapped.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "WhateverCode" || class_name.as_str() == "HyperWhateverCode"))
-            || matches!(unwrapped.view(), ValueView::Whatever);
+        ) || (matches!(unwrapped.view(), ValueView::Instance { class_name, .. } if class_name.as_str() == "WhateverCode" || class_name.as_str() == "HyperWhateverCode"));
         if is_callable {
             return Ok(());
         }
@@ -307,14 +306,20 @@ impl Interpreter {
         let using = func.map_or_else(|| "''".to_string(), |func| {
             format!("'{}'", crate::value::raku_repr::raku_value(func))
         });
-        // Rakudo's `map` fallback always adds this suggestion.
-        const SUGGESTION: &str = "Did a * (Whatever) get absorbed by a list?";
+        // A hash is most often a block that reads as a hash composer.
+        let hash = func.is_some_and(|func| matches!(func.view(), ValueView::Hash(_)));
+        let using = if hash { "a Hash".to_string() } else { using };
+        let suggestion = if hash {
+            "Did you mean to add a stub ({ ... }) or did you mean to .classify?"
+        } else {
+            "Did a * (Whatever) get absorbed by a list?"
+        };
         let mut attrs = HashMap::new();
         let what = super::value_type_name(target);
-        let message = format!("Cannot map a {what} using {using}\n{SUGGESTION}");
+        let message = format!("Cannot map a {what} using {using}\n{suggestion}");
         attrs.insert("what".to_string(), Value::str(what.to_string()));
         attrs.insert("using".to_string(), Value::str(using.clone()));
-        attrs.insert("suggestion".to_string(), Value::str(SUGGESTION.to_string()));
+        attrs.insert("suggestion".to_string(), Value::str(suggestion.to_string()));
         attrs.insert("message".to_string(), Value::str(message.clone()));
         let ex = Value::make_instance(crate::sym!("X::Cannot::Map"), attrs);
         let mut err = RuntimeError::new(format!("X::Cannot::Map: {message}"));
