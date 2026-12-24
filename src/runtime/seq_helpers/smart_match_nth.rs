@@ -117,6 +117,7 @@ impl Interpreter {
     ) -> bool {
         let candidates = self.multi_match_candidates(adverbs, text, start);
         let total = candidates.len();
+        let nth = &crate::runtime::methods_match_dispatch::match_adverb_value(nth);
         if let ValueView::Junction { kind, values } = nth.view() {
             let mut picked = Vec::with_capacity(values.len());
             let mut hits = 0usize;
@@ -215,6 +216,7 @@ impl Interpreter {
     /// an empty Range.
     // Cost: O(1).
     pub(crate) fn match_x_bounds(x: &Value) -> Option<(usize, Option<usize>)> {
+        let x = &crate::runtime::methods_match_dispatch::match_adverb_value(x);
         if !Self::is_valid_match_x_arg(x) {
             return None;
         }
