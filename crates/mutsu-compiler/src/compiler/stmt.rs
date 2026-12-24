@@ -5461,6 +5461,9 @@ impl Compiler {
                 // never be a real redeclaration, but an expression that compiles
                 // its operand more than once (`class :: {...}.new xx 2`, Test::Selector)
                 // reaches this site twice in one scope.
+                if !self.check_body_lexical_methods(body) {
+                    return;
+                }
                 let is_anon_decl = marks.anon || name.as_str().starts_with("__ANON_CLASS_");
                 if !is_anon_decl && !Self::is_stub_class_body(body) {
                     let cname = name.resolve();
@@ -5580,6 +5583,7 @@ impl Compiler {
             } => {
                 if !Self::is_stub_class_body(body)
                     && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                    || !self.check_body_lexical_methods(body)
                 {
                     return;
                 }

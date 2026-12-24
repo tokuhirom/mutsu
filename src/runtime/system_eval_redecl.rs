@@ -65,6 +65,7 @@ impl Interpreter {
                         name,
                         is_my,
                         is_our,
+                        multi: false,
                         ..
                     } => (name, *is_my, *is_our, "method"),
                     Stmt::TokenDecl {

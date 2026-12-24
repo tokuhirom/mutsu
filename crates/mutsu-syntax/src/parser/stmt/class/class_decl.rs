@@ -787,6 +787,13 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                     crate::parser::stmt::decl::warn_duplicate_trait("rw", input);
                 }
                 note_is(&mut written, &parent, None);
+                // `is rw(1)`: the value says nothing the trait does not.
+                if r2.starts_with('(') {
+                    let (r3, _) = crate::parser::primary::container::paren_expr(r2)?;
+                    let (r3, _) = ws(r3)?;
+                    r = r3;
+                    continue;
+                }
             } else if parent == "repr" {
                 // Extract repr value from `is repr('CUnion')` or `is repr<CUnion>`.
                 if r2.starts_with('<') {

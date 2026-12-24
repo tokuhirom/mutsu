@@ -96,12 +96,27 @@ fn refusal(class: &str, message: String, attrs: &[(&'static str, &str)]) -> PErr
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
+/// `package` has a routine of this name that the `kind` `name` cannot join.
+fn already_has(package: &str, kind: &str, name: &str) -> PError {
+    refusal(
+        "X::Method::Duplicate",
+        format!(
+            "Package '{package}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
+        ),
+        &[
+            ("method", name),
+            ("method-type", kind),
+            ("typename", package),
+        ],
+    )
+}
+
 /// Refuse a second only method, submethod or regex of one name in the body of
 /// `package`, and a second private method. A role may hold a `multi` beside an
 /// only method (`is_role`); a class or grammar may not.
 // Cost: O(n), n = statements of `body`.
 pub fn reject_duplicate_methods(package: &str, body: &[Stmt], is_role: bool) -> Result<(), PError> {
-    let mut taken: HashMap<String, Claim> = HashMap::new();
+    let mut taken: HashMap<String, (Claim, &'static str)> = HashMap::new();
     let mut private: HashSet<String> = HashSet::new();
     let mut candidates: HashMap<String, &'static str> = HashMap::new();
     for entry in body.iter().filter_map(method_entry) {
@@ -117,35 +132,31 @@ pub fn reject_duplicate_methods(package: &str, body: &[Stmt], is_role: bool) -> 
             continue;
         }
         if entry.claim == Claim::Multi {
-            candidates.entry(entry.name).or_insert(entry.kind);
+            let first = *candidates.entry(entry.name.clone()).or_insert(entry.kind);
+            if first != entry.kind && !is_role {
+                return Err(already_has(package, entry.kind, &entry.name));
+            }
             continue;
         }
         let name = &entry.name;
         if taken.contains_key(name) {
-            let kind = entry.kind;
-            return Err(refusal(
-                "X::Method::Duplicate",
-                format!(
-                    "Package '{package}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
-                ),
-                &[
-                    ("method", name),
-                    ("method-type", kind),
-                    ("typename", package),
-                ],
-            ));
+            return Err(already_has(package, entry.kind, name));
         }
-        taken.insert(entry.name, entry.claim);
+        taken.insert(entry.name, (entry.claim, entry.kind));
     }
     if is_role {
         return Ok(());
     }
     let mut mixed: Vec<&String> = candidates
         .keys()
-        .filter(|name| taken.get(*name) == Some(&Claim::Only))
+        .filter(|name| matches!(taken.get(*name), Some((Claim::Only, _))))
         .collect();
     mixed.sort();
     match mixed.first() {
+        // A `multi submethod` beside a `method` is refused as a second one.
+        Some(name) if taken[*name].1 != candidates[*name] => {
+            Err(already_has(package, candidates[*name], name))
+        }
         Some(name) => Err(refusal(
             "X::Comp::AdHoc",
             format!(

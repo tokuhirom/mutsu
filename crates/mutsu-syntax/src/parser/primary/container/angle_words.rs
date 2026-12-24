@@ -81,23 +81,15 @@ fn parse_quote_word_list<'a>(
     let Some(input) = input.strip_prefix(open) else {
         return Err(PError::expected("quote-word list"));
     };
-    // For `<...>`, reject a leading `-` operator form. Allow negative
-    // words/numerics such as <-1/0> and word lists starting with a bare hyphen
-    // like <- a - b ->.
+    // `<->` starts a pointy block; any other leading `-` is text of the first
+    // word (`<-½ x>`, `<-$x y>`).
     //
     // A leading `=` is NOT rejected: this parser only runs in *term* position
     // (the infix `<`/`<=`/`<=>` operators are parsed elsewhere, after a term),
     // where `<=>`, `<==>`, `<=foo>` are ordinary quote-words (`'='`, `'=='`,
     // `'=foo'`) — matching Rakudo. Rejecting `=` broke both the bare word-quote
     // `<=>` and the hash subscript `%h<=>`.
-    if reject_lt_operators
-        && input.starts_with('-')
-        && !input.as_bytes().get(1).copied().is_some_and(|b| {
-            b.is_ascii_alphanumeric()
-                || b == b' '
-                || matches!(b, b'_' | b'/' | b'.' | b'+' | b'-' | b':')
-        })
-    {
+    if reject_lt_operators && input.starts_with("->") {
         return Err(PError::expected("angle list"));
     }
     let end = if quoted_words {
@@ -579,6 +571,16 @@ pub fn colonpair_word(input: &str) -> Result<Option<(usize, Vec<WordItem>)>, PEr
         sugar: false,
     };
     Ok(Some((len, vec![WordItem::Expr(item)])))
+}
+
+/// Whether a number with a radix starts at `input` (`:16<ff>`): a word of a
+/// `«»` quote, plain text of a `ww` quote.
+// Cost: O(d), d = digits of the radix.
+pub fn starts_radix_word(input: &str) -> bool {
+    input.strip_prefix(':').is_some_and(|after| {
+        let tail = after.trim_start_matches(|c: char| c.is_ascii_digit());
+        tail.len() < after.len() && tail.starts_with('<')
+    })
 }
 
 /// Whether a colonpair starts at `input`, which ends the word before it.

@@ -1406,6 +1406,11 @@ impl Interpreter {
                             Err(err) => return Err(err),
                         }
                     }
+                } else if !traits_ran_in_shell
+                    && let Some(unknown) = unknown_valued_trait(custom_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
                 }
                 // Raku desugars `is Parent` to `trait_mod:<is>($type, Parent)`; when a
                 // KNOWN-class parent matches a *typed* user candidate
@@ -2235,6 +2240,8 @@ impl Interpreter {
                         Err(err) => return Err(err),
                     }
                 }
+            } else if let Some(unknown) = unknown_valued_trait(custom_traits) {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
             }
 
             // A role declared inside a routine closes over that routine's
@@ -2402,4 +2409,30 @@ impl Interpreter {
             Err(RuntimeError::new("RegisterSubset expects SubsetDecl"))
         }
     }
+}
+
+/// The first `is NAME(value)` of a class or role that no core trait answers to:
+/// without a `trait_mod:<is>` to take it, `NAME` is an unknown parent.
+// Cost: O(t), t = traits.
+fn unknown_valued_trait(
+    custom_traits: &[(String, Option<crate::opcode::DeclTraitArg>)],
+) -> Option<&str> {
+    const CORE: [&str; 7] = [
+        "export",
+        "rw",
+        "hidden",
+        "repr",
+        "implementation-detail",
+        "DEPRECATED",
+        "ok",
+    ];
+    custom_traits
+        .iter()
+        .filter(|(name, value)| value.is_some() && !name.starts_with("__"))
+        .map(|(name, _)| name.as_str())
+        .find(|name| {
+            !CORE.contains(name)
+                && !crate::runtime::native_decl::is_native_type_trait(name)
+                && !crate::runtime::array_type_trait::is_array_type_trait(name)
+        })
 }
