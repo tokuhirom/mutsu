@@ -1,5 +1,21 @@
 use super::*;
 
+/// Whether the env entry with the name of slot `i` of a `gather` body is
+/// another variable than the slot's: an enclosing one, or one of the body's
+/// own scopes, that the slot's declaration in a nested block hides
+/// (`gather { { my $x = 5 }; take $x }`). The two do not mirror each other.
+// Cost: O(f + s), f = the enclosing variables hidden this way (almost always
+// none), s = slots of the name (almost always one).
+pub(super) fn slot_hides_env_variable(cc: &CompiledCode, i: usize) -> bool {
+    cc.local_sym(i).is_some_and(|sym| {
+        cc.forced_free_var_syms.contains(&sym)
+            || cc
+                .local_slots_of(sym)
+                .iter()
+                .any(|&slot| (slot as usize) < i)
+    })
+}
+
 impl Interpreter {
     /// Make the running code the compunit a `gather` was written in for the
     /// duration of one pull or force: a `gather` returned from a module names
@@ -235,6 +251,9 @@ impl Interpreter {
                 self.inherit_puller_dynamics(&puller);
                 self.locals.refill_slots(cc.locals.len());
                 for (i, name) in cc.locals.iter().enumerate() {
+                    if slot_hides_env_variable(&cc, i) {
+                        continue;
+                    }
                     if let Some(val) = self.env().get_for(name, cc.locals_sym.get(i).copied()) {
                         self.locals[i] = val.clone();
                     }
@@ -250,6 +269,9 @@ impl Interpreter {
             self.inherit_puller_dynamics(&puller);
             self.locals.refill_slots(cc.locals.len());
             for (i, name) in cc.locals.iter().enumerate() {
+                if slot_hides_env_variable(&cc, i) {
+                    continue;
+                }
                 if let Some(val) = self.env().get_for(name, cc.locals_sym.get(i).copied()) {
                     self.locals[i] = val.clone();
                 }
@@ -398,6 +420,9 @@ impl Interpreter {
         // Sync locals back to env, by their pre-interned symbols (this runs
         // once per pull).
         for (i, name) in cc.locals.iter().enumerate() {
+            if slot_hides_env_variable(&cc, i) {
+                continue;
+            }
             let value = self.locals[i].clone();
             match cc.locals_sym.get(i) {
                 Some(&sym) => self.env_mut().insert_sym_noting(sym, value),

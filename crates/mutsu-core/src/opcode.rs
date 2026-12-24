@@ -8649,6 +8649,10 @@ pub struct CompiledCode {
     /// names must participate in closure writeback and cell analysis just like
     /// an ordinary free-variable assignment.
     pub forced_free_var_writes: Vec<Symbol>,
+    /// `(name, start, end)`: the ops `start..end` are those of a nested block
+    /// that declares `name`, which an enclosing frame declares too. Taken by
+    /// [`Self::force_shadowed_outer_captures`]: empty once the chunk is final.
+    pub block_shadow_ranges: Vec<(Symbol, u32, u32)>,
     /// Free `@`/`%` container variables this code mutates IN PLACE (via a mutating
     /// method like `push`/`append`, or an element/index assignment) without ever
     /// rebinding the whole container by name. Such mutations are NOT `SetGlobal`
@@ -10395,6 +10399,7 @@ impl CompiledCode {
             free_var_writes: Vec::new(),
             forced_free_var_syms: Vec::new(),
             forced_free_var_writes: Vec::new(),
+            block_shadow_ranges: Vec::new(),
             free_var_container_writes: Vec::new(),
             free_var_call_arg_syms: Vec::new(),
             named_sub_captures: Vec::new(),
@@ -11872,6 +11877,7 @@ impl CompiledCode {
         (self.uses_routine_state, self.sets_routine_state) = self.scan_routine_state();
         self.compute_const_syms();
         self.compute_locals_sym();
+        self.force_shadowed_outer_captures();
         self.compute_free_vars();
         self.compute_fresh_locals();
         self.compute_readonly_loop_params();
@@ -13701,6 +13707,67 @@ impl CompiledCode {
             })
     }
 
+    /// Force the capture of each enclosing variable that an op names outside
+    /// the nested blocks whose own declaration has that name. The block's
+    /// local is in `locals`, so [`Self::compute_free_vars`] alone would take
+    /// `$x++`, `@x.push(...)` or `bump($x)` after `{ my $x }` for a use of that
+    /// local, and the write would never reach the enclosing variable.
+    // Cost: O(1) for a chunk without such a block; else O(p * r), p = ops,
+    // r = `block_shadow_ranges`.
+    fn force_shadowed_outer_captures(&mut self) {
+        let ranges = std::mem::take(&mut self.block_shadow_ranges);
+        if ranges.is_empty() {
+            return;
+        }
+        let mut reads: Vec<Symbol> = Vec::new();
+        let mut writes: Vec<Symbol> = Vec::new();
+        for (pos, op) in self.ops.iter().enumerate() {
+            let pos = pos as u32;
+            // The variable `name` spells here is the enclosing frame's.
+            let outer = |name: &str| {
+                let sym = Symbol::intern(name);
+                let mut declared = ranges.iter().filter(|r| r.0 == sym).peekable();
+                (declared.peek().is_some()
+                    && !declared.any(|&(_, start, end)| (start..end).contains(&pos)))
+                .then_some(sym)
+            };
+            let named = |idx: Option<u32>| match self.constants.get(idx? as usize)?.view() {
+                ValueView::Str(name) => outer(name.as_str()),
+                _ => None,
+            };
+            reads.extend(named(Self::op_name_const_idx(op)));
+            writes.extend(named(self.op_name_write_const_idx(op)));
+            writes.extend(named(self.op_container_mutate_const_idx(op)));
+            // A callee can write its caller's variable through an `is rw`
+            // parameter or invocant.
+            if let OpCode::CallMethodMut {
+                target_name_idx, ..
+            } = op
+            {
+                writes.extend(named(Some(*target_name_idx)));
+            }
+            if let Some(idx) = Self::op_arg_sources_idx(op)
+                && let Some(ValueView::Array(items, ..)) =
+                    self.constants.get(idx as usize).map(Value::view)
+            {
+                for item in items.iter() {
+                    let name = arg_descriptor::arg_source_variable(item);
+                    writes.extend(name.and_then(|name| outer(&name)));
+                }
+            }
+        }
+        for sym in reads.iter().chain(&writes) {
+            if !self.forced_free_var_syms.contains(sym) {
+                self.forced_free_var_syms.push(*sym);
+            }
+        }
+        for sym in writes {
+            if !self.forced_free_var_writes.contains(&sym) {
+                self.forced_free_var_writes.push(sym);
+            }
+        }
+    }
+
     pub fn compute_free_vars(&mut self) {
         let own: std::collections::HashSet<&str> = self.locals.iter().map(|s| s.as_str()).collect();
         let mut free: std::collections::HashSet<Symbol> = std::collections::HashSet::new();
@@ -13851,25 +13918,7 @@ impl CompiledCode {
                     self.constants.get(idx as usize).map(Value::view)
             {
                 for item in items.iter() {
-                    // A slipped variable (`[TRUE, source]`) is read, never
-                    // written through its own container.
-                    if arg_descriptor::arg_source_entry_is_slip(item) {
-                        continue;
-                    }
-                    // Entries are `Str(name)` or `Pair(name, Int(slot))`; a
-                    // named argument wraps its descriptor as
-                    // `[FALSE, descriptor]` (`add_arg_sources_constant`), and
-                    // `f :p($y)` can write `$y` through an `is rw`/`is raw`
-                    // parameter just as `f $y` can.
-                    let descriptor = match item.view() {
-                        ValueView::Array(parts, ..) if parts.len() == 2 => parts[1].clone(),
-                        _ => item.clone(),
-                    };
-                    let name = match descriptor.view() {
-                        ValueView::Str(s) => Some(s.to_string()),
-                        ValueView::Pair(k, _) => Some(k.to_string()),
-                        _ => None,
-                    };
+                    let name = arg_descriptor::arg_source_variable(item);
                     // `&`-sigiled arguments are exempt from the rw-arg-sink rule:
                     // Raku rejects `is rw` on a non-scalar parameter ("Can only
                     // use 'is rw' on a scalar ('$' sigil) parameter"), so a code
@@ -13880,11 +13929,6 @@ impl CompiledCode {
                     // `&f = ...` rebind is a name-write and is still caught; an
                     // `is raw` param rebinding a passed `&`-arg remains a known
                     // gap of this analysis.
-                    // A named argument's source is encoded `key=var`.
-                    let name = name.map(|n| match n.split_once('=') {
-                        Some((_, var)) => var.to_string(),
-                        None => n,
-                    });
                     if let Some(name) = name
                         && !name.starts_with('&')
                     {

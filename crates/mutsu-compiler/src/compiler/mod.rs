@@ -4387,7 +4387,8 @@ impl Compiler {
     /// [`Self::pop_local_scope`]; driven by the block-boundary hooks
     /// (`push_dynamic_scope_lexical`/`pop_dynamic_scope_lexical`).
     fn push_local_scope(&mut self) {
-        let frame = self.pending_scope_frame.take().unwrap_or_default();
+        let mut frame = self.pending_scope_frame.take().unwrap_or_default();
+        frame.first_op.get_or_insert(self.code.ops.len() as u32);
         self.local_scopes.push(std::rc::Rc::new(frame));
     }
 
@@ -4403,6 +4404,7 @@ impl Compiler {
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
         self.finish_block_lexical_routines(depth + 1);
+        self.note_block_shadow_ranges(&frame);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
@@ -4545,6 +4547,25 @@ impl Compiler {
             && !self.by_name_for_params.iter().any(|p| p == name)
         {
             self.note_forced_outer_scalar_capture(name, writes);
+        }
+    }
+
+    /// A block scope closes: record where each name it declared was visible,
+    /// for the names an enclosing frame declares too. An op outside that range
+    /// that names one names the enclosing frame's variable, though the chunk
+    /// has a local called so (`sub f { { my $x = 3 }; $x++ }`):
+    /// `CompiledCode::force_shadowed_outer_captures`.
+    // Cost: O(n * (d + f)), n = names the scope declares, then as
+    // `EnclosingNames::contains`.
+    fn note_block_shadow_ranges(&mut self, frame: &lex_scope::ScopeFrame) {
+        let start = frame.first_op.unwrap_or(0);
+        let end = self.code.ops.len() as u32;
+        for name in frame.keys() {
+            // The topic has its own capture rules.
+            if name != "_" && self.enclosing_local_names.contains(name) {
+                let sym = crate::symbol::Symbol::intern(name);
+                self.code.block_shadow_ranges.push((sym, start, end));
+            }
         }
     }
 
@@ -6764,6 +6785,16 @@ impl Compiler {
     ) {
         self.next_phaser_scope_hoists = true;
         self.compile_phaser_block_scope(stmts, mode);
+    }
+
+    /// [`Self::compile_unhoisted_phaser_block`] for a branch of an `if`: a
+    /// scope of its own, so past the branch a name it declares is the
+    /// enclosing variable again (`if 1 { my $x = 5; LEAVE ... }; $x`, #23440).
+    // Cost: O(n), n = size of the branch.
+    pub(super) fn compile_phaser_branch(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
+        let saved = self.push_dynamic_scope_lexical();
+        self.compile_unhoisted_phaser_block(stmts, mode);
+        self.pop_dynamic_scope_lexical(saved);
     }
 
     /// [`Self::compile_phaser_block_scope`], optionally compiling the body

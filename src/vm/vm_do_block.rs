@@ -76,9 +76,10 @@ impl Interpreter {
         let lexical = isolation == crate::opcode::DoBlockIsolation::Lexical;
         // The read-only marks of the block's own names end with it: they are by
         // name, and an outer variable of the same name stays writable.
+        let isolates = isolation != crate::opcode::DoBlockIsolation::None;
         let readonly_guard =
-            lexical.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        let saved_env = if isolation != crate::opcode::DoBlockIsolation::None {
+            isolates.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
+        let saved_env = if isolates {
             let isolate_set = isolate_decl_names(code, isolate_decls_idx, lexical);
             let revert_slots: Vec<(usize, Value)> = if lexical {
                 lexical_revert_slots(code, &isolate_set)
@@ -88,7 +89,19 @@ impl Interpreter {
             .into_iter()
             .filter_map(|idx| self.locals.get(idx).map(|v| (idx, v.clone())))
             .collect();
-            Some((self.open_block_env_tier(), isolate_set, revert_slots))
+            // An isolate set in the interpolation policy has bare names.
+            let nested = self.open_nested_declarations(isolate_set.iter().flat_map(|name| {
+                let sigils: &[&str] = if lexical { &[""] } else { &["", "@", "%", "&"] };
+                sigils
+                    .iter()
+                    .map(move |sigil| Symbol::intern(&format!("{sigil}{name}")))
+            }));
+            Some((
+                self.open_block_env_tier(),
+                isolate_set,
+                revert_slots,
+                nested,
+            ))
         } else {
             None
         };
@@ -169,7 +182,8 @@ impl Interpreter {
             self.restore_routine_registry(routine_snapshot);
         }
         // Restore scope if the block isolates
-        if let Some((saved_env, isolate_set, revert_slots)) = saved_env {
+        if let Some((saved_env, isolate_set, revert_slots, nested)) = saved_env {
+            self.close_nested_declarations(nested);
             let block_result = self.stack.pop().unwrap_or(Value::NIL);
             // Scope-isolating exit. The block isolates its OWN scalar/array `my`/
             // `state` declarations (reverted to the pre-block value so they don't
