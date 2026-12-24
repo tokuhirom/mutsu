@@ -38,9 +38,9 @@ impl Compiler {
             marks,
             name,
             expr,
-            type_constraint: None,
+            type_constraint,
             is_state: false,
-            is_our: false,
+            is_our,
             is_dynamic: false,
             is_export: false,
             custom_traits,
@@ -57,6 +57,11 @@ impl Compiler {
         // The lowered binding form does not record its source as an initializer.
         let initialized = *has_initializer || marks.bound;
         if !initialized || !marks.init_sees_self || !custom_traits.is_empty() {
+            return None;
+        }
+        // A type and `our` do not matter to a bind, which checks the one and
+        // keeps the other.
+        if !marks.bound && (type_constraint.is_some() || *is_our) {
             return None;
         }
         let mut plain = marks.clone();

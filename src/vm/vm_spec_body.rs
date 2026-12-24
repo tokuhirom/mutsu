@@ -542,7 +542,7 @@ impl SpecBody {
                 }
                 OpCode::MarkArrayShareSource(_) => SOp::NoArrayShare,
                 // `@x = |e` on the run's own copy of an `@` parameter.
-                OpCode::MakeSlip
+                OpCode::MakeListSlip(0)
                     if let Some(k) = super::vm_spec_body_hash::slip_refill_slot(body, i)
                         .and_then(|slot| local_index(&declared, slot))
                         && seeds.iter().any(|(s, _)| *s == k)

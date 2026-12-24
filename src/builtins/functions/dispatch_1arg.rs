@@ -12,6 +12,9 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // Eager list operations (combinations/permutations/...) cannot run on a
     // lazy/infinite source: throw X::Cannot::Lazy instead of hanging while
     // generating an unbounded result. Shared with the method-dispatch paths.
+    if let Some(sorted) = crate::builtins::method_table::sorted_range(name, arg, &[]) {
+        return Some(Ok(sorted));
+    }
     if let Some(err) = crate::builtins::method_table::lazy_refusal_error(name, arg) {
         return Some(Err(err));
     }

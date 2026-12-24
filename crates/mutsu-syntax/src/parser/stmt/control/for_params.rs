@@ -538,6 +538,7 @@ fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
 }
 
 fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
+    crate::parser::stmt::sub_param::reject_placeholder_or_twigil_param(input)?;
     // A type capture (`-> ::T { ... }`, `-> ::T $x`) is the sub parameter
     // parser's; without this `::T` was read as a type constraint with nothing
     // bound after it (Deps' `for Type.^roles -> ::Type { ... }`).
