@@ -8314,8 +8314,21 @@ impl Interpreter {
                 key_idx,
                 rebinds,
                 visible,
+                ahead,
             } => {
+                if let Some(initialized) = *ahead {
+                    self.adopt_later_decl(code, *slot, *key_idx, initialized);
+                }
                 self.exec_box_outer_ref_op(code, *slot, *key_idx, *rebinds, *visible);
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::ShareLaterDecl {
+                key_idx,
+                type_idx,
+                rebinds,
+            } => {
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

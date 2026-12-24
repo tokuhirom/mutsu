@@ -1154,6 +1154,30 @@ impl Compiler {
         }
     }
 
+    /// Read back the assignment target `name`, which has no slot in this frame.
+    // Cost: O(s), s = scopes in the chain for an `OUTER::` name, else O(1).
+    pub(super) fn emit_assigned_by_name(&mut self, name: &str) {
+        let bare = name.trim_start_matches(['@', '%']);
+        if ["OUTER::", "OUTERS::", "UNIT::", "CALLER::", "CALLERS::"]
+            .iter()
+            .any(|stash| bare.starts_with(stash))
+        {
+            // The scope is a compile-time question; no variable is stored
+            // under the written name.
+            let bare = bare.to_string();
+            self.compile_expr(&match name.as_bytes()[0] {
+                b'@' => Expr::ArrayVar(bare),
+                b'%' => Expr::HashVar(bare),
+                _ => Expr::Var(bare),
+            });
+            return;
+        }
+        let idx = self
+            .code
+            .add_constant(Value::str(self.qualify_variable_name(name)));
+        self.code.emit(OpCode::GetGlobal(idx));
+    }
+
     /// Leave the value of a tail `my $x = ...` / `$x = ...` statement on the
     /// stack as the routine's implicit return. `global_fallback` reads a
     /// non-local assignment target by name; a non-local declaration is `Nil`.
@@ -1199,10 +1223,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::GetLocal(slot));
         } else if global_fallback {
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(idx));
+            self.emit_assigned_by_name(name);
         } else {
             self.emit_nil_value();
             return;

@@ -404,7 +404,7 @@ impl Compiler {
                 target: t, index, ..
             } => {
                 self.compile_expr(t);
-                self.compile_expr(index);
+                self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
                 if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
                     let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
                     let slot = self.alloc_fresh_local(&name);
@@ -981,6 +981,16 @@ impl Compiler {
             _ => None,
         };
         let target = routine_pad.as_ref().unwrap_or(target);
+
+        // `MY::<$x>` before the scope's own `my $x`.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && self.emit_later_decl_read(&name, 0)
+        {
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
 
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame

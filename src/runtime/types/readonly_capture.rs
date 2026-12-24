@@ -122,6 +122,46 @@ fn written_free_vars(code: &CompiledCode) -> impl Iterator<Item = Symbol> + '_ {
 }
 
 impl crate::runtime::lexical_state::LexicalState {
+    /// Whether the last change to the mark of `sym` was made before the
+    /// innermost readonly frame was entered.
+    // Cost: O(j), j = journal entries since that change.
+    pub(crate) fn marked_by_a_caller(&self, sym: Symbol) -> bool {
+        use crate::runtime::ReadonlyUndo;
+        let mut entered = false;
+        for entry in self.readonly_undo.borrow().iter().rev() {
+            match entry {
+                ReadonlyUndo::Scope => entered = true,
+                ReadonlyUndo::Marked(changed)
+                | ReadonlyUndo::Unmarked(changed, _)
+                | ReadonlyUndo::Rekinded(changed, _) => {
+                    if *changed == sym {
+                        return entered;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether `sym`, marked readonly now, had no mark before the routines now
+    /// running were entered: the oldest change the journal holds for it says
+    /// what it was.
+    // Cost: O(j), j = journal entries of the running frames.
+    pub(crate) fn unmarked_outside_routines(&self, sym: Symbol) -> bool {
+        use crate::runtime::ReadonlyUndo;
+        self.readonly_undo
+            .borrow()
+            .iter()
+            .find_map(|entry| match entry {
+                ReadonlyUndo::Marked(marked) => (*marked == sym).then_some(true),
+                ReadonlyUndo::Unmarked(marked, _) | ReadonlyUndo::Rekinded(marked, _) => {
+                    (*marked == sym).then_some(false)
+                }
+                ReadonlyUndo::Scope => None,
+            })
+            .unwrap_or(false)
+    }
+
     /// Record, for a code object being created from `code` right now, which of
     /// the variables it writes are readonly in the creating frame. `None` when
     /// the code writes no free variable, so there is nothing to reconcile later.
@@ -192,10 +232,11 @@ impl crate::runtime::lexical_state::LexicalState {
     /// are restored on return.
     ///
     /// A name the record lacks was writable where it was taken. A creation-time
-    /// record clears any mark on it. A declaration-time snapshot only clears a
+    /// record clears any mark on it. A declaration-time snapshot clears a
     /// [`ReadonlyKind::Alias`] mark (a parameter or loop alias of some running
-    /// frame): an immutable-kind mark describes the binding itself
-    /// (`my $x := 42`), which may be made after the declaration registered.
+    /// frame) and any mark a running routine made: an immutable-kind mark made
+    /// outside them describes the binding itself (`my $x := 42`), which may be
+    /// made after the declaration registered.
     // Cost: O(w * r), w = scalar free variables `code` writes, r = record size
     // (both tiny); O(1) when nothing is readonly.
     pub(crate) fn reconcile_captured_readonly(
@@ -269,6 +310,11 @@ impl crate::runtime::lexical_state::LexicalState {
                 (Some(kind), _) => self.mark_readonly_sym_with(sym, kind),
                 (None, Some(ReadonlyKind::Alias)) => self.unmark_readonly_sym(sym),
                 (None, Some(_)) if !record.at_declaration => self.unmark_readonly_sym(sym),
+                // The mark of a caller's parameter bound to a value, which says
+                // as little about this variable as an alias's does.
+                (None, Some(_)) if self.unmarked_outside_routines(sym) => {
+                    self.unmark_readonly_sym(sym)
+                }
                 (None, _) => {}
             }
         }
