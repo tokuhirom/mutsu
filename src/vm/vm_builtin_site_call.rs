@@ -28,8 +28,8 @@
 //! * the lane's own per-call guards are asked as the lane asks them
 //!   (`site_lane_answer`): the static site admission, no pending writeback,
 //!   no user `^find_method`, no accessor-ref request, no wrap chain reaching
-//!   the receiver, no composed role view, and no nested Proxy for a row that
-//!   renders the elements;
+//!   the receiver, no composed role view, and no Proxy inside the receiver for
+//!   a row that renders the elements or computes with them;
 //! * the row is the lane's own memo entry for this receiver shape under the
 //!   current registry generation, and only a pure row is taken;
 //! * the answer leaves as `finish_method_site_lane` lets an `Ok` answer
@@ -134,8 +134,7 @@ impl Interpreter {
         // element renderers are asked without reading the name (#14633).
         let facts = entry.name_facts();
         if facts & method_table::name_fact::VAR != 0
-            || (facts & method_table::name_fact::RENDERS_ELEMENTS != 0
-                && Self::holds_nested_proxy(target))
+            || crate::runtime::proxy_store::row_owes_element_fetch(facts, target)
         {
             return None;
         }
