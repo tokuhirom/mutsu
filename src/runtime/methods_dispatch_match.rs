@@ -499,16 +499,28 @@ impl Interpreter {
                 let base = crate::value::str_iter::shared_text(&target);
                 Some(Ok(make_seq(char_span_strs(&base, &spans))))
             }
-            Some(ValueView::Sub(_) | ValueView::WeakSub(_)) => Some(Err(RuntimeError::new(
-                "none of these signatures match: comb does not accept a Code argument",
-            ))),
+            // Neither a pattern nor a `Cool` size: no candidate takes it.
+            Some(
+                ValueView::Sub(_)
+                | ValueView::WeakSub(_)
+                | ValueView::Routine { .. }
+                | ValueView::Whatever
+                | ValueView::Package(_),
+            ) => {
+                let given: Vec<Value> = positional.iter().map(|&arg| arg.clone()).collect();
+                Some(Err(super::methods_signature_errors::builtin_method_no_match(
+                    &target, "comb", &given,
+                )))
+            }
             _ => {
                 if let Some(m) = matcher {
-                    let pattern = m.to_string_value();
-                    let max = limit.map_or(usize::MAX, |lim| lim as usize);
-                    let spans = self.regex_find_all_limited(&pattern, &text, max);
-                    let base = crate::value::str_iter::shared_text(&target);
-                    Some(Ok(make_seq(char_span_strs(&base, &spans))))
+                    // A `Bool` is an `Int`, so it is a size. Any other `Cool` is
+                    // a needle, read through its string form.
+                    let needle = match m.view() {
+                        ValueView::Bool(size) => Value::int(i64::from(size)),
+                        _ => Value::str(m.to_string_value()),
+                    };
+                    crate::builtins::comb::comb_pure(&target, Some(&needle), limit).map(Ok)
                 } else {
                     // No positional matcher (only nameds, e.g. a handle's
                     // `:close`): graphemes, exactly as `Str.comb` with no args.

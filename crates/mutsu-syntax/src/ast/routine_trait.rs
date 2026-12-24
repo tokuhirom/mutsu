@@ -165,3 +165,10 @@ pub fn get(body: &[Stmt]) -> Option<&[RoutineTrait]> {
         _ => None,
     })
 }
+
+/// The statement `also is A is B;` until its body splits it into one `also` for
+/// each trait.
+// Cost: O(1).
+pub(crate) fn also_group(traits: Vec<super::Stmt>) -> super::Stmt {
+    super::Stmt::SyntheticBlock(traits)
+}

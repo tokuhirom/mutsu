@@ -237,6 +237,7 @@ pub(super) fn inject_unit_preludes(code: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     crate::runtime::run_prelude_deparse::inject_deparse_prelude(code, stmts);
     crate::runtime::run_prelude_doc_markup::inject_doc_markup_prelude(code, stmts);
     crate::runtime::run_prelude_operator_properties::inject_operator_properties_prelude(code, stmts);
+    crate::runtime::run_prelude_reducers::inject_reducers_prelude(code, stmts);
     crate::runtime::nqp_descriptor::inject_container_descriptor_prelude(code, stmts);
 }
 

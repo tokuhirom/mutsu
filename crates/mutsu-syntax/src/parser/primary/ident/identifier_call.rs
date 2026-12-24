@@ -1208,8 +1208,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 Ok((r, stmt)) => {
                     // The declaration reads the space after its name. Give it
                     // back: `my $x < 1` compares, `my $x<1>` subscripts.
-                    let consumed = input[..input.len() - r.len()].trim_end().len();
-                    return Ok((&input[consumed..], Expr::DoStmt(Box::new(stmt))));
+                    // The rest after a heredoc is no part of `input`.
+                    let r = match crate::parser::expr::consumed_span(input, r) {
+                        Some(consumed) => &input[consumed.trim_end().len()..],
+                        None => r,
+                    };
+                    return Ok((r, Expr::DoStmt(Box::new(stmt))));
                 }
                 Err(err) if err.is_fatal() => return Err(err),
                 Err(decl_err) => {
@@ -1547,8 +1551,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // Try parsing as anonymous method. If it fails (e.g. no block
                 // after params), fall through to treat `method` as a regular
                 // function call (for cases like `sub method {}; method();`).
-                if let Ok((r, params_body)) = parse_anon_method_with_params(r, declarator) {
-                    return Ok((r, params_body));
+                // A typed refusal of what was written is final.
+                match parse_anon_method_with_params(r, declarator) {
+                    Ok(parsed) => return Ok(parsed),
+                    Err(e) if e.is_fatal() && e.exception.is_some() => return Err(e),
+                    Err(_) => {}
                 }
             } else if r.starts_with('{') {
                 let (r, body) = parse_block_body_routine(r)?;
@@ -2448,7 +2455,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `my $a = DOC BEGIN { 1 }`: a DOC phaser in expression position is the
     // phaser statement, whose value is `Nil` without `--doc` (#22962).
     if name == "DOC"
-        && let Ok((r2, stmt)) = crate::parser::stmt::simple::phaser_stmt(input)
+        && let Ok((r2, stmt)) = crate::parser::stmt::simple::phaser_term(input)
         && matches!(stmt, Stmt::DocPhaser(_))
     {
         return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -3337,7 +3344,9 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         return Ok(Some((r_decl, expr)));
     }
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
-        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
+        let at = r;
+        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+        crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", at)?;
         let (r, mut body) = parse_block_body_routine(r)?;
         crate::ast::routine_trait::attach(&mut body, traits.source_traits);
         let mut expr = Expr::AnonSub {

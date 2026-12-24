@@ -36,6 +36,7 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
         ),
         Stmt::TokenDecl { name, .. } | Stmt::RuleDecl { name, .. } => SiteIdent::GrammarRule {
             name: name.resolve(),
+            line: 0,
         },
         Stmt::ClassDecl { name, .. } => package(name, true, false),
         Stmt::RoleDecl { name, .. } => package(name, true, true),
@@ -57,7 +58,7 @@ pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
     let named = match &ident {
         SiteIdent::Package { name, .. }
         | SiteIdent::Routine { name, .. }
-        | SiteIdent::GrammarRule { name } => !name.is_empty(),
+        | SiteIdent::GrammarRule { name, .. } => !name.is_empty(),
         _ => true,
     };
     named.then_some((ident, false))

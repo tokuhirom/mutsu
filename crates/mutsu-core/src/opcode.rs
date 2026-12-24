@@ -5281,7 +5281,11 @@ pub enum OpCode {
     FlipFlopExpr {
         lhs_end: u32,
         rhs_end: u32,
-        site_id: u64,
+        /// The local slot of the operator's own `state` variable: how many
+        /// evaluations its current run has lasted, 0 while it is off. The
+        /// `StateVarInit` before this op gives each clone of the enclosing
+        /// block its own (#23506).
+        state_slot: u32,
         exclude_start: bool,
         exclude_end: bool,
         is_fff: bool,
@@ -5524,6 +5528,9 @@ pub enum OpCode {
     /// Run the check code queued on the main unit (`Stmt::RunCheckCode`).
     /// Stack: `[] → []`.
     RunCheckCode,
+    /// The unit's mainline starts here (`Stmt::MainlineStart`): its END
+    /// phasers run from now on. Stack: `[] → []`.
+    MainlineStart,
     /// Register an `enum` declaration. Stack: `[] → []`.
     ///
     /// The operand indexes `CompiledCode::stmt_pool` (a `Stmt::EnumDecl`), which
@@ -7027,6 +7034,9 @@ pub struct CompiledClassDeclPlan {
     /// back to the default `Grammar` parent, which the parser adds only when
     /// no `is` clause is written (#21410).
     pub is_grammar: bool,
+    /// Its `Grammar` parent is the default one, so it is the core class even
+    /// where a type of the program has that name.
+    pub implicit_grammar_parent: bool,
     /// Declared in a block nested inside its code (`{ my class C { } }`),
     /// not in the code's own top scope: a by-name lookup of a lexical type
     /// before its declaration is reached considers only top-scope ones
@@ -16433,6 +16443,7 @@ impl CompiledCode {
             body_parents,
             is_native,
             is_grammar,
+            implicit_grammar_parent,
             export_tags,
             marks,
             ..
@@ -16485,6 +16496,7 @@ impl CompiledCode {
             repr: repr.clone(),
             is_native: *is_native,
             is_grammar: *is_grammar,
+            implicit_grammar_parent: *implicit_grammar_parent,
             in_nested_scope: false,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),

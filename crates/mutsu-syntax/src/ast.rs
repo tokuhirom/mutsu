@@ -2695,6 +2695,11 @@ pub enum Stmt {
     /// Runs the closures `$*CU.add-check-code` queued on the main unit, after
     /// its CHECK phasers and before INIT.
     RunCheckCode,
+    /// Where the unit's mainline starts: after its CHECK, INIT, PRE and ENTER
+    /// phasers. Rakudo installs the unit's END phasers here, so a unit that is
+    /// left before this point runs none of them (#23640), except by an `exit`
+    /// in a CHECK. Only units with an END phaser have it.
+    MainlineStart,
     Assign {
         name: String,
         expr: Expr,
@@ -4095,12 +4100,14 @@ pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
 pub use param_default_ref::default_reads_earlier_param;
+pub mod core_named_type;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
 pub mod does_target;
 pub mod dotty_assign;
 pub mod first_tail;
+pub mod flip_flop;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;

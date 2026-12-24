@@ -10,7 +10,7 @@ use crate::rakuast::{Item, ItemView};
 
 /// The text of a Doc node.
 // Cost: O(n), n = size of the subtree.
-pub(super) fn text(node: &RakuAstNode) -> String {
+pub fn text(node: &RakuAstNode) -> String {
     match node.class {
         RakuAstClass::DocBlock => list_text(node, "paragraphs"),
         RakuAstClass::DocParagraph => positional_text(node),

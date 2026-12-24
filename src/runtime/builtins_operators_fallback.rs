@@ -952,7 +952,7 @@ impl Interpreter {
         let refusal = match name {
             "Nil" => return Some(Ok(Value::NIL)),
             "Block" | "Code" => Some(format!("Cannot invoke a {name} type object")),
-            "Routine" | "Sub" | "Method" | "Submethod" | "Regex" | "Junction" => Some(format!(
+            "Routine" | "Sub" | "Operator" | "Method" | "Submethod" | "Regex" | "Junction" => Some(format!(
                 "Cannot look up attributes in a {name} type object. Did you forget a '.new'?"
             )),
             _ => None,

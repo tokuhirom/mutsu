@@ -37,7 +37,12 @@ impl Interpreter {
         // phase run.
         // Leading blank lines stay: a diagnosis's `.line` counts them, as in
         // rakudo (#18870).
-        let source = code.trim_end();
+        // The text after a `=finish` is `$=finish`, as written.
+        let source = if code.contains("=finish") {
+            code
+        } else {
+            code.trim_end()
+        };
         let _unit = crate::unit_source_text::UnitSourceTextGuard::enter(source);
         self.isolated_eval_unit(|interp| interp.eval_eval_source(source))
     }
@@ -65,19 +70,14 @@ impl Interpreter {
     /// Parse and run the source of a string `EVAL`, retrying the snippet
     /// shapes the parser rejects at unit scope.
     fn eval_eval_source(&mut self, trimmed: &str) -> Result<Value, RuntimeError> {
-        // A `:key<>` colonpair (empty angle brackets) in the EVAL'd source's Pod
-        // is a fatal compile error in Raku; short-circuit before evaluating.
-        let pod_err = self.collect_pod_blocks(trimmed).err();
-        let pod_failed = pod_err.is_some();
+        self.collect_pod_blocks(trimmed);
         // Collect operator sub names so the parser recognizes them in EVAL context
         let op_names = self.collect_operator_sub_names();
         let op_assoc = self.dispatch.collect_operator_assoc_map();
         let bracketed_stmt_inner = unwrap_bracketed_statements(trimmed)
             .filter(|inner| looks_like_bracketed_statement_list(inner));
         // General case: parse and evaluate as Raku code
-        let mut result = if let Some(err) = pod_err {
-            Err(err)
-        } else if let Some(inner) = bracketed_stmt_inner {
+        let mut result = if let Some(inner) = bracketed_stmt_inner {
             // EVAL q[[ ... ]] can yield one wrapper [] around statement lists.
             self.parse_and_eval_with_operators(inner, &op_names, &op_assoc)
                 .or_else(|_| self.parse_and_eval_with_operators(trimmed, &op_names, &op_assoc))
@@ -87,22 +87,19 @@ impl Interpreter {
         self.emit_parse_warnings(crate::parser::take_parse_warnings());
         // Fallback: parser still rejects forms like `~< foo bar >`.
         // Rewrite to an equivalent parenthesized form and try again.
-        if !pod_failed
-            && result.is_err()
+        if result.is_err()
             && let Some(rewritten) = rewrite_prefixed_angle_list(trimmed)
         {
             result = self.parse_and_eval_with_operators(&rewritten, &op_names, &op_assoc);
         }
         // Accept parenthesized statement lists like `(6;)` in EVAL.
-        if !pod_failed
-            && result.is_err()
+        if result.is_err()
             && let Some(inner) = unwrap_parenthesized_statements(trimmed)
         {
             result = self.parse_and_eval_with_operators(inner, &op_names, &op_assoc);
         }
         // EVAL q[[ ... ]] sometimes carries one outer statement-list bracket pair.
-        if !pod_failed
-            && result.is_err()
+        if result.is_err()
             && bracketed_stmt_inner.is_none()
             && let Some(inner) = unwrap_bracketed_statements(trimmed)
         {
@@ -110,8 +107,7 @@ impl Interpreter {
         }
         // EVAL should accept routine declarations in snippet context.
         // If unit-scope parsing rejects a declaration, retry inside an implicit block.
-        if !pod_failed
-            && result.is_err()
+        if result.is_err()
             && trimmed.contains("sub ")
             && let Some(err) = result.as_ref().err()
             && err.message.contains("X::UnitScope::Invalid")

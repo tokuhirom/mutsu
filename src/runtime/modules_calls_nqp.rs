@@ -48,6 +48,7 @@ pub(crate) mod instance_backing;
 mod native_pointer_value;
 pub(crate) mod native_attr_ref;
 pub(crate) mod buf_elements;
+pub(crate) mod native_elements;
 pub(crate) mod native_pos_ref;
 pub(crate) mod quanthash_elem_ref;
 pub(crate) mod nqp_attr;

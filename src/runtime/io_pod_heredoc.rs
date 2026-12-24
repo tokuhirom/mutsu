@@ -26,7 +26,7 @@ impl Interpreter {
         let mut pod_depth = 0usize;
         let mut idx = 0usize;
         while idx < lines.len() {
-            if let Some((directive, _)) = crate::runtime::io_pod_entries::active_pod_directive(lines[idx], None) {
+            if let Some((_, directive, _)) = crate::rakuast::pod_unit::directive_of_line(lines[idx]) {
                 match directive {
                     "begin" => pod_depth += 1,
                     "end" => pod_depth = pod_depth.saturating_sub(1),

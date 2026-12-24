@@ -29,9 +29,10 @@
 //!   [`nfc_join_window`] backs up over the accumulated string's trailing
 //!   combining run to the last boundary and reports where to splice.
 
+use crate::ucd::normalize::{nfc_joined, trailing_marked_byte};
 use std::borrow::Cow;
 use unicode_normalization::char::canonical_combining_class;
-use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
+use unicode_normalization::{IsNormalized, is_nfc_quick};
 
 /// How far back [`nfc_join_window`] will look for a normalization boundary
 /// before giving up and letting the caller renormalize everything.
@@ -107,7 +108,7 @@ impl<'a> StrAppendPlan<'a> {
                 if is_nfc_quick(suffix.chars()) == IsNormalized::Yes {
                     StrAppendPlan::Direct(Cow::Borrowed(suffix))
                 } else {
-                    StrAppendPlan::Direct(Cow::Owned(suffix.nfc().collect()))
+                    StrAppendPlan::Direct(Cow::Owned(nfc_joined(suffix, "")))
                 }
             }
             Some(_) => StrAppendPlan::Join(suffix),
@@ -187,23 +188,43 @@ pub fn append_direct(buf: &mut String, text: &str) {
 /// `append_nfc`'s `Join` arm: renormalize the window around the join.
 // Cost: O(w + m), w = the join window, m = bytes of the suffix.
 fn append_join(buf: &mut String, suffix: &str) {
-    match nfc_join_window(buf) {
-        Some(cut) => {
-            let window: String = buf[cut..].chars().chain(suffix.chars()).nfc().collect();
-            buf.truncate(cut);
-            buf.push_str(&window);
-        }
-        None => {
-            let whole: String = buf.chars().chain(suffix.chars()).nfc().collect();
-            buf.clear();
-            buf.push_str(&whole);
+    let mut cut = nfc_join_window(buf).unwrap_or(0);
+    // Nothing composes with a byte a utf8-c8 decode marked, so the window
+    // starts after one.
+    if let Some(first) = buf[cut..].chars().next() {
+        let after = cut + first.len_utf8();
+        if first.is_ascii() && trailing_marked_byte(&buf[..after]).is_some() {
+            cut = after;
         }
     }
+    let window = nfc_joined(&buf[cut..], suffix);
+    buf.truncate(cut);
+    buf.push_str(&window);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unicode_normalization::UnicodeNormalization;
+
+    #[test]
+    fn a_marked_byte_composes_with_nothing() {
+        for (lhs, suffix, joined) in [
+            ("a\u{10FFFD}xFE", "\u{301}", "a\u{10FFFD}xFE\u{301}"),
+            (
+                "\u{10FFFD}xFE\u{301}",
+                "\u{323}",
+                "\u{10FFFD}xFE\u{323}\u{301}",
+            ),
+            (
+                "\u{10FFFD}\u{10FFFD}xFE",
+                "\u{301}",
+                "\u{10FFFD}\u{10FFFD}xF\u{C9}",
+            ),
+        ] {
+            assert_eq!(appended(lhs, suffix), joined);
+        }
+    }
 
     fn appended(lhs: &str, suffix: &str) -> String {
         let mut buf = lhs.to_string();

@@ -31,16 +31,14 @@ plan 8;
     is $pod.config<status>, 'draft', 'pod block config is captured';
 }
 
-# `:key<>` (empty angle brackets) is a fatal Pod config error in Raku.
+# `:key<>` (empty angle brackets) leaves the block without a configuration.
 {
     use MONKEY-SEE-NO-EVAL;
-    dies-ok {
-        EVAL("=begin pod\n=begin code :lang<>\nx\n=end code\n=end pod\n\$=pod[0]");
-    }, 'empty <> colonpair in pod config dies';
+    is-deeply EVAL("=begin pod\n=begin code :lang<>\nx\n=end code\n=end pod\n\$=pod[0]").contents[0].config,
+        {}, 'empty <> colonpair in pod config gives none';
 
-    dies-ok {
-        EVAL("=begin pod :foo<>\nx\n=end pod\n\$=pod[0]");
-    }, 'empty <> colonpair on the pod directive dies';
+    is-deeply EVAL("=begin pod :foo<>\nx\n=end pod\n\$=pod[0]").config,
+        {}, 'empty <> colonpair on the pod directive gives none';
 }
 
 # A space inside the angle brackets is a valid (non-empty) value, not an error.

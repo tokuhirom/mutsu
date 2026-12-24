@@ -39,6 +39,10 @@ pub(crate) fn check_binary_property(ch: char, prop: &str) -> bool {
 /// Check a binary Unicode property by name, returning Some(bool) if it's
 /// a known binary property, None otherwise.
 pub(crate) fn try_binary_property(ch: char, prop: &str) -> Option<bool> {
+    // The segmenter's table is of a newer Unicode than the `\p{...}` classes.
+    if matches!(prop, "Extended_Pictographic" | "ExtPict") {
+        return Some(crate::grapheme_break::is_pictographic(ch));
+    }
     // Map property names to `\p{...}` class names.
     let pattern = match prop {
         "Alphabetic" | "Alpha" => "Alphabetic",

@@ -94,7 +94,14 @@ pub(crate) fn strip_quanthash_mixin(val: &Value) -> &Value {
 /// instead: `(5, 5 but R).Set` has two elements, keyed `Int` and `Int+{R}`. So
 /// the strip applies only when what it uncovers is something the surrounding
 /// flattening arms would spill anyway.
+///
+/// An itemized Pair (`(:a(2)).item`) is a pair with its weight all the same, so
+/// its `Scalar` goes too.
 pub(crate) fn strip_quanthash_mixin_elem(val: &Value) -> &Value {
+    let bare = val.descalarize();
+    if matches!(bare.view(), ValueView::Pair(..) | ValueView::ValuePair(..)) {
+        return bare;
+    }
     let stripped = strip_quanthash_mixin(val);
     if std::ptr::eq(stripped, val) {
         return val;
