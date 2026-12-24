@@ -1508,15 +1508,17 @@ pub fn native_int_coerce_method(target: &Value, type_name: &str) -> Result<Value
             NumBigInt::from(f as i128)
         }
         ValueView::Str(s) => {
-            if let Ok(i) = s.parse::<i128>() {
-                NumBigInt::from(i)
-            } else if let Ok(f) = s.parse::<f64>() {
-                NumBigInt::from(f as i128)
-            } else {
-                return Err(RuntimeError::new(format!(
-                    "Cannot coerce '{}' to {}",
-                    *s, type_name
-                )));
+            // As `Str.Numeric` reads it: any size, base prefixes, blanks.
+            match crate::value::str_numeric::parse_raku_str_to_numeric(&s) {
+                Some(number) if !matches!(number.view(), ValueView::Str(_)) => {
+                    return native_int_coerce_method(&number, type_name);
+                }
+                _ => {
+                    return Err(RuntimeError::new(format!(
+                        "Cannot coerce '{}' to {}",
+                        *s, type_name
+                    )));
+                }
             }
         }
         ValueView::Bool(b) => NumBigInt::from(if b { 1 } else { 0 }),

@@ -18,6 +18,8 @@ pub enum RotorCount {
 }
 
 /// One `.rotor` spec: take `count` elements, then move on by `count + gap`.
+/// A sub-list of no elements takes nothing and moves nothing, so its gap does
+/// not apply.
 #[derive(Debug, Clone)]
 pub struct RotorSpec {
     pub count: RotorCount,
@@ -27,8 +29,10 @@ pub struct RotorSpec {
 /// Why a [`RotorState::step`] could not continue.
 #[derive(Debug, Clone, Copy)]
 pub struct RotorUnderflow {
-    /// The (negative) index the gap would have moved the cursor to.
-    pub new_pos: i64,
+    /// The length of the sub-list the gap belongs to.
+    pub count: i64,
+    /// The gap: negative, and larger than that length.
+    pub gap: i64,
 }
 
 /// The cursor of one `.rotor` over a list.
@@ -96,10 +100,6 @@ impl RotorState {
     // produce nothing, s = specs.
     pub fn step(&mut self, items: &[Value]) -> Result<Option<Value>, RotorUnderflow> {
         while !self.done {
-            if self.pos >= items.len() {
-                self.done = true;
-                break;
-            }
             // Detect a non-advancing full cycle at each cycle boundary.
             if self.spec_idx > 0 && self.spec_idx.is_multiple_of(self.specs.len()) {
                 if self.pos == self.cycle_start_pos {
@@ -111,7 +111,7 @@ impl RotorState {
             let spec = &self.specs[self.spec_idx % self.specs.len()];
             let count = match &spec.count {
                 RotorCount::Fixed(n) => *n,
-                RotorCount::Rest => items.len() - self.pos,
+                RotorCount::Rest => items.len().saturating_sub(self.pos),
                 RotorCount::Range { start, len } => {
                     let sub = match len {
                         Some(n) if *n > 0 => self.range_sub_idx % n,
@@ -120,14 +120,29 @@ impl RotorState {
                     match start.checked_add(sub as i64) {
                         Some(c) if c >= 0 => c as usize,
                         Some(_) => 0,
-                        None => items.len() - self.pos,
+                        None => items.len().saturating_sub(self.pos),
                     }
                 }
             };
+            // Past the end only a sub-list of no elements is still answered.
+            let rest = matches!(spec.count, RotorCount::Rest);
+            if self.pos >= items.len() && (count > 0 || rest) {
+                self.done = true;
+                break;
+            }
             let gap = spec.gap;
+            if (count as i64).saturating_add(gap) < 0 {
+                self.done = true;
+                return Err(RotorUnderflow {
+                    count: count as i64,
+                    gap,
+                });
+            }
+            let gap = if count == 0 { 0 } else { gap };
             // Take `count` items starting at pos.
-            let end = std::cmp::min(self.pos.saturating_add(count), items.len());
-            let chunk_len = end - self.pos;
+            let start = self.pos.min(items.len());
+            let end = std::cmp::min(start.saturating_add(count), items.len());
+            let chunk_len = end - start;
             let mut emitted = None;
             if chunk_len == count || (self.partial && (chunk_len > 0 || count == 0)) {
                 // When gap is negative and chunk is partial (not first chunk),
@@ -137,21 +152,17 @@ impl RotorState {
                 let skip_partial =
                     chunk_len < count && gap < 0 && self.emitted_any && (chunk_len as i64) < -gap;
                 if !skip_partial {
-                    emitted = Some(Value::array(items[self.pos..end].to_vec()));
+                    emitted = Some(Value::array(items[start..end].to_vec()));
                     self.emitted_any = true;
-                    self.chunk_start = self.pos;
+                    self.chunk_start = start;
                 }
             }
-            if chunk_len < count {
+            if chunk_len < count || rest {
                 self.done = true;
                 return Ok(emitted);
             }
             // Advance position: count + gap (gap can be negative for overlap).
             let new_pos = (self.pos as i64).saturating_add((count as i64).saturating_add(gap));
-            if new_pos < 0 {
-                self.done = true;
-                return Err(RotorUnderflow { new_pos });
-            }
             self.pos = new_pos as usize;
             match &spec.count {
                 RotorCount::Range { len, .. } => {

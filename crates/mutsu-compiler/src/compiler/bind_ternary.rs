@@ -12,8 +12,8 @@
 use super::*;
 
 impl Compiler {
-    /// Compile a ternary that is the direct source of a scalar bind. Returns
-    /// false (emitting nothing) when `arg` is no ternary.
+    /// Compile a conditional that is the direct source of a scalar bind. Returns
+    /// false (emitting nothing) when `arg` is none.
     ///
     /// `suppress_multidim_bind_ref` is the caller's already-consumed one-shot
     /// flag, handed on to each branch.
@@ -30,7 +30,10 @@ impl Compiler {
             else_expr,
         } = arg
         else {
-            return false;
+            // `$k // 3`: the operand it answers.
+            return self.compile_container_choice(arg, |c, branch| {
+                c.compile_bind_branch(branch, escaping, suppress_multidim_bind_ref);
+            });
         };
         // The bind flags describe the bound source, not the condition: an
         // index in the condition must stay an ordinary read.

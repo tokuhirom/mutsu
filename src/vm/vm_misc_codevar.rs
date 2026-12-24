@@ -417,6 +417,23 @@ impl Interpreter {
         let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
+        // `::('DYNAMIC')::('$*x')` is `$*x`: its name says where it is found.
+        let (sigil, name) = match dynamic_variable_name(&sigil, &name) {
+            Some((sigil, name)) => (sigil.to_string(), name.to_string()),
+            None => (sigil, name),
+        };
+        // `$::('DYNAMIC')::x` is `$DYNAMIC::x`: an `is dynamic` variable of a
+        // caller.
+        if matches!(sigil.as_str(), "$" | "@" | "%")
+            && let Some(bare) = name.strip_prefix("DYNAMIC::")
+        {
+            let key = format!("{sigil}{bare}");
+            let val = self
+                .dynamic_stash_keyed_value(code, &key)
+                .unwrap_or_else(|| Self::no_such_symbol_failure(&key));
+            self.stack.push(val);
+            return Ok(());
+        }
         // `CALLERS::('$_')` names the caller's `$_` exactly as `$::('CALLERS::_')`
         // and the literal `CALLERS::<$_>` do: a caller frame's variable, found
         // by walking the call stack, which the stash snapshot built below does
@@ -563,7 +580,13 @@ impl Interpreter {
             // spelling (`&CALLER::LEXICAL::("infix:<$op>") // …` in `cmp-ok`)
             // while using the result directly still throws X::NoSuchSymbol.
             let val = if val.is_nil() {
-                Self::no_such_symbol_failure(&format!("&{}", name))
+                // An empty name has no sigil to report either.
+                let symbol = if name.is_empty() {
+                    String::new()
+                } else {
+                    format!("&{name}")
+                };
+                Self::no_such_symbol_failure(&symbol)
             } else {
                 val
             };
@@ -727,7 +750,10 @@ impl Interpreter {
                 };
                 (sigil.to_string(), format!("{scope}{bare}"))
             }
-            _ => (sigil, name.to_string()),
+            _ => match dynamic_variable_name(&sigil, &name) {
+                Some((sigil, name)) => (sigil.to_string(), name.to_string()),
+                None => (sigil, name.to_string()),
+            },
         };
         // Stack: [value] (already below name)
         let raw_value = self.stack.pop().unwrap_or(Value::NIL);
@@ -896,6 +922,9 @@ impl Interpreter {
         name_idx: u32,
         dot_twigil_rmw: bool,
     ) -> Result<(), RuntimeError> {
+        if code.const_sym(name_idx) == crate::symbol::wk::topic() {
+            self.itemize_topic_assign_value();
+        }
         // A whole array/hash assign (`@!a = (...)`) always replaces the value, so
         // there is no stale-copy hazard; pass `None` as the pre-snapshot to force
         // the mirror.
@@ -915,6 +944,21 @@ impl Interpreter {
             }
         }
         r
+    }
+
+    /// The value about to be assigned to `$_`, on the stack top, goes into the
+    /// Scalar the topic holds: a `Seq` in it is one item, so a sink context
+    /// does not iterate the assignment's result and leaves the stored Seq
+    /// unread (`.=split('-')`, #23559). A topic that aliases a whole container
+    /// has no such Scalar.
+    // Cost: O(1).
+    fn itemize_topic_assign_value(&mut self) {
+        if self.topic_state.topic_container_source.is_none()
+            && self.stack.last().is_some_and(Value::is_seq_value)
+            && let Some(top) = self.stack.pop()
+        {
+            self.stack.push(Self::itemize_value(top));
+        }
     }
 
     /// `.=` metaop on the topic `$_` (`$_ = $_.meth`). Identical to `AssignExpr`
@@ -1067,6 +1111,20 @@ impl Interpreter {
             _ => None,
         }
     }
+}
+
+/// The sigil and the name of the variable `DYNAMIC::$*x` (or `DYNAMIC::*x`
+/// after a sigil) spells. `None` for a name in no `DYNAMIC::`.
+// Cost: O(1).
+pub(super) fn dynamic_variable_name<'n>(
+    sigil: &'n str,
+    name: &'n str,
+) -> Option<(&'n str, &'n str)> {
+    let rest = name.strip_prefix("DYNAMIC::")?;
+    if !sigil.is_empty() {
+        return rest.starts_with('*').then_some((sigil, rest));
+    }
+    rest.starts_with(['$', '@', '%']).then(|| rest.split_at(1))
 }
 
 /// The env/local key a symbolically-derefed `name` lives under. Scalars are

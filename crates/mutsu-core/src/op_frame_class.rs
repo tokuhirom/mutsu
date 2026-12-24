@@ -123,8 +123,7 @@ impl OpCode {
             | OpCode::GetImportedVar { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetOuterVar { .. }
-            | OpCode::GetOuterCapture { .. }
-            | OpCode::GetDynamicVar(..) => FrameOpClass::NameRead,
+            | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
             OpCode::SetLocalDecl { .. }
             | OpCode::DeclareOurScalar { .. }
             | OpCode::MarkConstantContext
@@ -151,7 +150,6 @@ impl OpCode {
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
-            | OpCode::BindCallerVar { .. }
             | OpCode::SymbolicDerefStore(..)
             | OpCode::IndirectTypeLookupStore
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,

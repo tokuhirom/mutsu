@@ -792,6 +792,23 @@ impl Compiler {
             return;
         }
 
+        // `key => ($c ?? $a !! $b)`, `key => $a // 3`, `key => $o.attr`: the
+        // container of the operand chosen, or of the attribute.
+        if matches!(op, TokenKind::FatArrow)
+            && !self.suppress_pair_capture
+            && (self.is_container_choice(right)
+                || self.is_symbolic_name(right)
+                || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
+                || Self::is_accessor_shaped_source(right.peel_parens()))
+        {
+            self.compile_expr(left);
+            if !self.compile_kept_container(right) {
+                self.compile_expr(right);
+            }
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
         // `key => @a[i]`: the Pair's value must alias the ELEMENT container, so
         // `$p.value = "x"` writes through to the array (ADR-0036 §1.3 row 10).
         // Compile the subscript in the same container-producing mode `=:=`

@@ -1,6 +1,7 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
+use crate::opcode::FailedSource;
 
 impl Interpreter {
     // Cost: O(1) per iteration on a Range, lazy source or plain Array; O(e) at
@@ -173,6 +174,11 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        if spec.failed_source != FailedSource::IsItem
+            && let Some(err) = self.failed_loop_source(&iterable, spec.failed_source)
+        {
+            return Err(err);
+        }
         // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle: `$s.item`, a
         // routine handing back its `$s`, an element) is one item, as an
         // itemized `List` is (ADR-21448 D4).

@@ -49,7 +49,7 @@ fn reads_user_lexical(arg: Option<&DeclTraitArg>) -> bool {
             .code
             .free_var_syms
             .iter()
-            .any(|sym| sym.with_str(crate::env::is_plain_user_lexical)),
+            .any(|sym| sym.with_str(crate::env::is_declaring_scope_lexical)),
         _ => false,
     }
 }

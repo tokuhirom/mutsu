@@ -3,7 +3,7 @@ use super::*;
 use crate::value::ValueView;
 
 impl Interpreter {
-    /// `$obj.method[index] = value` for an index that may be no `Int`: the
+    /// `$obj.method[index] = value`, where the index may be no `Int`: the
     /// index is converted to the one it names (`$p.a["1.5"]` is `$p.a[1]`),
     /// then stored as [`Self::builtin_index_assign_method_lvalue`] does.
     // Cost: as that function, plus O(k), k = indices of a slice.
@@ -22,7 +22,7 @@ impl Interpreter {
             let index = positional_store_index(call.index.unwrap_varref().deref_container())?;
             args[at] = positional_indices_as_int(index);
         }
-        self.builtin_index_assign_method_lvalue(&args)
+        self.builtin_index_assign_method_lvalue(&args, true)
     }
 
     /// `index` resolved against the elements of the Array `container`: `*-1`
@@ -59,6 +59,7 @@ impl Interpreter {
         args: &[Value],
         index_pos: usize,
         keys: Vec<Value>,
+        positional: bool,
     ) -> Result<Value, RuntimeError> {
         // The RHS of a slice store is a list assignment, so even an itemized
         // Array flattens (`$c.h<p q> = $x` with `my $x = [1, 2]` stores 1 and
@@ -73,7 +74,7 @@ impl Interpreter {
         for (i, key) in keys.into_iter().enumerate() {
             element_args[index_pos] = key;
             element_args[index_pos + 1] = values.get(i).cloned().unwrap_or(Value::NIL);
-            stored.push(self.builtin_index_assign_method_lvalue(&element_args)?);
+            stored.push(self.builtin_index_assign_method_lvalue(&element_args, positional)?);
         }
         Ok(Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(stored)),

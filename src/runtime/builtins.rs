@@ -310,7 +310,7 @@ impl Interpreter {
             "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),
             "__mutsu_temp_method_save" => self.builtin_temp_method_save(&args),
             "__mutsu_push_through_accessor" => self.builtin_push_through_accessor(&args),
-            crate::lvalue_call::INDEX_ASSIGN_METHOD => self.builtin_index_assign_method_lvalue(&args),
+            crate::lvalue_call::INDEX_ASSIGN_METHOD => self.builtin_index_assign_method_lvalue(&args, false),
             crate::lvalue_call::INDEX_ASSIGN_METHOD_POS => self.builtin_index_assign_method_pos_lvalue(args),
             crate::lvalue_call::INDEX_DELETE_METHOD => self.builtin_index_delete_method_lvalue(&args),
             crate::lvalue_call::ASSIGN_NAMED_SUB => self.builtin_assign_named_sub_lvalue(&args),

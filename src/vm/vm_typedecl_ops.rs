@@ -1930,9 +1930,13 @@ impl Interpreter {
             // second `EVAL 'use if'` in a process die with "Slang activation:
             // 'Actions' is not a known role" (the pragma's own test suite does
             // exactly this five times).
+            // A role under a storage name of its own stays, as a `my class` does:
+            // no other name reaches it, and a class, mixin or closure the unit
+            // returned still composes it (#23570).
             if self.env().contains_key("__mutsu_in_eval")
                 && !self.module.module_load_active()
                 && !name_is_qualified
+                && !is_mangled
                 && *is_lexical
             {
                 self.env_mut().insert(

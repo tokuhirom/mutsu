@@ -364,6 +364,7 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        self.seq_subscript_on_top()?;
         // A Slip's elements are bound as a List's are (#23277).
         if terminal && raw_list_elem {
             self.slip_target_as_list(1);

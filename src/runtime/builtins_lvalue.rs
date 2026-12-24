@@ -434,6 +434,10 @@ impl Interpreter {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
             {
+                let value = match self.assign_from_shaped(Some(result), &value)? {
+                    Some(copied) => copied,
+                    None => value,
+                };
                 let coerced = crate::runtime::utils::coerce_to_array(value);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;

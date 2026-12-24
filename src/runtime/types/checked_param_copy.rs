@@ -33,6 +33,11 @@ impl Interpreter {
             _ => return Ok(value),
         };
         let value = value.deitemize_for_sigil_bind();
+        if sigil == '@'
+            && let Some(leaves) = self.assign_from_shaped(None, &value)?
+        {
+            return Ok(leaves);
+        }
         if matches!(value.view(), ValueView::Array(..) | ValueView::Hash(..)) {
             return Ok(value.into_param_copy(sigil));
         }

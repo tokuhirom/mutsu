@@ -10,6 +10,42 @@
 use super::*;
 
 impl Interpreter {
+    /// Check what a store into the shaped array `root` assigns against the
+    /// element type the array declares. A native one converts its values as
+    /// it stores them.
+    // Cost: O(n) type checks, n = assigned values.
+    pub(super) fn shaped_store_type_check(
+        &mut self,
+        root: &Value,
+        value: &Value,
+        dims: &[Value],
+        is_positional: bool,
+    ) -> Result<(), RuntimeError> {
+        let root = root.deref_container().descalarize().clone();
+        let ValueView::Array(array, _) = root.view() else {
+            return Ok(());
+        };
+        let Some(ty) = array.value_type.clone() else {
+            return Ok(());
+        };
+        if matches!(ty.as_str(), "Any" | "Mu")
+            || crate::runtime::native_types::is_native_type_name(&ty)
+        {
+            return Ok(());
+        }
+        let slice = super::vm_var_multidim_ops::is_multi_dim_slice(dims, is_positional);
+        let values = match value.as_list_items() {
+            Some(items) if slice => items.to_vec(),
+            _ => vec![value.clone()],
+        };
+        for value in &values {
+            if !value.is_nil() && !self.declared_type_accepts(&ty, value)? {
+                return Err(self.typecheck_assignment_failure(&ty, value, None));
+            }
+        }
+        Ok(())
+    }
+
     /// Check a multi-dim store of `value` at `dims` under `root` (the
     /// variable's current value, named `var_name` in messages). `value` is
     /// `None` for a slice store, whose leaves each take a different value:

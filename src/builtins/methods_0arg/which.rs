@@ -30,34 +30,45 @@ pub(crate) fn has_value_identity(v: &Value) -> bool {
         // `([1] => 1).WHICH` is a `ValueObjAt` too.
         ValueView::Pair(_, val) => has_value_identity(val),
         ValueView::ValuePair(_, val) => has_value_identity(val),
-        _ => matches!(
-            v.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(_, _)
-                | ValueView::BigRat(_, _)
-                | ValueView::FatRat(_, _)
-                | ValueView::Complex(_, _)
-                | ValueView::Set(_, false)
-                | ValueView::Bag(_, false)
-                | ValueView::Mix(_, false)
-                | ValueView::Junction { .. }
-                | ValueView::Capture { .. }
-                | ValueView::Nil
-                | ValueView::Enum { .. }
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-                | ValueView::Version { .. }
-                | ValueView::Package(_)
-                | ValueView::CustomType(_)
-        ),
+        _ => {
+            matches!(
+                v.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(_, _)
+                    | ValueView::BigRat(_, _)
+                    | ValueView::FatRat(_, _)
+                    | ValueView::Complex(_, _)
+                    | ValueView::Set(_, false)
+                    | ValueView::Bag(_, false)
+                    | ValueView::Mix(_, false)
+                    | ValueView::Junction { .. }
+                    | ValueView::Capture { .. }
+                    | ValueView::Nil
+                    | ValueView::Enum { .. }
+                    | ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. }
+                    | ValueView::Version { .. }
+                    | ValueView::Package(_)
+                    | ValueView::CustomType(_)
+            ) || is_blob(v)
+        }
     }
+}
+
+/// Whether `v` is a `Blob`, which is identified by its content (a `Buf` is an
+/// object).
+// Cost: O(1).
+fn is_blob(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Instance { class_name, attributes, .. }
+        if crate::value::buf_class_names::is_blob_like_class(class_name.as_str())
+            && crate::value::value_buf::buf_len(&attributes).is_some())
 }
 
 /// The identity of `target`: `ValueObjAt` for a value type (content-keyed),
@@ -269,6 +280,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
             runtime::utils::value_which_key(target)
         }
+        ValueView::Instance { .. } if is_blob(target) => runtime::utils::value_which_key(target),
         ValueView::Instance { class_name, id, .. } => {
             // Anonymous classes display as `<anon|N>` (the instance id
             // keeps the identity unique).
@@ -296,7 +308,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
         }
         // Never-reused id, like the Array/Hash arms below.
         ValueView::Seq(items) => {
-            format!("Seq|{}", crate::value::which_id::shown(items.which_id()))
+            // The List `.cache` answers is an object beside the Seq it caches.
+            let kind = match items.view() {
+                crate::value::SeqView::List | crate::value::SeqView::ItemList => "List",
+                crate::value::SeqView::Seq | crate::value::SeqView::ItemSeq => "Seq",
+            };
+            format!("{kind}|{}", crate::value::which_id::shown(items.which_id()))
         }
         // A lazy Seq is a reference type: its identity is the one list object,
         // stable across reads while it is alive (#12972).

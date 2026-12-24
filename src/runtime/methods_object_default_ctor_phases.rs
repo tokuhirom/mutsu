@@ -22,7 +22,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         let cn_resolved = class_name.as_str();
         let class_attrs = &*plan.class_attrs;
-        let has_build = plan.has_build && !plan.new_skips_phases;
+        let has_build = plan.defers_initializers() && !plan.new_skips_phases;
         // The gate (`is_native_default_constructible`) allows BUILD/TWEAK-only
         // classes; the instance is assembled (defaults first, initializers of a
         // BUILD class deferred) at this point, so running BUILD then TWEAK here
@@ -41,7 +41,7 @@ impl Interpreter {
         let has_smiley = plan.has_smiley;
         if has_where || has_smiley {
             let provided_attr_names =
-                (!has_build).then_some(crate::runtime::ProvidedNamed(args));
+                (!plan.has_build).then_some(crate::runtime::ProvidedNamed(args));
             if let Err(e) = self.enforce_pre_build_attr_constraints(
                 cn_resolved,
                 class_attrs,

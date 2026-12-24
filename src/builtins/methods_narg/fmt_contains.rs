@@ -330,6 +330,10 @@ fn fmt_default(target: &Value) -> Option<Result<Value, RuntimeError>> {
             .collect::<Vec<_>>()
             .join("\n"),
         ValueView::Pair(..) | ValueView::ValuePair(..) => fmt_default_item(target),
+        // A quant hash formats its pairs, one per line.
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            return fmt_native(target, &[Value::str_from("%s\t%s")]);
+        }
         _ if fmt_joinable_target(target) => runtime::value_to_list(target)
             .into_iter()
             .map(|item| fmt_default_item(&item))

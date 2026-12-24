@@ -2405,7 +2405,7 @@ fn is_lazy(v: &Value) -> bool {
 fn same_object(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-        (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
         (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         _ => false,

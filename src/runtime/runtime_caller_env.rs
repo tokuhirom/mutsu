@@ -865,52 +865,6 @@ impl Interpreter {
         )))
     }
 
-    /// Bind a caller variable to a local variable ($CALLER::target := $source).
-    /// This creates an alias so that future reads/writes of target go through source.
-    pub(crate) fn bind_caller_var(
-        &mut self,
-        target_name: &str,
-        source_name: &str,
-        depth: usize,
-    ) -> Result<(), RuntimeError> {
-        let stack_len = self.callframe_stack.len();
-        if depth > stack_len {
-            return Err(RuntimeError::new(format!(
-                "Cannot access caller variable '${target_name}' — not enough caller frames"
-            )));
-        }
-        // The caller's own `$_` is not dynamic, but a bind reaches it
-        // (`$CALLER::_ := $v`), as `CALLER::<$_> := $v` does (#18988).
-        if target_name == "_" && depth == 1 {
-            let source_val = self.env.get(source_name).cloned().unwrap_or(Value::NIL);
-            self.bind_caller_implicit_lexical("_", source_val);
-            return Ok(());
-        }
-        let target_env = match depth {
-            0 => &self.env,
-            _ => &self.callframe_stack[stack_len - depth].env,
-        };
-        if !self.is_var_dynamic_in(target_env, target_name) {
-            return Err(RuntimeError::new(format!(
-                "Cannot access '${target_name}' through CALLER, because it is not declared as dynamic"
-            )));
-        }
-        // Copy the current value to the caller env and set up the binding alias
-        let source_val = self.env.get(source_name).cloned().unwrap_or(Value::NIL);
-        let idx = stack_len - depth;
-        self.callframe_stack[idx].env.insert(target_name.to_string(), source_val.clone());
-        // Set up binding alias so reads of target_name resolve to source_name
-        // (latched process-wide: the Tier B inline GetLocal fast path relies
-        // on a zero counter to skip resolve_binding — see CALLER_VAR_BINDS).
-        crate::vm::vm_jit::note_caller_var_binding();
-        self.lexicals
-            .var_bindings
-            .insert(target_name.to_string(), source_name.to_string());
-        // Also update current env
-        self.env.insert(target_name.to_string(), source_val);
-        Ok(())
-    }
-
 
 
 }

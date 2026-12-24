@@ -228,12 +228,14 @@ impl Interpreter {
 
     // Cost: O(1), plus O(t) when `package` is CORE / SETTING, t = builtin types.
     pub(crate) fn make_stash_instance(package: &str, mut symbols: ValueMap) -> Value {
-        // `CORE::` / `SETTING::` list the core types as type objects (rakudo
-        // lists the routines and variables too; those resolve lazily by name).
+        // `CORE::` / `SETTING::` list the core types as type objects (the
+        // routines are in `symbols`).
         if matches!(package.trim_end_matches("::"), "CORE" | "SETTING") {
             for name in ["Mu", "Any"]
                 .into_iter()
                 .chain(crate::builtin_types::catalog::all_builtin_type_names())
+                // `IO::Path` is a member of `IO`, `Buf[uint8]` of nothing.
+                .filter(|name| !name.contains([':', '[']))
             {
                 if !symbols.contains_key(name) {
                     symbols.insert(

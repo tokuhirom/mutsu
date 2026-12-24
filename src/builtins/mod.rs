@@ -35,7 +35,7 @@ pub(crate) mod range_bounds_int;
 pub(crate) mod rng;
 pub(crate) mod sampling;
 pub(crate) mod seq_coerce;
-pub(crate) mod sha1;
+pub(crate) use crate::value::sha1;
 pub(crate) mod split;
 pub(crate) mod str_prim;
 pub(crate) mod stream_decoder;

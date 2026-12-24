@@ -227,7 +227,61 @@ pub(super) fn assign_array_multidim(
     indices: &[Value],
     val: Value,
 ) -> Result<(), RuntimeError> {
+    // A native element is stored in its width (`my int8 @a[2;2]`).
+    let native = target.with_deref(|t| match t.view() {
+        ValueView::Array(items, kind)
+            if indices.len() == 1 || kind == crate::value::ArrayKind::Shaped =>
+        {
+            items
+                .value_type
+                .clone()
+                .filter(|ty| ty.starts_with(|c: char| c.is_ascii_lowercase()))
+        }
+        _ => None,
+    });
+    let val = match native {
+        Some(ty) => Interpreter::wrap_native_int_by_constraint(&ty, val)?,
+        None => val,
+    };
     array_multidim_store(target, indices, val, false, 1)
+}
+
+/// Spread `values` over the elements a slice of a shaped array selects, the
+/// last dimension fastest. `indices` holds one index or one list of indices
+/// per dimension; an element past the last value becomes `Any`.
+// Cost: O(e * d), e = selected elements, d = dimensions.
+pub(super) fn assign_shaped_slice(
+    target: &mut Value,
+    indices: &[Value],
+    values: &[Value],
+    assigned: &mut Vec<Value>,
+) -> Result<(), RuntimeError> {
+    let lists: Vec<Vec<Value>> = indices
+        .iter()
+        .map(|dim| {
+            let dim = crate::vm::vm_var_multidim_ops::normalize_multidim_dim(dim);
+            match dim.view() {
+                ValueView::Array(items, ..) => items.items().to_vec(),
+                _ => vec![dim.clone()],
+            }
+        })
+        .collect();
+    let total: usize = lists.iter().map(Vec::len).product();
+    for n in 0..total {
+        let mut rest = n;
+        let mut path = vec![Value::NIL; lists.len()];
+        for (slot, list) in path.iter_mut().zip(&lists).rev() {
+            *slot = list[rest % list.len()].clone();
+            rest /= list.len();
+        }
+        let value = values
+            .get(n)
+            .cloned()
+            .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+        assign_array_multidim(target, &path, value.clone())?;
+        assigned.push(value);
+    }
+    Ok(())
 }
 
 /// Bind to a shaped array leaf, replacing its slot cell instead of storing

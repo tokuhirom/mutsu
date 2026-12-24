@@ -138,6 +138,8 @@ impl Interpreter {
 /// wrapped to the element's width, or Rakudo's refusal to unbox it.
 // Cost: O(1); O(d) for a BigInt, d = its digits.
 fn native_element(native: &str, v: Value) -> Result<Value, RuntimeError> {
+    // An element something holds a reference to is a container.
+    let v = v.deref_container();
     if crate::value::native_store_refuses(&v) {
         return Err(NativeNilStore {
             native_type: native.to_string(),

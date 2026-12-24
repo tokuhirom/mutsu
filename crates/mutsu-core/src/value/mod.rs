@@ -815,6 +815,7 @@ pub use str_body::StrBody;
 #[cfg(feature = "jit")]
 pub use value_str_append_nfc::append_direct;
 pub use value_str_append_nfc::{StrAppendPlan, has_nfc_boundary_before};
+pub mod sha1;
 mod slip_items;
 mod view;
 pub mod waker;

@@ -17,6 +17,9 @@ impl Interpreter {
         let is_zen = flags & 4 != 0;
         let adverb_bits = (flags >> 4) & 0xF;
         let kind = SubscriptKind::from_flags(flags);
+        // Each index is deleted as it is asked about, so naming one again
+        // finds nothing there (`@a[1, 1]:exists:delete`).
+        let deletes = flags & crate::opcode::EXISTS_THEN_DELETE != 0;
 
         // Pop arg if present (it's on top of stack)
         let arg_val = if has_arg {
@@ -44,6 +47,9 @@ impl Interpreter {
             self.reify_array_for_index(&target, &index)?;
         }
 
+        if !is_zen {
+            self.seq_subscript_on_top()?;
+        }
         if !is_zen && let Some(index) = self.stack.pop() {
             let index = self.itemized_seq_subscript(index)?;
             self.stack.push(index);
@@ -115,20 +121,8 @@ impl Interpreter {
         }
 
         // Check for invalid adverb combos — die at runtime
-        match adverb_bits {
-            6 | 7 => {
-                // InvalidK, InvalidNotK
-                return Err(crate::value::RuntimeError::new(
-                    "Unsupported combination of :exists and :k adverbs".to_string(),
-                ));
-            }
-            8 => {
-                // InvalidV
-                return Err(crate::value::RuntimeError::new(
-                    "Unsupported combination of :exists and :v adverbs".to_string(),
-                ));
-            }
-            _ => {}
+        if matches!(adverb_bits, 6..=8) {
+            return Err(self.exists_adverb_conflict(flags, effective_negated));
         }
 
         // Plain :exists returns a Bool, even when a Junction key threads the
@@ -245,10 +239,6 @@ impl Interpreter {
             // single False. The value adverbs never had the bug because
             // `nested_index_elements` (which they go through) expands a Range the
             // same way.
-            let idx_from_range = !is_zen && idx.is_range();
-            if idx_from_range {
-                idx = Value::array(crate::runtime::utils::value_to_list(&idx));
-            }
             let target = self.stack.pop().unwrap_or(Value::NIL);
             crate::vm::vm_var_ops::throw_if_failure(&target)?;
             // Resolve slot refs and Scalar containers to the underlying value,
@@ -286,6 +276,12 @@ impl Interpreter {
                 }
                 _ => target,
             };
+            if kind != SubscriptKind::Associative {
+                idx = self.resolved_slice_index(idx, &target)?;
+            }
+            if idx.is_range() {
+                idx = Value::array(crate::runtime::utils::value_to_list(&idx));
+            }
             if kind != SubscriptKind::Positional {
                 idx = self.prepare_hash_subscript_index(&target, idx)?;
             }
@@ -318,7 +314,21 @@ impl Interpreter {
                     4 => "not-p",
                     _ => "none",
                 };
-                let out = Self::nested_exists_slice(&items, &inner, effective_negated, adverb);
+                let mut seen = rustc_hash::FxHashSet::default();
+                let out = Self::nested_exists_slice(
+                    &mut |i| {
+                        let there = match target.view() {
+                            ValueView::Array(data, ..) => {
+                                usize::try_from(i).is_ok_and(|i| !data.hole_at(i))
+                            }
+                            _ => crate::runtime::exists_among(&items, i),
+                        };
+                        there && (!deletes || seen.insert(i))
+                    },
+                    &inner,
+                    effective_negated,
+                    adverb,
+                );
                 self.stack.push(Value::array(out));
                 return Ok(());
             }
@@ -381,9 +391,9 @@ impl Interpreter {
                 _ => None,
             } {
                 if adverb_bits == 5 {
-                    return Err(crate::value::RuntimeError::new(
-                        "Unsupported combination of :exists and :v adverbs".to_string(),
-                    ));
+                    let source = subscript_error_source(&target);
+                    let nogo = ["exists".to_string(), "v".to_string()];
+                    return Err(RuntimeError::x_adverb("slice", &source, &nogo, &[]));
                 }
                 match idx.view() {
                     ValueView::Array(items, ..) => {
@@ -399,6 +409,7 @@ impl Interpreter {
                                 self.warm_which_identity(k);
                             }
                         }
+                        let mut seen = rustc_hash::FxHashSet::default();
                         let pairs: Vec<(Value, bool)> = items
                             .iter()
                             .map(|k| {
@@ -412,7 +423,8 @@ impl Interpreter {
                                 } else {
                                     k.to_string_value()
                                 };
-                                (k.clone(), map.contains_key(&key))
+                                let there = map.contains_key(&key);
+                                (k.clone(), there && (!deletes || seen.insert(key)))
                             })
                             .collect();
                         let result = match adverb_bits {
@@ -977,7 +989,11 @@ impl Interpreter {
         }
 
         // Multi-index: compute (index, exists_bool) pairs
-        let pairs: Vec<(i64, bool)> = indices.iter().map(|&i| (i, slot_present_at(i))).collect();
+        let mut seen = rustc_hash::FxHashSet::default();
+        let pairs: Vec<(i64, bool)> = indices
+            .iter()
+            .map(|&i| (i, slot_present_at(i) && (!deletes || seen.insert(i))))
+            .collect();
 
         let result = match adverb_bits {
             0 => {
@@ -1046,4 +1062,50 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+
+    /// The X::Adverb of `:exists` beside `:k` or `:v`, for the subscript on
+    /// top of the stack.
+    // Cost: O(1).
+    fn exists_adverb_conflict(&self, flags: u32, negated: bool) -> RuntimeError {
+        let is_zen = flags & 4 != 0;
+        let target = self
+            .stack
+            .len()
+            .checked_sub(if is_zen { 1 } else { 2 })
+            .map_or(Value::NIL, |at| self.stack[at].deref_container());
+        let what = match self.stack.last() {
+            _ if SubscriptKind::from_flags(flags) == SubscriptKind::Associative => "slice",
+            _ if is_zen && target.is_hash_view_value() => "slice",
+            _ if is_zen => "zen slice",
+            Some(index) if matches!(index.view(), ValueView::Whatever) => "whatever slice",
+            Some(index)
+                if matches!(index.view(), ValueView::LazyList(_))
+                    || Self::nested_index_elements(index).is_some() =>
+            {
+                "slice"
+            }
+            _ => "element access",
+        };
+        let value_adverb = match (flags >> 4) & 0xF {
+            6 => "k",
+            7 => "!k",
+            _ => "v",
+        };
+        let mut nogo = vec![
+            if negated { "!exists" } else { "exists" }.to_string(),
+            value_adverb.to_string(),
+        ];
+        if flags & crate::opcode::EXISTS_THEN_DELETE != 0 {
+            nogo.push("delete".to_string());
+        }
+        RuntimeError::x_adverb(what, &subscript_error_source(&target), &nogo, &[])
+    }
+}
+
+/// What an X::Adverb calls the subscripted value: the variable it was declared
+/// as, or its type.
+// Cost: O(n), n = length of the name.
+fn subscript_error_source(target: &Value) -> String {
+    crate::runtime::container_descriptor_source(target)
+        .unwrap_or_else(|| crate::value::what_type_name(target))
 }

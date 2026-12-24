@@ -68,6 +68,7 @@ pub(super) const CORE_CLASS_ROWS: &str = concat!(
     "__SupplyDeriveMulti\t\t\n",
     "__SupplyQuitForwarder\t\t\n",
     "utf16\t\t\n",
+    "utf32\t\t\n",
     "utf8\t\t\n",
 );
 

@@ -1,4 +1,3 @@
-use super::vm_helpers_lazy_adaptor::is_unbounded_operand;
 use super::*;
 use crate::compiled_operator::MetaKind;
 
@@ -145,7 +144,6 @@ impl Interpreter {
                             self.zip_rows_bounded(&columns)?
                         };
                         self.reify_zipped_tailed_arrays(&tailed, rows.len())?;
-                        let [left, _] = columns;
                         let mut results = Vec::with_capacity(rows.len());
                         if op.is_empty() || op == "," {
                             results.extend(rows.into_iter().map(Value::array));

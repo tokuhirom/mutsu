@@ -174,7 +174,10 @@ impl Interpreter {
                 // reads skip the MRO attribute collection (#10229).
                 let attr = if matches!(
                     out.view(),
-                    ValueView::Array(..) | ValueView::Hash(_) | ValueView::Seq(_)
+                    ValueView::Array(..)
+                        | ValueView::Hash(_)
+                        | ValueView::Seq(_)
+                        | ValueView::Slip(_)
                 ) {
                     self.types.find_public_class_attribute(cn, method)
                 } else {

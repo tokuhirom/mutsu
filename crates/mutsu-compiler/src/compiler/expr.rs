@@ -283,6 +283,10 @@ impl Compiler {
                     self.emit_outers_var_access(format!("@{bare}"));
                     return;
                 }
+                if let Some(bare) = name.strip_prefix("UNIT::") {
+                    self.emit_unit_var_access(format!("@{bare}"));
+                    return;
+                }
                 // A block reads the `@_` of the routine around it (`sub f(*@_) {
                 // { @_.elems }() }`): a block has no `@_` of its own unless its
                 // signature declares one, so it never reads the per-call
@@ -291,6 +295,9 @@ impl Compiler {
                     && !self.local_map.contains_key("@_")
                     && self.enclosing_local_names.contains("@_")
                     && !self.enclosing_underscore_implicit
+                    // A method body has its declaring scope's variables in its
+                    // capture, by name (`declared_method_capture_envs`).
+                    && !self.is_method_body
                 {
                     if (self.is_routine || self.enclosing_args_past_routine)
                         && let Some(depth) = self.outers_declaring_depth("@_")
@@ -365,6 +372,10 @@ impl Compiler {
                 // `%OUTERS::x`: the nearest enclosing scope declaring it.
                 if let Some(bare) = Self::parse_outers_prefix(name) {
                     self.emit_outers_var_access(format!("%{bare}"));
+                    return;
+                }
+                if let Some(bare) = name.strip_prefix("UNIT::") {
+                    self.emit_unit_var_access(format!("%{bare}"));
                     return;
                 }
                 let sigiled = format!("%{}", name);
@@ -881,6 +892,8 @@ impl Compiler {
                         if matches!(item, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                         {
                             c.mint_named_pair = true;
+                        } else if c.compile_kept_container(item) {
+                            continue;
                         }
                         c.compile_expr(item);
                         // A plain scalar variable positional (`\($a)`) captures the
@@ -1041,6 +1054,15 @@ impl Compiler {
             }
             Expr::UserRoutineCall { name, args, .. } => {
                 self.compile_expr_user_routine_call(name, args);
+            }
+            // `($k //= 3) = 4` runs the first assignment, then writes its target.
+            Expr::LvalueCall { args, .. }
+                if matches!(
+                    args.first().map(Expr::peel_parens),
+                    Some(Expr::CompoundAssign { .. })
+                ) && let Some(source) = self.symbolic_container_source(expr) =>
+            {
+                self.compile_expr(&source);
             }
             Expr::LvalueCall { form, args } => {
                 self.compile_expr_call(&Symbol::intern(form.name()), args);

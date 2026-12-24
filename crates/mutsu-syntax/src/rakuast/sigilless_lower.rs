@@ -151,6 +151,10 @@ pub(super) fn build_sigilless_bind_stmt(
         // (`my \d = (Proxy.new(...))`), so it binds through the block (#16965).
         Expr::DoBlock { .. } => true,
         Expr::DoStmt(stmt) => !matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
+        // `my \s = $k // 3`: the operand it answers, container and all.
+        Expr::Binary { op, .. } if op.is_short_circuit_choice() => {
+            crate::ast::bind_decl::binds_a_container(&expr)
+        }
         // `my \s = (Pkg.WHO<k> := Proxy.new(...))`: a bind into a package
         // stash answers the bound value itself, so the Proxy is not FETCHed
         // here (rakudo; Red keeps a lazy `$model.WHO<ResultSeq>` this way).

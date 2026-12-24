@@ -412,7 +412,7 @@ fn is_slice_index(index: &Value) -> bool {
 /// with `@n` reports `@n`). `None` for a non-container or an unnamed one (the
 /// `"element"` sentinel included), where the spelled name is the fallback.
 // Cost: O(1).
-pub(super) fn container_descriptor_source(target: &Value) -> Option<String> {
+pub(crate) fn container_descriptor_source(target: &Value) -> Option<String> {
     let (name, sigil) = match target.view() {
         ValueView::Array(data, _) => (data.descriptor_name.clone()?, '@'),
         ValueView::Hash(data) => (data.descriptor_name.clone()?, '%'),
