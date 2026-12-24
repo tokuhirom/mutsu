@@ -376,6 +376,38 @@ pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Collects the names of the `our` variables declared in the scanned package
+/// body, at any block depth. A nested routine or type is a scope whose own
+/// compilation decides.
+struct NestedOurNames<'a>(&'a mut std::collections::HashSet<String>);
+
+impl<'ast> Visit<'ast> for NestedOurNames<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        if let Stmt::VarDecl {
+            name, is_our: true, ..
+        } = stmt
+        {
+            self.0.insert(name.clone());
+        }
+        walk_stmt(self, stmt);
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Add the `our` names of `body` to `names`. See [`NestedOurNames`].
+// Cost: O(n), n = size of `body` outside nested routines and types.
+pub(super) fn collect_nested_our_names(
+    body: &[Stmt],
+    names: &mut std::collections::HashSet<String>,
+) {
+    walk_stmts(&mut NestedOurNames(names), body);
+}
+
 /// Collects the names of the variables declared in the scanned body's own
 /// scope, at statement level or inside an expression.
 #[derive(Default)]

@@ -496,6 +496,7 @@ impl Interpreter {
                 {
                     self.save_lexical_type_binding_for_scope_exit(bound);
                 }
+                self.bind_lexical_namespace(resolved_name.as_str());
             }
             // If the name was previously suppressed (e.g. by a `my class` in an
             // earlier block), clear the suppression before running the class body
