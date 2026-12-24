@@ -33,29 +33,37 @@ started.
 
 ## Labels
 
-Two independent axes. Both use a prefix so they never collide with the
+Independent axes: the kind, the tier, and a few markers. None of them reuses the
 `feat` / `fix` / `perf` / `docs` / `maintenance` labels that `label-pr.yml`
 applies to *pull requests* for release-note categorization.
 
 ### Kind — what sort of work it is
 
+Every open issue carries exactly one of these four:
+
 | Label | Meaning |
 | --- | --- |
-| `todo:ticket` | Small, self-contained, well-scoped. Pick it up and finish it in a session (a missing method, a parser slice, a narrow compat gap). Low risk, no design needed. |
-| `todo:deep` | Deep and hard. High blast radius, multi-session, needs design or an ADR before touching (dual-store decoupling, GC, large refactors, gnarly semantics). The body must capture enough analysis that a future session can pick it up cold. |
-| `todo:perf` | mutsu is *correct but slow*. Split out because the **process** differs, not the size: it needs profiling rather than a guessed change, its numbers must come from the bench CI (see "Benchmark numbers in documents" in `AGENTS.md`), and its implementation agent must run **solo** — parallel perf agents produce measurements that drift and never converge. |
+| `bug` | The result differs from Rakudo's, or something Rakudo has is missing: a wrong answer, a crash, a hang, a missing method, a parse gap, a missing or wrong diagnostic. |
+| `todo:perf` | mutsu is *correct but slow*. Split out because the **process** differs: it needs profiling rather than a guessed change, it closes on a measured goal (below), its numbers must come from the bench CI (see "Benchmark numbers in documents" in `AGENTS.md`), and its implementation agent must run **solo** — parallel perf agents produce measurements that drift and never converge. |
+| `refactor` | Internal restructuring that no Raku program can observe: a crate split, retiring an old mechanism, redundant clones. |
+| `enhancement` | None of the above: something new that Rakudo does not define (a language binding, a tool), or upkeep such as moving to a new Rakudo release. |
+
+**The kind does not say how big the work is.** Until 2026-12-24 the kinds were
+`todo:ticket` (small) and `todo:deep` (needs a design); the user retired both,
+because almost nothing left in the queue is an unimplemented feature and the
+split no longer told anyone anything. An issue that needs a design says so in
+its body, and one that is *waiting* on a design decision is `icebox:decision`.
+Older ADRs, `news/` entries and closed issues still use the old names.
 
 **Which kind a finding gets.** `todo:perf` is decided by the *next step*, not by
 the flavour: a finding is `todo:perf` only if its own next step is
 measurement/profiling, or the fix is perf-only, or it is blocked purely on a
 design/perf tradeoff. **A perf-flavoured finding that also fixes a genuinely
-wrong answer is `todo:ticket` or `todo:deep`** — correctness ranks above speed,
-and burying it under `todo:perf` would hide a real bug behind a benchmark.
+wrong answer is a `bug`** — correctness ranks above speed, and burying it under
+`todo:perf` would hide a real bug behind a benchmark.
 
-The kinds are a guide, not a wall. Relabel freely: a `todo:deep` problem that
-turns out to be a quick fix becomes `todo:ticket`, and a `todo:perf` finding
-that profiling reveals to be a wrong answer rather than a slow one moves out of
-`todo:perf`.
+The kinds are a guide, not a wall. Relabel freely: a `todo:perf` finding that
+profiling reveals to be a wrong answer rather than a slow one becomes a `bug`.
 
 ### `ecosystem` — the issue blocks keeping the ecosystem at 100%
 
@@ -74,7 +82,7 @@ mutsu where raku passes it. The test is "does a dist file differ from raku becau
   blocking file starts passing for another reason, or a re-measure shows it only slow, drop
   `ecosystem` and re-tier; when a slow-but-passing issue starts timing out, add both.
 
-It is how the ecosystem blockers are listed (`label:ecosystem`); it never replaces `todo:*`, and it
+It is how the ecosystem blockers are listed (`label:ecosystem`); it never replaces the kind, and it
 is unrelated to the `ecosystem:lock` label, which marked the retired lock board. The filer
 sets it when the criterion holds (no triage needed); anyone may add or remove it as the state of
 the blocking file changes.
@@ -86,7 +94,7 @@ every issue whose fix makes a `roast/*.t` file pass more subtests or stop aborti
 in the non-whitelisted table of `docs/roast-compatibility.md`, a regression found by re-measuring
 that table, a finding filed while triaging a failing roast file (user decision, 2026-10-14). The test is "would
 closing this move a roast file?", and the issue body names the file. It is how the roast work is
-listed (`label:roast`); it never replaces `todo:*`. The filer sets it; anyone may add it later to
+listed (`label:roast`); it never replaces the kind. The filer sets it; anyone may add it later to
 an older issue that turns out to qualify.
 
 ### A `todo:perf` issue states its goal, and closes when the goal is met
@@ -139,7 +147,7 @@ queue look like ~120 independent jobs when only part of it is. So every open
 | --- | --- | --- |
 | `perf:record` | **A record of a measured fact**, usually "this distribution's test file is N× slower than rakudo". It names no single cause; it exists so the gap is not forgotten and can be re-measured. | Not worked directly. Re-measure it now and then; close it when its goal is met (often as a side effect of other work), or relabel it once profiling finds a concrete cause: file that cause as its own `perf:bottleneck` / `perf:structural` issue and link it. |
 | `perf:structural` | **Absorbed by structural work.** The cost comes from a broad property of the VM or the call path — instructions per opcode (#8819 and its kin), the general binder / call-path work, env mirroring, container layout — and is expected to vanish as that work lands, without a fix of its own. | Do not fix it in isolation (a local patch would be a band-aid on a path that is being rebuilt). Make it a sub-issue of the carrier issue where one exists, and re-measure it after each carrier slice; close it when its goal is met. |
-| `perf:bottleneck` | **A real, individual bottleneck**: profiling points at one specific mechanism (a per-call re-derivation, an O(n) step, a cache that never hits) that a targeted change can remove. | The `lane:perf` agent's work items. Pick these before the other two. |
+| `perf:bottleneck` | **A real, individual bottleneck**: profiling points at one specific mechanism (a per-call re-derivation, an O(n) step, a cache that never hits) that a targeted change can remove. | The perf agent's work items. Pick these before the other two. |
 
 - **Classify by the next step, as with the kinds.** Ask "what would close this?":
   only re-measuring → `perf:record`; finishing a named structural campaign →
@@ -155,7 +163,7 @@ queue look like ~120 independent jobs when only part of it is. So every open
 
 Assigned by a triage pass over the open backlog, not by the filer. Leave it off
 when you file; a missing tier just means "not yet triaged", and listing the open
-`todo:*` issues that carry no `tier:*` label is where the next pass starts.
+issues that carry no `tier:*` label is where the next pass starts.
 Effort is not part of the tier: `tier:S` outranks everything regardless of how
 much work it is.
 
@@ -203,8 +211,8 @@ A `tier:icebox` issue with no `icebox:*` label has not been classified since
 
 `icebox:low-impact` (with the title prefix `[low impact, deferred]`) marks an issue
 that is understood and deliberately not being worked on because what it would buy
-is small. It can stand on an issue with any tier; `scripts/next-issue` skips it just
-as it skips `tier:icebox`.
+is small. It can stand on an issue with any tier; it is skipped when
+picking work, just as `tier:icebox` is.
 
 Use it only for:
 
@@ -223,18 +231,40 @@ When a low-impact issue is closed instead of kept, record it in
 [low-impact-closed.md](low-impact-closed.md) with the reason, so the decision is
 not re-derived.
 
-### Lane — which code it touches
+### Which issue comes next
 
-Every open `todo:*` issue also carries exactly one `lane:*` label, naming the area of
-code its fix touches: `lane:env`, `lane:threads`, `lane:perf`, and so on. Lanes are cut so
-that two lanes rarely edit the same files. That makes one agent per lane the rule for
-running agents in parallel, and lets `scripts/next-issue` name each lane's next issue. The
-lane list, the priority order between lanes (the current focus: the env, method-table and
-RakuAST campaigns first) and the ordering rule inside a lane are in [lanes.md](lanes.md).
+There is no assigned order beyond the labels (the `lane:*` labels, `docs/lanes.md`
+and `scripts/next-issue`, which cut the queue into areas of code so that parallel
+agents would not collide, were retired by the user on 2026-12-24). Pick by this
+rule:
 
-The filer sets the lane; a weekly triage pass fills in any that are missing. An issue that
-is a symptom of an open root-cause issue becomes that issue's **sub-issue**: it then waits
-while the root is open, because the root's fix is expected to fix or reshape it.
+1. Skip issues that are `tier:icebox` or `icebox:low-impact`, carry `working` or a
+   live claim, or are a sub-issue of an open parent. A parent is a root cause: its
+   fix is expected to fix or reshape the child, so the child waits.
+2. An issue labelled `priority` first. Only the user sets it.
+3. A parent with open sub-issues next: fixing it unblocks the most.
+4. `tier:S` > `tier:B` > `tier:N` > no tier.
+5. A wrong answer (`bug`) before a slow one (`todo:perf`).
+6. `ecosystem` before the rest.
+7. Oldest first.
+
+**When several agents run at once**, do not take an issue whose fix would land in
+the files another live claim or open PR is already changing; take the next one.
+`todo:perf` work is always one solo agent (the `perf-tuning` skill).
+
+**An issue that is a symptom of an open root-cause issue becomes that issue's
+sub-issue.** The filer links it when the cause is already known.
+
+**Do not fix a bug on a path an ADR is retiring.** While a migration is under way,
+a fix that would land in the old mechanism waits for, or is worked as, the
+migration step that replaces it, and new code is written the new way: a built-in
+method is a method-table row (ADR-11276), never a new name-matching branch, and a
+new lexical lookup goes through the static link (ADR-12529), never a new env probe.
+A migration's progress is measured by the old mechanism that is left, not by what
+has been added.
+
+**A parser fix keeps the RakuAST frontend green** (the default, which `prove t/`
+runs, and the files in `ci/rakuast-ast-eval-passing.txt`).
 
 ### `working` — someone is on it right now
 
@@ -401,15 +431,15 @@ Body, in prose (the templates carry these headings):
 - **Repro** — a minimal script or roast path that exhibits it, with mutsu's
   output and `raku`'s side by side.
 
-Label it with its kind (`todo:*`), `ecosystem` / `roast` where they apply, and one `lane:*`
-(see [lanes.md](lanes.md)). Leave `tier:*` to triage.
+Label it with its kind (`bug`, `todo:perf`, `refactor` or `enhancement`), and `ecosystem` /
+`roast` where they apply. Leave `tier:*` to triage.
 
-A `todo:deep` issue naturally carries more analysis than a `todo:ticket` one.
+An issue that needs a design naturally carries more analysis than a small one.
 Write it so a session that has never seen the problem can pick it up cold; the
 body is the handoff, and there is no other record.
 
-This page defines the labels; **how to actually work an issue that already
-carries `todo:deep`** — the campaign-versus-single-problem split, the slice loop,
+This page defines the labels; **how to actually work an issue that needs a
+design or several PRs** — the campaign-versus-single-problem split, the slice loop,
 and when such an issue may be closed — is in
 [`.agents/skills/mutsu-ticket-flow/SKILL.md`](../.agents/skills/mutsu-ticket-flow/SKILL.md).
 
@@ -434,7 +464,7 @@ go to issues.
 Roast per-file status stays in its own table, the non-whitelisted list in
 [roast-compatibility.md](roast-compatibility.md#non-whitelisted-roast-files-and-why) — do not duplicate roast tracking in issues. (There is
 no special rule for roast: a genuinely deep, non-roast-specific problem you
-happen to hit via a roast test still gets a `todo:deep` issue.)
+happen to hit via a roast test still gets its own issue.)
 
 ## Tooling
 
@@ -447,8 +477,8 @@ for PRs and workflows are in
 
 ```sh
 # gh, where it exists
-gh issue list  --repo tokuhirom/mutsu --label todo:ticket --search '-label:working'
-gh issue create --repo tokuhirom/mutsu --title '...' --body-file tmp/issue.md --label todo:ticket
+gh issue list  --repo tokuhirom/mutsu --label bug --search '-label:working'
+gh issue create --repo tokuhirom/mutsu --title '...' --body-file tmp/issue.md --label bug
 gh issue view  <n> --repo tokuhirom/mutsu --comments   # check for a live claim
 # Claim and release. The `working` label follows from these; do not set it.
 gh issue comment <n> --repo tokuhirom/mutsu --body 'Claiming: <branch>'
@@ -463,8 +493,8 @@ REST only), so use `gh api` (the full mapping is in
 
 ```sh
 R=repos/tokuhirom/mutsu
-gh api "$R/issues?state=open&labels=todo:ticket&per_page=100&page=1"   # drop entries with pull_request
-gh api "$R/issues" -f title='...' -F body=@tmp/issue.md -f 'labels[]=todo:ticket' -f 'labels[]=lane:core'
+gh api "$R/issues?state=open&labels=bug&per_page=100&page=1"   # drop entries with pull_request
+gh api "$R/issues" -f title='...' -F body=@tmp/issue.md -f 'labels[]=bug'
 gh api "$R/issues/<n>/comments?per_page=100"                     # check for a live claim
 gh api "$R/issues/<n>/comments" -f body='Claiming: <branch>'
 gh api "$R/issues/<n>/comments" -f body='Releasing: <branch>'
