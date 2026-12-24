@@ -1,7 +1,7 @@
 //! A name declared twice in one class, role or grammar body.
 
-use crate::ast::Stmt;
 use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+use crate::ast::{SrcSpan, Stmt};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
@@ -15,6 +15,61 @@ enum Claim {
     Proto,
     /// A `multi` candidate.
     Multi,
+}
+
+/// Where a package body was written, for the position of a refusal.
+pub struct BodySource<'a> {
+    /// The source from the body's `{` (or `;`) on.
+    pub start: &'a str,
+    /// What follows the body.
+    pub rest: &'a str,
+    /// The package's own name, `SrcSpan::NONE` for an anonymous one.
+    pub name: SrcSpan,
+}
+
+impl<'a> BodySource<'a> {
+    /// The source from byte `offset` of the unit on, when that lies in the body.
+    // Cost: O(h), h = leaked heredoc regions, as `source_offset`.
+    fn at(&self, offset: u32) -> Option<&'a str> {
+        let base = crate::parser::primary::source_offset(self.start)?;
+        let within = (offset as usize).checked_sub(base)?;
+        self.start.get(within..)
+    }
+
+    /// The source from the name declared by `body[index]` on: Rakudo points a
+    /// duplicate at it. Without a recorded position, the end of the body.
+    // Cost: O(s), s = length of the statement's source.
+    fn declared_name(&self, body: &[Stmt], index: usize, name: &str) -> &'a str {
+        let marker = body[..index].iter().rev().find_map(|stmt| match stmt {
+            Stmt::SetLine(_, span) => Some(*span),
+            _ => None,
+        });
+        let Some(statement) = marker
+            .filter(|span| span.is_some())
+            .and_then(|span| self.at(span.from))
+        else {
+            return self.rest;
+        };
+        // The declarator comes first, so `method method` finds its name.
+        let declarator = statement.find(char::is_whitespace).unwrap_or(0);
+        match statement[declarator..].find(name) {
+            Some(at) => {
+                let from = declarator + at;
+                let private = statement[..from].ends_with('!');
+                &statement[from - usize::from(private)..]
+            }
+            None => statement,
+        }
+    }
+
+    /// `error`, reported at the source position `place`.
+    // Cost: O(1).
+    fn placed(error: PError, place: &str) -> PError {
+        PError {
+            remaining_len: Some(place.len()),
+            ..error
+        }
+    }
 }
 
 /// One declaration that enters the method table.
@@ -115,32 +170,48 @@ fn already_has(package: &str, kind: &str, name: &str) -> PError {
 /// `package`, and a second private method. A role may hold a `multi` beside an
 /// only method (`is_role`); a class or grammar may not.
 // Cost: O(n), n = statements of `body`.
-pub fn reject_duplicate_methods(package: &str, body: &[Stmt], is_role: bool) -> Result<(), PError> {
+pub fn reject_duplicate_methods(
+    package: &str,
+    body: &[Stmt],
+    is_role: bool,
+    source: &BodySource<'_>,
+) -> Result<(), PError> {
     let mut taken: HashMap<String, (Claim, &'static str)> = HashMap::new();
     let mut private: HashSet<String> = HashSet::new();
     let mut candidates: HashMap<String, &'static str> = HashMap::new();
-    for entry in body.iter().filter_map(method_entry) {
+    for (index, stmt) in body.iter().enumerate() {
+        let Some(entry) = method_entry(stmt) else {
+            continue;
+        };
         if entry.private {
             if entry.claim == Claim::Only && !private.insert(entry.name.clone()) {
                 let name = &entry.name;
-                return Err(refusal(
+                let error = refusal(
                     "X::Comp::AdHoc",
                     format!("Private method '{name}' already declared in package {package}"),
                     &[],
-                ));
+                );
+                let place = source.declared_name(body, index, name);
+                return Err(BodySource::placed(error, place));
             }
             continue;
         }
         if entry.claim == Claim::Multi {
             let first = *candidates.entry(entry.name.clone()).or_insert(entry.kind);
             if first != entry.kind && !is_role {
-                return Err(already_has(package, entry.kind, &entry.name));
+                let place = source.declared_name(body, index, &entry.name);
+                let error = already_has(package, entry.kind, &entry.name);
+                return Err(BodySource::placed(error, place));
             }
             continue;
         }
         let name = &entry.name;
         if taken.contains_key(name) {
-            return Err(already_has(package, entry.kind, name));
+            let place = source.declared_name(body, index, name);
+            return Err(BodySource::placed(
+                already_has(package, entry.kind, name),
+                place,
+            ));
         }
         taken.insert(entry.name, (entry.claim, entry.kind));
     }
@@ -155,15 +226,35 @@ pub fn reject_duplicate_methods(package: &str, body: &[Stmt], is_role: bool) -> 
     match mixed.first() {
         // A `multi submethod` beside a `method` is refused as a second one.
         Some(name) if taken[*name].1 != candidates[*name] => {
-            Err(already_has(package, candidates[*name], name))
+            let error = already_has(package, candidates[*name], name);
+            let candidate = body.iter().position(|stmt| {
+                method_entry(stmt).is_some_and(|entry| {
+                    !entry.private && entry.claim != Claim::Only && entry.name == **name
+                })
+            });
+            Err(match candidate {
+                Some(index) => BodySource::placed(error, source.declared_name(body, index, name)),
+                None => error,
+            })
         }
-        Some(name) => Err(refusal(
-            "X::Comp::AdHoc",
-            format!(
-                "Cannot have a multi candidate for '{name}' when an only method is also in the package '{package}'"
-            ),
-            &[],
-        )),
+        Some(name) => {
+            let error = refusal(
+                "X::Comp::AdHoc",
+                format!(
+                    "Cannot have a multi candidate for '{name}' when an only method is also in the package '{package}'"
+                ),
+                &[],
+            );
+            // The package's name stands before the body.
+            let place = crate::parser::primary::source_offset(source.start)
+                .filter(|_| source.name.is_some())
+                .and_then(|start| start.checked_sub(source.name.from as usize))
+                .map_or(source.rest.len(), |before| source.start.len() + before);
+            Err(PError {
+                remaining_len: Some(place),
+                ..error
+            })
+        }
         None => Ok(()),
     }
 }

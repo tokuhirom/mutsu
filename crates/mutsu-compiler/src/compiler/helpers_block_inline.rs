@@ -337,8 +337,21 @@ impl Compiler {
             self.compile_expr(expr);
         } else if let [stmt @ Stmt::Assign { .. }] = stmts {
             self.compile_last_stmt_as_value(stmt);
+        } else if let [stmt] = stmts
+            && Self::is_simple_modifier_stmt(stmt)
+        {
+            self.compile_modifier_stmt_value(stmt);
         } else {
             self.compile_block_inline(stmts);
+        }
+    }
+
+    /// The value of `stmt`, the simple statement of a modifier: a written block
+    /// brings its own scope, with its `state` and phasers.
+    // Cost: as compiling `stmt`.
+    pub(super) fn compile_modifier_stmt_value(&mut self, stmt: &Stmt) {
+        if !(matches!(stmt, Stmt::Block(_)) && self.compile_when_tail_stmt(stmt)) {
+            self.compile_tail_stmt_value(stmt);
         }
     }
 

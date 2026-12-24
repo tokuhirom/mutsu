@@ -209,7 +209,8 @@ unsafe fn decode_c_arg(ct: CType, slot: *const std::ffi::c_void) -> Value {
             CType::Str => {
                 let p = *(slot as *const *const std::ffi::c_char);
                 if p.is_null() {
-                    Value::NIL
+                    // NULL is the type object, which a `Str` parameter takes.
+                    Value::package(crate::sym!("Str"))
                 } else {
                     Value::str(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
                 }

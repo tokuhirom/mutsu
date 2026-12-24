@@ -2,7 +2,6 @@ use crate::ast::{Expr, Stmt};
 use crate::parser::expr::{contains_whatever, expression, expression_no_sequence};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
-use crate::parser::stmt::keyword;
 use crate::token_kind::TokenKind;
 
 /// Try to parse a sequence operator (...) inside a paren expression.
@@ -426,20 +425,14 @@ pub fn try_inline_modifier(
     if !is_stmt_modifier_after_trailing_comma(input) {
         return None;
     }
-    // A bare `{ ... }` block under `for` / `while` / `until` is the statement
-    // the modifier repeats: `({ $_ + 1 } for 1,2,3)` is `(2 3 4)`, and the
-    // block runs on each pass of a `while`. Parenthesised content is parsed as
-    // an expression, so the block arrives as a closure term; hand it to the
-    // loop as the `Stmt::Block` statement position would have produced.
-    //
-    // Under `if` / `unless` / `given` / `with` / `without` / `when` rakudo
-    // leaves a block in expression position uncalled -- `({ 42 } if 1)` is the
-    // Block itself -- so it stays a term there.
+    // A bare `{ ... }` block is the statement the modifier runs, on each pass
+    // of a loop: `({ $_ + 1 } for 1,2,3)` is `(2 3 4)` and `({ 42 } if 1)` is
+    // 42. Parenthesised content is parsed as an expression, so the block
+    // arrives as a closure term; hand it over as the `Stmt::Block` statement
+    // position would have produced. (Rakudo before 2026.11 answered the Block
+    // itself under a modifier that is no loop.)
     let expr = statement();
-    let runs_block = keyword("for", input).is_some()
-        || keyword("while", input).is_some()
-        || keyword("until", input).is_some();
-    let stmt = match bare_block_body(&expr).filter(|_| runs_block) {
+    let stmt = match bare_block_body(&expr) {
         Some(body) => Stmt::Block(body),
         None => Stmt::Expr(expr),
     };

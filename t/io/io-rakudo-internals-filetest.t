@@ -26,7 +26,9 @@ is Rakudo::Internals.FILETEST-S($f), 3, 'S is the size';
 is Rakudo::Internals.FILETEST-ES($none), 0, 'ES of a missing path is 0';
 is Rakudo::Internals.FILETEST-Z($f), 0, 'Z of a non-empty file';
 is Rakudo::Internals.FILETEST-MODE($f), $f.IO.mode.Int +& 0o7777, 'MODE is the permission bits';
-is Rakudo::Internals.FILETEST-MODIFIED($f), $f.IO.modified.to-posix[0].Num, 'MODIFIED is the epoch seconds';
+# The Instant is exact and the Num is not, so the two may differ in the last digit.
+is-approx Rakudo::Internals.FILETEST-MODIFIED($f), $f.IO.modified.to-posix[0].Num, 1e-5,
+    'MODIFIED is the epoch seconds';
 ok Rakudo::Internals.FILETEST-CHANGED($f) > 0, 'CHANGED';
 ok Rakudo::Internals.FILETEST-ACCESSED($f) > 0, 'ACCESSED';
 ok Rakudo::Internals.FILETEST-CREATED($f) > 0, 'CREATED';

@@ -216,6 +216,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Capture-all: (|), (|$c), (|c), or capture sub-signature forms like | ($x)
     if let Some(stripped) = rest.strip_prefix('|') {
+        super::refuse_marked_sigil(rest)?;
         let (r, _) = ws(stripped)?;
         if r.starts_with('(') {
             let (r, _) = parse_char(r, '(')?;
@@ -945,22 +946,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Sigilless parameter: \name or anonymous \
     if let Some(r) = rest.strip_prefix('\\') {
-        // Perl 6 pre-GLR `\@args` / `\$x` is gone: rakudo reports
-        // "Obsolete use of | or \ with sigil on param @args".
-        if let Some(sigil) = r
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '$' | '@' | '%' | '&'))
-            && let Ok((_, pname)) = super::super::ident(&r[sigil.len_utf8()..])
-        {
-            return Err(PError::fatal_at(
-                format!(
-                    "Obsolete use of | or \\ with sigil on param {}{}",
-                    sigil, pname
-                ),
-                rest,
-            ));
-        }
+        super::refuse_marked_sigil(rest)?;
         let (r, name) = match super::super::ident(r) {
             Ok((r, name)) => (r, name),
             Err(_) => (r, String::new()),

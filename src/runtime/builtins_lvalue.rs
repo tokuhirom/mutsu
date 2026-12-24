@@ -450,7 +450,21 @@ impl Interpreter {
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
-                let coerced = self.coerce_object_to_hash(value);
+                // An object hash (`%h{Any}`) keeps the assigned key objects.
+                let key_type = match result.view() {
+                    ValueView::Hash(map) => map.key_type.clone(),
+                    _ => None,
+                };
+                let coerced = match key_type {
+                    Some(key_type) => {
+                        let built = self.coerce_object_to_hash(value.clone());
+                        let tagged = crate::runtime::object_hash_assign::retag_assigned_object_hash(
+                            built, &value, &key_type,
+                        );
+                        self.checked_attr_hash_keys(None, "", &key_type, tagged)?
+                    }
+                    None => self.coerce_object_to_hash(value),
+                };
                 if let ValueView::Hash(map) = coerced.view() {
                     let values: Vec<Value> = map.values().cloned().collect();
                     self.check_aggregate_element_types(result, &values)?;

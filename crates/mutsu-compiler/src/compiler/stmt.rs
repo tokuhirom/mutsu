@@ -4454,6 +4454,7 @@ impl Compiler {
                     // not mistake them for writes to an enclosing lexical
                     // (#13428).
                     let locals_from = self.code.locals.len();
+                    let saved_our_names = self.enter_eval_package_our_names(body);
                     self.block_decl_tracker
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
@@ -4470,6 +4471,7 @@ impl Compiler {
                         }
                     }
                     self.pop_dynamic_scope_lexical(lexical_scope);
+                    self.package_runtime_our_names = saved_our_names;
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
                     self.set_package_scope_own_slots(
                         pkg_idx,

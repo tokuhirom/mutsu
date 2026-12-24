@@ -142,8 +142,11 @@ impl Interpreter {
             self.resolve_path(p)
         } else if let Some(cwd) = &instance_cwd
             && Path::new(cwd).is_relative()
+            && Path::new(cwd) != self.get_cwd_path()
         {
-            // A relative `CWD` (`"dir/link".IO.readlink`) starts at `$*CWD`.
+            // A relative `CWD` (`"dir/link".IO.readlink`) starts at `$*CWD`,
+            // unless it is a relative `$*CWD` itself, which starts where the
+            // process does.
             let joined = PathBuf::from(cwd).join(Path::new(p));
             self.resolve_path(&crate::runtime::io_env::stringify_path(&joined))
         } else if let Some(cwd) = &instance_cwd {

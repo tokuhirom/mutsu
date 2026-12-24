@@ -305,10 +305,12 @@ pub(in crate::parser) fn starts_with_type_smiley(rest: &str) -> bool {
     if !matches!(chars.next(), Some('D' | 'U' | '_')) {
         return false;
     }
-    // A smiley is exactly one character: `:Do` is an adverb named `Do`.
-    !chars
-        .next()
-        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    // A smiley is exactly one character: `:Do` is an adverb named `Do`, and
+    // `:D-x` one named `D-x`; the arrow of `Int:D--> Bool` is no part of it.
+    match chars.next() {
+        Some('-') => !chars.next().is_some_and(char::is_alphabetic),
+        next => !next.is_some_and(|c| c.is_alphanumeric() || c == '_'),
+    }
 }
 
 /// The adverb glued to the core type name `name` that is no definiteness

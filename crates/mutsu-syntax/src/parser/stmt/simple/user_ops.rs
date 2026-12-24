@@ -75,16 +75,13 @@ pub fn match_user_declared_prefix_op(input: &str) -> Option<(String, usize)> {
                 // trailing `-` does not make an operator word-like: `-` is an
                 // identifier character only *inside* a name, so a user
                 // `prefix:<->` must still match `-Foo.new` (Moneys).
-                if op
-                    .as_bytes()
-                    .last()
-                    .copied()
-                    .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    && input
-                        .as_bytes()
-                        .get(consumed)
-                        .copied()
-                        .is_some_and(|b| crate::parser::helpers::is_ident_char(Some(b)))
+                // The word goes on in any script: `非數` is not `非` applied to `數`.
+                let next = input[consumed..].chars().next();
+                if op.ends_with(|c: char| c.is_alphabetic() || c.is_ascii_digit() || c == '_')
+                    && next.is_some_and(|c| {
+                        c.is_alphabetic()
+                            || c.is_ascii() && crate::parser::helpers::is_ident_char(Some(c as u8))
+                    })
                 {
                     continue;
                 }
