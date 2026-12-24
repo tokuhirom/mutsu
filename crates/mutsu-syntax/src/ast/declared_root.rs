@@ -14,17 +14,18 @@ pub fn take_declared_root(lvalue: &mut Expr) -> Option<Expr> {
     let mut subscripted = false;
     let mut at = lvalue;
     loop {
+        if subscripted
+            && let Expr::Grouped(inner) = &*at
+            && let Some(read) = declared_variable(inner)
+        {
+            return Some(std::mem::replace(at, read));
+        }
         match at {
             Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } => {
                 subscripted = true;
                 at = target;
             }
-            Expr::Grouped(inner) => {
-                if let Some(read) = subscripted.then(|| declared_variable(inner)).flatten() {
-                    return Some(std::mem::replace(at, read));
-                }
-                at = inner;
-            }
+            Expr::Grouped(inner) => at = inner,
             _ => return None,
         }
     }
