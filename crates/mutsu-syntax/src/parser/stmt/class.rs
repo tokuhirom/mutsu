@@ -29,7 +29,7 @@ pub use attr_checks::{
     stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also, written_also_traits,
 };
 
-pub use duplicate_names::{reject_duplicate_attributes, reject_duplicate_methods};
+pub use duplicate_names::{BodySource, reject_duplicate_attributes, reject_duplicate_methods};
 
 // Shared token / braced-body helpers used across submodules.
 pub use rule_ws::inject_implicit_rule_ws;
