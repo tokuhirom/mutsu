@@ -1129,30 +1129,84 @@ impl Interpreter {
             .and_then(|info| info.param_defs)
             .ok_or_else(|| RuntimeError::new("__mutsu_sig_bind expects a Signature"))?;
         let names: Vec<String> = defs.iter().map(|p| p.name.clone()).collect();
-        let capture = match rhs.unwrap_varref().view() {
-            ValueView::Capture { .. } => rhs.clone(),
-            _ => self.call_method_with_values(rhs.clone(), "Capture", Vec::new())?,
-        };
-        let (positional, named) = Self::signature_capture_like(&capture)
-            .unwrap_or_else(|| (vec![capture.clone()], Default::default()));
-        let mut call_args = positional;
-        call_args.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
-        // The binder declares into the current env: bind in a scratch copy
-        // (copy-on-write, so cheap) and read the bound values back out of it.
+        let call_args = self.sig_bind_arguments(&defs, rhs)?;
+        // The binder declares into the current env and marks its readonly
+        // names: bind in a scratch copy (copy-on-write, so cheap), read the
+        // bound values back out of it, and take the marks back.
         let saved = self.env.clone();
+        let marks = self.lexicals.enter_readonly_frame();
         let bound = self.bind_function_args_values(&defs, &names, &call_args);
+        self.lexicals.exit_readonly_frame(marks);
         let mut out = crate::value::ValueMap::default();
         if bound.is_ok() {
             for name in crate::runtime::value_to_list(vars) {
                 let name = name.to_string_value();
                 if let Some(v) = self.env.get(&name) {
-                    out.insert(name, v.clone());
+                    // A `$` variable has a container, if a readonly one; a
+                    // sigilless name is the value itself.
+                    let is_scalar = crate::term_names::term_spelling(&name).is_none()
+                        && !name.starts_with(['@', '%', '&']);
+                    let v = v.clone();
+                    let v = if is_scalar && !v.is_container_ref() { v.into_container_ref() } else { v };
+                    out.insert(name, v);
                 }
             }
         }
         self.env = saved;
-        bound?;
+        bound.map_err(|err| self.name_binding_code(err))?;
+        // A Map: a value in it has no container of its own.
+        let mut out = crate::value::HashData::new(out);
+        out.declared_type = Some("Map".to_string());
         Ok(Value::hash(out))
+    }
+
+    /// The arguments [`Self::builtin_sig_bind`] calls the signature `defs`
+    /// with for the right-hand side `rhs`.
+    // Cost: O(a + p) plus the `.Capture` of an object, a = arguments, p =
+    // parameters.
+    fn sig_bind_arguments(
+        &mut self,
+        defs: &[crate::ast::ParamDef],
+        rhs: &Value,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let source = rhs.unwrap_varref().deref_container();
+        // An Array hands a parameter that binds its argument the element's
+        // container.
+        let takes_containers = defs
+            .iter()
+            .any(|def| def.sigilless || def.traits.iter().any(|t| t == "rw" || t == "raw"));
+        let is_pair = |item: &Value| {
+            matches!(
+                item.deref_container().view(),
+                ValueView::Pair(..) | ValueView::ValuePair(..)
+            )
+        };
+        if takes_containers
+            && let Some(cells) = Self::array_element_cells(&source)
+            && !cells.iter().any(is_pair)
+        {
+            return Ok(cells);
+        }
+        let (mut positional, named) = match source.view() {
+            ValueView::Instance { class_name, .. } if class_name == crate::sym!("Match") => {
+                let list = self.call_method_with_values(source.clone(), "list", Vec::new())?;
+                let hash = self.call_method_with_values(source.clone(), "hash", Vec::new())?;
+                let named = Self::signature_capture_like(&hash).unwrap_or_default().1;
+                (crate::runtime::value_to_list(&list), named)
+            }
+            _ => {
+                let capture = match source.view() {
+                    ValueView::Capture { .. } => rhs.clone(),
+                    // A List is read as it is, which costs no method call.
+                    ValueView::Array(_, kind) if !kind.is_lazy() => source.clone(),
+                    _ => self.call_method_with_values(rhs.clone(), "Capture", Vec::new())?,
+                };
+                Self::signature_capture_like(&capture)
+                    .unwrap_or_else(|| (vec![capture.clone()], Default::default()))
+            }
+        };
+        positional.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
+        Ok(positional)
     }
 
     /// `(*, @a) = RHS`: the array takes the whole right-hand side (from the
