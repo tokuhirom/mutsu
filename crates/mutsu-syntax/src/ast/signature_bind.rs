@@ -6,6 +6,9 @@ use super::{AssignOp, Expr, Stmt};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+/// Head of the name [`expand`] holds the bound value under.
+const TEMP_PREFIX: &str = "__sig_bind_tmp_";
+
 use crate::parse_hooks::SignatureParam as ParamInfo;
 
 /// The statements that execute a signature literal bind: the one lowering of
@@ -15,7 +18,7 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
     let params = param_infos(&signature)?;
     let static_named = static_named_map(&rhs);
     let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temp_name = format!("__sig_bind_tmp_{id}");
+    let temp_name = format!("{TEMP_PREFIX}{id}");
     let bound_name = format!("{temp_name}_bound");
     let decl = |name: String, expr: Expr| Stmt::VarDecl {
         marks: Default::default(),
@@ -83,6 +86,13 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
         });
     }
     Some(Stmt::SyntheticBlock(statements))
+}
+
+/// Whether `stmts` are what [`expand`] built. Its binds store what the
+/// signature bound, so they are not `:=` as a program writes it.
+// Cost: O(1).
+pub fn is_expansion(stmts: &[Stmt]) -> bool {
+    matches!(stmts.first(), Some(Stmt::VarDecl { name, .. }) if name.starts_with(TEMP_PREFIX))
 }
 
 /// Whether an expression is a signature literal with binding metadata.
