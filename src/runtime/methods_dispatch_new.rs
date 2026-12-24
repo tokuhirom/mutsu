@@ -46,7 +46,7 @@ impl Interpreter {
     /// `IO::ArgFiles.new(@files)`: a cat handle over an explicit file list,
     /// `$*ARGFILES`'s class (#17754).
     // Cost: O(f), f = files named, plus the first file's open.
-    pub(crate) fn argfiles_new_late(&mut self, args: &[Value]) -> Value {
+    pub(crate) fn argfiles_new_late(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         self.build_io_cathandle(crate::sym!("IO::ArgFiles"), args)
     }
 

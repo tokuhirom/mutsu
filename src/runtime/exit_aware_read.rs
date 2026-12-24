@@ -131,7 +131,7 @@ impl<R: Read + PollFd> Read for ExitAware<R> {
 }
 
 /// Read a child's output pipe to its end: a read error other than a pending
-/// worker `exit` ends it there.
+/// worker `exit` ends it early.
 // Cost: O(b), b = bytes read.
 pub(crate) fn slurp_pipe<R: Read + PollFd>(reader: R) -> Result<Vec<u8>, RuntimeError> {
     let mut bytes = Vec::new();

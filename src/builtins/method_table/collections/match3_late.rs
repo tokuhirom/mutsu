@@ -48,6 +48,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Seq", "Stringy", 0, LATE, list_str),
     late!("Any", "AT-KEY", 1, LATE, at_key),
     late!("Any", "EXISTS-KEY", 1, LATE, exists_key),
+    late!("Any", "DELETE-KEY", 1, LATE, delete_key),
 ];
 
 // Cost: O(1), plus a `PredictiveIterator`'s `count-only`.
@@ -83,4 +84,9 @@ fn at_key(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answe
 // Cost: O(b), b = bytes of the key.
 fn exists_key(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
     i.dispatch_match_exists_key(t, args)
+}
+
+// Cost: that of `Interpreter::delete_from_stash`, which only a stash pays.
+fn delete_key(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    i.delete_from_stash(t, &args[0])
 }

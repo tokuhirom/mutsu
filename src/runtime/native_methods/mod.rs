@@ -759,7 +759,7 @@ impl crate::runtime::io_state::IoState {
                 crate::runtime::utils::is_buf_or_blob_class(&cn) && cn != "utf16"
             } =>
             {
-                crate::value::value_buf::buf_bytes_or_empty(&attributes)
+                crate::value::value_buf::buf_raw_bytes_or_empty(&attributes)
             }
             ValueView::Instance {
                 class_name,

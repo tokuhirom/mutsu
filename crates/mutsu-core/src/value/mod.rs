@@ -888,8 +888,8 @@ pub use display::with_quanthash_render_guard;
 pub use display::{format_complex, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
 pub use enum_display::{
-    ENUM_ROLE_SITE, enum_display_name, is_package_enum_declared_name, note_enum_display_name,
-    type_arg_display_name, unique_enum_key_for_declared_name,
+    ENUM_ROLE_SITE, enum_display_name, enum_which_name, is_package_enum_declared_name,
+    note_enum_display_name, type_arg_display_name, unique_enum_key_for_declared_name,
 };
 pub use error::LazyBacktraceText;
 pub use error::expected_type_object;
@@ -3963,11 +3963,7 @@ pub use crate::token_kind::VersionPart;
 #[derive(Debug, Clone)]
 pub enum SequenceSpec {
     /// Arithmetic progression: next = last + step
-    Arithmetic {
-        step: i64,
-        /// Whether the seed values are all Int (enables Int-typed output)
-        all_int: bool,
-    },
+    Arithmetic { step: i64 },
     /// Geometric progression: next = last * num / den
     GeometricRat { num: i64, den: i64 },
     /// Geometric progression with floating-point ratio

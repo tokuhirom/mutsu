@@ -3473,13 +3473,7 @@ impl Interpreter {
                     if i < 0 {
                         Value::NIL
                     } else {
-                        let actual_end = if excl_end { end - 1 } else { end };
-                        let val = start + i;
-                        if start > actual_end || val > actual_end {
-                            Value::NIL
-                        } else {
-                            Value::int(val)
-                        }
+                        int_range_element(start, int_range_last(range, end, excl_end), i)
                     }
                 } else {
                     let items = crate::runtime::utils::value_to_list(range);
@@ -3522,13 +3516,7 @@ impl Interpreter {
                     match i {
                         Some(i) if i >= 0 => {
                             if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                                let actual_end = if excl_end { end - 1 } else { end };
-                                let val = start + i;
-                                if val > actual_end {
-                                    Value::NIL
-                                } else {
-                                    Value::int(val)
-                                }
+                                int_range_element(start, int_range_last(range, end, excl_end), i)
                             } else {
                                 let items = crate::runtime::utils::value_to_list(range);
                                 items.get(i as usize).cloned().unwrap_or(Value::NIL)
@@ -3542,27 +3530,8 @@ impl Interpreter {
             (_, ValueView::RangeExcl(a, b)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
-                    let mut result = Vec::new();
-                    for i in a..b {
-                        if i < 0 {
-                            result.push(Value::NIL);
-                            continue;
-                        }
-                        let val = match start.checked_add(i) {
-                            Some(v) => v,
-                            None => {
-                                result.push(Value::NIL);
-                                continue;
-                            }
-                        };
-                        if start > actual_end || val > actual_end {
-                            result.push(Value::NIL);
-                        } else {
-                            result.push(Value::int(val));
-                        }
-                    }
-                    Value::array(result)
+                    let last = int_range_last(range, end, excl_end);
+                    Value::array((a..b).map(|i| int_range_element(start, last, i)).collect())
                 } else {
                     // value_to_list fallback (string/degenerate ranges). An
                     // out-of-bounds index yields Nil, matching raku:
@@ -3583,17 +3552,18 @@ impl Interpreter {
             (_, ValueView::Range(a, b)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
-                    let len = usize::try_from((actual_end - start).saturating_add(1).max(0))
-                        .unwrap_or(usize::MAX);
+                    let last = int_range_last(range, end, excl_end);
+                    let len = last.map_or(usize::MAX, |last| {
+                        usize::try_from((last - i128::from(start) + 1).max(0)).unwrap_or(usize::MAX)
+                    });
                     let mut result = Vec::new();
                     if let Some((first, end_excl)) = inclusive_range_window(a, b, len)? {
                         for i in first..end_excl {
-                            let val = start + i as i64;
-                            if val > actual_end {
+                            let val = int_range_element(start, last, i as i64);
+                            if val.is_nil() {
                                 break;
                             }
-                            result.push(Value::int(val));
+                            result.push(val);
                         }
                     }
                     Value::array(result)
@@ -3610,25 +3580,12 @@ impl Interpreter {
             (_, ValueView::Array(indices, ..)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
+                    let last = int_range_last(range, end, excl_end);
                     let mut result: Vec<Value> = Vec::with_capacity(indices.len());
                     for idx in indices.iter() {
                         match idx.view() {
                             ValueView::Int(i) if i >= 0 => {
-                                // `start + i` overflows `i64` for a Range whose
-                                // bound is near `i64::MAX` (reachable from a
-                                // 128-bit-address computation such as
-                                // Net::Netmask's IPv6 `nth`, `($!start..$!end)
-                                // [@n]` with a huge `$!start`) — an
-                                // out-of-range index either way, so it is
-                                // Nil rather than a panic, matching the
-                                // existing bounds check just below.
-                                match start.checked_add(i) {
-                                    Some(val) if start <= actual_end && val <= actual_end => {
-                                        result.push(Value::int(val));
-                                    }
-                                    _ => result.push(Value::NIL),
-                                }
+                                result.push(int_range_element(start, last, i));
                             }
                             ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
                                 // Nested list index: recurse
@@ -4567,6 +4524,28 @@ fn generic_range_bound(f: f64, is_start: bool, exclusive: bool) -> i64 {
         // half-open bound one past the last whole index actually included.
         floor.saturating_add(1)
     }
+}
+
+/// The last element an integer `range` ending at `end` may reach, `None` for
+/// an open end: its elements go on past `i64` as big integers.
+// Cost: O(1).
+fn int_range_last(range: &Value, end: i64, excl_end: bool) -> Option<i128> {
+    let open = end == i64::MAX && crate::builtins::is_infinite_range(range);
+    (!open).then(|| i128::from(end) - i128::from(excl_end))
+}
+
+/// Element `i` of the integer range from `start` to `last`
+/// ([`int_range_last`]), `Nil` when it has none.
+// Cost: O(1).
+fn int_range_element(start: i64, last: Option<i128>, i: i64) -> Value {
+    let val = i128::from(start) + i128::from(i);
+    if i < 0 || last.is_some_and(|last| val > last) {
+        return Value::NIL;
+    }
+    i64::try_from(val).map_or_else(
+        |_| Value::from_bigint(num_bigint::BigInt::from(val)),
+        Value::int,
+    )
 }
 
 /// Extract (start, end, excl_start, excl_end) from a Range value.

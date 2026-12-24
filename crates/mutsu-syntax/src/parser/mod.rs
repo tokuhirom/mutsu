@@ -1851,6 +1851,18 @@ pub fn parse_program_with_operators_and_user_subs(
     result
 }
 
+/// Run `parse` with the running unit's language revision as the one the nested
+/// unit starts from, as an EVAL's does (`Str.AST`).
+// Cost: O(1) besides `parse`.
+pub(crate) fn with_inherited_language_version<T>(parse: impl FnOnce() -> T) -> T {
+    let version = stmt::simple::current_language_version();
+    stmt::set_eval_language_version_preseed(Some(version.clone()));
+    let result = parse();
+    stmt::set_eval_language_version_preseed(None);
+    stmt::simple::set_current_language_version(&version);
+    result
+}
+
 /// Parse a regex code block's body (`{ ... }`, `<?{ ... }>`) at match time, when
 /// the regex was not lowered from its parse-time source tree and only the code
 /// string is left. `user_sub_names` are the routines the running program has

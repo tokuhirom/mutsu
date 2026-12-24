@@ -259,9 +259,12 @@ impl UndeclaredVars<'_> {
     }
 
     fn in_scope(&mut self, f: impl FnOnce(&mut Self)) {
+        // `use strict` / `no strict` hold to the end of their block.
+        let strict = self.strict;
         self.scopes.push(HashSet::new());
         f(self);
         self.scopes.pop();
+        self.strict = strict;
     }
 
     fn check_var(&mut self, expr: &Expr) {

@@ -248,53 +248,61 @@ impl Interpreter {
 
 }
 
-/// Reap the live child `pid` once: collect its output into its pipes and cache
-/// its status in the finalized-proc map. `close_stdin` ends its input first; a
-/// read of a pipe leaves that to the explicit `.close`, since `start` blocks may
-/// still be writing.
+/// Reap the live child `pid` once: collect its output and cache its status in
+/// the finalized-proc map, closing its stdin first if `close_stdin`.
 // Cost: O(o), o = bytes of output collected.
 pub(crate) fn finalize_live_proc(pid: i64, close_stdin: bool) {
-    use super::super::builtins_system::{
-        FinalizedProc, exit_status_parts, finalized_proc_map, io_pipe_state_map, live_pipe_id,
-        live_proc_map,
-    };
-    use crate::runtime::exit_aware_read::slurp_pipe;
-    use crate::runtime::native_io::pipe_buffer::IoPipeState;
-
-    let Ok(mut map) = live_proc_map().lock() else {
+    use crate::runtime::pipe_buffer::PipeBuffer;
+    // The map stays locked until the results are cached: another thread asking
+    // about this child waits for them.
+    let Ok(mut live) = super::super::builtins_system::live_proc_map().lock() else {
         return;
     };
-    let Some(mut state) = map.remove(&pid) else {
+    let Some(mut state) = live.remove(&pid) else {
         return;
     };
     if close_stdin && let Ok(mut stdin_map) = proc_stdin_map().lock() {
         stdin_map.remove(&(pid as u32));
     }
-    // What a line-at-a-time `get` read ahead precedes the rest of the pipe.
-    let keep = |is_err: bool, rest: Option<Vec<u8>>| {
+    // What a line-at-a-time read took ahead precedes the rest of the pipe.
+    let collect = |is_err: bool, rest: Option<Vec<u8>>| {
         let mut bytes = crate::runtime::live_pipe_lines::take_pending(pid, is_err);
         bytes.extend(rest.unwrap_or_default());
-        if let Ok(mut pipes) = io_pipe_state_map().lock() {
-            pipes.insert(live_pipe_id(pid, is_err), IoPipeState::new(bytes));
-        }
+        PipeBuffer::new(bytes)
     };
-    if state.capture_out {
-        keep(false, state.child.stdout.take().and_then(|s| slurp_pipe(s).ok()));
-    }
-    if state.capture_err {
-        keep(true, state.child.stderr.take().and_then(|s| slurp_pipe(s).ok()));
-    }
+    let captured_out = state.capture_out.then(|| {
+        let stdout = state.child.stdout.take();
+        collect(
+            false,
+            stdout.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
+        )
+    });
+    let captured_err = state.capture_err.then(|| {
+        let stderr = state.child.stderr.take();
+        collect(
+            true,
+            stderr.and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
+        )
+    });
     let (exitcode, signal): (i64, i64) =
         match crate::runtime::builtins_system_proc_wait::wait_child(&mut state.child)
             // A pending worker `exit` (#13092): the interpreter is
             // halted and unwinds; the status read here is discarded.
             .unwrap_or_else(|_| Err(std::io::Error::other("exit pending")))
         {
-            Ok(status) => exit_status_parts(&status),
+            Ok(status) => super::super::builtins_system::exit_status_parts(&status),
             Err(_) => (-1i64, 0i64),
         };
-    if let Ok(mut fmap) = finalized_proc_map().lock() {
-        fmap.insert(pid, FinalizedProc { exitcode, signal });
+    if let Ok(mut finalized) = super::super::builtins_system::finalized_proc_map().lock() {
+        finalized.insert(
+            pid,
+            super::super::builtins_system::FinalizedProc {
+                exitcode,
+                signal,
+                captured_out,
+                captured_err,
+            },
+        );
     }
 }
 

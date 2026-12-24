@@ -1457,6 +1457,10 @@ pub struct Compiler {
     /// past a shadow lands where the slot, the env and every capture see it.
     /// Shared with the nested compilers of the unit.
     outer_write_names: std::sync::Arc<std::collections::HashMap<String, bool>>,
+    /// The `OUTER::` keys of the variables that open scopes of this frame
+    /// declare further down and share from their entry
+    /// ([`OpCode::ShareLaterDecl`]).
+    keys_shared_ahead: std::collections::HashSet<String>,
     /// The names the unit looks up through `CALLERS::` or in a caller's scopes
     /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
     /// does not mention itself, as its own frame may be the one that is asked.
@@ -2596,6 +2600,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
+            keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
@@ -4238,7 +4243,8 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_outer_capture_read(&bare, depth) {
+        if self.try_emit_outer_capture_read(&bare, depth) || self.emit_later_decl_read(&bare, depth)
+        {
             return;
         }
         let res = lex_scope::resolve_outer(&self.full_scope_chain(), &self.local_map, &bare, depth);
@@ -4457,7 +4463,7 @@ impl Compiler {
                     self.unit_block_lexical_types.insert(name.resolve());
                 }
             }
-            // So are the block's `my subset`s.
+            // So are the block's `my subset`s and `my enum`s.
             for &(level, name) in &self.block_lexical_subset_decls {
                 if level == depth + 1 {
                     self.unit_block_lexicals.insert(name.resolve());
@@ -4967,6 +4973,7 @@ impl Compiler {
             }
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
+            Expr::DoStmt(_) if self.is_initialized_native_decl(expr) => None,
             Expr::DoStmt(stmt) => stmt.declared_var_key(),
             // For FatArrow (named args like `:into(%h)`), encode "key=varname"
             // so the VM can write back to the variable after a builtin call.

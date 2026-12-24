@@ -36,6 +36,8 @@ pub(crate) struct RoutineEnum {
     name: String,
     variants: Vec<String>,
     language_version: String,
+    /// The declaration's site (`Stmt::EnumDecl::decl_id`).
+    decl_id: u64,
 }
 
 /// Finds the declarations [`crate::runtime::type_state::TypeState::preregister_routine_enums`]
@@ -90,6 +92,7 @@ impl RoutineEnumCollector {
             base_type: None,
             roles,
             language_version,
+            decl_id,
             ..
         } = stmt
         else {
@@ -116,6 +119,7 @@ impl RoutineEnumCollector {
             name,
             variants: variants.iter().map(|(key, _)| key.clone()).collect(),
             language_version: language_version.clone(),
+            decl_id: *decl_id,
         });
     }
 }
@@ -198,6 +202,7 @@ impl crate::runtime::type_state::TypeState {
             }
             crate::value::note_enum_display_name(&key, &decl.name);
             self.registry_mut().enum_types.insert(key.clone(), variants);
+            self.note_enum_site(&key, true, decl.decl_id);
             self.mark_my_scoped_package_item(decl.name.clone());
             self.store_language_revision_from_version(&key, &decl.language_version);
             if decl.in_class && !crate::qualified::is_qualified_str(&decl.name) {
@@ -223,12 +228,14 @@ impl crate::runtime::type_state::TypeState {
             variants,
             is_my: true,
             language_version,
+            decl_id,
             ..
         } = decl
         else {
             return None;
         };
-        let key = name.resolve().to_string();
+        let base = name.resolve().to_string();
+        let key = self.enum_storage_key(base.clone(), true, *decl_id);
         // Numbered as the run-time registration numbers them: a literal
         // value is the variant's own, and the others count on from it.
         let mut numbering = crate::runtime::enum_auto_value::EnumAutoValues::default();
@@ -253,7 +260,9 @@ impl crate::runtime::type_state::TypeState {
         {
             return None;
         }
+        crate::value::note_enum_display_name(&key, &base);
         self.registry_mut().enum_types.insert(key.clone(), variants);
+        self.note_enum_site(&key, true, *decl_id);
         self.mark_my_scoped_package_item(key.clone());
         self.store_language_revision_from_version(&key, language_version);
         Some(key)

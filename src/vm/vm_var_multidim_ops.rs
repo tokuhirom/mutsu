@@ -427,7 +427,11 @@ impl Interpreter {
             // write walk-creates every level, and a bind that is never written
             // leaves the source untouched.
             if array_index_is_hole(&cur, idx) {
-                return deferred_multi_dim_token(&cur, idx, &dims[i + 1..]);
+                return deferred_multi_dim_token(
+                    &cur,
+                    crate::value::EntryStep::Index(idx),
+                    &dims[i + 1..],
+                );
             }
             cur = cur.ensure_array_child(idx)?;
         }
@@ -481,16 +485,29 @@ impl Interpreter {
             }
             for key in keys {
                 if terminal {
+                    // A missing key yields a `HashEntryRef` vivification token:
+                    // in a cell it reads as the hole and stores as the entry,
+                    // like an array's below.
                     let slot = cur.hash_slot_ref(&key, true)?;
-                    // A missing key yields a `HashEntryRef` vivification token,
-                    // which must not leak into a plain slice READ of the same
-                    // subscript (`is-deeply %h{"a";"b";("c","x")}, (42, Any)`)
-                    // — fall back to the non-aliasing read instead.
-                    if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
-                        return None;
-                    }
-                    out.push(slot);
+                    out.push(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                        slot.into_container_ref()
+                    } else {
+                        slot
+                    });
                 } else {
+                    // As for a missing row of an array below.
+                    if cur.with_deref(|value| match value.view() {
+                        ValueView::Hash(map, ..) => map.get(&key).is_none_or(is_missing_level),
+                        _ => false,
+                    }) {
+                        deferred_multi_dim_leaves(
+                            cur,
+                            crate::value::EntryStep::Key(key),
+                            rest,
+                            out,
+                        )?;
+                        continue;
+                    }
                     let child = match cur.hash_slot_ref(&key, false)? {
                         v if matches!(v.view(), ValueView::ContainerRef(_)) => {
                             v.with_deref(|inner| inner.clone())
@@ -553,6 +570,13 @@ impl Interpreter {
                     slot
                 });
             } else {
+                // A row that is not there stays deferred, as in
+                // `multi_dim_scalar_autoviv_cell`: reading the slice must not
+                // grow the array, and a write through a leaf makes the row.
+                if array_index_is_hole(cur, i) {
+                    deferred_multi_dim_leaves(cur, crate::value::EntryStep::Index(i), rest, out)?;
+                    continue;
+                }
                 let child = cur.ensure_array_child(i)?;
                 self.collect_multi_dim_leaf_cells(&child, rest, out)?;
             }
@@ -964,7 +988,7 @@ impl Interpreter {
                             // A missing slot of a real Array reads as its
                             // element default, Any (indexing further into the
                             // Any type object stays Any, matching raku).
-                            Value::package(crate::symbol::wk::any())
+                            missing_multi_dim_read(rest, true)
                         } else {
                             self.multi_dim_index_read(&Value::NIL, rest)?
                         }
@@ -1027,7 +1051,7 @@ impl Interpreter {
                         } else if level.is_real {
                             // Out of bounds on a real Array: the element default
                             // (Any), like a single-dim OOB read; a List stays Nil.
-                            Value::package(crate::symbol::wk::any())
+                            missing_multi_dim_read(rest, true)
                         } else {
                             // Out of bounds — return Nil for scalar index
                             Value::NIL
@@ -1044,7 +1068,7 @@ impl Interpreter {
                             if let Some(elem) = level.elem {
                                 self.multi_dim_index_read(&elem, rest)?
                             } else if level.is_real {
-                                Value::package(crate::symbol::wk::any())
+                                missing_multi_dim_read(rest, true)
                             } else {
                                 Value::NIL
                             }
@@ -1095,7 +1119,7 @@ impl Interpreter {
                         };
                         this.multi_dim_index_read(&inner, rest)
                     }
-                    None => Ok(Value::package(crate::symbol::wk::any())),
+                    None => Ok(missing_multi_dim_read(rest, false)),
                 }
             };
 
@@ -2276,33 +2300,103 @@ fn array_index_is_hole(cur: &Value, idx: usize) -> bool {
     };
     match arc.get(idx) {
         None => true,
-        Some(v) => match v.view() {
-            ValueView::ContainerRef(cell) => {
-                crate::value::is_container_hole(&cell.lock().unwrap_or_else(|e| e.into_inner()))
-            }
-            other => matches!(other, ValueView::Nil | ValueView::Package(..)),
-        },
+        Some(v) => is_missing_level(v),
+    }
+}
+
+/// Whether the stored element `v` holds nothing a further subscript can enter.
+// Cost: O(1).
+fn is_missing_level(v: &Value) -> bool {
+    match v.view() {
+        ValueView::ContainerRef(cell) => {
+            crate::value::is_container_hole(&cell.lock().unwrap_or_else(|e| e.into_inner()))
+        }
+        other => matches!(other, ValueView::Nil | ValueView::Package(..)),
     }
 }
 
 /// Build the deferred vivification token for a bind whose descent ran into a
-/// hole at `idx`: rooted on `cur`'s storage, with one positional step per
-/// remaining dimension. Returns `None` when a remaining dimension is not a
+/// hole at `first`: rooted on `cur`'s storage, with one step of the same kind
+/// per remaining dimension. Returns `None` when a remaining dimension is not a
 /// plain index (the caller then falls back to a plain read).
-fn deferred_multi_dim_token(cur: &Value, idx: usize, rest: &[Value]) -> Option<Value> {
-    let ValueView::Array(arc, _) = cur.view() else {
-        return None;
+fn deferred_multi_dim_token(
+    cur: &Value,
+    first: crate::value::EntryStep,
+    rest: &[Value],
+) -> Option<Value> {
+    use crate::value::{EntryRoot, EntryStep};
+    let (root, by_key) = match cur.view() {
+        ValueView::Array(arc, _) => (EntryRoot::Array(arc.clone()), false),
+        ValueView::Hash(map) => (EntryRoot::Hash(map.clone()), true),
+        _ => return None,
     };
-    let mut path = vec![crate::value::EntryStep::Index(idx)];
+    let mut path = vec![first];
     for dim in rest {
-        path.push(crate::value::EntryStep::Index(
-            crate::vm::vm_var_multidim_helpers::index_to_usize(dim)?,
-        ));
+        path.push(if by_key {
+            EntryStep::Key(Value::hash_key_encode(dim))
+        } else {
+            EntryStep::Index(crate::vm::vm_var_multidim_helpers::index_to_usize(dim)?)
+        });
     }
-    Some(Value::hash_entry_ref(
-        crate::value::EntryRoot::Array(arc.clone()),
-        path,
-    ))
+    Some(Value::hash_entry_ref(root, path))
+}
+
+/// The leaves a slice selects below the missing level `first` of `cur`: one deferred
+/// token per combination of the remaining indices. `*` reads the missing row as
+/// a one-element list, which leaves nothing to write to.
+/// Returns `None` when a remaining dimension needs the row's length.
+// Cost: O(E * d), E = selected leaves, d = remaining dimensions.
+fn deferred_multi_dim_leaves(
+    cur: &Value,
+    first: crate::value::EntryStep,
+    rest: &[Value],
+    out: &mut Vec<Value>,
+) -> Option<()> {
+    let mut paths: Vec<Vec<Value>> = vec![Vec::with_capacity(rest.len())];
+    for dim in rest {
+        let dim = normalize_multidim_dim(dim);
+        let choices = match dim.view() {
+            ValueView::Whatever => return None,
+            ValueView::Array(items, ..) => items.to_vec(),
+            _ => vec![dim.clone()],
+        };
+        paths = paths
+            .iter()
+            .flat_map(|path| {
+                choices.iter().map(move |choice| {
+                    let mut path = path.clone();
+                    path.push(choice.clone());
+                    path
+                })
+            })
+            .collect();
+    }
+    for path in &paths {
+        out.push(deferred_multi_dim_token(cur, first.clone(), path)?.into_container_ref());
+    }
+    Some(())
+}
+
+/// What the dimensions `rest` read below a level that does not exist: `Any` for
+/// plain indices, and for a slice one `Any` per selected leaf. `*` selects one
+/// element of a missing row (`Any` as a one-element list) and no key of a
+/// missing hash.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn missing_multi_dim_read(rest: &[Value], is_positional: bool) -> Value {
+    let any = || Value::package(crate::symbol::wk::any());
+    let mut leaves: Option<usize> = None;
+    for dim in rest {
+        let selected = match normalize_multidim_dim(dim).view() {
+            ValueView::Whatever => usize::from(is_positional),
+            ValueView::Array(items, ..) => items.len(),
+            _ => continue,
+        };
+        leaves = Some(leaves.unwrap_or(1) * selected);
+    }
+    match leaves {
+        Some(count) => Value::array((0..count).map(|_| any()).collect()),
+        None => any(),
+    }
 }
 
 /// Read from a hash using one multi-dim dimension, recursing for the rest.

@@ -44,6 +44,7 @@ pub(super) use param_validate::{
 pub use routine_spans::{
     mark_only, note_written_name, note_written_spans, package_spans, routine_spans,
 };
+pub use sub_name::unescape_operator_symbol;
 
 // Sub name / operator name parsing (sub_name.rs, op_name.rs).
 pub use colonpair_value::{
@@ -57,8 +58,9 @@ pub(super) use sub_name::{
 
 // Sub declaration parsing (sub_decl.rs).
 pub(super) use sub_decl::{
-    anon_multi_check, parse_indirect_decl_name, register_parse_affecting_traits, sub_decl,
-    sub_decl_body, sub_decl_with_semicolon_mode, top_level_main_semicolon_decl,
+    anon_multi_check, declared_or_known_name, parse_indirect_decl_name,
+    register_parse_affecting_traits, sub_decl, sub_decl_body, sub_decl_with_semicolon_mode,
+    top_level_main_semicolon_decl,
 };
 
 pub(in crate::parser) use prec_traits::refuse_on_non_operator;

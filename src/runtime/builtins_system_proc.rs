@@ -164,14 +164,14 @@ pub(super) fn make_proc_instance_bin(
     proc_val
 }
 
-/// Create an IO::Pipe instance over captured output.
+/// Create an IO::Pipe instance over a child's collected output.
 // Cost: O(1).
 pub(super) fn make_io_pipe_bin(content: Vec<u8>, bin: bool) -> Value {
     use std::sync::atomic::{AtomicI64, Ordering};
     static NEXT_PIPE_ID: AtomicI64 = AtomicI64::new(1);
     let id = NEXT_PIPE_ID.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut map) = io_pipe_state_map().lock() {
-        map.insert(id, super::native_io::pipe_buffer::IoPipeState::new(content));
+        map.insert(id, crate::runtime::pipe_buffer::PipeBuffer::new(content));
     }
     let mut attrs = HashMap::new();
     attrs.insert("pipe-id".to_string(), Value::int(id));
@@ -197,7 +197,7 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
         bin: false,
         nl: None,
         enc: None,
-        chomp: true,
+        chomp: None,
         win_verbatim_args: false,
         out_handle_id: None,
         err_handle_id: None,
@@ -239,7 +239,7 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                         opts.enc = Some(inner.to_string_value());
                     }
                     "chomp" => {
-                        opts.chomp = inner.truthy();
+                        opts.chomp = Some(inner.truthy());
                     }
                     "win-verbatim-args" => {
                         opts.win_verbatim_args = inner.truthy();
@@ -268,31 +268,13 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                 "merge" => opts.merge = inner.truthy(),
                 "nl" | "nl-in" => opts.nl = Some(inner.to_string_value()),
                 "enc" => opts.enc = Some(inner.to_string_value()),
-                "chomp" => opts.chomp = inner.truthy(),
+                "chomp" => opts.chomp = Some(inner.truthy()),
                 "win-verbatim-args" => opts.win_verbatim_args = inner.truthy(),
                 _ => {}
             }
         }
     }
     opts
-}
-
-impl ProcOptions {
-    /// The attributes that tell the pipes of the Proc how to read text.
-    // Cost: O(1).
-    pub(super) fn pipe_tags(&self) -> Vec<(&'static str, Value)> {
-        let mut tags = Vec::new();
-        if let Some(nl) = &self.nl {
-            tags.push(("nl", Value::str(nl.clone())));
-        }
-        if let Some(enc) = &self.enc {
-            tags.push(("enc", Value::str(enc.clone())));
-        }
-        if !self.chomp {
-            tags.push(("chomp", Value::FALSE));
-        }
-        tags
-    }
 }
 
 /// `:env(...)` accepts anything `.hash` would coerce, not only a literal
@@ -363,12 +345,7 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
             .as_map()
             .get(crate::sym!("pipe-id"))
             .and_then(|v| v.as_int())
-            .and_then(|id| {
-                let mut map = io_pipe_state_map().lock().ok()?;
-                map.get_mut(&id)?
-                    .take_bytes(None, |text| Ok(text.as_bytes().to_vec()))
-                    .ok()
-            })
+            .and_then(|id| Some(io_pipe_state_map().lock().ok()?.get_mut(&id)?.take_bytes()))
             .unwrap_or_default();
         opts.in_pipe_content = Some(content);
         return;

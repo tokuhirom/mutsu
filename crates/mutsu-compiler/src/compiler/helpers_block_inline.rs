@@ -327,6 +327,8 @@ impl Compiler {
                 return;
             }
             self.compile_expr(expr);
+        } else if let [stmt @ Stmt::Assign { .. }] = stmts {
+            self.compile_last_stmt_as_value(stmt);
         } else {
             self.compile_block_inline(stmts);
         }

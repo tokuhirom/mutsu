@@ -252,12 +252,16 @@ impl Compiler {
                 then_expr,
                 else_expr,
             } => {
-                let then_assign = Self::assign_expr_for_lvalue(then_expr, value)?;
-                let else_assign = Self::assign_expr_for_lvalue(else_expr, value)?;
+                let branch = |target: &Expr| {
+                    Box::new(
+                        Self::assign_expr_for_lvalue(target, value)
+                            .unwrap_or_else(|| Self::refused_assign(target, value)),
+                    )
+                };
                 Some(Expr::Ternary {
                     cond: cond.clone(),
-                    then_expr: Box::new(then_assign),
-                    else_expr: Box::new(else_assign),
+                    then_expr: branch(then_expr),
+                    else_expr: branch(else_expr),
                 })
             }
             _ => None,
@@ -271,17 +275,32 @@ impl Compiler {
     /// immutable value". Used to desugar a ternary lvalue on the LHS of `=` where
     /// one branch may not be assignable.
     pub(super) fn ternary_branch_assign(target: &Expr, value: &Expr) -> Expr {
-        Self::assign_expr_for_lvalue(target, value).unwrap_or_else(|| {
-            Expr::desugar_block(vec![
-                Stmt::Expr(target.clone()),
-                Stmt::Expr(value.clone()),
-                Stmt::Expr(Expr::Call {
-                    name: crate::symbol::Symbol::intern("__mutsu_assignment_ro"),
-                    args: Vec::new(),
-                    listop: false,
-                }),
-            ])
-        })
+        Self::assign_expr_for_lvalue(target, value)
+            .unwrap_or_else(|| Self::refused_assign(target, value))
+    }
+
+    /// The assignment of `value` to `target`, which is not assignable: both are
+    /// evaluated, then the read-only error is raised.
+    // Cost: O(n), n = size of both expressions.
+    fn refused_assign(target: &Expr, value: &Expr) -> Expr {
+        if let Expr::Literal(lit) = target.peel_parens()
+            && matches!(lit.view(), crate::ast::LitView::Nil)
+        {
+            return Expr::AssignExpr {
+                name: "Nil".to_string(),
+                expr: Box::new(value.clone()),
+                is_bind: false,
+            };
+        }
+        Expr::desugar_block(vec![
+            Stmt::Expr(target.clone()),
+            Stmt::Expr(value.clone()),
+            Stmt::Expr(Expr::Call {
+                name: crate::symbol::Symbol::intern("__mutsu_assignment_ro"),
+                args: Vec::new(),
+                listop: false,
+            }),
+        ])
     }
 
     /// Peel the source-preserving compound-assignment marker (`$x += 1`,
@@ -543,7 +562,7 @@ impl Compiler {
     }
 
     /// Whether a statement list declares a lexical type (`my class`,
-    /// `my role`, `my grammar`) at its top level: a body compiled as its own
+    /// `my role`, `my grammar`, `my enum`) at its top level: a body compiled as its own
     /// chunk must then run inside a block scope, whose exit takes the type's
     /// name out of scope again (#18178).
     // Cost: O(n), n = top-level statements.
@@ -557,7 +576,7 @@ impl Compiler {
                 } | Stmt::RoleDecl {
                     is_lexical: true,
                     ..
-                }
+                } | Stmt::EnumDecl { is_my: true, .. }
             )
         })
     }
@@ -661,6 +680,7 @@ impl Compiler {
         // `require_stubs`): both are compile-time declarations of the scope.
         self.hoist_require_stubs(stmts);
         self.note_predeclared_vars(stmts);
+        self.share_later_decls(stmts);
         // A `proto` first: registering it clears its family (#20907).
         self.hoist_protos(stmts);
         if self.unit_subs_prehoisted && !lexical_hoist {
@@ -862,6 +882,7 @@ impl Compiler {
     /// still performs the actual (re-)initialization.
     pub(super) fn hoist_typed_var_decls(&mut self, stmts: &[Stmt]) {
         self.note_predeclared_vars(stmts);
+        self.share_later_decls(stmts);
         self.hoist_pending_dynamic_decls(stmts);
         // Pre-register each declaration with the constraint its own compile
         // will persist, `use variables :D/:U`'s implicit smiley included: the

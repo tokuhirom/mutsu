@@ -171,7 +171,11 @@ pub fn value_which_key(value: &Value) -> String {
         ValueView::Pair(k, v) => format!("Pair|Str|{}|{}", k, value_which_key(v)),
         ValueView::ValuePair(k, v) => format!("Pair|{}|{}", value_which_key(k), value_which_key(v)),
         ValueView::Enum { enum_type, key, .. } => {
-            format!("{}|{}", enum_type.resolve(), key.resolve())
+            format!(
+                "{}|{}",
+                crate::value::enum_which_name(enum_type),
+                key.resolve()
+            )
         }
         // A `but`-mixed value (e.g. `"quux" but $role`) keeps the identity of
         // its base value but is a DISTINCT object per mixed-in role set — raku's

@@ -467,7 +467,7 @@ pub fn parse_sub_name_inner(input: &str, allow_dispatch: bool, decl: bool) -> PR
             let raw_symbol = after_open[..end_pos].trim();
             let after_close = &after_open[end_pos + 2..];
             // Resolve compile-time constants: $var or {name}
-            let op_symbol = resolve_operator_symbol(raw_symbol);
+            let op_symbol = resolve_operator_symbol(&unescape_operator_symbol(raw_symbol));
             let full_name = format!("{}:<{}>", base, op_symbol);
             return Ok((after_close, full_name));
         }
@@ -603,7 +603,8 @@ pub fn validate_categorical_parts(name: &str) -> Result<(), PError> {
 /// the closing `>` is found correctly; without this the escape survived into
 /// the registered name, so MIDI::Make's `sub infix:<\\\\>` declared a TWO-character
 /// operator and its `4\\4` default never matched it (#7954).
-fn unescape_operator_symbol(raw: &str) -> String {
+// Cost: O(l), l = the symbol's length.
+pub fn unescape_operator_symbol(raw: &str) -> String {
     if !raw.contains('\\') {
         return raw.to_string();
     }
