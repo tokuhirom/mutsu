@@ -53,7 +53,9 @@ pub fn make_wc_param(name: String) -> ParamDef {
 /// read-only placeholder binds by value, like the single-`*` `_` parameter
 /// (`compile_expr_lambda`), which keeps `* + *` on the light closure call.
 fn make_wc_param_for(name: String, body: &[Stmt]) -> ParamDef {
-    let traits = if super::body_mutates_placeholder(body, &name) {
+    let traits = if super::body_mutates_placeholder(body, &name)
+        || super::body_zips_placeholder(body, &name)
+    {
         vec!["raw".to_string()]
     } else {
         Vec::new()
@@ -338,7 +340,7 @@ pub fn count_whatever(expr: &Expr) -> usize {
             count_whatever(target)
         }
         // Only check target, not index (subscript handles its own WhateverCode)
-        Expr::Index { target, .. } => count_whatever(target),
+        Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } => count_whatever(target),
         // `*<a>:exists`: the adverb applies to the subscript, which primes.
         Expr::Exists { target, .. } => count_whatever(target),
         // `*<a>:k` and kin: the same, spelled as a builtin call whose first
@@ -367,11 +369,7 @@ pub fn count_whatever(expr: &Expr) -> usize {
         // operand curries, a trailing `*` in a comma-list operand extends), but
         // once the decision to wrap is made we must count placeholders here so
         // the WhateverCode gets the right arity.
-        Expr::MetaOp {
-            meta, left, right, ..
-        } if matches!(meta.as_str(), "R" | "X" | "Z") => {
-            count_whatever(left) + count_whatever(right)
-        }
+        Expr::MetaOp { left, right, .. } => count_whatever(left) + count_whatever(right),
         _ => 0,
     }
 }

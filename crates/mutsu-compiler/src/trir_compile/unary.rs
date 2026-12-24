@@ -1,5 +1,5 @@
 //! Prefix and postfix operators for [`super::TrirCompiler`]: `++`/`--` on a
-//! native int slot, `!` and unary minus.
+//! native int slot, and unary minus.
 
 use super::{Binding, TrirCompiler};
 use crate::ast::Expr;
@@ -67,12 +67,6 @@ impl TrirCompiler<'_> {
                     (false, false, true) => TrOp::DecRefI(slot),
                     (false, true, true) => TrOp::DecRefIVoid(slot),
                 });
-                Some(TrKind::Int)
-            }
-            TokenKind::Bang => {
-                let k = self.compile_expr(expr)?;
-                self.truthy(k)?;
-                self.ops.push(TrOp::NotI);
                 Some(TrKind::Int)
             }
             TokenKind::Minus => {

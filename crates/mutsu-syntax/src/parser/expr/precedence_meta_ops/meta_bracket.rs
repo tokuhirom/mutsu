@@ -361,7 +361,7 @@ pub fn cannot_meta_loose_bracket_assign_error(
 /// the `.operator` attribute name; `dba` is rakudo's own category word for it
 /// ("conditional", "assignment operator", ...), which the message repeats as
 /// "{dba} operators are too fiddly".
-fn cannot_meta_error(
+pub fn cannot_meta_error(
     meta_word: &str,
     operand_text: &str,
     dba: &str,

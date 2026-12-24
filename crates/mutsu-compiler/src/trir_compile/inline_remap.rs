@@ -329,6 +329,7 @@ impl TrirCompiler<'_> {
             | TrOp::IntToStr
             | TrOp::WrapI { .. }
             | TrOp::BoxI
+            | TrOp::BoxB
             | TrOp::BoxN
             | TrOp::ReadonlyParamCell
             | TrOp::UnboxI

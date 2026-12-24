@@ -31,5 +31,5 @@ mod plant;
 mod replace;
 
 pub use build::{build_closure, make_wc_param};
-pub use mutation::body_mutates_placeholder;
+pub use mutation::{body_mutates_placeholder, body_zips_placeholder};
 pub use plant::{is_thunk_barrier, plant_barriers_here, plant_here, with_all_scopes};

@@ -282,7 +282,7 @@ impl TrirCompiler<'_> {
             {
                 let Binding { slot, kind } = self.binding_of(name)?;
                 self.check_not_bound(slot, kind, name)?;
-                let got = self.compile_expr(expr)?;
+                let got = self.compile_expr_for(expr, kind)?;
                 let tn = self.native_type_name(slot);
                 self.coerce_store(got, kind, tn)?;
                 self.store(slot, kind);
