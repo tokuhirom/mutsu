@@ -107,6 +107,14 @@ fn parse_quote_word_list<'a>(
         input.find(close)
     };
     let Some(end) = end else {
+        crate::parser::unclosed::quote(
+            if open == "<" {
+                "quote words"
+            } else {
+                "shell-quote words"
+            },
+            input,
+        );
         return Err(PError::expected("closing quote-word delimiter"));
     };
     let content = &input[..end];

@@ -508,55 +508,70 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
     // Consume unspace between colonpair name and value: :foo\ ("bar")
     let rest = crate::parser::helpers::consume_unspace(rest);
     if let Some(after_paren) = rest.strip_prefix('(') {
-        let (r, _) = ws(after_paren)?;
-        // Handle empty parens: :name() → name => ()
-        if let Some(r) = r.strip_prefix(')') {
-            return Ok((
-                r,
-                Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
-                    op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(Expr::ArrayLiteral(Vec::new())),
-                    form: crate::ast::BinaryForm::ColonPairValue,
-                },
-            ));
-        }
-        let (r, first) = expression(r)?;
-        let (r, _) = ws(r)?;
-        // Check for separated list: :name(a, b, ...) or :name(a; b; ...) or :name(a,)
-        if r.starts_with(',') || (r.starts_with(';') && !r.starts_with(";;")) {
-            // `:shape(2;2)`, `:s(1,2;3)`: each `;` section is an element, as in
-            // a parenthesized list (`finalize_paren_sections`).
-            let mut sections = Vec::new();
-            let mut items = vec![first];
-            let mut saw_semicolon = false;
-            let mut r = r;
-            while r.starts_with(',') || (r.starts_with(';') && !r.starts_with(";;")) {
-                let sep = if r.starts_with(',') { ',' } else { ';' };
-                let (r2, _) = parse_char(r, sep)?;
-                let (r2, _) = ws(r2)?;
-                if sep == ';' {
-                    saw_semicolon = true;
-                    sections.push(std::mem::take(&mut items));
-                }
-                // Trailing separator: :name(a,) / :name(a;)
-                if r2.starts_with(')') {
-                    r = r2;
-                    break;
-                }
-                let (r2, next) = expression(r2)?;
-                let (r2, _) = ws(r2)?;
-                items.push(next);
-                r = r2;
+        return crate::parser::unclosed::bracketed("parenthesized expression", rest, || {
+            let (r, _) = ws(after_paren)?;
+            // Handle empty parens: :name() → name => ()
+            if let Some(r) = r.strip_prefix(')') {
+                return Ok((
+                    r,
+                    Expr::Binary {
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
+                        op: crate::token_kind::TokenKind::FatArrow,
+                        right: Box::new(Expr::ArrayLiteral(Vec::new())),
+                        form: crate::ast::BinaryForm::ColonPairValue,
+                    },
+                ));
             }
-            let list = if saw_semicolon {
-                crate::parser::primary::container::finalize_paren_sections(sections, items, true)
-            } else {
-                Expr::ArrayLiteral(items)
-            };
-            let (r, value) = colonpair_paren_value_tail(r, list)?;
+            let (r, first) = expression(r)?;
+            let (r, _) = ws(r)?;
+            // Check for separated list: :name(a, b, ...) or :name(a; b; ...) or :name(a,)
+            if r.starts_with(',') || (r.starts_with(';') && !r.starts_with(";;")) {
+                // `:shape(2;2)`, `:s(1,2;3)`: each `;` section is an element, as in
+                // a parenthesized list (`finalize_paren_sections`).
+                let mut sections = Vec::new();
+                let mut items = vec![first];
+                let mut saw_semicolon = false;
+                let mut r = r;
+                while r.starts_with(',') || (r.starts_with(';') && !r.starts_with(";;")) {
+                    let sep = if r.starts_with(',') { ',' } else { ';' };
+                    let (r2, _) = parse_char(r, sep)?;
+                    let (r2, _) = ws(r2)?;
+                    if sep == ';' {
+                        saw_semicolon = true;
+                        sections.push(std::mem::take(&mut items));
+                    }
+                    // Trailing separator: :name(a,) / :name(a;)
+                    if r2.starts_with(')') {
+                        r = r2;
+                        break;
+                    }
+                    let (r2, next) = expression(r2)?;
+                    let (r2, _) = ws(r2)?;
+                    items.push(next);
+                    r = r2;
+                }
+                let list = if saw_semicolon {
+                    crate::parser::primary::container::finalize_paren_sections(
+                        sections, items, true,
+                    )
+                } else {
+                    Expr::ArrayLiteral(items)
+                };
+                let (r, value) = colonpair_paren_value_tail(r, list)?;
+                let (r, _) = parse_char(r, ')')?;
+                return Ok((
+                    r,
+                    Expr::Binary {
+                        left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
+                        op: crate::token_kind::TokenKind::FatArrow,
+                        right: Box::new(value),
+                        form: crate::ast::BinaryForm::ColonPairValue,
+                    },
+                ));
+            }
+            let (r, value) = colonpair_paren_value_tail(r, first)?;
             let (r, _) = parse_char(r, ')')?;
-            return Ok((
+            Ok((
                 r,
                 Expr::Binary {
                     left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
@@ -564,61 +579,53 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                     right: Box::new(value),
                     form: crate::ast::BinaryForm::ColonPairValue,
                 },
-            ));
-        }
-        let (r, value) = colonpair_paren_value_tail(r, first)?;
-        let (r, _) = parse_char(r, ')')?;
-        return Ok((
-            r,
-            Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
-                op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(value),
-                form: crate::ast::BinaryForm::ColonPairValue,
-            },
-        ));
+            ))
+        });
     }
     // :name[items] (array-valued colonpair)
     if rest.starts_with('[') {
-        let (r, _) = parse_char(rest, '[')?;
-        let (r, _) = ws(r)?;
-        let mut items = Vec::new();
-        // Track a trailing comma: `:name[X,]` is an itemized 1-list (the element
-        // is not flattened, so a single-pair Hash stays a Hash), matching a plain
-        // `[X,]` literal. Without it, `:name[X]` flattens the element in list
-        // context (a single-pair Hash collapses to a Pair) — see the
-        // `single_with_trailing_comma` branch in `compile_expr_bracket_array`.
-        let mut trailing_comma = false;
-        let mut r = r;
-        while !r.starts_with(']') {
-            // A run of adjacent colonpairs (`:name[:a :b]`) holds every pair, as
-            // in a plain `[:a :b]`; `expression` would read `:b` as an adverb.
-            let (r2, item) = match crate::parser::primary::container::colonpair_run_item(r, ']') {
-                Some(parsed) => parsed,
-                None => expression(r)?,
-            };
-            items.push(item);
-            let (r2, _) = ws(r2)?;
-            if r2.starts_with(',') {
-                let (r2, _) = parse_char(r2, ',')?;
+        return crate::parser::unclosed::bracketed("array composer", rest, || {
+            let (r, _) = parse_char(rest, '[')?;
+            let (r, _) = ws(r)?;
+            let mut items = Vec::new();
+            // Track a trailing comma: `:name[X,]` is an itemized 1-list (the element
+            // is not flattened, so a single-pair Hash stays a Hash), matching a plain
+            // `[X,]` literal. Without it, `:name[X]` flattens the element in list
+            // context (a single-pair Hash collapses to a Pair) — see the
+            // `single_with_trailing_comma` branch in `compile_expr_bracket_array`.
+            let mut trailing_comma = false;
+            let mut r = r;
+            while !r.starts_with(']') {
+                // A run of adjacent colonpairs (`:name[:a :b]`) holds every pair, as
+                // in a plain `[:a :b]`; `expression` would read `:b` as an adverb.
+                let (r2, item) = match crate::parser::primary::container::colonpair_run_item(r, ']')
+                {
+                    Some(parsed) => parsed,
+                    None => expression(r)?,
+                };
+                items.push(item);
                 let (r2, _) = ws(r2)?;
-                r = r2;
-                trailing_comma = true;
-            } else {
-                r = r2;
-                trailing_comma = false;
+                if r2.starts_with(',') {
+                    let (r2, _) = parse_char(r2, ',')?;
+                    let (r2, _) = ws(r2)?;
+                    r = r2;
+                    trailing_comma = true;
+                } else {
+                    r = r2;
+                    trailing_comma = false;
+                }
             }
-        }
-        let (r, _) = parse_char(r, ']')?;
-        return Ok((
-            r,
-            Expr::Binary {
-                left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
-                op: crate::token_kind::TokenKind::FatArrow,
-                right: Box::new(Expr::BracketArray(items, trailing_comma)),
-                form: crate::ast::BinaryForm::ColonPairBracketed,
-            },
-        ));
+            let (r, _) = parse_char(r, ']')?;
+            Ok((
+                r,
+                Expr::Binary {
+                    left: Box::new(Expr::Literal(crate::ast::Literal::str(name))),
+                    op: crate::token_kind::TokenKind::FatArrow,
+                    right: Box::new(Expr::BracketArray(items, trailing_comma)),
+                    form: crate::ast::BinaryForm::ColonPairBracketed,
+                },
+            ))
+        });
     }
     // :name{ ... } (block/hash-valued colonpair)
     if rest.starts_with('{') {
@@ -639,7 +646,11 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
     // way, never as the `<=`/`<=>` infix (those need surrounding space).
     if rest.starts_with('<') && !rest.starts_with("<<") {
         let inner = &rest[1..];
-        if let Some(close) = crate::parser::primary::container::find_nested_angle_close_pub(inner) {
+        let close = crate::parser::primary::container::find_nested_angle_close_pub(inner);
+        if close.is_none() {
+            crate::parser::unclosed::quote("quote words", inner);
+        }
+        if let Some(close) = close {
             let content = &inner[..close];
             let r = &inner[close + 1..];
             let words = split_angle_words(content);
