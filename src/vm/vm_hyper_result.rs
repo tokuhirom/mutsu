@@ -5,10 +5,11 @@ impl Interpreter {
     /// built-in operator hyper (`@a >>+<< @b`) and the code-ref hyper
     /// (`@a >>[&op]<< @b`) so the two cannot disagree.
     ///
-    /// A `List` when neither operand is an `Array`. Otherwise an `Array`, of
-    /// the same parameterization as the operand that gives the result its
-    /// shape — the left one, unless it is a scalar being distributed
-    /// (`1 <<+<< @i`) — as long as every result still satisfies that element
+    /// The operand that gives the result its shape is the left one, unless it is
+    /// a scalar being distributed (`1 <<+<< @i`). The result is an `Array` when
+    /// that operand is one, however many elements there are, and a `List`
+    /// otherwise (`(1, 2) >>+<< [3, 4]` is `(4, 6)`). An `Array` has the same
+    /// parameterization as that operand, as long as every result still satisfies that element
     /// type (`my Int @foo; @foo >>*>> 4` is an `Array[Int]`). If one does
     /// not, the result degrades to a plain `List` rather than raising a
     /// type-check error (rakudo#5778: `@foo >>/>> 4` is `(0.25, 0.5, 0.75)`).
@@ -20,27 +21,19 @@ impl Interpreter {
         right: &Value,
         results: Vec<Value>,
     ) -> Value {
-        let is_array = |v: &Value| {
-            matches!(
-                v.view(),
-                ValueView::Array(_, crate::value::ArrayKind::Array)
-            )
-        };
         let shape_side = if crate::vm::vm_hyper_ops::is_listy(left) {
             left
         } else {
             right
         };
-        let (value_type, declared_type) = match shape_side.view() {
-            ValueView::Array(data, crate::value::ArrayKind::Array) => {
-                (data.value_type.clone(), data.declared_type.clone())
-            }
-            _ => (None, None),
+        let ValueView::Array(data, crate::value::ArrayKind::Array) = shape_side.view() else {
+            return Value::array(results);
         };
+        let (value_type, declared_type) = (data.value_type.clone(), data.declared_type.clone());
         let fits_declared_type = value_type
             .as_deref()
             .is_none_or(|t| results.iter().all(|v| self.type_matches_value(t, v)));
-        if (!is_array(left) && !is_array(right)) || !fits_declared_type {
+        if !fits_declared_type {
             return Value::array(results);
         }
         let mut data = crate::value::ArrayData::new(results);

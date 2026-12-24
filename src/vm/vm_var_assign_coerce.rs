@@ -573,7 +573,11 @@ impl Interpreter {
                 this.build_hash_from_items_warning_or(items, nil_value)
             } else {
                 let items = Self::expand_hash_subclasses(items);
-                runtime::utils::build_hash_from_items_or(items, nil_value)
+                // Filed by `.WHICH` from the start: `2` and `2.0` are two keys
+                // that share one string.
+                runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |key| {
+                    Ok((runtime::utils::value_which_key(key), true))
+                })
             }
         };
         // An object hash (`.WHICH`-keyed) assigned to a `%` variable
@@ -583,12 +587,17 @@ impl Interpreter {
         // re-keys by `.WHICH` when `tag_container_metadata` runs below.
         let value = match value.view() {
             ValueView::Hash(h) if h.has_typed_keys() => {
+                let by_which = !self.is_str_keyed_hash_var(decl, name);
                 let mut map = crate::value::user_key_map::with_capacity(h.len());
                 let mut orig = ValueMap::default();
                 for (k, v) in h.iter() {
                     let key_obj = h.typed_key(k);
-                    let str_key = Value::hash_key_encode(&key_obj);
-                    if !matches!(key_obj.view(), ValueView::Str(_)) {
+                    let str_key = if by_which {
+                        runtime::utils::value_which_key(&key_obj)
+                    } else {
+                        Value::hash_key_encode(&key_obj)
+                    };
+                    if by_which || !matches!(key_obj.view(), ValueView::Str(_)) {
                         orig.insert(str_key.clone(), key_obj);
                     }
                     map.insert(str_key, v.clone());

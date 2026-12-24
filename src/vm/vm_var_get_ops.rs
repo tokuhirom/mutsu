@@ -1351,17 +1351,11 @@ impl Interpreter {
                 }
             }
         } else if name.chars().count() == 1 && !self.types.is_name_suppressed(name) {
-            // Single unicode character — check for vulgar fractions etc. A
-            // suppressed name is excluded so a one-letter out-of-scope lexical
+            // A suppressed name is excluded so a one-letter out-of-scope lexical
             // class (`{ my class B { } }; B.new`) reaches the undeclared-name
             // error below instead of degrading to the bareword string "B".
             // Its `our`-variable case is covered by the shared branch further on.
-            let ch = name.chars().next().unwrap();
-            if let Some((n, d)) = crate::builtins::unicode::unicode_rat_value(ch) {
-                Value::rat_raw(n, d)
-            } else if let Some(val) = crate::builtins::unicode::unicode_numeric_int_value(ch) {
-                Value::int(val)
-            } else if let Some(our_val) = self.get_our_var(name) {
+            if let Some(our_val) = self.get_our_var(name) {
                 // Single-character `our`-scoped constant declared in an inner
                 // block (see the multi-char case below for rationale).
                 our_val
