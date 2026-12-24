@@ -26,6 +26,7 @@ fn uses_container(body: &[Stmt], name: &str) -> bool {
     let mut scan = ContainerUse {
         name: name.trim_start_matches('\\'),
         found: false,
+        value_reads: Vec::new(),
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -39,9 +40,19 @@ fn uses_container(body: &[Stmt], name: &str) -> bool {
 struct ContainerUse<'a> {
     name: &'a str,
     found: bool,
+    /// The operands seen so far that name the parameter and are only read for
+    /// its value.
+    value_reads: Vec<*const Expr>,
 }
 
 impl ContainerUse<'_> {
+    // Cost: O(d), d = nested parentheses.
+    fn note_value_read(&mut self, operand: &Expr) {
+        if self.is_param(operand) {
+            self.value_reads.push(std::ptr::from_ref(operand));
+        }
+    }
+
     // Cost: O(d), d = nested parentheses.
     fn is_param(&self, expr: &Expr) -> bool {
         matches!(expr.peel_parens(), Expr::BareWord(name) if name.trim_start_matches('\\') == self.name)
@@ -120,26 +131,23 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
         if self.found {
             return;
         }
+        if self.is_param(expr) {
+            self.found |= !self.value_reads.contains(&std::ptr::from_ref(expr));
+            return;
+        }
         match expr {
             Expr::Binary {
                 left, op, right, ..
             } if reads_values(op) => {
-                for operand in [left, right] {
-                    if !self.is_param(operand) {
-                        self.visit_expr(operand);
-                    }
-                }
+                self.note_value_read(left);
+                self.note_value_read(right);
             }
-            Expr::MethodCall {
-                target, name, args, ..
-            } if self.is_param(target) && reads_invocant_value(name.as_str()) => {
-                for arg in args {
-                    self.visit_expr(arg);
-                }
+            Expr::MethodCall { target, name, .. } if reads_invocant_value(name.as_str()) => {
+                self.note_value_read(target);
             }
-            _ if self.is_param(expr) => self.found = true,
-            _ => walk_expr(self, expr),
+            _ => {}
         }
+        walk_expr(self, expr);
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
