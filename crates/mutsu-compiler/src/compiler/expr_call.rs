@@ -2676,6 +2676,14 @@ impl Compiler {
                             arg,
                             escaping_args,
                         );
+                        // `pair($key, $value)` binds the value's container.
+                        if i == 1
+                            && *name == crate::sym!("pair")
+                            && Self::scalar_container_alias_name(arg).is_some()
+                            && !self.is_readonly_param_operand(arg)
+                        {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                        }
                         if matches!(arg, Expr::Call { .. })
                             && let Some(ip) = self.arg_call_func_ip()
                         {

@@ -25,8 +25,9 @@
 //!
 //! An `ENTER` written as a term (`my $x = ENTER { now }`) runs on entry to the
 //! scope it stands in, in source order with the scope's `ENTER` statements:
-//! `my $slot; ENTER { $slot = VALUE }` goes ahead of the statement, which reads
-//! the slot.
+//! `my $slot; ENTER { $slot := VALUE }` goes ahead of the statement, which reads
+//! the slot. The slot is bound, because the term stands for the container the
+//! block returned: `my $x := ENTER { my $q = 5; $q }` makes a writable `$x`.
 
 use super::bind_decl::{self, BindKind};
 use super::outer_topic::{is_outer_topic, outer_topic_name};
@@ -311,9 +312,10 @@ fn own_copy(name: &str, decl: &Stmt) -> Vec<Stmt> {
 
 impl Hoist {
     /// Move an `ENTER` term with `body` to the entry of the scope; the
-    /// expression that reads its value.
+    /// expression that reads its value, or that names its container when the
+    /// term is all of a binding's `bind_source`.
     // Cost: O(n), n = size of `body`.
-    fn enter_ahead(&mut self, mut body: Vec<Stmt>) -> Expr {
+    fn enter_ahead(&mut self, mut body: Vec<Stmt>, bind_source: bool) -> Expr {
         self.visit_stmts_mut(&mut body);
         let slot = fresh_name("enter");
         let mut decl = var_decl(
@@ -335,7 +337,7 @@ impl Hoist {
                 label: None,
                 origin: DoBlockOrigin::SourceBlock,
             },
-            op: AssignOp::Assign,
+            op: AssignOp::Bind,
             target_is_sigilless: false,
         };
         self.around.before.push(decl);
@@ -348,7 +350,11 @@ impl Hoist {
             bare: false,
             scope: 0,
         });
-        Expr::ZenSlice(Box::new(Expr::Var(slot)))
+        if bind_source {
+            Expr::Var(slot)
+        } else {
+            Expr::ZenSlice(Box::new(Expr::Var(slot)))
+        }
     }
 
     /// Walk a statement modifier's body, which is part of the scope around it.
@@ -480,6 +486,32 @@ impl VisitMut for Hoist {
         if let Stmt::Assign { name, .. } = stmt {
             self.outer_topic |= is_outer_topic(name);
         }
+        if let Stmt::VarDecl {
+            expr,
+            bind: Some(BindKind::Scalar),
+            ..
+        }
+        | Stmt::Assign {
+            expr,
+            op: AssignOp::Bind,
+            ..
+        } = stmt
+            && !self.keep_enter
+            && let Expr::PhaserExpr {
+                kind: PhaserKind::Enter,
+                body,
+            } = expr
+            && sole_declaration(body).is_none()
+        {
+            let body = std::mem::take(body);
+            *expr = self.enter_ahead(body, true);
+            // The declaration now binds a variable, which has a form of its own.
+            if matches!(stmt, Stmt::VarDecl { .. }) {
+                let decl = std::mem::replace(stmt, Stmt::Expr(Expr::Literal(Literal::NIL)));
+                *stmt = bind_decl::expand(decl);
+            }
+            return;
+        }
         match stmt {
             // No scope of its own: what its statements declare goes around it.
             crate::ast::sequence!(_) => {
@@ -577,7 +609,7 @@ impl VisitMut for Hoist {
                 body,
             } if !self.keep_enter && sole_declaration(body).is_none() => {
                 let body = std::mem::take(body);
-                *expr = self.enter_ahead(body);
+                *expr = self.enter_ahead(body, false);
             }
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {
                 self.keeping_enter(|this| walk_expr_mut(this, expr));

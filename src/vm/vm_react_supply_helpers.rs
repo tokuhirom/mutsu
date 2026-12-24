@@ -177,9 +177,10 @@ impl Interpreter {
                     let outcome =
                         match self.register_nested_on_demand_source(&v, react_subs, depth + 1) {
                             Ok(Some(early)) => {
-                                if let Some(sub) = react_subs[react_subs_before..]
-                                    .last_mut()
-                                    .filter(|s| s.setup.is_some() && s.emitter_supplier_id.is_none())
+                                if let Some(sub) =
+                                    react_subs[react_subs_before..].last_mut().filter(|s| {
+                                        s.setup.is_some() && s.emitter_supplier_id.is_none()
+                                    })
                                 {
                                     sub.on_demand_done = Some(done_promise.clone());
                                     sub.emitter_supplier_id = Some(emitter_supplier_id);
@@ -229,9 +230,12 @@ impl Interpreter {
         // emitter.
         let close_cbs = Self::extract_supply_on_close_callbacks(&attrs);
         if react_subs.len() == react_subs_before {
-            if let Some(sub) =
-                Self::async_emitter_subscription(&on_demand_cb, emitter_supplier_id, setup, &callback)
-            {
+            if let Some(sub) = Self::async_emitter_subscription(
+                &on_demand_cb,
+                emitter_supplier_id,
+                setup,
+                &callback,
+            ) {
                 react_subs.push(ReactSubscription {
                     close_callbacks: close_cbs,
                     last_callbacks,
