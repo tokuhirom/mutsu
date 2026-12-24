@@ -1,6 +1,6 @@
 # ADR-15530: The block literal of `.protect` is compiled in place and runs under a lock region
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25)
 - Date: 2026-12-25
 - Issue: [#15530](https://github.com/tokuhirom/mutsu/issues/15530)
 - Related: [ADR-21132](21132-method-rows-end-state.md) (the `Lock.protect` row and
