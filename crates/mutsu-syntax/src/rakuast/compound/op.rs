@@ -538,7 +538,10 @@ pub fn compound_assigned_value_expr(lhs: Expr, op: CompoundAssignOp, rhs: Expr) 
         // the metaop wholesale, so it receives the container as-is — an
         // undefined `$x` reaches the sub's `is rw` parameter untouched
         // (verified against rakudo).
-        Expr::Call {
+        // The node says that the declaration was seen here: by name alone the
+        // compiler could take the call for the operator derived from
+        // `infix:<OP>` and expand it into this very call again.
+        Expr::UserRoutineCall {
             name: Symbol::intern(&user_op_name),
             args: vec![lhs, rhs],
             listop: false,

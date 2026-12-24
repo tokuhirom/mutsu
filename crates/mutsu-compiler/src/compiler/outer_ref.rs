@@ -399,6 +399,92 @@ impl Compiler {
         Some((format!("{sigil}{bare}"), depth))
     }
 
+    /// Note that the scope just entered is no block of the source.
+    // Cost: O(1).
+    pub(super) fn mark_scope_no_block(&mut self) {
+        if let Some(frame) = self.local_scopes.last_mut() {
+            std::rc::Rc::make_mut(frame).no_block = true;
+        }
+    }
+
+    /// Whether `stmts` is a body that a lowering made around one construct,
+    /// not a block of the source: an `elsif`, the `given` of a `with`, the
+    /// loop of `while C -> $x { }`. A written statement has its line in front.
+    // Cost: O(n), n = `stmts`.
+    fn wraps_construct(stmts: &[Stmt]) -> bool {
+        let construct = match stmts.last() {
+            Some(
+                Stmt::If { .. }
+                | Stmt::Given { .. }
+                | Stmt::While { .. }
+                | Stmt::Loop { .. }
+                | Stmt::For { .. },
+            ) => true,
+            // A branch in a scope of its own (`scope_dynamic_branch`), and one
+            // whose signature a pointy block binds.
+            Some(Stmt::Expr(Expr::DoBlock { .. })) => true,
+            Some(Stmt::Expr(Expr::CallOn { target, .. })) => matches!(
+                target.as_ref(),
+                Expr::AnonSubParams {
+                    declarator: crate::ast::RoutineDeclarator::PointyBlock,
+                    ..
+                }
+            ),
+            _ => false,
+        };
+        construct && !stmts.iter().any(|stmt| matches!(stmt, Stmt::SetLine(..)))
+    }
+
+    /// Enter the scope of the body `stmts`.
+    // Cost: as `push_dynamic_scope_lexical`, plus O(n), n = `stmts`.
+    pub(super) fn push_body_scope(
+        &mut self,
+        stmts: &[Stmt],
+    ) -> super::helpers_dynamic::LexicalScopeSnapshot {
+        let saved = self.push_dynamic_scope_lexical();
+        if Self::wraps_construct(stmts) {
+            self.mark_scope_no_block();
+        }
+        saved
+    }
+
+    /// How many scopes of the compiler's chain out the `name` is that the
+    /// source reaches with `depth` times `OUTER::`. The two differ by the
+    /// scopes that are no block (`ScopeFrame::no_block`): such a one is a
+    /// part of the block inside it.
+    // Cost: O(s), s = scopes in the chain.
+    pub(super) fn written_outer_depth(&self, name: &str, depth: usize) -> usize {
+        let frame = |out: usize| {
+            let local = self.local_scopes.len();
+            match local.checked_sub(out + 1) {
+                Some(index) => self.local_scopes.get(index),
+                None => (self.enclosing_scopes.len() + local)
+                    .checked_sub(out + 1)
+                    .and_then(|index| self.enclosing_scopes.get(index)),
+            }
+        };
+        let no_block = |out: usize| frame(out).is_some_and(|frame| frame.no_block);
+        let mut out = 0;
+        while no_block(out) {
+            out += 1;
+        }
+        for _ in 0..depth {
+            out += 1;
+            while no_block(out) {
+                out += 1;
+            }
+        }
+        // The block's own parameters are declared in the scope around it.
+        let mut around = out;
+        while depth > 0 && !frame(around).is_some_and(|frame| frame.declares(name)) {
+            around += 1;
+            if !no_block(around) {
+                return out;
+            }
+        }
+        around
+    }
+
     /// Whether `name` is a `$OUTER::x` spelling whose target scope, inside
     /// this compilation's scope chain, does not declare `x`. Such a
     /// `$OUTER::x` is `Nil`, as a read of it is (`emit_outer_resolution`), so a
@@ -412,6 +498,7 @@ impl Compiler {
         let Some((key, depth)) = Self::split_outer_name(name) else {
             return false;
         };
+        let depth = self.written_outer_depth(&key, depth);
         !key.starts_with(['@', '%', '&'])
             && !self.outer_declared_later(&key, depth)
             && lex_scope::resolve_outer(&self.full_scope_chain(), &self.local_map, &key, depth)
@@ -428,7 +515,10 @@ impl Compiler {
     pub(super) fn outer_write_target(&mut self, name: &str, rebinds: bool) -> Option<String> {
         let chain = self.full_scope_chain();
         let (key, depth) = match Self::split_outer_name(name) {
-            Some(split) => split,
+            Some((key, depth)) => {
+                let depth = self.written_outer_depth(&key, depth);
+                (key, depth)
+            }
             // `$OUTERS::x`: the innermost ENCLOSING scope that declares `x`,
             // which is `OUTER::` at that depth (the current scope is excluded).
             None => {

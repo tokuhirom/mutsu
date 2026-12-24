@@ -45,6 +45,7 @@ impl Interpreter {
         nth: &Value,
         total: usize,
     ) -> Result<(Vec<usize>, bool), RuntimeError> {
+        let nth = &crate::runtime::methods_match_dispatch::match_adverb_value(nth);
         let resolved = self.resolve_callable_nth(nth, total)?;
         let single = crate::runtime::methods_match_dispatch::is_single_nth(&resolved);
         if matches!(nth.view(), ValueView::Sub(_))

@@ -12,6 +12,27 @@ fn string_has_numeric_tz_offset(s: &str) -> bool {
 }
 
 
+/// The message of `Date.new` and `DateTime.new` for a call with neither a
+/// positional argument nor a `:year` (or `:date`).
+// Cost: O(a), a = arguments.
+fn no_candidate_for_named(class: &str, args: &[Value]) -> RuntimeError {
+    let names: Vec<String> = args
+        .iter()
+        .filter_map(|arg| match arg.view() {
+            ValueView::Pair(key, _) => Some(key.to_string()),
+            _ => None,
+        })
+        .collect();
+    RuntimeError::new(if names.is_empty() {
+        format!("Cannot call {class}.new with no parameters")
+    } else {
+        format!(
+            "Cannot call {class}.new with these named parameters: {}",
+            names.join(" ")
+        )
+    })
+}
+
 pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
     use crate::builtins::methods_0arg::temporal;
     let mut year: i64 = 1970;
@@ -31,11 +52,9 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 }
                 "month" => {
                     month = to_int(&value);
-                    has_named = true;
                 }
                 "day" => {
                     day = to_int(&value);
-                    has_named = true;
                 }
                 "formatter" => {
                     formatter = Some(value);
@@ -45,6 +64,17 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
         } else {
             positional.push(arg);
         }
+    }
+    // A lone Int, or a year and a month, matches no candidate.
+    if positional.len() == 2
+        || positional.len() > 3
+        || matches!(positional.as_slice(), [v] if v.is_numeric())
+    {
+        return Err(super::methods_signature_errors::builtin_method_no_match(
+            &Value::package(crate::sym!("Date")),
+            "new",
+            args,
+        ));
     }
     // Positional args: a date string, a DateTime/Instant, or y/m/d.
     if let Some(v) = positional.first() {
@@ -118,7 +148,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
             }
         }
     } else if !has_named {
-        return Err(RuntimeError::new("Date.new requires arguments"));
+        return Err(no_candidate_for_named("Date", args));
     }
     temporal::validate_date(year, month, day)?;
     Ok(temporal::make_date_with_formatter(
@@ -158,33 +188,27 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 }
                 "month" => {
                     month = to_int(&value);
-                    has_named = true;
                     has_component_named = true;
                 }
                 "day" => {
                     day = to_int(&value);
-                    has_named = true;
                     has_component_named = true;
                 }
                 "hour" => {
                     hour = to_int(&value);
-                    has_named = true;
                     has_component_named = true;
                 }
                 "minute" => {
                     minute = to_int(&value);
-                    has_named = true;
                     has_component_named = true;
                 }
                 "second" => {
                     second = temporal::second_of(&value);
-                    has_named = true;
                     has_component_named = true;
                 }
                 "timezone" => {
                     timezone = to_int(&value);
                     timezone_set = true;
-                    has_named = true;
                 }
                 "date" => {
                     if let ValueView::Instance {
@@ -209,7 +233,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                     if !matches!(value.view(), ValueView::Package(_) | ValueView::Nil) {
                         formatter = Some(value);
                     }
-                    has_named = true;
                 }
                 _ => {}
             }
@@ -332,7 +355,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         }
     }
     if !has_named {
-        return Err(RuntimeError::new("DateTime.new requires arguments"));
+        return Err(no_candidate_for_named("DateTime", args));
     }
     let parts = (year, month, day, hour, minute, second, timezone);
     temporal::validate_datetime(&parts)?;

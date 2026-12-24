@@ -167,7 +167,8 @@ impl Interpreter {
 
     /// Whether the named type `sub` is `sup` or conforms to it: the
     /// directional relation [`MultiRank`] compares declared nominal types by.
-    // Cost: O(h), h = the hierarchy walk of `type_hierarchy_distance`.
+    // Cost: O(m + h), m = MRO length of `sub`, h = the hierarchy walk of
+    // `type_hierarchy_distance`.
     pub(super) fn nominal_type_conforms(&self, sub: Symbol, sup: Symbol) -> bool {
         if sub == sup {
             return true;
@@ -238,6 +239,15 @@ impl Interpreter {
                 crate::builtin_types::ancestry::builtin_role_ancestors(sub).contains(&sup)
             })
         }) {
+            return true;
+        }
+        // A class takes the roles of its built-in parents: `class D is Hash`
+        // is `Associative`.
+        if self.types.has_class(sub.as_str())
+            && self.types.class_mro(sub.as_str()).iter().any(|parent| {
+                crate::builtin_types::ancestry::builtin_type_is_a(parent.as_str(), sup.as_str())
+            })
+        {
             return true;
         }
         // A composed type (`constant S = Str but R`) is what its parts are,

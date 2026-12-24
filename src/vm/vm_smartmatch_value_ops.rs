@@ -1,32 +1,6 @@
 use super::*;
 
 impl Interpreter {
-    // Cost: O(1).
-    pub(super) fn exec_scalarize_regex_match_result_op(&mut self) -> Result<(), RuntimeError> {
-        let value = self.stack.pop().unwrap_or(Value::NIL);
-        let scalarized = match value.view() {
-            ValueView::Nil => Value::int(0),
-            ValueView::Array(items, _) => Value::int(items.len() as i64),
-            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
-                Value::int(items.len() as i64)
-            }
-            ValueView::Slip(items) => Value::int(items.len() as i64),
-            ValueView::Capture { positional, .. } => Value::int(positional.len() as i64),
-            ValueView::Instance { .. } if value.is_match_instance() => {
-                let list_v = value.match_list();
-                if let Some(ValueView::Array(items, _)) = list_v.as_ref().map(Value::view) {
-                    Value::int(items.len() as i64)
-                } else {
-                    Value::int(1)
-                }
-            }
-            _ if value.truthy() => Value::int(1),
-            _ => Value::int(0),
-        };
-        self.stack.push(scalarized);
-        Ok(())
-    }
-
     // Cost: O(d + c), d = modulo cost, c = operator dispatch and any user call.
     pub(super) fn exec_divisible_by_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();

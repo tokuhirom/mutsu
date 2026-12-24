@@ -6,6 +6,7 @@ pub(crate) mod attr_assignment_source;
 mod attr_param_assignment;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
+pub(crate) mod callback_containers;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
@@ -412,7 +413,8 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
             {
                 vals.to_vec()
             }
-            ValueView::Slip(vals) => vals.to_vec(),
+            // `my $s = slip(1,2); @a.append($s)`: one element as well.
+            ValueView::Slip(vals) if !args[0].slip_is_itemized() => vals.to_vec(),
             // Same itemization guard as the Array arm above: an itemized
             // Hash (`my $h = {a=>1}; @a.append($h)`) is a single `$`-held
             // element and must NOT flatten into its pairs -- confirmed
@@ -436,7 +438,15 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
             _ => args,
         }
     } else {
-        args
+        // Beside another argument a Slip gives its elements, held or not.
+        let mut flat = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg.view() {
+                ValueView::Slip(vals) => flat.extend(vals.iter().cloned()),
+                _ => flat.push(arg),
+            }
+        }
+        flat
     };
     // Appended elements are COPIES, so a first-class element cell reaching
     // here as a plain value (`@a.append($p.value)`, ADR-0036) must be read
@@ -837,6 +847,10 @@ pub(crate) struct ClassAttributeDef {
     /// declared. Composed defaults run during construction, after the role's
     /// compunit has finished loading, so they must restore that visibility.
     pub(crate) captured_unit: Option<crate::symbol::Symbol>,
+    /// The bindings of the parameters of the role that declares the attribute
+    /// (`T => Int`), as `MethodDef::role_param_bindings`: its default reads
+    /// them, whatever another composed role calls its own parameters.
+    pub(crate) role_param_bindings: Option<registration_role_arguments::RoleArguments>,
     /// The package this declaration was WRITTEN in -- the class or role body it
     /// appears in, which is NOT necessarily the class being constructed. A
     /// subclass inherits the declaration together with the scope its initializer

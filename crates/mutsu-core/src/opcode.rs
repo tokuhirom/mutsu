@@ -2689,8 +2689,6 @@ pub enum OpCode {
         /// syntactic shape, not on whether the RHS happens to read the topic.
         rhs_is_bare_topic: bool,
     },
-    /// Scalarize a multi-match regex result: Nil -> 0, Positional -> elems, Match -> 1.
-    ScalarizeRegexMatchResult,
 
     // -- Divisibility --
     /// Infix `%%` (is divisible by). Stack: `[left, right] → [result]` (right on top).
@@ -8588,6 +8586,10 @@ pub struct CompiledCode {
     /// be the capturing scope's own: the hoisted pass's seed, or a slot that
     /// scope's `my` already filled (`CompiledSubDeclPlan::own_scope_decl_slots`).
     pub multi_scope_slots: std::collections::HashSet<u32>,
+    /// `(slot, shadowed)` for every slot of a declaration that shadows a
+    /// variable of an enclosing scope of this chunk: `shadowed` is the slot the
+    /// name denotes around that scope. In ascending order of `slot`.
+    pub shadowed_slots: Vec<(u32, u32)>,
     /// Per statement-position `OpCode::BlockScope` (keyed by the op's index):
     /// the slots of every name the block shadows that belong to a STILL-LIVE
     /// enclosing binding other than the one the name denotes once the block
@@ -10482,6 +10484,7 @@ impl CompiledCode {
             dup_named_locals: Vec::new(),
             has_dup_named_locals: false,
             multi_scope_slots: std::collections::HashSet::new(),
+            shadowed_slots: Vec::new(),
             block_scope_protected_slots: rustc_hash::FxHashMap::default(),
             is_supply_block_body: false,
             eval_context_target_callable_id: None,
@@ -13293,6 +13296,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
             // Element delete / increment mutate the named container in place
@@ -13422,6 +13426,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
                 if matches!(self.constants.get(*idx as usize).map(Value::view), Some(ValueView::Str(name)) if !name.starts_with(['@', '%', '&'])) =>
@@ -13453,6 +13458,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx, .. }
             | OpCode::IndexAssignExprNested { name_idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx, .. }
             | OpCode::IndexElemAutoviv { name_idx, .. } => Some(*name_idx),
             // Element increment/decrement (`@a[$i]++`, `%h{$k}--`) and element
@@ -17012,6 +17018,12 @@ pub const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 /// binds the caller's container (#20421). Over-approximating across the
 /// names, as across a `multi`'s candidates.
 pub const RWARG_NAMED: u32 = u32::MAX - 1;
+
+/// Added to a [`RwArgCalleeMark::positional`] that is a signature index: the
+/// gate asks about a slice argument (`f(@a[1..*])`), whose element containers
+/// a parameter also takes when the body writes its elements
+/// (`ParamDef::takes_element_containers`).
+pub const RWARG_SLICE: u32 = 1 << 30;
 
 /// The source descriptor of a named argument that holds no container: one the
 /// compiler judged so in a call with other named arguments, or a variable the

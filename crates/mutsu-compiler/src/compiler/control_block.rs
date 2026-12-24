@@ -249,7 +249,7 @@ impl Compiler {
         // second one here would add a spurious level to every `$OUTER::x`
         // resolved inside a `do { ... }`.
         let saved_dynamic_scope = match position {
-            BlockPosition::Statement => Some(self.push_dynamic_scope_lexical()),
+            BlockPosition::Statement => Some(self.push_body_scope(stmts)),
             BlockPosition::Value { .. } => None,
         };
         // A `sub push`/`sub pop`/... declared in the block shadows the list-op
@@ -326,7 +326,10 @@ impl Compiler {
             BlockShape::ImplicitTry => {
                 self.next_try_is_block = true;
                 if position.is_value() {
+                    // The region takes the scope around it as the block's own.
+                    let saved = self.push_dynamic_scope_lexical();
                     self.compile_implicit_try(stmts);
+                    self.pop_dynamic_scope_lexical(saved);
                 } else {
                     // The tail is sunk inside the region, whose CATCH sees
                     // a Failure it answers (#23153).
@@ -412,7 +415,10 @@ impl Compiler {
             }
             // A desugar is not a scope of its own: a `my` in it belongs to the
             // enclosing block, and so to that block's tracker.
-            DoBlockIsolation::None => self.next_scope_decl_transparent = true,
+            DoBlockIsolation::None => {
+                self.next_scope_decl_transparent = true;
+                self.next_scope_is_source_block = position.scopes_routines();
+            }
         }
         // `compile_block_construct` already opened this block's import scope.
         self.compile_block_inline_body(stmts);

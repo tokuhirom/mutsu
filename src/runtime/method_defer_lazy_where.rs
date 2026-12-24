@@ -45,14 +45,17 @@ impl Interpreter {
 
 impl crate::runtime::type_state::TypeState {
     /// Whether matching the method candidate `def` runs a predicate (a `where`
-    /// clause or a subset's), so the deferral chain matches it only when it
-    /// reaches it.
+    /// clause or a subset's) or takes an argument apart, so the deferral chain
+    /// matches it only when it reaches it.
     // Cost: O(p), p = the candidate's parameters.
     pub(super) fn deferral_match_runs_predicate(&self, def: &MethodDef) -> bool {
         def.is_multi
             && def
                 .param_defs
                 .iter()
-                .any(|pd| self.param_runs_constraint_predicate(pd))
+                .any(|pd| {
+                    self.param_runs_constraint_predicate(pd)
+                        || super::resolution_lazy_where::unpacks_positional(pd)
+                })
     }
 }
