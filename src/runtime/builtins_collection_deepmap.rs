@@ -608,7 +608,7 @@ impl Interpreter {
                                     // it (Raku container semantics).
                                     live.replace(idx, new_src);
                                 }
-                                result.push(v);
+                                push_duckmapped(&mut result, v);
                             }
                             Err(e) if e.is_next() => continue,
                             // `last` ends this level's iteration (a nested list ends only
@@ -619,7 +619,7 @@ impl Interpreter {
                         continue;
                     }
                     match self.deepmap_iterate_inner(block, item, child_itemize) {
-                        Ok(v) => result.push(v),
+                        Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
@@ -663,7 +663,7 @@ impl Interpreter {
                 let mut result = Vec::new();
                 for item in items.iter() {
                     match self.deepmap_iterate_inner(block, item, true) {
-                        Ok(v) => result.push(v),
+                        Ok(v) => push_duckmapped(&mut result, v),
                         Err(e) if e.is_next() => continue,
                         // `last` ends this level's iteration (a nested list ends only
                         // itself), keeping what was mapped so far.
@@ -891,7 +891,7 @@ impl Interpreter {
                 if let Some(list) = range_as_list(value) {
                     let mut result = Vec::new();
                     for item in list.as_list_items().unwrap_or_default() {
-                        result.push(self.duckmap_element(block, item, true)?);
+                        push_duckmapped(&mut result, self.duckmap_element(block, item, true)?);
                     }
                     return Ok(with_kind(result, list_kind(itemize)));
                 }
@@ -901,7 +901,7 @@ impl Interpreter {
                         let mut result = Vec::new();
                         let live = crate::vm::LiveItems::of_node(&items, kind);
                         for item in (0..).map_while(|i| live.get(i)) {
-                            result.push(self.duckmap_element(block, &item, child_itemize)?);
+                            push_duckmapped(&mut result, self.duckmap_element(block, &item, child_itemize)?);
                         }
                         let arr_kind = if kind.is_real_array() {
                             if itemize {
@@ -917,7 +917,7 @@ impl Interpreter {
                     ValueView::Seq(items) => {
                         let mut result = Vec::new();
                         for item in items.iter() {
-                            result.push(self.duckmap_element(block, item, true)?);
+                            push_duckmapped(&mut result, self.duckmap_element(block, item, true)?);
                         }
                         // A Seq descend comes back as a List (rakudo itemizes
                         // it into an itemized *List*, not a Seq).
@@ -968,7 +968,7 @@ pub(crate) fn single_item_as_list(target: &Value, mapped: Value) -> Value {
     }
 }
 
-/// Add one duckmapped element to a list result: a `Slip` the block returned
+/// Add one mapped element (`deepmap`, `duckmap`) to a list result: a `Slip` the block returned
 /// flattens into the list, as in `map` (`[[0,1],[2,3]].duckmap(|*)` is
 /// `[0, 1, 2, 3]`; ENIGMA::Machine counts its plugboard ends this way).
 // Cost: O(k), k = elements of a returned Slip; O(1) otherwise.

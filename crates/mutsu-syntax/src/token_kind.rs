@@ -426,3 +426,15 @@ pub enum VersionPart {
     Str(String),
     Whatever,
 }
+
+impl TokenKind {
+    /// Whether the infix answers one of its operands, container and all: `//`,
+    /// `||`, `&&` and the word forms of the last two.
+    // Cost: O(1).
+    pub fn is_short_circuit_choice(&self) -> bool {
+        matches!(
+            self,
+            Self::SlashSlash | Self::OrOr | Self::OrWord | Self::AndAnd | Self::AndWord
+        )
+    }
+}

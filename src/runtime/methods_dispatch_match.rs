@@ -293,6 +293,22 @@ impl Interpreter {
         } else {
             "categorize"
         };
+        let mut positional = args
+            .iter()
+            .filter(|a| !matches!(a.view(), ValueView::Pair(..)));
+        if positional.nth(1).is_some_and(Self::is_lazy_for_coerce) {
+            // Rakudo's own spelling of the two actions.
+            let action = if classify_name == "classify" {
+                "classify"
+            } else {
+                ".categorize"
+            };
+            let what = crate::value::what_type_name(&target);
+            let exception = crate::runtime::utils::cannot_lazy_exception(action, &what);
+            let mut err = RuntimeError::new(format!("Cannot {action} a lazy list onto a {what}"));
+            err.exception = Some(Box::new(exception));
+            return Err(err);
+        }
         // A mutable QuantHash invocant (BagHash/MixHash/SetHash) yields a
         // result of the same mutable type; builtin_classify builds an
         // immutable Bag/Mix, so re-overlay the invocant's mutability.

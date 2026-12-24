@@ -206,8 +206,8 @@ pub(crate) fn real_of(target: &Value) -> Option<Value> {
         | ValueView::BigInt(_)
         | ValueView::Num(_)
         | ValueView::Rat(..)
-        | ValueView::FatRat(..) => target.clone(),
-        ValueView::BigRat(n, d) => Value::bigrat(n.clone(), d.clone()),
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..) => target.clone(),
         ValueView::Bool(b) => Value::int(i64::from(b)),
         _ => return None,
     })

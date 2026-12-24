@@ -433,6 +433,35 @@ impl Interpreter {
         Ok(Value::array_with_kind(list, ArrayKind::ItemList))
     }
 
+    /// A finite `Seq` that is a slice subscript, on top of the stack, as the
+    /// List of what it gives (`%h{gather { ... }} = 1, 2`, `%h{@k.sort}`): the
+    /// slice arms below match lists. An itemized one is a single subscript and
+    /// a lazy one stops at the end of the array it indexes; both stay.
+    // Cost: O(1) unless the top is such a Seq; then O(n), n = its elements,
+    // plus running a deferred source.
+    pub(crate) fn seq_subscript_on_top(&mut self) -> Result<(), RuntimeError> {
+        if self.stack.last().is_some_and(Value::is_seq_value) {
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let index = self.seq_subscript_as_list(index)?;
+            self.stack.push(index);
+        }
+        Ok(())
+    }
+
+    /// `index` as [`Self::seq_subscript_on_top`] leaves it.
+    // Cost: as `seq_subscript_on_top`.
+    fn seq_subscript_as_list(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let body = match index.view() {
+            ValueView::Seq(body)
+                if matches!(body.view(), SeqView::Seq | SeqView::List) && !body.is_lazy() =>
+            {
+                Arc::clone(&body)
+            }
+            _ => return Ok(index),
+        };
+        Ok(Value::array(self.reify_seq_body(&body)?))
+    }
+
     /// `index` as the one index or key it names when it is an itemized list
     /// (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
     /// wrapped so that the slice arms, which match every `Array`, leave it
@@ -444,6 +473,7 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<Value, RuntimeError> {
         let mut index = self.itemized_seq_subscript(index)?;
+        index = self.seq_subscript_as_list(index)?;
         if is_positional {
             index = self.positional_index_to_store(index)?;
         }

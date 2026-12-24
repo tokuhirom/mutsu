@@ -359,6 +359,18 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `[$slip]`: when the one operand of `[...]` is a Slip that a Scalar
+    /// holds, it is one element. Whether the array was made.
+    // Cost: O(1).
+    pub(super) fn real_array_of_itemized_slip(&mut self) -> bool {
+        let Some(slip) = self.stack.pop_if(|v| v.slip_is_itemized()) else {
+            return false;
+        };
+        self.stack
+            .push(Value::real_array(vec![slip.with_slip_itemized(false)]));
+        true
+    }
+
     /// Like `exec_make_array_op` with `is_real_array=true` but never flattens
     /// single elements. Used for bracket arrays with trailing comma (`[x,]`)
     /// and for `[$scalar]` / `[$%h]` to prevent hash/array flattening.

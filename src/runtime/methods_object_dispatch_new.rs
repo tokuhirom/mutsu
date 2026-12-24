@@ -1601,7 +1601,8 @@ impl Interpreter {
                 // The plan's `has_build` counts them, from the class shape
                 // (re-ordering every role's submethods per construction was
                 // most of a `.new`, #12917).
-                let has_build_phase = any_build || (ctor_plan.has_build && !ctor_plan.new_skips_phases);
+                let has_build_phase =
+                    any_build || (ctor_plan.defers_initializers() && !ctor_plan.new_skips_phases);
                 // A custom BUILD takes over named-arg → attribute mapping only
                 // for the attributes of the MRO layer declaring it; other
                 // layers still auto-assign (see `build_owning_attr_names`).

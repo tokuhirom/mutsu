@@ -109,11 +109,14 @@ impl Interpreter {
         let right_list = Interpreter::value_to_list(&right);
         let left_len = left_list.len();
         let right_len = right_list.len();
-        if left_len == 0 && right_len == 0 {
+        // An empty side that dwims, or that meets one that does, leaves nothing
+        // to apply the function to, as in `hyper_op_pair`.
+        if (left_len == 0 || right_len == 0) && (left_len == right_len || dwim_left || dwim_right) {
+            let result = self.hyper_list_result(&left, &right, Vec::new());
+            self.stack.push(result);
             if writeback {
-                self.stack.push(Value::array(Vec::new()));
+                self.stack.push(left);
             }
-            self.stack.push(Value::array(Vec::new()));
             return Ok(false);
         }
         let length_mismatch = || {

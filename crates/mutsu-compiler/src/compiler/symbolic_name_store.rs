@@ -147,6 +147,23 @@ impl Compiler {
             .any(|scope| scope.contains_key(name) || scope.declares(name))
     }
 
+    /// Whether the scope `stash` is known here and has no variable `key`: a
+    /// symbolic name finds a variable, it does not declare one.
+    // Cost: O(n log n), n = names the scope declares.
+    fn scope_lacks_symbol(&self, stash: &str, key: &Expr) -> bool {
+        let Expr::Literal(lit) = key else {
+            return false;
+        };
+        let Some(key) = lit.as_str() else {
+            return false;
+        };
+        !matches!(key, "$_" | "$/" | "$!" | "@_" | "%_")
+            && !self.lexical_key_is_declared(key)
+            && self
+                .stash_variable_keys(stash)
+                .is_some_and(|keys| keys.binary_search_by(|k| k.as_str().cmp(key)).is_err())
+    }
+
     /// Compile a store built by `make` over the variable a symbolic name
     /// spells; `make` gets the subscript that reads it, or the symbolic
     /// expression itself when the name is no variable known here. `false` when
@@ -171,6 +188,15 @@ impl Compiler {
                         .is_some_and(|key| self.lexical_key_is_declared(key))
                 {
                     return false;
+                }
+                if self.scope_lacks_symbol(&stash, &key) {
+                    // The run-time store refuses the name as written.
+                    let (_, held) = self.hold_stash_key(name);
+                    self.compile_expr(&make(Expr::SymbolicDeref {
+                        sigil: sigil.to_string(),
+                        expr: Box::new(held),
+                    }));
+                    return true;
                 }
                 self.compile_expr(&make(stash_entry(&stash, key)));
                 true

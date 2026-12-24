@@ -413,6 +413,7 @@ impl Interpreter {
                     .or_else(crate::unit_source_file::current),
             );
             let mut compiler = crate::compiler::Compiler::new();
+            compiler.set_detached_from_scopes();
             if !crate::qualified::is_global_package(def.package) {
                 compiler.set_current_package(pkg.to_string());
             }

@@ -1,26 +1,20 @@
 use Test;
 
-# `.rotor` with a batching sublist length of 0 used to loop forever in mutsu:
-# a zero count never advances the cursor, so a lone `rotor(0)` (or any spec
-# cycle whose net advance is 0) span the loop forever. A zero count is valid in
-# Raku in a *multi*-spec rotor — it yields an empty sublist `()` and the other
-# specs advance (roast S32-list/rotor.t exercises `(0..5).rotor(0, 1, *)`), so
-# zero must NOT be rejected outright. The fix keeps zero-count batches but stops
-# the loop once a full spec cycle makes no progress, so the interpreter never
-# hangs. Negative counts remain out of range.
+# A zero count in `.rotor` never advances the cursor. In a cycle of several
+# specs it yields an empty sublist `()` while the other specs advance (roast
+# S32-list/rotor.t exercises `(0..5).rotor(0, 1, *)`). A lone `rotor(0)` is out
+# of range, as in Rakudo. A cycle whose net advance is 0 must not hang.
 
-plan 12;
+plan 11;
 
 # A multi-spec rotor with a zero count yields an empty sublist (roast case).
 is (0..5).rotor(0, 1, *).gist, '(() (0) (1 2 3 4 5))',
     'rotor(0, 1, *) yields an empty sublist for the zero count';
 
-# A lone rotor(0) terminates (does not hang) instead of looping forever.
-{
-    my $r = (1..5).rotor(0);
-    pass 'lone rotor(0) terminates without hanging';
-    ok $r.elems >= 0, 'lone rotor(0) returns a (finite) result';
-}
+# A lone rotor(0) is refused.
+throws-like { (1..5).rotor(0) }, X::OutOfRange,
+    message => /'Is: 0, should be in 1..^Inf'/,
+    'lone rotor(0) throws X::OutOfRange';
 
 # A spec cycle whose net advance is 0 (count + gap == 0) also terminates.
 {

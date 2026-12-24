@@ -1822,6 +1822,12 @@ pub struct Compiler {
     /// plain `sub` has no such implicit slurpy, so `%_` there only works as a
     /// per-block placeholder and may not appear in a nested signature-less block.
     pub lexically_in_method: bool,
+    /// The code being compiled is the body of a method itself, not of a
+    /// routine or block inside one.
+    pub is_method_body: bool,
+    /// The routine body compiled from here is a method's
+    /// ([`Self::is_method_body`] of its own compiler).
+    pub wraps_method_body: bool,
     /// Whether the current closure body is an ordinary nested block that must
     /// read an enclosing method's implicit `%_` instead of its own legacy
     /// placeholder. This is set only while compiling that closure and is
@@ -2209,6 +2215,10 @@ pub struct Compiler {
     /// outer binding has no slot in this chunk. Shared with the enclosing
     /// compilers, not copied (`enclosing_names`).
     enclosing_local_names: enclosing_names::EnclosingNames,
+    /// The routine is compiled on its own, away from the scopes it was
+    /// declared in, so `enclosing_local_names` does not tell which names they
+    /// declare. See [`Self::set_detached_from_scopes`].
+    detached_from_scopes: bool,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -2647,6 +2657,8 @@ impl Compiler {
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
+            is_method_body: false,
+            wraps_method_body: false,
             capture_enclosing_method_named_args: false,
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,
@@ -2714,6 +2726,7 @@ impl Compiler {
             type_capture_locals: std::collections::HashSet::new(),
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
+            detached_from_scopes: false,
             implicit_underscore: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
@@ -3816,6 +3829,7 @@ impl Compiler {
             self.local_map.keys(),
             sub.enclosing_scopes.clone(),
         );
+        sub.detached_from_scopes = self.detached_from_scopes;
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
@@ -4092,16 +4106,16 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
+        let shadows_enclosing_frame = prev.is_none()
+            && (self.enclosing_scope_may_declare(name)
+                || self.by_name_for_params.iter().any(|p| p == name));
         if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             // Only a genuine ancestor shadow needs the outer slot restored on exit.
             frame.insert(
                 name.to_string(),
                 if is_ancestor_shadow {
                     prev
-                } else if prev.is_none()
-                    && (self.enclosing_local_names.contains(name)
-                        || self.by_name_for_params.iter().any(|p| p == name))
-                {
+                } else if shadows_enclosing_frame {
                     // Cross-frame shadow: no outer slot exists in this chunk
                     // (a routine's outer lexical, or an enclosing `for`'s
                     // by-name loop parameter).
@@ -4554,6 +4568,23 @@ impl Compiler {
         }
     }
 
+    /// Compile a routine whose declaring scopes are not in view (the runtime
+    /// compiles a routine it registers ahead of the mainline from the
+    /// definition alone). A name used outside the nested block that declares
+    /// it is then taken for one of theirs: `module G { my $l; sub f { { my $l
+    /// = 5 }; $l = 3 } }` writes the module's `$l` (#23556).
+    // Cost: O(1).
+    pub fn set_detached_from_scopes(&mut self) {
+        self.detached_from_scopes = true;
+    }
+
+    /// Whether a scope around the code being compiled declares `name`, or may
+    /// declare it for all this compile can tell.
+    // Cost: as `EnclosingNames::contains`.
+    fn enclosing_scope_may_declare(&self, name: &str) -> bool {
+        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+    }
+
     /// A block scope closes: record where each name it declared was visible,
     /// for the names an enclosing frame declares too. An op outside that range
     /// that names one names the enclosing frame's variable, though the chunk
@@ -4566,7 +4597,7 @@ impl Compiler {
         let end = self.code.ops.len() as u32;
         for name in frame.keys() {
             // The topic has its own capture rules.
-            if name != "_" && self.enclosing_local_names.contains(name) {
+            if name != "_" && self.enclosing_scope_may_declare(name) {
                 let sym = crate::symbol::Symbol::intern(name);
                 self.code.block_shadow_ranges.push((sym, start, end));
             }
@@ -4861,9 +4892,9 @@ impl Compiler {
         }
     }
 
-    /// The name by-name readers find the variable `name` under. A
-    /// multi-parameter `for` loop binds its parameters to fresh hidden
-    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// The name by-name readers find the variable `name` under. A `for` loop
+    /// binds its parameters to fresh hidden slots (`__mutsu_for_param_N`,
+    /// `__mutsu_for_mparam_N`), while a `WrapVarRef` tag or an argument
     /// source named the declared spelling. A reader that resolved that
     /// spelling by name found another slot of the chunk -- a later loop's
     /// `$name`, or a later `my $name` -- and bound its unset value:
@@ -4874,7 +4905,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
-            && hidden.starts_with("__mutsu_for_mparam_")
+            && crate::binding_desc::is_hidden_for_param(hidden)
         {
             return std::borrow::Cow::Owned(hidden.clone());
         }
@@ -5876,7 +5907,9 @@ impl Compiler {
             iterable = expr.peel_parens();
         }
         matches!(iterable, Expr::ArrayLiteral(items)
-            if items.iter().any(Self::list_literal_item_is_bare))
+        if items.iter().any(|item| {
+            Self::list_literal_item_is_bare(item) || Self::choice_has_bare_operand(item)
+        }))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container
@@ -6033,6 +6066,30 @@ impl Compiler {
                 && *name == crate::sym!("list")
                 && matches!(target.as_ref(), Expr::Var(_))
         )
+    }
+
+    /// What the loop does with a `Failure` its iterable evaluates to.
+    // Cost: O(d), d = parentheses around the iterable.
+    fn for_failed_source(&self, iterable: &Expr) -> crate::opcode::FailedSource {
+        use crate::opcode::FailedSource;
+        use crate::token_kind::TokenKind;
+        match iterable.peel_parens() {
+            // These answer one of their operands, container included.
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                ..
+            } => FailedSource::IsItem,
+            // A sigilless variable may stand for a container.
+            Expr::BareWord(name) if self.names_sigilless_binding(name) => FailedSource::IsItem,
+            Expr::Call { .. }
+            | Expr::BareWord(_)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::CallOn { .. } => FailedSource::Throws,
+            Expr::MethodCall { name, .. } if *name != crate::sym!("item") => FailedSource::Throws,
+            Expr::Index { .. } | Expr::SymbolicDeref { .. } => FailedSource::ThrowsIfMissing,
+            _ => FailedSource::IsItem,
+        }
     }
 
     /// Check if the for-loop iterable involves a `.reverse` call on a container.

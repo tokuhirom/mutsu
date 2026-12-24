@@ -347,6 +347,13 @@ impl Interpreter {
         // the compose (ADR-20414 B1): each must be closed, so its parse-time
         // routine is the one the unit's run would make.
         let package_subs = package_our_sub_names(decl);
+        // A method or initializer that reads the `@_` of a routine around the
+        // declaration is judged with the whole unit.
+        if crate::ast::stray_placeholders::find_stray_placeholder(std::slice::from_ref(decl))
+            .is_some()
+        {
+            return false;
+        }
         if !package_subs.is_empty() && !package_subs_closed(decl) {
             return false;
         }

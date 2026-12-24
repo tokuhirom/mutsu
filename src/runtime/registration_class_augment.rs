@@ -241,22 +241,10 @@ impl Interpreter {
                     } else {
                         decl.name.resolve()
                     };
-                    let mut effective_param_defs =
+                    let effective_param_defs =
                         crate::method_signature_shared::effective_method_param_defs(
                             &decl.param_defs,
                             false,
-                        );
-                    // Raku methods never get an implicit `*@_` (unlike subs)
-                    // -- a signature-less method body that reads a bare `@_`
-                    // directly (ADR-0019 D3-9's precomputed
-                    // `decl.uses_bare_positional_args`) is rejected instead:
-                    // the installed body below is swapped for the synthetic
-                    // die-only body, mirroring `class_body_method_decl`.
-                    let needs_placeholder_die =
-                        crate::method_signature_shared::needs_direct_positional_placeholder_die_from_flag(
-                            decl.param_defs.is_empty(),
-                            decl.uses_bare_positional_args,
-                            &mut effective_param_defs,
                         );
                     let effective_params: Vec<String> = effective_param_defs
                         .iter()
@@ -277,11 +265,7 @@ impl Interpreter {
                         lexical_import_chain: lexical_import_chain.into(),
                         params: (effective_params.clone()).into(),
                         param_defs: (effective_param_defs.clone()).into(),
-                        body: std::sync::Arc::new(if needs_placeholder_die {
-                            crate::method_signature_shared::direct_positional_placeholder_die_body()
-                        } else {
-                            decl.body.clone()
-                        }),
+                        body: std::sync::Arc::new(decl.body.clone()),
                         is_rw: decl.is_rw,
                         is_raw: decl.is_raw,
                         is_private: decl.is_private,

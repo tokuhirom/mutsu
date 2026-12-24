@@ -1146,7 +1146,7 @@ impl Interpreter {
         if self.for_topic_slot_is_readonly_value(code, slot) {
             return;
         }
-        // Likewise a multi-parameter `for` loop's readonly parameter, bound
+        // Likewise a `for` loop's readonly parameter, bound
         // to its hidden slot: the value is what a callee or a Pair receives.
         // Capturing a cell for it would put the hidden name in the env while
         // the loop body keeps reading the slot (ADR-0097 §15).
@@ -1477,8 +1477,8 @@ impl Interpreter {
 /// `named_arg`: the VarRef is the value of a named argument, which the
 /// next op (`MakeNamedArg`) captures as the variable's cell, so the
 /// declared type no binder will read is left unresolved.
-/// Whether `slot` is a readonly multi-parameter `for` loop parameter's
-/// hidden slot (`__mutsu_for_mparam_N`) holding a plain value.
+/// Whether `slot` is a readonly `for` loop parameter's hidden slot holding a
+/// plain value.
 // Cost: O(1).
 fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value]) -> bool {
     code.binding_descs
@@ -1487,7 +1487,7 @@ fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value
         && code
             .locals
             .get(slot as usize)
-            .is_some_and(|n| n.starts_with("__mutsu_for_mparam_"))
+            .is_some_and(|n| crate::binding_desc::is_hidden_for_param(n))
         && locals
             .get(slot as usize)
             .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())
