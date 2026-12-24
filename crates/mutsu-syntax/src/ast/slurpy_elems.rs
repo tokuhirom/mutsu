@@ -137,10 +137,12 @@ fn fills_with_bare_values(pd: &ParamDef) -> bool {
 }
 
 /// Set [`ParamDef::elems_exposed`] and [`ParamDef::elems_slipped`] on each `*@x` and `*%x` of `params` whose elements
-/// `body` may write or hand out.
+/// `body` may write or hand out, and the former on each plain positional
+/// parameter whose elements it writes.
 // Cost: O(b + p), b = size of the body, p = parameter count; O(p) without
 // such a parameter.
 pub fn mark_exposed_slurpies(params: &mut [ParamDef], body: &[Stmt]) {
+    super::element_writes::mark_written_elements(params, body);
     if !params.iter().any(fills_with_bare_values) {
         return;
     }
