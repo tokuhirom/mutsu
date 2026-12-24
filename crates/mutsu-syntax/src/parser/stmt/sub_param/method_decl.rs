@@ -214,7 +214,9 @@ fn method_decl_body_with_my(
         let mut result = super::super::block_inner(r);
         super::super::simple::finish_block_anon_states(&mut result);
         super::super::simple::pop_scope();
-        result?
+        let (rest, mut body) = result?;
+        super::super::sub::hoist_nested_also(&r[..r.len() - rest.len()], &mut body);
+        (rest, body)
     } else {
         super::super::method_block(rest)?
     };
