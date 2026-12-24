@@ -357,19 +357,28 @@ fn parts_of(value: &Value) -> Result<(f64, f64), Value> {
 }
 
 // Cost: O(1) (O(n) for a Str receiver or argument, n = chars of the parse).
-fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ((xr, xi), (br, bi)) = match (parts_of(target), parts_of(&args[0])) {
         (Ok(x), Ok(b)) => (x, b),
         (Err(failure), _) | (_, Err(failure)) => return Some(Ok(failure)),
     };
-    if bi == 0.0 && xi == 0.0 {
+    let is_complex = |v: &Value| matches!(operand(v), Operand::Complex(..));
+    let (complex_x, complex_base) = (is_complex(target), is_complex(&args[0]));
+    if !complex_x && !complex_base {
         return Some(Ok(crate::builtins::math_prim::log_base(xr, br)));
     }
     let (ln_x_mag, ln_x_arg) = complex_ln(xr, xi);
+    if !complex_base {
+        let ln_b = br.ln();
+        if ln_b == 0.0 {
+            return Some(Ok(crate::builtins::math_prim::log_base(xr, br)));
+        }
+        return Some(Ok(Value::complex(ln_x_mag / ln_b, ln_x_arg / ln_b)));
+    }
     let (ln_b_mag, ln_b_arg) = complex_ln(br, bi);
     let denom = ln_b_mag * ln_b_mag + ln_b_arg * ln_b_arg;
     if denom == 0.0 {
-        return Some(Ok(Value::num(f64::NAN)));
+        return Some(Ok(Value::complex(f64::NAN, f64::NAN)));
     }
     Some(Ok(Value::complex(
         (ln_x_mag * ln_b_mag + ln_x_arg * ln_b_arg) / denom,

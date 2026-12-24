@@ -360,9 +360,14 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         }
         // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d =
         // numerator and denominator limb count.
-        "sqrt" => Some(Ok(
-            crate::builtins::arith::sqrt_numeric(arg).unwrap_or_else(|| Value::num(f64::NAN))
-        )),
+        "sqrt" => {
+            if matches!(arg.view(), ValueView::Instance { .. }) {
+                return None;
+            }
+            Some(Ok(
+                crate::builtins::arith::sqrt_numeric(arg).unwrap_or_else(|| Value::num(f64::NAN))
+            ))
+        }
         "floor" => {
             if matches!(arg.view(), ValueView::Instance { .. }) {
                 return None;

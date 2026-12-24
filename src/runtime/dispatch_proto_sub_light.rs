@@ -52,7 +52,7 @@ impl Interpreter {
         let result = self.in_method_call(|interp| interp.dispatch_proto_frame(frame));
         self.dispatch.pop_proto_dispatch_frame();
         Some(match result {
-            Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap_or(Value::NIL)),
+            Err(e) if e.is_value_exit() => Ok(e.return_value.unwrap_or(Value::NIL)),
             other => other,
         })
     }

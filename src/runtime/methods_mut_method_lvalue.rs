@@ -1257,6 +1257,16 @@ impl Interpreter {
                     && !detaches
                     && let Some(existing) = updated.get(&attr_key).map(|v| v.deref_container())
                 {
+                    // `@!a := (1, 2)` bound the List itself: the assignment
+                    // stores into it (`vm_bound_list_store`).
+                    if attr_sigil == '@'
+                        && crate::vm::vm_bound_list_store::is_bound_positional_store_target(
+                            &existing,
+                        )
+                    {
+                        self.store_into_bound_positional(&existing, &assigned_value)?;
+                        return Ok(existing);
+                    }
                     // A custom constructor can leave a typed aggregate attribute
                     // with an untyped seed. Tag that destination before the
                     // in-place STORE; `replace_container_contents` deliberately

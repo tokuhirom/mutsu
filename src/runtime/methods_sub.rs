@@ -585,7 +585,7 @@ impl Interpreter {
         self.cur_source_line = saved_line;
         let value = match call_result {
             Ok(v) => v,
-            Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
+            Err(e) if e.is_value_exit() => e.return_value.unwrap(),
             Err(e) => return Err(e),
         };
         Err(RuntimeError {

@@ -51,6 +51,7 @@ fn is_complex(value: &Value) -> bool {
 pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
     match value.view() {
         ValueView::Int(i) => Some(Value::num(sqrt_real(i as f64))),
+        ValueView::BigInt(_) | ValueView::Bool(_) => Some(Value::num(sqrt_real(value.to_f64()))),
         ValueView::Num(f) => Some(Value::num(sqrt_real(f))),
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => {
             Some(Value::num((crate::value::rat_to_f64(n, d)).sqrt()))

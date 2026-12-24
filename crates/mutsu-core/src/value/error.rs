@@ -32,6 +32,10 @@ pub enum Control {
     Next,
     /// `succeed` — leave the enclosing `when`/`given` successfully.
     Succeed,
+    /// A `succeed` written in the program, on its way to the innermost `when`
+    /// or `default` body, which turns it into `Succeed`. A loop, a `.map` or a
+    /// block in between lets it through; `Succeed` ends there.
+    SucceedCall,
     /// A resumable control signal (e.g. a resumed `warn`/CONTROL handler).
     Resume,
     /// `done` for a `react`/`supply` (consumed by the react runtime).
@@ -629,7 +633,26 @@ impl RuntimeError {
     }
     /// `succeed` control signal (leave the enclosing `when`/`given`).
     pub fn is_succeed(&self) -> bool {
-        self.control == Some(Control::Succeed)
+        self.control == Some(Control::Succeed) && self.exception.is_none()
+    }
+    /// [`Self::is_succeed`], or the `X::ControlFlow` a `succeed` with no
+    /// clause to leave raises: what a `CONTROL` block is offered.
+    pub fn is_any_succeed(&self) -> bool {
+        matches!(self.control, Some(Control::Succeed | Control::SucceedCall))
+    }
+    /// See [`Control::SucceedCall`].
+    pub fn is_succeed_call(&self) -> bool {
+        self.control == Some(Control::SucceedCall)
+    }
+    /// Whether the error carries the value its routine returns: a `return`, or
+    /// a clause's `succeed`, but not a `succeed` that goes on to its clause.
+    pub fn is_value_exit(&self) -> bool {
+        self.return_value.is_some() && !self.is_succeed_call()
+    }
+    /// The signal as the clause that a `succeed` leaves raises it.
+    pub fn into_clause_succeed(mut self) -> Self {
+        self.control = Some(Control::Succeed);
+        self
     }
     /// Resumable control signal (resumed `warn`/CONTROL handler).
     pub fn is_resume(&self) -> bool {
@@ -872,7 +895,11 @@ impl RuntimeError {
     /// non-local `return` — so without this predicate a `take` in a routine
     /// with no enclosing `gather` was silently turned into `return 1`.
     pub fn is_yield_signal(&self) -> bool {
-        self.is_take() || self.is_emit() || self.is_done() || self.is_react_done()
+        self.is_take()
+            || self.is_emit()
+            || self.is_done()
+            || self.is_react_done()
+            || self.is_succeed_call()
     }
 
     pub fn is_illegal_control(&self) -> bool {
@@ -902,6 +929,8 @@ impl RuntimeError {
                     // when no drive loop is dynamically active. The `exception.is_some()`
                     // guard above is what tells the two apart here.
                     | Some(Control::ReactDone)
+                    // `succeed` under no `when`/`default` body.
+                    | Some(Control::Succeed)
             )
     }
 

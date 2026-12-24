@@ -32,7 +32,13 @@ impl Interpreter {
             // Re-entered: the operand stack the body had when it suspended.
             self.resume_body_stack();
         }
-        match self.run_range(code, run_start, end, compiled_fns) {
+        // `STMT when COND` is a plain conditional: a `succeed` in it needs an
+        // enclosing clause.
+        let clause =
+            (!statement_modifier).then(crate::runtime::when_clause_depth::WhenClauseGuard::new);
+        let run = self.run_range(code, run_start, end, compiled_fns);
+        drop(clause);
+        match run {
             Ok(()) => {}
             // A coroutine suspension, not an exit: park where the body goes
             // on (#20566).
@@ -57,9 +63,14 @@ impl Interpreter {
             Err(e) if e.is_proceed() => {
                 did_proceed = true;
             }
-            Err(e) if e.is_succeed() => {
+            // `STMT when COND` is no clause: a `succeed` goes on to one.
+            Err(e) if e.is_any_succeed() => {
                 loan_env!(self, topic_state.set_when_matched(true));
-                return Err(e);
+                return Err(if statement_modifier {
+                    e
+                } else {
+                    e.into_clause_succeed()
+                });
             }
             // The `when` matched, so record the match before propagating any
             // other control signal (e.g. an is_return produced by `done`

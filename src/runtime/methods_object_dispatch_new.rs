@@ -1769,11 +1769,13 @@ impl Interpreter {
                     let storage = self.positional_subclass_storage(class_key, elems)?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
+                let mut payload_args = positional_ctor_args.clone();
+                self.int_payload_argument(&class_mro, &mut payload_args)?;
                 super::seed_native_subclass_payloads(
                     &mut attrs,
                     &class_mro,
                     &args,
-                    &positional_ctor_args,
+                    &payload_args,
                 );
                 self.seed_iteration_buffer_storage(class_key, &mut attrs, &class_mro);
                 self.seed_concurrency_payload(&mut attrs, &class_mro, &args);
