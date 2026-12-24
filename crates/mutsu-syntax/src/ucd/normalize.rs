@@ -26,6 +26,9 @@ pub fn nfc(s: String) -> String {
 // Cost: O(n), n = bytes of both.
 pub fn nfc_joined(head: &str, tail: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    if head.is_ascii() && tail.is_ascii() {
+        return format!("{head}{tail}");
+    }
     let mut text = String::with_capacity(head.len() + tail.len());
     text.push_str(head);
     text.push_str(tail);

@@ -20,3 +20,9 @@ A run of RakuLaws found these differences from Rakudo (#23511):
   `"abc".substr` is the whole string; `Uni.raku` is in lower case.
 - A variable bound to `.substr-rw(1, 4)` reads those four characters of the
   string after a store, whatever the length of the text that was stored.
+- A mark does not compose with a byte that `utf8-c8` marked as not valid.
+- `(111, $a).chrs` reads a variable among the elements, and a mark given to `chrs`
+  composes.
+- `/$q/` and `/"$q"/` with `q` in the variable do not match the base of a marked `q`.
+- `Encoding::Registry.find` answers the same object for every name of an encoding.
+- `$uni[*-2 .. *]` and `$uni[*-2, *-1]` count from the end.

@@ -3833,6 +3833,12 @@ impl Interpreter {
                 let len = chars.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+                // `$uni[*-2..*]` is the slice the code's value names.
+                if idx.is_range() || idx.as_list_items().is_some() {
+                    self.stack.push(target.clone());
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -3847,8 +3853,16 @@ impl Interpreter {
             }
             (ValueView::Uni(u), ValueView::Array(indices, ..)) => {
                 let chars: Vec<char> = u.text().chars().collect();
+                let len = chars.len() as i64;
+                let mut positions = Vec::with_capacity(indices.len());
+                for idx in indices.iter() {
+                    positions.push(
+                        self.eval_whatever_code_index(idx, len)
+                            .unwrap_or_else(|| idx.clone()),
+                    );
+                }
                 Value::array(
-                    indices
+                    positions
                         .iter()
                         .map(|idx| {
                             if let ValueView::Int(i) = idx.view() {

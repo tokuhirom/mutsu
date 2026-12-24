@@ -191,7 +191,7 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
             crate::builtins::str_prim::codepoint::chr_char(code)?,
         );
     }
-    Ok(Value::str(s))
+    Ok(Value::str(crate::builtins::nfc(s)))
 }
 
 /// `Any.batch(N)` and the named `.batch(:elems(N))`: the invocant's elements in

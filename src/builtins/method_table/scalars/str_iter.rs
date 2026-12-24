@@ -136,11 +136,11 @@ fn lines_limit(
 /// `Str.ords`: a Seq of the codepoints of the NFC form.
 // Cost: O(n), n = chars of the invocant.
 pub(crate) fn ords(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    use unicode_normalization::UnicodeNormalization;
     let ords: Vec<Value> = crate::builtins::grapheme_index::with_str(target, |s| {
         // A doubled marker is one literal U+10FFFD (ADR-17800).
-        crate::runtime::utf8_c8::unescape_literal_marker(s)
-            .nfc()
+        let text = crate::ucd::normalize::nfc_joined(s, "");
+        crate::runtime::utf8_c8::unescape_literal_marker(&text)
+            .chars()
             .map(|c| Value::int(i64::from(u32::from(c))))
             .collect()
     });
