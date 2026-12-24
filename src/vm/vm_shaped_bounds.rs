@@ -119,7 +119,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let root = match slot {
             Some(slot) => self.locals.get(slot as usize),
-            None => self.env().get(super::vm_value_helpers::const_str(code, name_idx)),
+            None => self
+                .env()
+                .get(super::vm_value_helpers::const_str(code, name_idx)),
         };
         let Some(array) = root.map(Value::deref_container) else {
             return Ok(());
