@@ -34,6 +34,9 @@ impl Interpreter {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
         }
+        if let Some(own) = self.package_type_behind_lexical(name) {
+            return Value::package(own);
+        }
         // The first component of an indirect name can be a sigilless
         // lexical bound to a package, just as it can for a bare qualified name.
         let alias = self.resolve_constant_package_alias_prefix(name);
