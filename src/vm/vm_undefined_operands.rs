@@ -158,6 +158,9 @@ impl Interpreter {
     fn integer_operand_of_object(&mut self, op: &str, value: Value) -> Result<Value, RuntimeError> {
         if !matches!(value.view(), ValueView::Instance { .. })
             || crate::builtins::native_base::numeric_subclass_payload(&value).is_some()
+            // `Duration mod Real` is a `Duration`.
+            || (op == "mod"
+                && crate::builtins::arith::is_duration(&value))
         {
             return Ok(value);
         }

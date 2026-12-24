@@ -321,7 +321,7 @@ impl Interpreter {
                 unit: check.unit,
                 package: check.package,
             };
-            if !self.check_attribute_where_constraint(&check.pred, &val, scope) {
+            if !self.check_attribute_where_constraint(&check.pred, &val, scope)? {
                 // The type with a `where` clause is an anonymous subset.
                 return Err(self.typecheck_assignment_failure(
                     "<anon>",

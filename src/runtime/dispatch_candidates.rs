@@ -942,7 +942,9 @@ impl Interpreter {
             let ancestors: &[&str] = match value {
                 crate::value::EnumValue::Str(_) => builtin_type_mro("Str"),
                 crate::value::EnumValue::Int(_) => builtin_type_mro("Int"),
-                crate::value::EnumValue::Generic(_) => &["Any", "Mu"],
+                crate::value::EnumValue::Generic(v) => {
+                    builtin_type_mro(&crate::value::what_type_name(v))
+                }
             };
             for (i, &ancestor) in ancestors.iter().enumerate() {
                 if ancestor == base {

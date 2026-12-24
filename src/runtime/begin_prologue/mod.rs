@@ -81,7 +81,7 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         value_tail_begin(stmts);
     }
     let unit_names = unit_lexical_names(stmts);
-    let mut unit = nested::UnitContext { strict_off: false };
+    let mut unit = nested::UnitContext { strict_off: false, is_eval };
     let mut lifted = nested::Lifted::default();
     let mut effects: Vec<Vec<Stmt>> = Vec::with_capacity(stmts.len());
     let mut package_effects: Vec<Vec<Stmt>> = Vec::with_capacity(stmts.len());

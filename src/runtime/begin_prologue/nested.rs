@@ -87,6 +87,7 @@ mod walk;
 
 use super::package_phasers::Enclosing;
 use crate::ast::{Expr, PhaserKind, Stmt};
+use crate::ast_visit::NameKind;
 pub(crate) use closed::{ClosedBegin, UnitReach, begin_body_core_names, closure_captures_any};
 pub(crate) use routine_copy::closed_scope_token;
 use cell_ast::{
@@ -140,6 +141,8 @@ pub(super) struct UnitContext {
     /// `strict` is off where the statement sits, by a `no strict` among the
     /// unit's top-level statements ahead of it.
     pub(super) strict_off: bool,
+    /// The unit is the program of an `EVAL`.
+    pub(super) is_eval: bool,
 }
 
 /// Lift every liftable BEGIN nested in `stmt`, a top-level statement of a
@@ -158,6 +161,7 @@ pub(super) fn lift_in_stmt<'a>(
         next_owner: "",
         begin_scope: 0,
         lifting_declaration: false,
+        lifting_constant: false,
     };
     walker.walk_stmt(stmt, None);
 }
@@ -176,6 +180,9 @@ struct Walker<'a> {
     /// a `BEGIN` block: it joins the prologue as itself, so an error it raises
     /// is its own (`X::Augment::NoSuchType`), not `X::Comp::BeginTime`.
     lifting_declaration: bool,
+    /// The initializer of a `constant` is being lifted: it may read a variable
+    /// of the `EVAL`'s caller, by name.
+    lifting_constant: bool,
 }
 
 #[derive(Default)]
@@ -345,8 +352,13 @@ impl Walker<'_> {
 
     /// A `constant` initializer is a BEGIN-time effect. One nested in a scope
     /// is lifted when it reads an inner lexical that a lifted BEGIN gave a
-    /// static cell, since only the cell holds the value it must see. Any other
-    /// nested constant is left to the constant handling of slice 3.
+    /// static cell, since only the cell holds the value it must see. One of an
+    /// `EVAL`ed program is lifted unless its value is written out: no slice 3
+    /// handling computes it ahead, so its initializer would run each time its
+    /// block does. That excludes one that reads a sigilless name of an inner
+    /// scope (`{ constant A = 3; constant B = A * 60 }`): the lifted body has no
+    /// such name. Any other nested constant is left to the constant handling of
+    /// slice 3.
     fn lift_constant_initializer(&mut self, expr: &mut Expr) {
         if self.frames.is_empty() {
             return;
@@ -361,13 +373,30 @@ impl Walker<'_> {
                     )
                 })
         });
-        if !reads_cell {
+        if !reads_cell
+            && (!self.unit.is_eval
+                || matches!(expr, Expr::Literal(_))
+                || self.reads_inner_term(&body))
+        {
             return;
         }
         let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
-        if self.lift(&body, Some(&slot), &PhaserKind::Begin) {
+        self.lifting_constant = true;
+        let lifted = self.lift(&body, Some(&slot), &PhaserKind::Begin);
+        self.lifting_constant = false;
+        if lifted {
             *expr = slot_read(slot);
         }
+    }
+
+    /// Whether `body` has a bare term or a call spelled like a variable or
+    /// constant of a scope around it. A binding is recorded without its `$`, so
+    /// a term spelled like a `$` variable answers yes too.
+    // Cost: O(m * b), m = names `body` mentions, b = bindings in scope.
+    fn reads_inner_term(&self, body: &[Stmt]) -> bool {
+        mentions::Mentions::of(body).names.iter().any(|(name, kind)| {
+            matches!(kind, NameKind::Term | NameKind::Call | NameKind::UserRoutineCall) && self.find_binding(name, None).is_some()
+        })
     }
 
     /// The unit-level scalar a BEGIN body's value is, when its last statement

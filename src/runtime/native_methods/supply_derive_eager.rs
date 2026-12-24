@@ -32,6 +32,16 @@ impl Interpreter {
         ))
     }
 
+    /// `migrate` over a source that is not live.
+    // Cost: O(1).
+    pub(in crate::runtime) fn make_finite_migrate_supply(source: Value) -> Value {
+        crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
+            source,
+            EAGER_STAGE_MODE,
+            Value::array(vec![Value::str("migrate".to_string())]),
+        )
+    }
+
     /// One tap's stage: instantiate `source` for this tap, build the stage
     /// named in `params` over it, and answer the stage's Supply together
     /// with the callbacks that release the instance when the tap closes.
@@ -59,6 +69,19 @@ impl Interpreter {
             } else {
                 self.stable_live_supply(sid, seconds)
             };
+            return Ok((stage, Vec::new(), Some(StageFeed { source, sid })));
+        }
+        let live_source = matches!(source.view(), ValueView::Instance { attributes, .. }
+            if Self::stage_is_live_recipe(&attributes.as_map()));
+        if name == "migrate" && !live_source {
+            let sid = super::next_supplier_id();
+            let mut attrs = HashMap::new();
+            attrs.insert("supplier_id".to_string(), Value::int(sid as i64));
+            let fed = Value::make_instance(crate::sym!("Supply"), attrs);
+            let ValueView::Instance { attributes, .. } = fed.view() else {
+                return Ok((source, Vec::new(), None));
+            };
+            let stage = self.native_supply(&attributes.as_map(), "migrate", Vec::new())?;
             return Ok((stage, Vec::new(), Some(StageFeed { source, sid })));
         }
         let instance = self.instantiate_live_recipe(&source, false)?;

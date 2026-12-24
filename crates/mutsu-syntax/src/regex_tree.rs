@@ -1625,9 +1625,7 @@ impl Parser {
             return false;
         }
         let rest: String = self.chars[self.pos + 1..].iter().collect();
-        ["my ", "our ", "state ", "constant ", "temp ", "let "]
-            .iter()
-            .any(|keyword| rest.starts_with(keyword))
+        crate::regex_source_scan::regex_declarator(&rest).is_some()
     }
 
     fn parse_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
@@ -2106,22 +2104,13 @@ impl Parser {
     // Cost: O(n), n = length of the statement.
     fn parse_statement(&mut self) -> Option<RegexNode> {
         let start = self.pos;
-        let keyword: String = self.chars[start + 1..]
+        // The declarator and the character after it.
+        let letters = self.chars[start + 1..]
             .iter()
             .take_while(|ch| ch.is_alphabetic())
-            .collect();
-        let known = matches!(
-            keyword.as_str(),
-            "my" | "our" | "temp" | "let" | "state" | "constant"
-        );
-        if !known
-            || !self
-                .chars
-                .get(start + 1 + keyword.len())
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            return None;
-        }
+            .count();
+        let opening: String = self.chars[start + 1..].iter().take(letters + 1).collect();
+        crate::regex_source_scan::regex_declarator(&opening)?;
         let mut depth = 0usize;
         let mut quote = None;
         let mut end = start + 1;

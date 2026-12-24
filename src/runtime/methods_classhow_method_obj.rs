@@ -948,7 +948,7 @@ impl Interpreter {
         // first (`Str.^can("uc")` is Str's and Cool's). They sit at the tail
         // of any MRO, so they are appended after the user-class candidates
         // and the attribute-accessor probes below.
-        let mut native_declared: Vec<&String> = Vec::new();
+        let mut native_declared: Vec<&str> = Vec::new();
         let mro_strs: Vec<&str> = mro.iter().map(String::as_str).collect();
         for (m, cn) in mro.iter().enumerate() {
             // The candidate list comes from the canonical `Registry::method_
@@ -957,6 +957,11 @@ impl Interpreter {
             // `sync_user_method_entries` keeps the two in lockstep, verified
             // with zero mismatches across a full `t/`+roast sweep by the
             // shadow check this cutover retires (#6402).
+            // An enum's own methods are those of the roles it does.
+            if self.types.enum_declares(cn, method_name) {
+                native_declared.push("Enumeration");
+                continue;
+            }
             let defs = if self.types.registry().classes.contains_key(cn) {
                 self.types.registry().user_method_overloads(cn, method_name)
             } else {

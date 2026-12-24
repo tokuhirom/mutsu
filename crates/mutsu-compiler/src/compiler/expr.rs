@@ -67,7 +67,10 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
-        self.compile_expr_inner(expr);
+        match fatalize.then(|| self.fatal_call(expr)).flatten() {
+            Some(call) => self.compile_expr_inner(&call),
+            None => self.compile_expr_inner(expr),
+        }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -93,6 +96,10 @@ impl Compiler {
                 Ok(resolved) => self.compile_expr(&resolved),
                 Err(err) => self.emit_adverb_name_error(&err),
             }
+            return;
+        }
+        if let Some(resolved) = self.resolve_pad_container(expr) {
+            self.compile_expr(&resolved);
             return;
         }
         match expr {
@@ -1662,6 +1669,10 @@ impl Compiler {
             }
             // Code variable (&foo)
             Expr::CodeVar(name) => {
+                if let Some(own) = self.my_code_var(name) {
+                    self.compile_expr(&own);
+                    return;
+                }
                 self.fold_lexical_sub_free_vars_for_code_var(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
                 // A `&name` local in scope here is read through ITS slot: the
@@ -1962,6 +1973,7 @@ impl Compiler {
                 self.compile_do_block_node(body, label, *origin);
                 self.routine_top_stmt = top;
             }
+            Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
             Expr::DoStmt(stmt) => {
                 self.compile_expr_do_stmt(stmt);
             }

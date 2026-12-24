@@ -850,6 +850,9 @@ impl Compiler {
     }
 
     fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+        if self.compile_typed_scalar_container(stmt, false) {
+            return;
+        }
         // See `Compiler::compile_expr` — the declaration side of a BEGIN-time
         // interpolated extended identifier (`my $a:foo«$c» = 1`).
         if adverb_interp::stmt_needs_interp(stmt) {
@@ -1414,6 +1417,35 @@ impl Compiler {
                     let already_declared = !self.my_vars_current_scope.insert(name.clone());
                     if already_declared && is_default_init {
                         return;
+                    }
+                    // Two `my $x` in one scope are one variable: the second
+                    // initializer is assigned to it, so a closure made in
+                    // between, or a name bound to it, sees the new value. A
+                    // declaration with a type or a trait still makes its own.
+                    // The parameters of an inlined block (`for @a -> ($x, $y)`)
+                    // are declared here too, with a value but no initializer:
+                    // they are variables of that block.
+                    let ordinary = (has_init || is_default_init)
+                        && !declares_term
+                        && !binds_term
+                        && !marks.begin_static
+                        && !*is_dynamic
+                        && !name.starts_with('&');
+                    if ordinary {
+                        let first = self.assigned_my_vars.insert(name.clone());
+                        if !first
+                            && has_init
+                            && type_constraint.is_none()
+                            && custom_traits.is_empty()
+                        {
+                            self.compile_stmt(&Stmt::Assign {
+                                name: name.clone(),
+                                expr: expr.clone(),
+                                op: AssignOp::Assign,
+                                target_is_sigilless: false,
+                            });
+                            return;
+                        }
                     }
                 }
                 // The BEGIN copy of a block's declaration binds the variable to
@@ -3266,6 +3298,7 @@ impl Compiler {
                     return;
                 }
 
+                let name = &self.fatal_call_name(*name);
                 let name_str = name.resolve();
 
                 // A `my &f` (or `&f`/`:&f` Callable parameter) binding visible
@@ -3456,6 +3489,11 @@ impl Compiler {
                     user_throw: true,
                     list_arg,
                 });
+            }
+            Stmt::Fail(expr)
+                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+            {
+                self.compile_stmt(&Stmt::Die(expr.clone()));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -3951,7 +3989,11 @@ impl Compiler {
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-                self.compile_expr(cond);
+                let topic = Expr::Var("_".to_string());
+                match super::topic_writing_matcher::topic_writing_call(&topic, cond) {
+                    Some(call) => self.compile_expr(&call),
+                    None => self.compile_expr(cond),
+                }
                 let when_idx = self.code.emit(OpCode::When {
                     body_end: 0,
                     statement_modifier: *is_statement_modifier,

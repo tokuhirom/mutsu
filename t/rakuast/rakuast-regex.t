@@ -366,7 +366,7 @@ is Q[/foo <?before \d+>/].AST.gist, q:to/END/.chomp, 'an escaped digit class rem
     )
     END
 
-is Q[/foo <?before $x>/].AST.gist, q:to/END/.chomp, 'a scalar interpolation remains structural inside a lookahead';
+is Q[/foo <?before $_>/].AST.gist, q:to/END/.chomp, 'a scalar interpolation remains structural inside a lookahead';
     RakuAST::StatementList.new(
       RakuAST::Statement::Expression.new(
         expression => RakuAST::QuotedRegex.new(
@@ -379,7 +379,7 @@ is Q[/foo <?before $x>/].AST.gist, q:to/END/.chomp, 'a scalar interpolation rema
                 name      => RakuAST::Name.from-identifier("before"),
                 regex-arg => RakuAST::Regex::Interpolation.new(
                   sequential => False,
-                  var        => RakuAST::Var::Lexical.new("\$x")
+                  var        => RakuAST::Var::Lexical.new("\$_")
                 )
               )
             )
@@ -389,7 +389,7 @@ is Q[/foo <?before $x>/].AST.gist, q:to/END/.chomp, 'a scalar interpolation rema
     )
     END
 
-is Q[/foo <?before bar || $x>/].AST.gist, q:to/END/.chomp, 'a sequential interpolation remains structural inside a lookahead';
+is Q[/foo <?before bar || $_>/].AST.gist, q:to/END/.chomp, 'a sequential interpolation remains structural inside a lookahead';
     RakuAST::StatementList.new(
       RakuAST::Statement::Expression.new(
         expression => RakuAST::QuotedRegex.new(
@@ -408,7 +408,7 @@ is Q[/foo <?before bar || $x>/].AST.gist, q:to/END/.chomp, 'a sequential interpo
                   ),
                   RakuAST::Regex::Interpolation.new(
                     sequential => True,
-                    var        => RakuAST::Var::Lexical.new("\$x")
+                    var        => RakuAST::Var::Lexical.new("\$_")
                   )
                 )
               )
@@ -419,7 +419,7 @@ is Q[/foo <?before bar || $x>/].AST.gist, q:to/END/.chomp, 'a sequential interpo
     )
     END
 
-is Q[/a $x b/].AST.gist, q:to/END/.chomp, 'a scalar interpolation remains an Interpolation node';
+is Q[/a $_ b/].AST.gist, q:to/END/.chomp, 'a scalar interpolation remains an Interpolation node';
     RakuAST::StatementList.new(
       RakuAST::Statement::Expression.new(
         expression => RakuAST::QuotedRegex.new(
@@ -430,7 +430,7 @@ is Q[/a $x b/].AST.gist, q:to/END/.chomp, 'a scalar interpolation remains an Int
             RakuAST::Regex::WithWhitespace.new(
               RakuAST::Regex::Interpolation.new(
                 sequential => False,
-                var        => RakuAST::Var::Lexical.new("\$x")
+                var        => RakuAST::Var::Lexical.new("\$_")
               )
             ),
             RakuAST::Regex::Literal.new("b")
