@@ -153,10 +153,15 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
 
 /// Refuse a word operator or statement modifier glued to the end of a number
 /// (`1x 4`, `0x⒋`, `1if $c`): a number ends where no word goes on, so rakudo
-/// reads neither (`Confused`). A postfix the program declared (`5min`) is fine.
+/// reads neither (`Confused`). A postfix the program declared (`5min`) is fine,
+/// and so is a word after a literal that ends in no digit (`½x 4`,
+/// `:16<FF>x 2`). `literal` is the number as written.
 // Cost: O(w), w = length of the word after the number.
-pub(super) fn refuse_glued_word(rest: &str) -> Result<(), PError> {
-    if !rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError> {
+    if !rest.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !literal
+            .ends_with(|c: char| c.is_ascii_alphabetic() || decimal_digit_value(c).is_some())
+    {
         return Ok(());
     }
     let end = rest
@@ -167,7 +172,14 @@ pub(super) fn refuse_glued_word(rest: &str) -> Result<(), PError> {
         word,
         "if" | "unless" | "with" | "without" | "for" | "while" | "until" | "given" | "when"
     );
-    if (modifier || crate::core_infix_names::rakudo_declares_infix(word))
+    let infix = |op: &str| {
+        crate::core_infix_names::rakudo_declares_infix(op) || matches!(op, "ff" | "fff")
+    };
+    // `3R- 4`, `3Rx 4`: a reversed operator is one word with its `R`.
+    let reversed = rest.strip_prefix('R').is_some_and(|op| {
+        infix(&word[1..]) || crate::core_infix_names::longest_core_symbolic_infix(op).is_some()
+    });
+    if (modifier || reversed || infix(word))
         && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
     {
         return Err(make_confused_error("a word glued to a number"));
