@@ -574,6 +574,9 @@ impl Compiler {
                             ..
                         }
                     );
+                if rhs_is_destructive && self.compile_subst_on_call_result(left, op, right) {
+                    return;
+                }
                 // `@a[$i] ~~ s///` / `%h<k> ~~ s///`: an element LHS whose
                 // container Raku's substitution writes through. Desugared here
                 // into temp-local reads plus a value-change-gated element

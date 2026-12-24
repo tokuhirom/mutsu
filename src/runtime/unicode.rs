@@ -25,10 +25,6 @@ pub(super) fn check_unicode_property(name: &str, c: char) -> bool {
     {
         let prop = &name[..open];
         let value = &name[open + 1..close];
-        // `\p{..}` has no Bidi_Class; handle it manually
-        if prop == "bc" {
-            return check_bidi_class(value, c);
-        }
         let full_prop = match prop {
             "sc" => format!("Script={}", value),
             "gc" => format!("General_Category={}", value),
@@ -118,81 +114,11 @@ fn check_numeric_value_property(args: &str, c: char) -> bool {
     }
 }
 
-/// Get the Unicode numeric value of a character, if any.
+/// The Unicode numeric value of a character, if any.
+// Cost: O(log n), n = entries of the numeric-value tables.
 fn unicode_numeric_value(c: char) -> Option<f64> {
-    // Common fractions
-    match c {
-        '¼' => return Some(0.25),
-        '½' => return Some(0.5),
-        '¾' => return Some(0.75),
-        '⅐' => return Some(1.0 / 7.0),
-        '⅑' => return Some(1.0 / 9.0),
-        '⅒' => return Some(0.1),
-        '⅓' => return Some(1.0 / 3.0),
-        '⅔' => return Some(2.0 / 3.0),
-        '⅕' => return Some(0.2),
-        '⅖' => return Some(0.4),
-        '⅗' => return Some(0.6),
-        '⅘' => return Some(0.8),
-        '⅙' => return Some(1.0 / 6.0),
-        '⅚' => return Some(5.0 / 6.0),
-        '⅛' => return Some(0.125),
-        '⅜' => return Some(0.375),
-        '⅝' => return Some(0.625),
-        '⅞' => return Some(0.875),
-        '↉' => return Some(0.0),
-        '²' => return Some(2.0),
-        '³' => return Some(3.0),
-        '¹' => return Some(1.0),
-        '⁰' => return Some(0.0),
-        '⁴' => return Some(4.0),
-        '⁵' => return Some(5.0),
-        '⁶' => return Some(6.0),
-        '⁷' => return Some(7.0),
-        '⁸' => return Some(8.0),
-        '⁹' => return Some(9.0),
-        '₀' => return Some(0.0),
-        '₁' => return Some(1.0),
-        '₂' => return Some(2.0),
-        '₃' => return Some(3.0),
-        '₄' => return Some(4.0),
-        '₅' => return Some(5.0),
-        '₆' => return Some(6.0),
-        '₇' => return Some(7.0),
-        '₈' => return Some(8.0),
-        '₉' => return Some(9.0),
-        _ => {}
-    }
-    if c.is_ascii_digit() {
-        return Some((c as u32 - '0' as u32) as f64);
-    }
-    // Check various Unicode digit ranges
-    let cp = c as u32;
-    let digit_ranges: &[(u32, u32)] = &[
-        (0x0660, 0x0669),
-        (0x06F0, 0x06F9),
-        (0x0966, 0x096F),
-        (0x09E6, 0x09EF),
-        (0x0A66, 0x0A6F),
-        (0x0AE6, 0x0AEF),
-        (0x0B66, 0x0B6F),
-        (0x0BE6, 0x0BEF),
-        (0x0C66, 0x0C6F),
-        (0x0CE6, 0x0CEF),
-        (0x0D66, 0x0D6F),
-        (0x0E50, 0x0E59),
-        (0x0F20, 0x0F29),
-        (0x1040, 0x1049),
-        (0x17E0, 0x17E9),
-        (0x1810, 0x1819),
-        (0xFF10, 0xFF19),
-    ];
-    for &(start, end) in digit_ranges {
-        if (start..=end).contains(&cp) {
-            return Some((cp - start) as f64);
-        }
-    }
-    None
+    let value = crate::builtins::uniprop::unicode_numeric_value(c).to_f64();
+    (!value.is_nan()).then_some(value)
 }
 
 /// `<:name("LATIN SMALL LETTER A")>`: the smartmatch of the name against a
@@ -204,94 +130,6 @@ fn check_name_property(args: &str, c: char) -> bool {
         return false;
     }
     crate::builtins::unicode_name::char_name(c).is_some_and(|name| name == args)
-}
-
-/// Check BiDi class of a character (`\p{..}` has no Bidi_Class).
-fn check_bidi_class(class: &str, c: char) -> bool {
-    match class {
-        "L" => {
-            // Left-to-Right: most alphabetic, syllabic, Han ideographic, non-currency symbols
-            c.is_alphabetic()
-                && !matches!(
-                    c as u32,
-                    0x0590..=0x05FF
-                        | 0x07C0..=0x089F
-                        | 0xFB1D..=0xFDFF
-                        | 0xFE70..=0xFEFF
-                        | 0x10800..=0x10FFF
-                        | 0x1E800..=0x1EFFF
-                        | 0x0600..=0x07BF
-                        | 0x08A0..=0x08FF
-                )
-        }
-        "R" => {
-            // Right-to-Left: Hebrew, NKo, etc.
-            matches!(
-                c as u32,
-                0x0590..=0x05FF | 0x07C0..=0x089F | 0xFB1D..=0xFB4F | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF
-            )
-        }
-        "EN" => {
-            // European Number
-            c.is_ascii_digit()
-                || matches!(
-                    c as u32,
-                    0x06F0..=0x06F9 | 0x2070..=0x2079 | 0x2080..=0x2089
-                )
-        }
-        "ES" => {
-            // European Number Separator
-            matches!(c, '+' | '-')
-        }
-        "ET" => {
-            // European Number Terminator: currency symbols, #, %, etc.
-            matches!(
-                c as u32,
-                0x0023..=0x0025
-                    | 0x00A2..=0x00A5
-                    | 0x00B0..=0x00B1
-                    | 0x0609..=0x060A
-                    | 0x066A
-                    | 0x09F2..=0x09F3
-                    | 0x20A0..=0x20CF
-            ) || c == '#'
-                || c == '%'
-                || c == '\u{B0}'
-                || c == '\u{B1}'
-        }
-        "WS" => {
-            // Whitespace
-            matches!(
-                c as u32,
-                0x000C | 0x0020 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x205F | 0x3000
-            )
-        }
-        "AN" => {
-            // Arabic Number
-            matches!(c as u32, 0x0600..=0x0605 | 0x0660..=0x0669 | 0x066B..=0x066C)
-        }
-        "CS" => {
-            // Common Number Separator
-            matches!(
-                c,
-                ',' | '.'
-                    | ':'
-                    | '\u{00A0}'
-                    | '\u{060C}'
-                    | '\u{202F}'
-                    | '\u{2044}'
-                    | '\u{FE50}'
-                    | '\u{FE52}'
-                    | '\u{FF0C}'
-                    | '\u{FF0E}'
-            )
-        }
-        "ON" => {
-            // Other Neutral: not easily categorizable, approximate
-            !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control()
-        }
-        _ => false,
-    }
 }
 
 /// Look up a Unicode block range by name. Returns (start, end) inclusive.
