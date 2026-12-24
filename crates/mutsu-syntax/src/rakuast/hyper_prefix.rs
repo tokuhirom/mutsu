@@ -31,14 +31,6 @@ pub fn hyper_prefix_expr(symbol: impl ToString, operand: Expr) -> Expr {
 /// symbol with no runtime form; every prefix symbol has one today.
 // Cost: O(1).
 pub fn lower_hyper_prefix(symbol: &str, operand: Expr) -> Option<Expr> {
-    // The hyper slip `|<<` slips its operand, as the plain `|` does.
-    if symbol == "|" {
-        return Some(Expr::Unary {
-            op: crate::token_kind::TokenKind::Pipe,
-            expr: Box::new(operand),
-            word: false,
-        });
-    }
     // A user-declared prefix (`√« @a`, #22962) is resolved by its routine
     // name `prefix:<SYMBOL>` at run time, as a built-in one is.
     Some(Expr::Call {
@@ -78,15 +70,6 @@ pub(super) fn node(
             node_field(Some("operand"), view_expr(names, operand)?),
         ],
     })
-}
-
-/// The `ApplyPrefix` of a marked hyper slip (`|<< EXPR`): the parser's `|EXPR`.
-// Cost: O(n), n = size of the operand.
-pub(super) fn slip_node(names: &NameScope, slip: &Expr) -> Result<RakuAstNode, ParseFailure> {
-    match slip {
-        Expr::Unary { expr, .. } => node(names, "|", expr),
-        other => view_expr(names, other),
-    }
 }
 
 /// The `ApplyPostfix` of a marked hyper call (`@a».(args)`): the parser's
