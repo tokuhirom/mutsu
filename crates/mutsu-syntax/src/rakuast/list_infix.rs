@@ -4,7 +4,6 @@
 //! waypoints. One implementation for the parser and for `rakuast::lower`.
 
 use crate::ast::Expr;
-use crate::parser::{contains_whatever, contains_xx_with_bare_whatever};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -68,6 +67,7 @@ fn is_list_infix_node(expr: &Expr) -> bool {
 /// Finalize a flat (comma-separated) parenthesized list.
 /// Lifts embedded meta-ops (X/Z), minmax, and handles Whatever-curry.
 pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
+    let items = unprime_list_items(items);
     let lifted = lift_meta_ops_in_paren_list(items);
     // A feed is looser than the comma: `(1, 2 ==> f())` feeds `(1, 2)`.
     let lifted = crate::parser::lift_feed_in_list(lifted);
@@ -106,6 +106,7 @@ pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
 /// for the sequence operator (`...`). Returns an ordinary comma list untouched
 /// (no top-level meta-op/minmax), so the caller keeps its per-argument handling.
 pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
+    let items = unprime_list_items(items);
     let has_metaop = items.iter().any(is_list_infix_node);
     if !has_metaop && lift_minmax_in_paren_list(&items).is_none() {
         return items;
@@ -114,13 +115,42 @@ pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
     if let Some(expr) = lift_minmax_in_paren_list(&lifted) {
         return vec![expr];
     }
-    // NOTE: unlike `finalize_paren_list`, this does NOT Whatever-curry the lifted
-    // meta-op. The argument-list callers run each element through the full
-    // `expression` parser, whose `should_wrap_whatevercode` already curries a
-    // genuine standalone `*` (`say * X+ *`) while correctly leaving a `*` that is
-    // a list *extender* inside an operand (`<a b c> Z (1 xx *)`) untouched.
-    // Currying here would wrap the latter into a WhateverCode by mistake.
-    lifted
+    lifted.into_iter().map(maybe_curry_xz_metaop).collect()
+}
+
+/// Undo the priming of the `X`/`Z` applications in a comma list. Each element
+/// was parsed (and primed) before the list around it was known: in
+/// `1, 2, * Z 3, 4` the `*` ends the left list, which it extends, and in
+/// `1, 2 X~ * X~ 3, 4` the whole comma level belongs under one WhateverCode.
+/// The caller primes again once the operands are complete.
+// Cost: O(n + c), n = items, c = length of the operator chains.
+fn unprime_list_items(items: Vec<Expr>) -> Vec<Expr> {
+    if items.len() < 2 {
+        return items;
+    }
+    items.into_iter().map(unprime_xz_metaop).collect()
+}
+
+/// `expr` without the WhateverCode around an `X`/`Z` application, and without
+/// those around the applications that lead its chain.
+fn unprime_xz_metaop(mut expr: Expr) -> Expr {
+    let is_xz = |e: &Expr| matches!(e, Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z");
+    let mut link = &mut expr;
+    loop {
+        if matches!(&*link, Expr::WhateverCurry(body, _) if is_xz(body))
+            && let Expr::WhateverCurry(body, _) = std::mem::replace(link, Expr::Whatever)
+        {
+            *link = *body;
+        }
+        if !is_xz(link) {
+            break;
+        }
+        let Expr::MetaOp { left, .. } = link else {
+            break;
+        };
+        link = left.as_mut();
+    }
+    expr
 }
 
 /// Whatever-curry an X/Z meta-op when (and only when) a *standalone* `*` operand
@@ -129,40 +159,11 @@ pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
 /// not a curry placeholder, so an `ArrayLiteral` operand never triggers currying.
 pub fn maybe_curry_xz_metaop(expr: Expr) -> Expr {
     if matches!(&expr, Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z")
-        && xz_metaop_curries(&expr)
+        && crate::parser::should_wrap_whatevercode(&expr)
     {
         Expr::curry(expr)
     } else {
         expr
-    }
-}
-
-/// True when an X/Z meta-op (possibly a left-nested chain of them) has a
-/// standalone Whatever operand that should curry.
-fn xz_metaop_curries(expr: &Expr) -> bool {
-    if let Expr::MetaOp {
-        meta, left, right, ..
-    } = expr
-        && (meta == "X" || meta == "Z")
-    {
-        operand_curries(left) || operand_curries(right)
-    } else {
-        false
-    }
-}
-
-/// An operand curries when it carries a standalone Whatever placeholder. A
-/// comma-list operand (`ArrayLiteral`) is an extender, never a curry. Nested
-/// X/Z meta-ops recurse (so `1 X+ * X+ 3` curries through the inner op even
-/// though the global `contains_whatever` deliberately ignores X/Z).
-fn operand_curries(e: &Expr) -> bool {
-    match e {
-        Expr::ArrayLiteral(_) => false,
-        Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z" => xz_metaop_curries(e),
-        // `(1 xx *) Z ...`: a bare `*` under `xx` is the infinite repeat, not a
-        // curry point.
-        _ if contains_xx_with_bare_whatever(e) => false,
-        _ => contains_whatever(e) || matches!(e, Expr::WhateverCurry(..)),
     }
 }
 

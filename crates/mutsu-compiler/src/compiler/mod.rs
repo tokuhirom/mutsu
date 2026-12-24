@@ -1064,6 +1064,7 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
+mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod code_var_direct_call;
@@ -6321,11 +6322,7 @@ impl Compiler {
             return compiled;
         }
         let mut retry = pristine;
-        retry.fold_ctx = std::sync::Arc::new(if needs_refold {
-            const_fold::FoldCtx::disabled()
-        } else {
-            const_fold::FoldCtx::enabled()
-        });
+        retry.fold_ctx = std::sync::Arc::new(ctx.for_retry(needs_refold));
         retry.unit_use_ctx = std::sync::Arc::new(begin_use::UnitUseCtx::default());
         if !preloads.is_empty() {
             retry.begin_preload_lib_paths = begin_use::literal_lib_paths(stmts);

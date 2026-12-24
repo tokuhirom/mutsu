@@ -65,7 +65,7 @@ impl Interpreter {
                 let mut acc = args[0].clone();
                 for rhs in &args[1..] {
                     if crate::runtime::types::value_is_defined(&acc) {
-                        return Ok(Some(Value::NIL));
+                        return Ok(Some(Value::slip(Vec::new())));
                     }
                     acc = rhs.clone();
                 }

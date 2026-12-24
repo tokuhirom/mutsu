@@ -167,44 +167,18 @@ pub(crate) fn native_function_2arg(
             join_flat(&arg1.to_string_value(), std::slice::from_ref(arg2))
                 .map(|joined| joined.map(Value::str))
         }
-        "rotate" => {
-            if let Some(shape) = crate::runtime::utils::shaped_array_shape(arg1) {
-                if shape.len() > 1 {
-                    return Some(Err(RuntimeError::illegal_on_fixed_dimension_array(
-                        "rotate",
-                    )));
-                }
-                // 1D shaped array: rotate the leaves
-                let leaves = crate::runtime::utils::shaped_array_leaves(arg1);
-                let len = leaves.len() as i64;
-                if len == 0 {
-                    return Some(Ok(Value::array(Vec::new())));
-                }
-                let count = runtime::to_int(arg2);
-                let n = ((count % len) + len) % len;
-                let n = n as usize;
-                let mut rotated = Vec::with_capacity(leaves.len());
-                rotated.extend_from_slice(&leaves[n..]);
-                rotated.extend_from_slice(&leaves[..n]);
-                return Some(Ok(Value::array(rotated)));
-            }
-            match arg1.view() {
-                ValueView::Array(items, ..) => {
-                    let count = runtime::to_int(arg2);
-                    let len = items.len() as i64;
-                    if len == 0 {
-                        return Some(Ok(Value::array(Vec::new())));
-                    }
-                    let n = ((count % len) + len) % len;
-                    let n = n as usize;
-                    let mut rotated = Vec::with_capacity(items.len());
-                    rotated.extend_from_slice(&items[n..]);
-                    rotated.extend_from_slice(&items[..n]);
-                    Some(Ok(Value::array(rotated)))
-                }
-                _ => Some(Ok(Value::NIL)),
-            }
-        }
+        // `sub rotate(@a, Int:D $n)` is `@a.rotate($n)`; anything but an Array
+        // goes to the method through the interpreter (a `Seq` is consumed).
+        // Cost: O(e), e = elements of the list.
+        "rotate" => match arg1.view() {
+            ValueView::Array(..) => Some(
+                crate::builtins::method_table::collection_rotate::rotate_value(
+                    arg1,
+                    std::slice::from_ref(arg2),
+                ),
+            ),
+            _ => None,
+        },
         // Cost: O(p + m) amortized, p = match position, m = chars of the needle;
         // the byte offset is converted through the cached grapheme index.
         "index" => {
@@ -214,9 +188,9 @@ pub(crate) fn native_function_2arg(
             {
                 return None;
             }
-            // Fall through to runtime for arrays (list of needles): the runtime
-            // handler returns the smallest index at which any needle matches.
-            if matches!(arg2.view(), ValueView::Array(..)) {
+            // Fall through to runtime for anything that may be a list of needles:
+            // the runtime handler returns the smallest index at which one matches.
+            if !crate::builtins::method_table::str_search::is_scalar_needle(arg2) {
                 return None;
             }
             let needle = arg2.to_string_value();
@@ -235,8 +209,8 @@ pub(crate) fn native_function_2arg(
         // Cost: O(n - p + m) amortized, p = match position, m = chars of the
         // needle; the byte offset is converted through the cached grapheme index.
         "rindex" => {
-            // Fall through to runtime for arrays (list of needles)
-            if matches!(arg2.view(), ValueView::Array(..)) {
+            // Fall through to runtime for anything that may be a list of needles
+            if !crate::builtins::method_table::str_search::is_scalar_needle(arg2) {
                 return None;
             }
             let needle = arg2.to_string_value();

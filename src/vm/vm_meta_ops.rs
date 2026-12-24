@@ -66,6 +66,9 @@ impl Interpreter {
                 if op == "..." || op == "...^" {
                     let exclude_end = op == "...^";
                     loan_env!(self, eval_sequence_values(right, left, exclude_end))?
+                } else if op == "," {
+                    // `a R, b` is the two-element list `b, a`.
+                    Value::array(vec![right, left])
                 } else if op == "~~" {
                     Value::truth(self.vm_try_smart_match(&right, &left)?)
                 } else if matches!(op, ".." | "..^" | "^.." | "^..^") {
@@ -362,6 +365,12 @@ impl Interpreter {
             return Ok(());
         }
         let op_sym = op;
+        // A plain gather or a deferred `.map` / `.grep` operand is read whole,
+        // as `exec_meta_op` reads its two.
+        for operand in &operands {
+            self.reify_gather_seq(operand)?;
+            self.reify_map_grep_seq(operand)?;
+        }
 
         let result = match meta {
             MetaKind::Cross => {
@@ -449,7 +458,7 @@ impl Interpreter {
                     self.stack.extend(operands);
                     return self.exec_meta_op_nary(list_meta, Symbol::intern(&spelled[1..]), count);
                 }
-                self.combine_row(&crate::value::RowCombine::Infix(op_sym), operands)?
+                self.combine_row(&meta_row_combine(op_sym, false), operands)?
             }
             // Only `X`, `Z` and `R` over a list-associative operator chain, so
             // the compiler never emits this opcode for another meta-operator.

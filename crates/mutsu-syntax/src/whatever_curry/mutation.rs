@@ -30,6 +30,40 @@ pub fn body_mutates_placeholder(body: &[Stmt], name: &str) -> bool {
     scan.found
 }
 
+/// Whether `body` gives the placeholder `name` to a `Z` or `X` as an operand
+/// (`* Z+ *`), which reads the elements of the caller's own list: a `$`
+/// parameter would hand it one item.
+// Cost: O(n), n = nodes of `body`.
+pub fn body_zips_placeholder(body: &[Stmt], name: &str) -> bool {
+    struct Scan<'n> {
+        name: &'n str,
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Scan<'_> {
+        fn visit_expr(&mut self, e: &'ast Expr) {
+            if let Expr::MetaOp {
+                meta,
+                op,
+                left,
+                right,
+            } = e
+                && (matches!(meta.as_str(), "X" | "Z")
+                    || op.trim_start_matches('R').starts_with(['X', 'Z']))
+            {
+                self.found |= [left, right]
+                    .iter()
+                    .any(|side| matches!(side.as_ref(), Expr::Var(n) if n == self.name));
+            }
+            if !self.found {
+                crate::ast_visit::walk_expr(self, e);
+            }
+        }
+    }
+    let mut scan = Scan { name, found: false };
+    crate::ast_visit::walk_stmts(&mut scan, body);
+    scan.found
+}
+
 struct PlaceholderMutationScan<'n> {
     name: &'n str,
     enter_code_objects: bool,

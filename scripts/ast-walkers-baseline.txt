@@ -42,7 +42,7 @@ crates/mutsu-syntax/src/rakuast/assign_target.rs                   2  # moved fr
 crates/mutsu-syntax/src/rakuast/assign_writeback.rs                1  # moved from src/parser (ADR-15334 slice 1): force_positional_pairs, rewrite of a list of pairs
 crates/mutsu-syntax/src/rakuast/compound/expansion.rs              1  # build_compound_assign_expr: compound-assignment lowering
 crates/mutsu-syntax/src/rakuast/hyper_assign.rs                    2  # 2 lowerings of a hyper-assignment target list (shape and per-element assignment)
-crates/mutsu-syntax/src/rakuast/list_infix.rs                      3  # X/Z meta-op operand-chain spines and the chained-zip normalization rewrite (moved from parser/primary/container/meta_ops.rs)
+crates/mutsu-syntax/src/rakuast/list_infix.rs                      1  # X/Z meta-op operand-chain spines and the chained-zip normalization rewrite (moved from parser/primary/container/meta_ops.rs)
 crates/mutsu-syntax/src/rakuast/sigilless_lower.rs                 1  # build_sigilless_bind_stmt: lowering of a sigilless declaration
 crates/mutsu-syntax/src/regex_tree/expression_source.rs            3  # 3 renderers moved intact from regex_tree.rs
 crates/mutsu-syntax/src/whatever_curry/build.rs                    3  # build_closure is closure construction; count_whatever/contains_hyperwhatever are priming-scope operand walks (only curry operand positions count -- the positive list is the semantics): stay hand-rolled
