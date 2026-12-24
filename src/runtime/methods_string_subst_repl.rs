@@ -53,6 +53,17 @@ impl SubstCaseTransforms {
     }
 }
 
+/// Whether a `.subst` replacement is called per match rather than
+/// stringified. A role mixed into a callable leaves it one.
+// Cost: O(m), m = nested mixins.
+pub(super) fn is_subst_callable(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => true,
+        ValueView::Mixin(inner, _) => is_subst_callable(inner),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// The leftmost, non-overlapping matches of `pattern` in `text` from char
     /// position `from`, the way `m:g` and the `.subst(:g)` fast path find them:
@@ -182,122 +193,99 @@ impl Interpreter {
             } else {
                 Value::str(matched_text.to_string())
             };
-            let result = self.call_sub_value(replacement.clone(), vec![match_value])?;
+            let args = if self.subst_sub_takes_match(replacement)? {
+                vec![match_value]
+            } else {
+                Vec::new()
+            };
+            let result = self.call_sub_value(replacement.clone(), args)?;
             return Ok(cased(self.stringify_value(result)?));
         }
-        let sub_data = match replacement_val.as_ref().map(Value::view) {
-            Some(ValueView::Sub(data)) => data.clone(),
-            Some(ValueView::WeakSub(weak)) => weak
-                .upgrade()
-                .ok_or_else(|| RuntimeError::new("subst closure has been garbage collected"))?,
-            _ => return Ok(replacement_str.to_string()),
+        let Some(replacement) = replacement_val.as_ref() else {
+            return Ok(cased(replacement_str.to_string()));
         };
-        if sub_data.compiled_code.is_some() && !sub_data.is_decl_expr_thunk {
-            let result = match scope {
-                Some(scope) => self.call_compiled_subst_closure(
-                    &sub_data,
+        let callable = match replacement.view() {
+            ValueView::WeakSub(weak) => Value::sub_value(
+                weak.upgrade()
+                    .ok_or_else(|| RuntimeError::new("subst closure has been garbage collected"))?,
+            ),
+            _ => replacement.clone(),
+        };
+        let takes_arg = self.subst_sub_takes_match(&callable)?;
+        let result = match scope {
+            Some(scope) => {
+                self.call_subst_closure(
+                &callable,
+                takes_arg,
+                matched_text,
+                captures,
+                orig_text,
+                scope,
+            )
+            }
+            None => {
+                let mut scope = SubstContextScope::default();
+                let result = self.call_subst_closure(
+                    &callable,
+                    takes_arg,
                     matched_text,
                     captures,
                     orig_text,
-                    scope,
-                ),
-                None => {
-                    let mut scope = SubstContextScope::default();
-                    let result = self.call_compiled_subst_closure(
-                        &sub_data,
-                        matched_text,
-                        captures,
-                        orig_text,
-                        &mut scope,
-                    );
-                    self.finish_subst_context(scope);
-                    result
-                }
-            }?;
-            return Ok(cased(self.stringify_value(result)?));
-        }
-        // TODO: compile to bytecode — a replacement Sub without `compiled_code`
-        // (one synthesized at runtime) still runs its AST body, compiling it
-        // once per match (ADR-0133 Decision 3's correctness fallback).
-        let mut saved = self.env.clone();
-        // The replacement block may mutate variables it closes over
-        // (`s/.../{ $n++ }/`, `{ $m = $/[0] }`). Remember its captured lexical
-        // names so those writes can be propagated back to the caller after the
-        // block runs; the blanket env restore below would otherwise discard
-        // them. The match-context names injected just below (`$/`, `$_`, `$0`..,
-        // `<name>`) are NOT captured lexicals and must not leak back.
-        let captured_keys: Vec<crate::symbol::Symbol> = sub_data.env.keys().copied().collect();
-        // Set up closure environment. Only supply captured names the live env
-        // doesn't already hold: for a `:g` substitution this routine runs once
-        // per match, and re-seeding from the (fixed) capture snapshot would reset
-        // a closed-over counter (`{ $n++ }`) on every match. The live env carries
-        // the previous match's writeback forward.
-        for (k, v) in &sub_data.env {
-            if self.env.get_sym(*k).is_none() {
-                self.env.insert_sym(*k, v.clone());
+                    &mut scope,
+                );
+                self.finish_subst_context(scope);
+                result
             }
-        }
-        let (topic, context) = subst_match_context(matched_text, captures, orig_text);
-        self.env.insert("$_".to_string(), topic.clone());
-        self.env.insert_sym(crate::symbol::wk::topic(), topic);
-        for (name, value) in context {
-            self.env.insert_sym(name, value);
-        }
-        // A pointy replacement block (`-> $m { $m.uc }`) receives the match as its
-        // argument, not just via the `$_` topic. Bind its first parameter to the
-        // current topic (the match, set just above) so an explicit signature works.
-        if let Some(first) = sub_data.params.first() {
-            let pname = first.trim_start_matches(['$', '@', '%', '&']);
-            if !pname.is_empty()
-                && pname != "_"
-                && let Some(topic) = self.env.get("_").cloned()
-            {
-                self.env.insert(pname.to_string(), topic);
-            }
-        }
-        let result = self.eval_block_value(&sub_data.body)?;
-        // Propagate the block's writes to its closed-over lexicals back to the
-        // caller before restoring the outer env, skipping the injected
-        // match-context names (`$/`, `$_`, positional `$0`.., `<name>`).
-        for k in captured_keys {
-            let name = k.resolve();
-            let is_match_context = name == "/"
-                || name == "_"
-                || name == "$_"
-                || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()))
-                || name.starts_with('<');
-            if is_match_context {
-                continue;
-            }
-            if let Some(v) = self.env.get_sym(k) {
-                saved.insert_sym(k, v.clone());
-                // Precise (env_dirty-independent) writeback: record the captured
-                // lexical so the `.subst` call site drains it into the caller's
-                // local slot via `apply_pending_rw_writeback`, like a map/grep
-                // callback. Without this the write reached env but the caller's
-                // slot relied on the blanket reconcile (being retired — see
-                // docs/captured-outer-cell-sharing.md).
-                self.coherence.pending_rw_writeback_sources.push(name);
-            }
-        }
-        self.env = saved;
+        }?;
         Ok(cased(self.stringify_value(result)?))
     }
 
-    /// Run a compiled replacement closure for one match, the way Rakudo's
+    /// Whether a replacement callable is called with the match: Rakudo's
+    /// `$replacement.count`. A closure's own parameter list answers without a
+    /// signature read; an `.assuming` closure's does not describe the call.
+    // Cost: O(1) for a closure with parameters; one `.count` read otherwise.
+    fn subst_sub_takes_match(&mut self, callable: &Value) -> Result<bool, RuntimeError> {
+        let count = match callable.view() {
+            ValueView::Sub(data) => {
+                let assumed = !data.assumed_positional.is_empty() || !data.assumed_named.is_empty();
+                if data.empty_sig {
+                    return Ok(false);
+                }
+                if !assumed
+                    && (data.is_bare_block
+                        || !data.params.is_empty()
+                        || !data.param_defs.is_empty())
+                {
+                    return Ok(true);
+                }
+                self.code_arity_count(callable, crate::runtime::ArityCount::Count)
+            }
+            // A role mixed into a callable may answer `.count` itself, as a
+            // composition's (`&f o &g`) does.
+            ValueView::Mixin(..) => {
+                Some(self.try_compiled_method_or_interpret(callable.clone(), "count", Vec::new()))
+            }
+            _ => None,
+        };
+        Ok(count.transpose()?.is_none_or(|count| count.truthy()))
+    }
+
+    /// Run a replacement closure for one match, the way Rakudo's
     /// `Str.subst` does: `$/` (and the `$0`.. / `$<name>` entries mutsu reads
     /// it through) holds the match while the block runs, and the block is
     /// called with the match as its argument when it takes one
     /// (`$replacement.count ?? $replacement($/) !! $replacement()`).
     ///
-    /// The closure's `compiled_code` is invoked like any other closure, so no
-    /// AST is compiled per match (ADR-0133, #10120). Only the match-context
+    /// The closure is invoked like any other callable value, so no AST is
+    /// compiled per match (ADR-0133, #10120): one built at run time without
+    /// `compiled_code` is compiled once per body by `vm_call_on_value`. Only the match-context
     /// names are saved and restored — the closure call itself handles the
     /// block's writes to the lexicals it closes over (`{ $n++ }`).
     // Cost: O(c) plus one closure call, c = capture names of the match.
-    fn call_compiled_subst_closure(
+    fn call_subst_closure(
         &mut self,
-        sub_data: &crate::gc::Gc<crate::value::SubData>,
+        callable: &Value,
+        takes_arg: bool,
         matched_text: &str,
         captures: Option<&RegexCaptures>,
         orig_text: Option<&str>,
@@ -307,12 +295,8 @@ impl Interpreter {
         let topic_sym = crate::symbol::wk::topic();
         let saved_topic = self.env.get_sym(topic_sym).cloned();
         self.publish_subst_context(scope, context);
-        let takes_arg = !sub_data.empty_sig
-            && (sub_data.is_bare_block
-                || !sub_data.params.is_empty()
-                || !sub_data.param_defs.is_empty());
         let args = if takes_arg { vec![topic] } else { Vec::new() };
-        let result = self.vm_call_on_value(Value::sub_value(sub_data.clone()), args, None);
+        let result = self.vm_call_on_value(callable.clone(), args, None);
         if let Some(topic) = saved_topic {
             self.env.insert_sym(topic_sym, topic);
         }

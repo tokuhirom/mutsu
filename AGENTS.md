@@ -298,8 +298,9 @@ scripts/dev stop <id>
   are bans; `crates/mutsu-syntax/src/parser/` and `src/compiler/` are exempt.
 - **An AST analysis implements `crate::ast_visit::Visit`** ([ADR-0137](docs/adr/0137-typed-ast-visitor-for-analyses.md)),
   never a private recursive `match` over `Stmt`/`Expr` (whose `_ =>` silently skips variants) and
-  never a `serde_json` dump of the tree. `make check-ast-walkers` is a shrinking ratchet over
-  `scripts/ast-walkers-baseline.txt`.
+  never a `serde_json` dump of the tree. `make check-ast-walkers` is a ban;
+  code generation, a lowering or a walk along one path says so in
+  `// ast-walkers: allow -- <reason>` above the function.
 - **The lower layers do not name the upper ones.** The AST, parser, `Value`, `opcode`, `Env`,
   the GC and the name/key leaf modules (`symbol`, `qualified`, `meta_ns`, `str_scan`,
   `type_id`) never reference `crate::runtime` / `vm` / `compiler` / `builtins` / `trir` or

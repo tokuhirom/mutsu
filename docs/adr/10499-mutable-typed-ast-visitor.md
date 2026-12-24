@@ -61,8 +61,8 @@ by field.
 - The by-value rewriters shrink to their real cases.
 - A rewrite that newly reaches a child it used to skip can change behaviour; each port checks those
   positions against `raku` and pins them in tests, as ADR-0137's porting rule requires.
-- `scripts/ast-walkers-baseline.txt` stops listing the rewriting passes as they are ported; what
-  remains are code generation, single-path spine recursions and the by-design partial walks.
+- The rewriting passes leave the list of hand-rolled walkers (`make check-ast-walkers`) as they
+  are ported; what remains are code generation, single-path spine recursions and the by-design partial walks.
 
 ## Rejected alternatives
 

@@ -6680,14 +6680,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
 }
 
 fn is_stub_routine_body(body: &[Stmt]) -> bool {
-    let mut semantic = body.iter().filter(|stmt| !stmt.is_marker());
-    matches!(
-        (semantic.next(), semantic.next()),
-        (
-            Some(Stmt::Expr(Expr::Call { name, .. })),
-            None
-        ) if crate::ast::stub::is_marker(name.as_str())
-    )
+    crate::ast::stub::is_stub_body(body)
 }
 
 /// Recursively surface `has`-attribute names nested inside a `sub`/`method`

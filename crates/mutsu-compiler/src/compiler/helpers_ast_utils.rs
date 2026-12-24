@@ -216,6 +216,7 @@ impl Compiler {
     /// assignment, e.g. `(cond ?? $a !! $b) = v` becomes a ternary whose
     /// branches are `$a = v` and `$b = v`. Returns `None` when `target` is not a
     /// supported lvalue shape.
+    // ast-walkers: allow -- a lowering: builds the assignment for each branch of an lvalue
     pub(super) fn assign_expr_for_lvalue(target: &Expr, value: &Expr) -> Option<Expr> {
         match target {
             Expr::Var(name) => Some(Expr::AssignExpr {
@@ -308,6 +309,7 @@ impl Compiler {
     /// compiler actually runs. The marker is transparent to execution, so every
     /// analysis that asks "is this an assignment, and to what?" must see through
     /// it. Nested markers (a chained `.=`) are peeled to the innermost one.
+    // ast-walkers: allow -- a spine: peels nested compound-assignment markers
     pub(super) fn peel_compound_assign(expr: &Expr) -> &Expr {
         match expr {
             Expr::CompoundAssign { expanded, .. } => Self::peel_compound_assign(expanded),
@@ -1348,6 +1350,7 @@ impl Compiler {
     /// (`our`/`my`-scoped) attributes with initializers are dropped too — their
     /// initializer is evaluated eagerly at registration and may depend on
     /// mainline state.
+    // ast-walkers: allow -- a transform: keeps the declarations of a type body, top-level members only
     fn type_decl_shell_body(body: &[Stmt], nested: bool) -> Vec<Stmt> {
         let mut shell = Vec::new();
         for s in body {
