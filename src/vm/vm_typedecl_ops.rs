@@ -487,10 +487,31 @@ impl Interpreter {
             // A `does` role is remapped the same way: a `my role` registers
             // under its declaration-site storage name too (#9894), and the
             // remapped `parents` below are matched against this list by name.
-            let does_parents: Vec<String> = does_parents
-                .iter()
-                .map(|p| self.lexical_env_remap_name(p))
-                .collect();
+            //
+            // A class cannot compose itself: `class Iterator does Iterator`
+            // names the core role, although the class's own name is bound to it
+            // already when the class is a lexical one.
+            let remap_role = |this: &Self, p: &str| -> String {
+                let mapped = this.lexical_env_remap_name(p);
+                // (In a block the name is bound to the class of an earlier step
+                // of the declaration, so any class of that name counts.)
+                let own_name = || {
+                    mapped
+                        .strip_prefix(p)
+                        .is_some_and(|rest| rest.starts_with('\u{0}'))
+                        && crate::qualified::unqualified_part(Symbol::intern(&qualified_name))
+                            .as_str()
+                            == p
+                        && !this.types.registry().roles.contains_key(&mapped)
+                };
+                if crate::runtime::types::is_builtin_role_name(p) && own_name() {
+                    return p.to_string();
+                }
+                mapped
+            };
+            let written_roles = does_parents;
+            let does_parents: Vec<String> =
+                does_parents.iter().map(|p| remap_role(self, p)).collect();
             // ... and qualified the way `parents` is below, so a sibling role
             // written `does R` inside `module M` is `M::R` in both lists. The
             // two are matched by name: left unqualified, the composition read
@@ -530,6 +551,8 @@ impl Interpreter {
                     let core_default = *implicit_grammar_parent && p == "Grammar";
                     let mapped = if core_default {
                         p.clone()
+                    } else if written_roles.contains(p) {
+                        remap_role(self, p)
                     } else {
                         self.lexical_env_remap_name(p)
                     };
