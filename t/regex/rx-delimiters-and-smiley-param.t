@@ -19,14 +19,14 @@ ok "ab" ~~ rx/a/, 'rx/ / slash delimiter still works';
 ok "ab" ~~ rx{a}, 'rx{ } bracket delimiter still works';
 
 # --- definedness smiley before parametrization ------------------------------
-# `Array:D[Int]` (smiley then type params) is accepted in a signature, the same
-# as `Array[Int]:D`. Regression pin for Net::IP::Parse BUILD signature.
+# `Array:D[Int]` (smiley then type params) is accepted in a signature;
+# `Array[Int]:D` is not. Regression pin for Net::IP::Parse BUILD signature.
 
 sub f1(Array:D[Int] $x) { $x.elems }
 is f1(Array[Int].new(1, 2, 3)), 3, 'Array:D[Int] param (smiley before parametrization)';
 
-sub f2(Array[Int]:D $x) { $x.elems }
-is f2(Array[Int].new(1, 2, 3)), 3, 'Array[Int]:D param (smiley after parametrization) still works';
+throws-like 'sub f2(Array[Int]:D $x) { $x.elems }', X::Parameter::InvalidType,
+    'Array[Int]:D param (smiley after parametrization) is refused';
 
 sub f3(Hash:D[Int] $x) { $x.elems }
 is f3(Hash[Int].new((a => 1, b => 2))), 2, 'Hash:D[Int] param';

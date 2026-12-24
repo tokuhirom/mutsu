@@ -39,6 +39,13 @@ fn illegal_my_var_error(class: &str, message: &str, extra_attrs: &[(&str, &str)]
     PError::fatal_with_exception(full_msg, Box::new(exception))
 }
 
+/// The refusal of a declaration rakudo cannot read past its declarator
+/// (`Malformed my`).
+// Cost: O(1).
+pub(super) fn malformed_scope(scope_name: &str) -> PError {
+    PError::malformed(scope_name)
+}
+
 /// State accumulated during `my_decl_inner` that is passed to the
 /// assignment/binding continuation in `my_decl_assign`.
 pub(super) struct MyDeclState {
@@ -75,8 +82,9 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
     // `my $x // 5`, `my $s ?? 1 !! 2`. Leave the statement to the expression
     // parser, which reads the declarator as a term, as it does inside parens.
     let after = rest.trim_start_matches([' ', '\t']);
+    // So does a comma, which makes the statement a list (`my $x, my $y`).
     if matches!(&stmt, Stmt::VarDecl { has_initializer: false, .. })
-        && infix_follows_declarator(after)
+        && (infix_follows_declarator(after) || ws(after)?.0.starts_with(','))
         // A leftward feed into the declaration stays a declaration statement.
         && !after.starts_with("<==")
     {
@@ -84,7 +92,42 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
             "statement (infix operator on declarator requires expression context)",
         ));
     }
+    // `my $x, my @y` is one list of declarations; with any other item after it
+    // (`my $x, 5`, `my ($a, $b), 5`), or none (`my $x,`), the declaration is a
+    // term of an ordinary list.
+    if is_bare_declaration(&stmt) && list_comma_follows(rest) {
+        let (rest, stmt) = super::parse_comma_chained_decls(rest, stmt, true)?;
+        if list_comma_follows(rest) {
+            return Err(PError::expected(
+                "statement (a list that starts with a declaration requires expression context)",
+            ));
+        }
+        return super::parse_statement_modifier(rest, stmt);
+    }
     Ok((rest, stmt))
+}
+
+/// Whether `stmt` declares variables and gives them no value: `my $x`,
+/// `my ($x, @y)`.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn is_bare_declaration(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::VarDecl {
+            has_initializer, ..
+        } => !has_initializer,
+        Stmt::GroupDecl(_) => true,
+        Stmt::Ast(node) => matches!(
+            node.as_ref(),
+            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) if decl.init.is_none()
+        ),
+        _ => false,
+    }
+}
+
+/// Whether a `,` follows, and not a `,,`.
+// Cost: O(w), w = whitespace before it.
+fn list_comma_follows(rest: &str) -> bool {
+    ws(rest).is_ok_and(|(r, _)| r.starts_with(',') && !r.starts_with(",,"))
 }
 
 /// Whether `after` (the text right after a declaration with no initializer)
@@ -270,8 +313,23 @@ fn my_decl_hoisting<'a>(
         (rest, None)
     };
 
+    let scope_name = if is_state {
+        "state"
+    } else if is_our {
+        "our"
+    } else {
+        "my"
+    };
     // Optional type constraint: my Int $x or my Str(Match) $x (coercion type)
     let type_source = rest;
+    if let Some((after_type, _)) = parse_type_constraint_expr(rest)
+        && crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, after_type).is_some()
+        && ws(after_type)?
+            .0
+            .starts_with(['$', '@', '%', '&', '(', '\\'])
+    {
+        return Err(malformed_scope(scope_name));
+    }
     let (mut rest, mut type_constraint) = if type_constraint.is_some() {
         (rest, type_constraint)
     } else {
@@ -372,13 +430,6 @@ fn my_decl_hoisting<'a>(
         ""
     };
 
-    let scope_name = if is_state {
-        "state"
-    } else if is_our {
-        "our"
-    } else {
-        "my"
-    };
     let declaration_name_input = rest;
     let (rest, name) = if sigil == b'$' || is_array || is_hash || is_code {
         // Reject illegal `$`-sigil variable names in a declaration. These are
@@ -404,11 +455,7 @@ fn my_decl_hoisting<'a>(
             // combining mark, and Raku reports the declarator itself as
             // malformed rather than blaming the character.
             if after.starts_with(unicode_normalization::char::is_combining_mark) {
-                return Err(illegal_my_var_error(
-                    "X::Syntax::Malformed",
-                    &format!("Malformed {}", scope_name),
-                    &[("what", scope_name)],
-                ));
+                return Err(malformed_scope(scope_name));
             }
             // `my $<a>` — match variables cannot be declared.
             if after.starts_with('<') {

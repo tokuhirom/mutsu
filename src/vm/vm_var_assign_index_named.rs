@@ -1052,7 +1052,7 @@ impl Interpreter {
             _ => idx,
         };
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
-        let (val, bind_mode, bind_sources) =
+        let (val, bind_mode, mut bind_sources) =
             match crate::vm::vm_var_assign_ops::split_bind_index_marker(raw_val) {
                 Ok((value, sources)) => (value, true, sources),
                 Err(raw_val) => (raw_val, false, Vec::new()),
@@ -2791,10 +2791,13 @@ impl Interpreter {
                         },
                     );
                 }
-                if let Some(constraint) = &array_elem_constraint
-                    && !bind_mode
-                {
-                    val = self.coerced_element(constraint, val)?;
+                if let Some(constraint) = &array_elem_constraint {
+                    if !bind_mode {
+                        val = self.coerced_element(constraint, val)?;
+                    } else if let Some(coerced) = self.coerced_bound_element(constraint, &val)? {
+                        val = Value::bound_element(coerced);
+                        bind_sources.clear();
+                    }
                 }
                 // Native integer arrays store the wrapped value (`-1` -> `255` in a
                 // uint8 array); the assignment expression still yields the original.
@@ -4539,6 +4542,40 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        // `%h<a>[0] = v` over a defined scalar element: index 0 is the
+        // element's own container, so this is the single-level `%h<a> = v`,
+        // with that store's type check (#23396); any other index is out of
+        // range. A QuantHash's weights are such scalars too.
+        let root = self.place_env_get_sym(place, var_sym);
+        let root_shape = root.map_or(ElementHolder::Containers, ElementHolder::of);
+        let scalar = match (&row, root_shape) {
+            (None, ElementHolder::Weights) if !inner_positional => Some(Value::int(0)),
+            _ => row.as_ref().map(Value::deref_container),
+        };
+        if let Some(scalar) = scalar
+            && let Some(at) = scalar_slot_position(&scalar, outer_positional, &outer_key)
+        {
+            if is_bind_value {
+                return Err(RuntimeError::bind_lhs());
+            }
+            at?;
+            let bare = row.as_ref().is_some_and(|row| {
+                row.is_immutable_element()
+                    || matches!(root_shape, ElementHolder::BareValues) && !row.is_container_ref()
+            });
+            if bare {
+                return Err(RuntimeError::assignment_ro_value(scalar));
+            }
+            self.stack.push(val_unitemized);
+            self.stack.push(inner_idx);
+            return self.exec_index_assign_expr_named_op(
+                code,
+                name_idx,
+                inner_positional,
+                target_slot,
+                false,
+            );
+        }
         if !is_bind_value
             && let Some(row) = &row
             && self.try_chained_sequence_store(
@@ -4818,7 +4855,7 @@ impl Interpreter {
                     nested_cell_addr,
                     container,
                 );
-                container.with_array_mut(|outer_arr, outer_kind| -> Result<bool, RuntimeError> {
+                container.with_array_mut(|outer_arr, _| -> Result<bool, RuntimeError> {
                     let Ok(inner_i) = inner_key.parse::<usize>() else {
                         return Ok(false);
                     };
@@ -4865,28 +4902,6 @@ impl Interpreter {
                             )
                     {
                         return done.map(|()| true);
-                    }
-                    // `@a[0][0] = v` over a defined scalar element: index 0 is
-                    // the element's own container, which takes the value; any
-                    // other index is out of range (#18952). A typed array keeps
-                    // the refusal below.
-                    // TODO: type-check the value against the array's element
-                    // type here, as `@a[0] = v` does, instead of refusing.
-                    if arr.value_type.is_none()
-                        && let Some(at) =
-                            scalar_slot_position(&arr[inner_i], outer_positional, &outer_key)
-                    {
-                        at?;
-                        // `value_type` is unset, so a `Nil` decays to `Any`
-                        // (or the node's `is default`) without asking for a
-                        // nominal type object.
-                        arr.store_elem(inner_i, val.clone(), *outer_kind, row_nominal_fallback)
-                            .map_err(|native| {
-                                native.into_error(crate::value::NativeNilStoreOp::Element(
-                                    inner_i as i64,
-                                ))
-                            })?;
-                        return Ok(true);
                     }
                     // A slot that already holds a DEFINED non-container value
                     // is not autovivifiable: rakudo refuses the store instead
@@ -5083,7 +5098,6 @@ impl Interpreter {
                             .get_or_insert_with(ValueMap::default)
                             .insert(inner_key.clone(), obj.clone());
                     }
-                    let untyped = oh.value_type.is_none();
                     let inner_val = oh.entry(inner_key).or_insert_with(|| {
                         // See the array-outer arm: a brand-new autovivified
                         // row tracks its gaps from birth.
@@ -5108,16 +5122,6 @@ impl Interpreter {
                         val.clone(),
                         false,
                     ) {
-                        return Ok(());
-                    }
-                    // `%h<a>[0] = v` over a defined scalar value: index 0 is
-                    // the entry's own container (#18952), as in the array arm.
-                    if untyped
-                        && let Some(at) =
-                            scalar_slot_position(inner_val, outer_positional, &outer_key)
-                    {
-                        at?;
-                        *inner_val = val.clone();
                         return Ok(());
                     }
                     // A QuantHash entry takes the store as its own element
@@ -6041,13 +6045,14 @@ impl Interpreter {
         let val = raw_val_for_junction;
         // A `[0]` tail over a defined scalar collapses onto the level that
         // reached it (#18960).
-        if !Self::is_bind_index_value(&val)
-            && let IndexZeroChain::Keep(kept) = crate::vm::vm_index_zero_chain::index_zero_chain(
-                self.place_env_get_sym(place, var_sym),
-                &indices,
-                &positional_flags,
-            )?
-        {
+        if let IndexZeroChain::Keep(kept) = crate::vm::vm_index_zero_chain::index_zero_chain(
+            self.place_env_get_sym(place, var_sym),
+            &indices,
+            &positional_flags,
+        )? {
+            if Self::is_bind_index_value(&val) {
+                return Err(RuntimeError::bind_lhs());
+            }
             return self.store_collapsed_index_zero_chain(
                 code,
                 name_idx,
@@ -6076,7 +6081,7 @@ impl Interpreter {
         let (val, bind_source) = Self::unwrap_bind_index_value(val);
         let bind_source =
             bind_source.filter(|s| !s.contains("\x00idx\x00") && !s.starts_with(['@', '%']));
-        let bind_cell: Option<crate::gc::Gc<crate::value::ContainerCell>> =
+        let mut bind_cell: Option<crate::gc::Gc<crate::value::ContainerCell>> =
             bind_source.as_ref().map(|name| {
                 if let Some(source) = self.env().get(name)
                     && let ValueView::ContainerRef(cell) = source.view()
@@ -6556,8 +6561,14 @@ hash.insert(
                 }
                 let val = if is_bind_value {
                     let container = unsafe { (*current).clone() };
-                    self.check_bound_element(&container, &val)?;
-                    val.clone()
+                    match self.check_bound_element(&container, &val)? {
+                        Some(coerced) => {
+                            // The converted value is no alias of the source.
+                            bind_cell = None;
+                            coerced
+                        }
+                        None => val.clone(),
+                    }
                 } else {
                     // The check may run a `where` block, which may move the slot
                     // `current` points at: the store goes on from an owned
@@ -6757,6 +6768,9 @@ hash.insert(
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         // ADR-0040's store boundary, Proxy half — see the named op.
         let raw_val = self.fetch_proxy_for_store(raw_val)?;
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         let idx = self.itemized_seq_subscript(idx)?;
         let target = self.stack.pop().unwrap_or(Value::NIL);
@@ -7803,6 +7817,30 @@ pub(crate) fn store_into_pair_aggregate(aggregate: &Value, val: Value) -> bool {
         _ => return false,
     };
     aggregate.replace_container_contents(&coerced)
+}
+
+/// What the elements of a chained store's root variable are.
+#[derive(Clone, Copy)]
+enum ElementHolder {
+    /// An `Array`'s or `Hash`'s: containers of their own.
+    Containers,
+    /// A `List`'s or `Map`'s: the values themselves, unless one was bound.
+    BareValues,
+    /// A `Bag`'s, `Mix`'s or `Set`'s weights.
+    Weights,
+}
+
+impl ElementHolder {
+    // Cost: O(1).
+    fn of(root: &Value) -> Self {
+        use crate::value::ArrayKind;
+        root.with_deref(|root| match root.view() {
+            ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList) => Self::BareValues,
+            ValueView::Hash(_) if root.is_immutable_map() => Self::BareValues,
+            ValueView::Bag(..) | ValueView::Mix(..) | ValueView::Set(..) => Self::Weights,
+            _ => Self::Containers,
+        })
+    }
 }
 
 /// What a positional store at `key` into `slot`, an element holding a

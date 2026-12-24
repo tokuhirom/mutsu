@@ -1250,31 +1250,8 @@ impl Compiler {
                     }
                     _ => type_constraint.clone(),
                 };
-                // A `::T` type-capture constraint (`my ::a $a`) introduces a
-                // fresh type variable rather than naming an existing type. Outside
-                // a signature nothing binds the capture, and rakudo types the
-                // variable `NQPMu` (no Mu methods, so `say $x` dies with
-                // X::Method::NotFound, and any assignment fails the type check).
-                // The variable keeps the constraint, not a resolution of `::a` as
-                // a real type (which would die "Type '::a' is not declared").
-                // TODO: bind the capture name (`a`) as a type alias for the
-                // declared/inferred type so `::a` is usable as a type later.
                 let owned_type_constraint = match owned_type_constraint {
-                    // `::?CLASS` is the compile-time pseudo type of the
-                    // enclosing class, not a capture: constrain to that class
-                    // (keeping a `:U`/`:D`/`:_` smiley).
-                    // TODO: a method body does not know its class here (and a
-                    // role body's consuming class is dynamic), so the class
-                    // check is dropped to `Mu` + the smiley; the correct
-                    // approach resolves `::?CLASS` at run time.
-                    Some(tc) if tc == "::?CLASS" || tc.starts_with("::?CLASS:") => {
-                        let smiley = &tc["::?CLASS".len()..];
-                        match self.static_class.as_deref() {
-                            Some(class) => Some(format!("{class}{smiley}")),
-                            None => Some(format!("Mu{smiley}")),
-                        }
-                    }
-                    Some(tc) if tc.starts_with("::") => Some("NQPMu".to_string()),
+                    Some(tc) if tc.starts_with("::") => Some(self.captured_decl_type(&tc)),
                     // `my Mu $x := EXPR`: a `:=` declaration checks only the
                     // binding against its constraint, and every value binds to
                     // `Mu`. The declared type is unobservable after the bind --
@@ -1425,6 +1402,12 @@ impl Compiler {
                     if already_declared && is_default_init {
                         return;
                     }
+                }
+                // The BEGIN copy of a block's declaration binds the variable to
+                // its static cell: it is that scope's own `my` all the same, so
+                // a sub registered there captures it (#23430).
+                if marks.begin_static && !is_plain_my && !*is_state && !*is_our {
+                    self.my_vars_current_scope.insert(name.clone());
                 }
                 let is_dynamic = *is_dynamic || self.var_is_dynamic(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
@@ -2533,6 +2516,10 @@ impl Compiler {
                 );
                 let expr = cells.as_ref().unwrap_or(expr);
                 self.note_copied_list(name, matches!(op, AssignOp::Bind), expr);
+                if matches!(op, AssignOp::Assign) && self.compile_scope_name_store(name, expr) {
+                    self.code.emit(OpCode::Pop);
+                    return;
+                }
                 // `$OUTER::x := $y` / `$OUTER::x = v` stores to the binding
                 // `OUTER::` names (#10676, #10827): the plain `$x` when no
                 // scope in between shadows it, else the key that binding's
@@ -2586,32 +2573,26 @@ impl Compiler {
                         }
                     }
                 }
-                // Handle $CALLER::varname = expr or $CALLER::varname := expr
-                if let Some((bare_name, depth)) = Self::parse_caller_prefix(name) {
-                    if matches!(op, AssignOp::Bind) {
-                        // For := (bind), if the RHS is a variable, set up an alias
-                        if let Expr::Var(rhs_name) = expr {
-                            let target_idx = self.code.add_constant(Value::str(bare_name));
-                            let source_idx = self.code.add_constant(Value::str(rhs_name.clone()));
-                            self.code.emit(OpCode::BindCallerVar {
-                                target_idx,
-                                source_idx,
-                                depth: depth as u32,
-                            });
-                        } else {
-                            self.compile_expr(expr);
-                            let name_idx = self.code.add_constant(Value::str(bare_name));
-                            self.code.emit(OpCode::SetCallerVar {
-                                name_idx,
-                                depth: depth as u32,
-                            });
-                        }
+                // Handle $CALLER::varname := expr
+                if matches!(op, AssignOp::Bind)
+                    && let Some((bare_name, depth)) = Self::parse_caller_prefix(name)
+                {
+                    // For := (bind), if the RHS is a variable, set up an alias
+                    if let Expr::Var(rhs_name) = expr {
+                        let target_idx = self.code.add_constant(Value::str(bare_name));
+                        let source_idx = self.code.add_constant(Value::str(rhs_name.clone()));
+                        self.code.emit(OpCode::BindCallerVar {
+                            target_idx,
+                            source_idx,
+                            depth: depth as u32,
+                        });
                     } else {
                         self.compile_expr(expr);
                         let name_idx = self.code.add_constant(Value::str(bare_name));
                         self.code.emit(OpCode::SetCallerVar {
                             name_idx,
                             depth: depth as u32,
+                            callers: false,
                         });
                     }
                     return;
@@ -5797,7 +5778,7 @@ impl Compiler {
                 self.compile_block_inline(body);
             }
             s if self.compile_type_decl_value(s) => {}
-            crate::ast::sequence!(body) => {
+            crate::ast::sequence!(_) => {
                 // A parser wrapper (e.g. a tail `my $*x := ...` bind used as
                 // the last statement of a phaser-carrying block or a `let`
                 // block), not a real lexical scope -- see
@@ -5806,13 +5787,27 @@ impl Compiler {
                 // `Stmt::Block`'s own compile arm) do not push their own
                 // dynamic-var scope, so this statement shares the enclosing
                 // block's scope and must stay transparent to it.
-                self.compile_synthetic_block_inline(body);
+                self.compile_sequence_value(stmt);
+            }
+            // A sigilless term or a constant is read back by its term name.
+            Stmt::VarDecl { name, marks, .. } if marks.term != TermMark::No => {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::BareWord(name.clone()));
             }
             Stmt::VarDecl { name, .. } => {
                 let var_name = name.clone();
                 self.compile_stmt(stmt);
                 let slot = self.alloc_local(&var_name);
                 self.code.emit(OpCode::GetLocal(slot));
+            }
+            Stmt::SubDecl { name, .. }
+            | Stmt::ProtoDecl {
+                name,
+                is_method: false,
+                ..
+            } => {
+                self.compile_stmt(stmt);
+                self.compile_expr(&Expr::CodeVar(name.resolve()));
             }
             // `sub f { let $x = 42 }` yields 42, exactly like the bare
             // assignment arm below: the save is bookkeeping, the value is the

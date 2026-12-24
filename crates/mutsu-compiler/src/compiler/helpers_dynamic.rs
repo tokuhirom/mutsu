@@ -349,6 +349,35 @@ impl Compiler {
         self.compile_block_inline(inner);
     }
 
+    /// The value of a statement sequence that ends its block: the list of the
+    /// variables for a grouped or comma-separated declaration
+    /// (`sub f { my ($x, $y) }` answers `(Any, Any)`), the value of the last
+    /// statement for every other sequence.
+    // Cost: O(n), n = size of `stmt`.
+    pub(super) fn compile_sequence_value(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::GroupDecl(decls) => self.compile_declared_list(decls),
+            crate::ast::sequence!(inner) => self.compile_synthetic_block_inline(inner),
+            _ => unreachable!("only called for a statement sequence"),
+        }
+    }
+
+    /// Runs the declarations `decls` in the enclosing scope and leaves the list
+    /// of their variables.
+    // Cost: O(n), n = size of `decls`.
+    pub(super) fn compile_declared_list(&mut self, decls: &[Stmt]) {
+        let mut values = Vec::with_capacity(decls.len());
+        for stmt in decls {
+            let Stmt::VarDecl { name, .. } = stmt else {
+                // The expansion's source-form record emits nothing.
+                continue;
+            };
+            self.compile_stmt(stmt);
+            values.push(crate::ast::signature_decl::declared_var_read(name));
+        }
+        self.compile_expr(&Expr::ArrayLiteral(values));
+    }
+
     /// Check a dynamic-variable declaration (`my $*x` / `my $*x := ...`) for the
     /// two compile-time errors that apply to it -- X::Dynamic::Package (a
     /// package-like name) and X::Dynamic::Postdeclaration (the SAME name was

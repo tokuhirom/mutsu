@@ -499,33 +499,65 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
 
 /// Whether `decl`, a package of a block or a routine, may reach a name of a
 /// scope around it that the parse does not resolve as the unit will: a
-/// parent a block's `use` imports when the block runs (ADR-8751), or a
-/// constant, sigilless term or operator routine of the scope, which a
+/// parent or an attribute's type a block's `use` imports when the block runs
+/// (ADR-8751), or a constant, sigilless term or operator routine of the scope, which a
 /// method the parse compiled would not see.
 // TODO: compose these too once a parse-time compose sees the scope's
 // constants, terms and operators.
-// Cost: O(p * n), p = the declaration's parents, n = names the open nested
-// scopes bind.
+// Cost: O(s + t * n), s = size of the declaration, t = the types it names, n =
+// names the open nested scopes bind.
 pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
     if super::in_nested_scope()
         && (super::nested_scope_binds_terms() || super::nested_scope_declares_operator())
     {
         return true;
     }
-    let Stmt::ClassDecl { parents, .. } = decl else {
-        return false;
-    };
-    if !super::in_nested_scope() {
+    if !super::in_nested_scope() || !matches!(decl, Stmt::ClassDecl { .. }) {
         return false;
     }
-    // A parent that is a lexical class of a scope around it the parse
-    // composed resolves as the unit will: the compose binds its name to the
-    // class's declaration-site key (`compose_parse_time_package`).
+    // A type that is a lexical class of a scope around it the parse composed
+    // resolves as the unit will: the compose binds its name to the class's
+    // declaration-site key (`compose_parse_time_package`).
     let composed = super::begin_scope_vars::scope_lexical_types();
-    parents.iter().any(|parent| {
-        super::begin_scope_vars::scope_binds_name(parent)
-            && !composed.iter().any(|(name, _)| name == parent)
+    composed_type_names(decl).iter().any(|named| {
+        super::begin_scope_vars::scope_binds_name(named)
+            && !composed.iter().any(|(name, _)| name == named)
     })
+}
+
+/// The names composing the class `decl` resolves in the scope around it: its
+/// parents and the names in the types of its attributes (`has Inner @.x`,
+/// `has Array[Inner] $.x`, #23427).
+// Cost: O(n), n = size of the declaration.
+pub fn composed_type_names(decl: &Stmt) -> Vec<String> {
+    use crate::ast_visit::{Visit, walk_stmt};
+    struct AttributeTypes(Vec<String>);
+    impl<'ast> Visit<'ast> for AttributeTypes {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::HasDecl {
+                type_constraint,
+                hash_key_type,
+                ..
+            } = stmt
+            {
+                for spelled in type_constraint.iter().chain(hash_key_type) {
+                    self.0.extend(
+                        spelled
+                            .split(['[', ']', '(', ')', '{', '}', ',', ' ', ':'])
+                            .filter(|name| !name.is_empty())
+                            .map(str::to_string),
+                    );
+                }
+            }
+            walk_stmt(self, stmt);
+        }
+    }
+    let Stmt::ClassDecl { parents, .. } = decl else {
+        return Vec::new();
+    };
+    let mut names = AttributeTypes(parents.clone());
+    names.visit_stmt(decl);
+    names.0
 }
 
 /// Whether `stmt` is a plain `our sub` a package's parse-time compose may

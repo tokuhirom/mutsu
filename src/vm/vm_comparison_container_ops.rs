@@ -80,8 +80,9 @@ impl Interpreter {
         // Both names hold the SAME shared cell in their own local slots (two
         // light-bound `is rw` or sigilless parameters given one variable):
         // one container, though the light binders record no by-name alias for
-        // the root comparison below to find. Distinct cells may still be one
-        // container (a `:=` binding cell over another), so only the positive
+        // the root comparison below to find. A binding cell (a variable a
+        // closure can rebind) stands for the container it is bound to.
+        // Distinct cells may still be one container, so only the positive
         // answer is decided here.
         // A free variable (no local slot) is its captured cell in the env: an
         // `is rw` parameter bound to the caller's own cell is that container.
@@ -100,7 +101,7 @@ impl Interpreter {
             slot_cell(left_name, left_slot),
             slot_cell(right_name, right_slot),
         ) && let (ValueView::ContainerRef(x), ValueView::ContainerRef(y)) = (a.view(), b.view())
-            && crate::gc::Gc::ptr_eq(&x, &y)
+            && crate::gc::Gc::ptr_eq(&Self::value_cell_of(&x), &Self::value_cell_of(&y))
         {
             self.stack.push(Value::TRUE);
             return;

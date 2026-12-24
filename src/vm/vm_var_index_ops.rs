@@ -136,6 +136,9 @@ impl Interpreter {
         &mut self,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let index = self.stack.pop().unwrap();
         let target = self.stack.pop().unwrap();
 
@@ -4027,7 +4030,9 @@ impl Interpreter {
             // parametric throws X::NotParametric. Roles (handled above), built-in
             // container types, and subclasses of them DO accept `[T]`.
             (ValueView::Package(name), _) if self.is_non_parametric_type(name.as_str()) => {
-                return Err(crate::vm::vm_type_subscript::not_parametric_error(name));
+                return Err(crate::runtime::runtime_class_query::not_parametric_error(
+                    name,
+                ));
             }
             // Type parameterization: e.g. Array[Int] or Hash[Int,Str]
             (ValueView::Package(name), _) => {
@@ -4312,7 +4317,7 @@ fn inclusive_range_window(
 /// The `.Int` of a numified subscript: an integer passes through exactly (so
 /// a big index keeps its value), anything else truncates toward zero the way
 /// `Int()` does — `@a["1.9"]` is `@a[1]`.
-fn numeric_index_to_int(n: &Value) -> i64 {
+pub(super) fn numeric_index_to_int(n: &Value) -> i64 {
     match n.view() {
         ValueView::Int(i) => i,
         _ => n.to_f64().trunc() as i64,

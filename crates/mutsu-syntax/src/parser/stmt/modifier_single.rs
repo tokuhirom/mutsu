@@ -42,7 +42,7 @@ pub(super) fn parse_single_modifier<'a>(
         PError {
             messages: merge_expected_messages(expected, &err.messages),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         }
     })?;
     if matches!(kind, ModifierKind::If | ModifierKind::Unless) {

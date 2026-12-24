@@ -249,7 +249,7 @@ pub fn structural_comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?
     } else {
         junctive_expr_mode(r, mode)?

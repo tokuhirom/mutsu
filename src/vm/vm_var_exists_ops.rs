@@ -88,7 +88,30 @@ impl Interpreter {
             && kind == SubscriptKind::Positional
             && let Some(index) = self.stack.last_mut()
         {
-            *index = crate::vm::vm_positional_index_key::positional_index_as_int(index.clone());
+            *index = crate::vm::vm_positional_index_key::positional_index_as_int(
+                crate::vm::vm_positional_index_key::positional_store_index(index.clone())?,
+            );
+        }
+
+        // Of those forms, a single index is looked up as its `Int` too, and
+        // reported as it was written.
+        let mut written_index = None;
+        if !is_zen
+            && adverb_bits != 0
+            && kind == SubscriptKind::Positional
+            && self.stack.len() >= 2
+            && matches!(
+                self.stack[self.stack.len() - 2].view(),
+                ValueView::Array(..) | ValueView::Seq(_)
+            )
+            && let Some(index) = self.stack.last_mut()
+        {
+            let int = crate::vm::vm_positional_index_key::positional_index_as_int(
+                crate::vm::vm_positional_index_key::positional_store_index(index.clone())?,
+            );
+            if matches!(int.view(), ValueView::Int(_)) {
+                written_index = Some(std::mem::replace(index, int));
+            }
         }
 
         // Check for invalid adverb combos — die at runtime
@@ -924,7 +947,7 @@ impl Interpreter {
             let i = indices[0];
             let exists = slot_present_at(i);
             let result_bool = exists ^ effective_negated;
-            let key = Value::int(i);
+            let key = written_index.unwrap_or_else(|| Value::int(i));
             let result = match adverb_bits {
                 0 | 5 => Value::truth(result_bool),
                 // :kv — return (index, bool) if exists, else ()

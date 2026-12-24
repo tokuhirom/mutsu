@@ -543,24 +543,7 @@ impl Interpreter {
             self.write_caller_topic(value);
             return Ok(());
         }
-        let idx = stack_len - depth;
-        self.callframe_stack[idx].env.insert(name.to_string(), value.clone());
-        // Also update current env if the variable exists there
-        if self.env.contains_key(name) {
-            self.env.insert(name.to_string(), value);
-        }
-        // Single-store coherence: this write targets a *caller frame's* lexical by
-        // name (`callframe(d).my.<$x> = v` / `$CALLER::x = v`). `pop_caller_env_
-        // with_writeback` propagates it into the restored caller env on return, but
-        // the caller's local *slot* is not refreshed when blanket reconcile is off,
-        // so the caller reads the stale slot. Record the bare name so the call site
-        // drains `env[name]` into that slot. Uses the caller-var list (retain-on-
-        // miss) rather than the rw list, so an intervening deeper call the writer
-        // makes before returning does not consume it one frame too soon. No-op when
-        // no such slot exists; the default build's blanket reconcile makes it
-        // redundant = byte-identical.
-        self.record_caller_var_writeback(name);
-        Ok(())
+        self.store_caller_frame_var(stack_len - depth, name, value)
     }
 
     /// `CALLER::LEXICAL::<$x> = v`: [`Self::set_caller_var`] without the
@@ -597,7 +580,7 @@ impl Interpreter {
     /// updates the caller's authoritative local slot once when this frame
     /// returns.
     // Cost: O(1).
-    fn write_caller_topic(&mut self, value: Value) {
+    pub(super) fn write_caller_topic(&mut self, value: Value) {
         if let Some(frame) = self.call_frames.last_mut() {
             if let Some(ValueView::ContainerRef(cell)) =
                 frame.saved_env.get("_").map(Value::view)

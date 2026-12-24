@@ -191,6 +191,9 @@ impl crate::runtime::type_state::TypeState {
                 }
                 RuntimeError::typed("X::Undeclared", attrs)
             }
+            UndeclaredType::NotParametric(name) => {
+                super::runtime_class_query::not_parametric_error(crate::symbol::Symbol::intern(&name))
+            }
             UndeclaredType::HashKey(name) => {
                 let shape = "Invalid hash shape; type expected";
                 let undeclared = super::undeclared_routines::undeclared_routines_report(vec![

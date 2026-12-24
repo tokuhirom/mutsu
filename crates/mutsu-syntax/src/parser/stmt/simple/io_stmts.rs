@@ -324,7 +324,7 @@ fn parse_io_colon_invocant_stmt<'a>(input: &'a str, method_name: &str) -> PResul
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let mut args = vec![first_arg];
         rest = first_rest;

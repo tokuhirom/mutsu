@@ -678,6 +678,17 @@ impl Interpreter {
         if let ValueView::Array(items, ..) = target.view()
             && !assoc_on_non_associative
         {
+            // An index addresses the element its `Int` names. A single
+            // subscript is reported as it was written (`@a[1.5]:kv` is
+            // `(1.5, 2)`), one of a slice as that `Int`.
+            let written = match args[1].view() {
+                // Already an `Int` in `index`.
+                ValueView::Str(_) => Some(args[1].clone()),
+                _ => indices.first().cloned(),
+            };
+            for idx in indices.iter_mut() {
+                *idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx.clone());
+            }
             // The whole `ArrayData` is snapshotted, not just its elements: the
             // hole predicate needs the embedded `initialized` set (which indices
             // were explicitly assigned) *and* the element type (which type object
@@ -799,6 +810,7 @@ impl Interpreter {
                 {
                     value = cell;
                 }
+                let key = written.unwrap_or(key);
                 return Ok(match kind {
                     "kv" => Value::array(vec![key, value]),
                     "p" => Value::value_pair(key, value),

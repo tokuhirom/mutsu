@@ -4460,6 +4460,9 @@ impl Interpreter {
                 let entry = self.stack.iter_mut().nth_back(*n as usize - 1);
                 if let (Some(value), Some(entry)) = (value, entry)
                     && !entry.is_container_ref()
+                    // An element its first write creates is a container too.
+                    && !entry.is_hash_entry_ref_value()
+                    && !entry.is_proxy_value()
                 {
                     *entry = value;
                 }
@@ -8204,10 +8207,18 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::SetCallerVar { name_idx, depth } => {
+            OpCode::SetCallerVar {
+                name_idx,
+                depth,
+                callers,
+            } => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                loan_env!(self, set_caller_var(name, *depth as usize, val))?;
+                if *callers {
+                    loan_env!(self, set_callers_var(name, *depth as usize, val))?;
+                } else {
+                    loan_env!(self, set_caller_var(name, *depth as usize, val))?;
+                }
                 *ip += 1;
             }
             // Cost: O(1).

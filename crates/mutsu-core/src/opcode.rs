@@ -5833,7 +5833,13 @@ pub enum OpCode {
     },
 
     /// Set a variable in the caller's scope ($CALLER::varname = value).
-    SetCallerVar { name_idx: u32, depth: u32 },
+    /// `callers`: the `CALLERS::` store, which takes any lexical the frame at
+    /// `depth` sees and a `*` name of any caller.
+    SetCallerVar {
+        name_idx: u32,
+        depth: u32,
+        callers: bool,
+    },
 
     /// Bind a variable in the caller's scope to a local variable ($CALLER::target := $source).
     /// This creates an alias so that changes to source are reflected in target.
@@ -12693,7 +12699,12 @@ impl CompiledCode {
                 // spelling: no routine has to mirror its parameters for it,
                 // because `push_caller_env` copies the light caller's
                 // slot-only parameters into the entry it pushes (#14337).
-                OpCode::GetCallerVar { depth: 1, .. } => {
+                OpCode::GetCallerVar { depth: 1, .. }
+                | OpCode::SetCallerVar {
+                    depth: 1,
+                    callers: false,
+                    ..
+                } => {
                     op_reads_caller = true;
                     true
                 }
@@ -12702,7 +12713,8 @@ impl CompiledCode {
                     depth: 1,
                     cascade: false,
                     ..
-                } => {
+                }
+                | OpCode::SetCallerVar { depth: 1, .. } => {
                     op_reads_caller = true;
                     deep_caller_read = true;
                     true
@@ -12714,7 +12726,9 @@ impl CompiledCode {
                 // `CALLER_FRAME_READ_SEEN`), or the depth counts the wrong
                 // frame (#20517). It still latches the process-global flag
                 // below, as every deeper reader did before.
-                OpCode::GetCallerVar { depth, .. } | OpCode::GetCallersVar { depth, .. }
+                OpCode::GetCallerVar { depth, .. }
+                | OpCode::GetCallersVar { depth, .. }
+                | OpCode::SetCallerVar { depth, .. }
                     if *depth >= 2 && *depth != CLIENT_CALLER_DEPTH =>
                 {
                     deep_caller_read = true;

@@ -112,7 +112,7 @@ fn parse_stmt_call_args_inner(
         let (r, first_arg) = parse_single_call_arg(r).map_err(|err| PError {
             messages: merge_expected_messages("expected first call argument", &err.messages),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         // Check for invocant colon: foo($obj:) or foo($obj: $a, $b)
         {
@@ -141,7 +141,7 @@ fn parse_stmt_call_args_inner(
                         &err.messages,
                     ),
                     remaining_len: err.remaining_len.or(Some(after_ws.len())),
-                    exception: None,
+                    exception: err.exception,
                 })?;
                 args.extend(more);
                 let (r2, _) = ws(r2)?;
@@ -166,7 +166,7 @@ fn parse_stmt_call_args_inner(
                                 &err.messages,
                             ),
                             remaining_len: err.remaining_len.or(Some(r2.len())),
-                            exception: None,
+                            exception: err.exception,
                         })?;
                         args.extend(more);
                         return Ok((r2, args));
@@ -200,7 +200,7 @@ fn parse_stmt_call_args_inner(
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             args.push(arg);
             r = r2;
@@ -275,7 +275,7 @@ fn parse_remaining_call_args_inner(input: &str) -> PResult<'_, Vec<CallArg>> {
     let (mut rest, first) = parse_single_call_arg_listop(input).map_err(|err| PError {
         messages: merge_expected_messages("expected first call argument", &err.messages),
         remaining_len: err.remaining_len.or(Some(input.len())),
-        exception: None,
+        exception: err.exception,
     })?;
     let (rest_ws, _) = ws(rest)?;
     if rest_ws.starts_with(':') && !rest_ws.starts_with("::") {
@@ -327,7 +327,7 @@ fn parse_remaining_call_args_inner(input: &str) -> PResult<'_, Vec<CallArg>> {
         let (r, arg) = parse_single_call_arg_listop(r).map_err(|err| PError {
             messages: merge_expected_messages("expected call argument after ','", &err.messages),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         args.push(arg);
         rest = r;
@@ -476,7 +476,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                             &err.messages,
                         ),
                         remaining_len: err.remaining_len.or(Some(r.len())),
-                        exception: None,
+                        exception: err.exception,
                     })?;
                     let (r, _) = ws(r)?;
                     // Check for comma — makes a list: :name(a, b) or :name(a,)
@@ -496,7 +496,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                                     &err.messages,
                                 ),
                                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                                exception: None,
+                                exception: err.exception,
                             })?;
                             let (r2, _) = ws(r2)?;
                             items.push(next);
@@ -541,7 +541,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                                 &err.messages,
                             ),
                             remaining_len: err.remaining_len.or(Some(r.len())),
-                            exception: None,
+                            exception: err.exception,
                         })?;
                         items.push(first);
                         let mut r = r2;
@@ -577,7 +577,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                                     &err.messages,
                                 ),
                                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                                exception: None,
+                                exception: err.exception,
                             })?;
                             items.push(next);
                             r = r2;
@@ -713,7 +713,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             return Ok((
                 r2,
@@ -797,7 +797,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
     let (rest, expr) = parsed_expr.map_err(|err| PError {
         messages: merge_expected_messages("expected positional argument expression", &err.messages),
         remaining_len: err.remaining_len.or(Some(input.len())),
-        exception: None,
+        exception: err.exception,
     })?;
     // Handle compound assignment on non-variable expressions in argument position
     // (e.g., `* *= 2` creates WhateverCode that mutates via compound assign).
@@ -810,7 +810,7 @@ fn parse_single_call_arg_mode(input: &str, listop: bool) -> PResult<'_, CallArg>
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let mut compound_expr = Expr::Binary {
             left: Box::new(expr),

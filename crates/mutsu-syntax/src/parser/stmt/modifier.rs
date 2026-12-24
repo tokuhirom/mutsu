@@ -236,6 +236,13 @@ fn parse_statement_modifier_inner(input: &str, stmt: Stmt) -> PResult<'_, Stmt> 
     let rest = if let Some(after_comma) = rest.strip_prefix(',') {
         let (after_ws, _) = ws(after_comma)?;
         if is_stmt_modifier_after_trailing_comma(after_ws) {
+            // `my $x, if 1` is the list `(my $x,)`, which the expression parser
+            // reads.
+            if super::decl::is_bare_declaration(&stmt) {
+                return Err(PError::expected(
+                    "statement (a list requires expression context)",
+                ));
+            }
             after_ws
         } else {
             rest

@@ -1203,6 +1203,7 @@ mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
 mod proto_decl;
+mod pseudo_stash_store;
 mod require_stubs;
 mod static_info;
 mod static_outer;
@@ -6548,7 +6549,7 @@ impl Compiler {
                                 // mainline is still visible to the wrapped
                                 // declaration's own X::Dynamic::Postdeclaration
                                 // check.
-                                self.compile_synthetic_block_inline(body);
+                                self.compile_sequence_value(stmt);
                             }
                             self.emit_unit_tail_result();
                             continue;

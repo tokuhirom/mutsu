@@ -1710,12 +1710,18 @@ impl Compiler {
             } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))
             {
                 // undefine %hash<key> or undefine @arr[idx] -> target[index] = Nil
-                if let Expr::Index { target, index, .. } = &args[0] {
+                if let Expr::Index {
+                    target,
+                    index,
+                    is_positional,
+                    ..
+                } = &args[0]
+                {
                     let assign_expr = Expr::IndexAssign {
                         target: target.clone(),
                         index: index.clone(),
                         value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
-                        is_positional: true,
+                        is_positional: *is_positional,
                         spelling: Default::default(),
                     };
                     self.compile_expr(&assign_expr);
@@ -2162,11 +2168,16 @@ impl Compiler {
                         op: AssignOp::Assign,
                         target_is_sigilless: false,
                     }),
-                    Expr::Index { target, index, .. } => Some(Stmt::Expr(Expr::IndexAssign {
+                    Expr::Index {
+                        target,
+                        index,
+                        is_positional,
+                        ..
+                    } => Some(Stmt::Expr(Expr::IndexAssign {
                         target: target.clone(),
                         index: index.clone(),
                         value: Box::new(args[2].clone()),
-                        is_positional: true,
+                        is_positional: *is_positional,
                         spelling: Default::default(),
                     })),
                     _ => None,

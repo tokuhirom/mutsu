@@ -1,6 +1,29 @@
 use super::*;
 
 impl Compiler {
+    /// The type a variable declared with a `::NAME` type (`tc`) gets.
+    ///
+    /// `::?CLASS` is the enclosing class, with its `:U`/`:D`/`:_` smiley. Any
+    /// other `::T` (`my ::a $a`) names no existing type. Outside a signature
+    /// nothing binds the capture, and rakudo types the variable `NQPMu` (no Mu
+    /// methods, so `say $x` dies with X::Method::NotFound, and any assignment
+    /// fails the type check).
+    // TODO: bind the capture name (`a`) as a type alias for the
+    // declared/inferred type so `::a` is usable as a type later.
+    // TODO: a method body does not know its class here (and a role body's
+    // consuming class is dynamic), so the class check is dropped to `Mu` + the
+    // smiley; the correct approach resolves `::?CLASS` at run time.
+    // Cost: O(n), n = the length of `tc`.
+    pub(super) fn captured_decl_type(&self, tc: &str) -> String {
+        match tc.strip_prefix("::?CLASS") {
+            Some(smiley) if smiley.is_empty() || smiley.starts_with(':') => {
+                let class = self.static_class.as_deref().unwrap_or("Mu");
+                format!("{class}{smiley}")
+            }
+            _ => "NQPMu".to_string(),
+        }
+    }
+
     /// Whether a `with` condition is a value expression rather than a
     /// location: anything but a variable, an element, a declaration or an
     /// assignment. Its topic is read-only, as rakudo binds the value (#20087).
@@ -394,6 +417,11 @@ impl Compiler {
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
                 let named_coercion = Self::named_coercion_constraint(type_constraint);
                 let type_constraint = named_coercion.as_ref().unwrap_or(type_constraint);
+                let captured_type = type_constraint
+                    .as_deref()
+                    .filter(|tc| tc.starts_with("::"))
+                    .map(|tc| Some(self.captured_decl_type(tc)));
+                let type_constraint = captured_type.as_ref().unwrap_or(type_constraint);
                 // Record this inline declaration (`(my $x = ...)`, `(state $a)`)
                 // for an enclosing scope-isolating do-block.
                 self.record_block_decl(name);
@@ -623,7 +651,17 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
                     }
-                    self.compile_expr(expr);
+                    // An untyped scalar starts out as the `Any` type object.
+                    let starts_as_any = !*has_initializer
+                        && type_constraint.is_none()
+                        && !name.starts_with(['@', '%', '&'])
+                        && Self::is_synthesized_decl_default(expr)
+                        && default_trait_expr.is_none();
+                    if starts_as_any {
+                        self.compile_expr(&Self::any_type_object_expr());
+                    } else {
+                        self.compile_expr(expr);
+                    }
                     let slot = decl_slot.unwrap_or_else(|| self.alloc_local(name));
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
@@ -1574,22 +1612,7 @@ impl Compiler {
             // It is scopeless: the declarations remain visible in the
             // surrounding lexical scope.
             stmt if let Some(inner) = crate::ast::signature_decl::declared_one_by_one(stmt) => {
-                let mut values = Vec::with_capacity(inner.len());
-                for stmt in inner {
-                    let Stmt::VarDecl { name, .. } = stmt else {
-                        // The expansion's source-form record emits nothing.
-                        continue;
-                    };
-                    self.compile_stmt(stmt);
-                    values.push(if let Some(name) = name.strip_prefix('@') {
-                        Expr::ArrayVar(name.to_string())
-                    } else if let Some(name) = name.strip_prefix('%') {
-                        Expr::HashVar(name.to_string())
-                    } else {
-                        Expr::Var(name.clone())
-                    });
-                }
-                self.compile_expr(&Expr::ArrayLiteral(values));
+                self.compile_declared_list(inner);
             }
             // The other sequences: the typed bind groups took their arms above.
             Stmt::SyntheticBlock(inner)
