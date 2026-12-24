@@ -1026,7 +1026,7 @@ impl Value {
             } if is_stash_class_name(class_name.as_str()) => attributes
                 .as_map()
                 .get(crate::sym!("name"))
-                .map(|v: &Value| v.to_string_value())
+                .map(|v: &Value| user_facing_type_name(&v.to_string_value()).into_owned())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
                 if attributes.contains_key("year")
