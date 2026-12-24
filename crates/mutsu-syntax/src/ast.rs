@@ -353,7 +353,9 @@ pub struct ParamDef {
     pub does_target: bool,
     /// True for a plain `*@x` whose routine body may write an element of
     /// `@x`, or hand out an element's container, other than through a use
-    /// that only reads it (#23118); derived by
+    /// that only reads it (#23118), and for a plain positional `@x` or `$x`
+    /// whose elements the body writes
+    /// ([`ParamDef::takes_element_containers`]); derived by
     /// `slurpy_elems::mark_exposed_slurpies`, not written.
     #[serde(default)]
     pub elems_exposed: bool,
@@ -825,6 +827,14 @@ impl ParamDef {
                 && !self.is_invocant
                 && self.sub_signature.is_none())
             || self.is_plain_capture()
+    }
+
+    /// Whether the body writes elements of this plain positional parameter,
+    /// so that a slice passed to it (`f(@a[1..*])`) must hold the containers
+    /// of the caller's elements.
+    // Cost: O(1).
+    pub fn takes_element_containers(&self) -> bool {
+        self.elems_exposed && !self.slurpy
     }
 
     /// A positional `$x` or `$x is copy`, which binds the argument's value and
@@ -4119,6 +4129,7 @@ pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
 pub mod does_target;
+pub(crate) mod element_writes;
 pub mod dotty_assign;
 pub mod first_tail;
 pub mod flip_flop;

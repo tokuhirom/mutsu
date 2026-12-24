@@ -11,6 +11,7 @@
 //! `.AST` and `EVAL($ast)` do not come through here: they render and read the
 //! nodes themselves (`view`, `lower`).
 
+use crate::ast::element_writes::mark_written_elements;
 use crate::scope::NameScope;
 use std::cell::Cell;
 
@@ -565,6 +566,12 @@ impl VisitMut for Finalize<'_> {
             _ => {}
         }
         crate::ast_visit::walk_expr_mut(self, expr);
+        if let Expr::AnonSubParams {
+            param_defs, body, ..
+        } = expr
+        {
+            mark_written_elements(param_defs, body);
+        }
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
@@ -618,6 +625,15 @@ impl VisitMut for Finalize<'_> {
             crate::ast_visit::walk_stmt_mut(self, inner);
         }
         crate::ast_visit::walk_stmt_mut(self, stmt);
+        if let Stmt::SubDecl {
+            param_defs, body, ..
+        }
+        | Stmt::MethodDecl {
+            param_defs, body, ..
+        } = stmt
+        {
+            mark_written_elements(param_defs, body);
+        }
         // The traits a package was written with (`is T`, `does R`) are the
         // package's own fields; only a routine keeps them in its body.
         if let Stmt::ClassDecl { body, .. }

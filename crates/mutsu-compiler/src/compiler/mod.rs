@@ -5115,27 +5115,42 @@ impl Compiler {
     /// native one, not native containers, and `floor`/`ceiling`/`ceil`'s
     /// `literal_native_args_mask` special case (#9012) needs exactly that
     /// distinction.
+    ///
+    /// An assignment or a step is its variable, and so is a declaration:
+    /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
+    // Cost: O(1).
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
-        if let Expr::DoStmt(stmt) = arg
-            && let Stmt::VarDecl {
-                anonymous: true,
-                name,
-                type_constraint: Some(type_constraint),
+        let native = |name: &str, type_constraint: &str| {
+            !name.starts_with(['@', '%', '&'])
+                && crate::native_types::is_native_array_element_type(type_constraint)
+        };
+        let variable = match Self::peel_assign_parens(arg) {
+            Expr::DoStmt(stmt) => {
+                return matches!(stmt.as_ref(), Stmt::VarDecl {
+                    name,
+                    type_constraint: Some(type_constraint),
+                    ..
+                } if native(name, type_constraint));
+            }
+            Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
+            Expr::CompoundAssign { target, .. }
+            | Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr: target,
+            }
+            | Expr::Unary {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr: target,
                 ..
-            } = stmt.as_ref()
-            && !name.starts_with(['@', '%', '&'])
-            && crate::native_types::is_native_array_element_type(type_constraint)
-        {
-            return true;
-        }
-        if let Expr::Var(name) = arg
-            && self.local_types.get(name).is_some_and(|type_constraint| {
-                crate::native_types::is_native_array_element_type(type_constraint)
-            })
-        {
-            return true;
-        }
-        false
+            } => match target.as_ref() {
+                Expr::Var(name) => name,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.local_types
+            .get(variable)
+            .is_some_and(|type_constraint| native(variable, type_constraint))
     }
 
     /// One position's test for `literal_native_args_mask`. An anonymous native

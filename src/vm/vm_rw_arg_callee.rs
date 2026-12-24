@@ -210,6 +210,26 @@ impl Interpreter {
         self.rw_arg_callee_takes_container(code, &deeper)
     }
 
+    /// [`Self::index_arg_callee_binds_container`] for a slice argument
+    /// (`f(@a[1..*])`) of a callee that does not bind it raw: whether its
+    /// parameter there writes the elements.
+    // Cost: as `rw_arg_callee_binds_container`.
+    pub(super) fn index_arg_callee_writes_elements(
+        &mut self,
+        code: &CompiledCode,
+        mark: &crate::opcode::IndexArgRefMark,
+    ) -> bool {
+        if mark.mark.positional >= crate::opcode::RWARG_SLICE {
+            return false;
+        }
+        let deeper = crate::opcode::RwArgCalleeMark {
+            positional: mark.mark.positional + crate::opcode::RWARG_SLICE,
+            stack_offset: mark.mark.stack_offset + 1,
+            callee: mark.mark.callee.clone(),
+        };
+        self.rw_arg_callee_binds_container(code, &deeper)
+    }
+
     /// Whether `mark`'s callee binds the argument, by its signature or as the
     /// topic of a bare block, to the caller's container.
     // Cost: as `rw_arg_callee_binds_container`.
