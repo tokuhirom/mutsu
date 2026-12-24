@@ -10,7 +10,7 @@
 //! runs them inside the BUILD phase, and `run_tweak_phase` leaves them out.
 
 use super::attr_build_defaults::StagedUpTo;
-use super::ctor_phase_plan::ConstructionPhase;
+use super::ctor_phase_plan::{ConstructionPhase, PhaseResult};
 use super::*;
 
 /// A TWEAK step of an ancestor that runs inside the BUILD phase.
@@ -99,14 +99,13 @@ impl Interpreter {
     /// result is that of `run_construction_phase_steps`: `Ok(Err(failure))`
     /// for a `fail` the constructor returns.
     // Cost: the steps', plus O(t) for t early TWEAK steps.
-    #[allow(clippy::type_complexity)]
     pub(super) fn run_build_and_early_tweaks(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
         phase: ConstructionPhase,
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         let plan = self.native_ctor_plan(class_name);
         let mut built = 0;
         for (i, tweak) in plan.early_tweaks.iter().enumerate() {

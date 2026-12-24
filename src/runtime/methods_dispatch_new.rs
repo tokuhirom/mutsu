@@ -1,3 +1,4 @@
+use super::ctor_phase_plan::PhaseResult;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -1281,13 +1282,12 @@ impl Interpreter {
     /// the early TWEAK steps in between (`ctor_early_tweaks`). Unlike
     /// `run_build_phase`, a `fail` inside BUILD propagates as an error here; a
     /// `fail` inside an early TWEAK is `Ok(Err(failure))`.
-    #[allow(clippy::type_complexity)]
     fn run_bless_build_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         let phase = super::ctor_phase_plan::ConstructionPhase::BlessBuild;
         self.run_build_and_early_tweaks(class_name, inv, args, phase)
     }
@@ -1302,13 +1302,12 @@ impl Interpreter {
     /// ordering/dispatch instead of duplicating it (Track A ③ ctor: a class whose
     /// only non-simple feature is TWEAK is native-default constructible, then
     /// runs TWEAK here).
-    #[allow(clippy::type_complexity)]
     pub(crate) fn run_tweak_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         tweak_args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         // `fail` inside TWEAK yields a Failure `.new` returns, not an error
         // (Raku: the Failure only throws when the object is used).
         // The TWEAK steps that ran inside the BUILD phase are over.
@@ -1331,13 +1330,12 @@ impl Interpreter {
     /// success, `Ok(Err(failure))` when a BUILD failed (the caller returns that
     /// `Failure` value), or `Err(e)` for a real error. Extracted so the native
     /// default constructor can reuse it (Track A ③ ctor).
-    #[allow(clippy::type_complexity)]
     pub(crate) fn run_build_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         build_args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         // Historical asymmetry preserved: a role-submethod `fail` propagates as
         // an error, a class-step `fail` becomes the returned `Failure`.
         let phase = super::ctor_phase_plan::ConstructionPhase::Build;

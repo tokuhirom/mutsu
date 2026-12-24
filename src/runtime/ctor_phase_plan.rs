@@ -2,6 +2,10 @@ use super::attr_build_defaults::StagedUpTo;
 use super::*;
 use crate::value::AttrMap;
 
+/// What a construction phase answers: `Ok(Err(failure))` for a `fail` in a
+/// submethod that becomes the constructor's result, `Err` for an exception.
+pub(crate) type PhaseResult = Result<Result<(), Value>, RuntimeError>;
+
 /// Which construction phase a run of steps belongs to, and with it how a
 /// `fail` raised inside a step reaches the caller (the modes keep the
 /// historically asymmetric behavior of the separate phase loops).
@@ -261,7 +265,7 @@ impl Interpreter {
         args: &[Value],
         phase: ConstructionPhase,
         range: std::ops::Range<usize>,
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         if range.is_empty() {
             return Ok(Ok(()));
         }
