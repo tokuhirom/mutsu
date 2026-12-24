@@ -1,6 +1,7 @@
 pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
+mod by_name_reason;
 mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
@@ -13,6 +14,7 @@ pub mod subscript_target_sites;
 mod topic_param_code;
 pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
+pub use by_name_reason::ByNameReason;
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
@@ -1519,7 +1521,7 @@ pub enum OpCode {
     /// [`Self::GetLocalDeferred`]: `$*p := $*p<k>` in a routine that did not
     /// declare `$*p` walks the caller's binding one key at a time.
     // Cost: O(d) on a hit, d = env tiers walked, like `GetGlobal`.
-    GetGlobalDeferred(u32),
+    GetGlobalDeferred(u32, ByNameReason),
     /// Load a scalar variable's container for `take-rw`.  A plain scalar is
     /// promoted to a shared cell in its authoritative store; an already-bound
     /// scalar keeps its existing cell.  Ordinary reads must continue to
@@ -1606,7 +1608,7 @@ pub enum OpCode {
     /// sigilless-attribute cells, anonymous `state` storage, package-block
     /// lexicals and escaping-`our` captures, and finally the default for an
     /// undeclared name. A plain `env` hit is served by a fast path.
-    GetGlobal(u32),
+    GetGlobal(u32, ByNameReason),
     /// Read a captured read-only scalar free variable by index from this frame's
     /// upvalue array (`self.upvalues`). Emitted in place of `GetGlobal` for a
     /// closure's read-only plain-scalar free variables (see
@@ -1667,7 +1669,7 @@ pub enum OpCode {
     /// A bare free variable that the compiler auto-qualified with the current
     /// package (`$x` inside `grammar G` compiles to `G::x`) is redirected to
     /// the captured outer lexical when no such package variable exists.
-    SetGlobal(u32),
+    SetGlobal(u32, ByNameReason),
     /// Like SetGlobal but skips @/% coercion (used for `constant @x` / `constant %x`,
     /// and for an `our` aggregate that already holds its coerced container).
     ///
@@ -1676,7 +1678,11 @@ pub enum OpCode {
     /// publishes a package-qualified constant it goes to the package-symbol
     /// table only, never to the frame env or the cross-thread shared store
     /// (ADR-0084, ADR-12529 phase 1).
-    SetGlobalRaw { name_idx: u32, constant: bool },
+    SetGlobalRaw {
+        name_idx: u32,
+        constant: bool,
+        reason: ByNameReason,
+    },
     /// Store a compiler-internal call-site temporary into the frame env under
     /// its pre-interned name. Stack: `[value] -> []`.
     ///
@@ -1887,7 +1893,7 @@ pub enum OpCode {
     /// first use. The short name of a type private to some class body raises
     /// `X::Undeclared::Symbols`; any other name nothing claims degrades to
     /// the name itself as a `Str` (the old bareword-string fallback).
-    GetBareWord(u32),
+    GetBareWord(u32, ByNameReason),
     /// Read a type capture in scope by its bare name: `T` inside a routine
     /// with a `::T` parameter, or inside a method of `role R[::T]`. Stack:
     /// `[] → [type]`.
@@ -1917,7 +1923,7 @@ pub enum OpCode {
     /// scalar, not a term — and a name nothing else claims is an undeclared
     /// routine (`X::Undeclared::Symbols`, rakudo's "Undeclared routine") rather
     /// than the bareword-string fallback.
-    GetBareWordOverScalar(u32),
+    GetBareWordOverScalar(u32, ByNameReason),
     /// Push a CORE term keyword's value (`True`, `False`, `Nil`, `Empty`,
     /// `Any`), preferring a binding of the same name that a module's run-time
     /// `sub EXPORT` hook installed into the importing scope (#9047).
@@ -6290,7 +6296,7 @@ impl CompiledDeclExpr {
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
         match self.code.ops.as_slice() {
-            [OpCode::GetBareWord(idx)] | [OpCode::GetBareWord(idx), OpCode::SetTopic] => {
+            [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
                 Some(self.code.const_sym(*idx))
             }
             _ => None,
@@ -10106,7 +10112,7 @@ impl CompiledCode {
                 continue;
             }
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -10114,8 +10120,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
@@ -11077,8 +11083,8 @@ impl CompiledCode {
 
     fn collect_bareword_names(&self, names: &mut std::collections::HashSet<Symbol>) {
         for op in &self.ops {
-            if let OpCode::GetBareWord(idx)
-            | OpCode::GetBareWordOverScalar(idx)
+            if let OpCode::GetBareWord(idx, _)
+            | OpCode::GetBareWordOverScalar(idx, _)
             | OpCode::GetTypeCapture(idx) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
@@ -11243,8 +11249,8 @@ impl CompiledCode {
             | OpCode::CallFuncNamed { .. }
             | OpCode::InfixFunc { .. }
             | OpCode::GetCodeVar(_)
-            | OpCode::GetBareWord(_)
-            | OpCode::GetBareWordOverScalar(_) => true,
+            | OpCode::GetBareWord(..)
+            | OpCode::GetBareWordOverScalar(..) => true,
             OpCode::CallFunc { name_idx, .. } | OpCode::CallOnCodeVar { name_idx, .. } => {
                 by_name(*name_idx)
             }
@@ -11260,7 +11266,7 @@ impl CompiledCode {
             self.locals.iter().map(|s| s.as_str()).collect();
         for op in &self.ops {
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -11268,8 +11274,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
@@ -12278,7 +12284,7 @@ impl CompiledCode {
         // this frame (below) still needs the slot mirrored into env.
         for (op_idx, op) in self.ops.iter().enumerate() {
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -12286,8 +12292,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 // A `++`/`--` that carries its slot reads and writes that
@@ -13267,7 +13273,7 @@ impl CompiledCode {
             | OpCode::IndexUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalueAt { name_idx: idx, .. }
-            | OpCode::GetGlobal(idx)
+            | OpCode::GetGlobal(idx, _)
             | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
             | OpCode::BindLocalScalar {
@@ -13275,9 +13281,9 @@ impl CompiledCode {
                 name_idx: idx,
                 ..
             }
-            | OpCode::GetGlobalDeferred(idx)
+            | OpCode::GetGlobalDeferred(idx, _)
             | OpCode::GetScalarContainer { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx)
+            | OpCode::SetGlobal(idx, _)
             | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
@@ -13387,7 +13393,7 @@ impl CompiledCode {
     fn op_name_write_const_idx(&self, op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx)
+            | OpCode::SetGlobal(idx, _)
             | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
@@ -15052,8 +15058,8 @@ impl CompiledCode {
     /// closure never mutates is ever a candidate.
     fn op_upvalue_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
-            OpCode::GetGlobal(idx)
-            | OpCode::GetGlobalDeferred(idx)
+            OpCode::GetGlobal(idx, _)
+            | OpCode::GetGlobalDeferred(idx, _)
             | OpCode::GetArrayVar(idx)
             | OpCode::GetHashVar(idx) => Some(*idx),
             _ => None,
@@ -15222,7 +15228,7 @@ impl CompiledCode {
         let mut code_var_reads: Vec<(u32, u32)> = Vec::new();
         for (op_pos, op) in self.ops.iter().enumerate() {
             if !store_eligible.is_empty()
-                && let OpCode::SetGlobal(idx) = op
+                && let OpCode::SetGlobal(idx, _) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
             {
@@ -15243,7 +15249,7 @@ impl CompiledCode {
                 let sym = Symbol::intern(&name);
                 if eligible.contains(&sym)
                     || (store_eligible.contains(&sym)
-                        && matches!(op, OpCode::GetGlobal(_) | OpCode::GetGlobalDeferred(_)))
+                        && matches!(op, OpCode::GetGlobal(..) | OpCode::GetGlobalDeferred(..)))
                 {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
@@ -15328,7 +15334,7 @@ impl CompiledCode {
         }
         let any_rewrite = !rewrites.is_empty();
         for (op_pos, uv, name_idx) in rewrites {
-            self.ops[op_pos] = if matches!(self.ops[op_pos], OpCode::GetGlobalDeferred(_)) {
+            self.ops[op_pos] = if matches!(self.ops[op_pos], OpCode::GetGlobalDeferred(..)) {
                 OpCode::GetUpvalueDeferred {
                     index: uv,
                     name_idx,
@@ -15491,7 +15497,7 @@ impl CompiledCode {
             self.may_observe_named_slurpy = match &op {
                 OpCode::CallFunc { name_idx, .. }
                 | OpCode::CallFuncNamed { name_idx, .. }
-                | OpCode::GetBareWord(name_idx) => self
+                | OpCode::GetBareWord(name_idx, _) => self
                     .constants
                     .get(*name_idx as usize)
                     .is_some_and(|v| match v.view() {
@@ -15514,7 +15520,7 @@ impl CompiledCode {
             // parens/args (the common case) compile as a bareword term read
             // (`GetBareWord`), not a call opcode — `exec_get_bare_word_op`
             // dispatches those four names specially at runtime.
-            | OpCode::GetBareWord(name_idx) = &op
+            | OpCode::GetBareWord(name_idx, _) = &op
             && let Some(v) = self.constants.get(*name_idx as usize)
             && let ValueView::Str(s) = v.view()
             && matches!(
@@ -15575,7 +15581,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx) = &op
+            | OpCode::SetGlobal(idx, _) = &op
             && let Some(ValueView::Str(name)) = self.constants.get(*idx as usize).map(Value::view)
         {
             self.reads_args_array |= name.as_str() == "@_";
@@ -15608,7 +15614,7 @@ impl CompiledCode {
                     // must execute in a scoped overlay rather than removing a
                     // caller's named-capture key directly.
                     | OpCode::SmartMatchExpr { .. }
-                    | OpCode::SetGlobal(_)
+                    | OpCode::SetGlobal(..)
                     | OpCode::SetUpvalue { .. }
                     | OpCode::SetGlobalRaw { .. }
                     | OpCode::SetCallTemp(_)

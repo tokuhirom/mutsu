@@ -1170,10 +1170,7 @@ impl Compiler {
             });
             return;
         }
-        let idx = self
-            .code
-            .add_constant(Value::str(self.qualify_variable_name(name)));
-        self.code.emit(OpCode::GetGlobal(idx));
+        self.emit_variable_read_by_name(name);
     }
 
     /// Leave the value of a tail `my $x = ...` / `$x = ...` statement on the

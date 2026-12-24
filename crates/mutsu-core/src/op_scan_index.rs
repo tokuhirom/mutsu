@@ -122,7 +122,7 @@ impl BlockRangeFacts {
                 | OpCode::When { .. } => facts.binds_own_topic = true,
                 OpCode::MarkRebindContext => rebind_context = true,
                 OpCode::RegisterDecl(_) => facts.declares_routines = true,
-                OpCode::SetGlobal(idx)
+                OpCode::SetGlobal(idx, _)
                     if code
                         .constants
                         .get(*idx as usize)

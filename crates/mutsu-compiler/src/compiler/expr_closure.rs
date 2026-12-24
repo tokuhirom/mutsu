@@ -586,7 +586,7 @@ impl Compiler {
         self.code.emit(OpCode::SetCallTemp(temp_idx));
 
         self.compile_bind_index_value(source_value);
-        self.code.emit(OpCode::SetGlobal(temp_idx));
+        self.emit_store_by_name(temp_idx);
 
         let rebound_source = Expr::IndexBindValue(Box::new(Expr::Var(temp_name)));
         self.compile_expr_index_assign(
@@ -716,7 +716,7 @@ impl Compiler {
             self.code.constants.len()
         );
         let tmp_idx = self.code.add_constant(Value::str(tmp.clone()));
-        self.code.emit(OpCode::SetGlobal(tmp_idx));
+        self.emit_store_by_name(tmp_idx);
         Some(Self::rebuild_index_chain(Expr::Var(tmp), levels))
     }
 

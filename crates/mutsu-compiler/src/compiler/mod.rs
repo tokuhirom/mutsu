@@ -1216,6 +1216,7 @@ mod package_traits;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
+mod resolve;
 mod runtime_key_store;
 mod static_info;
 mod static_outer;
@@ -4624,10 +4625,7 @@ impl Compiler {
             self.code.emit(OpCode::SetLocal(slot));
         } else {
             self.note_shadowed_outer_capture(name, true);
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::SetGlobal(idx));
+            self.emit_variable_store_by_name(name);
         }
     }
 
@@ -4908,10 +4906,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::GetLocal(slot));
         } else {
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(idx));
+            self.emit_variable_read_by_name(name);
         }
     }
 

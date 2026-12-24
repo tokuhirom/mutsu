@@ -102,7 +102,7 @@ fn op_cannot_reach_body_code(op: &OpCode) -> bool {
             | OpCode::LoadFalse
             | OpCode::GetLocal(_)
             | OpCode::GetLocalMetaAssign { .. }
-            | OpCode::GetGlobal(_)
+            | OpCode::GetGlobal(..)
             | OpCode::GetLexFree { .. }
             | OpCode::GetLexFreeDeferred { .. }
             | OpCode::SetLocal(_)

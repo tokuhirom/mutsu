@@ -622,8 +622,8 @@ impl Compiler {
                 self.compile_expr(base);
                 let tmp = format!("__mutsu_tmp_nested_base_{}", self.code.constants.len());
                 let tmp_idx = self.code.add_constant(Value::str(tmp.clone()));
-                self.code.emit(OpCode::SetGlobal(tmp_idx));
-                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.emit_store_by_name(tmp_idx);
+                self.emit_read_by_name(tmp_idx);
                 (tmp, None)
             }
         };
@@ -644,9 +644,9 @@ impl Compiler {
             });
             let tmp = format!("__mutsu_tmp_nested_lvl_{}", self.code.constants.len());
             let tmp_idx = self.code.add_constant(Value::str(tmp.clone()));
-            self.code.emit(OpCode::SetGlobal(tmp_idx));
+            self.emit_store_by_name(tmp_idx);
             if j + 1 < inters.len() {
-                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.emit_read_by_name(tmp_idx);
             }
             cur_name = tmp;
             cur_slot = None;

@@ -3088,9 +3088,8 @@ mod tests {
             crate::binding_desc::BindingDesc::default(),
         ];
         compiled.ops = vec![
-            OpCode::GetGlobal(0),
+            OpCode::CheckReadOnly(0),
             OpCode::GetArrayVar(1),
-            OpCode::SetGlobal(0),
             OpCode::SetLocal(2),
         ];
 

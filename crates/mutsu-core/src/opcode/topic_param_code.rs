@@ -25,7 +25,7 @@ impl CompiledCode {
             .ops
             .iter()
             .map(|op| match op {
-                OpCode::GetGlobal(name) if self.const_sym(*name) == topic => {
+                OpCode::GetGlobal(name, _) if self.const_sym(*name) == topic => {
                     reads = true;
                     OpCode::GetLocal(0)
                 }
@@ -83,7 +83,9 @@ impl CompiledCode {
                 .rev()
                 .find(|op| !matches!(op, OpCode::Dup))
                 .is_some_and(|op| match op {
-                    OpCode::GetGlobal(name) => self.const_sym(*name) == crate::symbol::wk::topic(),
+                    OpCode::GetGlobal(name, _) => {
+                        self.const_sym(*name) == crate::symbol::wk::topic()
+                    }
                     op => matches!(
                         op,
                         OpCode::NumEq

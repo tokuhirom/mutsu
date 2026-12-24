@@ -48,8 +48,8 @@ impl Interpreter {
         });
         !names_role_binding
             && code.ops.iter().all(|op| match op {
-                crate::opcode::OpCode::GetBareWord(idx)
-                | crate::opcode::OpCode::GetBareWordOverScalar(idx) => {
+                crate::opcode::OpCode::GetBareWord(idx, _)
+                | crate::opcode::OpCode::GetBareWordOverScalar(idx, _) => {
                     let name = code.const_sym(*idx);
                     let term = crate::term_names::term_key_sym(name);
                     self.env.get_sym(term).is_some()
