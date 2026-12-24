@@ -2558,6 +2558,25 @@ pub enum WithBlockKind {
     /// `orwith EXPR { ... }` -- a `with` continuation clause, nested in the
     /// preceding conditional's else branch.
     Orwith,
+    /// `elsif EXPR { ... }` -- nested in the preceding conditional's else
+    /// branch, as `else { if EXPR { ... } }` is, but with a condition that
+    /// belongs to the block the whole conditional is in.
+    Elsif,
+}
+
+impl WithBlockKind {
+    /// Whether this clause continues the conditional before it.
+    // Cost: O(1).
+    pub fn continues_chain(self) -> bool {
+        matches!(self, WithBlockKind::Orwith | WithBlockKind::Elsif)
+    }
+}
+
+/// Whether `else_branch` is the next clause of an `if` chain (an `elsif` or
+/// an `orwith`) and not a written `else` block.
+// Cost: O(1).
+pub fn is_chain_clause(else_branch: &[Stmt]) -> bool {
+    matches!(else_branch, [Stmt::If { with_kind: Some(kind), .. }] if kind.continues_chain())
 }
 
 /// The payload of [`Stmt::UndeclaredRoutine`].
@@ -3083,9 +3102,10 @@ pub enum Stmt {
         /// `if (my $tmp = X).defined { given X { BODY } }`, which a
         /// hand-written conditional of the same shape also produces, and the
         /// synthetic temp's *name* is not a sound discriminator (a program may
-        /// declare one). Carries no execution meaning; only the RakuAST
-        /// converter reads it, to render `Statement::With` / `::Without` /
-        /// `::Orwith`. Sibling of `is_unless`.
+        /// declare one). The RakuAST converter reads it to render
+        /// `Statement::With` / `::Without` / `::Orwith`; the compiler reads it
+        /// to tell an `elsif` / `orwith` clause from an `else` block that holds
+        /// one `if` ([`is_chain_clause`]). Sibling of `is_unless`.
         #[serde(default)]
         with_kind: Option<WithBlockKind>,
     },

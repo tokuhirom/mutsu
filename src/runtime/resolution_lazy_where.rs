@@ -158,19 +158,29 @@ impl Interpreter {
     }
 }
 
-/// Whether matching `def` evaluates a `where` clause of its own
-/// parameters (the invocant's included).
+/// Whether part of `def`'s signature is left to a trial bind: a `where` clause
+/// (the invocant's included), or the parens of a positional, which take the
+/// argument apart. An argument that cannot be taken apart (`5` for `($a, $b)`)
+/// is an error, but only once the walk reaches the candidate.
 // Cost: O(p), p = parameters.
-pub(super) fn method_def_has_where(def: &MethodDef) -> bool {
-    def.param_defs.iter().any(|p| p.where_constraint.is_some())
+pub(super) fn method_def_needs_bind_check(def: &MethodDef) -> bool {
+    def.param_defs
+        .iter()
+        .any(|p| p.where_constraint.is_some() || unpacks_positional(p))
+}
+
+/// Whether `p` is a positional that takes its argument apart.
+// Cost: O(1).
+pub(super) fn unpacks_positional(p: &ParamDef) -> bool {
+    p.sub_signature.is_some() && !p.named && !p.is_variadic()
 }
 
 impl crate::runtime::resolution_caches::ResolutionCaches {
-    /// `def`'s parameter list with every `where` clause (and literal) dropped, memoized by
-    /// the list's address (the cache entry keeps the original alive, so the
+    /// `def`'s parameter list with every `where` clause, literal and positional
+    /// sub-signature dropped, memoized by the list's address (the cache entry keeps the original alive, so the
     /// address is not reused while the entry exists).
     // Cost: O(1) amortized; O(p) to build on a miss, p = parameters.
-    fn nominal_param_defs(&mut self, def: &MethodDef) -> Arc<Vec<ParamDef>> {
+    pub(super) fn nominal_param_defs(&mut self, def: &MethodDef) -> Arc<Vec<ParamDef>> {
         let key = Arc::as_ptr(&def.param_defs) as usize;
         if let Some((_, stripped)) = self.nominal_param_defs.get(&key) {
             return stripped.clone();
@@ -186,6 +196,9 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
                     let mut p = p.clone();
                     p.where_constraint = None;
                     p.literal_value = None;
+                    if unpacks_positional(&p) {
+                        p.sub_signature = None;
+                    }
                     p
                 })
                 .collect(),
