@@ -78,6 +78,10 @@ pub(super) struct Scan {
     /// The terms in scope at the walk's position: one set per open statement
     /// list, outermost first (never empty).
     pub(super) terms: Vec<HashSet<String>>,
+    /// Where in `terms` the statement list of each open package body is.
+    pub(super) package_terms: Vec<usize>,
+    /// The next statement list walked is the body of a package.
+    pub(super) at_package_body: bool,
     /// Every term the unit declares, wherever: `declared`'s share that is
     /// order-aware for the call check but scope-blind for the `EVAL`
     /// undeclared-name check.
@@ -111,6 +115,8 @@ pub(super) struct Scan {
     /// The `Stmt::VarDecl` being walked declares a sigiled variable: a
     /// lowered `my $x` names it `x`, the bare spelling of a term (#22183).
     plain_var_decl: bool,
+    /// The `Stmt::VarDecl` being walked declares for its package.
+    our_var_decl: bool,
     /// The walk is in the body of a `BEGIN` of the unit's top level.
     in_begin: bool,
 }
@@ -214,7 +220,11 @@ impl Scan {
 
     /// Record a term declaration: visible to the calls after it in the
     /// current statement list and the lists nested in it.
-    fn declare_term(&mut self, name: &str) {
+    ///
+    /// An `our` one (`constant X` without `my`) is its package's: the lists
+    /// around it up to the package's body see it too.
+    // Cost: O(d), d = statement lists open around it.
+    fn declare_term(&mut self, name: &str, is_our: bool) {
         let bare = bare_name(name);
         if bare.is_empty() {
             return;
@@ -224,7 +234,12 @@ impl Scan {
             self.declare(name);
             return;
         }
-        if let Some(open) = self.terms.last_mut() {
+        let package = if is_our {
+            self.package_terms.last().copied().unwrap_or(0)
+        } else {
+            self.terms.len() - 1
+        };
+        for open in &mut self.terms[package..] {
             open.insert(bare.to_string());
         }
     }
@@ -266,13 +281,14 @@ impl Scan {
         // Only plain bareword calls that start with no uppercase letter (`foo`,
         // `été`, `一`) are checked: uppercase names are
         // type coercions (a different error class with many more legitimate
-        // sources), qualified/adverbed names carry `:`/`::`, and `__`-names
+        // sources; the ordered scan keeps them, as it judges only the names
+        // the unit declares as terms), qualified/adverbed names carry `:`/`::`, and `__`-names
         // are compiler-synthesized.
         // A phaser's name in call form (`BEGIN(1)`, `INIT(2)`) is a call of a
         // routine of that name, which the program has to declare (#20213).
         if !(first.is_ascii_lowercase()
             || !first.is_ascii() && first.is_alphabetic() && !first.is_uppercase()
-            || self.eval && first.is_ascii_uppercase()
+            || (self.eval || self.term_order) && first.is_ascii_uppercase()
             || crate::ast::PhaserKind::is_phaser_keyword(name))
             || name.contains(':')
             || name.starts_with("__")
@@ -299,9 +315,16 @@ impl<'ast> Visit<'ast> for Scan {
             in_begin: self.in_begin,
         });
         self.current = Some(self.frames.len() - 1);
+        let is_package = std::mem::take(&mut self.at_package_body);
+        if is_package {
+            self.package_terms.push(self.terms.len());
+        }
         self.terms.push(HashSet::new());
         walk_stmts(self, body);
         self.terms.pop();
+        if is_package {
+            self.package_terms.pop();
+        }
         self.current = parent;
     }
 
@@ -317,9 +340,13 @@ impl<'ast> Visit<'ast> for Scan {
             return;
         }
         if let Stmt::VarDecl {
-            marks, constant, ..
+            marks,
+            constant,
+            is_our,
+            ..
         } = stmt
         {
+            self.our_var_decl = *is_our;
             self.plain_var_decl = constant.is_none()
                 && !marks.sigilless_decl
                 && marks.term == crate::ast::var_marks::TermMark::No;
@@ -399,6 +426,11 @@ impl<'ast> Visit<'ast> for Scan {
             Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
                 self.walk_package_decl(stmt, *name)
             }
+            Stmt::RoleDecl { .. } => {
+                self.at_package_body = true;
+                walk_stmt(self, stmt);
+                self.at_package_body = false;
+            }
             Stmt::PackageRuntimeBody { name, body, .. } => {
                 self.walk_package_runtime_body(stmt, *name, body)
             }
@@ -433,11 +465,13 @@ impl<'ast> Visit<'ast> for Scan {
                 walk_stmts(self, else_branch);
             }
             // The keys of an enum are terms from the declaration on.
-            Stmt::EnumDecl { variants, .. } => {
+            Stmt::EnumDecl {
+                variants, is_my, ..
+            } => {
                 // A computed body (`(:30SLA, slip <SLB>)`) holds its keys in the
                 // `__DYNAMIC__` entry: the shared helper reads them out.
                 for key in crate::parser::enum_value_names(variants) {
-                    self.declare_term(&key);
+                    self.declare_term(&key, !is_my);
                     self.enum_keys.push(key);
                 }
                 walk_stmt(self, stmt);
@@ -468,10 +502,12 @@ impl<'ast> Visit<'ast> for Scan {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         // A lowercase bareword in any expression position (`say bar`,
         // `my $x = bar`) is the same "no-args routine reference" as the
-        // statement form above; rakudo rejects it at CHECK time too.
+        // statement form above; rakudo rejects it at CHECK time too. A
+        // capitalised one is the undeclared-name check's, which does not know
+        // where a term is in scope: only the ordered scan judges it here.
         if let Expr::BareWord(name) = expr
             && name != "self"
-            && !name.starts_with(|c: char| c.is_ascii_uppercase())
+            && (self.term_order || !name.starts_with(|c: char| c.is_ascii_uppercase()))
         {
             // A parameterized type word (`gptr[Str]`, a typed attribute's
             // implicit default over a lowercase `constant gptr = Array`) refers
@@ -566,7 +602,7 @@ impl<'ast> Visit<'ast> for Scan {
             NameKind::VarDecl => {
                 let plain = std::mem::take(&mut self.plain_var_decl);
                 if is_term_decl(name) && !plain {
-                    self.declare_term(name);
+                    self.declare_term(name, self.our_var_decl);
                 } else {
                     self.declare(name);
                 }

@@ -310,7 +310,8 @@ fn cannot_unbox_num() -> RuntimeError {
     RuntimeError::new("Cannot unbox a type object (Num) to a num.".to_string())
 }
 
-fn no_attributes(type_name: &str) -> RuntimeError {
+// Cost: O(n), n = length of the name.
+pub(crate) fn no_attributes(type_name: &str) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
     ))

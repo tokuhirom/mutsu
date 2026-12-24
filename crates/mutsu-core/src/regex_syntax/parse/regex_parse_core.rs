@@ -37,7 +37,10 @@ pub fn declared_regex_var_names(pattern: &str) -> std::collections::HashSet<Stri
     while i < bytes.len() {
         if bytes[i] == ':' {
             let rest: String = bytes[i + 1..].iter().collect();
-            if rest.starts_with("my ") || rest.starts_with("let ") {
+            if matches!(
+                mutsu_syntax::regex_source_scan::regex_declarator(&rest),
+                Some("my" | "let")
+            ) {
                 let start = i;
                 while i < bytes.len() && bytes[i] != ';' {
                     i += 1;
@@ -2044,23 +2047,23 @@ impl RegexParser<'_> {
                 // instead of being mistaken for ordinary pattern text.
                 if c == ':' {
                     let remaining: String = chars.clone().collect();
-                    let temp_dynamic = remaining
-                        .strip_prefix("temp ")
-                        .and_then(|rest| {
-                            rest.trim_start().chars().nth(1).map(|twigil| twigil == '*')
-                        })
-                        .unwrap_or(false);
-                    if remaining.starts_with("my ")
-                        || remaining.starts_with("our ")
-                        || remaining.starts_with("constant ")
-                        || remaining.starts_with("let ")
-                        || temp_dynamic
-                        // The matcher runs these two before the pattern is
-                        // parsed; a validation meets them here.
-                        || (mode == RegexParseMode::Validate
-                            && (remaining.starts_with("temp ")
-                                || remaining.starts_with("state ")))
-                    {
+                    let declares =
+                        match mutsu_syntax::regex_source_scan::regex_declarator(&remaining) {
+                            Some("my" | "our" | "constant" | "let") => true,
+                            // The matcher runs these two before the pattern is
+                            // parsed; a validation meets them here.
+                            Some(declarator) => {
+                                mode == RegexParseMode::Validate
+                                    || (declarator == "temp"
+                                        && remaining[declarator.len()..]
+                                            .trim_start()
+                                            .chars()
+                                            .nth(1)
+                                            == Some('*'))
+                            }
+                            None => false,
+                        };
+                    if declares {
                         // Collect everything up to and including the semicolon
                         let mut decl_code = String::new();
                         for ch in chars.by_ref() {
@@ -4227,7 +4230,10 @@ impl RegexParser<'_> {
                                     );
                                         // Check for undeclared variables in the resolved string
                                         if let Some(err) =
-                                            self.rt()?.check_undeclared_vars_in_pattern(&pat_str, !is_regex_value)
+                                            self.rt()?.check_undeclared_vars_in_pattern(
+                                                &pat_str,
+                                                !is_regex_value,
+                                            )
                                         {
                                             PENDING_REGEX_ERROR.with(|e| {
                                                 *e.borrow_mut() = Some(err);

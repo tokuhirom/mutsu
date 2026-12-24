@@ -128,6 +128,51 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
     collector.found
 }
 
+/// The `our` routines of the class `decl`, as a declaration of its package:
+/// the class's body installs them, and it does not run with the shell. Those
+/// of the classes and packages in the body are in packages of their own.
+// Cost: O(s), s = statements of the body and of the declarations in it, plus a
+// copy of each routine.
+fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
+    let (name, body) = match decl {
+        Stmt::ClassDecl {
+            name,
+            body,
+            is_lexical: false,
+            name_expr: None,
+            ..
+        } => (name, body),
+        Stmt::Package {
+            name,
+            body,
+            is_my: false,
+            is_unit: false,
+            ..
+        } => (name, body),
+        _ => return None,
+    };
+    let subs: Vec<Stmt> = body
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::SubDecl { scope, .. } if *scope == crate::ast::SubScope::Our => {
+                Some(stmt.clone())
+            }
+            Stmt::ProtoDecl { is_our: true, .. } => Some(stmt.clone()),
+            _ => our_subs_of(stmt),
+        })
+        .collect();
+    (!subs.is_empty()).then(|| Stmt::Package {
+        name: *name,
+        body: subs,
+        kind: crate::ast::PackageKind::Package,
+        custom_traits: Vec::new(),
+        is_unit: false,
+        is_my: false,
+        decl_id: 0,
+        spans: None,
+    })
+}
+
 impl Compiler {
     /// Emit the shell registration of one nested declaration, qualified
     /// against the packages enclosing it inside its top-level statement.
@@ -148,6 +193,9 @@ impl Compiler {
             self.in_unit_package = true;
         }
         self.emit_type_decl_shell(&shell.decl, true);
+        if let Some(subs) = our_subs_of(&shell.decl) {
+            self.compile_stmt(&subs);
+        }
         (self.current_package, self.in_unit_package) = saved;
     }
 }

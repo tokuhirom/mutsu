@@ -7,6 +7,30 @@
 //! `opcode.rs` may call them. The regex engine (`runtime::regex_parse*`) and
 //! the `~~` publish analysis (`vm::vm_smartmatch_sync`) re-export them.
 
+/// The declarators a regex may embed as `:my $x = …;`.
+const REGEX_DECLARATORS: [&str; 6] = ["my", "our", "state", "constant", "temp", "let"];
+
+/// The declarator that opens an embedded declaration, `rest` being the text
+/// right after its `:`: a blank follows it, or at once the variable
+/// (`:my$x;`).
+// Cost: O(1).
+pub fn regex_declarator(rest: &str) -> Option<&'static str> {
+    REGEX_DECLARATORS.into_iter().find(|declarator| {
+        rest.strip_prefix(declarator).is_some_and(|after| {
+            after.starts_with(|c: char| c.is_whitespace() || matches!(c, '$' | '@' | '%' | '&'))
+        })
+    })
+}
+
+/// Whether `pattern` embeds a declaration ([`regex_declarator`]) anywhere,
+/// quoted text included.
+// Cost: O(n), n = the pattern's length.
+pub fn mentions_regex_declaration(pattern: &str) -> bool {
+    pattern
+        .match_indices(':')
+        .any(|(colon, _)| regex_declarator(&pattern[colon + 1..]).is_some())
+}
+
 /// Read an attribute variable at `start` in a regex source character stream.
 /// The returned symbol includes its sigil and twigil.
 // Cost: O(n), n = the attribute name's length.

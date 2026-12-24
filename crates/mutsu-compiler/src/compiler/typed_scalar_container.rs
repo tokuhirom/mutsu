@@ -17,7 +17,7 @@ impl Compiler {
         decl: &Stmt,
         wants_value: bool,
     ) -> bool {
-        let Some((bound, name, initializer)) = container_binding(decl) else {
+        let Some((bound, name, initializer)) = self.container_binding(decl) else {
             return false;
         };
         if wants_value {
@@ -42,56 +42,66 @@ impl Compiler {
         }
         true
     }
-}
 
-/// `my $x is T = EXPR` as (`my $x := T.new`, `x`, `EXPR`).
-// Cost: O(n), n = length of the type's spelling, once per such declaration.
-fn container_binding(decl: &Stmt) -> Option<(Stmt, String, Option<Expr>)> {
-    let Stmt::VarDecl {
-        name,
-        expr,
-        type_constraint: None,
-        custom_traits,
-        has_initializer,
-        constant: None,
-        bind: None,
-        ..
-    } = decl
-    else {
-        return None;
-    };
-    let [(container, None)] = custom_traits.as_slice() else {
-        return None;
-    };
-    if !is_scalar_bind_name(name) || !names_a_type(container) {
-        return None;
+    /// `my $x is T = EXPR` as (`my $x := T.new`, `x`, `EXPR`).
+    // Cost: O(n), n = length of the type's spelling, once per such declaration.
+    fn container_binding(&self, decl: &Stmt) -> Option<(Stmt, String, Option<Expr>)> {
+        let Stmt::VarDecl {
+            name,
+            expr,
+            type_constraint: None,
+            custom_traits,
+            has_initializer,
+            constant: None,
+            bind: None,
+            ..
+        } = decl
+        else {
+            return None;
+        };
+        let [(container, None)] = custom_traits.as_slice() else {
+            return None;
+        };
+        if !is_scalar_bind_name(name) || !self.trait_names_a_type(container) {
+            return None;
+        }
+        let (stmts, _) = crate::parse_dispatch::parse_fragment(&format!("{container}.new")).ok()?;
+        let object = stmts.into_iter().find_map(|stmt| match stmt {
+            Stmt::Expr(object) => Some(object),
+            _ => None,
+        })?;
+        let initializer = has_initializer.then(|| expr.clone());
+        let mut bound = decl.clone();
+        if let Stmt::VarDecl {
+            expr,
+            custom_traits,
+            has_initializer,
+            bind,
+            ..
+        } = &mut bound
+        {
+            *expr = object;
+            custom_traits.clear();
+            *has_initializer = false;
+            *bind = Some(BindKind::Scalar);
+        }
+        Some((bound, name.clone(), initializer))
     }
-    let (stmts, _) = crate::parse_dispatch::parse_fragment(&format!("{container}.new")).ok()?;
-    let object = stmts.into_iter().find_map(|stmt| match stmt {
-        Stmt::Expr(object) => Some(object),
-        _ => None,
-    })?;
-    let initializer = has_initializer.then(|| expr.clone());
-    let mut bound = decl.clone();
-    if let Stmt::VarDecl {
-        expr,
-        custom_traits,
-        has_initializer,
-        bind,
-        ..
-    } = &mut bound
-    {
-        *expr = object;
-        custom_traits.clear();
-        *has_initializer = false;
-        *bind = Some(BindKind::Scalar);
-    }
-    Some((bound, name.clone(), initializer))
-}
 
-/// Whether an `is` trait of a variable is spelled as a type: every trait of
-/// its own that a variable takes begins with a lower-case letter.
-// Cost: O(1).
-fn names_a_type(container: &str) -> bool {
-    container.starts_with(char::is_uppercase) && container != "DEPRECATED"
+    /// Whether the `is` trait `container` of a variable names a type: every trait
+    /// of its own that a variable takes begins with a lower-case letter, and a
+    /// type declared above the variable may as well.
+    // Cost: O(s), s = lexical scopes around the declaration.
+    fn trait_names_a_type(&self, container: &str) -> bool {
+        if container.starts_with(char::is_uppercase) {
+            return container != "DEPRECATED";
+        }
+        let key = (self.current_package.clone(), container.to_string());
+        self.type_names_current_scope.contains_key(&key)
+            || self
+                .local_scopes
+                .iter()
+                .chain(&self.enclosing_scopes)
+                .any(|frame| frame.declared_type(container).is_some())
+    }
 }

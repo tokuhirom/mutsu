@@ -121,11 +121,7 @@ impl Interpreter {
             // variable reference. Copy through verbatim up to the `;`.
             if ch == ':' {
                 let rest: String = chars[i + 1..].iter().collect();
-                if rest.starts_with("my ")
-                    || rest.starts_with("our ")
-                    || rest.starts_with("constant ")
-                    || rest.starts_with("let ")
-                    || rest.starts_with("temp ")
+                if let Some(declarator) = mutsu_syntax::regex_source_scan::regex_declarator(&rest)
                 {
                     let decl_start = i;
                     while i < chars.len() {
@@ -156,9 +152,7 @@ impl Interpreter {
                     // both genuinely write somewhere `env` can see (a real outer
                     // lexical for `:temp`, the `__mutsu_constant_var::` marker plus
                     // the constant's own value for `:constant`).
-                    if rest.starts_with("my ")
-                        || rest.starts_with("let ")
-                        || rest.starts_with("our ")
+                    if matches!(declarator, "my" | "let" | "our")
                     {
                         let decl: String = chars[decl_start..i].iter().collect();
                         for name in super::regex_parse_core::scalar_names_in_decl(&decl) {

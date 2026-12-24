@@ -98,7 +98,7 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             is_dynamic: decl.group_traits.is_dynamic,
             is_export: decl.group_traits.is_export,
             export_tags: decl.group_traits.export_tags.clone(),
-            custom_traits: Vec::new(),
+            custom_traits: decl.group_traits.custom.clone(),
             has_initializer: false,
             constant: None,
             bind: None,

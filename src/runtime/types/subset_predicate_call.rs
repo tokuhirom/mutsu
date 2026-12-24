@@ -12,7 +12,7 @@ impl Interpreter {
     /// propagate out of every type check. A returned `Failure` is just a false
     /// verdict, as `Failure.Bool` is in rakudo.
     // Cost: O(1) plus the predicate's own body.
-    pub(super) fn call_subset_predicate(
+    pub(crate) fn call_subset_predicate(
         &mut self,
         callable: Value,
         arg: Value,

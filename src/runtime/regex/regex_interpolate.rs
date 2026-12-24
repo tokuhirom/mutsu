@@ -316,11 +316,7 @@ impl Interpreter {
             }
             if ch == ':' {
                 let rest: String = chars[i + 1..].iter().collect();
-                if rest.starts_with("my ")
-                    || rest.starts_with("our ")
-                    || rest.starts_with("constant ")
-                    || rest.starts_with("let ")
-                    || rest.starts_with("temp ")
+                if let Some(declarator) = mutsu_syntax::regex_source_scan::regex_declarator(&rest)
                 {
                     let decl_start = i;
                     while i < chars.len() {
@@ -331,9 +327,7 @@ impl Interpreter {
                             break;
                         }
                     }
-                    if rest.starts_with("my ")
-                        || rest.starts_with("let ")
-                        || rest.starts_with("our ")
+                    if matches!(declarator, "my" | "let" | "our")
                     {
                         let decl: String = chars[decl_start..i].iter().collect();
                         declared_my_vars.extend(

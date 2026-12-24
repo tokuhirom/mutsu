@@ -159,6 +159,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
             traits.push(("default".to_string(), Some(def_expr.clone())));
         }
         traits.extend(complaint_entry(dvar));
+        traits.extend(decl.group_traits.custom.iter().cloned());
         stmts.push(Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 signature_element: true,
@@ -467,6 +468,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             custom_traits.push(("default".to_string(), Some(def_expr.clone())));
         }
         custom_traits.extend(complaint_entry(dvar));
+        custom_traits.extend(decl.group_traits.custom.iter().cloned());
         let decl = Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: binds_element && dvar.sigilless,
