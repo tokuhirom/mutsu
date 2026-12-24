@@ -1066,22 +1066,28 @@ impl crate::runtime::type_state::TypeState {
 
     /// Every attribute declared along the MRO with its declaring class, each
     /// class before its parents and in declaration order: how `.raku` and
-    /// `.gist` list them. A name two classes declare is listed for both.
-    // Cost: O(a), a = attributes declared along the MRO.
+    /// `.gist` list them. A name two classes declare is listed for both; the
+    /// catalogue's Pod classes repeat what they inherit to give the order.
+    // Cost: O(a), a = attributes declared along the MRO (O(a * a) for Pod).
     pub(crate) fn class_attribute_declarations(
         &mut self,
         class_name: &str,
     ) -> Vec<(String, ClassAttributeDef)> {
         let mro = self.class_mro(class_name);
         let registry = self.registry();
-        mro.iter()
-            .filter_map(|class| registry.classes.get(class.as_str()).map(|def| (class, def)))
-            .flat_map(|(class, def)| {
-                def.attributes
-                    .iter()
-                    .map(|attr| (class.to_string(), attr.clone()))
-            })
-            .collect()
+        let mut declared: Vec<(String, ClassAttributeDef)> = Vec::new();
+        for class in mro.iter() {
+            let Some(def) = registry.classes.get(class.as_str()) else {
+                continue;
+            };
+            let repeats = class.as_str().starts_with("Pod::");
+            for attr in &def.attributes {
+                if !repeats || !declared.iter().any(|(_, seen)| seen.name == attr.name) {
+                    declared.push((class.to_string(), attr.clone()));
+                }
+            }
+        }
+        declared
     }
 
     /// Collect per-class attributes for all classes in the MRO.
