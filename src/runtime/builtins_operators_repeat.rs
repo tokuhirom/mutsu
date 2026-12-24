@@ -155,10 +155,15 @@ impl Interpreter {
     // Cost: O(k * s) for a count k <= 10**6, s = Slip width (every repetition
     // built eagerly, as in Rakudo); O(1) otherwise, then O(s) per repetition
     // pulled.
+    ///
+    /// `fresh` says that the left side builds a new list each time it is
+    /// evaluated (`(@a, 2) xx 2`). Any other operand is one container that
+    /// every repetition holds (`@a xx 2` is `(@a, @a)`).
     pub(crate) fn list_repeat(
         &mut self,
         left: &Value,
         right: &Value,
+        fresh: bool,
     ) -> Result<Value, RuntimeError> {
         const EAGER_LIMIT: usize = Interpreter::REPEAT_EAGER_LIMIT;
         // Warn on uninitialized type object used as repeat count
@@ -187,23 +192,28 @@ impl Interpreter {
             Some(n) if n <= 0 => Ok(Value::seq(Vec::new())),
             Some(n) if (n as usize) <= EAGER_LIMIT => {
                 let mut items = Vec::with_capacity(n as usize);
-                for _ in 0..n {
-                    self.repeat_lhs_into(left, &mut items)?;
+                // An empty Slip repeated is still empty (`|() xx 3`).
+                if !is_empty_slip(left) {
+                    for _ in 0..n {
+                        self.repeat_lhs_into(left, fresh, &mut items)?;
+                    }
                 }
                 Ok(Value::seq(items))
             }
-            _ => Ok(repeat_lazy_value(left, right, count)),
+            _ => Ok(repeat_lazy_value(left, right, count, fresh)),
         }
     }
 
 
     /// Append one repetition of an `xx` LHS to `out`: a Slip LHS contributes
-    /// its elements (an empty one a single `Nil`), and so does a callable LHS
+    /// its elements (an empty one a single `Nil`, which only the endless
+    /// `|() xx *` pulls), and so does a callable LHS
     /// whose call yields a Slip (`Slip(1,2) xx *` is 1,2,1,2,...).
     // Cost: O(s), s = Slip width, plus one call for a callable LHS.
     pub(crate) fn repeat_lhs_into(
         &mut self,
         left: &Value,
+        fresh: bool,
         out: &mut Vec<Value>,
     ) -> Result<(), RuntimeError> {
         if let ValueView::Slip(slip_items) = left.view() {
@@ -214,7 +224,7 @@ impl Interpreter {
             }
             return Ok(());
         }
-        let v = self.repeat_lhs_once(left)?;
+        let v = self.repeat_lhs_once(left, fresh)?;
         if let ValueView::Slip(sub) = v.view() {
             out.extend(sub.iter().cloned());
         } else {
@@ -224,7 +234,11 @@ impl Interpreter {
     }
 
 
-    pub(crate) fn repeat_lhs_once(&mut self, left: &Value) -> Result<Value, RuntimeError> {
+    pub(crate) fn repeat_lhs_once(
+        &mut self,
+        left: &Value,
+        fresh: bool,
+    ) -> Result<Value, RuntimeError> {
         match left.view() {
             ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. } => {
                 let saved_topic = self.env.get("_").cloned();
@@ -242,14 +256,10 @@ impl Interpreter {
             }
             // Seq → List when used as xx LHS (Raku caches/listifies Seq on repeat)
             ValueView::Seq(_) => Ok(left.clone().listify_repeat_operand()),
-            // xx thunks the LHS: each repetition must be an independent copy
-            ValueView::Array(items, kind) => Ok(Value::array_with_kind(
+            ValueView::Array(items, kind) if fresh => Ok(Value::array_with_kind(
                 crate::gc::Gc::new(items.as_ref().clone()),
                 kind,
             )),
-            ValueView::Hash(map) => {
-                Ok(Value::hash_with_data(Value::hash_arc(map.as_ref().clone())))
-            }
             _ => Ok(left.clone()),
         }
     }
@@ -350,7 +360,7 @@ impl Interpreter {
                     acc = crate::builtins::str_prim::repeat(&acc, n)?;
                 }
                 "xx" => {
-                    acc = self.list_repeat(&acc, rhs)?;
+                    acc = self.list_repeat(&acc, rhs, false)?;
                 }
                 _ => unreachable!(),
             }
@@ -371,18 +381,29 @@ pub(crate) fn repeat_error(class_name: &str, message: String) -> RuntimeError {
 /// The lazy result of `LHS xx COUNT` for a count above the eager limit
 /// (`count` is the parsed count, `None` for `*`/`Inf`).
 // Cost: O(1).
-pub(crate) fn repeat_lazy_value(left: &Value, right: &Value, count: Option<i64>) -> Value {
+pub(crate) fn repeat_lazy_value(
+    left: &Value,
+    right: &Value,
+    count: Option<i64>,
+    fresh: bool,
+) -> Value {
     let mut ll = crate::value::LazyList::new_adaptor_pipe(
         Value::NIL,
         left.clone(),
         crate::value::PipeAdaptor::Repeat {
             remaining: count.map(|n| n as u64),
+            fresh,
         },
     );
     // `(42 xx *).is-lazy` is True and `.elems` reports the logical
     // count; nothing else in the value records it.
     ll.elems_count = Some(repeat_logical_count(right));
     Value::lazy_list(crate::gc::Gc::new(ll))
+}
+
+// Cost: O(1).
+fn is_empty_slip(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Slip(items) if items.is_empty())
 }
 
 /// The logical element count of `LHS xx right` when the result is lazy

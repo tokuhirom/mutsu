@@ -136,6 +136,19 @@ pub fn method_lvalue_call_parts(expr: &Expr) -> Option<MethodLvalueParts<'_>> {
     })
 }
 
+/// The value a method-lvalue writeback call assigns, whether the method is
+/// named literally or at run time ([`dynamic_method_lvalue_assign_expr`]).
+// Cost: O(1).
+pub fn method_lvalue_assigned_value(expr: &Expr) -> Option<&Expr> {
+    let Expr::LvalueCall { form, args } = expr else {
+        return None;
+    };
+    match crate::lvalue_call::classify(form.name(), args) {
+        Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => Some(call.value),
+        _ => None,
+    }
+}
+
 /// See [`method_lvalue_call_parts`].
 pub struct MethodLvalueParts<'a> {
     pub invocant: &'a Expr,

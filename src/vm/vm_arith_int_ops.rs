@@ -385,7 +385,7 @@ impl Interpreter {
     // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width (every
     // element built eagerly, as Rakudo does for a finite count); above that or
     // for `xx *`, O(1) and a lazy stage building each repetition on pull.
-    pub(super) fn exec_list_repeat_op(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn exec_list_repeat_op(&mut self, fresh: bool) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
 
@@ -415,7 +415,7 @@ impl Interpreter {
             return Ok(());
         }
 
-        let result = self.list_repeat(&left, &right)?;
+        let result = self.list_repeat(&left, &right, fresh)?;
         self.stack.push(result);
         Ok(())
     }

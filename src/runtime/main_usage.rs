@@ -288,10 +288,18 @@ impl Interpreter {
     }
 
 
+    /// Whether the named parameter `pd` binds `True`, so that `--name` alone
+    /// is a flag.
+    pub(super) fn option_accepts_true(&mut self, pd: &ParamDef) -> bool {
+        let sp = param_def_to_sig_param(pd);
+        let ty = self.types.usage_param_type(&sp);
+        self.usage_type_accepts_true(pd, &sp, &ty)
+    }
+
     /// Whether a named option's type (or one of its constraints) accepts
     /// `True`, which makes its value optional on the command line (`[=Int]`).
     fn usage_type_accepts_true(&mut self, pd: &ParamDef, sp: &SigParam, ty: &ParamType) -> bool {
-        if matches!(sp.sigil, '%' | '&') {
+        if matches!(sp.sigil, '@' | '%' | '&') {
             return false;
         }
         let nominal_accepts = match &ty.nominal {
