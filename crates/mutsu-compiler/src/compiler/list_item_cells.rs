@@ -200,6 +200,24 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             is_positional: true,
             spelling: *spelling,
         }),
+        // `values(@a)[0] = 3` is `@a.values[0] = 3`, and `list(@a)` is `@a`.
+        Expr::Call { name, args, .. }
+            if let [list @ (Expr::ArrayVar(_) | Expr::HashVar(_))] = args.as_slice()
+                && matches!(name.as_str(), "values" | "pairs" | "kv" | "list") =>
+        {
+            if name.as_str() == "list" {
+                return matches!(list, Expr::ArrayVar(_)).then(|| list.clone());
+            }
+            let call = Expr::MethodCall {
+                target: Box::new(list.clone()),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            };
+            Some(link_source(&call, link).unwrap_or(call))
+        }
         // A user's routine of the same name is an `Expr::UserRoutineCall`.
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {

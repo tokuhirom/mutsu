@@ -15,9 +15,11 @@ pub(super) fn make_private_permission_error(
     // the message and the `source-package`/`calling-package` attributes.
     let class_name = crate::value::user_facing_type_name(class_name);
     let calling_package = crate::value::user_facing_type_name(calling_package);
-    let msg = format!(
-        "Cannot call private method '{}' on package {} because it does not trust {}",
-        method_name, class_name, calling_package
+    let msg = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "Cannot call private method '{method_name}' on package '{class_name}' because it does not trust the '{calling_package}' package."
+        ),
+        72,
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("method".to_string(), Value::str(method_name.to_string()));
@@ -40,9 +42,11 @@ pub(super) fn make_private_permission_error(
 /// private call `$o!meth` on something other than `self`. Raku requires such
 /// calls to name the package that defines the private method.
 pub(super) fn make_private_unqualified_error(method_name: &str) -> RuntimeError {
-    let msg = format!(
-        "Calling private method '{}' must be fully qualified with the package containing that private method.",
-        method_name
+    let msg = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "Calling private method '{method_name}' must be fully qualified with the package containing that private method."
+        ),
+        72,
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("method".to_string(), Value::str(method_name.to_string()));
