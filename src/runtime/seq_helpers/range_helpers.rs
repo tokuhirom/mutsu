@@ -78,7 +78,8 @@ impl Interpreter {
 
 
     /// `Range ~~ Range`: whether `l` lies inside `r`. A bound `r` excludes must
-    /// be excluded by `l` too, or lie strictly inside. NaN is inside nothing.
+    /// be excluded by `l` too, or lie strictly inside. NaN is inside nothing,
+    /// but the Rat `0/0` is no smaller than -Inf and no greater than Inf.
     // Cost: O(1) for numeric endpoints, O(n) for strings, n = their length.
     pub(crate) fn range_in_range(l: &Value, r: &Value) -> bool {
         let (_, _, l_es, l_ee) = Self::range_exclusivity(l);
@@ -102,8 +103,16 @@ impl Interpreter {
         }
         let (l_min, l_max) = Self::range_raw_bounds_f64(l);
         let (r_min, r_max) = Self::range_raw_bounds_f64(r);
-        (l_min > r_min || (l_min == r_min && (l_es || !r_es)))
-            && (l_max < r_max || (l_max == r_max && (l_ee || !r_ee)))
+        let (l_start, l_end) = range_raw_endpoints(l);
+        let zero_by_zero = |v: &Value| {
+            matches!(v.view(), ValueView::Rat(0, 0) | ValueView::FatRat(0, 0))
+        };
+        (l_min > r_min
+            || (l_min == r_min && (l_es || !r_es))
+            || (r_min == f64::NEG_INFINITY && zero_by_zero(&l_start)))
+            && (l_max < r_max
+                || (l_max == r_max && (l_ee || !r_ee))
+                || (r_max == f64::INFINITY && zero_by_zero(&l_end)))
     }
 
     /// `Range ~~ Numeric`: whether the range has `count` elements.

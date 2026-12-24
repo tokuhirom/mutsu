@@ -743,6 +743,15 @@ impl Interpreter {
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
             // that the elements before it must not see.
+            // An object's `.succ` is asked once, so a type without one is
+            // refused where the sequence is made.
+            (SeqMode::Arithmetic(_), None)
+                if seeds.last().is_some_and(|v| {
+                    matches!(v.view(), ValueView::Package(_) | ValueView::Instance { .. })
+                }) =>
+            {
+                1
+            }
             (SeqMode::Arithmetic(_), None) if !counts_by_int => 0,
             (_, None) => 32,
         };
