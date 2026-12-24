@@ -729,10 +729,23 @@ impl Interpreter {
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();
+        // A routine's store to its package block's own `my` is checked against
+        // that variable's cell: `env` may hold the type of a caller's same-named
+        // parameter (#23543).
+        let declared_constraint = if name.starts_with(['@', '%']) {
+            None
+        } else if bind_source.is_none()
+            && !self.vardecl_context().get()
+            && self.package_scope_lexical_in(code, &name).is_some()
+        {
+            self.by_name_store_scalar_constraint(&name, code.const_sym(name_idx), true)
+                .0
+        } else {
+            loan_env!(self, var_type_constraint(&name))
+        };
         let mut val = if !name.starts_with('@')
             && !name.starts_with('%')
-            && let Some(constraint) =
-                loan_env!(self, var_type_constraint(&name)).or(attr_constraint)
+            && let Some(constraint) = declared_constraint.or(attr_constraint)
         {
             let checked = if val.is_nil() {
                 if constraint == "Mu" {

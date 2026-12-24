@@ -455,6 +455,9 @@ impl OpCode {
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::AssignThroughLocal(..)
+            | OpCode::LocalHoldsContainer(..)
+            | OpCode::StepThroughLocal { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::MarkSigillessBind { .. }
             | OpCode::SetTermMark { .. }

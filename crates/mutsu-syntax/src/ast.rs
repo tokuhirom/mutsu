@@ -4089,6 +4089,7 @@ pub mod attribute_modifier;
 pub mod begin_expr_decls;
 pub mod bind_decl;
 mod body_local_names;
+pub mod call_result;
 mod chains;
 pub mod implicit_args;
 mod param_default_ref;
