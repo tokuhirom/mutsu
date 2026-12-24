@@ -91,11 +91,18 @@ fn param_rebind(def: &ParamDef) -> Rebind {
     }
 }
 
+/// A name of a signature.
+pub(super) struct Param {
+    key: String,
+    rebind: Rebind,
+    /// Whether the name is a variable of the routine. The `x` of `:x($y)`
+    /// only names the argument.
+    symbol: bool,
+}
+
 /// What each of `defs`, sub-signatures included, declares.
 // Cost: O(p), p = parameters, nested ones included.
-pub(super) fn param_rebinds<'a>(
-    defs: impl IntoIterator<Item = &'a ParamDef>,
-) -> Vec<(String, Rebind)> {
+pub(super) fn param_rebinds<'a>(defs: impl IntoIterator<Item = &'a ParamDef>) -> Vec<Param> {
     let mut declared = Vec::new();
     let mut pending: Vec<&ParamDef> = defs.into_iter().collect();
     while let Some(def) = pending.pop() {
@@ -105,7 +112,19 @@ pub(super) fn param_rebinds<'a>(
         if let Some(nested) = &def.outer_sub_signature {
             pending.extend(nested);
         }
-        declared.extend(bind_key(&def.name, def.sigilless).map(|key| (key, param_rebind(def))));
+        let captured = def.type_capture.as_deref();
+        declared.extend(captured.and_then(|t| bind_key(t, true)).map(|key| Param {
+            key,
+            rebind: Rebind::Type,
+            symbol: false,
+        }));
+        // The `self` of `method m(A:D: $x)` is no variable.
+        let alias = def.named_alias && def.sub_signature.is_some();
+        declared.extend(bind_key(&def.name, def.sigilless).map(|key| Param {
+            key,
+            rebind: param_rebind(def),
+            symbol: !alias && !def.implicit_invocant,
+        }));
     }
     declared
 }
@@ -131,13 +150,24 @@ impl Ctx {
             _ => Rebind::Parameter,
         };
         self.note_rebind(name, name.starts_with('\\'), rebind);
+        self.imply_param(name, name.starts_with('\\'));
     }
 
     /// Records the parameters of the innermost scope ([`param_rebinds`]).
     // Cost: O(p), p = parameters.
-    pub(super) fn note_params(&mut self, params: Vec<(String, Rebind)>) {
-        if let Some(scope) = self.scopes.last_mut() {
-            scope.rebinds.extend(params);
+    pub(super) fn note_params(&mut self, params: Vec<Param>) {
+        for Param {
+            key,
+            rebind,
+            symbol,
+        } in params
+        {
+            if symbol {
+                self.imply_param(&key, key.starts_with('\\'));
+            }
+            if let Some(scope) = self.scopes.last_mut() {
+                scope.rebinds.insert(key, rebind);
+            }
         }
     }
 

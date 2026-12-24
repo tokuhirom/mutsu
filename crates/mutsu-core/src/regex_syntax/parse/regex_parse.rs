@@ -430,6 +430,91 @@ pub fn validate_regex_structurally(pattern: &str) -> Result<(), RuntimeError> {
     crate::regex_syntax::check_bare_sym_usage(pattern)?;
     crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
     crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
+    validate_regex_parse(pattern)
+}
+
+/// Validate the body of a `token` / `rule` / `regex` declaration. A
+/// `:sym<...>` candidate (`has_sym`) may use `<sym>`, which stands for its
+/// name; no other declaration may.
+// Cost: O(n), n = pattern length.
+pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), RuntimeError> {
+    // The flat scans read a comment as pattern text, and a declaration is
+    // where comments are written.
+    let without_dropped;
+    let pattern = if pattern.contains('#') {
+        without_dropped = blank_bracketed_comments(pattern);
+        &without_dropped
+    } else {
+        crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
+        crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
+        pattern
+    };
+    if !has_sym || !pattern.contains("sym") {
+        return validate_regex_parse(pattern);
+    }
+    // Any other subrule parses as `<sym>` does.
+    let mut named = pattern.to_string();
+    for opening in ["<", "<.", "<?", "<!", "=", "=."] {
+        for closing in [">", "("] {
+            named = named.replace(
+                &format!("{opening}sym{closing}"),
+                &format!("{opening}ws{closing}"),
+            );
+        }
+    }
+    validate_regex_parse(&named)
+}
+
+/// `pattern` with a blank for each bracketed comment, so a quantifier after one
+/// is read as that of the atom before it (`a #`{x}?`). One right after a branch
+/// opener (`|| #|{x}? 'b'`) quantifies nothing and is no error: rakudo drops it,
+/// as `RegexTreeParser::parse_sequence` does.
+// Cost: O(n * c), n = pattern length, c = comments of the pattern.
+fn blank_bracketed_comments(pattern: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut after_opener = false;
+    let mut i = 0;
+    while let Some(&ch) = chars.get(i) {
+        let start = i;
+        if ch == '\\' {
+            i = (i + 2).min(chars.len());
+            after_opener = false;
+        } else if let Some(end) = regex_comment_end(&chars, i) {
+            i = end;
+            let bracketed = matches!(chars.get(start + 1), Some('`' | '|' | '='))
+                && chars.get(start + 2).is_some_and(|&open| {
+                    crate::source_comments::matching_bracket(open) == chars.get(end - 1).copied()
+                });
+            if bracketed {
+                out.push(' ');
+                let mark = (end..chars.len()).find(|&at| !chars[at].is_whitespace());
+                if let Some(mark) =
+                    mark.filter(|&at| after_opener && matches!(chars[at], '*' | '+' | '?'))
+                {
+                    i = mark + 1;
+                    if chars.get(i) == Some(&'?') {
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+        } else {
+            i += 1;
+            if matches!(ch, '\'' | '"') {
+                while chars.get(i).is_some_and(|c| *c != ch) {
+                    i += if chars[i] == '\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(chars.len());
+            }
+            after_opener = matches!(ch, '|' | '[' | '(') || (after_opener && ch.is_whitespace());
+        }
+        out.extend(&chars[start..i]);
+    }
+    out
+}
+
+fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {
     PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = None);
     let _ = take_regex_sorrows();
     // A parse-time validation has no runtime to read (`RegexParser`): the
@@ -1075,7 +1160,8 @@ mod tests {
             ("^^+", "X::Syntax::Regex::NonQuantifiable"),
             ("$+", "X::Syntax::Regex::NonQuantifiable"),
             ("{}*", "X::Syntax::Regex::NonQuantifiable"),
-            (":", "X::Syntax::Regex::SolitaryBacktrackControl"),
+            (":", "X::Syntax::Regex::UnrecognizedMetachar"),
+            (" : ", "X::Syntax::Regex::SolitaryBacktrackControl"),
             ("-", "X::Syntax::Regex::UnrecognizedMetachar"),
             ("!", "X::Syntax::Regex::UnrecognizedMetachar"),
             ("00:11:22", "X::Syntax::Regex::UnrecognizedModifier"),

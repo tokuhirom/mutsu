@@ -279,10 +279,7 @@ pub fn body_wants_thunk(body: &str) -> bool {
 /// match-time value, which the thunk cannot see.
 // Cost: O(n), n = the pattern's length.
 pub fn thunk_bodies(pattern: &str) -> Vec<String> {
-    if [":my ", ":let ", ":our ", ":temp ", ":constant "]
-        .iter()
-        .any(|d| pattern.contains(d))
-    {
+    if crate::regex_source_scan::mentions_regex_declaration(pattern) {
         return Vec::new();
     }
     let chars: Vec<char> = pattern.chars().collect();

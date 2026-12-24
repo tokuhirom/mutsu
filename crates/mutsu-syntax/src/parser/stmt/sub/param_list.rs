@@ -279,7 +279,11 @@ pub fn check_duplicate_params(params: &[ParamDef]) -> Result<(), PError> {
 
 /// Parse parameter list inside parens.
 pub fn parse_param_list(input: &str) -> PResult<'_, Vec<ParamDef>> {
-    let (rest, params) = in_signature_scope(|| parse_param_list_inner(input))?;
+    let (rest, params) = crate::parser::unclosed::inside(
+        crate::parser::unclosed::MALFORMED_PARAMETER,
+        input,
+        || in_signature_scope(|| parse_param_list_inner(input)),
+    )?;
     check_duplicate_params(&params)?;
     // The body scope opened next binds these (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(params.iter());

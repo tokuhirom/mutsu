@@ -1143,7 +1143,7 @@ impl Value {
         if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             && let Ok(secs) = i64::try_from(d.as_secs())
         {
-            let tai_secs = secs + crate::value::temporal_core::leap_seconds_at(secs as f64);
+            let tai_secs = secs + crate::value::temporal_core::leap_seconds_at(secs);
             if let Some(nanos) = tai_secs
                 .checked_mul(1_000_000_000)
                 .and_then(|n| n.checked_add(i64::from(d.subsec_nanos())))

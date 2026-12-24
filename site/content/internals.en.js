@@ -40,24 +40,24 @@ export default {
         end of them — the old tree-walking interpreter was removed, and the struct
         called <code>Interpreter</code> <em>is</em> the VM.</p>
         <pre><code>source text
-   │  parser        src/parser/     Raku grammar → AST (Expr / Stmt)
+   │  parser        mutsu-syntax    Raku grammar → AST (Expr / Stmt)
    ▼
   AST
-   │  compiler      src/compiler/   AST → CompiledCode (opcodes + constant pool)
+   │  compiler      mutsu-compiler  AST → CompiledCode (opcodes + constant pool)
    ▼
 CompiledCode
-   │  VM            src/vm/         runs the opcodes on an operand stack
+   │  VM            mutsu (src/vm/) runs the opcodes on an operand stack
    ▼                                 ├─ hot chunks → Cranelift JIT (native code)
 output                               └─ typed routines → TRIR (typed IR)</code></pre>
         <h3>Parser</h3>
-        <p>${src('src/parser/')} turns source text into an AST: about fifty kinds
-        of expression (${src('src/ast.rs', 'Expr')}) and thirty kinds of statement
+        <p>${src('crates/mutsu-syntax/src/parser/')} turns source text into an AST: about fifty kinds
+        of expression (${src('crates/mutsu-syntax/src/ast.rs', 'Expr')}) and thirty kinds of statement
         (<code>Stmt</code>). Raku switches sub-languages as it parses — regexes,
         quotes and Pod each have their own grammar inside the main one — and the
         parser follows those switches. Parse errors carry a structured code, line
         and column.</p>
         <h3>Compiler</h3>
-        <p>${src('src/compiler/')} walks the AST once and emits a
+        <p>${src('crates/mutsu-compiler/src/compiler/')} walks the AST once and emits a
         <code>CompiledCode</code> chunk per unit, routine and closure body: a vector
         of opcodes, a <strong>constant pool</strong> that literals and names are
         interned into (the same string used at ten sites takes one slot), and a
@@ -85,7 +85,7 @@ output                               └─ typed routines → TRIR (typed IR)</
       title: 'How a value is stored',
       body: `
         <p>Every Raku value — an <code>Int</code>, a string, an array, an object, a
-        closure — is a Rust ${src('src/value/mod.rs', 'Value')}, and a
+        closure — is a Rust ${src('crates/mutsu-core/src/value/mod.rs', 'Value')}, and a
         <code>Value</code> is <strong>8 bytes</strong>: one NaN-boxed 64-bit word. It
         plays the part the <code>SV</code> plays in Perl 5, and the different kinds of
         payload play the part of Perl 5's SV body types.</p>
@@ -110,9 +110,9 @@ page 0xFFF3..0xFFFF  a kind tag + an inline value or a pointer</code></pre>
           <li>behind a <strong><code>WeakGc&lt;T&gt;</code></strong> — the weak
           self-reference a block holds to itself.</li>
         </ul>
-        <p>Only ${src('src/value/nanbox/mod.rs', 'src/value/nanbox/')} knows the bit
+        <p>Only ${src('crates/mutsu-core/src/value/nanbox/mod.rs', 'crates/mutsu-core/src/value/nanbox/')} knows the bit
         layout. The rest of the interpreter reads a value through
-        ${src('src/value/view.rs', 'ValueView')}, a borrowed enum decoded from the
+        ${src('crates/mutsu-core/src/value/view.rs', 'ValueView')}, a borrowed enum decoded from the
         word, so the encoding can change without touching its callers.</p>
         <h3>Containers</h3>
         <p>Raku distinguishes a value from the container holding it. A bound
@@ -195,7 +195,7 @@ page 0xFFF3..0xFFFF  a kind tag + an inline value or a pointer</code></pre>
         contains itself — and ordinary Raku makes those easily. The cycle collector
         exists for them.</p>
         <h3>Gc&lt;T&gt;</h3>
-        <p>A cycle-capable payload is a ${src('src/gc/gc_ptr.rs', 'Gc<T>')}, an
+        <p>A cycle-capable payload is a ${src('crates/mutsu-core/src/gc/gc_ptr.rs', 'Gc<T>')}, an
         <code>Arc</code> around a <code>GcBox</code> whose header holds a
         GC-visible strong count, a colour and a "buffered" flag. Types that cannot
         form a cycle (numbers, strings, <code>Seq</code>s) stay plain

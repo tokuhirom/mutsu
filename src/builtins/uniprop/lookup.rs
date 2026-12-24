@@ -360,7 +360,10 @@ pub(crate) fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) 
         return match prop {
             Some("General_Category") | Some("gc") | None => Value::str_from("Cs"),
             Some("Block") | Some("blk") => Value::str_from(surrogate_block(cp)),
-            _ => Value::str_from(""),
+            Some("Age") | Some("age") => Value::str_from("2.0"),
+            Some("Line_Break") | Some("lb") => Value::str_from("SG"),
+            // Of the rest a surrogate has what an unassigned codepoint has.
+            Some(p) => unicode_property_value('\u{378}', p),
         };
     }
     // Past 0x10FFFF MoarVM has no Unicode data: each property answers its

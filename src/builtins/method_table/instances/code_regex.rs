@@ -42,7 +42,8 @@ pub(super) fn answer(target: &Value, op: CodeOp) -> Answer {
             | PrecQuery::Thunky,
         ) => Value::str(String::new()),
         CodeOp::Prec(PrecQuery::Properties) => Value::package(crate::sym!("OperatorProperties")),
-        CodeOp::Wrap
+        CodeOp::Prec(PrecQuery::Reducer)
+        | CodeOp::Wrap
         | CodeOp::Unwrap
         | CodeOp::IsWrapped
         | CodeOp::AddDispatchee

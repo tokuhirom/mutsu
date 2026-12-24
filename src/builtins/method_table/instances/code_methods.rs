@@ -209,6 +209,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     prec_row!("properties", Properties),
     prec_row!("thunky", Thunky),
     prec_row!("iffy", Iffy),
+    prec_row!("reducer", Reducer),
     trait_row!("is-pure", Pure),
     trait_row!("nodal", Nodal),
     trait_row!("is-hidden-from-backtrace", HiddenFromBacktrace),
@@ -406,6 +407,9 @@ fn prec_by_kind(
         ValueView::Sub(data) => {
             let data = data.clone();
             Some(Ok(interp.sub_prec(&data, query)))
+        }
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(..) if query == PrecQuery::Reducer => {
+            Some(Ok(interp.resolve_code_var("METAOP_REDUCE_LEFT")))
         }
         _ => other_kind(interp, target, CodeOp::Prec(query), Vec::new()),
     }

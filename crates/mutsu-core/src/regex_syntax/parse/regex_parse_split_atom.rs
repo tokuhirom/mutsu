@@ -422,9 +422,10 @@ impl RegexParser<'_> {
     /// during separator (`%`) expansion so a `%*var` in it is not mistaken for a
     /// separator.
     pub fn leading_regex_decl_end(trimmed: &str) -> Option<usize> {
-        let is_decl = ["my ", "our ", "constant ", "let ", "temp "]
-            .iter()
-            .any(|kw| trimmed.strip_prefix(':').is_some_and(|r| r.starts_with(kw)));
+        let is_decl = trimmed
+            .strip_prefix(':')
+            .and_then(mutsu_syntax::regex_source_scan::regex_declarator)
+            .is_some();
         if !is_decl {
             return None;
         }

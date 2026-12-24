@@ -85,7 +85,9 @@ pub enum ParsedBracketIndex {
 pub fn parse_bracket_indices_inner(input: &str) -> PResult<'_, ParsedBracketIndex> {
     // A subscript holds a `semilist`, whose statements are numbered for `use trace`.
     let semilist = crate::parser::stmt::trace::semilist_open(input);
-    let result = parse_bracket_indices_body(input);
+    let result = crate::parser::unclosed::inside(crate::parser::unclosed::SUBSCRIPT, input, || {
+        parse_bracket_indices_body(input)
+    });
     match (&result, semilist) {
         (Ok((rest, _)), Some(list)) => list.close_at(ws(rest).map_or(rest, |(r, _)| r)),
         (Err(_), Some(list)) => list.abandon(),

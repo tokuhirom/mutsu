@@ -5,6 +5,7 @@
 
 use super::rebind::{Rebind, param_rebinds};
 use super::{Ctx, Scope, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl};
+use crate::ast::parsed::{ParsedBlock, ParsedExpr};
 use crate::ast::{AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, Stmt};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
@@ -26,6 +27,23 @@ impl Ctx {
         self.scopes.pop();
     }
 
+    /// Runs `f` in the scope of a block that takes its topic as `$_`.
+    fn topic_scoped(&mut self, f: impl FnOnce(&mut Ctx)) {
+        self.scoped(Vec::new(), |c| {
+            c.imply_topic();
+            f(c);
+        });
+    }
+
+    /// Visits the body of `block` in its own scope; `topic` when it takes `$_`
+    /// unless its parameters say otherwise.
+    fn visit_block(&mut self, block: &mut ParsedBlock, topic: bool) {
+        self.scoped(Vec::new(), |c| {
+            c.imply_block_names(&block.params, topic);
+            c.visit_stmts_mut(&mut block.body);
+        });
+    }
+
     /// Visits a `loop` or `repeat`. The header's declarations live in a scope
     /// around the body's: `repeat { my $x } while $x` reads the enclosing `$x`.
     fn visit_loop(
@@ -36,6 +54,9 @@ impl Ctx {
         body: &mut Vec<Stmt>,
     ) {
         self.scoped(Vec::new(), |c| {
+            if let Some(scope) = c.scopes.last_mut() {
+                scope.header = true;
+            }
             if let Some(init) = init {
                 c.visit_stmt_mut(init);
             }
@@ -44,6 +65,16 @@ impl Ctx {
             }
             c.scoped(Vec::new(), |c| c.visit_stmts_mut(body));
         });
+    }
+
+    /// Visits `my ($a, $b)».=new`: the operand and the expansion repeat the
+    /// target, which declares its names once.
+    fn visit_declaring_compound(&mut self, target: &mut Expr, rhs: &mut Expr, expanded: &mut Expr) {
+        self.visit_expr_mut(target);
+        let outside = std::mem::replace(&mut self.repeats_declaration, true);
+        self.visit_expr_mut(rhs);
+        self.visit_expr_mut(expanded);
+        self.repeats_declaration = outside;
     }
 
     /// Runs `f` inside the body of a `BEGIN`.
@@ -120,6 +151,17 @@ impl VisitMut for Ctx {
             Stmt::MarkReadonly(name, ReadonlyKind::Alias) => {
                 self.note_rebind(name, false, Rebind::Parameter);
             }
+            Stmt::Assign {
+                name,
+                op: AssignOp::Assign,
+                expr,
+                target_is_sigilless: false,
+            } => {
+                let key = name.clone();
+                self.check_assigned_literal(&key, expr);
+                self.reference_decl_name(&key);
+                walk_stmt_mut(self, stmt);
+            }
             Stmt::Assign { name, .. }
             | Stmt::Let { name, .. }
             | Stmt::TempMethodAssign { var_name: name, .. } => {
@@ -134,6 +176,7 @@ impl VisitMut for Ctx {
                 name,
                 params,
                 param_defs,
+                multi: family,
                 ..
             }
             | Stmt::MethodDecl {
@@ -141,18 +184,33 @@ impl VisitMut for Ctx {
                 is_my: true,
                 params,
                 param_defs,
+                multi: family,
                 ..
+            } => {
+                let (name, family) = (name.resolve(), *family);
+                self.note_routine(&name);
+                self.check_redeclared_routine(&name, family);
+                let seeds = param_keys(params, param_defs);
+                let rebinds = param_rebinds(param_defs.iter());
+                self.scoped(seeds, |c| {
+                    c.imply_routine_names();
+                    c.note_params(rebinds);
+                    walk_stmt_mut(c, stmt)
+                });
             }
-            | Stmt::ProtoDecl {
+            Stmt::ProtoDecl {
                 name,
                 params,
                 param_defs,
                 ..
             } => {
-                self.note_routine(&name.resolve());
+                let name = name.resolve();
+                self.note_routine(&name);
+                self.check_redeclared_routine(&name, true);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
+                    c.imply_routine_names();
                     c.note_params(rebinds);
                     walk_stmt_mut(c, stmt)
                 });
@@ -163,6 +221,7 @@ impl VisitMut for Ctx {
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
+                    c.imply_routine_names();
                     c.note_params(rebinds);
                     walk_stmt_mut(c, stmt)
                 });
@@ -188,7 +247,7 @@ impl VisitMut for Ctx {
             Stmt::Phaser {
                 kind: PhaserKind::Begin,
                 ..
-            } => self.in_begin(|c| c.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt))),
+            } => self.in_begin(|c| c.topic_scoped(|c| walk_stmt_mut(c, stmt))),
             // `:($p) := …` may name a parameter of the routine around it.
             crate::ast::sequence!(stmts) if crate::ast::signature_bind::is_expansion(stmts) => {
                 let outer = std::mem::replace(&mut self.in_signature_bind, true);
@@ -208,32 +267,50 @@ impl VisitMut for Ctx {
                 ..
             } => {
                 if *is_my {
-                    self.note_routine(&name.resolve());
+                    let name = name.resolve();
+                    self.note_routine(&name);
+                    self.check_redeclared_routine(&name, false);
                 }
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(Vec::new(), |c| {
+                    c.imply_routine_names();
                     c.note_params(rebinds);
                     walk_stmt_mut(c, stmt)
                 });
             }
-            Stmt::ClassDecl { name, .. }
-            | Stmt::RoleDecl { name, .. }
-            | Stmt::Package { name, .. } => {
+            Stmt::RoleDecl {
+                name,
+                type_param_defs,
+                ..
+            } => {
                 self.note_type(&name.resolve());
-                self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt));
+                let rebinds = param_rebinds(type_param_defs.iter());
+                self.topic_scoped(|c| {
+                    c.note_params(rebinds);
+                    walk_stmt_mut(c, stmt)
+                });
+            }
+            Stmt::ClassDecl { name, .. } | Stmt::Package { name, .. } => {
+                self.note_type(&name.resolve());
+                self.topic_scoped(|c| walk_stmt_mut(c, stmt));
+            }
+            // An attribute's default is a thunk with its own scope (rakudo
+            // accepts `has $.a = $y; my $y`).
+            Stmt::HasDecl { .. } => {
+                self.check_attribute_literal(stmt);
+                self.imply_bare_attribute(stmt);
+                self.topic_scoped(|c| walk_stmt_mut(c, stmt));
             }
             // Bodies that open a new lexical scope but preserve outer
-            // visibility. An attribute's default is a thunk with its own
-            // scope (rakudo accepts `has $.a = $y; my $y`).
+            // visibility.
             Stmt::Phaser { .. }
             | Stmt::PackageRuntimeBody { .. }
             | Stmt::AugmentClass { .. }
-            | Stmt::HasDecl { .. }
             | Stmt::Block(_)
             | Stmt::Default(_)
             | Stmt::Catch(_)
             | Stmt::Control(_)
-            | Stmt::React { .. } => self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt)),
+            | Stmt::React { .. } => self.topic_scoped(|c| walk_stmt_mut(c, stmt)),
             Stmt::SubsetDecl { name, .. } => {
                 self.note_type(&name.resolve());
                 walk_stmt_mut(self, stmt);
@@ -254,9 +331,11 @@ impl VisitMut for Ctx {
             } => self.visit_loop(init, cond, step, body),
             Stmt::Given {
                 topic: cond, body, ..
+            } => {
+                self.visit_expr_mut(cond);
+                self.topic_scoped(|c| c.visit_stmts_mut(body));
             }
-            | Stmt::When { cond, body, .. }
-            | Stmt::While { cond, body, .. } => {
+            Stmt::When { cond, body, .. } | Stmt::While { cond, body, .. } => {
                 self.visit_expr_mut(cond);
                 self.scoped(Vec::new(), |c| c.visit_stmts_mut(body));
             }
@@ -273,13 +352,13 @@ impl VisitMut for Ctx {
                 match node.as_mut() {
                     ParsedStmt::Conditional(c) => {
                         self.visit_expr_mut(&mut c.condition);
-                        self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut c.then.body));
+                        self.visit_block(&mut c.then, false);
                         for clause in &mut c.clauses {
                             self.visit_expr_mut(&mut clause.condition);
-                            self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut clause.then.body));
+                            self.visit_block(&mut clause.then, false);
                         }
                         if let Some(block) = &mut c.else_block {
-                            self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut block.body));
+                            self.visit_block(block, false);
                         }
                     }
                     ParsedStmt::Given { topic: e, block }
@@ -288,14 +367,14 @@ impl VisitMut for Ctx {
                         block,
                     } => {
                         self.visit_expr_mut(e);
-                        self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut block.body));
+                        self.visit_block(block, true);
                     }
                     ParsedStmt::WhileLoop(w) => {
                         self.visit_expr_mut(&mut w.condition);
-                        self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut w.block.body));
+                        self.visit_block(&mut w.block, false);
                     }
                     ParsedStmt::Default(block) | ParsedStmt::BareBlock(block) => {
-                        self.scoped(Vec::new(), |v| v.visit_stmts_mut(&mut block.body));
+                        self.visit_block(block, true);
                     }
                     ParsedStmt::Loop(l) => {
                         let body = &mut l.block.body;
@@ -305,6 +384,10 @@ impl VisitMut for Ctx {
                         unreachable!("peeled above")
                     }
                     ParsedStmt::DoesDecl { .. } => crate::ast_visit::walk_parsed_mut(self, node),
+                    ParsedStmt::SignatureDecl(group) => {
+                        self.check_redeclared_group(group);
+                        crate::ast_visit::walk_parsed_mut(self, node)
+                    }
                     ParsedStmt::DeclTail { .. }
                     | ParsedStmt::DeclCompound { .. }
                     | ParsedStmt::SigillessDecl(_)
@@ -315,7 +398,6 @@ impl VisitMut for Ctx {
                     | ParsedStmt::AttributeColonArglist(_)
                     | ParsedStmt::MethodAssignDecl(_)
                     | ParsedStmt::SignatureBind { .. }
-                    | ParsedStmt::SignatureDecl(_)
                     | ParsedStmt::Temporize(_)
                     | ParsedStmt::TakeLogicalTail { .. }
                     | ParsedStmt::DoneValue(_)
@@ -371,7 +453,11 @@ impl VisitMut for Ctx {
                     .iter()
                     .chain(param_def.as_ref().as_ref().map(|d| &d.name));
                 seeds.extend(single.filter_map(|n| decl_key(n)));
+                let topic = seeds.is_empty();
                 self.scoped(seeds, |c| {
+                    if topic {
+                        c.imply_topic();
+                    }
                     if !*rw_block {
                         c.note_params(param_rebinds(param_def.iter().chain(params_def.iter())));
                     }
@@ -407,13 +493,39 @@ impl VisitMut for Ctx {
                 self.note_placeholder('%', n);
                 self.reference_var('%', n);
             }
-            Expr::AssignExpr { name, is_bind, .. } => {
+            Expr::AssignExpr {
+                name,
+                is_bind,
+                expr: value,
+            } => {
                 let key = name.clone();
                 if *is_bind {
                     self.check_rebind(&key, false);
+                } else {
+                    self.check_assigned_literal(&key, value);
                 }
                 self.reference_decl_name(&key);
                 walk_expr_mut(self, expr);
+            }
+            Expr::CompoundAssign {
+                target,
+                rhs,
+                expanded,
+                ..
+            } if matches!(target.as_ref(), Expr::DoStmt(_)) => {
+                self.visit_declaring_compound(target, rhs, expanded);
+            }
+            // `$x = 4.5` as the parser wrote it down.
+            Expr::Ast(node) => {
+                if let ParsedExpr::Assign(assign) = node.as_ref()
+                    && let Expr::Var(name) = &assign.target
+                {
+                    self.check_assigned_literal(name, &assign.source);
+                }
+                match matches!(node.as_ref(), ParsedExpr::Supply(_)) {
+                    true => self.topic_scoped(|c| walk_expr_mut(c, expr)),
+                    false => walk_expr_mut(self, expr),
+                }
             }
             // The replacement of a quote-form `s/pat/repl/` is kept as `qq`
             // source text, parsed again where the substitution runs, so its
@@ -436,20 +548,27 @@ impl VisitMut for Ctx {
             Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
                 ..
-            } => self.in_begin(|c| c.scoped(Vec::new(), |c| walk_expr_mut(c, expr))),
+            } => self.in_begin(|c| c.topic_scoped(|c| walk_expr_mut(c, expr))),
             // Body-bearing expressions open a new nested lexical scope.
             Expr::Block(_)
             | Expr::Gather(_)
             | Expr::DoBlock { .. }
             | Expr::Once { .. }
             | Expr::PhaserExpr { .. }
-            | Expr::AnonSub { .. } => self.scoped(Vec::new(), |c| walk_expr_mut(c, expr)),
+            | Expr::AnonSub { .. } => self.topic_scoped(|c| walk_expr_mut(c, expr)),
             Expr::AnonSubParams {
-                params, param_defs, ..
+                params,
+                param_defs,
+                declarator,
+                ..
             } => {
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
+                let routine = declarator.is_routine();
                 self.scoped(seeds, |c| {
+                    if routine {
+                        c.imply_routine_names();
+                    }
                     c.note_params(rebinds);
                     walk_expr_mut(c, expr)
                 });
@@ -471,9 +590,9 @@ impl VisitMut for Ctx {
                 });
             }
             Expr::Try { body, catch } => {
-                self.scoped(Vec::new(), |c| c.visit_stmts_mut(body));
+                self.topic_scoped(|c| c.visit_stmts_mut(body));
                 if let Some(catch) = catch {
-                    self.scoped(Vec::new(), |c| c.visit_stmts_mut(catch));
+                    self.topic_scoped(|c| c.visit_stmts_mut(catch));
                 }
             }
             // `do STMT` shares the enclosing scope (`do my $x = 5` declares

@@ -101,6 +101,38 @@ impl Interpreter {
         crate::vm::vm_call_helpers::unwrap_var_ref_value(value)
     }
 
+    /// The source variables of an element bind (`%h{k} := $v`), without the
+    /// ones that are read-only aliases: a parameter `$v` stands for the value
+    /// it was given, so the element is bound to that value and refuses an
+    /// assignment, as `%h{k} := 5` does.
+    // Cost: O(s), s = number of sources.
+    pub(super) fn writable_bind_sources(&self, sources: Value) -> Value {
+        let ValueView::Array(names, ..) = sources.view() else {
+            return sources;
+        };
+        let read_only = |source: &Value| {
+            matches!(source.view(), ValueView::Str(name)
+                if !name.starts_with(['@', '%', '&'])
+                    && self.lexicals.readonly_kind_sym(crate::symbol::Symbol::intern(&name))
+                        == Some(crate::ast::ReadonlyKind::Alias))
+        };
+        if !names.iter().any(read_only) {
+            return sources;
+        }
+        Value::array(
+            names
+                .iter()
+                .map(|source| {
+                    if read_only(source) {
+                        Value::str(String::new())
+                    } else {
+                        source.clone()
+                    }
+                })
+                .collect(),
+        )
+    }
+
     fn pop_pair_operands_capturing(
         &mut self,
         code: &crate::opcode::CompiledCode,

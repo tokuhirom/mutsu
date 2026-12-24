@@ -259,6 +259,13 @@ impl Interpreter {
         {
             return Some(recipe);
         }
+        // With no other supply there is nothing to combine: the invocant
+        // itself is the answer.
+        if op.multi_source_kind().is_some()
+            && args.iter().all(|arg| matches!(arg.view(), ValueView::Pair(..)))
+        {
+            return Some(Ok(target.clone()));
+        }
         // `$a.merge($b)` / `.zip` / `.zip-latest` over a live source is a
         // per-tap recipe over the invocant and the arguments (ADR-18443).
         if let Some(kind) = op.multi_source_kind() {
@@ -328,8 +335,9 @@ impl Interpreter {
             SupplyOp::Tap | SupplyOp::Act | SupplyOp::OnClose => {
                 self.call_native_instance_method_mut_in_place(&attributes, "Supply", op.name(), args)
             }
-            // A synchronous supply is already serial and sane.
-            SupplyOp::Serialize | SupplyOp::Sanitize => Ok(target),
+            // A synchronous supply is already serial and sane, and any supply
+            // is its own `.Supply`.
+            SupplyOp::Serialize | SupplyOp::Sanitize | SupplyOp::Supply => Ok(target),
             _ => self.dispatch_supply_transform(target, op.name(), &args),
         })
     }

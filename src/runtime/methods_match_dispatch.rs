@@ -128,25 +128,9 @@ impl Interpreter {
             // first match there, and the later ones continue after it (#18883).
             let scan_from = continue_pos.or(anchored_pos).unwrap_or(0);
             let mut selected = if exhaustive {
-                // :exhaustive keeps every possible match, ordered by start
-                // position ascending and, at each position, longest first.
-                let mut all = self.regex_match_all_with_captures_from(&pat, &text, scan_from);
-                all.sort_by(|a, b| a.from.cmp(&b.from).then(b.to.cmp(&a.to)));
-                all
+                self.regex_match_all_with_captures_from(&pat, &text, scan_from)
             } else if overlap {
-                let all = self.regex_match_all_with_captures_from(&pat, &text, scan_from);
-                let mut best_by_start: std::collections::BTreeMap<usize, RegexCaptures> =
-                    std::collections::BTreeMap::new();
-                for capture in all {
-                    let key = capture.from;
-                    match best_by_start.get(&key) {
-                        Some(existing) if capture.to <= existing.to => {}
-                        _ => {
-                            best_by_start.insert(key, capture);
-                        }
-                    }
-                }
-                best_by_start.into_values().collect::<Vec<_>>()
+                self.regex_match_overlapping_from(&pat, &text, scan_from)
             } else {
                 // Plain `:g` (and `:nth` / `:x`, which index into the ordered
                 // non-overlapping match list): keep the canonical greedy/frugal

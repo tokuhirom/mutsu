@@ -212,12 +212,12 @@ impl Compiler {
             ]));
             return true;
         }
-        // The invocant's temporary marks the form compiled below, which calls
-        // the method again when it returned no container.
+        // The invocant's temporary marks the form compiled below, which reads
+        // the value the method returned and assigns through the method.
         let Expr::MethodCall { target, .. } = left else {
             return false;
         };
-        if matches!(target.as_ref(), Expr::Var(name) if self.subst_invocants.contains(name)) {
+        if matches!(target.as_ref(), Expr::Var(name) if self.subst_invocants.contains_key(name)) {
             return false;
         }
         let (invocant, invocant_name) = call_result::bind_call_result(target.as_ref().clone());
@@ -231,14 +231,90 @@ impl Compiler {
         let slot = self.call_result_slot(&result);
         self.code.emit(OpCode::LocalHoldsContainer(slot));
         let to_method = self.code.emit(OpCode::JumpIfFalse(0));
-        self.compile_expr(&changed(result));
+        self.compile_expr(&changed(result.clone()));
         let to_end = self.code.emit(OpCode::Jump(0));
         self.code.patch_jump(to_method);
         if let Expr::Var(name) = invocant_name {
-            self.subst_invocants.insert(name);
+            self.subst_invocants.insert(name, result);
         }
         self.compile_expr(&changed(call));
         self.code.patch_jump(to_end);
+        true
+    }
+
+    /// Compile `($x) ~~ s/a/b/` or `(c ?? $x !! $y) ~~ tr/a/b/`: what the left
+    /// side answers is bound to a temporary, and the match changes the variable
+    /// or element behind it, or refuses to when there is none. Returns `false`,
+    /// emitting nothing, for a left side that has a form of its own.
+    // Cost: O(n) compile time, n = size of the match.
+    pub(super) fn compile_subst_on_container(
+        &mut self,
+        left: &Expr,
+        op: &TokenKind,
+        right: &Expr,
+    ) -> bool {
+        let changed = |left: Expr| Expr::Binary {
+            left: Box::new(left),
+            op: op.clone(),
+            right: Box::new(right.clone()),
+            form: Default::default(),
+        };
+        let inner = left.peel_parens();
+        match inner {
+            Expr::Var(_) => {
+                if matches!(left, Expr::Var(_)) {
+                    return false;
+                }
+                self.compile_expr(&changed(inner.clone()));
+                return true;
+            }
+            // `(my $y = $x) ~~ s///` runs the declaration first, and a literal
+            // is refused as it is.
+            Expr::DoStmt(stmt) => {
+                let scalar = |name: &str| !name.starts_with(['@', '%', '&']);
+                match stmt.as_ref() {
+                    Stmt::VarDecl { name, .. } if scalar(name) => return false,
+                    // `(temp $x) ~~ s///`, `(my $y := $x) ~~ s///`: the
+                    // statement runs, and the variable it names is changed.
+                    Stmt::Let {
+                        name, index: None, ..
+                    } if scalar(name) => {
+                        self.compile_stmt(stmt);
+                        self.compile_expr(&changed(Expr::Var(name.clone())));
+                        return true;
+                    }
+                    Stmt::BindGroup(stmts)
+                        if let Some(Stmt::VarDecl { name, .. }) = stmts.first()
+                            && scalar(name) =>
+                    {
+                        self.compile_stmt(stmt);
+                        self.compile_expr(&changed(Expr::Var(name.clone())));
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            Expr::MethodCall { .. } => return false,
+            Expr::Index { target, index, .. }
+                if matches!(
+                    target.as_ref(),
+                    Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+                ) && matches!(
+                    index.as_ref(),
+                    Expr::Literal(_) | Expr::Var(_) | Expr::Binary { .. }
+                ) =>
+            {
+                if matches!(left, Expr::Index { .. }) {
+                    return false;
+                }
+                self.compile_expr(&changed(inner.clone()));
+                return true;
+            }
+            _ => {}
+        }
+        let (decl, result) = call_result::bind_call_result(inner.clone());
+        self.compile_stmt(&decl);
+        self.compile_expr(&changed(result));
         true
     }
 }

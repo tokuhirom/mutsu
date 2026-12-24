@@ -280,7 +280,21 @@ impl crate::runtime::type_state::TypeState {
         {
             return Value::TRUE;
         }
+        if let ValueView::Str(shown) = isa_arg.view()
+            && self.mro_shows(class_name, &shown)
+        {
+            return Value::TRUE;
+        }
         Value::truth(target.is_match_instance() && target.isa_check(&target_name))
+    }
+
+    /// Whether a class of `class_name`'s MRO is a lexical one the program
+    /// writes as `shown`: its registered name carries more than that.
+    // Cost: O(m * n), m = the class's MRO length, n = chars of a name.
+    fn mro_shows(&mut self, class_name: &str, shown: &str) -> bool {
+        self.class_mro(class_name).iter().any(|class| {
+            class.with_str(|name| crate::value::user_facing_type_name(name) == shown)
+        })
     }
 
     /// `Mu.isa` of a type object: whether the type is the argument's or
@@ -322,7 +336,9 @@ impl crate::runtime::type_state::TypeState {
             // `isa(Mu \type)`: any other value stands for its own type.
             _ => crate::value::types::what_type_name(isa_arg),
         };
-        if pkg_name == target_name {
+        if pkg_name == target_name
+            || (matches!(isa_arg.view(), ValueView::Str(_)) && self.mro_shows(&pkg_name, &target_name))
+        {
             return Some(Value::TRUE);
         }
         if pkg_name.starts_with("RakuAST::") && target_name.starts_with("RakuAST::") {

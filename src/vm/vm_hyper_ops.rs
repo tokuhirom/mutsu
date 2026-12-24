@@ -61,7 +61,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed("X::Assignment::RO", attrs));
             }
         }
-        let text = target.to_string_value();
+        let text = self.subst_subject(&target)?;
 
         let translated = crate::builtins::transliterate::transliterate(
             &text, from, to, delete, squash, complement,

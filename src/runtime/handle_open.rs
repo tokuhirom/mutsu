@@ -432,7 +432,9 @@ impl Interpreter {
                     "nl-in" => nl_in = Some(crate::runtime::handle_io::parse_nl_in_value(value)),
                     "nl-out" => nl_out = Some(value.to_string_value()),
                     "out-buffer" => out_buffer = crate::runtime::handle_io::parse_out_buffer_size(value),
-                    "enc" | "encoding" => enc = Some(value.to_string_value()),
+                    "enc" | "encoding" => {
+                        enc = crate::runtime::methods_string_encoding::encoding_option(value)
+                    }
                     "mode" => {
                         // :mode<ro> = read-only, :mode<wo> = write-only, :mode<rw> = read-write
                         let mode_str = value.to_string_value();
@@ -501,6 +503,14 @@ impl Interpreter {
         truncate: bool,
         display_path: Option<&Path>,
     ) -> Result<Value, RuntimeError> {
+        let enc = match enc {
+            Some(enc) => {
+                self.require_encoding(&enc)?;
+                // `.encoding` answers the registered name (`utf8` for `UTF-8`).
+                Some(self.io.find_encoding(&enc).map_or(enc, |entry| entry.name.clone()))
+            }
+            None => None,
+        };
         // The path `-` is the process's standard stream, as in Rakudo: STDOUT to
         // write or append, STDIN to read.
         if display_path.is_some_and(|d| d.as_os_str() == "-") && !(read && write) {
@@ -576,7 +586,7 @@ impl Interpreter {
             encoding: if bin {
                 "bin".to_string()
             } else {
-                enc.unwrap_or_else(|| "utf-8".to_string())
+                enc.unwrap_or_else(|| "utf8".to_string())
             },
             file: Some(file),
             socket: None,
@@ -594,6 +604,7 @@ impl Interpreter {
             pending_words: std::collections::VecDeque::new(),
             close_on_exhaust: false,
             seq_reader: None,
+            read_ahead: Vec::new(),
         };
         // For utf16 encoding in write/append mode, write BOM at start
         let enc_lower = state.encoding.to_lowercase();
