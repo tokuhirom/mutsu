@@ -119,7 +119,7 @@ impl Interpreter {
             return stored;
         }
         if !value.is_nil() && crate::runtime::types::is_coercion_constraint(constraint) {
-            return Ok(self.coerce_value_for_constraint(constraint, value));
+            return self.try_coerce_value_for_constraint(constraint, value);
         }
         Ok(value)
     }
@@ -151,10 +151,10 @@ impl Interpreter {
             return stored;
         }
         if crate::runtime::types::is_coercion_constraint(constraint) {
-            return Ok(match sigil {
-                '$' => self.coerce_value_for_constraint(constraint, value),
-                _ => value,
-            });
+            return match sigil {
+                '$' => self.try_coerce_value_for_constraint(constraint, value),
+                _ => Ok(value),
+            };
         }
         let held = value.deref_container();
         if self.declared_type_accepts(constraint, &held)? || self.is_container_subclass(constraint)

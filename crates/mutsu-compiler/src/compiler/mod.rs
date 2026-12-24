@@ -5783,6 +5783,15 @@ impl Compiler {
                 bind_stmts.push(capture_bind(name, cap));
             }
         }
+        // `-> (::T $a, $b)`: a part's capture, from the variable the unpacking
+        // above declared.
+        for (name, cap) in param_def
+            .iter()
+            .chain(params_def)
+            .flat_map(for_param_where::part_captures)
+        {
+            bind_stmts.push(capture_bind(name, cap));
+        }
         // Sigilless multi-params (`-> \k, \v`) are raw bindings that alias the
         // source element directly; in Raku they are writable and modifications
         // propagate back to the source (`for @a -> \k, \v { v = ... }` mutates

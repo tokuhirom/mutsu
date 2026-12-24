@@ -14,6 +14,11 @@ pub const NATIVE_BACKING_ATTR: &str = "__mutsu_native_backing";
 /// `Interpreter::apply_single_mixin` for why raku needs the two apart.
 pub const VALUE_MIXIN_MARKER: &str = "__mutsu_value_mixin__";
 
+/// The string half of an allomorph that had a value mixed in (`<5> but True`):
+/// the value may override `Str`, and its [`VALUE_MIXIN_MARKER`] says "no
+/// allomorph", so the half is recorded under this key of its own.
+pub const ALLOMORPH_TEXT_KEY: &str = "__mutsu_allomorph_text__";
+
 /// Prefix of the PER-APPLICATION record of an anonymous role minted by
 /// `but <non-role>` (`__mutsu_anon_role__<anon|3>`).
 ///
@@ -816,8 +821,9 @@ pub fn allomorph_type_name(inner: &Value, mixins: &MixinOverrides) -> Option<Str
     // carrying the value-mixin marker is never an allomorph. A genuine
     // allomorph that later gets a role mixed in keeps its allomorph identity
     // (`<42> but R` is `IntStr+{R}`), which is why the test is for this marker
-    // rather than for "any role marker present".
-    if mixins.contains_key(VALUE_MIXIN_MARKER) {
+    // rather than for "any role marker present". One that later gets a value
+    // mixed in records its text apart.
+    if mixins.contains_key(VALUE_MIXIN_MARKER) && !mixins.contains_key(ALLOMORPH_TEXT_KEY) {
         return None;
     }
     match inner.view() {
@@ -829,6 +835,43 @@ pub fn allomorph_type_name(inner: &Value, mixins: &MixinOverrides) -> Option<Str
         ValueView::Complex(_, _) => Some("ComplexStr".to_string()),
         _ => None,
     }
+}
+
+/// The string half of the allomorph `mixins` belongs to.
+// Cost: O(1).
+pub fn allomorph_text(mixins: &MixinOverrides) -> Option<&Value> {
+    mixins.get(ALLOMORPH_TEXT_KEY).or_else(|| mixins.get("Str"))
+}
+
+/// The allomorph under what was mixed into it: `<5>` of `<5> but R`. It answers
+/// the methods the mixin does not, its string half included. `None` for a value
+/// that is no allomorph, and for one with nothing mixed in.
+// Cost: O(1).
+pub fn allomorph_under_mixin(value: &Value) -> Option<Value> {
+    // Tag-probed: `view()` of a lazy Match would materialize it.
+    if !value.is_mixin_value() {
+        return None;
+    }
+    let ValueView::Mixin(inner, mixins) = value.view() else {
+        return None;
+    };
+    if mixins.len() == 1 {
+        return None;
+    }
+    allomorph_type_name(inner, mixins)?;
+    let mut plain = ValueMap::default();
+    plain.insert("Str".to_string(), allomorph_text(mixins)?.clone());
+    Some(Value::mixin(inner.as_ref().clone(), plain))
+}
+
+/// Whether a mixed-in key makes the value do the type of that name. An
+/// allomorph is its `Str` half; a value mixed in with `but` only adds a method.
+// Cost: O(1).
+pub fn mixin_key_is_type(inner: &Value, mixins: &MixinOverrides, type_name: &str) -> bool {
+    if mixins.contains_key(VALUE_MIXIN_MARKER) {
+        return type_name == "Str" && allomorph_type_name(inner, mixins).is_some();
+    }
+    mixins.contains_key(type_name)
 }
 
 /// Build the result of `.wordcase` on an allomorph: rakudo's `Cool.wordcase`
