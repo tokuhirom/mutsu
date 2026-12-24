@@ -22,10 +22,10 @@ impl VisitMut for RunDocPhasers {
 /// several parts is the module itself.
 // Cost: O(n), n = length of the name.
 fn renderer_module(renderer: &str) -> String {
-    if renderer.contains("::") {
+    if crate::qualified::is_qualified_str(renderer) {
         renderer.to_string()
     } else {
-        format!("Pod::To::{renderer}")
+        crate::qualified::qualified_text("Pod::To", renderer).to_string()
     }
 }
 

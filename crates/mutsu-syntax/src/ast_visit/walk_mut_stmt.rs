@@ -428,8 +428,9 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             is_attribute: _,
             type_invocant: _,
             invocant_expr,
+            method_expr,
         } => {
-            if let Some(e) = invocant_expr {
+            for e in [invocant_expr, method_expr].into_iter().flatten() {
                 v.visit_expr_mut(e);
             }
             exprs_mut(v, method_args);

@@ -335,12 +335,8 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
                 Ok(r) => r,
                 Err(_) => expression_no_word_logical(rest)?,
             };
-            // A slice is bound to the whole comma list (`(@a[0, 1] := 1, 2)`).
-            let (rest, rhs) = if matches!(index_expr, Expr::ArrayLiteral(_)) {
-                super::with_comma_list(rest, rhs)?
-            } else {
-                (rest, rhs)
-            };
+            // A bind takes the whole comma list (`(@a[0, 1] := 1, 2)`).
+            let (rest, rhs) = super::with_comma_list(rest, rhs)?;
             let target = match sigil {
                 b'@' => Expr::ArrayVar(var),
                 b'%' => Expr::HashVar(var),
@@ -733,6 +729,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
             Ok(r) => r,
             Err(_) => expression_no_word_logical(rest)?,
         };
+        let (rest, rhs) = super::with_comma_list(rest, rhs)?;
         let name = format!("{}{}", prefix, var);
         return Ok((
             rest,

@@ -68,6 +68,9 @@ pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, Runt
     {
         return Err(RuntimeError::illegal_on_fixed_dimension_array("rotate"));
     }
+    if let Some(refusal) = crate::builtins::method_table::lazy_refusal::rotate(target) {
+        return Err(refusal);
+    }
     let items = if let Some(list_items) = target.as_list_items() {
         list_items.to_vec()
     } else {

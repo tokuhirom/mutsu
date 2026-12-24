@@ -1,19 +1,5 @@
-use std::path::PathBuf;
-
 use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
-
-/// Normalize an IO::Path for ACCEPTS comparison: cleanup + absolute.
-/// Returns the cleaned-up absolute path string.
-fn io_path_cleanup_absolute(path: &str, cwd: &str) -> String {
-    let cleaned = crate::runtime::Interpreter::cleanup_io_path_lexical(path);
-    if std::path::Path::new(&cleaned).is_absolute() {
-        cleaned
-    } else {
-        let abs = PathBuf::from(cwd).join(&cleaned);
-        crate::runtime::Interpreter::cleanup_io_path_lexical(abs.to_string_lossy().as_ref())
-    }
-}
 
 /// Whether `class_name` names the built-in `IO::Path` family — `IO::Path` plus
 /// its SPEC-variant subclasses. Rakudo declares `ACCEPTS` (and the file-test
@@ -160,11 +146,10 @@ pub(crate) fn io_path_file_test_result(
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| ".".to_string())
     });
-    let absolute = io_path_cleanup_absolute(&p, &cwd);
+    let absolute = std::path::Path::new(&cwd).join(&p);
     // The method's own test; a missing path answers False, like the
     // method's Failure does in boolean context.
-    let result =
-        crate::runtime::io_file_test(std::path::Path::new(&absolute), key).unwrap_or(false);
+    let result = crate::runtime::io_file_test(&absolute, key).unwrap_or(false);
     if negated { !result } else { result }
 }
 
@@ -367,14 +352,10 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                 attributes: attrs_b,
                 ..
             },
-        ) if is_io_path_family(&cn_a) && is_io_path_family(&cn_b) => {
-            let (path_a, cwd_a) = io_path_attrs(&attrs_a);
-            let (path_b, cwd_b) = io_path_attrs(&attrs_b);
-            Some(
-                io_path_cleanup_absolute(&path_a, &cwd_a)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b),
-            )
-        }
+        ) if is_io_path_family(&cn_a) && is_io_path_family(&cn_b) => Some(
+            Interpreter::io_path_accepts_key(&attrs_a.as_map())
+                == Interpreter::io_path_accepts_key(&attrs_b.as_map()),
+        ),
 
         // Buf/Blob ~~ Buf/Blob: compare byte contents
         (
@@ -606,13 +587,9 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             },
         ) if is_io_path_family(&cn_b) && !needs_interpreter_lhs(left) => {
             let lhs_str = left.to_string_value();
-            let (path_b, cwd_b) = io_path_attrs(&attrs_b);
-            let cwd = std::env::current_dir()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|_| ".".to_string());
             Some(
-                io_path_cleanup_absolute(&lhs_str, &cwd)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b),
+                Interpreter::io_path_accepts_key_of_str(&lhs_str)
+                    == Interpreter::io_path_accepts_key(&attrs_b.as_map()),
             )
         }
 

@@ -82,7 +82,6 @@ pub(crate) mod io_pod_blocks;
 mod io_pod_config;
 mod io_pod_heredoc;
 mod io_pod_markup;
-mod io_spec_rel2abs;
 mod io_sysinfo;
 pub(crate) mod io_sysinfo_host;
 mod io_sysinfo_kernel;
