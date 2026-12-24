@@ -916,7 +916,14 @@ impl Interpreter {
                     } else {
                         cell
                     };
-                    self.lexicals.escaped_our_lexical_cells.insert(name, cell);
+                    self.lexicals
+                        .escaped_our_lexical_cells
+                        .entry((
+                            self.current_package_sym(),
+                            crate::qualified::last_segment(Symbol::intern(&resolved_name)),
+                        ))
+                        .or_default()
+                        .insert(name, cell);
                 }
             }
             // ADR-0024: a mainline named sub whose body reads a free variable

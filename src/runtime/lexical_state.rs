@@ -264,7 +264,9 @@ pub(crate) struct LexicalState {
     /// `our sub` is installed into the package registry and stays callable after
     /// the block exits, but a registry routine carries no per-sub closure env. When
     /// the captured local (`my $a`) is declared, the VM boxes it into a shared
-    /// `ContainerRef` cell and records it here keyed by the variable name; a
+    /// `ContainerRef` cell and records it here under the sub's package and name (two
+    /// blocks, or two packages in one block, may each have the variable), then
+    /// under the variable's; a
     /// free-var read inside the escaped sub resolves through this cell
     /// (`escaping_our_read`), so `our sub f { $a }` called after the block sees the
     /// live value (Raku semantics). Populated by the sub's source-order
@@ -272,7 +274,7 @@ pub(crate) struct LexicalState {
     /// — keyed to the sub's declaration, not the box site, so a same-named sibling-
     /// block `my` cannot pollute it. A read BEFORE the block runs misses (the cell is
     /// not yet recorded), correctly yielding the undefined value.
-    pub(crate) escaped_our_lexical_cells: ValueMap,
+    pub(crate) escaped_our_lexical_cells: HashMap<(Symbol, Symbol), ValueMap>,
     /// Names of block lexicals that are captured by an `our`-scoped named sub
     /// (the union of every code's `needs_cell_escaping_our_sub`). Seeded once at the
     /// start of `run()` from the top-level code, so it is known BEFORE the declaring
@@ -475,7 +477,7 @@ impl LexicalState {
             lexsub_call_cells: Default::default(),
             lexsub_free_cache: Default::default(),
             unit_read_memo: Default::default(),
-            escaped_our_lexical_cells: ValueMap::default(),
+            escaped_our_lexical_cells: HashMap::default(),
             escaping_our_lexical_names: Default::default(),
             escaping_our_env_param_names: Default::default(),
             escaped_our_sub_names: Default::default(),
