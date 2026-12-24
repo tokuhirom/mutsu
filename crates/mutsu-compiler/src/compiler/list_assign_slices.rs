@@ -20,6 +20,9 @@ pub(super) struct SizedTargets {
     pub(super) targets: Vec<Expr>,
     /// The constant naming the width of the target at the same position.
     pub(super) widths: Vec<Option<u32>>,
+    /// Whether the target at the same position takes one value although it is
+    /// an array or a hash: `@b` in `(($a, @b), $c) = LIST`.
+    pub(super) one_value: Vec<bool>,
 }
 
 impl SizedTargets {
@@ -38,10 +41,10 @@ pub(super) fn target_width(index: &Expr) -> usize {
 }
 
 /// The scalars that earlier targets of the same list assignment write.
-fn written_scalars(targets: &[Expr]) -> Vec<&str> {
+fn written_scalars(targets: &[FlatTarget]) -> Vec<&str> {
     targets
         .iter()
-        .filter_map(|target| match target {
+        .filter_map(|(target, _)| match target {
             Expr::Var(name) => Some(name.as_str()),
             _ => None,
         })
@@ -112,24 +115,32 @@ fn reads_again(mut target: &Expr) -> bool {
     matches!(target, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
 }
 
-/// `(($a, $b), $c)` as `($a, $b, $c)`: a list of scalars takes one value for
-/// each, as its scalars would in its place.
+/// A target of a list assignment, and whether it takes one value whatever its
+/// sigil is.
+type FlatTarget = (Expr, bool);
+
+/// `(($a, @b), $c)` as `($a, @b, $c)`: a list of variables takes one value for
+/// each, an array or a hash among them too.
 // Cost: O(n), n = targets.
-pub(super) fn flatten_scalar_lists(targets: &[Expr]) -> Vec<Expr> {
+pub(super) fn flatten_variable_lists(targets: &[Expr]) -> Vec<FlatTarget> {
     let mut flat = Vec::with_capacity(targets.len());
     for target in targets {
         match target.peel_parens() {
-            Expr::ArrayLiteral(items) if is_scalar_list(target) => flat.extend(items.clone()),
-            _ => flat.push(target.clone()),
+            Expr::ArrayLiteral(items) if is_variable_list(target) => {
+                flat.extend(items.iter().map(|item| (item.clone(), true)));
+            }
+            _ => flat.push((target.clone(), false)),
         }
     }
     flat
 }
 
-/// Whether `target` is a list of scalar variables.
-pub(super) fn is_scalar_list(target: &Expr) -> bool {
+/// Whether `target` is a list of scalar, array and hash variables.
+pub(super) fn is_variable_list(target: &Expr) -> bool {
     matches!(target.peel_parens(), Expr::ArrayLiteral(items)
-        if !items.is_empty() && items.iter().all(|item| matches!(item, Expr::Var(_))))
+    if !items.is_empty() && items.iter().all(|item| {
+        matches!(item, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
+    }))
 }
 
 /// Whether `dimensions` hold a `*`, a list or a Range, which select several
@@ -155,12 +166,13 @@ impl Compiler {
     /// Evaluate the subscripts of `targets` that the source does not size,
     /// leaving each index list and its width in temporaries.
     // Cost: O(n), n = nodes of the targets.
-    pub(super) fn size_list_assign_targets(&mut self, targets: &[Expr]) -> SizedTargets {
+    pub(super) fn size_list_assign_targets(&mut self, targets: &[FlatTarget]) -> SizedTargets {
         let mut sized = SizedTargets {
             targets: Vec::with_capacity(targets.len()),
             widths: Vec::with_capacity(targets.len()),
+            one_value: targets.iter().map(|(_, one)| *one).collect(),
         };
-        for (at, target) in targets.iter().enumerate() {
+        for (at, (target, _)) in targets.iter().enumerate() {
             let (target, width) = match target {
                 Expr::Index {
                     target: container,
@@ -254,6 +266,6 @@ pub(super) fn is_list_assign_target(target: &Expr) -> bool {
         | Expr::MethodCall { .. }
         | Expr::DynamicMethodCall { .. } => true,
         Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
-        _ => is_scalar_list(target),
+        _ => is_variable_list(target),
     }
 }

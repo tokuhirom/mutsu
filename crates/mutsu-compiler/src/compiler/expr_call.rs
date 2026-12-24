@@ -1,5 +1,5 @@
 use super::list_assign_slices::{
-    flatten_scalar_lists, is_list_assign_target, is_scalar_list, target_width,
+    SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
 };
 use super::*;
 use crate::opcode::ListAssignStep;
@@ -331,13 +331,13 @@ impl Compiler {
     /// slurpy target. This is exactly the prefix that must be decontainerized
     /// into a value buffer up front (see the snapshot note in the list-assign
     /// branch); the slurpy tail is read lazily from the raw RHS.
-    fn list_assign_prefix_count(targets: &[Expr]) -> usize {
+    fn list_assign_prefix_count(sized: &SizedTargets) -> usize {
         let mut count = 0usize;
-        for target in targets {
+        for (target, one_value) in sized.targets.iter().zip(&sized.one_value) {
             // Resolve an inline `my $x` / `my @a` declaration to its sigil.
             let sigil_is_aggregate = |t: &Expr| -> Option<bool> {
                 match t {
-                    Expr::ArrayVar(_) | Expr::HashVar(_) => Some(true),
+                    Expr::ArrayVar(_) | Expr::HashVar(_) => Some(!one_value),
                     Expr::Var(_) | Expr::Whatever | Expr::Index { .. } => Some(false),
                     Expr::DoStmt(stmt) => match stmt.as_ref() {
                         Stmt::VarDecl { name, .. } => {
@@ -994,9 +994,9 @@ impl Compiler {
             // used as THIS one's RHS (`($a,$b) = (($c,$d) = ...)`) must not
             // inherit it — its own result value is genuinely consumed here.
             let sunk_result = std::mem::take(&mut self.sunk_list_assign_result);
-            // The value of the assignment keeps the lists of scalars.
+            // The value of the assignment keeps the lists of variables.
             let written: Vec<Expr> = targets.clone();
-            let sized = self.size_list_assign_targets(&flatten_scalar_lists(targets));
+            let sized = self.size_list_assign_targets(&flatten_variable_lists(targets));
             let targets = &sized.targets;
             // 1. Compile the RHS and flatten to a list
             self.compile_expr(call.value);
@@ -1034,7 +1034,7 @@ impl Compiler {
             // global up front; the write loop then reads scalar/index values
             // from `snap` while the greedy `@`/`%` slurpy still reads the raw
             // lazy tail from `tmp` (so `($a, $b) = 1..Inf` stays lazy).
-            let prefix_count = Self::list_assign_prefix_count(targets);
+            let prefix_count = Self::list_assign_prefix_count(&sized);
             let snap_name = format!("__mutsu_destructure_snap_{}", self.code.constants.len());
             let snap_idx = self.code.add_constant(Value::str(snap_name.clone()));
             // With a target only the run time can size, the values are taken
@@ -1143,6 +1143,20 @@ impl Compiler {
                         } else {
                             self.emit_assign_local_or_name(var_name);
                         }
+                        self.code.emit(OpCode::Pop);
+                        offset += 1;
+                    }
+                    Expr::ArrayVar(_) | Expr::HashVar(_) if sized.one_value[at] && !seen_slurpy => {
+                        let value = Expr::Index {
+                            target: Box::new(Expr::Var(snap_name.clone())),
+                            index: Box::new(Expr::Literal(crate::ast::Literal::int(offset as i64))),
+                            is_positional: true,
+                            spelling: Default::default(),
+                        };
+                        self.compile_expr(&crate::parser::assign_to_target_expr(
+                            target.clone(),
+                            value,
+                        ));
                         self.code.emit(OpCode::Pop);
                         offset += 1;
                     }
@@ -1332,7 +1346,7 @@ impl Compiler {
             let result_targets: Vec<Expr> = written
                 .iter()
                 .map(|t| match t.peel_parens() {
-                    Expr::ArrayLiteral(items) if is_scalar_list(t) => {
+                    Expr::ArrayLiteral(items) if is_variable_list(t) => {
                         Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
                     }
                     _ => assigned.next().cloned().unwrap_or(Expr::Whatever),

@@ -2209,69 +2209,43 @@ impl RegexParser<'_> {
                     // matched. Reproduce the validator's remaining `:` checks —
                     // solitary backtrack control and unrecognized modifiers.
                     if mode == RegexParseMode::Validate {
-                        if chars.peek() == Some(&'!') {
-                            chars.next();
-                            continue 'atoms;
-                        }
-                        // `:digits` with no following modifier name -> unrecognized.
-                        let mut digits = String::new();
-                        while chars.peek().is_some_and(|ch| ch.is_ascii_digit()) {
-                            digits.push(chars.next().unwrap());
-                        }
-                        if !digits.is_empty() {
-                            let mut name = String::new();
-                            while chars
-                                .peek()
-                                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-                            {
-                                name.push(chars.next().unwrap());
+                        let negated = chars.next_if_eq(&'!').is_some();
+                        let mut take_while = |wanted: fn(char) -> bool| {
+                            let mut taken = String::new();
+                            while let Some(ch) = chars.next_if(|ch| wanted(*ch)) {
+                                taken.push(ch);
                             }
-                            if name.is_empty() {
-                                PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() =
-                                        Some(make_unrecognized_modifier_error(&digits));
-                                });
-                                return None;
-                            }
-                            continue 'atoms;
+                            taken
+                        };
+                        // `:2i`, `:!i`, `:i(1)`; a number needs a name after it.
+                        let digits = take_while(|ch| ch.is_ascii_digit());
+                        let name = take_while(|ch| ch.is_alphanumeric() || ch == '_');
+                        let unknown = if name.is_empty() {
+                            (!digits.is_empty()).then_some(digits)
+                        } else {
+                            (!is_known_regex_adverb(&name)).then_some(name.clone())
+                        };
+                        if let Some(modifier) = unknown {
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() = Some(make_unrecognized_modifier_error(&modifier));
+                            });
+                            return None;
                         }
-                        // `:name` — unknown adverb (e.g. `:iabc`), or `:name(...)`.
-                        let mut name = String::new();
-                        {
-                            let mut lookahead = chars.clone();
-                            while lookahead
-                                .peek()
-                                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-                            {
-                                name.push(lookahead.next().unwrap());
-                            }
-                        }
-                        if !name.is_empty() {
-                            for _ in 0..name.chars().count() {
-                                chars.next();
-                            }
-                            if chars.peek() == Some(&'(') {
-                                // `:name(...)` optional argument — consume balanced parens.
-                                chars.next();
-                                let mut depth = 1u32;
-                                for ch in chars.by_ref() {
-                                    if ch == '(' {
-                                        depth += 1;
-                                    } else if ch == ')' {
-                                        depth -= 1;
-                                        if depth == 0 {
-                                            break;
-                                        }
-                                    }
+                        if !name.is_empty() && chars.next_if_eq(&'(').is_some() {
+                            // The argument, up to its closing parenthesis.
+                            let mut depth = 1u32;
+                            for ch in chars.by_ref() {
+                                match ch {
+                                    '(' => depth += 1,
+                                    ')' => depth -= 1,
+                                    _ => {}
                                 }
-                                continue 'atoms;
+                                if depth == 0 {
+                                    break;
+                                }
                             }
-                            if !is_known_regex_adverb(&name) {
-                                PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() = Some(make_unrecognized_modifier_error(&name));
-                                });
-                                return None;
-                            }
+                        }
+                        if negated || !name.is_empty() {
                             continue 'atoms;
                         }
                     }
