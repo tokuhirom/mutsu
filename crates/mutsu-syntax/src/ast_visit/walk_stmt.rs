@@ -482,13 +482,17 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             is_attribute: _,
             type_invocant: _,
             invocant_expr,
+            method_expr,
         } => {
             if let Some(e) = invocant_expr {
                 v.visit_expr(e);
             } else {
                 v.visit_name(var_name, NameKind::TempTarget);
             }
-            v.visit_name(method_name, NameKind::Method);
+            match method_expr {
+                Some(e) => v.visit_expr(e),
+                None => v.visit_name(method_name, NameKind::Method),
+            }
             exprs(v, method_args);
             if let Some(value) = value {
                 v.visit_expr(value);

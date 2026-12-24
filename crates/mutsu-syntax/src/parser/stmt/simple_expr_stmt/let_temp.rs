@@ -8,7 +8,7 @@ use crate::parser::stmt::modifier::parse_statement_modifier;
 use crate::parser::stmt::pub_shims::ident_pub;
 
 mod method_lvalue;
-use method_lvalue::method_lvalue_temporize;
+use method_lvalue::{method_lvalue_temporize, quoted_method_temporize};
 
 /// A `temp` / `let` the parser builds in its RakuAST shape: the prefix over its
 /// lvalue and the assignment that follows (`ParsedStmt::Temporize`), lowered
@@ -180,8 +180,9 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws1(rest)?;
     // `let $obj.m = v`, `let Type.m = v`, a bare `let $obj.m;` (#18392).
     if let Ok((expr_rest, expr)) = expression(rest)
-        && let Some(parsed) =
+        && let Some(parsed) = quoted_method_temporize(&expr, expr_rest, false).or_else(|| {
             method_lvalue_temporize(&crate::parser::lowered_assignment(expr), expr_rest, false)
+        })
     {
         return parsed;
     }
@@ -322,6 +323,9 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
         return parsed;
     }
     if let Ok((expr_rest, expr)) = expression(rest) {
+        if let Some(parsed) = quoted_method_temporize(&expr, expr_rest, true) {
+            return parsed;
+        }
         // The forms below read the assignment's executable shape.
         let expr = crate::parser::lowered_assignment(expr);
         // temp on a *multi-level* indexed lvalue: `temp $s[1]<k>[1] = 23`.

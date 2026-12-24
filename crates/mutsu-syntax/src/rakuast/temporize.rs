@@ -95,6 +95,7 @@ pub(super) fn view_method_assign_stmt(
         is_attribute,
         type_invocant,
         invocant_expr,
+        method_expr,
     } = stmt
     else {
         return Err(super::view::unsupported("temp method assignment"));
@@ -111,6 +112,7 @@ pub(super) fn view_method_assign_stmt(
         MethodLvalue {
             invocant,
             method_name,
+            method_expr: method_expr.as_deref(),
             method_args,
             is_attribute: *is_attribute,
             type_invocant: *type_invocant,
@@ -124,6 +126,8 @@ pub(super) fn view_method_assign_stmt(
 struct MethodLvalue<'a> {
     invocant: Expr,
     method_name: &'a str,
+    /// A quoted name that interpolates; `method_name` is then empty.
+    method_expr: Option<&'a Expr>,
     method_args: &'a [Expr],
     is_attribute: bool,
     type_invocant: bool,
@@ -139,6 +143,7 @@ fn view_method_assign(
     let MethodLvalue {
         invocant,
         method_name,
+        method_expr,
         method_args,
         is_attribute,
         type_invocant,
@@ -152,6 +157,17 @@ fn view_method_assign(
                 Item::str(format!("$.{method_name}")),
             )],
         }
+    } else if let Some(name_expr) = method_expr {
+        view_expr(
+            names,
+            &Expr::DynamicMethodCall {
+                target: Box::new(invocant),
+                name_expr: Box::new(name_expr.clone()),
+                args: method_args.to_vec(),
+                modifier: None,
+                quoted: true,
+            },
+        )?
     } else {
         // A meta-method call keeps its `^` as the call's modifier.
         let (method_name, modifier) = match method_name.strip_prefix('^') {
@@ -414,6 +430,7 @@ fn lower_method_assign(
     };
     let operand = named_child(prefix, "operand")?;
     let mut invocant_expr = None;
+    let mut method_expr = None;
     let (var_name, method_name, method_args, is_attribute, type_invocant) = if operand.class
         == RakuAstClass::VarAttributePublic
         && !operand
@@ -433,15 +450,25 @@ fn lower_method_assign(
             false,
         )
     } else {
-        let Expr::MethodCall {
-            target,
-            name,
-            args,
-            modifier,
-            ..
-        } = lower_expr(names, operand)?
-        else {
-            return Ok(None);
+        let (target, name, args, modifier) = match lower_expr(names, operand)? {
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                ..
+            } => (target, name.resolve(), args, modifier),
+            Expr::DynamicMethodCall {
+                target,
+                name_expr,
+                args,
+                modifier: None,
+                quoted: true,
+            } => {
+                method_expr = Some(name_expr);
+                (target, String::new(), args, None)
+            }
+            _ => return Ok(None),
         };
         let (var_name, type_invocant) = match target.as_ref() {
             Expr::Var(name) if name == "__ANON_STATE#" || name == "self" => {
@@ -461,8 +488,8 @@ fn lower_method_assign(
             _ => return Ok(None),
         };
         let method_name = match modifier {
-            Some('^') if type_invocant => format!("^{}", name.resolve()),
-            _ => name.resolve(),
+            Some('^') if type_invocant => format!("^{name}"),
+            _ => name,
         };
         (var_name, method_name, args, false, type_invocant)
     };
@@ -497,6 +524,7 @@ fn lower_method_assign(
         is_attribute,
         type_invocant,
         invocant_expr,
+        method_expr,
     }))
 }
 

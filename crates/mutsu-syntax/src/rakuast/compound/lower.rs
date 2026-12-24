@@ -55,6 +55,21 @@ pub fn lower_compound_expression_with(
     preserve_compound_assign(target, op, source)
 }
 
+/// What `TARGET OP= SOURCE` assigns: `TARGET OP SOURCE`. `None` for an
+/// assignment whose infix is no built-in operator, or carries a metaoperator.
+// Cost: O(n), n = size of the target and source.
+pub fn assigned_value(node: &CompoundAssign) -> Option<Expr> {
+    if !matches!(node.meta, CompoundMeta::Plain) {
+        return None;
+    }
+    let op = compound_assign_op_from_name(&node.op)?;
+    Some(super::op::compound_assigned_value_expr(
+        node.target.clone(),
+        op,
+        node.source.clone(),
+    ))
+}
+
 /// Lower a compound assignment written as a statement. A variable target is
 /// a `Stmt::Assign` of its expansion; any other target, a public attribute
 /// (`$.n`), and a short-circuit operator on a scalar, is the expression form

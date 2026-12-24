@@ -4633,8 +4633,9 @@ fn field_to_value(fv: &RakuAstFieldValue) -> Item {
 pub use assign_ro::{assignment_ro_expr, literal_assign_ro_expr};
 pub use assign_target::{assign_to_target_expr, unwrap_grouped_lvalue};
 pub use assign_writeback::{
-    callable_lvalue_assign_expr, method_lvalue_assign_expr, method_lvalue_call,
-    method_lvalue_call_parts, method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
+    callable_lvalue_assign_expr, dynamic_method_lvalue_assign_expr, method_lvalue_assign_expr,
+    method_lvalue_assigned_value, method_lvalue_call, method_lvalue_call_parts,
+    method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
     subscript_adverb_lvalue_assign_expr,
 };
 pub use hash_literal::object_hash_expr;
