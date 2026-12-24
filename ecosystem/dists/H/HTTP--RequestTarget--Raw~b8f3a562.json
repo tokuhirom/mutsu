@@ -9,22 +9,23 @@
   "dist": "HTTP::RequestTarget::Raw",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected HTTP::RequestTarget::Raw::Target:D but got HTTP::RequestTarget::Raw::Target (HTTP::RequestTarget:...)",
         "nok": 0,
-        "ok": 5,
-        "plan": 5,
-        "secs": 0.11,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/01-request-target.rakutest",
       "raku": {
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.75,
+        "secs": 0.81,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,8 +40,8 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "a69bc129",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -50,13 +51,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/H/TT/HTTP_REQUESTTARGET_RAW/77fc091cf4780a893584d12c8cbabce67b63fd73.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 5,
     "baseline_files": 1,
-    "mutsu_assertions": 5,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 0,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.1.0"
 }

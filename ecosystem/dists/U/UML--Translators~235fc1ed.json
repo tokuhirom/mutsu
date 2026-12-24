@@ -9,44 +9,46 @@
   "dist": "UML::Translators",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 7,
+        "first_failure": "Expected relationships",
+        "nok": 1,
+        "ok": 6,
         "plan": 7,
-        "secs": 0.09,
+        "secs": 0.16,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/01-over-classes.rakutest",
       "raku": {
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 0.66,
+        "secs": 0.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 5,
+        "first_failure": "Expected role relationships",
+        "nok": 2,
+        "ok": 3,
         "plan": 5,
-        "secs": 0.09,
+        "secs": 0.05,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/02-over-grammars.rakutest",
       "raku": {
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 0.84,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -61,8 +63,8 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "a69bc129",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -72,13 +74,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/U/ML/UML_TRANSLATORS/2e2bb3a0fe12136317b0e7a899e84318a35e1efa.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 12,
     "baseline_files": 2,
-    "mutsu_assertions": 12,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 9,
+    "parity_files": 0,
+    "regressed_files": 2
   },
   "version": "0.1.8"
 }

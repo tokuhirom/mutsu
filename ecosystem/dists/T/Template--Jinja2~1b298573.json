@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 0.2,
+        "secs": 0.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -26,134 +26,117 @@
         "nok": 0,
         "ok": 15,
         "plan": 15,
-        "secs": 1.36,
+        "secs": 1.33,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 30,
+        "ok": 0,
         "plan": 30,
-        "secs": 0.4,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/02-parser.rakutest",
       "raku": {
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 1.62,
+        "secs": 1.44,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 39,
+        "ok": 0,
         "plan": 39,
-        "secs": 0.71,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/03-core-tags.rakutest",
       "raku": {
         "nok": 0,
         "ok": 39,
         "plan": 39,
-        "secs": 2.06,
+        "secs": 1.82,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 34,
+        "ok": 0,
         "plan": 34,
-        "secs": 0.58,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/04-filters.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 2.06,
+        "secs": 2.05,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 16,
+        "ok": 0,
         "plan": 16,
-        "secs": 0.54,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/05-tests.rakutest",
       "raku": {
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 1.55,
+        "secs": 1.22,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 12,
+        "ok": 0,
         "plan": 12,
-        "secs": 0.4,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/06-inheritance.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 1.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 12,
-        "plan": 12,
-        "secs": 0.24,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/07-whitespace.rakutest",
       "raku": {
         "nok": 0,
         "ok": 12,
@@ -165,103 +148,131 @@
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 23,
-        "plan": 23,
-        "secs": 0.51,
+        "ok": 0,
+        "plan": 12,
+        "secs": 0.17,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      },
+      "path": "t/07-whitespace.rakutest",
+      "raku": {
+        "nok": 0,
+        "ok": 12,
+        "plan": 12,
+        "secs": 1.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "regression",
+      "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
+        "nok": 0,
+        "ok": 0,
+        "plan": 23,
+        "secs": 0.27,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
       },
       "path": "t/08-regression.rakutest",
       "raku": {
         "nok": 0,
         "ok": 23,
         "plan": 23,
-        "secs": 1.58,
+        "secs": 2.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 7,
+        "ok": 0,
         "plan": 7,
-        "secs": 1.82,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/09-huggingface.rakutest",
       "raku": {
         "nok": 0,
         "ok": 7,
         "plan": 7,
-        "secs": 2.72,
+        "secs": 2.5,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 49,
+        "ok": 0,
         "plan": 49,
-        "secs": 0.87,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/10-ported-syntax.rakutest",
       "raku": {
         "nok": 0,
         "ok": 49,
         "plan": 49,
-        "secs": 2.18,
+        "secs": 2.79,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 59,
+        "ok": 0,
         "plan": 59,
-        "secs": 1.31,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/11-ported-filters.rakutest",
       "raku": {
         "nok": 0,
         "ok": 59,
         "plan": 59,
-        "secs": 4.29,
+        "secs": 3.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 29,
+        "ok": 0,
         "plan": 29,
-        "secs": 0.73,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/12-advanced-tags.rakutest",
       "raku": {
@@ -275,264 +286,276 @@
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 49,
+        "ok": 0,
         "plan": 49,
-        "secs": 1.03,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/13-ported-remaining.rakutest",
       "raku": {
         "nok": 0,
         "ok": 49,
         "plan": 49,
-        "secs": 2.68,
+        "secs": 2.63,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 25,
+        "ok": 0,
         "plan": 25,
-        "secs": 0.52,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/14-filter-coverage.rakutest",
       "raku": {
         "nok": 0,
         "ok": 25,
         "plan": 25,
-        "secs": 1.74,
+        "secs": 1.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 34,
+        "ok": 0,
         "plan": 34,
-        "secs": 0.98,
+        "secs": 0.26,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/15-reference-remaining.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 2.82,
+        "secs": 2.3,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 34,
+        "ok": 0,
         "plan": 34,
-        "secs": 0.77,
+        "secs": 0.19,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/16-whitespace-detailed.rakutest",
       "raku": {
         "nok": 0,
         "ok": 34,
         "plan": 34,
-        "secs": 2.29,
+        "secs": 2.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 46,
+        "ok": 0,
         "plan": 46,
-        "secs": 0.88,
+        "secs": 0.21,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/17-final-coverage.rakutest",
       "raku": {
         "nok": 0,
         "ok": 46,
         "plan": 46,
-        "secs": 2.67,
+        "secs": 2.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 54,
+        "ok": 0,
         "plan": 54,
-        "secs": 1.08,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/18-reference-final.rakutest",
       "raku": {
         "nok": 0,
         "ok": 54,
         "plan": 54,
-        "secs": 2.83,
+        "secs": 2.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 14,
+        "ok": 0,
         "plan": 14,
-        "secs": 0.3,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/19-custom-delimiters.rakutest",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.5,
+        "secs": 1.24,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 19,
+        "ok": 0,
         "plan": 19,
-        "secs": 0.45,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/20-small-features.rakutest",
       "raku": {
         "nok": 0,
         "ok": 19,
         "plan": 19,
-        "secs": 1.68,
+        "secs": 1.6,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 14,
+        "ok": 0,
         "plan": 14,
-        "secs": 0.32,
+        "secs": 0.16,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/21-remaining-features.rakutest",
       "raku": {
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 1.58,
+        "secs": 1.53,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 4,
+        "ok": 0,
         "plan": 4,
-        "secs": 1.6,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/22-real-world.rakutest",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 5.62,
+        "secs": 5.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 6,
+        "first_failure": "Bare raise_exception throws TemplateRuntimeError",
+        "nok": 2,
+        "ok": 4,
         "plan": 6,
-        "secs": 0.24,
+        "secs": 0.25,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/23-raise-exception.rakutest",
       "raku": {
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 1.33,
+        "secs": 1.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Type check failed for return value; expected Template::Jinja2::Renderer::Renderer but got Template::Jinja2::Renderer::Renderer (Template::Jinja2::Re...)",
         "nok": 0,
-        "ok": 21,
+        "ok": 0,
         "plan": 21,
-        "secs": 1.27,
+        "secs": 0.2,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/24-python-methods.rakutest",
       "raku": {
         "nok": 0,
         "ok": 21,
         "plan": 21,
-        "secs": 3.33,
+        "secs": 3.15,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -557,8 +580,8 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "a69bc129",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -568,13 +591,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/T/EM/TEMPLATE_JINJA2/d85b489269a05f5c566ca6a2d2f81d3c1b738dfe.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 645,
     "baseline_files": 24,
-    "mutsu_assertions": 645,
-    "parity_files": 24,
-    "regressed_files": 0
+    "mutsu_assertions": 19,
+    "parity_files": 1,
+    "regressed_files": 23
   },
   "version": "0.3.1"
 }
