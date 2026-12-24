@@ -1015,6 +1015,11 @@ impl Parser {
         // The first branch follows an opener when it is a group's (`stops` is
         // empty only at the top of a regex) or when a `|` / `||` was written.
         self.after_branch_opener = !stops.is_empty() || leading_sequential.is_some();
+        // `/ && a /` and `/ || && a /` drop the leading `&&`; after a single
+        // `|` it is a null regex.
+        if leading_sequential != Some(false) {
+            self.skip_leading_sequential_and();
+        }
         let mut branches = vec![self.parse_conjunction(stops, leading_sequential == Some(true))?];
         let mut sequential_operators = Vec::new();
         while self.chars.get(self.pos) == Some(&'|') {
@@ -1028,6 +1033,9 @@ impl Parser {
             let sequential = count > 1;
             sequential_operators.push(sequential);
             self.after_branch_opener = true;
+            if sequential {
+                self.skip_leading_sequential_and();
+            }
             branches.push(self.parse_conjunction(stops, sequential)?);
         }
         // RakuAST represents a multi-character literal branch as a
@@ -1062,6 +1070,16 @@ impl Parser {
             } else {
                 Some(RegexNode::SequentialAlternation(groups))
             }
+        }
+    }
+
+    /// Skip a `&&` written before the first term of a branch.
+    // Cost: O(w), w = leading whitespace.
+    fn skip_leading_sequential_and(&mut self) {
+        let start = self.pos;
+        self.skip_whitespace();
+        if !(self.consume_if('&') && self.consume_if('&')) {
+            self.pos = start;
         }
     }
 

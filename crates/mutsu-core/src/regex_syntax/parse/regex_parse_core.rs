@@ -281,7 +281,7 @@ fn try_consume_quantifier(
                     chars.next();
                 }
                 let mut ahead = chars.clone();
-                if ahead.next() == Some(':') && matches!(ahead.peek(), Some('?' | '!')) {
+                if ahead.next() == Some(':') {
                     chars.next();
                 }
                 starstar_frugal = match chars.peek() {
@@ -5096,6 +5096,7 @@ impl RegexParser<'_> {
                 }
             }
             let mut starstar_frugal = false;
+            let mut starstar_ratchet = false;
             if let Some(q) = chars.peek().copied() {
                 quant = match q {
                     '*' => {
@@ -5127,10 +5128,10 @@ impl RegexParser<'_> {
                             while chars.peek().is_some_and(|ch| ch.is_whitespace()) {
                                 chars.next();
                             }
-                            let mut colon = chars.clone();
-                            if colon.next() == Some(':') && matches!(colon.peek(), Some('?' | '!'))
-                            {
-                                chars = colon;
+                            if chars.peek() == Some(&':') {
+                                chars.next();
+                                // A bare colon (`**:2..4`) gives nothing back.
+                                starstar_ratchet = !matches!(chars.peek(), Some('?' | '!'));
                             }
                             starstar_frugal = match chars.peek() {
                                 Some(&'?') => {
@@ -5272,6 +5273,8 @@ impl RegexParser<'_> {
                     }
                     _ => true,
                 }
+            } else if starstar_ratchet {
+                true
             } else if explicit_greedy {
                 false
             } else {
