@@ -3808,8 +3808,12 @@ impl Interpreter {
                         _ => generic_range_endpoint_as_f64(val),
                     }
                 };
-                let s = generic_range_bound(resolve_endpoint(start), true, excl_start);
-                let e = generic_range_bound(resolve_endpoint(end), false, excl_end);
+                let (s, e) = generic_range_window(
+                    resolve_endpoint(start),
+                    resolve_endpoint(end),
+                    excl_start,
+                    excl_end,
+                );
                 let actual_start = s.max(0) as usize;
                 let actual_end = e.max(0) as usize;
                 let actual_end = actual_end.min(items.len());
@@ -3919,8 +3923,12 @@ impl Interpreter {
                         _ => generic_range_endpoint_as_f64(val),
                     }
                 };
-                let s = generic_range_bound(resolve_endpoint(start), true, excl_start);
-                let e = generic_range_bound(resolve_endpoint(end), false, excl_end);
+                let (s, e) = generic_range_window(
+                    resolve_endpoint(start),
+                    resolve_endpoint(end),
+                    excl_start,
+                    excl_end,
+                );
                 let actual_start = s.max(0) as usize;
                 let actual_end = (e.max(0) as usize).min(chars.len());
                 let slice: Vec<Value> = if actual_start >= actual_end {
@@ -4505,52 +4513,30 @@ fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
     }
 }
 
-/// Resolve one already-evaluated `GenericRange` endpoint to the correct
-/// integer subscript boundary. `is_start` selects the START-side rule
-/// (rounds UP to the next value actually in range) vs. the END-side rule
-/// (rounds to the correct EXCLUSIVE bound of a half-open slice);
-/// `exclusive` is that side's own `^` marker.
+/// The half-open `[first, last)` index window an already-evaluated numeric
+/// `GenericRange` subscript addresses. The range steps by one from its start
+/// (from `start + 1` when that is excluded) while it stays in bounds, and each
+/// step is truncated to an index, as rakudo does: `@a[1.5..3]` reads 1.5 and
+/// 2.5, so indices 1 and 2, and `@a[^2.5]` reads 0, 1 and 2. A whole `Rat`
+/// (`2/2`) behaves like the equal `Int`.
 ///
-/// A `Rat`/`FatRat` endpoint that happens to be whole (`2/2` is `Rat` `1.0`,
-/// not `Int` `1` — Raku's `/` never returns `Int`) must behave exactly like
-/// the equivalent `Int` endpoint; a genuinely fractional one (`5/2`, `2.5`)
-/// must behave like Raku's own `Range` iteration would: `@a[^2.5]` includes
-/// indices 0, 1 AND 2 (everything `< 2.5`), not just 0 and 1 from naively
-/// flooring the endpoint first.
-///
-/// `f` may be non-finite (`@a[0..^Inf]`/`@a[0..*]` reach here with an
-/// unbounded end, since `Whatever`/WhateverCode are resolved to a length
-/// BEFORE this runs, but a literal `Inf` endpoint is a plain `Num` that
-/// arrives as `f64::INFINITY` unchanged). `f.floor() as i64` already
-/// saturates to `i64::MAX`/`i64::MIN` for a non-finite `f` (a Rust cast
-/// guarantee), so the one thing every arithmetic step here must do is use
-/// `saturating_add` rather than plain `+` — a bare `i64::MAX + 1` silently
-/// wraps to `i64::MIN` in a release build, turning an unbounded end into an
-/// empty slice instead of one that later clamps to the container's length.
-fn generic_range_bound(f: f64, is_start: bool, exclusive: bool) -> i64 {
-    let floor = f.floor() as i64;
-    let whole = f.fract() == 0.0;
-    if is_start {
-        // Inclusive + whole: the endpoint itself is the first index in range
-        // (`@a[2..]` starts at 2). Every other combination needs the next
-        // integer strictly past `f` — `floor + 1` covers both "exclusive, any
-        // fraction" (one past whichever integer `f` already is or floors to)
-        // and "inclusive, fractional" (`ceil`, which equals `floor + 1` for
-        // any non-whole value).
-        if !exclusive && whole {
-            floor
-        } else {
-            floor.saturating_add(1)
-        }
-    } else if exclusive && whole {
-        // Exclusive + whole: the endpoint itself is already the correct
-        // exclusive bound (`@a[^2]` stops before index 2).
-        floor
-    } else {
-        // Inclusive (any fraction) or exclusive-fractional both want the
-        // half-open bound one past the last whole index actually included.
-        floor.saturating_add(1)
+/// An infinite `end` saturates to `i64::MAX`; the caller clamps it to the
+/// container's length.
+// Cost: O(1).
+fn generic_range_window(start: f64, end: f64, excl_start: bool, excl_end: bool) -> (i64, i64) {
+    let start = if excl_start { start + 1.0 } else { start };
+    let first = start.trunc() as i64;
+    let span = end - start;
+    if span < 0.0 || span.is_nan() {
+        return (first, first);
     }
+    let steps = span.floor() as i64;
+    let steps = if excl_end && span.fract() == 0.0 {
+        steps
+    } else {
+        steps.saturating_add(1)
+    };
+    (first, first.saturating_add(steps))
 }
 
 /// Extract (start, end, excl_start, excl_end) from a Range value.

@@ -1068,7 +1068,9 @@ impl Interpreter {
                 None if (ll.lazy_pipe.is_some() || ll.is_infinite_spec())
                     && !ll.pipe_bottoms_out_finite() =>
                 {
-                    return Err(RuntimeError::cannot_lazy(method));
+                    return Err(crate::builtins::method_table::lazy_refusal::for_method(
+                        method, &target,
+                    ));
                 }
                 None => self.force_lazy_list_vm(&ll)?,
             };
