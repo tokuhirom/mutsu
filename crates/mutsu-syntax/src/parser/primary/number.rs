@@ -835,8 +835,13 @@ pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("unicode numeric literal"))?;
+    // Only a character of a number category is a literal: `一` has a numeric
+    // value too, but it is a letter, so it is an identifier.
+    if !first.is_numeric() {
+        return Err(PError::expected("unicode numeric literal"));
+    }
     let rest = &input[first.len_utf8()..];
-    // A numeral that is a letter too (`一`) may start an identifier; any other
+    // A numeral that is a letter too (`Ⅷ`) may start an identifier; any other
     // is a term of its own, whatever follows it (`㉜X+㉎`).
     if first.is_alphabetic()
         && let Some(next) = rest.chars().next()
