@@ -7593,6 +7593,16 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(1) plus the wait for the lock and the body.
+            OpCode::ProtectRegion {
+                body_end,
+                end,
+                keep_receiver,
+            } => {
+                self.sync_source_line(code, *ip);
+                let region = (*body_end, *end, *keep_receiver);
+                self.exec_protect_region_op(code, region, ip, compiled_fns)?;
+            }
             // Cost: O(1) plus the body.
             OpCode::SucceedBarrier { body_end } => {
                 self.sync_source_line(code, *ip);

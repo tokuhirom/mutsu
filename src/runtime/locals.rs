@@ -287,14 +287,6 @@ impl Locals {
         self.base
     }
 
-    /// The slots of the frame based at `base`, which must be the frame directly
-    /// below the executing one: the region stops at the executing frame's base,
-    /// so an out-of-range slot cannot reach into the frame above it.
-    #[inline]
-    pub(crate) fn frame_slots(&self, caller: &CallerFrame) -> &[Value] {
-        &self.slots[caller.0..self.base]
-    }
-
     /// One slot by *absolute* stack index, for the cross-frame propagation sites
     /// (a shared container has to reach the same lexical in every suspended
     /// frame that owns it). The caller derives the index from a frame's region,
@@ -368,12 +360,6 @@ mod tests {
         assert_eq!(l.len(), 1);
         l[0] = Value::int(9);
         assert_eq!(ints(&l), vec![Some(9)]);
-
-        // The caller's slots are still there, reachable only through its base,
-        // and the region stops at the callee's base — the callee's own slot 0
-        // must not be reachable as the caller's slot 2.
-        let outer_slots: Vec<_> = l.frame_slots(&caller).iter().map(|v| v.as_int()).collect();
-        assert_eq!(outer_slots, vec![Some(1), Some(2)]);
 
         l.pop_frame(caller);
         assert_eq!(ints(&l), vec![Some(1), Some(2)]);

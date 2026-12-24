@@ -571,28 +571,6 @@ pub(crate) fn local_timezone_offset_secs() -> i64 {
     sys_resources::local_offset_at(crate::builtins::epoch_nanos() / 1_000_000_000).0
 }
 
-/// What a `protect` block's bytecode says about the names it touches, which does
-/// not depend on the closure's captured env: the local slots it assigns and the
-/// global names it reads or writes, in first-use order. Keyed by the compiled
-/// body (`Arc` identity), so every closure instance of one literal shares it --
-/// the old per-instance cache (`data.id`, fresh for each closure creation) missed
-/// on every call and never evicted.
-pub(crate) struct ProtectBlockOps {
-    pub(crate) assigned_slots: std::collections::HashSet<usize>,
-    pub(crate) global_names: Vec<String>,
-}
-
-/// The env-dependent half of a `protect` block's analysis: which locals and
-/// global names the closure's captured env holds. A function of the compiled
-/// body and of that set of names alone, so one result serves every closure
-/// instance of a block literal whose capture holds the same names.
-#[derive(Clone)]
-pub(crate) struct ProtectBlockBindings {
-    pub(crate) captured: std::sync::Arc<Vec<(usize, String)>>,
-    pub(crate) writeback: std::sync::Arc<Vec<(usize, String)>>,
-    pub(crate) names: std::sync::Arc<Vec<String>>,
-}
-
 /// ADR-0037 §2.3: how `EVAL ..., context => $ctx`'s `return` classifies,
 /// derived once at EVAL entry from the routine identity `CALLER::` stamped
 /// on `$ctx` (`Interpreter::eval_context_routine`). Liveness is decided at
@@ -3059,91 +3037,5 @@ mod tests {
             .run("sub foo($a, $b) {...}; say foo(1, 2); sub foo($a, $b) { $a + $b }")
             .unwrap();
         assert_eq!(output, "3\n");
-    }
-
-    #[test]
-    fn protect_block_cache_tracks_only_captured_lexicals() {
-        let mut env = Env::new();
-        env.insert("used".to_string(), Value::int(1));
-        env.insert("unused".to_string(), Value::int(2));
-        env.insert("$target".to_string(), Value::int(0));
-        env.insert("@noise".to_string(), Value::array(vec![Value::int(3)]));
-
-        let mut compiled = CompiledCode::new();
-        compiled.constants = vec![
-            Value::str("$target".to_string()),
-            Value::str("@noise".to_string()),
-            Value::str("$unused".to_string()),
-        ];
-        compiled.locals = vec![
-            "used".to_string(),
-            "@noise".to_string(),
-            "$temp".to_string(),
-        ];
-        compiled.binding_descs = vec![
-            crate::binding_desc::BindingDesc::new(crate::binding_desc::BindingFlags::new(
-                true, false,
-            )),
-            crate::binding_desc::BindingDesc::default(),
-            crate::binding_desc::BindingDesc::default(),
-        ];
-        compiled.ops = vec![
-            OpCode::GetGlobal(0),
-            OpCode::GetArrayVar(1),
-            OpCode::SetGlobal(0),
-            OpCode::SetLocal(2),
-        ];
-
-        let block = crate::gc::Gc::new(SubData {
-            fixtures: None,
-            package: crate::sym!("GLOBAL"),
-            name: crate::sym!("__protect_test__"),
-            params: crate::value::empty_params(),
-            param_defs: crate::value::empty_param_defs(),
-            body: std::sync::Arc::new(vec![Stmt::Expr(Expr::Literal(crate::ast::Literal::int(0)))]),
-            is_rw: false,
-            is_raw: false,
-            env,
-            assumed_positional: vec![],
-            assumed_named: ValueMap::default(),
-            id: 1,
-            is_direct_code: false,
-            empty_sig: false,
-            is_bare_block: false,
-            compiled_code: Some(Arc::new(compiled)),
-            compiled_fns: None,
-            compiled_routine: None,
-            is_decl_expr_thunk: false,
-            source_line: None,
-            source_file: None,
-            owned_captures: Vec::new(),
-            authoritative_captures: Vec::new(),
-            own_cell_captures: Vec::new(),
-            upvalues: Vec::new(),
-            captured_fatal_mode: false,
-            param_name_syms_cache: std::sync::OnceLock::new(),
-            source_file_sym_cache: std::sync::OnceLock::new(),
-            _state_scope_guard: None,
-            captured_readonly: None,
-            routine_cell: Default::default(),
-            routine_ctx: Default::default(),
-        });
-
-        let mut interp = Interpreter::new();
-        let (_, _, captured_bindings, _, captured_names) =
-            interp.get_or_compile_protect_block_with_slots(&block);
-
-        assert_eq!(
-            captured_bindings.as_ref(),
-            &vec![(0, "used".to_string()), (1, "@noise".to_string())]
-        );
-        assert_eq!(
-            captured_names.as_ref(),
-            &vec![
-                "used".to_string(),
-                "@noise".to_string(),
-                "$target".to_string(),
-            ]
-        );
     }
 }

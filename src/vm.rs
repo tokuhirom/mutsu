@@ -222,6 +222,7 @@ mod vm_call_token_args;
 mod vm_caret_meta_dispatch;
 mod vm_light_closure_frame;
 mod vm_native_user_override;
+mod vm_protect_region;
 pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
