@@ -10,8 +10,8 @@
 
 use super::regex_parse::split_prop_args;
 use super::regex_parser::RegexParser;
-use crate::regex_syntax::RegexParseMode;
 use super::*;
+use crate::regex_syntax::RegexParseMode;
 
 /// Whether the argument text of a property test has to be evaluated.
 /// `is_name` is true for the Name property, whose regex literal the engine
