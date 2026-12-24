@@ -4419,6 +4419,8 @@ impl Compiler {
         !self.in_eval_unit
             && !self.is_routine
             && self.enclosing_scopes.is_empty()
+            // A body compiled again on its own has its outer scopes elsewhere.
+            && self.missing_scopes == 0
             && self.unit_root_scope == 0
             && depth >= self.local_scopes.len()
     }
