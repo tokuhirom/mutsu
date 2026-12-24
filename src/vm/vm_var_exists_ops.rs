@@ -185,10 +185,7 @@ impl Interpreter {
             index_is_slice = true;
             let target = self.stack.pop().unwrap_or(Value::NIL);
             crate::vm::vm_var_ops::throw_if_failure(&target)?;
-            let len = match target.view() {
-                ValueView::Array(items, ..) => items.len(),
-                _ => 0,
-            };
+            let len = crate::vm::vm_slice_index_tree::array_len(&target).unwrap_or(0);
             let idxs: Vec<i64> = (0..len as i64).collect();
             (target, idxs)
         } else {
@@ -319,6 +316,10 @@ impl Interpreter {
                     &mut |i| {
                         let there = match target.view() {
                             ValueView::Array(data, ..) => {
+                                let _read =
+                                    crate::value::container_lock::ContainerStructGuard::acquire_for(
+                                        None, &target,
+                                    );
                                 usize::try_from(i).is_ok_and(|i| !data.hole_at(i))
                             }
                             _ => crate::runtime::exists_among(&items, i),
@@ -796,17 +797,11 @@ impl Interpreter {
                     .collect(),
                 // Whatever (*) — treat as zen slice (all elements)
                 ValueView::Whatever => {
-                    let len = match target.view() {
-                        ValueView::Array(items, ..) => items.len(),
-                        _ => 0,
-                    };
+                    let len = crate::vm::vm_slice_index_tree::array_len(&target).unwrap_or(0);
                     (0..len as i64).collect()
                 }
                 ValueView::Num(f) if f.is_infinite() && f.is_sign_positive() => {
-                    let len = match target.view() {
-                        ValueView::Array(items, ..) => items.len(),
-                        _ => 0,
-                    };
+                    let len = crate::vm::vm_slice_index_tree::array_len(&target).unwrap_or(0);
                     (0..len as i64).collect()
                 }
                 _ => {
