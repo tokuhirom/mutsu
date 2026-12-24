@@ -60,6 +60,9 @@ pub struct ScopeFrame {
     /// rebinds (ADR-19693 D2). A call argument naming one is a value.
     /// Compile-time only, like `scalar_types`.
     readonly_scalars: std::collections::HashSet<String>,
+    /// How many ops the chunk had when this scope was opened (`None` before
+    /// that). Compile-time only, like `scalar_types`.
+    pub first_op: Option<u32>,
 }
 
 impl ScopeFrame {
@@ -190,6 +193,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             types_ahead: HashMap::new(),
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
+            first_op: None,
         }
     }
 }

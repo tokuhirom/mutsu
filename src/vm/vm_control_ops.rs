@@ -101,18 +101,47 @@ impl Interpreter {
         self.pop_loop_local_scope_impl(code, false);
     }
 
+    /// Leave a scope that declared the names of `prior_marks`: each is as
+    /// readonly as it was before the scope declared it, and a slot of the scope
+    /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
+    /// later write of an enclosing frame's `$x` is not checked against it.
+    // Cost: O(m), m = the names (each has one slot, almost always).
+    pub(super) fn restore_prior_marks(
+        &mut self,
+        code: &CompiledCode,
+        prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
+    ) {
+        for &(sym, kind) in prior_marks {
+            match kind {
+                Some(kind) => self.lexicals.mark_readonly_sym_with(sym, kind),
+                None => {
+                    self.lexicals.unmark_readonly_sym(sym);
+                    for &slot in code.local_slots_of(sym) {
+                        if let Some(binding) = self.locals.get_mut(slot as usize)
+                            && matches!(
+                                binding.view(),
+                                ValueView::ContainerRef(cell)
+                                    if matches!(cell.binding_decision(), Some(Some(_)))
+                            )
+                        {
+                            *binding = Value::NIL;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn pop_loop_local_scope_impl(&mut self, code: &CompiledCode, restore: bool) {
         // `readonly_vars` is keyed by bare name: a `my $x := value` in the
         // body marked that name readonly, which must not outlive the body and
         // refuse a later assignment to an enclosing `my $x`. A bare block
         // drops the marks of its declarations the same way
         // (`exec_block_scope_op`); a name the enclosing scope already had
-        // readonly keeps its mark (`LoopLocals::readonly_free`).
-        if let Some(declared) = self.topic_state.loop_local_vars.last() {
-            let declared: Vec<Symbol> = declared.readonly_free.iter().copied().collect();
-            for sym in declared {
-                self.lexicals.unmark_readonly_sym(sym);
-            }
+        // readonly gets its mark back (`LoopLocals::prior_marks`).
+        if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
+            let prior_marks = std::mem::take(&mut declared.prior_marks);
+            self.restore_prior_marks(code, &prior_marks);
         }
         self.topic_state.loop_local_vars.pop();
         self.topic_state.active_loop_param_names.pop();
@@ -202,6 +231,9 @@ impl Interpreter {
         let facts = code.block_range_facts(*ip, body_end);
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
+        // A suspended lazy-gather pull re-enters the branch where it stopped,
+        // as it does a bare block (`exec_block_scope_op`).
+        let resume_ip = self.async_state.take_try_catch_gather_resume(code, *ip);
         // A branch is a block, so a `sub` it declares is lexical to it: take
         // the routine registry back on exit, as `OpCode::BlockScope` and
         // `DoBlockExpr`'s `scope_routines` do, and raise `block_scope_depth`
@@ -242,7 +274,16 @@ impl Interpreter {
         self.lexicals
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
-        let res = self.run_range(code, body_start, body_end, compiled_fns);
+        let res = match resume_ip {
+            Some(at) => self
+                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
+                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
+            None => self.run_range(code, body_start, body_end, compiled_fns),
+        };
+        let suspension = match &res {
+            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Ok(()) => None,
+        };
         // A `when`/`default` succeed exits its innermost enclosing block — this
         // one, when the `when` sits in a bare block / branch body rather than
         // directly in a `given` (`given 5 { { when Int {...} }; say "after" }`
@@ -276,6 +317,18 @@ impl Interpreter {
             // The entry env's own map, as the `keys()` snapshot this replaces
             // saw it: a name only a base tier binds does not count.
             .filter(|sym| closed.base.overlay_get_sym(*sym).is_some())
+            .collect();
+        // The ones a tier below the entry env's own map binds, such as an
+        // enclosing variable this routine captured: that binding shows again
+        // once the branch's own entry goes (#23440).
+        let lower_binds = |sym: Symbol| closed.base.get_sym(sym).is_some();
+        let shadowed_below: Vec<(Symbol, bool)> = block_declared
+            .iter()
+            .filter(|sym| !env_had_before.contains(sym) && lower_binds(**sym))
+            .map(|&sym| {
+                let record = crate::runtime::runtime_var_meta::type_meta_key_for_sym(sym);
+                (sym, lower_binds(record))
+            })
             .collect();
         match closed.writes {
             super::vm_block_env::BlockWrites::Tier(overlay) => {
@@ -359,7 +412,12 @@ impl Interpreter {
             {
                 continue;
             }
-            self.env_mut().remove_sym(*sym);
+            let below = shadowed_below.iter().find(|(name, _)| name == sym);
+            if below.is_some() {
+                self.env_mut().unshadow_sym(*sym);
+            } else {
+                self.env_mut().remove_sym(*sym);
+            }
             // ADR-0042 slice 1 step 4: also strip the env-scoped
             // type-constraint metadata key (`__mutsu_type::<name>`; a key
             // type travels on the hash itself, #21148) so a block-local typed
@@ -369,17 +427,26 @@ impl Interpreter {
             // branch exits. Mirrors the prefix-stripping restore
             // `exec_block_scope_op` already does for genuine `{ ... }`
             // blocks.
-            self.env_mut()
-                .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(
-                    *sym,
-                ));
+            let record = crate::runtime::runtime_var_meta::type_meta_key_for_sym(*sym);
+            if below.is_some_and(|&(_, record_below)| record_below) {
+                self.env_mut().unshadow_sym(record);
+            } else {
+                self.env_mut().remove_sym(record);
+            }
             for &idx in owned_slots {
                 if idx < self.locals.len() && code.local_sym(idx) == Some(*sym) {
                     self.locals[idx] = Value::NIL;
                 }
             }
         }
-        res?;
+        if let Err(e) = res {
+            return Err(match suspension {
+                Some(suspension) => {
+                    self.suspend_block(code, *ip, body_end, e, suspension, &block_declared)
+                }
+                None => e,
+            });
+        }
         *ip = body_end;
         Ok(())
     }

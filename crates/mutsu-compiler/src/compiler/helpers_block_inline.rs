@@ -566,6 +566,24 @@ impl Compiler {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
+                    // So is a `my`/`state` that hides an enclosing variable: the
+                    // arm below stores a slot-less one by name, which wrote
+                    // that variable's container (`sub f { { my $x = 3 } }`
+                    // changed the outer `$x`, #23440).
+                    Stmt::VarDecl {
+                        name,
+                        is_our: false,
+                        constant: None,
+                        ..
+                    } if Self::is_plain_lexical_name(name.trim_start_matches(['@', '%', '&']))
+                        && (self.enclosing_local_names.contains(name)
+                            || self.local_map.contains_key(name)) =>
+                    {
+                        self.compile_stmt(stmt);
+                        self.emit_get_named_var(name);
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
                     Stmt::VarDecl {
                         name,
                         expr,

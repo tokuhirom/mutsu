@@ -57,7 +57,8 @@ fn writes_readonly_param(def: &ParamDef, body: &[Stmt]) -> bool {
 }
 
 /// The parameter and body a `repeat` loop runs with: a body that may write its
-/// read-only parameter becomes a call of the pointy block on a hidden one.
+/// read-only parameter becomes a call of the pointy block on a hidden one, and
+/// one that only reads a plain scalar declares it from the hidden one.
 // Cost: O(n), n = AST nodes of the body.
 pub(super) fn repeat_pointy_body(
     param: Option<String>,
@@ -70,8 +71,30 @@ pub(super) fn repeat_pointy_body(
             let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
             (Some(tmp), body)
         }
+        // A plain scalar is the body's own lexical, declared from a hidden
+        // one: the loop's condition and whatever follows the loop see an
+        // enclosing variable of that name (#23436).
+        Some(def) if !def.sigilless && is_plain_scalar_param(&def) => {
+            let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+            let mut own = Vec::with_capacity(body.len() + 1);
+            own.push(simple_pointy_bind(
+                &def.name,
+                &Expr::Var(tmp.clone()),
+                false,
+            ));
+            own.extend(body);
+            (Some(tmp), own)
+        }
         _ => (param, body),
     }
+}
+
+/// Whether `def` is a `$name` with nothing else to its signature.
+// Cost: O(1).
+fn is_plain_scalar_param(def: &ParamDef) -> bool {
+    !def.name.starts_with(['@', '%', '&'])
+        && def.name.trim_start_matches('$') != "_"
+        && super::if_branch::is_simple_if_binding(def)
 }
 
 fn next_call_arg() -> usize {

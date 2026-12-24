@@ -69,6 +69,8 @@ pub(crate) struct AsyncState {
     /// The same hand-off for the record's `body_stack`: pushed by the loop or
     /// `try` region just before its resumed body continues (#19830).
     pub(crate) gather_resume_body_stack: Vec<Value>,
+    /// The same hand-off for the names a suspended bare block had declared.
+    pub(crate) gather_resume_declared: Vec<crate::symbol::Symbol>,
     /// The same hand-off for a list record's `collected`: the values a
     /// collecting `for` gathered before it suspended (#21727).
     pub(crate) gather_resume_collected: Option<Vec<Value>>,

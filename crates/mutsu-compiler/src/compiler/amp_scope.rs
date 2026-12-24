@@ -124,6 +124,21 @@ impl Compiler {
         self.code.outer_code_var_names.extend(names);
     }
 
+    /// Seed the enclosing variables that a nested block of this body hides
+    /// with a declaration of its own, from the closure compile `origin` of the
+    /// same body: past that block the name is the enclosing variable again
+    /// (`gather { { my $x = 5 }; take $x }`), which a fresh compiler of the
+    /// body alone takes for the block's slot (#23440).
+    // Cost: O(f), f = such names (almost always none).
+    pub fn seed_enclosing_variables_from(&mut self, origin: &crate::opcode::CompiledCode) {
+        self.enclosing_local_names.extend(
+            origin
+                .forced_free_var_syms
+                .iter()
+                .map(|sym| sym.as_str().to_string()),
+        );
+    }
+
     /// Compile the code as a statement of a role body that composition runs
     /// on its own: a role body is a scope between its routines and the
     /// program scope, so a `sub` it declares does not link to the program

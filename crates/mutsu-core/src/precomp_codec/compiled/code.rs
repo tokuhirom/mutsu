@@ -24,6 +24,8 @@ impl Encode for CompiledCode {
             constants,
             const_index,
             handler_snapshot: _,
+            // Compile-time only: empty in a finished chunk.
+            block_shadow_ranges: _,
             // A compile-time scratch list, consumed by `compute_upvalues`.
             upvalue_index_candidates: _,
             deferred_root_syms: _,
@@ -430,6 +432,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             constants: Decode::decode(decoder)?,
             const_index: Default::default(),
             handler_snapshot: Default::default(),
+            block_shadow_ranges: Vec::new(),
             stmt_pool: decode_serde(decoder)?,
             sub_decl_plans: Decode::decode(decoder)?,
             class_decl_plans: Decode::decode(decoder)?,

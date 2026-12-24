@@ -51,7 +51,11 @@ impl Compiler {
         // statements directly into `body`, so a sole `{ ... }` here is
         // a NESTED bare block that re-clones per iteration — its
         // `state` restarts (raku: 1 1 1), no reset suppression.
-        self.compile_scope_restored_loop_body(&loop_body, body, false);
+        if super::body_scans::header_names_body_decl(&[cond.as_ref(), step.as_ref()], &loop_body) {
+            self.compile_loop_body_block(&loop_body);
+        } else {
+            self.compile_scope_restored_loop_body(&loop_body, body, false);
+        }
         self.code.patch_repeat_cond_end(loop_idx);
         // Compile condition (or push True if none)
         if let Some(cond_expr) = cond {

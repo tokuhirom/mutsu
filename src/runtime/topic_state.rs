@@ -6,19 +6,32 @@
 
 use super::*;
 
-/// The names a loop body (or branch body) declares with `my`, plus the subset
-/// that carried no readonly mark when the body first declared them.
+/// The names a loop body (or branch body) declares with `my`, plus the readonly
+/// mark each carried when the body first declared it.
 ///
 /// `readonly_vars` is keyed by bare name, so a `my $x := value` in the body
 /// marks `x` readonly for an enclosing `my $x` too. On scope exit
-/// `pop_loop_local_scope` drops the marks of `readonly_free` only: a name the
-/// enclosing scope already had readonly (a bound literal, a parameter) keeps
-/// its mark. Derefs to the plain name set every other consumer reads.
+/// `pop_loop_local_scope` puts `prior_marks` back: a name the enclosing scope
+/// already had readonly (a bound literal, a parameter) is readonly again, any
+/// other is writable. Derefs to the plain name set every other consumer reads.
 #[derive(Default)]
 pub(crate) struct LoopLocals {
     names: NameSet,
-    /// Declared names that were not readonly at their first declaration.
-    pub(crate) readonly_free: NameSet,
+    /// The mark of each declared name before its first declaration. A
+    /// declaration that touches no mark (a plain `my $x` whose slot is its only
+    /// home, of a name nothing marked) is left out.
+    pub(crate) prior_marks: Vec<(Symbol, Option<crate::ast::ReadonlyKind>)>,
+}
+
+impl LoopLocals {
+    /// Record the mark `kind` that `name` carried before this scope declared
+    /// it; only the first record of a name counts.
+    // Cost: O(m), m = names recorded in this scope.
+    pub(crate) fn note_prior_mark(&mut self, name: Symbol, kind: Option<crate::ast::ReadonlyKind>) {
+        if self.prior_marks.iter().all(|(n, _)| *n != name) {
+            self.prior_marks.push((name, kind));
+        }
+    }
 }
 
 impl std::ops::Deref for LoopLocals {

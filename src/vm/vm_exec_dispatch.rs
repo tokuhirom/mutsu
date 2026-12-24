@@ -8498,8 +8498,19 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::MarkVarReadonly(name_idx, kind, slot) => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                // Every mark belongs to a declaration, and that of
+                // `my $x := 3` comes before it.
+                self.note_prior_mark(code.const_sym(*name_idx));
                 self.lexicals.mark_readonly_with(&name, *kind);
+                // Until that declaration runs, the name's binding is another
+                // scope's variable, whose cell this mark says nothing about.
+                // The declaration's own store decides the new binding.
+                let before_declaration = matches!(
+                    code.ops.get(*ip + 1),
+                    Some(OpCode::SetVarDynamic { name_idx: declared, .. }) if declared == name_idx
+                );
                 match slot {
+                    _ if before_declaration => {}
                     Some(slot) => self.record_readonly_on_slot(*slot as usize, *kind),
                     None => self.record_readonly_on_own_binding(code, &name, *kind),
                 }

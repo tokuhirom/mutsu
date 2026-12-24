@@ -517,6 +517,11 @@ impl Compiler {
         binding_var: &Option<String>,
         is_statement_modifier: bool,
     ) {
+        let own_param = self.if_param_in_branch(binding_var, then_branch, else_branch);
+        let (binding_var, then_branch) = match &own_param {
+            Some((hidden, branch)) => (hidden, &branch[..]),
+            None => (binding_var, then_branch),
+        };
         // Taken here so the condition never sees it; handed back to each
         // branch's own value list below (#9060).
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
@@ -556,10 +561,9 @@ impl Compiler {
             self.code.emit(OpCode::EnterPointyTopic);
         }
         // Its own scope, as in `compile_if_construct`.
-        let binding_scope = binding_var.is_some();
-        if binding_scope {
-            self.push_local_scope();
-        }
+        let binding_scope = binding_var
+            .as_deref()
+            .map(|param| self.open_if_param_scope(param));
         let mut deferred_container_decl = None;
         let mut has_element_source_capture = false;
         if let Some(var_name) = binding_var {
@@ -596,7 +600,7 @@ impl Compiler {
         self.with_element_tag_pending = has_element_source_capture;
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
-                c.compile_unhoisted_phaser_block(then_branch, PhaserBlockResult::Push);
+                c.compile_phaser_branch(then_branch, PhaserBlockResult::Push);
             } else {
                 c.rw_tail_branch = rw_branch;
                 c.compile_stmts_value(then_branch);
@@ -627,7 +631,7 @@ impl Compiler {
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
                 if Self::has_inline_scope_phasers(else_branch) {
-                    c.compile_unhoisted_phaser_block(else_branch, PhaserBlockResult::Push);
+                    c.compile_phaser_branch(else_branch, PhaserBlockResult::Push);
                 } else {
                     c.rw_tail_branch = rw_branch;
                     c.compile_stmts_value(else_branch);
@@ -637,11 +641,11 @@ impl Compiler {
             self.patch_nested_block_state_reset(else_state_reset);
         }
         self.code.patch_jump(jump_end);
+        if let Some(scope) = binding_scope {
+            self.close_if_param_scope(scope);
+        }
         if pointy_topic_scope {
             self.code.emit(OpCode::ExitPointyTopic);
-        }
-        if binding_scope {
-            self.pop_local_scope();
         }
     }
 
@@ -844,6 +848,13 @@ impl Compiler {
         self.relax_loop_body_decl_resets(mark, source_body, stmts);
     }
 
+    /// Compile a loop body as a block scope of its own, entered once per
+    /// iteration, rather than under the restore the loop op does at its end.
+    pub(super) fn compile_loop_body_block(&mut self, body: &[Stmt]) {
+        self.synthetic_block_body = true;
+        self.compile_stmt(&Stmt::Block(body.to_vec()));
+    }
+
     fn compile_scope_restored_loop_body_inner(
         &mut self,
         stmts: &[Stmt],
@@ -994,7 +1005,7 @@ impl Compiler {
             // "mirrors" the ordinary arm without actually doing so for this
             // one case. Deliberately `has_block_leave_worthy_phasers`, not
             // `has_block_enter_leave_phasers` — see that function's doc.
-            self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Discard);
+            self.compile_phaser_branch(stmts, PhaserBlockResult::Discard);
         } else {
             // A modifier body opens no `let`/`temp` frame of its own.
             self.compile_if_statement_branch_scoped(stmts, is_statement_modifier);
@@ -1371,15 +1382,20 @@ impl Compiler {
         let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
         let binds_value = !super::require_stubs::is_prefix_try_body(body)
             && super::body_scans::marks_readonly(body);
-        let own_scope = (is_block && (binds_value || Self::try_body_binds_lexical_types(body)))
-            .then(|| {
-                let idx = self.code.emit(OpCode::BlockLocalScope {
-                    body_end: 0,
-                    succeed_boundary: false,
-                });
-                self.hoist_sub_decls(&main_stmts, true);
-                idx
+        // So does one that hides an enclosing variable: a loop around the
+        // block would take it for a declaration of its own body (#23440).
+        let own_scope = (is_block
+            && (binds_value
+                || Self::try_body_binds_lexical_types(body)
+                || self.body_hides_enclosing_variable(body)))
+        .then(|| {
+            let idx = self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
             });
+            self.hoist_sub_decls(&main_stmts, true);
+            idx
+        });
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,

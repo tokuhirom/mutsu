@@ -1,5 +1,12 @@
 use super::*;
 
+/// What [`Interpreter::open_nested_declarations`] hid.
+pub(super) struct NestedDeclarations {
+    frame: crate::runtime::scope_stack::ScopeFrame,
+    /// The block's names that the loop's body had not declared itself.
+    own: Vec<Symbol>,
+}
+
 impl Interpreter {
     /// Eagerly refresh any `our`-linked local slot when its package-qualified
     /// name is written (`$Foo::b = v` / `$::('Foo::b') = v`). An `our $b`
@@ -761,6 +768,67 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Hide the enclosing loop's (or branch's) record of the variables its own
+    /// body declares, for a nested block that takes back its own declarations
+    /// (`declared`): noted there, a block's `my $x` would make the loop's exit
+    /// undo what the iterations wrote to the enclosing `$x` that it hides
+    /// (`for ^2 { $x++; { my $x = 9 } }`, #23440).
+    // Cost: O(1) outside a loop or branch, else O(d), d = names declared.
+    pub(super) fn open_nested_declarations(
+        &mut self,
+        declared: impl Iterator<Item = Symbol>,
+    ) -> NestedDeclarations {
+        let own = match self.topic_state.loop_local_vars.last() {
+            Some(set) => declared.filter(|name| !set.contains(name)).collect(),
+            None => Vec::new(),
+        };
+        NestedDeclarations {
+            frame: self.topic_state.loop_local_saved_env.push_frame(),
+            own,
+        }
+    }
+
+    /// End what [`Self::open_nested_declarations`] opened: the names that only
+    /// the nested block declared are not the loop's any more.
+    // Cost: O(d), d = those names.
+    pub(super) fn close_nested_declarations(&mut self, nested: NestedDeclarations) {
+        self.topic_state
+            .loop_local_saved_env
+            .pop_frame(nested.frame);
+        if let Some(set) = self.topic_state.loop_local_vars.last_mut() {
+            for name in &nested.own {
+                set.remove(name);
+            }
+        }
+    }
+
+    /// Run a bare block, whose declarations are its own and not those of a
+    /// loop or branch around it.
+    // Cost: as `exec_block_scope_op_inner`.
+    pub(super) fn exec_block_scope_op(
+        &mut self,
+        code: &CompiledCode,
+        bounds: [u32; 7],
+        is_bare_block: bool,
+        decont_result: bool,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        let facts = code.block_range_facts(*ip, bounds[6] as usize);
+        let nested =
+            self.open_nested_declarations(facts.declared_names.iter().map(|&(name, _)| name));
+        let result = self.exec_block_scope_op_inner(
+            code,
+            bounds,
+            is_bare_block,
+            decont_result,
+            ip,
+            compiled_fns,
+        );
+        self.close_nested_declarations(nested);
+        result
+    }
+
     // Cost: O(w + d) per execution plus the body, w = names the block wrote by name
     // (the exit merges only its block tier), d = names it declared (their slots are
     // reset, each checked against the block's p protected further-out slots, so
@@ -772,7 +840,7 @@ impl Interpreter {
     // miss, R = routine-registry entries). The alias sync is O(min(a, A)), a =
     // `:=` alias keys the program has ever bound, A = alias keys this chunk's
     // slots carry (`sync_block_exit_alias_targets`).
-    pub(super) fn exec_block_scope_op(
+    fn exec_block_scope_op_inner(
         &mut self,
         code: &CompiledCode,
         bounds: [u32; 7],
@@ -823,6 +891,9 @@ impl Interpreter {
         // All three are facts of the block's ops, computed once per chunk
         // (`CompiledCode::block_range_facts`), not by a scan per entry (#9170).
         let facts = code.block_range_facts(*ip, end);
+        // A suspended lazy-gather pull re-enters the block where it stopped:
+        // PRE and ENTER have run (#18259 does the same for a `do` block).
+        let resume_ip = self.async_state.take_try_catch_gather_resume(code, *ip);
         let inline_slot_write_gen_at_entry = self.control.inline_slot_write_gen;
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
@@ -843,6 +914,14 @@ impl Interpreter {
         } else {
             Some(self.locals.clone())
         };
+        let prior_marks: Vec<_> = facts
+            .declared_names
+            .iter()
+            .filter_map(|&(sym, marks)| {
+                let kind = self.lexicals.readonly_kind_sym(sym);
+                (marks || kind.is_some()).then_some((sym, kind))
+            })
+            .collect();
         let once_scope = self.control.next_once_scope_id();
         // Track variables declared within this block scope.
         self.lexicals
@@ -873,7 +952,9 @@ impl Interpreter {
         let enter_result_base = self.enter_result_stack.len();
 
         // Run PRE phasers first (before ENTER)
-        self.run_range(code, pre_start, enter_start, compiled_fns)?;
+        if resume_ip.is_none() {
+            self.run_range(code, pre_start, enter_start, compiled_fns)?;
+        }
 
         // A genuine bare block `{ ... }` is a Raku callframe: a backtrace captured
         // while executing inside it (e.g. a `fail`/`die` in a sub called here)
@@ -888,7 +969,11 @@ impl Interpreter {
             self.push_inlined_block_frame(self.current_package_sym(), call_line, call_file);
         }
 
-        let enter_result = self.run_range(code, enter_start, body_start, compiled_fns);
+        let enter_result = if resume_ip.is_none() {
+            self.run_range(code, enter_start, body_start, compiled_fns)
+        } else {
+            Ok(())
+        };
         self.control.push_once_scope(once_scope);
         self.push_block_scope_depth();
         self.types.push_lexical_class_scope();
@@ -899,9 +984,20 @@ impl Interpreter {
         // If ENTER died, skip the body but still run LEAVE phasers
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
+        } else if let Some(resume_ip) = resume_ip {
+            self.reenter_suspended_block(code, body_start, resume_ip, owned_slots, compiled_fns)
+                .and_then(|()| self.run_range(code, resume_ip, queue_start, compiled_fns))
         } else {
             self.run_range(code, body_start, queue_start, compiled_fns)
         };
+        // A bounded pull of a lazy `gather` stops at a `take` in the block. The
+        // block has not ended: no phaser runs, and its variables keep their
+        // values for the pull that continues it.
+        let suspension = match &body_result {
+            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Ok(()) => None,
+        };
+        let suspended = suspension.is_some();
         // A routine that returns no container hands its caller the tail's
         // VALUE: read it through its container now, so a LEAVE/KEEP phaser
         // that writes through that container (`Cfg.level = "info"` after
@@ -945,7 +1041,7 @@ impl Interpreter {
             .compunit_leave_frames
             .last()
             .is_some_and(|frame| frame.superseded);
-        let mut queue_res = if compunit_superseded {
+        let mut queue_res = if compunit_superseded || suspended {
             Ok(())
         } else if !ran_undo {
             self.run_leave_queue_guarded(code, keep_start, undo_start, compiled_fns)
@@ -956,6 +1052,7 @@ impl Interpreter {
         // (`runtime::attach_target`) run here, still inside the block: the
         // dynamic variables the module exported are the block's own.
         if !compunit_superseded
+            && !suspended
             && self
                 .module
                 .import_scope_stack
@@ -985,7 +1082,7 @@ impl Interpreter {
         // Run POST phasers after LEAVE (regardless of success/failure path)
         // Set $_ to the return/result value so POST can inspect it
         // Set $! to the exception if the body threw one
-        if post_start < end {
+        if post_start < end && !suspended {
             let post_topic = match &body_result {
                 // An implicit routine result is left on the value stack; it
                 // does not update `last_topic_value` like an explicit return.
@@ -1021,7 +1118,11 @@ impl Interpreter {
                 }
             }
         }
-        let post_res = self.run_range(code, post_start, end, compiled_fns);
+        let post_res = if suspended {
+            Ok(())
+        } else {
+            self.run_range(code, post_start, end, compiled_fns)
+        };
 
         self.restore_routine_registry(routine_snapshot);
 
@@ -1349,9 +1450,11 @@ impl Interpreter {
         // `my` redeclaration of the same name is not marked as readonly by
         // the now-gone binding (`my %h := SetHash.new(...)` inside a block
         // must not leave `%h` readonly in the outer scope).
+        // A name the outer scope had readonly before is readonly again.
         for sym in &block_declared {
             self.lexicals.unmark_readonly_sym(*sym);
         }
+        self.restore_prior_marks(code, &prior_marks);
         // Note: `our`-scoped variables persist in our_vars and are accessible
         // via package-qualified names (e.g., $Pkg::var) after block exit.
         self.types.pop_enum_scope();
@@ -1403,7 +1506,14 @@ impl Interpreter {
                 }
             }
         }
-        body_result?;
+        if let Err(e) = body_result {
+            return Err(match suspension {
+                Some(suspension) => {
+                    self.suspend_block(code, *ip, queue_start, e, suspension, &block_declared)
+                }
+                None => e,
+            });
+        }
         *ip = end;
         Ok(())
     }
