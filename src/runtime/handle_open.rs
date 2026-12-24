@@ -597,6 +597,7 @@ impl Interpreter {
             pending_words: std::collections::VecDeque::new(),
             close_on_exhaust: false,
             seq_reader: None,
+            read_ahead: Vec::new(),
         };
         // For utf16 encoding in write/append mode, write BOM at start
         let enc_lower = state.encoding.to_lowercase();

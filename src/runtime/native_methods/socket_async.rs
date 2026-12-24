@@ -286,9 +286,7 @@ impl Interpreter {
         let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id for Supply"))?;
         let is_bin = crate::runtime::call_helpers::named_bool(args, "bin");
-        let enc = crate::runtime::call_helpers::named_value(args, "enc")
-            .map(|v| v.to_string_value().to_lowercase())
-            .unwrap_or_else(|| "utf-8".to_string());
+        let enc = super::socket_async_conn::socket_encoding(args, attributes);
         let supply_id = next_supply_id();
         let (tx, rx) = super::supply_channel::supply_event_channel();
         // Like a TCP connection's read Supply, each datagram goes to one tap.
@@ -339,9 +337,13 @@ impl Interpreter {
             .unwrap_or(0);
         let bytes = if text {
             args.get(2)
-                .map(|v| self.render_str_value(v))
+                .map(|v| {
+                    let text = self.render_str_value(v);
+                    let enc = super::socket_async_conn::socket_encoding(&[], attributes);
+                    self.encode_with_encoding(&text, &enc)
+                })
+                .transpose()?
                 .unwrap_or_default()
-                .into_bytes()
         } else {
             args.get(2).and_then(crate::runtime::native_methods::socket_helpers::extract_bytes).unwrap_or_else(|| {
                 args.get(2)
@@ -357,7 +359,7 @@ impl Interpreter {
 
         let promise = SharedPromise::new();
         promise.keep(
-            async_socket_kept(Value::TRUE),
+            async_socket_kept(Value::int(bytes.len() as i64)),
             String::new(),
             String::new(),
         );
