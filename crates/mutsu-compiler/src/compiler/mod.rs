@@ -5443,8 +5443,10 @@ impl Compiler {
             && let Some(sub_params) = &def.sub_signature
         {
             let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            // A sigilless target (`|c ($a)`) is read as the term it declares.
+            let target = def.sigilless.then(|| def.storage_name().into_owned());
             destructure_binds(
-                param.as_deref().unwrap_or("_"),
+                target.as_deref().or(param.as_deref()).unwrap_or("_"),
                 &sub_params,
                 &mut bind_stmts,
             );

@@ -2091,6 +2091,10 @@ pub enum OpCode {
     /// argument (gisting as `(...)`), while a `|EXPR` pipe-slip skips this
     /// op and still flattens. See `exec_say_op` / `flatten_slip_args`.
     DeSlip,
+    /// Check a value against a pointy block's sub-signature before the reads
+    /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
+    /// are the positional counts of `mutsu_syntax::unpack_check`.
+    UnpackCheck { min: i32, max: i32 },
     /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
     /// as the block's value is that parameter's own read-only `Scalar`, a
     /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,

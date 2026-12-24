@@ -99,6 +99,7 @@ pub(crate) mod minted_meta_objects;
 mod parse_composed_adoption;
 mod tolerance;
 mod unmerged_package_vars;
+mod unpack_check;
 /// A per-package table of per-name entries: `package -> name -> V`, carrying
 /// the name filter that lets a failed package-chain walk cost one hash probe
 /// instead of one per tier per candidate. See the module.
