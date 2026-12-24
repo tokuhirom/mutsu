@@ -132,11 +132,10 @@ and its deletion criterion.
       the only source of truth for both dispatch and `.^can`/`.^methods`. Progress is recorded in
       ADR-11276 §9, not here.
 - [ ] **The slow-path fallbacks are retired.** AGENTS.md bans new slow-path / tree-walk
-      fallbacks; the ratchet that makes the existing debt measurable landed with
-      [#11510](https://github.com/tokuhirom/mutsu/issues/11510), and this item ends in its deletion.
-      `make check-slow-path` counts `TODO: compile to bytecode` markers and the
-      `call_method_with_values(` call sites under `src/vm/` per file
-      (`scripts/slow-path-baseline.txt`; a count may fall without an edit, never rise), and
+      fallbacks. The marked ones are gone, and `make check-slow-path`
+      ([#11510](https://github.com/tokuhirom/mutsu/issues/11510)) fails on any
+      `TODO: compile to bytecode` marker and on a `call_method_with_values(` call under `src/vm/`
+      beyond the two recorded carriers. What is left is dynamic:
       `scripts/slow-path-survey.sh` sums the distinct `Class.method` shapes that still enter
       `run_instance_method` over `t/` and the roast whitelist. The completion
       criterion is the deletion of `run_instance_method`'s role as a fallback and of the
@@ -409,6 +408,6 @@ signal "mutsu differs from raku **and** from the documented expectation" over a 
 | RakuAST frontend (§0) | default and only frontend ✅ | Achieved |
 | `nqp::` op coverage (§0) | **574 / 574** ✅ | Achieved |
 | Built-in method rows (§0) | tracked in ADR-11276 §9 | every family migrated, then the cascades deleted |
-| Slow-path fallbacks (§0) | `make check-slow-path`, `scripts/slow-path-survey.sh` ([#11510](https://github.com/tokuhirom/mutsu/issues/11510)) | marker and call-site counts at 0, survey shape count 0, then `run_instance_method` as a fallback deleted |
+| Slow-path fallbacks (§0) | `make check-slow-path`, `scripts/slow-path-survey.sh` ([#11510](https://github.com/tokuhirom/mutsu/issues/11510)) | static sites banned ✅; survey shape count 0, then `run_instance_method` as a fallback deleted |
 | Startup vs raku | **0.04×** | maintain |
 | Benchmark suite vs Raku++ | medians under 1.0 on the bench CI | maintain; close the off-benchmark gaps (§4) |

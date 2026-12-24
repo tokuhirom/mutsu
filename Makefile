@@ -151,11 +151,9 @@ check-interp-construction:
 	python3 scripts/check-interp-construction.py --self-test
 	python3 scripts/check-interp-construction.py
 
-# Ratchet on the slow-path fallbacks (#11510): `TODO: compile to bytecode`
-# markers and `call_method_with_values(` call sites under src/vm/, per file,
-# may go down, never up (a fall needs no edit). The dynamic counterpart is
-# scripts/slow-path-survey.sh. Re-cut the baseline with
-#   scripts/check-slow-path.py --update
+# Ban on slow-path fallbacks (#11510): no `TODO: compile to bytecode` marker
+# and no `call_method_with_values(` call under src/vm/ beyond the two carriers
+# the script names. The dynamic counterpart is scripts/slow-path-survey.sh.
 check-slow-path:
 	python3 scripts/check-slow-path.py --self-test
 	python3 scripts/check-slow-path.py

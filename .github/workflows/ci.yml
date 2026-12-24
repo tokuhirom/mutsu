@@ -336,11 +336,9 @@ jobs:
         run: make check-interp-construction
 
       - name: No new slow-path fallback
-        # A ratchet (#11510): `TODO: compile to bytecode` markers and
-        # `call_method_with_values(` call sites under src/vm/ -- the slow-path
-        # debt AGENTS.md bans from growing -- are counted per file in
-        # scripts/slow-path-baseline.txt. A new site fails; a fall needs no
-        # edit, so shrinking PRs never conflict on the list. The script
+        # A ban (#11510, AGENTS.md hard rule): any `TODO: compile to bytecode`
+        # marker fails, and so does a `call_method_with_values(` call under
+        # src/vm/ beyond the two carriers the script names. The script
         # self-tests its test-code masking first.
         run: make check-slow-path
 

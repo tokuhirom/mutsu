@@ -63,9 +63,9 @@ These are absolute; if a task seems to require breaking one, stop and ask the us
 
 - **Do NOT add new slow-path / tree-walk fallbacks.** Implement a feature in the compiler (emit
   bytecode) and the VM (execute it). Do not route new features through `call_method_with_values()`
-  → `run_instance_method()`, `eval_block`, or the other `runtime/methods.rs` slow-path handlers;
-  existing fallbacks are debt, not precedent. If a temporary slow path is truly unavoidable, mark it
-  `// TODO: compile to bytecode`.
+  → `run_instance_method()`, `eval_block`, or the other `runtime/methods.rs` slow-path handlers.
+  There is no sanctioned temporary slow path: `make check-slow-path` fails on a
+  `TODO: compile to bytecode` marker and on a new by-name method call under `src/vm/`.
 - **Providing an ecosystem module "natively" (BATTERIES.md rung 3) is BANNED** (user decision,
   2026-08-01; [ADR-0096](docs/adr/0096-batteries-adoption-policy.md)). When a module needs deep
   machinery (Metamodel, EXPORTHOW, slangs, NQP guts), grow the interpreter until the real, vendored
