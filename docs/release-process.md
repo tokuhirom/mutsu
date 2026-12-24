@@ -129,15 +129,30 @@ a failure.
 
 ## 4. After the release: merge the post branch back
 
-The post branch holds changes that `main`'s sweeps have never seen, so it gets its own check before
-it goes in:
+Merge it back right after the release, **without waiting for the sweeps** (user decision, 2026-12-25).
+Between releases the ecosystem numbers are expected to be below 100%; the gate applies to a release,
+not to `main`.
 
 1. Merge `main` (with the version bump) into the post branch.
-2. Run [RakuLaws](rakulaws.md) and compare with the known failures. It finds regressions that pass
-   the pull-request CI.
-3. Run both full ecosystem sweeps on the branch, and fix what regressed.
-4. Merge the branch into `main` with one pull request, close the issues its fixes left open, and
-   point new pull requests at `main` again.
+2. Open one pull request from the head of the post branch into `main`. It needs the usual CI and
+   nothing more. The post branch keeps moving, so take a fixed commit.
+3. As soon as that pull request is open, tell every running session to open its pull requests against
+   `main` again and to change the base of the open ones, so that nothing more lands on the post branch.
+4. **Check that nothing is left only on the post branch** (user decision, 2026-12-25). A pull request
+   with auto-merge can still land there after step 2. Both of these must print nothing:
+
+   ```bash
+   git fetch origin main post-vX.Y
+   git log --oneline origin/main..origin/post-vX.Y
+   gh api 'repos/tokuhirom/mutsu/pulls?state=open&base=post-vX.Y' --jq '.[].number'
+   ```
+
+   Bring over what is left with another pull request, and check again. Then drop the branch from
+   `ci.yml`.
+5. Close the issues whose fixes went into the post branch: `Closes` did not close them.
+6. Run both full ecosystem sweeps and [RakuLaws](rakulaws.md), and file or hand out what regressed.
+   This finds a lot after a busy cycle (36 distributions and 3 laws in v2.0), so do it early rather
+   than in the last days before the next release.
 
 ## 5. Survey upstream for the next release
 
