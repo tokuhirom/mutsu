@@ -385,6 +385,10 @@ pub(crate) struct Registry {
     pub(crate) method_wrap_owners: CowTable<std::collections::HashSet<String>>,
     /// `enum Name (...)` declarations: enum name -> [(variant name, value)].
     pub(crate) enum_types: Sharded<String, Vec<(String, EnumValue)>>,
+    /// The declaration site (`Stmt::EnumDecl::decl_id`) of each `my enum` in
+    /// `enum_types`: another site's `my enum` of the name is another type
+    /// ([`super::type_state::TypeState::enum_storage_key`]).
+    pub(crate) enum_sites: Sharded<String, u64>,
     /// Enums minted by `Metamodel::EnumHOW.new_type`: type name -> the value
     /// objects `.^add_enum_value` received and the HOW's compose state.
     /// Declared (`enum Name ...`) enums live in `enum_types` instead.

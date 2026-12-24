@@ -917,6 +917,8 @@ impl Interpreter {
                     None,
                     create,
                     exclusive,
+                    // `w` alone is `-ct`: create and truncate.
+                    mode == "w",
                     None,
                 )
             }

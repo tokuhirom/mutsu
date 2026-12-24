@@ -59,7 +59,7 @@ impl Interpreter {
     ) -> Value {
         use std::io::Write;
         let bytes = if crate::runtime::Interpreter::is_buf_value(content) {
-            crate::runtime::Interpreter::extract_buf_bytes(content)
+            crate::runtime::Interpreter::extract_buf_raw_bytes(content)
         } else {
             let text = content.to_string_value();
             match enc {

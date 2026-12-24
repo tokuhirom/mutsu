@@ -194,7 +194,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // that broke `Bob.WHICH eqv Bob.WHICH`.
         ValueView::Enum {
             enum_type, index, ..
-        } => format!("{}|{}", enum_type.resolve(), index),
+        } => format!("{}|{}", crate::value::enum_which_name(enum_type), index),
         ValueView::Nil => format!(
             "Nil|U{}",
             crate::value::which_id::shown(crate::sym!("Nil").id() as u64)

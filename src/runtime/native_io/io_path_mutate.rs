@@ -280,9 +280,8 @@ impl Interpreter {
         }
     }
 
-    /// `IO::Path.readlink($CWD?)`: a symlink's target, as rakudo answers it --
-    /// the target made absolute against `$*CWD`, with the link's directory (or
-    /// `$CWD`) as its `CWD`. A path that is not a symlink answers itself,
+    /// `IO::Path.readlink($CWD?)`: a symlink's target as the link holds it,
+    /// with the link's directory (or `$CWD`) as its `CWD`. A path that is not a symlink answers itself,
     /// absolute; a missing one is the `X::IO::DoesNotExist` Failure of `.l`.
     // Cost: O(p + t) plus one lstat(2) and one readlink(2), p, t = path lengths.
     pub(crate) fn io_path_readlink(
@@ -290,7 +289,7 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (_, path_buf) = self.io_path_resolved(attributes);
+        let (written, path_buf) = self.io_path_resolved(attributes);
         let abs = crate::runtime::io_env::stringify_path(&path_buf);
         let Ok(meta) = fs::symlink_metadata(&path_buf) else {
             return Ok(super::helpers::io_path_missing_failure(&abs, "l"));
@@ -301,13 +300,15 @@ impl Interpreter {
         let target = fs::read_link(&path_buf).map_err(|e| {
             RuntimeError::new(format!("Failed to readlink file: {e}"))
         })?;
-        let target = crate::runtime::io_env::stringify_path(&self.resolve_path(&crate::runtime::io_env::stringify_path(&target)));
+        let target = crate::runtime::io_env::stringify_path(&target);
         let cwd = match args.first() {
             Some(cwd) => cwd.to_string_value(),
-            None => path_buf
-                .parent()
-                .map(crate::runtime::io_env::stringify_path)
-                .unwrap_or_else(|| "/".to_string()),
+            // The directory of the link as written: `tmp` for `tmp/link`.
+            None => match std::path::Path::new(&written).parent() {
+                None => "/".to_string(),
+                Some(dir) if dir.as_os_str().is_empty() => ".".to_string(),
+                Some(dir) => crate::runtime::io_env::stringify_path(dir),
+            },
         };
         let path = self.make_io_path_instance(&target);
         Ok(match path.view() {

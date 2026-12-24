@@ -2057,6 +2057,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailur
         roles,
         complaint: complaint.map(Box::new),
         language_version: crate::parser::current_language_version(),
+        decl_id: crate::ast::next_class_decl_id(),
     })
 }
 
