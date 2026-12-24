@@ -2344,6 +2344,10 @@ impl RegexParser<'_> {
                     ) {
                         if c == '*' && chars.peek() == Some(&'*') {
                             chars.next();
+                            // The greediness: `**!2`, `**:!2`, `** ? 2`.
+                            while chars.next_if_eq(&' ').is_some() {}
+                            chars.next_if_eq(&':');
+                            chars.next_if(|ch| matches!(ch, '?' | '!'));
                             while chars.peek().is_some_and(|ch| {
                                 ch.is_ascii_digit() || matches!(ch, '.' | '*' | '^' | '_' | ' ')
                             }) {
