@@ -1576,7 +1576,12 @@ mod tests {
 
     #[test]
     fn parse_q_o_format_quote() {
-        let (rest, expr) = primary("q:o/%5s/").unwrap();
+        // The adverb came with 6.e.
+        let saved = crate::parser::current_language_version();
+        crate::parser::set_current_language_version("6.e.PREVIEW");
+        let parsed = primary("q:o/%5s/");
+        crate::parser::set_current_language_version(&saved);
+        let (rest, expr) = parsed.unwrap();
         assert_eq!(rest, "");
         assert!(matches!(
             expr,
@@ -1589,7 +1594,12 @@ mod tests {
 
     #[test]
     fn parse_qq_format_quote_with_interpolation() {
-        let (rest, expr) = primary("qq:format/%$s5/").unwrap();
+        // The adverb came with 6.e.
+        let saved = crate::parser::current_language_version();
+        crate::parser::set_current_language_version("6.e.PREVIEW");
+        let parsed = primary("qq:format/%$s5/");
+        crate::parser::set_current_language_version(&saved);
+        let (rest, expr) = parsed.unwrap();
         assert_eq!(rest, "");
         assert!(matches!(
             expr,
