@@ -116,7 +116,7 @@ impl TrirCompiler<'_> {
             self.nqp_sourced = false;
             TrKind::Obj
         } else {
-            self.compile_expr(expr)?
+            self.compile_expr_for(expr, kind)?
         };
         let from_nqp = self.nqp_sourced;
         self.coerce_store(init, kind, width.map_or("int", |w| w.2))?;

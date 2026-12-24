@@ -14,9 +14,17 @@ impl TrirCompiler<'_> {
     /// truthiness, so `has-interp($s) && 'both'` answered `1`
     /// (`t/modules/import-export/imported-call-expression-prefix.t`); such an
     /// expression now declines, and the untyped path yields the operand.
-    fn compile_short_circuit(&mut self, and: bool, l: &Expr, r: &Expr) -> Option<TrKind> {
-        let lk = self.compile_expr(l)?;
-        let lk = self.narrow_int_operand(lk);
+    ///
+    /// With `for_truth` only the truth of the result is read, so a comparison
+    /// is an operand like an int.
+    pub(super) fn compile_short_circuit(
+        &mut self,
+        and: bool,
+        l: &Expr,
+        r: &Expr,
+        for_truth: bool,
+    ) -> Option<TrKind> {
+        let lk = self.compile_logic_operand(l, for_truth)?;
         if lk != TrKind::Int {
             self.note_decline(|| "a non-int left operand of && / ||".to_string());
             return None;
@@ -31,8 +39,7 @@ impl TrirCompiler<'_> {
             TrOp::JumpIfTrueKeepI(0)
         });
         self.ops.push(TrOp::PopI);
-        let rk = self.compile_expr(r)?;
-        let rk = self.narrow_int_operand(rk);
+        let rk = self.compile_logic_operand(r, for_truth)?;
         if rk != TrKind::Int {
             self.note_decline(|| "a non-int right operand of && / ||".to_string());
             return None;
@@ -43,6 +50,16 @@ impl TrirCompiler<'_> {
             _ => return None,
         }
         Some(TrKind::Int)
+    }
+
+    /// An operand of [`Self::compile_short_circuit`].
+    fn compile_logic_operand(&mut self, e: &Expr, for_truth: bool) -> Option<TrKind> {
+        if for_truth && super::truth::reads_as_truth(e) {
+            self.compile_truth(e)?;
+            return Some(TrKind::Int);
+        }
+        let kind = self.compile_expr(e)?;
+        Some(self.narrow_int_operand(kind))
     }
 
     /// Narrow a boxed operand that an int-returning `nqp::` op produced
@@ -62,8 +79,19 @@ impl TrirCompiler<'_> {
         right: &Expr,
     ) -> Option<TrKind> {
         if matches!(op, TokenKind::AndAnd | TokenKind::OrOr) {
-            return self.compile_short_circuit(*op == TokenKind::AndAnd, left, right);
+            return self.compile_short_circuit(*op == TokenKind::AndAnd, left, right, false);
         }
+        self.compile_native_binary(left, op, right)
+    }
+
+    /// Every binary operator but `&&`/`||`. A comparison leaves its 0/1 word;
+    /// `compile_truth` is what asks for one.
+    pub(super) fn compile_native_binary(
+        &mut self,
+        left: &Expr,
+        op: &TokenKind,
+        right: &Expr,
+    ) -> Option<TrKind> {
         if crate::compiler::late_writes::has_late_write(&[left, right]) {
             self.note_decline(|| format!("the right operand of {op:?} writes the left one"));
             return None;
@@ -112,13 +140,13 @@ impl TrirCompiler<'_> {
         // proved native. A boxed operand declines: `+` on two boxed values is
         // full Raku multi-dispatch (a user `infix:<+>` may override it), and
         // reproducing that is not TRIR's job.
-        let lk = self.compile_expr(left)?;
+        let lk = self.compile_expr_for(left, TrKind::Int)?;
         let lk = self.narrow_nqp_result(lk);
         if !lk.is_native() {
             self.note_decline(|| format!("boxed left operand of {op:?}"));
             return None;
         }
-        let rk = self.compile_expr(right)?;
+        let rk = self.compile_expr_for(right, TrKind::Int)?;
         let rk = self.narrow_nqp_result(rk);
         if !rk.is_native() {
             self.note_decline(|| format!("boxed right operand of {op:?}"));

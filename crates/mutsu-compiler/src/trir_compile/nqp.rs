@@ -34,8 +34,7 @@ impl TrirCompiler<'_> {
         body: &Expr,
     ) -> Option<()> {
         let start = self.ops.len() as u32;
-        let ck = self.compile_expr(cond)?;
-        self.truthy(ck)?;
+        self.compile_truth(cond)?;
         let exit_at = self.ops.len();
         self.ops.push(if while_form {
             TrOp::JumpIfFalseI(0)
@@ -72,8 +71,7 @@ impl TrirCompiler<'_> {
         let body = self.compile_expr_sink(body);
         self.nqp_loop_depth -= 1;
         body?;
-        let ck = self.compile_expr(cond)?;
-        self.truthy(ck)?;
+        self.compile_truth(cond)?;
         self.ops.push(if while_form {
             TrOp::JumpIfTrueI(start)
         } else {
@@ -113,8 +111,7 @@ impl TrirCompiler<'_> {
     }
 
     pub(super) fn compile_nqp_if(&mut self, if_form: bool, args: &[Expr]) -> Option<TrKind> {
-        let ck = self.compile_expr(&args[0])?;
-        self.truthy(ck)?;
+        self.compile_truth(&args[0])?;
         let branch_at = self.ops.len();
         self.ops.push(if if_form {
             TrOp::JumpIfFalseI(0)
@@ -155,8 +152,7 @@ impl TrirCompiler<'_> {
     /// compiled for effect, so neither leaves a value for the join to drop,
     /// and the arms need no common kind.
     pub(super) fn compile_nqp_if_sink(&mut self, if_form: bool, args: &[Expr]) -> Option<()> {
-        let ck = self.compile_expr(&args[0])?;
-        self.truthy(ck)?;
+        self.compile_truth(&args[0])?;
         let branch_at = self.ops.len();
         self.ops.push(if if_form {
             TrOp::JumpIfFalseI(0)

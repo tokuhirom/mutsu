@@ -143,6 +143,7 @@ impl TrirCompiler<'_> {
                 self.ops.push(TrOp::ConcatN(parts.len() as u16));
                 Some(TrKind::Obj)
             }
+            _ if super::truth::is_truth_expr(e) => self.compile_bool(e),
             Expr::Unary { op, expr, .. } => self.compile_unary(op, expr, false),
             Expr::PostfixOp { op, expr }
                 if matches!(op, TokenKind::PlusPlus | TokenKind::MinusMinus) =>
@@ -411,10 +412,7 @@ impl TrirCompiler<'_> {
 
     /// `a ?? b !! c`, and the shared lowering behind `&&`/`||`.
     fn compile_ternary(&mut self, c: &Expr, t: &Expr, e: &Expr) -> Option<TrKind> {
-        // A condition is read for its truth, which a sigilless parameter's
-        // value answers as its container would (`obj ?? "true" !! "false"`).
-        let ck = self.compile_nqp_operand(c)?;
-        self.truthy(ck)?;
+        self.compile_truth(c)?;
         let branch_at = self.ops.len();
         self.ops.push(TrOp::JumpIfFalseI(0));
         let tk = self.compile_expr(t)?;
@@ -486,7 +484,7 @@ impl TrirCompiler<'_> {
             return None;
         }
         self.check_not_bound(slot, kind, name)?;
-        let got = self.compile_expr(expr)?;
+        let got = self.compile_expr_for(expr, kind)?;
         let tn = self.native_type_name(slot);
         self.coerce_store(got, kind, tn)?;
         self.store(slot, kind);
