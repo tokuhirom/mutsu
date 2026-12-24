@@ -5955,10 +5955,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 

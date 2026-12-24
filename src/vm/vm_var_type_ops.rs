@@ -346,7 +346,6 @@ impl Interpreter {
                     // fresh one to remove (#13516).
                     self.save_lexical_type_binding_for_scope_exit(name);
                 }
-                self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
                 // A declaration's SetVarDynamic directly precedes this op.
                 // Its slot is authoritative when an inner `my` shadows an
                 // outer variable with the same name: a by-name lookup would
@@ -363,6 +362,15 @@ impl Interpreter {
                             }) if *preceding_name == name_idx => Some(*slot as usize),
                             _ => None,
                         });
+                if declaration_slot
+                    .is_some_and(|slot| self.seed_pending_hoist_cell(slot, &init_val))
+                {
+                    // The cell a hoisted sub shares is the variable's home in
+                    // the slot and the env alike.
+                    *ip += 1;
+                    return Ok(());
+                }
+                self.set_env_with_main_alias_sym(name, Some(name_sym), init_val.clone());
                 if let Some(slot) = declaration_slot {
                     self.update_local_at_slot(code, slot, name, &init_val);
                 } else {
