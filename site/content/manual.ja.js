@@ -30,7 +30,7 @@ export default {
         <h3>mise を使う（推奨）</h3>
         <p>ビルド済みバイナリを GitHub Releases で配布しています（Linux / macOS、x86-64 / arm64 の 4 種）。<a href="https://mise.jdx.dev/" rel="noopener">mise</a> を使うと、インタプリタ <code>mutsu</code> と同梱パッケージマネージャ <code>mzef</code> の<strong>両方</strong>が PATH に入ります。</p>
         <pre><code>mise use -g github:tokuhirom/mutsu        # 最新リリース
-mise use -g github:tokuhirom/mutsu@1.0.0 # バージョン固定
+mise use -g github:tokuhirom/mutsu@2.0.0 # バージョン固定
 
 mutsu -e 'say "Hello, World!"'
 mzef --version</code></pre>
