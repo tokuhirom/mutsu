@@ -34,10 +34,8 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
-        if let Some(source) = self.symbolic_container_source(arg) {
-            self.compile_return_rw_arg(&source);
-            return;
-        }
+        let source = self.symbolic_container_source(arg);
+        let arg = source.as_ref().unwrap_or(arg);
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {
@@ -1365,6 +1363,19 @@ impl Compiler {
                 return;
             }
         }
+        self.compile_unconditional_callee_arg(callee, positional, arg, escaping);
+    }
+
+    /// [`Self::compile_named_callee_arg`] of an argument that chooses no
+    /// container at run time.
+    // Cost: O(n), n = nodes of `arg`.
+    fn compile_unconditional_callee_arg(
+        &mut self,
+        callee: Option<&str>,
+        positional: Option<u32>,
+        arg: &Expr,
+        escaping: bool,
+    ) {
         // A bare `$_` of a read-only slot-closed topic (ADR-19613) is the
         // slot's content as it stands: the source's own cell when the topic
         // aliases a container (a sigilless source bound to a variable), so the

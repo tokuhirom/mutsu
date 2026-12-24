@@ -42,6 +42,11 @@ fn is_held(key: &Expr) -> bool {
     matches!(key, Expr::Var(held) if held.starts_with(KEY_SLOT))
 }
 
+// Cost: O(1).
+fn is_element(expr: &Expr) -> bool {
+    matches!(expr, Expr::Index { .. })
+}
+
 impl Compiler {
     /// Run `compile` as an expression of its own: what is asked of the bind
     /// source or the argument around it is not asked of `compile`'s operands.
@@ -141,13 +146,13 @@ impl Compiler {
     /// expression.
     // Cost: O(n), n = variables in the scopes named, plus compiling the name.
     pub(super) fn symbolic_container_source(&mut self, expr: &Expr) -> Option<Expr> {
-        let (stash, key, sigil) = match expr.peel_parens() {
+        match expr.peel_parens() {
             Expr::SymbolicDerefAssign { sigil, expr, value } if !is_held(expr) => {
-                let target = self.symbolic_container_source(&Expr::SymbolicDeref {
+                let target = self.symbolic_variable_source(&Expr::SymbolicDeref {
                     sigil: sigil.clone(),
                     expr: expr.clone(),
                 })?;
-                return self.assigned_choice(&target, value);
+                self.assigned_choice(&target, value)
             }
             // `($c ?? $a !! $b) = v`
             Expr::LvalueCall { form, args } => {
@@ -160,8 +165,16 @@ impl Compiler {
                 if !matches!(target, Expr::Ternary { .. }) || !self.is_container_choice(target) {
                     return None;
                 }
-                return self.assigned_choice(target, args.get(2)?);
+                self.assigned_choice(target, args.get(2)?)
             }
+            expr => self.symbolic_variable_source(expr),
+        }
+    }
+
+    /// [`Self::symbolic_container_source`] of a name that is only read.
+    // Cost: as `symbolic_container_source`.
+    fn symbolic_variable_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let (stash, key, sigil) = match expr.peel_parens() {
             Expr::SymbolicDeref { sigil, expr } if sigil == "$" && !is_held(expr) => {
                 match symbolic_name(sigil, expr)? {
                     SymbolicName::Entry { stash, key } => (stash, key, ""),
@@ -264,7 +277,7 @@ impl Compiler {
         let arm = arm.peel_parens();
         if Self::is_outer_entry(arm) {
             self.emit_gated_arg_ref(callee.clone(), positional, below, arm);
-        } else if Self::is_accessor_shaped_arg(arm) || matches!(arm, Expr::Index { .. }) {
+        } else if Self::is_accessor_shaped_arg(arm) || is_element(arm) {
             self.mark_call_on_arg(callee.clone(), positional, below, arm);
         } else {
             self.emit_gated_arg_ref(callee.clone(), positional, below, arm);

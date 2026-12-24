@@ -7387,7 +7387,7 @@ impl Interpreter {
                 sigil_idx,
                 scopes_idx,
             } => {
-                self.exec_symbolic_deref_op(code, *sigil_idx, *scopes_idx);
+                self.exec_symbolic_deref_op(code, *sigil_idx, *scopes_idx)?;
                 *ip += 1;
             }
             // Cost: O(n), n = chars of the name (built and hashed); the slot/`our` syncs are
