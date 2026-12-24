@@ -62,19 +62,18 @@ would override the working token.
 | Enable auto-merge | `gh pr merge --auto --merge <n>` | `gh api -X PUT R/pulls/<n>/ccr/auto_merge -f merge_method=merge` |
 | List workflow runs | `gh run list --branch <b>` | the same, or `gh api 'R/actions/runs?branch=<b>'` |
 | Dispatch a workflow | `gh workflow run ecosystem-sweep.yml -f scope=stale` | the same, or `gh api -X POST R/actions/workflows/ecosystem-sweep.yml/dispatches -f ref=main -f 'inputs[scope]=stale'` |
-| File an issue | `gh issue create --label …` | `gh api R/issues -f title=… -F body=@tmp/issue.md -f 'labels[]=todo:ticket' -f 'labels[]=lane:core'` |
+| File an issue | `gh issue create --label …` | `gh api R/issues -f title=… -F body=@tmp/issue.md -f 'labels[]=bug'` |
 | Add / remove a label | `gh issue edit --add-label …` | `gh api R/issues/<n>/labels -f 'labels[]=…'` / `gh api -X DELETE R/issues/<n>/labels/<name>` |
 | Comment on an issue | `gh issue comment` | `gh api R/issues/<n>/comments -f body='Claiming: <branch>'` |
 | Read an issue + comments | `gh issue view <n> --comments` | `gh api R/issues/<n>` and `gh api 'R/issues/<n>/comments?per_page=100'` |
-| List issues | `gh issue list --label todo:ticket` | `gh api 'R/issues?state=open&labels=todo:ticket&per_page=100&page=N'` (also lists PRs: drop entries with a `pull_request` key) |
+| List issues | `gh issue list --label bug` | `gh api 'R/issues?state=open&labels=bug&per_page=100&page=N'` (also lists PRs: drop entries with a `pull_request` key) |
 | Search issues / PRs | `gh pr list --search '<n> in:body'` | `gh api -X GET search/issues -f q='repo:tokuhirom/mutsu is:pr <n> in:body'` |
 | Parent / sub-issues | `gh api graphql` (`parent`) | the issue's `parent_issue_url`; `gh api R/issues/<n>/sub_issues` |
 | Update the branch from base | `git fetch origin main && git rebase origin/main` | the same |
 
 `git` itself works identically in both (the remote container pushes through a git proxy), so
 `git checkout -b`, `git commit`, `git push -u origin <branch>`, `git fetch`, and rebases need no
-translation. `scripts/next-issue` works in both: it falls back to the REST endpoint when GraphQL
-is refused.
+translation.
 
 Consequences worth spelling out:
 

@@ -6,14 +6,21 @@ nothing enforced it: the count of `unwrap`/`expect`/`panic!`/`unreachable!`/
 `todo!`/`unimplemented!` in src/ rose at every architecture review taken so
 far (2,440 as of 2026-09-12), and `#[allow(` rose alongside it (243). This
 script is the "someone chose" ratchet from #8186's option 1: it counts both
-surfaces and fails when either count exceeds the committed baseline in
-scripts/panic-surface-baseline.txt.
+surfaces per file and fails when a file has more sites than its row in
+scripts/panic-surface-baseline.txt (`<kind> <path> <count>`; a file without a
+row has none). A count that falls does NOT fail and needs no edit.
+
+The rows are per file, not one total, so that pull requests that pass on their
+own also pass together: with a total, two of them could each use the last free
+site and leave the branch red after both merged.
 
 The count is a blunt grep-family metric on purpose (stable, hard to game),
 NOT a quality signal by itself -- plenty of the counted sites are provably
-unreachable. What it guarantees is that the total can only go down or stay
-flat; raising it requires deliberately editing the baseline, which makes
-growth visible in review instead of invisible in aggregate.
+unreachable. What it guarantees is that no file grows by itself; raising a
+count requires deliberately editing the baseline, which makes growth visible in
+review instead of invisible in aggregate. Moving code to another file raises
+that file's count: `--update` records such a move, and refuses when the total of
+a kind would grow.
 
 Test scaffolding is excluded: `#[cfg(test)]` items (a `mod tests { ... }`
 block, or an individual `#[cfg(test)] fn ...`) are blanked out before
@@ -29,7 +36,7 @@ is reachable outside `cfg(test)`, so counting it would make following that
 convention cost production budget.
 
     scripts/check-panic-surface.py              # check against the baseline
-    scripts/check-panic-surface.py --update     # re-baseline after a change
+    scripts/check-panic-surface.py --update     # re-cut after a fall or a move
 
 `make check-panic-surface` runs the check; it is a `make test` prerequisite.
 """
@@ -248,38 +255,61 @@ def test_only_module_files() -> set[Path]:
     return found
 
 
-def total_counts() -> tuple[int, int]:
-    panics = allows = 0
+# `(kind, path) -> sites`, kind = `panic` | `allow`; only files that have some.
+Counts = dict[tuple[str, str], int]
+
+HEADER = """\
+# Panic-surface ratchet baseline (see scripts/check-panic-surface.py, #8186).
+# Format: <kind> <path> <count>, kind = panic | allow. Counts may only go down; a
+# fall needs no edit here. Re-cut with scripts/check-panic-surface.py --update.
+"""
+
+WHAT = {
+    "panic": "panic-family site(s) (unwrap/expect/panic!/unreachable!/todo!/unimplemented!)",
+    "allow": "`#[allow(` site(s)",
+}
+ADVICE = {
+    "panic": "New code must handle the error instead of panicking, or return a "
+    "RuntimeError -- see PLAN.md's never-panic goal (#8186).",
+    "allow": "Fix the lint instead of suppressing it, or justify a narrower allow -- see #8186.",
+}
+
+
+def current_counts() -> Counts:
+    counts: Counts = {}
     skip = test_only_module_files()
     for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
         if path.resolve() in skip:
             continue
-        p, a = counts_for_file(path)
-        panics += p
-        allows += a
-    return panics, allows
+        rel = path.relative_to(ROOT).as_posix()
+        for kind, n in zip(("panic", "allow"), counts_for_file(path)):
+            if n:
+                counts[(kind, rel)] = n
+    return counts
 
 
-def read_baseline() -> tuple[int, int]:
-    values: dict[str, int] = {}
-    for line in BASELINE.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        key, _, value = line.partition("=")
-        values[key.strip()] = int(value.strip())
-    return values["panic_surface"], values["allow_surface"]
+def parse_baseline(text: str) -> Counts:
+    counts: Counts = {}
+    for line in text.splitlines():
+        body = line.split("#", 1)[0].strip()
+        if body:
+            kind, path, n = body.split()
+            counts[(kind, path)] = int(n)
+    return counts
 
 
-def write_baseline(panic_surface: int, allow_surface: int) -> None:
-    BASELINE.write_text(
-        "# Ratchet baseline for scripts/check-panic-surface.py (issue #8186).\n"
-        "# These counts may go down (or stay flat), never up. Regenerate with:\n"
-        "#   scripts/check-panic-surface.py --update\n"
-        f"panic_surface={panic_surface}\n"
-        f"allow_surface={allow_surface}\n",
-        encoding="utf-8",
-    )
+def render_baseline(counts: Counts) -> str:
+    rows = [f"{kind} {path} {counts[(kind, path)]}" for kind, path in sorted(counts)]
+    return HEADER + "\n" + "\n".join(rows) + "\n"
+
+
+def grown(current: Counts, allowed: Counts) -> list[tuple[str, str]]:
+    """The files that have more sites of a kind than their row allows."""
+    return sorted(key for key, n in current.items() if n > allowed.get(key, 0))
+
+
+def total(counts: Counts, kind: str) -> int:
+    return sum(n for (k, _), n in counts.items() if k == kind)
 
 
 def _count_snippet(src: str) -> tuple[int, int]:
@@ -393,12 +423,40 @@ def self_test() -> int:
                 file=sys.stderr,
             )
             failures += 1
+
+    # The comparison: a file may not grow, not even when another one falls.
+    allowed = {("panic", "a.rs"): 2, ("panic", "b.rs"): 1, ("allow", "a.rs"): 1}
+    ratchet_cases: list[tuple[str, Counts, list[tuple[str, str]]]] = [
+        ("unchanged", dict(allowed), []),
+        ("a fall", {("panic", "a.rs"): 1}, []),
+        ("growth", {**allowed, ("panic", "a.rs"): 3}, [("panic", "a.rs")]),
+        ("a new file", {**allowed, ("panic", "c.rs"): 1}, [("panic", "c.rs")]),
+        (
+            "growth beside a fall",
+            {("panic", "a.rs"): 1, ("panic", "b.rs"): 2},
+            [("panic", "b.rs")],
+        ),
+        ("the kinds are apart", {("allow", "b.rs"): 1}, [("allow", "b.rs")]),
+    ]
+    for name, current, expected_grown in ratchet_cases:
+        got_grown = grown(current, allowed)
+        if got_grown != expected_grown:
+            print(
+                f"check-panic-surface self-test FAILED: {name!r}: "
+                f"expected {expected_grown}, got {got_grown}",
+                file=sys.stderr,
+            )
+            failures += 1
+    if parse_baseline(render_baseline(allowed)) != allowed:
+        print("check-panic-surface self-test FAILED: baseline round trip", file=sys.stderr)
+        failures += 1
+
     if failures:
         print(f"check-panic-surface self-test: {failures} failure(s)", file=sys.stderr)
         return 1
     print(
         f"check-panic-surface self-test: all "
-        f"{len(cases) + len(path_cases)} cases pass"
+        f"{len(cases) + len(path_cases) + len(ratchet_cases) + 1} cases pass"
     )
     return 0
 
@@ -407,72 +465,48 @@ def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
 
-    panic_now, allow_now = total_counts()
+    current = current_counts()
+    if not BASELINE.exists():
+        print(f"check-panic-surface: {BASELINE} missing", file=sys.stderr)
+        return 1
+    allowed = parse_baseline(BASELINE.read_text(encoding="utf-8"))
+    over = grown(current, allowed)
 
     if "--update" in argv:
-        write_baseline(panic_now, allow_now)
-        print(
-            f"check-panic-surface: baseline updated "
-            f"(panic_surface={panic_now}, allow_surface={allow_now})"
-        )
+        for kind in WHAT:
+            now, before = total(current, kind), total(allowed, kind)
+            if now > before:
+                print(
+                    f"check-panic-surface: {now} {WHAT[kind]}, {before} allowed; "
+                    "--update records a fall or a move, not growth",
+                    file=sys.stderr,
+                )
+                return 1
+        BASELINE.write_text(render_baseline(current), encoding="utf-8")
+        print(f"check-panic-surface: baseline re-cut ({len(current)} rows)")
         return 0
 
-    if not BASELINE.exists():
+    for kind, path in over:
         print(
-            f"check-panic-surface: {BASELINE} missing; run "
-            "scripts/check-panic-surface.py --update",
+            f"check-panic-surface ratchet FAILED: {path}: {current[(kind, path)]} "
+            f"{WHAT[kind]}, allowed {allowed.get((kind, path), 0)}.",
             file=sys.stderr,
         )
-        return 1
-
-    panic_base, allow_base = read_baseline()
-    fail = False
-
-    if panic_now > panic_base:
+    if over:
+        for kind in sorted({kind for kind, _ in over}):
+            print(ADVICE[kind], file=sys.stderr)
         print(
-            f"check-panic-surface ratchet FAILED: {panic_now} panic-family sites "
-            f"in src/ (unwrap/expect/panic!/unreachable!/todo!/unimplemented!), "
-            f"baseline {panic_base}.",
+            "Code that only moved from another file: scripts/check-panic-surface.py --update",
             file=sys.stderr,
         )
-        print(
-            "New code must handle the error instead of panicking, or return a "
-            "RuntimeError -- see PLAN.md's never-panic goal (#8186).",
-            file=sys.stderr,
-        )
-        fail = True
-    elif panic_now < panic_base:
-        print(
-            f"check-panic-surface: panic_surface={panic_now} (baseline "
-            f"{panic_base}) -- lower the baseline: "
-            "scripts/check-panic-surface.py --update"
-        )
-
-    if allow_now > allow_base:
-        print(
-            f"check-panic-surface ratchet FAILED: {allow_now} `#[allow(` sites "
-            f"in src/, baseline {allow_base}.",
-            file=sys.stderr,
-        )
-        print(
-            "Fix the lint instead of suppressing it, or justify a narrower "
-            "allow -- see #8186.",
-            file=sys.stderr,
-        )
-        fail = True
-    elif allow_now < allow_base:
-        print(
-            f"check-panic-surface: allow_surface={allow_now} (baseline "
-            f"{allow_base}) -- lower the baseline: "
-            "scripts/check-panic-surface.py --update"
-        )
-
-    if fail:
         return 1
 
     print(
-        f"check-panic-surface: ok (panic_surface={panic_now}/{panic_base}, "
-        f"allow_surface={allow_now}/{allow_base})"
+        "check-panic-surface: ok ("
+        + ", ".join(
+            f"{kind} {total(current, kind)}/{total(allowed, kind)}" for kind in WHAT
+        )
+        + ")"
     )
     return 0
 

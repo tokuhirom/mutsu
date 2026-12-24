@@ -136,6 +136,13 @@ static CATALOG_B: &[BuiltinTypeInfo] = &[
     // raku: `Variable.^mro` is `(Variable Any Mu)`; the trait handler's
     // reflective variable (ADR-11276 §9.195).
     row!("Variable", mro: ["Variable", "Any", "Mu"], roles: [], owner: ""),
+    // raku: `WalkList.^mro` is `(WalkList List Cool Any Mu)`.
+    row!(
+        "WalkList",
+        mro: ["WalkList", "List", "Cool", "Any", "Mu"],
+        roles: ["Positional", "Iterable"],
+        owner: "",
+    ),
     // ---- Backtrace (ADR-11276 §9.35): the shapes of the method table's rows. ----
     // raku: `Backtrace.^mro` is `(Backtrace Any Mu)`, `Backtrace::Frame.^mro`
     // is `(Frame Any Mu)`; neither does a role.

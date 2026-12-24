@@ -6,8 +6,8 @@
 > | kind of information | where it lives |
 > |---|---|
 > | completed work | [news/](news/) — one file per accomplishment |
-> | open findings | GitHub issues on `tokuhirom/mutsu`, labelled `todo:ticket` / `todo:deep` / `todo:perf` — [docs/issue-workflow.md](docs/issue-workflow.md) |
-> | which finding to pick up next | the `tier:*` labels on the issues themselves — `tier:S` first, then `tier:B`, `tier:N`; `tier:icebox` is out of the queue. Untiered `todo:*` issues are where the next triage pass starts |
+> | open findings | GitHub issues on `tokuhirom/mutsu`, labelled `bug` / `todo:perf` / `refactor` / `enhancement` — [docs/issue-workflow.md](docs/issue-workflow.md) |
+> | which finding to pick up next | the `tier:*` labels on the issues themselves — `tier:S` first, then `tier:B`, `tier:N`; `tier:icebox` is out of the queue. Untiered issues are where the next triage pass starts |
 > | architectural decisions | [docs/adr/](docs/adr/) |
 > | non-whitelisted roast files | [docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why) |
 > | performance numbers | the bench CI (`bench-data` branch); how to read them: [docs/benchmarks.md](docs/benchmarks.md) |
@@ -93,7 +93,7 @@ site from the `rea-data` branch) is at 560/569. The work now is:
 1. **Performance.** The benchmark suite rows are mostly under Raku++; the clearly slow places are
    the ones *off* the benchmarks, recorded as `todo:perf` issues. Prefer a fix to a cost shared by
    many modules over tuning one slow module at a time — see §4.
-2. **Small bug fixes** — `todo:ticket` issues, ecosystem and REA regressions.
+2. **Small bug fixes** — `bug` issues, ecosystem and REA regressions.
 3. **The rest of REA** — modules that do not run yet. A module that depends on rakudo internals
    (NQP, the compiler grammar) is out of scope, and a module whose own bug only happens to work on
    rakudo is not accommodated: such an issue is closed with the reason.
@@ -239,7 +239,7 @@ work; see `docs/mzef-install-pipeline.md`. The **REPL** (`--repl`,
       corpus is measured nightly and published, with per-distribution records and the chart
       `ecosystem/history.svg` on the `ecosystem-data` branch (`scripts/ecosystem-ledger.sh pull`). Pick work one of two ways — by **root cause** from the clustered
       issues (`scripts/ecosystem-tickets.py`, see docs/ecosystem-parity.md §9; the ten largest
-      clusters are filed as `todo:*` issues), or by **distribution** (named, checked out with
+      clusters are filed as GitHub issues), or by **distribution** (named, checked out with
       `scripts/checkout-dist.py`, or the next entry of
       `scripts/ecosystem-tickets.py --queue`, a fixed order over every failing distribution, each
       claimed through its tracking issue so parallel agents do not collide; what a sweep made worse
@@ -255,7 +255,7 @@ work; see `docs/mzef-install-pipeline.md`. The **REPL** (`--repl`,
       The next step is a fresh full-corpus sample (`scripts/dist-compat-sweep.py --run-tests`). Per bug: minimal repro → general fix → `t/`
       pin → PR. **Standing rule when reading a sweep**: verify any non-`missing_dep` bucket against
       `raku -I lib` before treating it as a mutsu bug — most turn out not to be.
-- [ ] Other open module-compat findings are individual `todo:ticket` / `todo:deep` issues.
+- [ ] Other open module-compat findings are individual `bug` issues.
 
 ---
 
@@ -359,7 +359,7 @@ from the real dispatch table (ADR-0019 F1/F2).
       surface itself is now ratcheted (`make check-panic-surface`,
       `scripts/check-panic-surface.py`), so it can only shrink from here — this item is the
       actual shrinking work.
-- Individual concurrency bugs are individual `todo:ticket` / `todo:deep` issues.
+- Individual concurrency bugs are individual `bug` issues.
 
 ---
 

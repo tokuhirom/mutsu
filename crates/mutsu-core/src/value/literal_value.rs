@@ -114,6 +114,12 @@ impl PartialEq<Literal> for Value {
         match (&other.0, self.view()) {
             (Repr::Int(a), ValueView::Int(b)) => *a == b,
             (Repr::Str(a), ValueView::Str(_)) if let Some(b) = self.as_str() => **a == *b,
+            // An allomorph is a `Str` too: `multi f("5")` takes `<5>`.
+            (Repr::Str(a), ValueView::Mixin(_, overrides))
+                if let Some(b) = overrides.get("Str").and_then(Value::as_str) =>
+            {
+                **a == *b
+            }
             (Repr::Host(host), _) => self == host.value(),
             _ => *self == other.to_value(),
         }

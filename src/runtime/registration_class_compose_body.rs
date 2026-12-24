@@ -140,7 +140,7 @@ impl Interpreter {
         }
         let resolved = self
             .resolve_role_candidate_with_args(&role_name, pre_args)?
-            .ok_or_else(|| RuntimeError::new(format!("Unknown role: {role_name}")))?;
+            .ok_or_else(|| self.types.unknown_role_error(&role_name))?;
         let old_composed = self
             .types.registry()
             .class_composed_roles

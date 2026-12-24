@@ -94,6 +94,7 @@ impl Interpreter {
         slot: Option<u32>,
         k: IncDec,
     ) -> Result<(), RuntimeError> {
+        self.refuse_type_object_attribute(name_sym)?;
         self.sync_attr_local_from_cell_by_name(code, name);
         let r = self.exec_scalar_incdec_inner(code, name, name_sym, slot, k);
         if r.is_ok() {
