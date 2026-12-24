@@ -58,7 +58,13 @@ impl VisitMut for Lexicalize {
 fn global_part(stmts: &[Stmt]) -> usize {
     stmts
         .iter()
-        .position(|stmt| matches!(stmt, Stmt::Package { is_unit: true, .. }))
+        .position(|stmt| {
+            // `unit module M:ver<1>;` is wrapped in its header.
+            matches!(
+                crate::ast::package_header::declaration(stmt),
+                Some(Stmt::Package { is_unit: true, .. })
+            )
+        })
         .unwrap_or(stmts.len())
 }
 
