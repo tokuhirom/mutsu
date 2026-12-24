@@ -52,7 +52,8 @@ impl Interpreter {
     }
 
     /// The store of [`Self::try_shared_in_range_store`] with the index and
-    /// value given directly (a loop kernel's store, `vm_kernel_upvalue`):
+    /// value given directly (the op's half of the store a loop kernel makes on a node its entry
+    /// resolved, `vm_kernel_elem_store::kernel_named_store_int`):
     /// `true` = `value` was written at `index`; `false` = nothing changed.
     /// The one implementation of the store's conditions and the store.
     // Cost: O(1).
@@ -67,35 +68,10 @@ impl Interpreter {
         if !multi_mutator_threads_live() {
             return false;
         }
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        // A plain `@name` only: an attribute or dynamic twigil resolves
-        // elsewhere, and a `$`-sigil target itemizes differently.
-        if !name.starts_with('@')
-            || name
-                .as_bytes()
-                .get(1)
-                .is_none_or(|c| matches!(c, b'!' | b'.' | b'*' | b'?' | b'^'))
-        {
-            return false;
-        }
-        // The variable's root as `named_root_struct_guard` finds it: this
-        // frame's slot, else the env (a captured `@a` a `start` block closes
-        // over). `gate_local_slot_at` and `Env::get`, asked through the
-        // constant's pre-interned symbol: by name, the slot probe re-hashed
-        // the text into the interner and the env read interned it again, on
-        // every store.
-        let sym = code.const_sym(name_idx);
-        let slot = match target_slot {
-            Some(s) if (s as usize) < self.locals.len() => Some(s as usize),
-            Some(_) => None,
-            None => code.local_slots_of(sym).first().map(|&s| s as usize),
-        };
-        let root = slot
-            .filter(|&slot| code.is_plain_local(slot))
-            .and_then(|slot| self.locals.get(slot))
-            .filter(|v| !v.is_nil())
-            .or_else(|| self.env().get_sym(sym));
-        let Some(ValueView::ContainerRef(cell)) = root.map(Value::view) else {
+        let Some(ValueView::ContainerRef(cell)) = self
+            .shared_store_root(code, name_idx, target_slot)
+            .map(Value::view)
+        else {
             return false;
         };
         // The node the cell holds now. A reference is kept for the store, so
@@ -116,5 +92,43 @@ impl Interpreter {
             return false;
         };
         crate::value::array_shared_store::store_word_in_range(&node, kind, index, value)
+    }
+
+    /// The binding a by-name store of the plain `@name` at constant
+    /// `name_idx` writes through, when it is held in a cell: this frame's
+    /// slot, else the env (a captured `@a` a `start` block closes over), as
+    /// `named_root_struct_guard` finds it. `None` for any other name.
+    // Cost: O(1) expected, plus the env probe.
+    pub(super) fn shared_store_root(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        target_slot: Option<u32>,
+    ) -> Option<&Value> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        // A plain `@name` only: an attribute or dynamic twigil resolves
+        // elsewhere, and a `$`-sigil target itemizes differently.
+        if !name.starts_with('@')
+            || name
+                .as_bytes()
+                .get(1)
+                .is_none_or(|c| matches!(c, b'!' | b'.' | b'*' | b'?' | b'^'))
+        {
+            return None;
+        }
+        // Asked through the constant's pre-interned symbol: by name, the slot
+        // probe re-hashed the text into the interner and the env read
+        // interned it again, on every store.
+        let sym = code.const_sym(name_idx);
+        let slot = match target_slot {
+            Some(s) if (s as usize) < self.locals.len() => Some(s as usize),
+            Some(_) => None,
+            None => code.local_slots_of(sym).first().map(|&s| s as usize),
+        };
+        slot.filter(|&slot| code.is_plain_local(slot))
+            .and_then(|slot| self.locals.get(slot))
+            .filter(|v| !v.is_nil())
+            .or_else(|| self.env().get_sym(sym))
+            .filter(|v| v.is_container_ref())
     }
 }

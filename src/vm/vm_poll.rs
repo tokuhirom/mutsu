@@ -98,6 +98,12 @@ impl DispatchPolls {
 pub(crate) fn poll(kind: SafepointKind, site: PollSite) {
     count_poll();
     let s = state();
+    // A thread waiting for a container stripe answers no stop request, so its
+    // holder must not stop either (ADR-23783).
+    debug_assert!(
+        !crate::value::container_lock::ContainerStructGuard::held(),
+        "a safepoint with a container guard held"
+    );
     if s & STATE_GC != 0 {
         // `armed` was checked by the caller for the hot dispatch-loop sites;
         // this entry point is also used directly at call/re-entry boundaries.

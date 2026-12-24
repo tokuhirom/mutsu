@@ -25,6 +25,7 @@
 
 use super::vm_kernel_elem::{KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK};
 use super::*;
+use crate::value::container_lock::ContainerStructGuard;
 
 impl Interpreter {
     /// The value `GetUpvalue { index }` reads, when it reads one without
@@ -94,6 +95,11 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
         unsafe { *out = n };
         return KERNEL_ELEM_OK;
     }
+    // A run may hold an array's guard here (ADR-23783 D4), under which another
+    // cell cannot be read under its own.
+    if ContainerStructGuard::held() {
+        return KERNEL_ELEM_DECLINE;
+    }
     match vm.kernel_upvalue_value(slot).as_ref().map(Value::view) {
         Some(ValueView::Int(n)) => {
             // SAFETY: `out` is writable (contract).
@@ -140,6 +146,9 @@ pub(super) unsafe extern "C" fn kernel_lex_free_read_int(
                     ValueView::Int(n) => n,
                     _ => return KERNEL_ELEM_DECLINE,
                 }
+            } else if ContainerStructGuard::held() {
+                // As in `kernel_upvalue_read_int`.
+                return KERNEL_ELEM_DECLINE;
             } else {
                 let guard = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 match guard.view() {
@@ -200,39 +209,5 @@ pub(super) unsafe extern "C" fn kernel_upvalue_index_read_int(
             KERNEL_ELEM_OK
         }
         _ => KERNEL_ELEM_DECLINE,
-    }
-}
-
-/// `@name[$index] = $value` (`IndexAssignExprNamed`, `slot` = the name
-/// constant) for a plain `Int` value, through the shared in-range store the
-/// op itself tries first (`try_shared_in_range_store`, ADR-18752): a celled
-/// `@name` that several threads share, an in-range index. That store either
-/// writes or leaves everything as it was, so a decline here mutates nothing.
-///
-/// # Safety
-/// `interp` and `code` are the live interpreter and chunk the kernel entry
-/// received. No other borrow of the interpreter is live during the call.
-// Cost: O(1), one stripe pair and one word store.
-pub(super) unsafe extern "C" fn kernel_named_shared_store_int(
-    interp: *mut Interpreter,
-    code: *const CompiledCode,
-    slot: u32,
-    index: i64,
-    value: i64,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let (vm, code) = unsafe { (&mut *interp, &*code) };
-    // A package-qualified `@Pkg::name` persists through the package store,
-    // which this store is blind to.
-    if crate::qualified::is_package_array(code.const_sym(slot)) {
-        return KERNEL_ELEM_DECLINE;
-    }
-    let Ok(index) = usize::try_from(index) else {
-        return KERNEL_ELEM_DECLINE;
-    };
-    if vm.shared_in_range_store_word(code, slot, None, index, &Value::int(value)) {
-        KERNEL_ELEM_OK
-    } else {
-        KERNEL_ELEM_DECLINE
     }
 }

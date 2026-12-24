@@ -16,8 +16,7 @@
 //!
 //! - the chunk: the slot is a plain user `%` lexical this chunk declares, not
 //!   `our` or `state`, with no attribute key;
-//! - the process latches: no thread clone, atomic lane, second mutator thread,
-//!   shared-vars lane or user `postcircumfix` that could answer;
+//! - no user `postcircumfix` that could answer;
 //! - the variable: no `:=` pair, not readonly, no `is default`, no
 //!   constraint, no sigilless alias that moves the store;
 //! - the container: an ordinary `Hash` node with no type meta, typed keys,
@@ -30,6 +29,7 @@
 //! Anything else returns `false` with the stack untouched, and the dispatch
 //! runs exactly as before.
 
+use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 
@@ -71,6 +71,9 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
             return false;
         }
+        if self.named_container_may_be_shared() {
+            return false;
+        }
         self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
     }
 
@@ -84,12 +87,7 @@ impl Interpreter {
         increment: bool,
         return_new: bool,
     ) -> bool {
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-            || self.user_subscript_routine_may_answer(false)
-        {
+        if self.user_subscript_routine_may_answer(false) {
             return false;
         }
         // The key is read where it sits: every probe below takes `&self`, and
@@ -111,7 +109,13 @@ impl Interpreter {
         if !self.lean_store_variable_ok(code, slot, name_idx) {
             return false;
         }
-        let Some((LeanStoreNode::Hash(hash), slot_cell)) = self.lean_store_slot_node(slot) else {
+        // The checks below and the step run under the container's guard.
+        let Some(LeanLane {
+            guard,
+            node: LeanStoreNode::Hash(hash),
+            cell: slot_cell,
+        }) = self.lean_store_slot_lane(slot)
+        else {
             return false;
         };
         if hash.has_type_meta()
@@ -138,9 +142,7 @@ impl Interpreter {
         // `value::aliased_mut`), the one the lean element store makes. No
         // borrow into this node is live across the write: `hash` is a `Gc`
         // handle, the `ValueView` and any cell guard it came from are dropped
-        // above, and no second mutator thread exists
-        // (`multi_mutator_threads_live` was false), so this thread is the only
-        // writer of the node. The key borrows the VM stack, not the node.
+        // above, and `guard` excludes every other thread from the node. The key borrows the VM stack, not the node.
         let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(&hash) };
         // One probe: a present entry is stepped in place, an absent one
         // inserted. Every decline below happens before anything is written.
@@ -168,6 +170,7 @@ impl Interpreter {
                 (0, new)
             }
         };
+        drop(guard);
         // ---- commit ----
         self.stack.pop();
         self.stack
