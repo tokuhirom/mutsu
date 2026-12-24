@@ -3,7 +3,7 @@ use Test;
 # Assigning to a sigilless name bound to a list of variables assigns the
 # variables (#23661). Rakudo agrees with every answer here.
 
-plan 9;
+plan 10;
 
 {
     my ($p, $q) = 1, 2;
@@ -37,6 +37,13 @@ plan 9;
 {
     sub g { my $x = 1; my \t = ($x, my $y); t = 3, 4; $x + $y }
     is g(), 7, 'in a sub';
+}
+{
+    my ($p, $q) = 1, 2;
+    my \t = ($p, $q);
+    my &assign = { t = (3, 4) };
+    assign();
+    is "$p $q", '3 4', 'in a closure';
 }
 {
     my \t = (1, 2);

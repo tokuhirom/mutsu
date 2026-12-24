@@ -95,8 +95,12 @@ impl Interpreter {
                 ValueView::Array(_, crate::value::ArrayKind::List)
             )
         {
-            // A Scalar that holds the List is what is assigned to.
-            if bound.as_ref().is_some_and(Value::is_container_ref) {
+            // A Scalar that holds the List is what is assigned to. The cell of
+            // a captured name that `CheckReadOnly` found bound to a value is
+            // none.
+            if bound.as_ref().is_some_and(Value::is_container_ref)
+                && !self.sigilless_store_context().get()
+            {
                 return Ok(());
             }
             let rhs = self.stack.pop().unwrap_or(Value::NIL);
