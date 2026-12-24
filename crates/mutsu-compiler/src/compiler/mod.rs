@@ -5886,6 +5886,7 @@ impl Compiler {
     /// value with no container of its own — see
     /// [`crate::opcode::ForLoopSpec::source_items_are_bare`]. Conservative: it
     /// answers `true` only for shapes that can never produce a container.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn for_iterable_yields_bare_items(iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => Self::for_iterable_yields_bare_items(inner),
@@ -6003,6 +6004,7 @@ impl Compiler {
     /// collection shape — a list literal, a `Range`, `.Seq`/`.List`/... —
     /// makes the STORED value itself bare, and those still go through
     /// [`Compiler::for_iterable_yields_bare_items`]'s other arms unchanged.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn value_expr_denotes_bare_receiver(expr: &Expr) -> bool {
         match expr {
             Expr::Literal(_) => false,
@@ -6011,6 +6013,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn receiver_provably_yields_bare_items(&self, iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => self.receiver_provably_yields_bare_items(inner),
@@ -6026,6 +6029,7 @@ impl Compiler {
 
     /// A parenthesised list literal or `Range`, i.e. a receiver that is an
     /// expression rather than a variable.
+    // ast-walkers: allow -- a spine: looks through grouping for a list literal
     fn is_literal_list_receiver(e: &Expr) -> bool {
         match e {
             Expr::Grouped(inner) => Self::is_literal_list_receiver(inner),
@@ -6067,6 +6071,7 @@ impl Compiler {
     /// [`Compiler::for_iterable_yields_bare_items`]. Conservative: an
     /// unrecognised shape answers `false`, which only leaves today's writable
     /// topic in place instead of inventing a throw raku does not have.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn list_literal_item_is_bare(item: &Expr) -> bool {
         match item {
             Expr::Grouped(inner) => Self::list_literal_item_is_bare(inner),
@@ -6116,6 +6121,7 @@ impl Compiler {
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
     // Cost: O(d), d = nesting of parentheses and prefix operators.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
         const ANSWERS_A_VALUE: &[&str] = &[
@@ -6161,6 +6167,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- a spine: follows the iterable down to the variable it reads
     fn for_iterable_source_name(iterable: &Expr) -> Option<String> {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),

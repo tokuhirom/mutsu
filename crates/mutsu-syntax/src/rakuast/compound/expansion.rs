@@ -283,6 +283,7 @@ fn short_circuit_subscript_assign(
     }
 }
 
+// ast-walkers: allow -- a lowering: builds the expansion of a compound assignment
 pub fn build_compound_assign_expr(
     lhs: Expr,
     op: CompoundAssignOp,

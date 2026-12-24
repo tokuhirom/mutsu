@@ -15,6 +15,7 @@ pub fn expression_argument_source(expr: &crate::ast::Expr) -> Option<String> {
 }
 
 // Cost: O(n), n = size of the expression tree.
+// ast-walkers: allow -- renders an expression back to source text
 pub fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
     fn quote_string(value: &str) -> String {
         let mut out = String::with_capacity(value.len() + 2);
@@ -361,6 +362,7 @@ pub fn expression_source(expr: &crate::ast::Expr) -> Option<String> {
 /// Render the expression-only statement subset used by an explicit pointy
 /// block in a constructed regex argument. Compiler line markers are metadata,
 /// not source, and all other statements remain outside this bounded renderer.
+// ast-walkers: allow -- renders an expression back to source text
 fn closure_body_source(body: &[crate::ast::Stmt]) -> Option<String> {
     let mut expressions = Vec::new();
     for stmt in body {
@@ -388,6 +390,7 @@ fn closure_body_source(body: &[crate::ast::Stmt]) -> Option<String> {
 /// Render the interpolated `QuotedString` expression used by a dynamic quoted
 /// method name. This intentionally accepts the source subset parser-created
 /// regex arguments retain: literal runs and lexical sigil interpolation.
+// ast-walkers: allow -- renders an expression back to source text
 fn dynamic_quoted_method_name_source(expr: &crate::ast::Expr) -> Option<String> {
     let crate::ast::Expr::StringInterpolation(parts) = expr else {
         return None;

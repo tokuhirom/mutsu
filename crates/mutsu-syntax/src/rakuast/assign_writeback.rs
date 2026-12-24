@@ -160,6 +160,7 @@ pub struct MethodLvalueParts<'a> {
 /// A method-lvalue writeback is an internal positional call, not a user call
 /// whose RHS pairs are named arguments. Preserve hash-assignment pairs as data
 /// while the generated `__mutsu_assign_method_lvalue` call is compiled.
+// ast-walkers: allow -- a rewrite of a list of pairs, not of the whole subtree
 fn force_positional_pairs(expr: Expr) -> Expr {
     match expr {
         Expr::Binary {

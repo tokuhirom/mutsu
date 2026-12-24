@@ -6,7 +6,6 @@
 //! elsewhere (`lazy_receiver_pull`).
 
 use super::*;
-use crate::core_ext::LazyListLazyPipeCtorsExt;
 
 /// The elements `.gist` shows, and one more to tell that the list goes on.
 pub(super) const GIST_PULL: usize = 101;
