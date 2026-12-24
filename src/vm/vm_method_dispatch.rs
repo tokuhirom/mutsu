@@ -457,11 +457,10 @@ impl Interpreter {
                                     pd.is_invocant,
                                 ));
                             }
-                            return Err(RuntimeError::typecheck_binding_parameter(
-                                param_name,
+                            return Err(self.typecheck_binding_parameter_failure(
+                                &crate::runtime::types::param_display_name(pd),
                                 constraint,
-                                crate::runtime::value_type_name(&base),
-                                None,
+                                &base,
                             ));
                         }
                     }

@@ -1270,6 +1270,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             }
             // anon method (...) { ... } in expression context
             let (r_ws, _) = ws(rest)?;
+            crate::parser::stmt::decl::refuse_anon_variable(r_ws)?;
             // `anon token a { a }`: the anonymous regex term (#22962).
             if ["token", "regex", "rule"]
                 .iter()

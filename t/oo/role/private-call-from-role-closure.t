@@ -10,6 +10,7 @@ use Test;
 plan 4;
 
 module M {
+    role Obj { ... }
     class St {
         has $.name;
         multi method ACCEPTS(St:D $s --> Bool) { self.name eq $s.name }

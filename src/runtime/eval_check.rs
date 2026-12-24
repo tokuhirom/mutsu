@@ -1,5 +1,5 @@
 use super::eval_type_scans::{
-    BadTypeArgs, CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls,
+    CaptureInheritance, Captures, DeclaredTypes, SubParamTypes, Trusts, TypeArgs, TypeDecls, UndeclaredTypeUse,
     UseLibDirs, scan,
 };
 use super::*;
@@ -336,9 +336,13 @@ impl Interpreter {
     /// declares is visible from its declaration (or a forward stub) on, as
     /// rakudo resolves the argument where it is written (#20084).
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn check_eval_undeclared_type_args(
+    ///
+    /// With `judge_declarations`, the type a variable or attribute declaration
+    /// names is judged too (`my Foo $x`, #23416).
+    pub(crate) fn check_eval_undeclared_types(
         &self,
         stmts: &[Stmt],
+        judge_declarations: bool,
     ) -> Result<(), RuntimeError> {
         // The types the unit's own `use` statements bring in count too
         // (`use NativeCall; has Pointer[Pointer] $.p`): they have not run yet
@@ -347,41 +351,28 @@ impl Interpreter {
         if types.imports_through_export_hook {
             return Ok(());
         }
-        match self.first_bad_type_args_in(stmts, &types.types) {
-            Some((bad, line)) => Err(self.bad_type_args_error(bad, line)),
+        match self.first_undeclared_type_in(stmts, &types.types, judge_declarations) {
+            Some(found) => Err(self.types.undeclared_type_error(found)),
             None => Ok(()),
         }
     }
 
-    /// The error for a refused type parameterization at `line`. rakudo reports
-    /// an undeclared argument as an undeclared routine (#20060).
-    // Cost: O(t), t = declared type names searched for suggestions.
-    pub(crate) fn bad_type_args_error(&self, bad: BadTypeArgs, line: i64) -> RuntimeError {
-        match bad {
-            BadTypeArgs::Undeclared(name) => {
-                crate::runtime::undeclared_routines::undeclared_routines_report(vec![
-                    self.types.undeclared_term_entry(&name, line),
-                ])
-            }
-            BadTypeArgs::NotParametric(name) => crate::runtime::runtime_class_query::not_parametric_error(
-                crate::symbol::Symbol::intern(&name),
-            ),
-        }
-    }
-
-    /// The first type parameterization of the unit that rakudo refuses: an
-    /// argument that names no type in `declared` nor a known one
-    /// (`my Array[Numerix] $x`), or arguments to a type that takes none
-    /// (`my List[Int] $x`, #23396). With its line.
+    /// The first type of the unit that names nothing in `declared` nor a known
+    /// type, with its line: a type argument (`my Array[Numerix] $x`) and, with
+    /// `judge_declarations`, a declaration's own type (`my Foo $x`).
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn first_bad_type_args_in(
+    pub(crate) fn first_undeclared_type_in(
         &self,
         stmts: &[Stmt],
         declared: &HashSet<String>,
-    ) -> Option<(BadTypeArgs, i64)> {
-        let own = unit_declared_types(stmts).types;
-        let found = scan(TypeArgs::new(self, declared, &own), stmts);
-        found.found.map(|name| (name, found.found_line))
+        judge_declarations: bool,
+    ) -> Option<UndeclaredTypeUse> {
+        let own = unit_declared_types(stmts);
+        let found = scan(
+            TypeArgs::new(self, declared, own, judge_declarations),
+            stmts,
+        );
+        found.found
     }
 
     /// If `tc` is `Base[arg, ...]`, return the first inner argument that names an
@@ -496,7 +487,7 @@ impl Interpreter {
                 )?;
                 self.check_eval_class_redeclarations(&stmts)?;
                 self.check_eval_undeclared_trusts(&stmts)?;
-                self.check_eval_undeclared_type_args(&stmts)?;
+                self.check_eval_undeclared_types(&stmts, true)?;
                 self.check_eval_undeclared_vars(&stmts)?;
                 self.check_eval_undeclared_names(&stmts)?;
                 self.check_eval_undeclared_routines(&stmts)?;

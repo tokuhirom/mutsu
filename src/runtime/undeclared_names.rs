@@ -49,6 +49,16 @@ fn use_imports_terms(module: &str) -> bool {
     !(module_imports_no_names(module) || module == "Test")
 }
 
+/// Whether a `use` in the statement list `body` may import a term or a type.
+// Cost: O(n), n = statements of the list.
+pub(super) fn imports_into(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| match stmt {
+        Stmt::Use { module, .. } => use_imports_terms(module),
+        Stmt::LanguageVersion { .. } => true,
+        _ => false,
+    })
+}
+
 /// Whether the unit pulls in names the walk cannot see. A `use` below the top
 /// level imports into its own statement list only, which the walk skips
 /// instead (#13441).
@@ -112,31 +122,25 @@ impl Interpreter {
         declared.extend(types.packages);
         // A statement list a `use` imports into is not judged: the import is
         // lexical to it (#13441).
-        let opaque = |body: &[Stmt]| {
-            body.iter().any(|stmt| match stmt {
-                Stmt::Use { module, .. } => use_imports_terms(module),
-                Stmt::LanguageVersion { .. } => true,
-                _ => false,
-            })
-        };
-        self.undeclared_names_in(stmts, &declared, true, true, Some(&opaque))
+        self.undeclared_names_in(stmts, &declared, true, true, Some(&imports_into))
     }
 
-    /// The first type parameterization of the mainline that rakudo refuses
-    /// (`my Array[Numerix] $x`, `my List[Int] $x`), with its line. It does so while
-    /// parsing, so it is reported alone, ahead of the CHECK-time list
-    /// (#20068). Like the term check, a unit that imports names the walk
+    /// Refuses a mainline whose declarations name a type nothing declares
+    /// (`my Foo $x`, `my Array[Numerix] $x`). rakudo rejects it while parsing,
+    /// so it is reported alone, ahead of the CHECK-time list (#20068, #23416).
+    /// `stmts` are in source order: a type declared further down does not count. Like the term check, a unit that imports names the walk
     /// cannot see is not judged.
     // Cost: O(n * k), n = size of the unit's AST, k = type captures in scope.
-    pub(crate) fn bad_type_args_mainline(
-        &self,
-        stmts: &[Stmt],
-    ) -> Option<(crate::runtime::eval_type_scans::BadTypeArgs, i64)> {
+    pub(crate) fn check_mainline_undeclared_types(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
         let mut unseen = UnseenImports::default();
         walk_stmts(&mut unseen, stmts);
         if unseen.found {
-            return None;
+            return Ok(());
         }
-        self.first_bad_type_args_in(stmts, &crate::runtime::eval_check::unit_declared_types(stmts).types)
+        let declared = crate::runtime::eval_check::unit_declared_types(stmts).types;
+        match self.first_undeclared_type_in(stmts, &declared, true) {
+            Some(found) => Err(self.types.undeclared_type_error(found)),
+            None => Ok(()),
+        }
     }
 }
