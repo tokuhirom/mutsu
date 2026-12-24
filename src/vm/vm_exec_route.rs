@@ -67,9 +67,9 @@ impl Interpreter {
             | OpCode::ItemizeVar { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
+            | OpCode::MakeListSlip(..)
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
-            | OpCode::MakeListSlip(..)
             | OpCode::Mod
             | OpCode::Mul
             | OpCode::NativeIntArithmetic { .. }
