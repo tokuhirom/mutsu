@@ -76,6 +76,7 @@ pub(crate) fn is_lazy_set_operand(val: &Value) -> bool {
     }
     match set_operand(val).view() {
         ValueView::LazyList(_) => true,
+        ValueView::Array(_, kind) => kind.is_lazy(),
         ValueView::Range(_, end)
         | ValueView::RangeExcl(_, end)
         | ValueView::RangeExclStart(_, end)

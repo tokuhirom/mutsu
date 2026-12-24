@@ -313,7 +313,7 @@ impl OpCode {
             | OpCode::InfixMin
             | OpCode::InfixMax
             | OpCode::StringRepeat
-            | OpCode::ListRepeat
+            | OpCode::ListRepeat { .. }
             | OpCode::FunctionCompose
             | OpCode::ButMixin { .. }
             | OpCode::Isa

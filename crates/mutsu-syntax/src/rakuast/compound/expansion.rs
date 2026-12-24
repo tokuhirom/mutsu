@@ -134,6 +134,40 @@ pub(crate) fn hoist_dimensions(dimensions: Vec<Expr>) -> (Vec<Stmt>, Vec<Expr>) 
     (body, hoisted)
 }
 
+/// `$o."$m"() op= rhs`: the accessor named at run time is read, combined and
+/// written back. The name is computed once. `call` is the invocant and the
+/// name expression.
+// Cost: O(n), n = size of the call, plus `combine`.
+fn compound_dynamic_method_assign(
+    call: (Expr, Expr),
+    args: Vec<Expr>,
+    modifier: Option<char>,
+    quoted: bool,
+    combine: impl FnOnce(Expr) -> Expr,
+) -> Expr {
+    let (target, name_expr) = call;
+    let (mut body, mut names) = hoist_dimensions(vec![name_expr]);
+    let name = names.remove(0);
+    let target_var_name = crate::parser::method_lvalue_target_name(&target);
+    let value = combine(Expr::DynamicMethodCall {
+        target: Box::new(target.clone()),
+        name_expr: Box::new(name.clone()),
+        args: args.clone(),
+        modifier,
+        quoted,
+    });
+    let store = crate::rakuast::dynamic_method_lvalue_assign_expr(
+        target,
+        target_var_name,
+        name,
+        modifier,
+        args,
+        value,
+    );
+    body.push(Stmt::Expr(store));
+    Expr::desugar_block(body)
+}
+
 /// [`compound_index_assign_expr`] for a plain compound-assignment operator,
 /// which additionally knows how to SHORT CIRCUIT (see
 /// [`short_circuit_subscript_assign`]).
@@ -997,6 +1031,13 @@ fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Ex
                 value,
             )
         }
+        Expr::DynamicMethodCall {
+            target,
+            name_expr,
+            args,
+            modifier,
+            quoted,
+        } => compound_dynamic_method_assign((*target, *name_expr), args, modifier, quoted, combine),
         // `f() [+]= 4`: written through the container an rw routine returns.
         Expr::Call { name, args, .. }
             if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) =>
