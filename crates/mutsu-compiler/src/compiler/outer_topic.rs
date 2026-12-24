@@ -8,9 +8,9 @@
 //! the construct is a use of `$h`.
 
 use super::Compiler;
+use crate::ast::bind_decl::BindKind;
 use crate::ast::var_marks::{TermMark, VarMarks, bind_group};
 use crate::ast::{Expr, Stmt};
-use crate::ast::bind_decl::BindKind;
 
 /// The topic saved in front of a construct that binds its own.
 #[derive(Clone)]
