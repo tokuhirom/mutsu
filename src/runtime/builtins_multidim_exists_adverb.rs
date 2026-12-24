@@ -168,7 +168,12 @@ impl Interpreter {
     /// uninitialized slot); a Range/List is fully filled.
     pub(crate) fn positional_exists_items(target: &Value) -> Option<Vec<Value>> {
         match target.view() {
-            ValueView::Array(items, ..) => Some(items.to_vec()),
+            ValueView::Array(items, ..) => {
+                // Another thread may be restructuring a shared array.
+                let _read =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+                Some(items.to_vec())
+            }
             _ if target.is_range()
                 || matches!(
                     target.view(),

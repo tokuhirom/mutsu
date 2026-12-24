@@ -1111,7 +1111,7 @@ impl Interpreter {
                 // `unit_scope_lexical`), so an `env`-only test reports a module
                 // writing its own module-level lexical as undeclared. It is
                 // declared; the write below goes to the same store.
-                if self.module.strict_mode
+                if self.under_use_strict()
                     && !self.vardecl_context().get()
                     && !is_attr_twigil
                     && !is_internal_temp

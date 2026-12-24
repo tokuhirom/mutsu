@@ -1369,7 +1369,6 @@ impl Interpreter {
 
     pub(crate) fn no_module(&mut self, module: &str) -> Result<(), RuntimeError> {
         if module == "strict" {
-            self.module.strict_mode = false;
             self.mark_strict_pragma(false);
         } else if module == "fatal" {
             self.module.fatal_mode = false;
