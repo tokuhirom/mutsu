@@ -3217,6 +3217,7 @@ impl Compiler {
                 });
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
+                    self.exempt_condition(cond_expr);
                     self.compile_condition_expr(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);

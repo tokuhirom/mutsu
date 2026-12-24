@@ -201,8 +201,10 @@ pub fn render_error_with_message(
     if err.backtrace().is_some() && err.code().is_none() {
         let mut out = message.to_string();
         if let Some(bt) = err.backtrace() {
+            // `Backtrace.Str` ends each frame with a newline.
             out.push('\n');
-            out.push_str(bt);
+            out.push_str(bt.trim_end_matches('\n'));
+            out.push('\n');
         }
         return out;
     }

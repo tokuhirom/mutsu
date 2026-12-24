@@ -72,7 +72,9 @@ impl Compiler {
                 // `False`, `False`), so peel the synthetic `!` off the
                 // copy that is bound and re-apply it to the copy the
                 // loop tests.
-                self.compile_condition_expr(Self::loop_supplied_condition(cond_expr, is_until));
+                let supplied = Self::loop_supplied_condition(cond_expr, is_until);
+                self.exempt_condition(supplied);
+                self.compile_condition_expr(supplied);
                 self.code.emit(OpCode::Dup);
                 if let Some(name) = condition_param {
                     self.emit_set_named_var(name);
@@ -86,6 +88,7 @@ impl Compiler {
                     self.code.emit(OpCode::Not);
                 }
             } else {
+                self.exempt_condition(cond_expr);
                 self.compile_condition_expr(cond_expr);
             }
         } else {

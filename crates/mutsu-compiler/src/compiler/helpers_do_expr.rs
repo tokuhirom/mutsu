@@ -247,7 +247,7 @@ impl Compiler {
     ) {
         use crate::ast::{Expr as AExpr, Stmt as AStmt};
         let inner = AStmt::While {
-            cond: cond.clone(),
+            cond: self.value_loop_condition(cond),
             body: Self::wrap_loop_body_last_in_take(body),
             label: label.clone(),
             is_statement_modifier: false,
@@ -262,6 +262,8 @@ impl Compiler {
     /// `gather { loop (...) { take do { body } } }` — a lazy Seq, so an
     /// infinite `(loop { 42.say })[2]` pulls exactly three iterations.
     /// The C-style init runs inside the gather, deferred until first pull.
+    /// With `repeat` the loop is a `repeat { } while`, tested after each run.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn compile_do_loop_expr(
         &mut self,
         init: &Option<Box<Stmt>>,
@@ -270,14 +272,15 @@ impl Compiler {
         body: &[Stmt],
         label: &Option<String>,
         is_until: bool,
+        repeat: bool,
     ) {
         use crate::ast::{Expr as AExpr, Stmt as AStmt};
         let inner = AStmt::Loop {
             init: init.clone(),
-            cond: cond.clone(),
+            cond: cond.as_ref().map(|cond| self.value_loop_condition(cond)),
             step: step.clone(),
             body: Self::wrap_loop_body_last_in_take(body),
-            repeat: false,
+            repeat,
             label: label.clone(),
             is_until,
             is_bare_term: false,

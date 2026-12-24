@@ -244,6 +244,27 @@ impl Compiler {
         self.fatalize_exempt.push(operand as *const Expr as usize);
     }
 
+    /// Exempt the condition a statement is about to test, however the
+    /// statement reached its compile (`if f() -> $x`, `repeat { } while f()`).
+    // Cost: O(1).
+    pub(super) fn exempt_condition(&mut self, cond: &Expr) {
+        if self.fatalize_active() {
+            self.exempt_from_fatalize(cond);
+        }
+    }
+
+    /// The condition of a loop used as a value (`do while f() { }`), which
+    /// rakudo calls from the loop's iterator: no truth test sees the call
+    /// itself, so its Failure is thrown.
+    // Cost: O(1); O(n) for a call in a fatal scope, n = nodes of `cond`.
+    pub(super) fn value_loop_condition(&self, cond: &Expr) -> Expr {
+        if self.fatalize_active() && Self::is_fatalizable_call(cond) {
+            Expr::Grouped(Box::new(cond.clone()))
+        } else {
+            cond.clone()
+        }
+    }
+
     /// Whether `expr` is an exempt operand; drains its entry.
     // Cost: O(e), e = exempt operands pending (at most a few).
     pub(super) fn take_fatalize_exempt(&mut self, expr: &Expr) -> bool {
@@ -292,7 +313,36 @@ impl Compiler {
     pub(super) fn note_fatalize_exempt_condition(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::If { cond, .. } | Stmt::While { cond, .. } => self.exempt_from_fatalize(cond),
+            // `while f() -> $x { }`, parsed as `my $x; while $x = f() { }`.
+            Stmt::Block(stmts) => {
+                if let [
+                    ..,
+                    Stmt::VarDecl { name, marks, .. },
+                    Stmt::While { cond, .. },
+                ] = &stmts[..]
+                    && marks.pointy_readonly
+                    && let Expr::AssignExpr {
+                        name: target, expr, ..
+                    } = Self::unnegated(cond)
+                    && target == name
+                {
+                    self.exempt_from_fatalize(expr);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// The condition `until` negates.
+    // Cost: O(1).
+    fn unnegated(cond: &Expr) -> &Expr {
+        match cond {
+            Expr::Unary {
+                op: TokenKind::Bang,
+                expr,
+                ..
+            } => expr,
+            cond => cond,
         }
     }
 

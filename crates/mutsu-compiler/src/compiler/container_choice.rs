@@ -266,7 +266,10 @@ impl Compiler {
                 then_expr,
                 else_expr,
             }) => {
-                self.outside_container_position(|c| c.compile_expr(cond));
+                self.outside_container_position(|c| {
+                    c.exempt_condition(cond);
+                    c.compile_expr(cond)
+                });
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
                 arm(self, then_expr);
                 let jump_end = self.code.emit(OpCode::Jump(0));
@@ -299,7 +302,9 @@ impl Compiler {
                     } else {
                         self.outside_container_position(|c| {
                             let held = c.hold_operand(operand);
-                            c.compile_expr(held.as_ref().unwrap_or(operand));
+                            let operand = held.as_ref().unwrap_or(operand);
+                            c.exempt_condition(operand);
+                            c.compile_expr(operand);
                             held
                         })
                     };
