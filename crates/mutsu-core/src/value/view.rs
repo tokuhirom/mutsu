@@ -627,22 +627,23 @@ impl Value {
                 Gc::new((*gc).clone())
             }
         }
+        // `Set[Int].new(1).SetHash` is a plain `SetHash`.
+        macro_rules! untyped {
+            ($gc:ident) => {{
+                let mut gc = owned($gc);
+                if gc.declared_type.is_some() {
+                    let data = crate::gc::ContainerMakeMut::container_make_mut(&mut gc);
+                    data.value_type = None;
+                    data.key_type = None;
+                    data.declared_type = None;
+                }
+                gc
+            }};
+        }
         match self.into_repr() {
-            ValueRepr::Set(gc, m) if m != mutable => {
-                let mut gc = owned(gc);
-                gc.make_mut().declared_type = None;
-                Value::set_parts(gc, mutable)
-            }
-            ValueRepr::Bag(gc, m) if m != mutable => {
-                let mut gc = owned(gc);
-                gc.make_mut().declared_type = None;
-                Value::bag_parts(gc, mutable)
-            }
-            ValueRepr::Mix(gc, m) if m != mutable => {
-                let mut gc = owned(gc);
-                gc.make_mut().declared_type = None;
-                Value::mix_parts(gc, mutable)
-            }
+            ValueRepr::Set(gc, m) if m != mutable => Value::set_parts(untyped!(gc), mutable),
+            ValueRepr::Bag(gc, m) if m != mutable => Value::bag_parts(untyped!(gc), mutable),
+            ValueRepr::Mix(gc, m) if m != mutable => Value::mix_parts(untyped!(gc), mutable),
             repr => Value::from_repr(repr),
         }
     }

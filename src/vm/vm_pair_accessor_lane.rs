@@ -128,13 +128,12 @@ impl Interpreter {
             || arity != 0
             || modifier.is_some()
             || quoted
-            || target.quanthash_weight_source().is_some()
             || self.native_lever_a_user_override_sym(target, method)
             || !matches!(self.user_shadows_builtin(target, method, &[]), Ok(false))
         {
             return None;
         }
-        pair_value_ref(target)
+        quanthash_weight_cell(target).or_else(|| pair_value_ref(target))
     }
 
     /// `.key` / `.value` with no arguments on a plain Pair VALUE, from the
@@ -189,7 +188,13 @@ impl Interpreter {
             return None;
         }
         let target = self.stack.last()?;
-        if !is_plain_pair_receiver(target) {
+        // The weight as a container, for `f(.value)` and `my $r := .value`.
+        let weight = self
+            .accessor_ref()
+            .get()
+            .then(|| quanthash_weight_cell(target))
+            .flatten();
+        if weight.is_none() && !is_plain_pair_receiver(target) {
             return None;
         }
         let target_name = crate::vm::vm_value_helpers::const_str(code, target_name_idx);
@@ -207,7 +212,9 @@ impl Interpreter {
         // cost ~3,000 instructions a call. The row reads the receiver where it
         // sits; it is popped once the row has answered.
         let target = self.stack.last()?;
-        let value = if self.accessor_ref().get() {
+        let value = if let Some(weight) = weight {
+            Some(Ok(weight))
+        } else if self.accessor_ref().get() {
             pair_value_ref(target).map(Ok)
         } else if name == crate::sym!("key") {
             crate::builtins::method_table::pair_key_row(target, &[])
@@ -260,4 +267,20 @@ impl Interpreter {
 // Cost: O(1).
 fn is_plain_pair_receiver(target: &Value) -> bool {
     target.is_any_pair_value() && target.quanthash_weight_source().is_none()
+}
+
+/// The weight a pair of a mutable QuantHash's `.pairs` stands for, as a
+/// container whose store changes that QuantHash; `None` for any other value.
+// Cost: O(1) expected (one weight-map probe).
+fn quanthash_weight_cell(pair: &Value) -> Option<Value> {
+    let source = pair.quanthash_weight_source()?;
+    let key = match pair.view() {
+        ValueView::Pair(key, _) => Value::str(key.clone()),
+        ValueView::ValuePair(key, _) => key.clone(),
+        _ => return None,
+    };
+    let weight = Interpreter::quanthash_weight_pair_value(pair)?;
+    let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(weight));
+    crate::value::register_quanthash_weight_ref(&cell, source, key);
+    Some(Value::container_ref(cell))
 }

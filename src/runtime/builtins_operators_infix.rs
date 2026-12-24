@@ -295,10 +295,7 @@ impl Interpreter {
                     }
                     _ => false,
                 };
-                if crate::value::failure_class::is_failure_value(arg0)
-                {
-                    return Err(RuntimeError::new("Exception"));
-                }
+                Self::unhandled_failure_error(arg0)?;
                 if is_lazy_union_input(arg0) {
                     return Err(RuntimeError::cannot_lazy("coerce"));
                 }
@@ -378,11 +375,7 @@ impl Interpreter {
         // Set operators: check for Failure and lazy list values
         if is_set_op {
             for arg in &args {
-                if let ValueView::Instance { class_name, .. } = arg.view()
-                    && crate::value::failure_class::is_failure_class(class_name)
-                {
-                    return Err(RuntimeError::new("Exception"));
-                }
+                Self::unhandled_failure_error(arg)?;
                 if crate::runtime::is_lazy_set_operand(arg) {
                     let mut attrs = std::collections::HashMap::new();
                     attrs.insert(

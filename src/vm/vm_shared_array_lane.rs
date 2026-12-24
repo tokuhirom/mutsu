@@ -72,11 +72,8 @@ impl Interpreter {
                         Ok(items) => items,
                         Err(err) => return Some(Err(err)),
                     };
-                    if let Err(err) = self.check_container_element_types(name, target, &items) {
-                        return Some(Err(err));
-                    }
-                    let items = match self.wrap_native_int_items(None, name, items) {
-                        Ok(items) => items,
+                    let (items, refused) = match self.lane_elements(name, target, method, items) {
+                        Ok(checked) => checked,
                         Err(err) => return Some(Err(err)),
                     };
                     let front = matches!(method, "unshift" | "prepend");
@@ -85,7 +82,7 @@ impl Interpreter {
                         "callmethodmut",
                         "celled-array-push",
                     );
-                    Some(Ok(result))
+                    Some(refused.map_or(Ok(result), Err))
                 }
                 "pop" | "shift" if args.is_empty() && real_array => {
                     let (result, _) = self.celled_array_mutate(name, pop_or_shift)?;
@@ -137,15 +134,13 @@ impl Interpreter {
                     Ok(items) => items,
                     Err(err) => return Some(Err(err)),
                 };
-                if let Err(err) = self.check_container_element_types(name, target, &items) {
-                    return Some(Err(err));
-                }
-                let items = match self.wrap_native_int_items(None, name, items) {
-                    Ok(items) => items,
+                let (items, refused) = match self.lane_elements(name, target, method, items) {
+                    Ok(checked) => checked,
                     Err(err) => return Some(Err(err)),
                 };
                 let front = matches!(method, "unshift" | "prepend");
-                Some(Ok(self.shared_array_extend(name, items, front)))
+                let result = self.shared_array_extend(name, items, front);
+                Some(refused.map_or(Ok(result), Err))
             }
             // Appends only: `push_to_shared_var` adds at the end, so an
             // `unshift` here (an attribute `@!p` once a second thread exists)
@@ -156,13 +151,15 @@ impl Interpreter {
                     "callmethodmut",
                     "shared-array-push-legacy",
                 );
-                if let Err(err) = self.check_container_element_types(name, target, args) {
-                    return Some(Err(err));
-                }
+                let (items, refused) = match self.lane_elements(name, target, method, args.to_vec())
+                {
+                    Ok(checked) => checked,
+                    Err(err) => return Some(Err(err)),
+                };
                 let result = self
-                    .push_to_existing_shared_array(name, args.to_vec())
-                    .unwrap_or_else(|| self.push_to_shared_var(name, args.to_vec(), target));
-                Some(Ok(result))
+                    .push_to_existing_shared_array(name, items.clone())
+                    .unwrap_or_else(|| self.push_to_shared_var(name, items, target));
+                Some(refused.map_or(Ok(result), Err))
             }
             // Removal ops only lose updates once the atomic entry shadows the
             // base copy, so gate on its existence and keep the richer ordinary
@@ -197,6 +194,27 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// What the array `name` stores for the `items` that `method` adds, and the
+    /// error to raise once it has: a native array keeps what came before a
+    /// value it refuses.
+    // Cost: O(k), k = items.
+    fn lane_elements(
+        &mut self,
+        name: &str,
+        target: &Value,
+        method: &str,
+        items: Vec<Value>,
+    ) -> Result<(Vec<Value>, Option<RuntimeError>), RuntimeError> {
+        if let Some(native) =
+            crate::runtime::native_elements::native_element_type(self, Some(name), target)
+        {
+            let growth = self.native_growth(&native, method, items);
+            return Ok((growth.values, growth.refused));
+        }
+        self.check_container_element_types(name, target, &items)?;
+        Ok((items, None))
+    }
+
     /// The elements a growing method adds: `push`/`unshift` take each argument
     /// as one element, `append`/`prepend` flatten (the one-argument rule). An
     /// on-demand pull list argument (`Channel.list`, a supply's `.list`) has

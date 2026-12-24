@@ -620,6 +620,21 @@ pub(in crate::parser) fn scope_binds_name(name: &str) -> bool {
     })
 }
 
+/// Whether the unit's top level noted `name` as a lexical type the parse did
+/// not compose (an empty key of [`note_composed_lexical_type`]).
+// Cost: O(n), n = lexical types of the unit's top level.
+pub(in crate::parser) fn unit_type_uncomposed(name: &str) -> bool {
+    SCOPES.with(|scopes| {
+        scopes.borrow().first().is_some_and(|scope| {
+            scope
+                .begin_scope_vars
+                .types
+                .iter()
+                .any(|(known, key)| known == name && key.is_empty())
+        })
+    })
+}
+
 /// The parse-composed lexical classes the open scopes make visible at the
 /// parse position, by name, with their declaration-site keys. The innermost
 /// scope that binds a name decides: a nearer type of that name the parse

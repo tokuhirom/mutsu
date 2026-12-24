@@ -157,6 +157,40 @@ impl Interpreter {
             && self.has_user_method(&class, "list")
     }
 
+    /// The answer of `minpairs` or `maxpairs` on an instance of a user
+    /// quant-hash class that declares its own `pairs`, which these methods are
+    /// written on, rather than the elements the instance carries.
+    // Cost: O(1) to decline (memoized method probes); else that `pairs` plus
+    // `dispatch_minmaxpairs`'s own cost.
+    fn own_pairs_view(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(method, "minpairs" | "maxpairs") || target.is_lazy_match_value() {
+            return None;
+        }
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        if !attributes.contains_key(crate::symbol::wk::baggy_data()) {
+            return None;
+        }
+        let class = class_name.resolve();
+        if !self.has_user_method(&class, "pairs") || self.has_user_method(&class, method) {
+            return None;
+        }
+        if !self.types.class_is_setty(&class) {
+            return Some(self.dispatch_minmaxpairs(target.clone(), method, None));
+        }
+        Some(self.call_method_with_values(target.clone(), "pairs", Vec::new()))
+    }
+
     /// The answer of `method` for a receiver with its own `iterator` or `list`,
     /// redispatched on its elements; `None` when `method` reads neither, the
     /// receiver has neither, or it declares `method` itself.
@@ -168,6 +202,11 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
+        if args.is_empty()
+            && let Some(answer) = self.own_pairs_view(target, method)
+        {
+            return Some(answer);
+        }
         if !VIA_ITERATOR.contains(&method)
             && !VIA_LIST.contains(&method)
             && !PAYLOAD_LIST_METHODS.contains(&method)

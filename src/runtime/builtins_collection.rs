@@ -74,6 +74,16 @@ fn slurpy_elements(arg: &Value) -> Vec<Value> {
     out
 }
 
+/// `set`, `bag` and `mix` take elements only: `bag(a => 2)` passes a named
+/// argument, which none of their candidates has.
+// Cost: O(a), a = arguments.
+fn refuse_named_elements(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    if args.iter().any(|a| matches!(a.view(), ValueView::Pair(..))) {
+        return Err(crate::runtime::undefined_numeric::routine_no_match(name, args));
+    }
+    Ok(())
+}
+
 impl Interpreter {
     pub(super) fn builtin_end(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.len() != 1 {
@@ -139,6 +149,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_set(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("set", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {
@@ -232,6 +243,26 @@ impl Interpreter {
             ) {
                 return Ok(held);
             }
+            // `Set($bag)` is `$bag.Set`, not a Set of that one Bag.
+            let coerced = match (name, held.descalarize().view()) {
+                (_, ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)) => {
+                    use crate::builtins::quanthash_coerce::{to_bag, to_mix, to_mixhash, to_set};
+                    let held = held.descalarize().clone();
+                    Some(match name {
+                        "Set" | "SetHash" => to_set(held, name),
+                        "Bag" | "BagHash" => to_bag(held, name),
+                        "Mix" => to_mix(held, name),
+                        _ => to_mixhash(held),
+                    }?)
+                }
+                _ => None,
+            };
+            if let Some(coerced) = coerced {
+                return Ok(crate::runtime::utils::with_set_mutability(
+                    coerced,
+                    name.ends_with("Hash"),
+                ));
+            }
         }
         let args = self.reify_finite_closure_args(args)?;
         // The keying layer below is interpreter-free, so resolve any
@@ -259,6 +290,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_bag(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("bag", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {
@@ -328,6 +360,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_mix(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("mix", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {

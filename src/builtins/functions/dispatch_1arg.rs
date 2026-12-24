@@ -234,10 +234,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         "tc" => Some(Ok(Value::str(crate::builtins::unicode::titlecase_string(
             &arg.to_string_value(),
         )))),
-        "tclc" => Some(Ok(Value::str(crate::value::tclc_str(
+        "tclc" => Some(Ok(Value::str(crate::builtins::unicode::tclc_str(
             &arg.to_string_value(),
         )))),
-        "wordcase" => Some(Ok(Value::str(crate::value::wordcase_str(
+        "wordcase" => Some(Ok(Value::str(crate::builtins::unicode::wordcase_str(
             &arg.to_string_value(),
         )))),
         // Cost: O(1) when nothing is chomped (see chomp_value); O(n) otherwise, n =
@@ -252,9 +252,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     type_name,
                 ))));
             }
-            let mut s = arg.to_string_value();
-            s.pop();
-            Some(Ok(Value::str(s)))
+            Some(crate::builtins::method_table::scalars::str::chop(arg, &[]))
         }
         "trim" => Some(Ok(Value::str(arg.to_string_value().trim().to_string()))),
         "trim-leading" => Some(Ok(Value::str(
