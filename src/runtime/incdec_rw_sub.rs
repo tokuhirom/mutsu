@@ -127,6 +127,15 @@ impl Interpreter {
             cell.store(stored);
             return Ok(if is_prefix { new } else { current });
         }
+        // The missing entry `%h.AT-KEY("a")` answers is created by the store.
+        if let ValueView::HashEntryRef { .. } = operand.view() {
+            let current = Self::normalize_incdec_source(operand.hash_entry_read());
+            let new = step(self, &current)?;
+            if let Some(stored) = self.assign_lvalue_container(operand, new.clone()) {
+                stored?;
+                return Ok(if is_prefix { new } else { current });
+            }
+        }
         self.builtin_incdec_nomatch(args)
     }
 }

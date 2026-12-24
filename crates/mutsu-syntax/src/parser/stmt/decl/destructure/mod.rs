@@ -139,6 +139,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         } else if let Some(r) = keyword("dynamic", r) {
             group_traits.is_dynamic = true;
             rest = ws(r)?.0;
+        } else if let Some((r, entry)) = group_trait(r)? {
+            group_traits.custom.push(entry);
+            rest = r;
         } else {
             break;
         }
@@ -876,4 +879,40 @@ fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
         return None;
     }
     Some(name.to_string())
+}
+
+/// A trait's name and its argument, with the input after them.
+type ParsedTrait<'a> = (&'a str, (String, Option<Expr>));
+
+/// A trait only a user's `trait_mod:<is>`, a role or a class can claim,
+/// written after a group (`my ($a, $b) is foo(3)`); `input` starts at its
+/// name. `None` for a trait of the language.
+// Cost: O(n), n = length of the trait.
+fn group_trait(input: &str) -> Result<Option<ParsedTrait<'_>>, PError> {
+    let Ok((rest, name)) = crate::parser::stmt::qualified_ident(input) else {
+        return Ok(None);
+    };
+    let is_type = name.starts_with(|c: char| c.is_ascii_uppercase());
+    if !is_type && !crate::var_trait_lift::is_user_trait(&name) {
+        return Ok(None);
+    }
+    let (rest, argument) = if rest.starts_with('<') {
+        let (rest, words) = crate::parser::primary::angle_list(rest)?;
+        (rest, Some(words))
+    } else if rest.starts_with('[') && !is_type {
+        let (rest, items) = crate::parser::primary::container::array_literal(rest)?;
+        (rest, Some(items))
+    } else if let Some(inner) = rest.strip_prefix('(') {
+        let (inner, _) = ws(inner)?;
+        let (inner, argument) = crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+        let (inner, _) = ws(inner)?;
+        let rest = inner
+            .strip_prefix(')')
+            .ok_or_else(|| PError::expected("closing paren of a trait argument"))?;
+        (rest, Some(argument))
+    } else {
+        (rest, None)
+    };
+    let name = crate::ast::escape_user_trait(&name).into_owned();
+    Ok(Some((ws(rest)?.0, (name, argument))))
 }

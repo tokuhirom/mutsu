@@ -467,6 +467,14 @@ fn walk_signature_decl_mut<V: VisitMut + ?Sized>(v: &mut V, decl: &mut crate::as
     if let Some(expr) = &mut decl.group_default {
         v.visit_expr_mut(expr);
     }
+    for argument in decl
+        .group_traits
+        .custom
+        .iter_mut()
+        .filter_map(|(_, arg)| arg.as_mut())
+    {
+        v.visit_expr_mut(argument);
+    }
     if let Some(init) = &mut decl.init {
         v.visit_expr_mut(&mut init.rhs);
     }

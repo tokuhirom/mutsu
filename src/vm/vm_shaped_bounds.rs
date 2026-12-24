@@ -1,0 +1,110 @@
+//! Subscripts outside a shaped array.
+//!
+//! `my @a[2;3]` has fixed dimensions, so an index outside one of them is an
+//! error in every operation that names an element, where a plain Array grows or
+//! answers its default. Rakudo looks at the last dimension first:
+//! `@a[7;7]` names dimension 2.
+
+use super::*;
+
+/// The error for the index `i` of the 1-based dimension `dim` with `len` slots.
+// Cost: O(1).
+fn out_of_range(i: i64, dim: usize, len: usize) -> RuntimeError {
+    RuntimeError::new(format!(
+        "Index {i} for dimension {dim} out of range (must be 0..{})",
+        len.saturating_sub(1)
+    ))
+}
+
+/// The first index of the subscript `dim` that a dimension of `len` slots does
+/// not have. A selector that stays inside by construction (`*`, `1..*`) has none.
+// Cost: O(k), k = indices `dim` lists, at most `len` + 1 of a range.
+fn first_outside(dim: &Value, len: usize) -> Option<i64> {
+    let outside = |i: i64| (i < 0 || i as usize >= len).then_some(i);
+    match dim.view() {
+        ValueView::Int(i) => outside(i),
+        ValueView::Num(f) if f.is_finite() => outside(f as i64),
+        ValueView::Rat(n, d) if d != 0 => outside(n / d),
+        ValueView::Str(s) => s.trim().parse().ok().and_then(outside),
+        ValueView::Mixin(inner, _) => first_outside(inner, len),
+        ValueView::ContainerRef(cell) => first_outside(&cell.load(), len),
+        ValueView::Scalar(inner) => first_outside(inner, len),
+        ValueView::Array(items, kind) if !kind.is_itemized() => {
+            items.iter().find_map(|item| first_outside(item, len))
+        }
+        _ => None,
+    }
+}
+
+/// Refuse `dims` when one of them leaves the array of `shape`.
+// Cost: O(k), k = indices the subscript lists.
+pub(crate) fn check_shaped_bounds(shape: &[usize], dims: &[Value]) -> Result<(), RuntimeError> {
+    for (at, (dim, &len)) in dims.iter().zip(shape).enumerate().rev() {
+        if let Some(i) = first_outside(dim, len) {
+            return Err(out_of_range(i, at + 1, len));
+        }
+    }
+    Ok(())
+}
+
+/// The indices the integer range `dim` names, cut after the first one past a
+/// dimension of `len` slots. `None` for anything else.
+// Cost: O(len).
+fn range_indices(dim: &Value, len: i64) -> Option<Vec<Value>> {
+    let (from, to) = match dim.view() {
+        ValueView::Range(a, b) => (a, b),
+        ValueView::RangeExcl(a, b) => (a, b - 1),
+        ValueView::RangeExclStart(a, b) => (a + 1, b),
+        ValueView::RangeExclBoth(a, b) => (a + 1, b - 1),
+        _ => return None,
+    };
+    let to = to.min(len.max(from));
+    Some((from..=to).map(Value::int).collect())
+}
+
+impl Interpreter {
+    /// `dims` with every index that is computed from the length (`*-1`)
+    /// resolved against its dimension of the shaped array `target`, refused
+    /// when one leaves the array. `None` when `target` is not shaped.
+    // Cost: O(d + k), d = dimensions, k = indices listed, plus the calls of
+    // the computed ones.
+    pub(crate) fn shaped_subscript(
+        &mut self,
+        target: &Value,
+        dims: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let Some(shape) = crate::runtime::utils::shaped_array_shape(target) else {
+            return Ok(None);
+        };
+        let mut resolved = Vec::with_capacity(dims.len());
+        for (at, dim) in dims.iter().enumerate() {
+            let len = shape.get(at).map_or(0, |len| *len as i64);
+            let dim = match dim.view() {
+                ValueView::Sub(_) => self.eval_whatever_code_index(dim, len),
+                ValueView::Array(items, kind)
+                    if !kind.is_itemized()
+                        && items.iter().any(|i| matches!(i.view(), ValueView::Sub(_))) =>
+                {
+                    let items = items.iter().map(|item| match item.view() {
+                        ValueView::Sub(_) => self
+                            .eval_whatever_code_index(item, len)
+                            .unwrap_or_else(|| item.clone()),
+                        _ => item.clone(),
+                    });
+                    Some(Value::array(items.collect()))
+                }
+                _ => None,
+            }
+            .unwrap_or_else(|| dim.clone());
+            // A range names the elements it lists; an endless one stops at the end.
+            resolved.push(
+                match crate::runtime::utils::expand_unbounded_range_dim(&dim, len.max(0) as usize) {
+                    Some(items) => Value::array(items),
+                    None => range_indices(&dim, len).map_or(dim, Value::array),
+                },
+            );
+        }
+        check_shaped_bounds(&shape, &resolved)?;
+        Ok(Some(resolved))
+    }
+}

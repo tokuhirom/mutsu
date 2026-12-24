@@ -293,9 +293,8 @@ impl Compiler {
         };
 
         let mut enter_ph = Vec::new();
-        let mut leave_ph = Vec::new();
-        let mut keep_ph = Vec::new();
-        let mut undo_ph = Vec::new();
+        // LEAVE, KEEP and UNDO bodies with their kind, in source order.
+        let mut exit_ph: Vec<(PhaserKind, Stmt)> = Vec::new();
         let mut first_ph = Vec::new();
         let mut next_ph = Vec::new();
         let mut last_ph = Vec::new();
@@ -339,9 +338,9 @@ impl Compiler {
             {
                 match kind {
                     PhaserKind::Enter => enter_ph.push(Stmt::Block(body.clone())),
-                    PhaserKind::Leave => leave_ph.push(Stmt::Block(body.clone())),
-                    PhaserKind::Keep => keep_ph.push(Stmt::Block(body.clone())),
-                    PhaserKind::Undo => undo_ph.push(Stmt::Block(body.clone())),
+                    PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
+                        exit_ph.push((kind.clone(), Stmt::Block(body.clone())))
+                    }
                     PhaserKind::First => first_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Next => next_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Last => last_ph.push(Self::loop_phaser_body(body, *bare)),
@@ -389,7 +388,7 @@ impl Compiler {
 
         let first_var = self.next_tmp_name("__mutsu_loop_first_");
         let ran_var = self.next_tmp_name("__mutsu_loop_ran_");
-        let result_var = if keep_ph.is_empty() && undo_ph.is_empty() {
+        let result_var = if exit_ph.iter().all(|(kind, _)| *kind == PhaserKind::Leave) {
             None
         } else {
             Some(self.next_tmp_name("__mutsu_loop_result_"))
@@ -586,36 +585,30 @@ impl Compiler {
         }
         // NEXT phasers run in LIFO (reverse declaration) order per Raku spec
         next_ph.reverse();
-        // LEAVE phasers run in LIFO (reverse declaration) order per Raku spec;
-        // so do KEEP and UNDO. `leave_ph` itself is reversed, so the normal
-        // completion path below queues them the same way the early-exit
-        // `exit_ph` does.
-        leave_ph.reverse();
-        keep_ph.reverse();
-        undo_ph.reverse();
-        let leave_ph_reversed: Vec<Stmt> = leave_ph.clone();
+        // LEAVE, KEEP and UNDO phasers share one queue, run in reverse
+        // declaration order.
+        exit_ph.reverse();
+        let early_exit_ph: Vec<Stmt> = exit_ph
+            .iter()
+            .filter(|(kind, _)| *kind != PhaserKind::Keep)
+            .map(|(_, body)| body.clone())
+            .collect();
         // An iteration that exits early -- `next`/`last`/`redo`/`return`, raised
         // in the body or by a closure it calls -- runs NEXT (for a `next` aimed
-        // at this loop), then UNDO, then LEAVE, before the signal reaches the
-        // loop: verified against real `raku`
+        // at this loop), then the UNDO and LEAVE bodies, before the signal
+        // reaches the loop: verified against real `raku`
         // (`todo/tickets/loop-body-keep-undo-not-run-on-last-next.md`). An
         // interrupted iteration's value is undefined, which per the definedness
         // rule (see `should_run_success_queue`) always routes to UNDO, never KEEP.
         // The VM queues them when the signal unwinds out of the guarded region
         // (`OpCode::LoopExitGuard`), because only then is it known whether a
         // `next` written in a closure leaves this loop (#10566).
-        let exit_guard = (!next_ph.is_empty()
-            || !leave_ph_reversed.is_empty()
-            || !undo_ph.is_empty())
-        .then(|| {
-            let mut exit_ph = undo_ph.clone();
-            exit_ph.extend(leave_ph_reversed.iter().cloned());
-            Stmt::LoopExitGuard {
+        let exit_guard =
+            (!next_ph.is_empty() || !early_exit_ph.is_empty()).then(|| Stmt::LoopExitGuard {
                 label: label.map(str::to_string),
                 next_ph: next_ph.clone(),
-                exit_ph,
-            }
-        });
+                exit_ph: early_exit_ph,
+            });
 
         // FIRST runs before ENTER on the first iteration (per Raku spec).
         // The "already ran" flag is cleared BEFORE the phaser body, not after:
@@ -783,14 +776,20 @@ impl Compiler {
                 with_kind: None,
             });
         }
-        // KEEP/UNDO runs before LEAVE on normal (uninterrupted) completion,
-        // verified against real `raku` (`todo/tickets/loop-body-leave-runs-before-keep-undo-instead-of-after.md`).
-        // This matches the `last`/`next`-interrupted path handled by
-        // `rewrite_next_targets_in_stmt` above, which also runs UNDO (the
-        // only queue reachable there) before LEAVE.
-        if let Some(result_var) = result_var.clone()
-            && (!keep_ph.is_empty() || !undo_ph.is_empty())
-        {
+        // On normal completion the same queue runs, each KEEP and UNDO by
+        // whether the iteration's value is defined.
+        for (kind, body) in exit_ph {
+            let (then_branch, else_branch) = match (kind, &result_var) {
+                (PhaserKind::Keep, Some(_)) => (vec![body], Vec::new()),
+                (PhaserKind::Undo, Some(_)) => (Vec::new(), vec![body]),
+                _ => {
+                    loop_body.push(body);
+                    continue;
+                }
+            };
+            let Some(result_var) = result_var.clone() else {
+                continue;
+            };
             loop_body.push(Stmt::If {
                 // KEEP vs UNDO is decided by definedness, not truthiness: a
                 // falsy-but-defined value (`0`, `""`) still runs KEEP.
@@ -802,20 +801,19 @@ impl Compiler {
                     quoted: false,
                     sugar: false,
                 },
-                then_branch: keep_ph,
-                else_branch: undo_ph,
+                then_branch,
+                else_branch,
                 binding_var: None,
                 is_statement_modifier: false,
                 is_unless: false,
                 with_kind: None,
             });
         }
-        loop_body.extend(leave_ph);
         // NEXT runs after KEEP/UNDO, before the next iteration begins.
         // next_ph was already reversed above for LIFO order.
         loop_body.extend(next_ph);
         // Re-emit the captured trailing value LAST, after every appended phaser
-        // body. This has to come after `leave_ph`/`next_ph`, not before them: those
+        // body. This has to come after the exit and NEXT phasers, not before them: those
         // are spliced onto the end of the body, so a value emitted first is no
         // longer the body's last statement and a collecting caller takes the
         // phaser's value instead (`do for 1,2,3 { NEXT {...}; $_ * 2 }`).

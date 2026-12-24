@@ -307,9 +307,10 @@ impl Interpreter {
                             }
                             // The end test is `~~`, so an endpoint whose
                             // class overrides `WHICH` matches by value (#22966).
-                            let reached = match self.user_which_identical(&item, ep) {
-                                Some(identical) => identical,
-                                None => Self::seq_values_equal(&item, ep),
+                            let reached = if matches!(ep.view(), ValueView::Instance { .. }) {
+                                self.object_endpoint_accepts(&item, ep)?
+                            } else {
+                                Self::seq_values_equal(&item, ep)
                             };
                             if reached {
                                 if !g.exclusive {

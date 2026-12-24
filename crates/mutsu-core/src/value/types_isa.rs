@@ -192,10 +192,7 @@ impl Value {
                 // mixed-in value's type: raku composes an anonymous role there,
                 // so `1 but "hi" ~~ Str` and `1 but True ~~ Bool` are both
                 // `False` while the genuine allomorph `<42> ~~ Str` is `True`.
-                if mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER) {
-                    return false;
-                }
-                return mixins.contains_key(type_name);
+                return crate::value::types::mixin_key_is_type(inner, mixins, type_name);
             }
             ValueView::Proxy { .. } => "Proxy",
             ValueView::ParametricRole { base_name, .. } => {

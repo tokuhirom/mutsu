@@ -25,6 +25,12 @@ impl Interpreter {
             }
         }
 
+        if let [source] = positional.as_slice()
+            && let Some(sorted) =
+                crate::builtins::method_table::sorted_range("sort", source, &[])
+        {
+            return Ok(sorted);
+        }
         // A lazy/infinite source cannot be sorted: throw X::Cannot::Lazy instead
         // of materializing it (matches raku). The comparator (a Sub) is never
         // lazy, so scanning all positionals is safe.

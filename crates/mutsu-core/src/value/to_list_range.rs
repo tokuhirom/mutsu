@@ -18,6 +18,22 @@ pub(super) fn generic_range_to_list(
     excl_start: bool,
     excl_end: bool,
 ) -> Vec<Value> {
+    if matches!(start.view(), ValueView::Enum { .. })
+        || matches!(end.view(), ValueView::Enum { .. })
+    {
+        let (from, to) = (start.range_endpoint(), end.range_endpoint());
+        if !matches!(from.view(), ValueView::Enum { .. })
+            && !matches!(to.view(), ValueView::Enum { .. })
+        {
+            return generic_range_to_list(
+                val,
+                &Arc::new(from),
+                &Arc::new(to),
+                excl_start,
+                excl_end,
+            );
+        }
+    }
     let next_numeric = |v: &Value| -> Option<Value> {
         match v.view() {
             // `i64::MAX + 1` leaves the `Int` kind (a range may end at the

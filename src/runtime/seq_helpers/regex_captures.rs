@@ -426,14 +426,17 @@ impl Interpreter {
         );
     }
 
+    /// Where a bare `:p` / `:c` goes on: `$/.to`, which for the list a `:g`
+    /// match leaves is that of its last match.
+    // Cost: O(1).
     pub(in crate::runtime) fn get_match_to_position(&self) -> usize {
-        self.env
-            .get("/")
-            .map(Value::deref_container)
-            .as_ref()
-            .and_then(Value::match_to)
-            .map(|to| to as usize)
-            .unwrap_or(0)
+        let Some(slash) = self.env.get("/").map(Value::deref_container) else {
+            return 0;
+        };
+        slash
+            .match_to()
+            .or_else(|| slash.as_list_items()?.last()?.deref_container().match_to())
+            .map_or(0, |to| to as usize)
     }
 
     /// Extract the regex value from a named token/regex definition.

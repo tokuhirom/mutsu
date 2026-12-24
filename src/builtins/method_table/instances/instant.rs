@@ -361,47 +361,41 @@ fn to_nanos(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     }
 }
 
+/// The exact POSIX seconds of an `Instant` (a `Rat`), and whether they are in a
+/// leap second, which has the number of the second after it.
+// Cost: O(l), l = leap seconds (a table of 28).
+fn posix_of_instant(target: &Value) -> (Value, bool) {
+    let nanos = temporal::nanos_of(&seconds(target));
+    // Past the last leap second the offset no longer changes.
+    let tai = nanos
+        .div_euclid(1_000_000_000)
+        .clamp(i128::from(i64::MIN / 2), i128::from(i64::MAX / 2)) as i64;
+    let (posix, is_leap) = temporal::tai_to_posix(tai);
+    let posix = nanos + i128::from(posix - tai) * 1_000_000_000;
+    (temporal::seconds_of_nanos(posix), is_leap)
+}
+
 /// `Instant.to-posix`: the POSIX seconds, and whether the second is a leap one.
 // Cost: O(l), l = leap seconds (a table of 28).
 fn to_posix(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let tai = seconds(target).to_f64();
-    let tai_int = tai.floor() as i64;
-    let is_leap = temporal::LEAP_SECONDS
-        .iter()
-        .skip(1)
-        .any(|&(threshold, cumulative)| tai_int == threshold + (cumulative - 1));
-    let posix = temporal::instant_to_posix(tai);
-    let posix = if posix == posix.floor() {
-        Value::int(posix as i64)
-    } else {
-        Value::num(posix)
-    };
+    let (posix, is_leap) = posix_of_instant(target);
     Ok(Value::array(vec![posix, Value::truth(is_leap)]))
 }
 
 /// `Instant.DateTime`: the UTC date and time of the instant.
 // Cost: O(l), l = leap seconds (a table of 28).
 fn to_datetime(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let seconds = seconds(target);
-    let (tai_int, tai_frac) = match seconds.view() {
-        ValueView::Rat(n, d) if d != 0 => (n / d, (n % d) as f64 / d as f64),
-        _ => {
-            let tai = seconds.to_f64();
-            (tai.floor() as i64, tai - tai.floor())
-        }
-    };
-    let (year, month, day, hour, minute, second) =
-        temporal::instant_to_datetime_leap_aware_parts(tai_int, tai_frac, 0);
-    Ok(temporal::make_datetime(
-        year, month, day, hour, minute, second, 0,
-    ))
+    let nanos = temporal::nanos_of(&seconds(target));
+    Ok(temporal::make_datetime(temporal::tai_nanos_to_datetime(
+        nanos, 0,
+    )))
 }
 
 /// `Instant.Date`: the UTC date of the instant.
 // Cost: O(l), l = leap seconds (a table of 28).
 fn to_date(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let posix = temporal::instant_to_posix(seconds(target).to_f64());
-    let (year, month, day) = temporal::epoch_days_to_civil((posix / 86400.0).floor() as i64);
+    let nanos = temporal::nanos_of(&seconds(target));
+    let (year, month, day, ..) = temporal::tai_nanos_to_datetime(nanos, 0);
     Ok(temporal::make_date(year, month, day))
 }
 
@@ -430,10 +424,11 @@ pub(crate) fn format_temporal_num(f: f64) -> String {
 /// `Instant.raku`: `Instant.from-posix(<posix seconds>)`.
 // Cost: O(l), l = leap seconds (a table of 28).
 fn instant_raku(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    let posix = temporal::instant_to_posix(seconds(target).to_f64());
+    let (posix, is_leap) = posix_of_instant(target);
+    let leap = if is_leap { ",True" } else { "" };
     Ok(Value::str(format!(
-        "Instant.from-posix({})",
-        format_temporal_num(posix)
+        "Instant.from-posix({}{leap})",
+        crate::value::raku_repr::raku_value(&posix)
     )))
 }
 

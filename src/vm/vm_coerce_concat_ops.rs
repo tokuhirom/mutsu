@@ -188,7 +188,8 @@ impl Interpreter {
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
             if (self.has_user_method(&cn, "list")
-                || crate::builtins::native_base::has_iterable_payload(&val))
+                || crate::builtins::native_base::has_iterable_payload(&val)
+                || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
             {
                 let list =

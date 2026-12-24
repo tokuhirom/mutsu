@@ -242,17 +242,13 @@ impl crate::runtime::type_state::TypeState {
         let mut made: Vec<(String, EnumValue)> = Vec::with_capacity(variants.len());
         for (variant, value) in variants {
             let value = match value {
-                None => numbering.auto(|_| Err(())).ok()?,
-                Some(crate::ast::Expr::Literal(literal)) => numbering.given(&(literal.to_value()))?,
+                None => numbering.auto().ok()?,
+                Some(crate::ast::Expr::Literal(literal)) => numbering.given(literal.to_value()),
                 Some(_) => return None,
             };
+            // Values of two types are an error the run reports.
+            numbering.check_type(&key, variant).ok()?;
             made.push((variant.clone(), value));
-        }
-        // An enum of integers and strings is an error the run reports.
-        let has_int = made.iter().any(|(_, v)| matches!(v, EnumValue::Int(_)));
-        let has_str = made.iter().any(|(_, v)| matches!(v, EnumValue::Str(_)));
-        if has_int && has_str {
-            return None;
         }
         let variants = made;
         if let Some(known) = self.registry().enum_types.get(&key) {

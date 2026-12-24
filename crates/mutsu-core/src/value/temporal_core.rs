@@ -3,6 +3,7 @@
 //! these, so they live below the builtins (#10779); the builtins re-export
 //! them from `methods_0arg::temporal`.
 
+use super::temporal_second::{DateTimeParts, Second, whole_posix};
 use crate::value::{AttrMap, Value, ValueView};
 use std::collections::HashMap;
 
@@ -45,44 +46,27 @@ pub fn format_year_part(year: i64) -> String {
 }
 
 /// Format a DateTime as ISO 8601.
-pub fn format_datetime(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> String {
-    let sec_str = format_second(second);
-    let tz_str = format_timezone(timezone);
-    let year_str = if year >= 10_000 {
-        format!("+{}", year)
-    } else {
-        format!("{:04}", year)
-    };
+pub fn format_datetime(parts: &DateTimeParts) -> String {
+    let (year, month, day, hour, minute, second, timezone) = parts;
     format!(
         "{}-{:02}-{:02}T{:02}:{:02}:{}{}",
-        year_str, month, day, hour, minute, sec_str, tz_str
+        format_year_part(*year),
+        month,
+        day,
+        hour,
+        minute,
+        format_second(second),
+        format_timezone(*timezone)
     )
 }
 
-/// Format second value (with optional fractional part).
-fn format_second(second: f64) -> String {
-    if second == second.floor() {
-        format!("{:02}", second as i64)
+/// Format second value (with optional fractional part, in microseconds).
+fn format_second(second: &Second) -> String {
+    if second.is_whole() {
+        format!("{:02}", second.floor())
     } else {
-        // DateTime.Str renders subsecond values with fixed microsecond precision.
-        let mut int_part = second.floor() as i64;
-        let mut micros = ((second - int_part as f64) * 1_000_000.0).round() as i64;
-        if micros >= 1_000_000 {
-            micros = 0;
-            int_part += 1;
-        }
-        if micros < 0 {
-            micros = 0;
-        }
-        format!("{:02}.{:06}", int_part, micros)
+        let micros = second.micros();
+        format!("{:02}.{:06}", micros / 1_000_000, micros % 1_000_000)
     }
 }
 
@@ -134,7 +118,7 @@ pub fn date_attrs(attributes: &AttrMap) -> (i64, i64, i64) {
 }
 
 /// Extract DateTime components from attributes.
-pub fn datetime_attrs(attributes: &AttrMap) -> (i64, i64, i64, i64, i64, f64, i64) {
+pub fn datetime_attrs(attributes: &AttrMap) -> DateTimeParts {
     let year = match attributes.get_decont("year").as_ref().map(Value::view) {
         Some(ValueView::Int(y)) => y,
         _ => 1970,
@@ -155,11 +139,7 @@ pub fn datetime_attrs(attributes: &AttrMap) -> (i64, i64, i64, i64, i64, f64, i6
         Some(ValueView::Int(m)) => m,
         _ => 0,
     };
-    let second = match attributes.get_decont("second").as_ref().map(Value::view) {
-        Some(ValueView::Num(s)) => s,
-        Some(ValueView::Int(s)) => s as f64,
-        _ => 0.0,
-    };
+    let second = Second::new(attributes.get_decont("second").unwrap_or(Value::int(0)));
     let timezone = match attributes.get_decont("timezone").as_ref().map(Value::view) {
         Some(ValueView::Int(tz)) => tz,
         _ => 0,
@@ -204,13 +184,12 @@ pub const LEAP_SECONDS: &[(i64, i64)] = &[
 /// TAI-UTC offset at a given POSIX timestamp.
 /// Before 1972, the offset is the initial 10 seconds that TAI was ahead of UTC.
 /// Each leap second after 1972-01-01 adds 1 to the cumulative offset.
-pub fn leap_seconds_at(posix: f64) -> i64 {
-    let posix_i = posix.floor() as i64;
+pub fn leap_seconds_at(posix: i64) -> i64 {
     // The initial TAI-UTC offset is 10 seconds (set at 1972-01-01).
     // All cumulative values in the table include this base offset.
     let mut result = 10;
     for &(threshold, cumulative) in LEAP_SECONDS {
-        if posix_i >= threshold {
+        if posix >= threshold {
             result = cumulative;
         } else {
             break;
@@ -222,18 +201,17 @@ pub fn leap_seconds_at(posix: f64) -> i64 {
 /// Whether the POSIX second `posix` falls in is the one right after an
 /// inserted leap second (the leap second shares its POSIX time).
 // Cost: O(L), L = leap-second table entries.
-pub fn follows_leap_second(posix: f64) -> bool {
-    let posix_i = posix.floor() as i64;
+pub fn follows_leap_second(posix: i64) -> bool {
     // The first entry is the 1972 base offset, not an inserted leap second.
     LEAP_SECONDS
         .iter()
         .skip(1)
-        .any(|&(threshold, _)| threshold == posix_i)
+        .any(|&(threshold, _)| threshold == posix)
 }
 
 /// Convert POSIX timestamp to Raku Instant value (TAI-like, includes leap seconds).
 pub fn posix_to_instant(posix: f64) -> f64 {
-    posix + leap_seconds_at(posix) as f64
+    posix + leap_seconds_at(posix.floor() as i64) as f64
 }
 
 /// Convert Raku Instant value back to POSIX timestamp.
@@ -242,7 +220,7 @@ pub fn instant_to_posix(instant: f64) -> f64 {
     // Simple approach: subtract leap seconds iteratively
     let mut posix = instant;
     for _ in 0..3 {
-        let ls = leap_seconds_at(posix) as f64;
+        let ls = leap_seconds_at(posix.floor() as i64) as f64;
         posix = instant - ls;
     }
     posix
@@ -298,16 +276,7 @@ pub fn daycount(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// Compute POSIX timestamp from DateTime components.
-pub fn datetime_to_posix(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> f64 {
-    let epoch_days = civil_to_epoch_days(year, month, day);
-    epoch_days as f64 * 86400.0 + hour as f64 * 3600.0 + minute as f64 * 60.0 + second
-        - timezone as f64
+pub fn datetime_to_posix(parts: &DateTimeParts) -> f64 {
+    let second = &parts.5;
+    whole_posix(parts) as f64 + (second.to_f64() - second.floor() as f64)
 }

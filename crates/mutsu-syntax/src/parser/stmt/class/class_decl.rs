@@ -644,7 +644,12 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
         return Err(PError::expected("statement (anon class is an operand)"));
     }
     crate::rakuast::nested_methods::hoist(&mut body);
-    super::reject_duplicate_methods(&user_name, &body, false)?;
+    let source = super::BodySource {
+        start: r,
+        rest,
+        name: crate::ast::SrcSpan::NONE,
+    };
+    super::reject_duplicate_methods(&user_name, &body, false, &source)?;
     super::reject_duplicate_attributes(&user_name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;
@@ -933,7 +938,12 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
-    super::reject_duplicate_methods(&name, &body, false)?;
+    let source = super::BodySource {
+        start: r,
+        rest,
+        name: name_span,
+    };
+    super::reject_duplicate_methods(&name, &body, false, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;

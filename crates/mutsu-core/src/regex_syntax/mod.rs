@@ -157,13 +157,7 @@ pub fn check_bare_sym_usage(source: &str) -> Result<(), RuntimeError> {
                     }
                 }
                 if matches!(name.trim(), "sym" | ".sym") {
-                    let msg = "Can only use \"<sym>\" token in a proto regex";
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(msg.to_string()));
-                    let ex = Value::make_instance(crate::sym!("X::Syntax::Regex::Proto"), attrs);
-                    let mut err = RuntimeError::new(msg);
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
+                    return Err(crate::regex_diagnostics::make_sym_outside_proto_error());
                 }
             }
             _ => {}
@@ -345,7 +339,7 @@ mod tests {
     #[test]
     fn bare_sym_preserves_proto_diagnostic() {
         let err = check_bare_sym_usage("<sym>").unwrap_err();
-        assert_eq!(err.message, "Can only use \"<sym>\" token in a proto regex");
+        assert_eq!(err.message, "Can only use <sym> token in a proto regex");
         assert!(err.exception.is_some());
         assert!(check_bare_sym_usage("'<sym>'").is_ok());
         assert!(check_bare_sym_usage("{ token TOP { <.sym> } }").is_err());

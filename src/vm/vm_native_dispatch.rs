@@ -283,6 +283,10 @@ impl Interpreter {
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes
         // it (matches raku).
+        if let Some(sorted) = crate::builtins::method_table::sorted_range(method_name, target, args)
+        {
+            return Some(Ok(sorted));
+        }
         if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method_name, target) {
             return Some(Err(err));
         }

@@ -244,22 +244,26 @@ impl Interpreter {
             return None;
         }
 
-        // `encoding` is accepted but not stored (defaults to UTF-8 for the user
-        // byte path); the TWEAK `self.encoding: 'utf8'` in the spec relies only on
-        // it not throwing. A `Nil` arg (binary) returns Nil like the native path.
+        // The user byte path decodes as UTF-8 whatever the name, but remembers
+        // that one was set: until then the handle has no decoder. `Nil` and
+        // "bin" make it binary.
         if method == "encoding" {
-            return match args.first() {
-                Some(arg) if arg.is_nil() => Some(Ok(Value::NIL)),
-                Some(arg) => {
-                    let enc = arg.to_string_value();
-                    Some(Ok(if enc == "bin" {
-                        Value::NIL
-                    } else {
-                        Value::str(enc)
-                    }))
-                }
-                None => Some(Ok(Value::str("utf-8".to_string()))),
+            let id = user_io_handle_id(target);
+            let Some(arg) = args.first() else {
+                let set = id.and_then(|id| self.io.user_io_encodings.get(&id));
+                return Some(Ok(match set {
+                    Some(Some(name)) => Value::str(name.clone()),
+                    Some(None) => Value::NIL,
+                    None => Value::str("utf8".to_string()),
+                }));
             };
+            let name = (!arg.is_nil())
+                .then(|| arg.to_string_value())
+                .filter(|name| name != "bin");
+            if let Some(id) = id {
+                self.io.user_io_encodings.insert(id, name.clone());
+            }
+            return Some(Ok(name.map_or(Value::NIL, Value::str)));
         }
 
         // A handle that overrides BOTH `WRITE` and `READ` must still reach the
@@ -384,6 +388,21 @@ impl Interpreter {
                         Ok(b) => b,
                         Err(e) => return Some(Err(e)),
                     };
+                    // Without an encoding, and with `:bin`, the bytes are the
+                    // answer.
+                    let decodes = user_io_handle_id(target)
+                        .and_then(|id| self.io.user_io_encodings.get(&id))
+                        .is_some_and(Option::is_some);
+                    let binary = args.iter().any(|arg| {
+                        matches!(arg.view(), ValueView::Pair(key, value)
+                            if key.as_str() == "bin" && value.truthy())
+                    });
+                    if !decodes || binary {
+                        return Some(Ok(crate::builtins::buf_write_num::make_buf_value(
+                            "Buf[uint8]",
+                            bytes,
+                        )));
+                    }
                     return Some(crate::builtins::decode_utf8_handle_text(&bytes).map(Value::str));
                 }
                 "get" => {

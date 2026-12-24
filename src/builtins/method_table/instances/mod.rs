@@ -23,6 +23,18 @@ macro_rules! narrow_row {
 }
 use narrow_row;
 
+/// [`narrow_row!`] for a method whose invocant is `:D`: on the type object it
+/// is refused with `X::Parameter::InvalidConcreteness`.
+macro_rules! definite_row {
+    ($owner:literal, $name:literal, $arity:literal, $handler:ident) => {
+        MethodRow {
+            flags: RowFlags::DEFINITE,
+            ..super::narrow_row!($owner, $name, $arity, $handler)
+        }
+    };
+}
+use definite_row;
+
 pub(crate) mod archetypes;
 pub(crate) mod backtrace;
 pub(crate) mod code;

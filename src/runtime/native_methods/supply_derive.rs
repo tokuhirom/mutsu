@@ -469,6 +469,7 @@ impl Interpreter {
     /// taking them makes it run-once.
     // Cost: O(c), c = close callbacks registered on the emitter.
     fn release_derive_source(&mut self, emitter: &Value) -> Result<(), RuntimeError> {
+        self.async_state.stage_stopped = true;
         if let ValueView::Instance { attributes, .. } = emitter.view()
             && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         {
