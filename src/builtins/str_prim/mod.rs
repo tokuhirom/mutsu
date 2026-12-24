@@ -195,27 +195,42 @@ pub(crate) fn nqp_index_value(v: &Value, needle: &Value, from: i64, fold: Fold) 
 }
 
 /// `nqp::rindex($s, $needle, $from?)`: -1 when absent. A negative (or absent)
-/// `$from` searches from the end; one past the end dies, as in MoarVM --
-/// except for an empty needle, which just answers -1.
+/// `$from` searches from the end; one at or past the end dies, as in MoarVM --
+/// except for an empty needle, or one longer than the haystack.
 ///
 /// Cost: see [`rindex`].
 pub(crate) fn nqp_rindex(v: &Value, needle: &str, from: Option<i64>) -> Result<i64, RuntimeError> {
+    let from = from.and_then(|f| usize::try_from(f).ok());
     with_str_index(v, |text, idx| {
-        let len = idx.len();
-        let max_start = match from {
-            Some(f) if f >= 0 => f as usize,
-            _ => len,
-        };
-        if max_start > len {
-            if needle.is_empty() {
-                return Ok(-1);
-            }
-            return Err(RuntimeError::new(format!(
-                "index start offset ({max_start}) out of range (0..{len})"
-            )));
-        }
-        Ok(rindex(text, idx, max_start, needle).map_or(-1, |g| g as i64))
+        Ok(rindex_from(text, idx, from, needle)?.map_or(-1, |g| g as i64))
     })
+}
+
+/// [`rindex`] with MoarVM's checks on the start: `None` searches from the end,
+/// a start at or past the end dies, and an empty needle or one longer than
+/// the haystack is answered before the start is looked at.
+///
+/// Cost: see [`rindex`], plus O(m) to measure the needle for a bad start.
+pub(crate) fn rindex_from(
+    text: &str,
+    idx: &GraphemeIndex,
+    from: Option<usize>,
+    needle: &str,
+) -> Result<Option<usize>, RuntimeError> {
+    let len = idx.len();
+    let start = from.unwrap_or(len);
+    if needle.is_empty() {
+        return Ok((start <= len).then_some(start));
+    }
+    if from.is_some() && start >= len {
+        if crate::builtins::string_pos::grapheme_len(needle) > len {
+            return Ok(None);
+        }
+        return Err(RuntimeError::new(format!(
+            "index start offset ({start}) out of range (0..{len})"
+        )));
+    }
+    Ok(rindex(text, idx, start, needle))
 }
 
 /// `nqp::eqat` / `nqp::eqatic` (and the `Str` methods built on them): whether

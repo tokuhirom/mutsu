@@ -785,6 +785,10 @@ impl Interpreter {
                 let method_args = args[1..].to_vec();
                 self.call_method_with_values(target, "indices", method_args)
             }
+            "rotate" if args.len() == 2 => {
+                let by = args[1].clone();
+                self.call_method_with_values(args[0].clone(), "rotate", vec![by])
+            }
             "rindex" => {
                 if args.is_empty() {
                     return Err(RuntimeError::new("Too few positionals passed to 'rindex'"));
