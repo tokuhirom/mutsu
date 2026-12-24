@@ -764,6 +764,28 @@ pub fn build_compound_assign_expr(
                 store(compound_assigned_value_expr(current, op, rhs))
             }
         }
+        // `$::($name) += 1`: read, combined and stored by name.
+        Expr::SymbolicDeref { sigil, expr } if sigil != "&" => {
+            let current = Expr::SymbolicDeref {
+                sigil: sigil.clone(),
+                expr: expr.clone(),
+            };
+            let store = |value: Expr| Expr::SymbolicDerefAssign {
+                sigil,
+                expr,
+                value: Box::new(value),
+            };
+            if op.is_short_circuit() {
+                Expr::Binary {
+                    left: Box::new(current),
+                    op: op.token_kind(),
+                    right: Box::new(store(rhs)),
+                    form: Default::default(),
+                }
+            } else {
+                store(compound_assigned_value_expr(current, op, rhs))
+            }
+        }
         other => {
             // For short-circuit operators (or=, and=, ||=, &&=, //=, orelse=,
             // andthen=), preserve short-circuit semantics so that when the LHS
@@ -945,6 +967,16 @@ pub fn build_custom_compound_assign_expr(
                 modifier: None,
             }),
             is_bind: false,
+        },
+        Expr::SymbolicDeref { sigil, expr } => Expr::SymbolicDerefAssign {
+            sigil: sigil.clone(),
+            expr: expr.clone(),
+            value: Box::new(Expr::InfixFunc {
+                name: op_name,
+                left: Box::new(Expr::SymbolicDeref { sigil, expr }),
+                right: vec![rhs],
+                modifier: None,
+            }),
         },
         // `(&f o= &g)` (#22962).
         Expr::CodeVar(name) => Expr::AssignExpr {
