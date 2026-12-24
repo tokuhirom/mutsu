@@ -35,5 +35,7 @@ serde_json = "1"
 # more than dropping a code generator the server never reaches.
 mutsu = { path = "../..", features = ["native", "jit"] }
 # The parser crate itself, for the RakuAST tree `references` reads (origins and
-# name resolution); the same artifact `mutsu` already links.
-mutsu-syntax = { path = "../mutsu-syntax", version = "=1.0.0" }
+# name resolution); the same artifact `mutsu` already links. By path alone, like
+# `mutsu` above: this crate is not published, and a version here would be one
+# more pin for the release bump to move (the `cut-release` skill does not).
+mutsu-syntax = { path = "../mutsu-syntax" }
