@@ -66,6 +66,11 @@ call and not `protect`. The first case is 0.44x rakudo, against a close conditio
 With the prototype on, all 91 files under `t/` and all 7 whitelisted roast files that call
 `.protect` pass, and #23763's two answers match raku.
 
+The other half of the issue's close condition is already met. `LLM::Chat`'s
+`t/39-response-terminal-state` finishes in 48 s today and in 42 s with the prototype, against the
+sweep's 240 s limit (one run each; rakudo takes 18 s). Most of what is left there is `start` and
+object construction, not `protect`.
+
 ## 2. Decision
 
 ### D1. The region opcode
@@ -98,11 +103,25 @@ A block is not admitted when in-place code cannot stand in for a closure call:
 
 - it uses a placeholder (`$^a`, `@_`, `%_`): it needs an argument, and rakudo's error comes from
   the call;
-- it names its own code object (`&?BLOCK`), `callframe`, `callframes`, `CALLER::`, `OUTER::` or
-  `EVAL`: it can see the frame that is no longer there;
+- it names something that can see the frame that is no longer there: its own code object
+  (`&?BLOCK`), `callframe` or `callframes`, a pseudo-package (`MY::`, `LEXICAL::`, `OUTER::`,
+  `CALLER::`, `CALLERS::` and their kin), or `EVAL` / `EVALFILE`, called as a function or as a
+  method (`'...'.EVAL`);
 - it holds a `take` outside a nested `gather`. A lazy pull that suspends inside a scoped block does
   not resume correctly, neither on today's path nor in a `do` block (#23764). The prototype changed
   which elements are lost, so such a block stays on today's path until that issue is fixed.
+
+The second group is refused out of caution. The prototype admitted all of it, and every form
+answered as today's path does:
+
+| in the block | prototype against today | against rakudo |
+| --- | --- | --- |
+| `MY::`, `LEXICAL::`, `EVAL`, `.EVAL`, `EVALFILE` reading a variable | same | same |
+| `'OUTER::<$v>'.EVAL` with a `$v` in the block | same | both find nothing, rakudo finds the outer one |
+| `callframe` or `CALLER::` in a *routine the block calls* | same | the frame lists differ from rakudo's, today and after |
+
+The last row cannot be seen at compile time, so it is not refused. It needs no rule, because
+today's path has no frame for the block either.
 
 A refused block compiles exactly as today. The list is one function over the AST, a `Visit`
 implementation (ADR-0137).
@@ -120,13 +139,45 @@ implementation needs the test that shows it.
 
 Acquire and release are the ones `lock_protect_with` uses, moved into one helper that both paths
 call: the acquire, `enter_critical_section`, the body, `leave_critical_section`, the release. The
-body's errors, `return`, `next`, `last` and exceptions are all an `Err` from `run_range`, so the
-release runs on every one of them and then the `Err` continues. The release is in a drop guard, so
+body's errors, `return`, `next`, `last`, `redo` and exceptions are all an `Err` from `run_range`, so
+the release runs on every one of them and then the `Err` continues. The release is in a drop guard, so
 it also runs when a Rust panic unwinds through the body. Today's path does not do that.
 
-`LEAVE` phasers of the block run inside the region, before the release, as in rakudo.
+That rests on no code leaving the region by a jump. It holds in each place that could make one:
 
-### D5. Shared variables
+- **The compiler** emits `Next`, `Last`, `Redo` and `Return` opcodes for these statements and never
+  a jump to the loop's or the routine's end. The dispatcher answers the first three with an `Err`,
+  and `Return` through `exec_return_site`, also an `Err`. The only jumps in a region's body are
+  those of the body's own `if`s and loops, which stay inside it. This was checked in the bytecode of
+  a region inside a `for`, a `while` and a C-style `loop`.
+- **The JIT** compiles `Return` to a helper whose error status leaves the native code, and does not
+  accept `Next` / `Last` / `Redo` in a range. In stage 2 the region is a call to a helper that runs
+  the body with `run_range`, as `BlockLocalScope`'s is, so the body's exits come back to the helper
+  as an `Err` before the native code sees them.
+- **The specializing tier and the loop kernels** do lower `next` and `last` to branches. Both work
+  from a closed op list that does not hold the region, so they refuse the enclosing body.
+
+The rule this ADR sets for later work: a tier that learns the region must not turn a `next`,
+`last`, `redo` or `return` inside it into a branch out of it, unless it emits the release on that
+edge.
+
+`LEAVE`, `KEEP` and `UNDO` phasers, and the restore of `temp` and `let`, run when the block ends,
+inside the region and before the release, as in rakudo.
+
+### D5. Waiting inside the region
+
+A block may `await` or run a `react` while it holds the lock, a `Lock` as well as a `Lock::Async`.
+The lock stays held for the whole wait, and the release happens on the thread that acquired it.
+`await` in a `start` body can park the task and resume it on another thread, but
+`await_park_target` refuses to park inside a critical section, for this very reason. The region
+enters one with `enter_critical_section`, as today's path does, so an `await` in it blocks its
+thread.
+
+The prototype was run for both classes: a second thread does not enter while the first waits on a
+promise, 20 tasks that each read a counter, await a timer and write it back count to 20, and a
+`react` in the block completes. All answers equal rakudo's.
+
+### D6. Shared variables
 
 The block's code reads and writes the enclosing variables the same way as the statement
 `$l.lock; BODY; $l.unlock` does today. The seeding and write-back of `exec_protect_block_inline`
@@ -134,7 +185,7 @@ have no counterpart here, because there is no second frame to copy between. A va
 thread's closure captures is in a shared cell because of *that* closure, and the region reads the
 cell. `enter_critical_section` still pulls in what an earlier holder committed.
 
-### D6. The other callers keep the old path
+### D7. The other callers keep the old path
 
 `exec_protect_block_inline` stays for a block that reaches `protect` as a value and belongs to the
 calling frame. Once literals no longer arrive there, whether that case is still worth an inline run
@@ -144,7 +195,11 @@ would remove the by-name copying of section 1.2 for good.
 ## 3. Consequences
 
 - `protect` with a literal gets the semantics of a block in place, which `do { }` already has and
-  tests already cover. #23763 is fixed by it.
+  tests already cover. #23763 is fixed by it. So is a `let` in a block that ends in `Nil`: today it
+  keeps the new value, in place it is restored, as in rakudo.
+- Two differences from rakudo stay as they are today and are not part of this decision: `UNDO` does
+  not run for a block left by `return`, and `once` runs once per program instead of once per clone
+  of the block.
 - The body is compiled twice, once in place and once as the closure of the fallback. Inside the
   fallback copy a nested `.protect` literal is not lowered as a region, so nesting costs a factor of
   two and not two to the depth.
@@ -158,7 +213,9 @@ would remove the by-name copying of section 1.2 for good.
 
 | risk | answer |
 | --- | --- |
-| a lock is left held after an unusual exit | the release is in a drop guard; tests for `return`, `next`, `last`, `die`, a resumed warning and a nested acquire, each followed by an acquire from another thread |
+| a lock is left held after an unusual exit | the release is in a drop guard; tests for `return`, `next`, `last`, `redo`, `die`, a resumed warning and a nested acquire, each followed by an acquire from another thread, with the JIT on and off |
+| the lock is released early, or by another thread, when the block waits | D5; tests for `await` and `react` in the block, for `Lock` and `Lock::Async`, in a `start` body and in the main program |
+| the end of the block is not the end of its scope | tests for `temp`, `let` (kept, undone, and undone by an exception), `KEEP`, `UNDO`, `LEAVE` and `ENTER` |
 | a construct behaves differently without its own frame | D2 refuses the ones that can see the frame; the rest is `do { }`, which has the same problem to solve |
 | lost updates between threads | the counter, hash, array and string tests over 4 to 8 threads ran correctly in the prototype; they become `t/` files, run repeatedly |
 | the lowering is missed in the RakuAST frontend's copy of the rules | the region is chosen in the compiler from the `Expr`, after both frontends; `rakuast-frontend.sh eval-check` covers it |
@@ -183,8 +240,7 @@ would remove the by-name copying of section 1.2 for good.
    tests of section 4 and #23763's cases.
 2. The JIT's range scan accepts the region with a step helper, as it does for `BlockLocalScope`, so
    that a compiled loop around a `protect` stays compiled.
-3. The measurement and clean-up of D6.
+3. The measurement and clean-up of D7.
 
-The issue closes when the `protect` case is at or under 1.5x rakudo and `LLM::Chat`'s
-`t/39-response-terminal-state` finishes inside the sweep's 240 s. The second half is not measured
-with the prototype.
+The issue closes when the `protect` case is at or under 1.5x rakudo. Its other condition,
+`t/39-response-terminal-state` inside 240 s, is met today (section 1.3).
