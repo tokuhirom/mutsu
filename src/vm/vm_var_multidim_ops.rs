@@ -1302,12 +1302,12 @@ impl Interpreter {
         let value = self.stack.pop().unwrap_or(Value::NIL);
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // `%h{'a';1}` of a shaped hash names one entry (#19283).
-        let shaped_hash_entry = !is_positional
-            && !dims.iter().any(dim_is_multi)
+        let shaped_hash = !is_positional
             && self.env().get(&var_name).is_some_and(|v| {
                 v.with_deref(crate::value::shaped_hash::shaped_hash_dims)
                     .is_some()
             });
+        let shaped_hash_entry = shaped_hash && !dims.iter().any(dim_is_multi);
         let is_slice_assignment = !shaped_hash_entry && is_multi_dim_slice(&dims, is_positional);
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
@@ -1362,7 +1362,7 @@ impl Interpreter {
             self.shaped_store_type_check(&target_val, &value, &dims, is_positional)?;
         }
         let assign_value = value.clone();
-        if !is_shaped {
+        if !is_shaped && !shaped_hash {
             let leaf_value = (!is_slice_assignment).then_some(&value);
             self.multi_dim_store_type_check(
                 &target_val,
@@ -1409,6 +1409,10 @@ impl Interpreter {
                     &resolved_dims,
                     assign_value,
                 )
+            } else if shaped_hash && is_slice_assignment {
+                let values = assign_value.as_list_items().unwrap_or_default().to_vec();
+                let keys = dims.iter().map(normalize_multidim_dim).collect::<Vec<_>>();
+                slf.shaped_hash_store_slice(container, &keys, values, assigned_values_ref)
             } else if !is_positional
                 && !dims.iter().any(dim_is_multi)
                 && slf.shaped_hash_store(container, &dims, assign_value.clone())?

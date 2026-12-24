@@ -281,6 +281,54 @@ impl Interpreter {
         Ok(true)
     }
 
+    /// `%h{"a","b";1} = 5,6` on the shaped hash `target`: the next of `values`
+    /// for each key list the dimensions `dims` name, the last dimension
+    /// running fastest. An entry past the last value gets the type object of
+    /// the hash's values. `stored` receives what each entry was given.
+    // Cost: O(n·d), n = entries named, d = dimensions.
+    pub(crate) fn shaped_hash_store_slice(
+        &mut self,
+        target: &mut Value,
+        dims: &[Value],
+        values: Vec<Value>,
+        stored: &mut Vec<Value>,
+    ) -> Result<(), RuntimeError> {
+        let mut key_lists: Vec<Vec<Value>> = vec![Vec::with_capacity(dims.len())];
+        for dim in dims {
+            let keys = match dim.view() {
+                ValueView::Whatever => {
+                    return Err(RuntimeError::new(
+                        "Cannot assign to *, as the order of keys is non-deterministic",
+                    ));
+                }
+                ValueView::Array(keys, _) => keys.to_vec(),
+                _ => vec![dim.clone()],
+            };
+            key_lists = key_lists
+                .into_iter()
+                .flat_map(|list| {
+                    keys.iter().map(move |key| {
+                        let mut longer = list.clone();
+                        longer.push(key.clone());
+                        longer
+                    })
+                })
+                .collect();
+        }
+        let missing = target.with_deref(|v| match v.view() {
+            ValueView::Hash(hash) => hash.value_type.clone(),
+            _ => None,
+        });
+        let missing = Value::package(Symbol::intern(missing.as_deref().unwrap_or("Any")));
+        let mut values = values.into_iter();
+        for list in key_lists {
+            let value = values.next().unwrap_or_else(|| missing.clone());
+            self.shaped_hash_store(target, &list, value.clone())?;
+            stored.push(value);
+        }
+        Ok(())
+    }
+
     /// The entries of a hash assigned to a shaped hash variable
     /// (`my %h{Str;Int} = ("a", 1) => 5`), filed under their key lists with
     /// each key and value checked; `original` holds the key objects the
