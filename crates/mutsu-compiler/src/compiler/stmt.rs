@@ -742,6 +742,10 @@ impl Compiler {
             self.compile_stmt(&rewritten);
             return;
         }
+        if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
+            self.compile_stmt(&rewritten);
+            return;
+        }
         if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
             self.compile_stmt(&rewritten);
             return;
@@ -4934,6 +4938,14 @@ impl Compiler {
                 // call links to.
                 if name_expr.is_none() {
                     self.trir_forward_declare(*name, None);
+                }
+                // `my method m($s: ...)` outside a class: the routine it is,
+                // with `self` and `$s` both bound.
+                if param_defs.first().is_some_and(|p| p.is_invocant)
+                    && let Some(routine) = super::method_sub_forms::lexical_method_routine(stmt)
+                {
+                    self.compile_stmt(&routine);
+                    return;
                 }
                 // Top-level/package method declarations should still produce callable
                 // code objects (&name), so lower them through sub registration.

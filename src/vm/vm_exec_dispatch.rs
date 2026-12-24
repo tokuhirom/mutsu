@@ -8364,9 +8364,10 @@ impl Interpreter {
             OpCode::ShareLaterDecl {
                 key_idx,
                 type_idx,
+                name_idx,
                 rebinds,
             } => {
-                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *name_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

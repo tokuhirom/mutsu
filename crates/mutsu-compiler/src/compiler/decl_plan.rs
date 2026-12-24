@@ -244,7 +244,12 @@ impl Compiler {
     /// Lower a `SubDecl` into the declaration-plan pool, compiling its
     /// declaration-time expressions (computed name, custom-trait arguments) into
     /// child chunks first.
-    pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
+    pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, mut pass: crate::ast::DeclPass) -> u32 {
+        let method_form = super::method_sub_forms::unmarked_sub_form(stmt);
+        if method_form.is_some() {
+            pass.declarator = crate::ast::RoutineDeclarator::Method;
+        }
+        let stmt = method_form.as_ref().unwrap_or(stmt);
         let Stmt::SubDecl {
             name_expr,
             custom_traits,

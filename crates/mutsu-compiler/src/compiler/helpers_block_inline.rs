@@ -84,6 +84,9 @@ impl Compiler {
                 true
             }
             Stmt::Block(inner) | crate::ast::sequence!(inner) => {
+                if matches!(stmt, Stmt::Block(_)) && self.tail_block_wants_argument(inner) {
+                    return true;
+                }
                 // A tail block with ENTER/LEAVE/... phasers must run them through a
                 // real `BlockScope` rather than being inlined (which drops them).
                 // A genuine `{ ... }` is re-cloned on every run of the enclosing
@@ -426,6 +429,10 @@ impl Compiler {
                     Stmt::Expr(expr) => {
                         self.with_stmt_root(|c| c.compile_expr(expr));
                         // Don't emit Pop — leave value on stack as block's return value
+                        self.pop_dynamic_scope_lexical(saved);
+                        return;
+                    }
+                    Stmt::Block(inner) if self.tail_block_wants_argument(inner) => {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }

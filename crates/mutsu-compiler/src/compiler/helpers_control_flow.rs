@@ -247,6 +247,7 @@ impl Compiler {
                     // `do for ^3 { { state $x = 0; $x++ } }` gave `[0 1 2]`
                     // where raku gives `[0 0 0]`. `compile_block_inline`'s own
                     // tail arm already routes this way — this mirrors it.
+                    Stmt::Block(inner) if self.tail_block_wants_argument(inner) => {}
                     Stmt::Block(inner) => {
                         if Self::needs_phaser_block_scope(inner) {
                             self.compile_phaser_block_literal_inline(inner);
