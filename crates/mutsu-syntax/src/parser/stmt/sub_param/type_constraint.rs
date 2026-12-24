@@ -37,9 +37,49 @@ fn smiley_colon_pos(tc: &str) -> Option<usize> {
     found
 }
 
+/// The comma-separated `arguments` of a parametric type that are type names; a
+/// value (`R["a:b"]`, `R[:x]`) has no smiley.
+// Cost: O(n), n = length of `arguments`.
+fn top_level_arguments(arguments: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, c) in arguments.char_indices() {
+        match c {
+            '[' | '(' | '{' => depth += 1,
+            ']' | ')' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&arguments[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&arguments[start..]);
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| {
+            let name = part.split(['[', '(']).next().unwrap_or(part);
+            name.starts_with(char::is_alphabetic)
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':'))
+        })
+        .collect()
+}
+
 /// Check for invalid type smileys (e.g. Int:foo) in a type constraint string.
 /// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley.
+/// The types in its brackets (`Array[Int:foo]`) are checked too.
+// Cost: O(n), n = length of the constraint.
 pub fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(), PError> {
+    if let Some((_, arguments)) = type_constraint.as_deref().and_then(|tc| tc.split_once('['))
+        && let Some((arguments, _)) = arguments.rsplit_once(']')
+    {
+        for argument in top_level_arguments(arguments) {
+            check_invalid_type_smiley(&Some(argument.to_string()))?;
+        }
+    }
     if let Some(tc) = type_constraint
         && let Some(colon_pos) = smiley_colon_pos(tc)
     {

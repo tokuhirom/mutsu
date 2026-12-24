@@ -2,6 +2,7 @@ use super::*;
 
 pub fn parse_pointy_param(input: &str) -> PResult<'_, ParamDef> {
     let (r, param) = parse_pointy_param_noted(input)?;
+    crate::parser::stmt::sub_param::check_invalid_type_smiley(&param.type_constraint)?;
     // The block body opened next binds it (ADR-18342 amendment 1).
     crate::parser::stmt::simple::begin_scope_vars::note_signature_params(std::iter::once(&param));
     Ok((r, param))

@@ -1,7 +1,6 @@
 use crate::ast::Expr;
 use crate::ast::parsed::{WordItem, WordSource};
 use crate::ast::spelled::Spelling;
-use crate::parser::expr::expression;
 use crate::parser::helpers::{is_non_breaking_space, split_angle_words};
 use crate::parser::parse_result::{PError, PResult};
 use crate::parser::primary::quote_adverbs::QuoteFlags;
