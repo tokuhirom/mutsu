@@ -3,7 +3,7 @@ use Test;
 # push, append, unshift and prepend store natives in a native array, and refuse
 # what is none (#23494).
 
-plan 38;
+plan 39;
 
 {
     my int @i = 1;
@@ -70,4 +70,10 @@ sub add-to(@z) { @z.push(<9>) }
     add-to(@i);
     push(@i, <4>);
     is @i.raku, "array[int].new(1, 9, 4)", "through a parameter, and the sub form";
+}
+{
+    my str @s;
+    @s.push("a" but True);
+    @s.append("b" but False, "c");
+    is @s.raku, 'array[str].new("a", "b", "c")', "a string with a value mixed in";
 }

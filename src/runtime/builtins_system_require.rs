@@ -819,6 +819,11 @@ impl Interpreter {
     /// variable it declares.
     // Cost: O(e), e = the module's default exports.
     fn require_may_import(&mut self, module: &str, symbol: &str) -> bool {
+        // The exports of a unit a user repository built over a stash are its
+        // export package's (#21291).
+        if self.stash_unit_export(module, symbol).is_some() {
+            return true;
+        }
         let exports =
             Self::stash_entries(&self.package_stash_value(&format!("{module}::EXPORT::DEFAULT")));
         if exports.iter().any(|(key, _)| key == symbol) {
