@@ -62,7 +62,8 @@ impl Interpreter {
     /// class declares for `name`: a by-name call on the instance would find the
     /// user's method again (#23749). `None` for any other receiver, or when no
     /// ancestor has a row for the call.
-    // Cost: O(m) to find the row, m = MRO depth, plus the handler's own cost.
+    // Cost: O(m + a), m = MRO depth, a = attributes (the handler works on a copy of
+    // the map), plus the handler's own cost.
     pub(super) fn builtin_ancestor_row(
         &mut self,
         invocant: &Value,
@@ -70,8 +71,29 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        if !matches!(invocant.view(), ValueView::Instance { .. }) {
+        let ValueView::Instance { attributes, .. } = invocant.view() else {
             return None;
+        };
+        // The handle classes' handlers work on the attributes, whatever the
+        // instance's class is.
+        if self.is_native_method(receiver_class, name) {
+            return Some(
+                match self.call_native_instance_method_mut_in_place(
+                    &attributes,
+                    receiver_class,
+                    name,
+                    args.to_vec(),
+                ) {
+                    Err(err) if err.message.starts_with("No native mutable method") => self
+                        .call_native_instance_method(
+                            receiver_class,
+                            &attributes.as_map(),
+                            name,
+                            args.to_vec(),
+                        ),
+                    result => result,
+                },
+            );
         }
         let mro = self.types.class_mro(receiver_class);
         let level = super::resolution_method_rank::builtin_method_level(&mro, name)?;
