@@ -3,7 +3,7 @@ use Test;
 # `*-2 .. *` as a subscript is a range from the second to last element to the
 # end: the bare `*` endpoint is Inf, not a second parameter.
 
-plan 18;
+plan 21;
 
 my @a = 1..6;
 is-deeply @a[*-2 .. *], (5, 6), 'from the end, open';
@@ -33,3 +33,9 @@ is-deeply @a[*-2 .. *]:k, (4, 5), ':k';
 my class L { has @.v; method AT-POS($i) { @!v[$i] }; method elems { @!v.elems }; method EXISTS-POS($i) { $i < @!v } }
 is-deeply L.new(v => (1..5))[*-2 .. *], (4, 5), 'an object with AT-POS';
 is "abcdef".comb[*-2 .. *].join, 'ef', 'of a method result';
+
+# In the prefix `^*` the `*` is the operand, so it does prime.
+is-deeply (^*)(3), 0 ..^ 3, '^* takes the end';
+my &position = *-3 .. *-1;
+is-deeply &position.POSITIONS(<a b c d>), 1 .. 3, '.POSITIONS with two parameters';
+is-deeply (0 ..^ *), 0 ..^ Inf, '0 ..^ * is a Range';

@@ -4,7 +4,7 @@
 
 use super::replace::{replace_whatever_numbered, replace_whatever_single};
 use crate::ast::scope_scan::is_code_object;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{BinaryForm, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::{contains_whatever, is_whatever, should_wrap_whatevercode};
 use crate::regex_tree::RegexNode;
@@ -284,7 +284,8 @@ pub fn count_whatever(expr: &Expr) -> usize {
             init_sum + last_contrib
         }
         // A bare `*` endpoint of a range is its open end; any other endpoint
-        // primes as an operand does (`*-3 .. *-1` is arity 2).
+        // primes as an operand does (`*-3 .. *-1` is arity 2), and so does the
+        // operand of the prefix `^*`.
         Expr::Binary {
             op:
                 TokenKind::DotDot
@@ -293,10 +294,10 @@ pub fn count_whatever(expr: &Expr) -> usize {
                 | TokenKind::CaretDotDotCaret,
             left,
             right,
-            ..
+            form,
         } => {
             let placeholders = |endpoint: &Expr| {
-                if is_whatever(endpoint) {
+                if is_whatever(endpoint) && *form != BinaryForm::CaretPrefix {
                     0
                 } else {
                     count_whatever(endpoint)
