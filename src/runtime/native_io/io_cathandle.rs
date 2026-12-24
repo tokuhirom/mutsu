@@ -755,6 +755,18 @@ impl Interpreter {
         ))
     }
 
+    /// Whether `method` on an instance of `class_name` is the `.open` of a cat
+    /// handle, which answers the invocant itself.
+    // Cost: O(1) for any other method, else O(d), d = MRO depth.
+    pub(in crate::runtime) fn is_cathandle_open(&mut self, class_name: &str, method: &str) -> bool {
+        method == "open"
+            && self
+                .types
+                .class_mro(class_name)
+                .iter()
+                .any(|class| class.as_str() == "IO::CatHandle")
+    }
+
     /// Mutable dispatch for `IO::CatHandle` methods. All reads advance internal
     /// state, so every method goes through here and the caller writes the updated
     /// attributes back into the receiver's shared cell.
