@@ -2,7 +2,7 @@ use Test;
 
 # What a bracket or quote that is never closed is reported as: the line it
 # opens on, the place the parse stopped, and brackets inside a regex.
-plan 11;
+plan 13;
 
 sub stderr-of(Str $code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -25,3 +25,5 @@ for '/a[b/', ']', '/a(b/', ')', '/a [b (c)/', ']', '/a (b [c]/', ')' -> $code, $
 ok 'ab]' ~~ /a [b ']']/, 'a quoted bracket does not close a group';
 ok 'a]' ~~ /a [<[\]]>]/, 'nor does one in a character class';
 is ('abab' ~~ /[ab]+/).Str, 'abab', 'a closed group still matches';
+ok 'ab' ~~ /[a <?{ q["] eq '"' }>] b/, 'nor does the text of a quote in a code block';
+ok 'a' ~~ /[a <?{ 'x]' ~~ m{"]"} }>]/, 'or that of a nested regex';
