@@ -22,6 +22,12 @@ impl Interpreter {
             }
             ListAssignStep::Snapshot => {
                 if !self.stack.last().is_some_and(stays_lazy) {
+                    // A `gather` or `.map` that has not run yet has no elements.
+                    if let Some(list) = self.stack.last().map(Value::deref_container)
+                        && let ValueView::Seq(body) = list.descalarize().view()
+                    {
+                        self.reify_seq_body(&body)?;
+                    }
                     self.exec_decont_list_elems_op()?;
                 }
             }
