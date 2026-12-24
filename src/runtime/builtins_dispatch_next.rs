@@ -430,6 +430,14 @@ impl Interpreter {
                     full.extend_from_slice(args);
                     crate::builtins::method_table::invoke_base(self, "Mu", "clone", &full)
                 }),
+            // A handle's `print`, `put` and `say` write to the handle; `Mu`'s,
+            // which come after them, write the invocant to `$*OUT`.
+            "print" | "put" | "say"
+                if let Some(plain) =
+                    self.handle_subclass_base_view(&invocant) =>
+            {
+                Some(self.call_method_with_values(plain, method_name, args.to_vec()))
+            }
             // Every other name is `Mu`'s base row of it, if the table has one
             // (`BUILDALL`, `POPULATE`, `CREATE`, `clone`, `new`, `defined`,
             // `gist`, `say`, ...; §9.56, §9.57, §9.223).
@@ -1240,7 +1248,7 @@ impl Interpreter {
                         // the same handle, without the mixin.
                         self.call_method_with_values(plain, &name, args)?
                     } else if let Some(plain) =
-                        self.handle_subclass_base_view(&invocant, &receiver_class)
+                        self.handle_subclass_base_view(&invocant)
                     {
                         // `Any` has a `print` and a `Str` too, but the built-in
                         // handle class comes first.

@@ -66,12 +66,16 @@ impl Interpreter {
     pub(super) fn handle_subclass_base_view(
         &mut self,
         invocant: &Value,
-        receiver_class: &str,
     ) -> Option<Value> {
-        let ValueView::Instance { attributes, .. } = invocant.view() else {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = invocant.view()
+        else {
             return None;
         };
-        let mro = self.types.class_mro(receiver_class);
+        let mro = self.types.class_mro(class_name.as_str());
         let handle_class = *mro.iter().find(|class| {
             super::builtins_dispatch_next::is_native_io_handle_class(class.as_str())
         })?;
@@ -97,7 +101,7 @@ impl Interpreter {
         };
         // `open` answers its invocant, so it keeps the user's class.
         if name != "open"
-            && let Some(plain) = self.handle_subclass_base_view(invocant, receiver_class)
+            && let Some(plain) = self.handle_subclass_base_view(invocant)
         {
             return Some(self.call_method_with_values(plain, name, args.to_vec()));
         }
