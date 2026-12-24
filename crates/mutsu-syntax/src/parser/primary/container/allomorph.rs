@@ -1,4 +1,5 @@
 use crate::ast::Literal;
+use crate::numeral::parse_numeral;
 
 /// Unescape backslash sequences in a `<...>` word.
 /// Per Raku spec, `<...>` is `q:w` quoting which only processes a small set of
@@ -54,82 +55,12 @@ pub fn angle_word_literal(word: &str) -> Literal {
         word
     };
 
-    // Normalize U+2212 MINUS SIGN to ASCII minus for numeric parsing.
-    // The allomorphic Str part retains the original word spelling.
-    let normalized;
-    let parse_word = if word.contains('\u{2212}') {
-        normalized = word.replace('\u{2212}', "-");
-        normalized.as_str()
-    } else {
-        word
-    };
-    if let Some(rat) = parse_angle_rat_word(parse_word) {
-        return Literal::allomorph(word, rat);
+    if word.is_empty() {
+        return Literal::str_from(word);
     }
-    if let Some(complex) = parse_angle_complex(parse_word) {
-        return Literal::allomorph(word, complex);
-    }
-    if let Some(val) = parse_angle_inf_nan(parse_word) {
-        return Literal::allomorph(word, val);
-    }
-    // The plain integer/decimal/Num parsers accept only unsigned digits (the
-    // sign is normally a prefix operator), so a leading `+`/`-` is stripped here
-    // and reapplied to the parsed value. This makes `<-3>` an IntStr and
-    // `<-3.5>` a RatStr, matching Raku (rather than a bare Str). The allomorphic
-    // Str component keeps the original signed spelling.
-    let (negate, num_word) = match parse_word.strip_prefix('-') {
-        Some(rest) if !rest.is_empty() => (true, rest),
-        _ => (false, parse_word.strip_prefix('+').unwrap_or(parse_word)),
-    };
-    let apply = |val: Literal| -> Literal {
-        let val = if negate {
-            negate_angle_numeric(val)
-        } else {
-            val
-        };
-        Literal::allomorph(word, val)
-    };
-    if let Ok((rest, crate::ast::Expr::Literal(val))) =
-        crate::parser::primary::number::integer_no_warn(num_word)
-        && rest.is_empty()
-    {
-        return apply(val);
-    }
-    if let Ok((rest, crate::ast::Expr::Literal(val))) =
-        crate::parser::primary::number::decimal(num_word)
-        && rest.is_empty()
-    {
-        return apply(val);
-    }
-    if let Ok((rest, crate::ast::Expr::Literal(val))) =
-        crate::parser::primary::number::dot_decimal(num_word)
-        && rest.is_empty()
-    {
-        return apply(val);
-    }
-    if let Some(val) = parse_angle_num(num_word) {
-        return apply(val);
-    }
-    Literal::str_from(word)
-}
-
-/// Negate a number produced by the unsigned angle-word number parsers.
-/// Any other literal is returned unchanged (the caller only passes numbers).
-fn negate_angle_numeric(val: Literal) -> Literal {
-    val.negated().unwrap_or(val)
-}
-
-/// Parse the `Inf` / `NaN` word forms, which are allomorphic `NumStr`s.
-///
-/// Raku accepts a sign on `Inf` (`<-Inf>` is a `NumStr`) but not on `NaN`
-/// (`<-NaN>` stays a plain `Str`), and both spellings are case-sensitive:
-/// `<inf>` and `<nan>` are ordinary strings.
-fn parse_angle_inf_nan(word: &str) -> Option<Literal> {
-    match word {
-        "Inf" | "+Inf" => Some(Literal::num(f64::INFINITY)),
-        "-Inf" => Some(Literal::num(f64::NEG_INFINITY)),
-        "NaN" => Some(Literal::num(f64::NAN)),
-        _ => None,
+    match parse_numeral(word) {
+        Ok(number) if !word.trim().is_empty() => Literal::allomorph(word, number),
+        _ => Literal::str_from(word),
     }
 }
 
@@ -167,7 +98,7 @@ pub fn angle_word_is_numeric_literal(content: &str) -> bool {
         content
     };
     if content.ends_with('i') {
-        return matches!(parse_angle_complex_parts(content), Some((_, true)));
+        return is_angle_complex_literal(content);
     }
     is_angle_rat_literal(content)
 }
@@ -199,61 +130,6 @@ fn is_angle_rat_literal(word: &str) -> bool {
 
 fn is_angle_integer_literal(s: &str) -> bool {
     !s.is_empty() && (parse_angle_int(s).is_some() || parse_angle_bigint(s).is_some())
-}
-
-fn parse_angle_rat_word(word: &str) -> Option<Literal> {
-    let (lhs, rhs) = word.split_once('/')?;
-    if lhs.is_empty() || rhs.is_empty() {
-        return None;
-    }
-
-    // Preserve exact Rat values when both parts are integers.  Going through
-    // generic division would promote large integer operands to Num, losing the
-    // numerator/denominator needed by `.raku` and by Rat stringification.
-    if let (Some(n), Some(d)) = (parse_angle_int(lhs), parse_angle_int(rhs)) {
-        return Some(Literal::rat(n, d));
-    }
-    if let (Some(n), Some(d)) = (parse_angle_bigint(lhs), parse_angle_bigint(rhs)) {
-        return Some(Literal::big_rat(n, d));
-    }
-
-    let numer = parse_angle_numeric(lhs)?;
-    let denom = parse_angle_numeric(rhs)?;
-    numer.divided_by(&denom)
-}
-
-/// Parse one of the arbitrary numeric parts accepted by a quote-word fraction.
-/// Unlike a numeric literal term, the sign belongs to the word and must be
-/// handled here rather than by the expression parser.
-fn parse_angle_numeric(word: &str) -> Option<Literal> {
-    let (negative, unsigned) = match word.strip_prefix('-') {
-        Some(rest) if !rest.is_empty() => (true, rest),
-        _ => (false, word.strip_prefix('+').unwrap_or(word)),
-    };
-    if unsigned.is_empty() {
-        return None;
-    }
-
-    let value = parse_angle_inf_nan(word).or_else(|| {
-        for parse in [
-            crate::parser::primary::number::integer_no_warn,
-            crate::parser::primary::number::decimal,
-            crate::parser::primary::number::dot_decimal,
-        ] {
-            if let Ok((rest, crate::ast::Expr::Literal(value))) = parse(unsigned)
-                && rest.is_empty()
-            {
-                return Some(value);
-            }
-        }
-        parse_angle_num(unsigned)
-    })?;
-
-    if negative {
-        Some(negate_angle_numeric(value))
-    } else {
-        Some(value)
-    }
 }
 
 /// Underscores inside a numeral must be "isolated" (Raku's `decint` /
@@ -340,29 +216,11 @@ fn parse_angle_int(s: &str) -> Option<i64> {
     clean.parse::<i64>().ok().map(|n| sign * n)
 }
 
-/// Parse a complex number from an angle bracket word.
-/// Handles forms like: 3+0i, -2+5i, 0+31337i, 3-3i, 5i, -3i, 3.5+2.1i, 2e0+0i
-fn parse_angle_complex(word: &str) -> Option<Literal> {
-    parse_angle_complex_parts(word).map(|(value, _)| value)
-}
-
-/// As [`parse_angle_complex`], but also reports whether the word carried an
-/// explicit **real part**. Only the full `re±im i` form is Raku's
-/// `complex_number` literal term; a pure imaginary like `42i` parses to the
-/// same `Complex` value but is quote-words, so it stays a `ComplexStr`.
-fn parse_angle_complex_parts(word: &str) -> Option<(Literal, bool)> {
-    crate::numeral_text::parse_complex_text(word.trim())
-        .map(|((re, im), real)| (Literal::complex(re, im), real))
-}
-
-/// Parse a Num (floating-point with exponent) from an angle bracket word.
-/// Handles forms like: 2e0, 5e0, -8e0, 3.5e2
-fn parse_angle_num(word: &str) -> Option<Literal> {
-    let word = word.trim();
-    // Must contain 'e' or 'E' to be a Num (otherwise it would have been caught by decimal)
-    if !word.contains('e') && !word.contains('E') {
-        return None;
-    }
-    let val: f64 = word.parse().ok()?;
-    Some(Literal::num(val))
+/// Whether a word is Raku's `complex_number` term, the full `re±im i`. A pure
+/// imaginary like `42i` is quote-words, so it stays a `ComplexStr`.
+fn is_angle_complex_literal(word: &str) -> bool {
+    matches!(
+        crate::numeral_text::parse_complex_text(word),
+        Some((_, true))
+    )
 }

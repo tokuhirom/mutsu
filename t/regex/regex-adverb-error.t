@@ -9,11 +9,11 @@ throws-like 'rx:ex/a/', X::Syntax::Regex::Adverb, adverb => 'ex', construct => '
 throws-like 'rx:global/a/', X::Syntax::Regex::Adverb,
     adverb => 'global', construct => 'rx';
 
-# :overlap / :exhaustive make no sense on a substitution.
+# :overlap / :exhaustive make no sense on a s.
 throws-like 'my $x = "a"; $x ~~ s:overlap/a/b/', X::Syntax::Regex::Adverb,
-    adverb => 'overlap', construct => 'substitution';
+    adverb => 'overlap', construct => 's';
 throws-like 'my $x = "a"; $x ~~ s:exhaustive/a/b/', X::Syntax::Regex::Adverb,
-    adverb => 'exhaustive', construct => 'substitution';
+    adverb => 'exhaustive', construct => 's';
 
 # Compile-time switch adverbs are still fine on rx//.
 ok 'abc' ~~ rx:i/ABC/, ':i is allowed on rx//';
