@@ -259,8 +259,11 @@ jobs:
           sudo sysctl -w net.ipv4.ip_local_reserved_ports="${cur:+$cur,}54328-54340"
           scripts/battery-testsuite.sh
 
+  # `npm` and `crates` also wait for `build`: a published version cannot be
+  # taken back, so the maintainer's approval is not asked for until all four
+  # platform tarballs exist (macOS arm64, the slowest, takes about 50 minutes).
   npm:
-    needs: [batteries, ci]
+    needs: [build, batteries, ci]
     runs-on: ubuntu-24.04
     if: ${{ github.ref_type == 'tag' }}
     # npm trusted publishing is bound to this environment, which only `v*`
@@ -303,7 +306,7 @@ jobs:
   # approved by the maintainer can use it; it reaches the script through
   # `env:`, never through the command line.
   crates:
-    needs: [batteries, ci]
+    needs: [build, batteries, ci]
     runs-on: ubuntu-24.04
     if: ${{ github.ref_type == 'tag' }}
     environment: release

@@ -122,8 +122,10 @@ that ships.
 
 ## 5. Hand the npm approval to the maintainer
 
-The `npm` job pauses at "Waiting for review" until someone approves the `release` deployment, and
-the `release` job (the GitHub Release) waits for it. Tell the user the run is waiting for their
+The `npm` and `crates` jobs start only after all four platform builds, `batteries` and `ci` pass
+(about an hour after the tag; macOS arm64 is the slowest). They then pause at "Waiting for review"
+until someone approves the `release` deployment, and the `release` job (the GitHub Release) waits
+for both. Tell the user the run is waiting for their
 approval: Actions → the run → **Review deployments** → `release` → Approve.
 
 **Never approve it yourself.** Through the maintainer's account a session *could* call the
