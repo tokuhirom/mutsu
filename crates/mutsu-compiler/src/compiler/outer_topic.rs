@@ -9,7 +9,8 @@
 
 use super::Compiler;
 use crate::ast::var_marks::{TermMark, VarMarks, bind_group};
-use crate::ast::{BindKind, Expr, Stmt};
+use crate::ast::{Expr, Stmt};
+use crate::ast::bind_decl::BindKind;
 
 /// The topic saved in front of a construct that binds its own.
 #[derive(Clone)]
