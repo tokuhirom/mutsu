@@ -45,7 +45,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     )?;
     let (rest, adverbs) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
-    let (rest, traits) = super::package_traits::parse_package_is_traits(rest)?;
+    let (rest, mut traits) = super::package_traits::parse_package_is_traits(rest)?;
     super::package_syntax::require_block(rest, "package")?;
     let block_start = rest;
     let (rest, mut body) = {
@@ -54,6 +54,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);
     crate::ast::routine_trait::attach(&mut body, traits.source);
+    super::take_package_also(&mut body, &mut traits.custom);
     let declaration = Stmt::Package {
         name: Symbol::intern(&name),
         body,
