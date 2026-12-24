@@ -9,6 +9,7 @@
 
 use super::Compiler;
 use crate::ast::{Expr, LitView, Stmt};
+use crate::ast_visit::{Visit, walk_expr};
 use crate::opcode::{ListAssignStep, OpCode};
 use crate::token_kind::TokenKind;
 use crate::value::Value;
@@ -51,29 +52,38 @@ fn written_scalars(targets: &[Expr]) -> Vec<&str> {
 /// no earlier target writes, or arithmetic on those.
 // Cost: O(n), n = nodes of the subscript.
 fn names_one_element(index: &Expr, written: &[&str]) -> bool {
-    match index {
-        Expr::Literal(lit) => matches!(
-            lit.view(),
-            LitView::Int(_) | LitView::BigInt(_) | LitView::Str(_) | LitView::Num(_)
-        ),
-        Expr::Var(name) => !written.contains(&name.as_str()),
-        Expr::WhateverArg => true,
-        Expr::WhateverCurry(body, _) => names_one_element(body, written),
-        Expr::Binary {
-            left, op, right, ..
-        } => {
-            matches!(
-                op,
-                TokenKind::Plus
-                    | TokenKind::Minus
-                    | TokenKind::Star
-                    | TokenKind::Percent
-                    | TokenKind::Tilde
-            ) && names_one_element(left, written)
-                && names_one_element(right, written)
-        }
-        _ => false,
+    /// Clears `one` at the first node that may stand for several elements.
+    struct OneElement<'a> {
+        written: &'a [&'a str],
+        one: bool,
     }
+    impl<'ast> Visit<'ast> for OneElement<'_> {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.one &= match expr {
+                Expr::Literal(lit) => matches!(
+                    lit.view(),
+                    LitView::Int(_) | LitView::BigInt(_) | LitView::Str(_) | LitView::Num(_)
+                ),
+                Expr::Var(name) => !self.written.contains(&name.as_str()),
+                Expr::WhateverArg | Expr::WhateverCurry(..) => true,
+                Expr::Binary { op, .. } => matches!(
+                    op,
+                    TokenKind::Plus
+                        | TokenKind::Minus
+                        | TokenKind::Star
+                        | TokenKind::Percent
+                        | TokenKind::Tilde
+                ),
+                _ => false,
+            };
+            if self.one {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut check = OneElement { written, one: true };
+    check.visit_expr(index);
+    check.one
 }
 
 fn sized_by_the_source(index: &Expr, written: &[&str]) -> bool {
@@ -86,12 +96,20 @@ fn sized_by_the_source(index: &Expr, written: &[&str]) -> bool {
 }
 
 /// Whether reading `target` a second time does nothing but read.
-fn reads_again(target: &Expr) -> bool {
-    match target {
-        Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => true,
-        Expr::Index { target, index, .. } => reads_again(target) && sized_by_the_source(index, &[]),
-        _ => false,
+// Cost: O(n), n = nodes of the target.
+fn reads_again(mut target: &Expr) -> bool {
+    while let Expr::Index {
+        target: container,
+        index,
+        ..
+    } = target
+    {
+        if !sized_by_the_source(index, &[]) {
+            return false;
+        }
+        target = container;
     }
+    matches!(target, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
 }
 
 /// `(($a, $b), $c)` as `($a, $b, $c)`: a list of scalars takes one value for
