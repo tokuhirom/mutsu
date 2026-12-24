@@ -34,11 +34,12 @@ plan 13;
 }
 
 {
-    # rakudo keeps an `is copy` element of a `my (...)` bind read-only too.
+    # An `is copy` element of a `my (...)` bind is a writable copy.
     my $x = 1;
     my ($a is copy) := ($x,);
     is $a, 1, '`is copy` element reads the bound value';
-    dies-ok { $a = 11 }, '`is copy` element of a declarator bind is read-only';
+    $a = 11;
+    is "$a $x", '11 1', '... and can be assigned without touching the source';
 }
 
 # rakudo already refuses the bind (X::Parameter::RW); mutsu refuses the write.

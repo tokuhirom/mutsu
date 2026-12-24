@@ -1,98 +1,65 @@
-//! Named destructuring (`my (:$a, :@b) := %h`): bind from a hash.
+//! A declarator list bound as a signature (`my (:$a, *@r) := \(…)`): the
+//! right-hand side is an argument list, which the routine binder takes apart.
 
-use crate::ast::{Expr, SignatureDecl, Stmt};
+use crate::ast::var_marks::TermMark;
+use crate::ast::{Expr, ParamDef, ParamTrait, SignatureDecl, SignatureVar, Stmt, signature_bind};
 
-/// Expand the named part of a signature declaration through ordinary bytecode
-/// declarations. Parsing and RakuAST lowering share this implementation.
-// Cost: O(n), n = declaration nodes and named parameters.
+/// Whether `decl` has a parameter the positional expansion does not read.
+// Cost: O(v), v = declared variables.
+pub(super) fn needs_binder(decl: &SignatureDecl) -> bool {
+    decl.params.is_some()
+        || decl
+            .vars
+            .iter()
+            .any(|var| var.is_named || (var.is_slurpy && var.name.starts_with('%')))
+}
+
+/// Bind `rhs` to the signature `decl` writes, and declare each of its variables
+/// bound to what its parameter bound to. Parsing and RakuAST lowering share
+/// this implementation.
+// Cost: O(n), n = declaration nodes and parameters.
 pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
-    let tmp_name = "%__destructure_tmp__".to_string();
-    let hash_bare = "__destructure_tmp__".to_string();
-    // The named targets read the source's named part: `.hash` is the Hash
-    // itself for a Hash/Map and the named arguments of a Capture
-    // (`my (:$path, :@globbers) := @open-list.shift`, IO::Glob).
-    let rhs = Expr::MethodCall {
-        target: Box::new(rhs),
-        name: crate::symbol::Symbol::intern("hash"),
-        args: Vec::new(),
-        modifier: None,
-        quoted: false,
-        sugar: false,
-    };
-    let mut stmts = vec![Stmt::VarDecl {
-        marks: Default::default(),
-        anonymous: false,
-        name: tmp_name,
-        expr: rhs,
-        type_constraint: None,
-        is_state: false,
-        is_our: false,
-        is_dynamic: false,
-        is_export: false,
-        export_tags: Vec::new(),
-        custom_traits: Vec::new(),
-        has_initializer: false,
-        constant: None,
-        bind: None,
-        where_constraint: None,
-    }];
-    for dvar in &decl.vars {
-        let bare_name = if dvar.name.starts_with('@')
-            || dvar.name.starts_with('%')
-            || dvar.name.starts_with('&')
+    let mut params = super::binding_result::param_defs(decl);
+    if let Some(ty) = &decl.type_constraint {
+        for param in &mut params {
+            param.type_constraint.get_or_insert_with(|| ty.clone());
+        }
+    }
+    // An untyped parameter of a declared signature is a `Mu`, not a routine's
+    // `Any`: what an absent argument leaves behind shows it.
+    for param in &mut params {
+        if !param.sigilless
+            && !param.slurpy
+            && param.sub_signature.is_none()
+            && !param.name.starts_with(['@', '%', '&'])
         {
-            &dvar.name[1..]
-        } else {
-            &dvar.name
-        };
-        let index_expr = Expr::Index {
-            target: Box::new(Expr::HashVar(hash_bare.clone())),
-            index: Box::new(Expr::Literal(crate::ast::Literal::str(
-                bare_name.to_string(),
-            ))),
-            is_positional: false,
-            spelling: Default::default(),
-        };
-        // A named `@`-sigil destructure target binds (`:=`) the hash value, which
-        // spreads an itemized array (e.g. a `.classify` bucket `$[2,4]`) into the
-        // array. mutsu's destructure lowers to assignment, so de-itemize the value
-        // via `.list` for `@`-targets — a no-op for a plain list, but it unwraps a
-        // single itemized array so `my (:@even) := classify(...)` yields `[2,4]`.
-        //
-        // When the key is ABSENT the named-array bind must yield an empty array
-        // (Rakudo parameter-binding semantics), not `[Any]`: a bare `%h<absent>`
-        // is `Any`, and `Any.list` is `(Any,)`, so guard with `:exists` and fall
-        // back to an empty list. `my (:@paths, :@uris) := <a>.classify(...)` must
-        // leave the unmatched `@uris` empty, or a downstream `%(... )` init sees a
-        // stray `(Any,)` and dies with X::Hash::Store::OddNumber.
-        let value_expr = if dvar.name.starts_with('@') {
-            Expr::Ternary {
-                cond: Box::new(Expr::Exists {
-                    target: Box::new(index_expr.clone()),
-                    negated: false,
-                    delete: false,
-                    arg: None,
-                    adverb: crate::ast::ExistsAdverb::None,
-                }),
-                then_expr: Box::new(Expr::MethodCall {
-                    target: Box::new(index_expr),
-                    name: crate::symbol::Symbol::intern("list"),
-                    args: Vec::new(),
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                }),
-                else_expr: Box::new(Expr::ArrayLiteral(Vec::new())),
-            }
-        } else {
-            index_expr
-        };
-        stmts.push(Stmt::VarDecl {
-            marks: Default::default(),
+            param
+                .type_constraint
+                .get_or_insert_with(|| "Mu".to_string());
+        }
+    }
+    let writable = writable_names(&params);
+    let names: Vec<String> = decl.vars.iter().map(storage_name).collect();
+    let signature = signature_bind::signature_of_routine(params, None);
+    let (mut stmts, bound) = signature_bind::bind_to_temporary(signature, &names, rhs);
+    for var in &decl.vars {
+        let is_scalar = !var.sigilless && !var.name.starts_with(['@', '%', '&']);
+        stmts.push(crate::ast::var_marks::bound_decl_group(Stmt::VarDecl {
+            marks: crate::ast::var_marks::VarMarks {
+                sigilless_decl: var.sigilless,
+                signature_element: true,
+                term: if var.sigilless {
+                    TermMark::Bound
+                } else {
+                    TermMark::No
+                },
+                ..Default::default()
+            },
             anonymous: false,
-            name: dvar.name.clone(),
-            expr: value_expr,
-            type_constraint: decl.type_constraint.clone(),
+            name: var.name.clone(),
+            expr: signature_bind::bound_value(&bound, &storage_name(var)),
+            // The binder has checked the type.
+            type_constraint: None,
             is_state: decl.is_state,
             is_our: decl.is_our,
             is_dynamic: decl.group_traits.is_dynamic,
@@ -101,9 +68,49 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             custom_traits: Vec::new(),
             has_initializer: false,
             constant: None,
-            bind: None,
+            bind: is_scalar.then_some(crate::ast::bind_decl::BindKind::Scalar),
             where_constraint: None,
-        });
+        }));
+        let binds_container = matches!(
+            var.param_trait,
+            Some(ParamTrait::Rw | ParamTrait::Raw | ParamTrait::Copy)
+        ) || writable.contains(&var.name);
+        if is_scalar && !binds_container {
+            stmts.push(Stmt::MarkReadonly(
+                var.name.clone(),
+                crate::ast::ReadonlyKind::Immutable,
+            ));
+        }
     }
     stmts
+}
+
+/// The key the binder stores `var` under ([`ParamDef::storage_name`]).
+// Cost: O(|name|).
+fn storage_name(var: &SignatureVar) -> String {
+    if var.sigilless {
+        crate::term_names::term_key(&var.name)
+    } else {
+        var.name.clone()
+    }
+}
+
+/// The scalars among `params`, at any depth, that may be assigned: they bind the
+/// argument's container or a copy.
+// Cost: O(p), p = parameters at every depth.
+fn writable_names(params: &[ParamDef]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut pending: Vec<&ParamDef> = params.iter().collect();
+    while let Some(param) = pending.pop() {
+        if param
+            .traits
+            .iter()
+            .any(|t| matches!(t.as_str(), "rw" | "raw" | "copy"))
+        {
+            names.push(param.name.clone());
+        }
+        pending.extend(param.sub_signature.iter().flatten());
+        pending.extend(param.outer_sub_signature.iter().flatten());
+    }
+    names
 }
