@@ -136,8 +136,8 @@ not to `main`.
 1. Merge `main` (with the version bump) into the post branch.
 2. Open one pull request from the head of the post branch into `main`. It needs the usual CI and
    nothing more. The post branch keeps moving, so take a fixed commit.
-3. Once it has merged, tell every running session to open its pull requests against `main` again and
-   to change the base of the open ones.
+3. As soon as that pull request is open, tell every running session to open its pull requests against
+   `main` again and to change the base of the open ones, so that nothing more lands on the post branch.
 4. **Check that nothing is left only on the post branch** (user decision, 2026-12-25). A pull request
    with auto-merge can still land there after step 2. Both of these must print nothing:
 
