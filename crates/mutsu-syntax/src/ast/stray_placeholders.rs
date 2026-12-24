@@ -36,6 +36,25 @@ impl Declared {
         self.hash |= defs.iter().any(|pd| pd.name == "%_");
     }
 
+    /// The `-> @_` / `-> %_` a control statement binds its block's value to.
+    // Cost: O(p), p = parameters.
+    fn add_control_params(&mut self, stmt: &Stmt) {
+        let mut add = |name: &str| {
+            self.array |= name == "@_";
+            self.hash |= name == "%_";
+        };
+        match stmt.peel_parsed() {
+            Stmt::For { param, params, .. } => {
+                param.iter().chain(params).for_each(|name| add(name));
+            }
+            Stmt::If {
+                binding_var: Some(name),
+                ..
+            } => add(name),
+            _ => {}
+        }
+    }
+
     fn has(self, placeholder: &str) -> bool {
         placeholder == "@_" && self.array || placeholder == "%_" && self.hash
     }
@@ -189,6 +208,12 @@ impl<'ast> Visit<'ast> for StrayFinder {
                 inner.hash = true;
                 self.nested(inner, |v| walk_stmt(v, stmt));
             }
+            // `with X -> %_` declares the variable ahead of its block's body.
+            Stmt::VarDecl { name, .. } if matches!(name.as_str(), "@_" | "%_") => {
+                walk_stmt(self, stmt);
+                self.declared.array |= name == "@_";
+                self.declared.hash |= name == "%_";
+            }
             _ if is_scope_declaration(stmt) => {
                 self.nested(self.declared, |v| walk_stmt(v, stmt));
             }
@@ -230,10 +255,17 @@ impl StrayFinder {
             return;
         }
         super::scope_scan::walk_control_header(self, stmt);
-        if let Some(body) = pointy_control_body(stmt) {
-            self.found = self.pointy(body);
+        let mut inner = self.declared;
+        let pointy = pointy_control_body(stmt);
+        if pointy.is_some() {
+            inner.add_control_params(stmt);
         }
-        self.nested(self.declared, |v| walk_stmt(v, stmt));
+        self.nested(inner, |v| {
+            if let Some(body) = pointy {
+                v.found = v.pointy(body);
+            }
+            walk_stmt(v, stmt);
+        });
     }
 }
 
@@ -331,6 +363,10 @@ mod tests {
         assert_eq!(stray("sub f { my $n = @_; -> { @_[0] } }"), None);
         assert_eq!(stray("sub f { my $n = @_; sub g { -> $x { @_ } } }"), None);
         assert_eq!(stray("for 1 -> $x { @_ }"), pointy);
+        assert_eq!(stray("for [1], [2] -> @_ { @_.map(-> $x { @_ }) }"), None);
+        assert_eq!(stray("with [1] -> @_ { do { @_ } }"), None);
+        assert_eq!(stray("with {} -> %_ { do { %_ } }"), None);
+        assert_eq!(stray("if [1] -> @_ { @_ }; -> { @_ }"), pointy);
     }
 
     #[test]

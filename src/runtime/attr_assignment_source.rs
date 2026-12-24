@@ -255,6 +255,8 @@ impl Interpreter {
         let ValueView::Hash(map) = value.view() else {
             return Ok(value);
         };
+        // The key type's name is read where the class is declared (#23457).
+        let _package = owner.map(|class| self.enter_package_guarded_sym(class));
         let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
         let mut pairs = Vec::with_capacity(map.len());
         for (stored, held) in map.iter() {

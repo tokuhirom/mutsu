@@ -4,7 +4,7 @@ use super::vm_comparison_ops::{
     is_neg_inf, is_pos_inf, is_range_value, is_rationalish, range_cmp, range_cmp_parts,
     value_to_f64,
 };
-use super::vm_undefined_operands::refuse_mu_operand;
+use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
 use crate::value::SeqTaken;
 use std::sync::Arc;
@@ -171,6 +171,7 @@ impl Interpreter {
         self.eval_binary_with_junctions(left, right, |vm, l, r| {
             // `<=>` is numeric (unlike generic `cmp`): a bare numeric type object
             // operand throws X::Numeric::Uninitialized, matching rakudo.
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=>", &l, &r)?;
             crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&l)?;
             crate::vm::vm_comparison_ops::check_type_object_in_ordering_context(&r)?;

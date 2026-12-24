@@ -590,6 +590,8 @@ pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {
     let compact: String = pattern.chars().filter(|c| !c.is_whitespace()).collect();
     let inner = compact.strip_prefix("^<")?.strip_suffix(">$")?;
     if inner.is_empty()
+        // `<+:L +:N>` and `<-:L>` are character classes, not subrules (#23455).
+        || inner.starts_with(['+', '-'])
         || inner.contains('<')
         || inner.contains('>')
         || crate::qualified::is_qualified(crate::symbol::Symbol::intern(inner))

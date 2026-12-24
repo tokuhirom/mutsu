@@ -3587,7 +3587,9 @@ impl Interpreter {
             // candidate's: matching again on the interpreter path would run
             // the `where` a second time, and a CATCH around the call would
             // handle the error twice (#22964).
-            || match self.method_args_match(args, &proto.param_defs) {
+            || match self.with_candidate_scope(&proto, |this| {
+                this.method_args_match(args, &proto.param_defs)
+            }) {
                 Ok(matched) => matched,
                 Err(e) => {
                     *failed = Some(e);

@@ -242,6 +242,15 @@ impl Interpreter {
             } else {
                 method_value
             };
+            // `&f` of a `multi sub f` carries no body of its own.
+            let method_value = match method_value.view() {
+                ValueView::Sub(data)
+                    if crate::runtime::resolution_map_grep::sub_is_call_carrier(&data) =>
+                {
+                    carrier_forwarder(&data, method_value.clone())
+                }
+                _ => method_value,
+            };
             let ValueView::Sub(sub_data) = method_value.view() else {
                 return Ok(Value::NIL);
             };
@@ -350,6 +359,51 @@ impl Interpreter {
             // sufficient for eval-lives-ok tests.
             Ok(Value::NIL)
     }
+}
+
+/// A code object that calls `carrier`, one whose behaviour is not in its body
+/// (`sub_is_call_carrier`), with the arguments it receives: the body a method
+/// made of it runs.
+// Cost: O(1).
+fn carrier_forwarder(data: &crate::value::SubData, carrier: Value) -> Value {
+    let slip = |expr: Expr| Expr::Unary {
+        op: crate::token_kind::TokenKind::Pipe,
+        expr: Box::new(expr),
+        word: false,
+    };
+    let param_defs = vec![
+        ParamDef {
+            required: true,
+            ..ParamDef::blank("invocant".to_string())
+        },
+        ParamDef {
+            slurpy: true,
+            double_slurpy: true,
+            ..ParamDef::blank("@positionals".to_string())
+        },
+        ParamDef {
+            slurpy: true,
+            ..ParamDef::blank("%nameds".to_string())
+        },
+    ];
+    let params: Vec<String> = param_defs.iter().map(|pd| pd.name.clone()).collect();
+    let body = vec![Stmt::Expr(Expr::CallOn {
+        target: Box::new(Expr::Host(crate::ast::HostValue::new(carrier))),
+        args: vec![
+            Expr::Var("invocant".to_string()),
+            slip(Expr::ArrayVar("positionals".to_string())),
+            slip(Expr::HashVar("nameds".to_string())),
+        ],
+    })];
+    Value::make_sub(
+        data.package,
+        data.name,
+        params,
+        param_defs,
+        body,
+        false,
+        Env::new(),
+    )
 }
 
 impl crate::runtime::type_state::TypeState {

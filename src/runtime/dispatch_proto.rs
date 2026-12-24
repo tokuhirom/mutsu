@@ -214,7 +214,10 @@ impl Interpreter {
         } else {
             (&def.param_defs, &def.params)
         };
-        let rw_bindings = match self.bind_function_args_values_with_argspec(
+        // Its `where` clauses and defaults read the scope that declares it
+        // (#23453).
+        let bound = self.with_candidate_scope(def, |this| {
+            this.bind_function_args_values_with_argspec(
             bind_defs,
             bind_params,
             args,
@@ -230,7 +233,9 @@ impl Interpreter {
                     })
                     && crate::ast::body_reads_args_hash(&def.body),
             ),
-        ) {
+            )
+        });
+        let rw_bindings = match bound {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.env = saved_env;
