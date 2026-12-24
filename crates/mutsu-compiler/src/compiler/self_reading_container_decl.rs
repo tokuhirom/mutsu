@@ -20,12 +20,8 @@
 //! such a declaration compiles as the declaration alone followed by that
 //! assignment: the closure reads the declared container as an upvalue and the
 //! store fills it in place. Only a plain declaration qualifies (no type,
-//! trait, `where`, `state`/`our`/dynamic, export or other mark), whose value is
-//! the same either way.
-//!
-//! `my @a := INIT` has the same problem and the same answer: the bind statement
-//! `@a := INIT` reaches the binding the closure captured (#23615). A type and
-//! `our` do not matter there, since the bind checks the one and keeps the other.
+//! trait, `where`, `:=`, `state`/`our`/dynamic, export or other mark), whose
+//! value is the same either way.
 
 use super::Compiler;
 use crate::ast::{AssignOp, Expr, HashSpelling, Stmt};
@@ -39,13 +35,13 @@ impl Compiler {
             marks,
             name,
             expr,
-            type_constraint,
+            type_constraint: None,
             is_state: false,
-            is_our,
+            is_our: false,
             is_dynamic: false,
             is_export: false,
             custom_traits,
-            has_initializer,
+            has_initializer: true,
             constant: None,
             bind: None,
             where_constraint: None,
@@ -55,10 +51,7 @@ impl Compiler {
         else {
             return None;
         };
-        // `my @a := INIT` / `our @a := INIT` (#23615).
-        let binds = marks.bound;
-        let plain_store = *has_initializer && type_constraint.is_none() && !is_our;
-        if !marks.init_sees_self || !custom_traits.is_empty() || !(binds || plain_store) {
+        if !marks.init_sees_self || !custom_traits.is_empty() {
             return None;
         }
         let mut plain = marks.clone();
@@ -82,18 +75,13 @@ impl Compiler {
         } = &mut decl
         {
             marks.init_sees_self = false;
-            marks.bound = false;
             *has_initializer = false;
             *expr = empty;
         }
         let assign = Stmt::Assign {
             name: name.clone(),
             expr: expr.clone(),
-            op: if binds {
-                AssignOp::Bind
-            } else {
-                AssignOp::Assign
-            },
+            op: AssignOp::Assign,
             target_is_sigilless: false,
         };
         Some((decl, assign))

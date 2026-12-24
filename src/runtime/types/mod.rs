@@ -1337,15 +1337,7 @@ impl Interpreter {
         if let Some(sym) = Symbol::lookup(constraint)
             && let Some(ValueView::Package(name)) = self.env.get_sym(sym).map(Value::view)
         {
-            let name = name.resolve();
-            // A core type's spelling never names a lexical class here: the
-            // compiler resolved it where one shadows it, and this env may be a
-            // caller's (`coercion_target_storage`, #23595).
-            let callers_class = name.contains('\u{0}')
-                && crate::builtin_types::catalog::builtin_type_info(constraint).is_some();
-            if !callers_class {
-                return std::borrow::Cow::Owned(name);
-            }
+            return std::borrow::Cow::Owned(name.resolve());
         }
         // An IMPORTED short name (`use RoleCo;` binding `M` to `RoleCo::M`)
         // is a lexical of the importing compunit, and the module load restores
