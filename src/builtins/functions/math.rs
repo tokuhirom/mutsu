@@ -19,31 +19,6 @@ pub(crate) fn factorial_bigint(n: u64) -> std::sync::Arc<NumBigInt> {
     std::sync::Arc::new(result)
 }
 
-/// If the value represents an integer (even as Num, Rat, Str, or BigInt), return as BigInt.
-pub(crate) fn generic_range_as_bigint(v: &Value) -> Option<NumBigInt> {
-    match v.view() {
-        ValueView::Int(i) => Some(NumBigInt::from(i)),
-        ValueView::BigInt(n) => Some((**n).clone()),
-        ValueView::Num(f) => {
-            if f.is_finite() && f == f.trunc() && f.abs() < i64::MAX as f64 {
-                Some(NumBigInt::from(f as i64))
-            } else {
-                None
-            }
-        }
-        ValueView::Rat(n, d) => {
-            if d != 0 && n % d == 0 {
-                Some(NumBigInt::from(n / d))
-            } else {
-                None
-            }
-        }
-        ValueView::Str(s) => s.trim().parse::<i64>().ok().map(NumBigInt::from),
-        ValueView::Bool(b) => Some(NumBigInt::from(if b { 1 } else { 0 })),
-        _ => None,
-    }
-}
-
 /// Check if a value is a named pair relevant to min/max/minmax dispatch
 /// (i.e. :by, :k, :v, :kv, :p) -- these need interpreter handling.
 pub(crate) fn is_extrema_named_pair(v: &Value) -> bool {

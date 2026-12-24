@@ -53,6 +53,11 @@ pub(super) fn generic_range_to_list(
     };
     // String ranges: expand as character sequences
     if let (ValueView::Str(a), ValueView::Str(b)) = (start.as_ref().view(), end.as_ref().view()) {
+        // Rakudo: nothing to iterate over when the start is `after` the end,
+        // and from an empty string to itself.
+        if a.as_str() > b.as_str() || b.is_empty() {
+            return Vec::new();
+        }
         if a.chars().count() == 1 && b.chars().count() == 1 {
             let s = a.chars().next().unwrap() as u32;
             let e = b.chars().next().unwrap() as u32;
@@ -79,11 +84,7 @@ pub(super) fn generic_range_to_list(
             // the positions form a mixed-radix counter with the rightmost
             // varying fastest. E.g. "r2".."t3" is {r,s,t} x {2,3} =
             // (r2 r3 s2 s3 t2 t3), NOT the string-succ sequence
-            // (r2 r3 r4 ... t3). A range whose start sorts after its end is
-            // empty (e.g. "ba".."ab").
-            if a.as_str() > b.as_str() {
-                return Vec::new();
-            }
+            // (r2 r3 r4 ... t3).
             let axes: Vec<Vec<char>> = a
                 .chars()
                 .zip(b.chars())
@@ -150,12 +151,12 @@ pub(super) fn generic_range_to_list(
                 && ap == bp
                 && asuf == bsuf
                 && let (Ok(mut n), Ok(e)) = (an.parse::<i128>(), bn.parse::<i128>())
+                // `"10".."9"`: the start sorts first but counts higher, so the
+                // plain succession below ends it after one element.
+                && n <= e
             {
                 if excl_start {
                     n += 1;
-                }
-                if n > e {
-                    return Vec::new();
                 }
                 let width = an.len().max(bn.len());
                 let pad = an.starts_with('0') || bn.starts_with('0');
