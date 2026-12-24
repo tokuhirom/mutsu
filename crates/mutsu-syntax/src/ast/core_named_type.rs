@@ -72,12 +72,16 @@ pub fn make_lexical(stmt: &mut Stmt) -> bool {
     true
 }
 
-/// `stmt` as [`make_lexical`] leaves it, or `None` when it stays as written.
+/// `stmt` as the lexical declaration the parser composes, or `None` when it
+/// stays as written. It carries no export tag, as an exported class is not
+/// composed at parse time; the unit's own declaration exports it.
 // Cost: O(n), n = size of the declaration when it is copied.
 pub fn lexical_copy(stmt: &Stmt) -> Option<Stmt> {
     takes_core_name(stmt).then(|| {
         let mut copy = stmt.clone();
-        make_lexical(&mut copy);
+        if let Stmt::ClassDecl { is_lexical, .. } | Stmt::RoleDecl { is_lexical, .. } = &mut copy {
+            *is_lexical = true;
+        }
         copy
     })
 }

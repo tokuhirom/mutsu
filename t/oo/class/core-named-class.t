@@ -4,7 +4,7 @@ use lib 't/lib';
 # A class or role declared under a core type's name is a type of its own: the
 # values of the core type are none of its instances (#23539).
 
-plan 40;
+plan 44;
 
 {
     class Range { method elems { 99 }; method who { 'mine' } }
@@ -62,6 +62,17 @@ plan 40;
     ok C ~~ Real, '... and matched';
     nok 1.5 ~~ Real, 'a core value does not do it';
     is 1.5 + 1, 2.5, '... and works';
+}
+# The same declarations at the unit's top level.
+class Seq { method who { 'mine too' } }
+class Child is Seq { }
+role Numeric { method who { 'mine as well' } }
+class Doer does Numeric { }
+{
+    is Child.new.who, 'mine too', 'a class at the top level: inherited';
+    is-deeply Child.^mro.map(*.^name).list, ('Child', 'Seq', 'Any', 'Mu'), '... from it alone';
+    is (1, 2).Seq.^name, 'Seq', '... and the core class is still there';
+    is Doer.new.who, 'mine as well', 'a role at the top level: composed';
 }
 {
     use CoreNamed::Types;
