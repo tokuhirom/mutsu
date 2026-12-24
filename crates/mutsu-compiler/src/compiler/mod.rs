@@ -1191,6 +1191,7 @@ mod bind_local_scalar;
 mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
+mod method_sub_forms;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
