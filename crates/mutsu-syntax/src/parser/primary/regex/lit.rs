@@ -239,7 +239,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // `:` is never a delimiter — it starts an adverb (`rx :foo:` is an error).
         // `(` is only a delimiter after whitespace (`rx:i(a)` is call-like syntax).
         let is_delim = !open_ch.is_alphanumeric()
-            && open_ch != '_'
+            && (open_ch != '_' || had_ws)
             && open_ch != ':'
             && !open_ch.is_whitespace()
             && (open_ch != '(' || had_ws)
@@ -249,11 +249,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             && (had_ws || !delim_is_identifier_continuation(spec));
         // Don't treat `rx.method` as a regex with a `.` delimiter when the `.`
         // is followed by an identifier (a method call on a bare `rx`).
-        let looks_like_method = !had_ws
-            && open_ch == '.'
-            && spec.len() > 2
-            && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+        let looks_like_method =
+            !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
         if !is_delim || looks_like_method {
             return Err(PError::expected("regex delimiter"));
         }
@@ -408,18 +405,15 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // way `Pkg::sub()` must fall through to identifier/call parsing
             // instead of misparsing as `ss` with `:` delimiters (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
                 && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
@@ -510,7 +504,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` above (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
@@ -519,11 +513,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (had_ws || !delim_is_identifier_continuation(spec));
             // Don't treat s.identifier as substitution when the identifier is 2+ chars
             // (likely a method call on bare 's'). Single-char like s.a.b. is still valid regex.
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
@@ -660,18 +651,15 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` above (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
                 && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
@@ -890,7 +878,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` in this file (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
@@ -1687,4 +1675,16 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             sugar: true,
         },
     ))
+}
+
+/// Whether a method name of two characters or more starts `input`: after a
+/// `.` it reads as a call on a bare `s`, where one character is a pattern
+/// (`s.a.b.`).
+// Cost: O(1).
+fn starts_method_name(input: &str) -> bool {
+    let mut chars = input.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }

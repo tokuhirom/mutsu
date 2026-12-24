@@ -66,6 +66,25 @@ pub(super) fn view_node(
     })
 }
 
+/// `-> True where 1 { }`: the parser keeps the `Bool` as the literal and the
+/// constraint beside it; rakudo's tree has a parameter whose type is named
+/// `True`. `None` for any other literal parameter.
+// Cost: O(n), n = size of the parameter.
+pub(super) fn constrained_bool(pd: &ParamDef) -> Option<ParamDef> {
+    let literal = pd.literal_value.as_ref()?;
+    let crate::ast::LitView::Bool(value) = literal.view() else {
+        return None;
+    };
+    Some(ParamDef {
+        name: crate::ast::TYPE_ONLY_PARAM.to_string(),
+        target: crate::ast::ParamTarget::TypeOnly,
+        type_constraint: Some(if value { "True" } else { "False" }.to_string()),
+        literal_value: None,
+        required: true,
+        ..pd.clone()
+    })
+}
+
 /// `sub f(Inf)` / `sub f(NaN)`: the parser reads the literal as a type-only
 /// parameter of type `Inf` / `NaN` (which dispatch treats as the value);
 /// rakudo's tree has a `Num` parameter with that value.

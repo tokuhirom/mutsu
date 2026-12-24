@@ -283,7 +283,11 @@ fn my_decl_hoisting<'a>(
 
     // Try keyword dispatch (typed routines, multi, sub, method, class, etc.)
     if let Some(result) = try_keyword_dispatch(rest, is_state, is_our, apply_modifier)? {
-        return with_same_line_modifier(apply_modifier, result);
+        // After a `;` the declaration took (`my subset S of Int; if 1 { }`), a
+        // new statement starts.
+        let ended = crate::parser::primary::source_tail(rest, result.0)
+            .is_some_and(|tail| tail.before().trim_end().ends_with(';'));
+        return with_same_line_modifier(apply_modifier && !ended, result);
     }
 
     // Sigilless variable: my \name = expr / my \name := expr / my \name ::= expr

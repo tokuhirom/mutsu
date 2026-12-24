@@ -4414,6 +4414,9 @@ pub(super) fn parameter(
         return Ok(node);
     }
     if let Some(value) = &pd.literal_value {
+        if let Some(named) = super::literal_parameter::constrained_bool(pd) {
+            return parameter(names, &named, type_setting);
+        }
         return super::literal_parameter::view_node(names, pd, &Item::from(value.clone()));
     }
     if let Some(node) = super::literal_parameter::named_value_view(names, pd, type_setting) {
@@ -5220,6 +5223,20 @@ pub fn view_literal(
 /// `<word>` -> `QuotedString(processors => <words val>, segments => (word,))`.
 pub fn word_quote(word: &str) -> RakuAstNode {
     word_quote_with(false, true, word)
+}
+
+/// `q:v//`: the empty string under the `val` processor alone.
+// Cost: O(1).
+pub fn empty_val_quote() -> RakuAstNode {
+    let mut node = quoted_string(Item::str(String::new()));
+    node.fields.insert(
+        0,
+        RakuAstField {
+            name: Some("processors"),
+            value: RakuAstFieldValue::List(vec![Item::str("val".to_string())]),
+        },
+    );
+    node
 }
 
 /// A word quote over `word` with the `words` / `quotewords` processor, then

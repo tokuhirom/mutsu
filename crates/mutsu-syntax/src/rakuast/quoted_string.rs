@@ -203,6 +203,14 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
 // Cost: O(n), n = segments and their expression sizes.
 fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let segments = list_field(node, "segments")?;
+    // `q:v/3/`: the string through `val`, without splitting it into words.
+    if node.fields.iter().any(|f| f.name == Some("processors"))
+        && matches!(list_field(node, "processors")?, [only] if only.as_str() == Some("val"))
+    {
+        let mut plain = node.clone();
+        plain.fields.retain(|f| f.name != Some("processors"));
+        return Ok(super::quoted_word_val(lower_expr(names, &plain)?));
+    }
     if let Some(val) = interpolating_words(node, segments)? {
         return super::word_quote::lower(names, node, val);
     }

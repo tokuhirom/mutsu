@@ -5,8 +5,8 @@
 
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::view::{
-    leaf_field, name_from_identifier, node_field, quoted_string, regex_declaration_with_body,
-    regex_node, signature, simple_type_node, unsupported, word_quote,
+    empty_val_quote, leaf_field, name_from_identifier, node_field, quoted_string,
+    regex_declaration_with_body, regex_node, signature, simple_type_node, unsupported, word_quote,
 };
 use crate::rakuast::{Item, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::regex_tree::RegexTree;
@@ -94,6 +94,7 @@ fn view_value(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure>
             class: RakuAstClass::VersionLiteral,
             fields: vec![leaf_field(None, Item::from_value(v))],
         }),
+        ValueView::Mixin(..) if is_empty_allomorph(v) => Ok(empty_val_quote()),
         ValueView::Mixin(..) => match allomorph_word(v) {
             Some(word) => Ok(word_quote(word)),
             None => Err(unsupported("mixin literal")),
@@ -263,4 +264,17 @@ fn uni_node(uni: &crate::value::UniData) -> Result<RakuAstNode, ParseFailure> {
         },
     );
     Ok(quoted)
+}
+
+/// Whether `v` is the `IntStr` of the empty string, which only a `:v` quote
+/// (`q:v//`) writes: `<>` is an empty list.
+// Cost: O(1).
+fn is_empty_allomorph(v: &Value) -> bool {
+    let ValueView::Mixin(inner, overrides) = v.view() else {
+        return false;
+    };
+    let overrides = overrides.overrides();
+    matches!(inner.view(), ValueView::Int(0))
+        && overrides.len() == 1
+        && overrides.get("Str").and_then(|text| text.as_str()) == Some("")
 }

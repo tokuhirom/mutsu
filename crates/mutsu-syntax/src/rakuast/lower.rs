@@ -2770,16 +2770,26 @@ fn lower_parameter(
         }
     }
     if def.is_type_only()
-        && def.where_constraint.is_none()
+        && (def.where_constraint.is_none() || owner.class == RakuAstClass::PointyBlock)
         && let Some(value) = match def.type_constraint.as_deref() {
             Some("True") => Some(true),
             Some("False") => Some(false),
             _ => None,
         }
     {
-        let literal = crate::ast::ParamDef::bool_literal(value);
-        def.type_constraint = literal.type_constraint;
-        def.where_constraint = literal.where_constraint;
+        if def.where_constraint.is_some() {
+            // `-> True where 1 { }`: the value beside its constraint.
+            def.name = super::literal_parameter::NAME.to_string();
+            def.target = ParamTarget::Literal;
+            def.type_constraint = None;
+            def.literal_value = Some(crate::ast::Literal::truth(value));
+            def.required = false;
+            def.block_param = true;
+        } else {
+            let literal = crate::ast::ParamDef::bool_literal(value);
+            def.type_constraint = literal.type_constraint;
+            def.where_constraint = literal.where_constraint;
+        }
     }
     match param_names {
         Some(names) => super::named_param::wrap_aliases(def, &names, parameter),

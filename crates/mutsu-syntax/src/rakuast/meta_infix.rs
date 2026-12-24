@@ -191,6 +191,19 @@ fn wrapped(class: RakuAstClass, inner: RakuAstNode) -> RakuAstNode {
     }
 }
 
+/// The `Assignment.new(:item)` under a metaoperator over `=`.
+// Cost: O(1).
+fn item_assignment() -> RakuAstNode {
+    RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::Assignment,
+        fields: vec![RakuAstField {
+            name: None,
+            value: RakuAstFieldValue::Adverb("item"),
+        }],
+    }
+}
+
 /// The infix node of the `op` of `XR-=`, an assignment under one or more `R`s:
 /// `MetaInfix::Reverse(MetaInfix::Assign(Infix("-")))`, or over an `Assignment`
 /// for `XR=`. `None` for any other `op`.
@@ -202,14 +215,7 @@ fn reversed_assign_infix(op: &str) -> Option<RakuAstNode> {
         return None;
     }
     let mut infix = if assign == "=" {
-        RakuAstNode {
-            origin: Default::default(),
-            class: RakuAstClass::Assignment,
-            fields: vec![RakuAstField {
-                name: None,
-                value: RakuAstFieldValue::Adverb("item"),
-            }],
-        }
+        item_assignment()
     } else {
         wrapped(
             RakuAstClass::MetaInfixAssign,
@@ -276,7 +282,10 @@ pub(super) fn view_node(
     let reversed_assign = matches!(meta, "X" | "Z")
         .then(|| reversed_assign_infix(op))
         .flatten();
+    // `RX=` / `RZ=`: `R` over the list assignment, not an assignment itself.
+    let reversed_list = meta == "R" && matches!(op, "X=" | "Z=");
     if reversed_assign.is_none()
+        && !reversed_list
         && let Some(base) = assign_base(op)
     {
         return view_assign(names, meta, base, left, right, whole);
@@ -289,6 +298,9 @@ pub(super) fn view_node(
             return Err(unsupported_expr(&format!("{whole:?}")));
         }
         plain_infix(meta)
+    } else if reversed_list {
+        let list = meta_class(&op[..1]).ok_or_else(|| unsupported_expr(&format!("{whole:?}")))?;
+        wrapped(class, wrapped(list, item_assignment()))
     } else {
         RakuAstNode {
             origin: Default::default(),
@@ -297,6 +309,7 @@ pub(super) fn view_node(
         }
     };
     let list = matches!(meta, "X" | "Z")
+        || reversed_list
         || (meta == "R" && (is_list_assoc(op) || nested_meta(op).is_some_and(|(m, _)| m != "!")));
     if !list {
         return Ok(RakuAstNode {

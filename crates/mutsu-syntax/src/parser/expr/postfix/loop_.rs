@@ -2833,7 +2833,9 @@ fn postfix_expr_loop_from<'a>(
 
             // Check for ».method / >>.method and modifier forms like ».?method, ».+method, »!Type::meth.
             let had_dot = after_hyper.starts_with('.');
-            let r = after_hyper.strip_prefix('.').unwrap_or(after_hyper);
+            let r = after_hyper
+                .strip_prefix('.')
+                .map_or(after_hyper, consume_unspace);
             // `».^meth` / `>>.^meth` does NOT distribute: `».` hypers ordinary
             // method calls, and rakudo applies the metamethod to the CONTAINER
             // (`my @a = Int, Str; @a>>.^name` is `"Array"`, not
