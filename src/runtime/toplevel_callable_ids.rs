@@ -240,4 +240,19 @@ mod tests {
         assert!(i.module.module_toplevel.callable_ids.contains_key(&top));
         assert!(i.registration_callable_id(top).is_some());
     }
+
+    /// A module's routine registered late, from whatever frame looked it up
+    /// first, keeps one clone id, so its `state` outlives that frame (#23548).
+    #[test]
+    fn a_replayed_registration_records_one_id_off_the_env() {
+        let mut i = Interpreter::new();
+        let key = MetaNs::CallableId.key_pair_for_strs("Late", "routine");
+        i.module.registration_materializing = 1;
+        i.note_registration_callable_id("Late", "routine");
+        assert!(!i.env.contains_key_sym(key), "no marker in the frame env");
+        let first = i.registration_callable_id(key);
+        assert!(first.is_some());
+        i.note_registration_callable_id("Late", "routine");
+        assert_eq!(i.registration_callable_id(key), first);
+    }
 }
