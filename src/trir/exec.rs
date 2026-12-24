@@ -284,6 +284,10 @@ impl Interpreter {
                     let v = self.ipop();
                     self.trir.os.push(Value::int(v));
                 }
+                TrOp::BoxB => {
+                    let v = self.ipop();
+                    self.trir.os.push(Value::truth(v != 0));
+                }
                 TrOp::BoxN => {
                     let v = f(self.ipop());
                     self.trir.os.push(Value::num(v));
