@@ -18,7 +18,7 @@ it. An agent that alternates tests and runs of the binary pays this every time.
 
 With `regex = { default-features = false, features = [<the library's seven>] }` in the three
 manifests that name it, the same command takes **0.3 s**, and so does the next
-`cargo test --no-run`. The test suite has not been run with this change yet.
+`cargo test --no-run`. The Rust tests of the packages CI covers pass with it.
 
 A one-line edit in the evaluator costs 45 s. Type checking is about 2 s of that; the rest is code
 generation, debug info and linking. A cold build spends 84 s in code generation with full debug
@@ -69,13 +69,19 @@ days when CI time hurts.
    `opt-level` or more codegen units is measured as build plus suites. It is adopted if the sum
    falls by more than a minute and no test hits its time limit. The published binaries keep today's
    profile, and the release gate tests with that one.
-2. The `EVAL` ratchet runs on a pull request only when the parser, the RakuAST layer, the compiler
-   or its list changed. The runs on `main` and the release gate always run it. This saves 3.4
-   minutes on the other pull requests.
+2. The `EVAL` ratchet runs in full on a pull request only when the parser, the RakuAST layer, the
+   compiler or the ratchet's own scripts changed. Every other pull request runs it on the `t/`
+   files it adds, changes or lists, which takes seconds. Nearly every bug fix adds such a file, and
+   a new file that fails this way must fail on its own pull request. The runs on `main` and the
+   release gate always run the whole list. This saves about 3.4 minutes on the other pull requests.
 
-**D5. Fewer superseded runs.** `cancel-in-progress` is already on for pull requests, so what is left
-is not to push early. The ticket workflow will say: push when the local gate has passed, collect
-review fixes into one push, and do not merge `main` into a branch only to be up to date.
+**D5. Fewer runs.** `cancel-in-progress` is already on for pull requests, so what is left is how
+often a branch is pushed and how many branches there are. The ticket workflow will say:
+
+- small fixes go together, a few to a pull request, when they touch the same area or are each a few
+  lines. Many small pull requests at once were the main cause of the full hour above;
+- push when the local gate has passed, and collect review fixes into one push;
+- do not merge `main` into a branch only to be up to date.
 
 **D6. Load is reported.** A script prints, for recent runs, the wait for a runner by hour, the
 runner minutes per run and the share spent on cancelled runs. A later proposal to split jobs starts
@@ -86,9 +92,10 @@ from a week of it.
 - Alternating `cargo test` and `cargo build` stops costing three minutes.
 - Item 2 of D4 takes about 8% off a pull request that does not touch the front end; on a full day
   that is room for two or three more runs an hour. The gain of item 1 is unknown until measured.
-- A regression of the `EVAL` ratchet caused from outside the front end is found on `main` after the
-  merge, as `debug-tap` failures are since ADR-11581.
-- `.github/` changes are CODEOWNERS paths, so D4 waits for the maintainer.
+- A change outside the front end that breaks the `EVAL` form of an *existing* file is found on
+  `main` after the merge, as `debug-tap` failures are since ADR-11581.
+- D4 changes `.github/` and D5 the skills, both CODEOWNERS paths, so they wait for the maintainer.
+  D1 and D2 touch neither and go ahead as an ordinary pull request.
 
 ## Alternatives considered
 
