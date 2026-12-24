@@ -133,12 +133,9 @@ check-name-scans:
 	scripts/check-name-scans.sh --self-test
 	scripts/check-name-scans.sh
 
-# Ratchet on the fixed frame names (ADR-14843, #14843): `self`, `?CLASS` and
-# `?ROLE` live in the frame record, never in an `Env` key. Per-file reference
-# counts live in scripts/frame-fixtures.d/ (one file per source file) and may go
-# down, never up; a drop needs no edit there. Prune the files after removing
-# references:
-#   scripts/check-frame-fixtures.py --update
+# Ban on `Env` access under a fixed frame name (ADR-14843, #14843): `self`,
+# `?CLASS` and `?ROLE` live in the frame record, never in an `Env` key. An
+# access that is right carries its reason in a comment (see the script).
 check-frame-fixtures:
 	python3 scripts/check-frame-fixtures.py --self-test
 	python3 scripts/check-frame-fixtures.py
