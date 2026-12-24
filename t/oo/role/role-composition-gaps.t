@@ -32,14 +32,14 @@ plan 39;
 # Core roles report ParametricRoleGroupHOW, not ClassHOW.
 # ---------------------------------------------------------------------------
 {
-    is Positional.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+    is Positional.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
         'Positional is a role';
-    is Blob.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+    is Blob.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
         'Blob is a role';
-    is Sequence.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+    is Sequence.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
         'Sequence is a role';
     is PositionalBindFailover.HOW.^name,
-        'Perl6::Metamodel::ParametricRoleGroupHOW',
+        'Metamodel::ParametricRoleGroupHOW',
         'PositionalBindFailover is a role';
 }
 

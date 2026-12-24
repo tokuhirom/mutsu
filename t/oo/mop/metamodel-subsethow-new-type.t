@@ -10,7 +10,7 @@ ok 4 ~~ Even, 'a value the refinement accepts matches the minted subset';
 nok 3 ~~ Even, 'a value it rejects does not';
 nok "x" ~~ Even, 'a value outside the refinee does not';
 is Even.^refinee.^name, 'Int', '.^refinee is the base type';
-is Even.HOW.^name, 'Perl6::Metamodel::SubsetHOW', 'the HOW is a SubsetHOW';
+is Even.HOW.^name, 'Metamodel::SubsetHOW', 'the HOW is a SubsetHOW';
 
 class P { has $.role }
 my \Adm = Metamodel::SubsetHOW.new_type(:name<Adm>, :refinee(P), :refinement(*.role eq "admin"));
@@ -19,7 +19,7 @@ nok P.new(role => "user") ~~ Adm, 'rejected by the refinement';
 
 role Extra { method all(\model, |c) { "all-called(" ~ model.^refinee.^name ~ ")" } }
 my \Mixed = (Metamodel::SubsetHOW but Extra).new_type(:name<Mixed>, :refinee(P), :refinement(*.role eq "admin"));
-is Mixed.HOW.^name, 'Perl6::Metamodel::SubsetHOW+{Extra}', 'the mixin is part of the HOW';
+is Mixed.HOW.^name, 'Metamodel::SubsetHOW+{Extra}', 'the mixin is part of the HOW';
 is Mixed.^all, 'all-called(P)', 'a role method answers ^method on the minted type';
 is Mixed.^refinee.^name, 'P', 'native metamethods still answer';
 ok P.new(role => "admin") ~~ Mixed, 'the mixed-in subset still matches';

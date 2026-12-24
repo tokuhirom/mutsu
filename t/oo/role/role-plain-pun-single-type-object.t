@@ -16,7 +16,7 @@ ok Q.^pun.new.WHAT === Q.^pun, 'the pun constructs its own instances';
 is Q.m.WHICH, Q.^pun.WHICH, 'one WHICH for the pun';
 is Q.^pun.^name, 'Q', 'the pun is named after the role';
 is Q.new.^name, 'Q', 'so is its instance';
-is Q.^pun.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'the pun is a class';
+is Q.^pun.HOW.^name, 'Metamodel::ClassHOW', 'the pun is a class';
 ok Q.new ~~ Q, 'an instance of the pun does the role';
 is Q.new(x => 5).x, 5, 'attributes initialize through the pun';
 is Q.new.raku, 'Q.new(x => 1)', '.raku spells the role';

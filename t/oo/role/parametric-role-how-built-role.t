@@ -10,7 +10,7 @@ use Test;
 plan 10;
 
 my $r := Metamodel::ParametricRoleHOW.new_type(name => 'MopBuilt');
-is $r.HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW', 'the type reports the role metaclass';
+is $r.HOW.^name, 'Metamodel::ParametricRoleHOW', 'the type reports the role metaclass';
 $r.^add_method('hi', method () { 'hi from ' ~ self.^name.split('+')[0] });
 my @body-args;
 $r.^set_body_block(-> |c { @body-args.push: c.list[0] });

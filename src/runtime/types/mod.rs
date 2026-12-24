@@ -28,6 +28,7 @@ mod native_backed_class;
 mod nominal_sym;
 mod object_hash_key;
 mod omitted_optional;
+mod package_type_behind_lexical;
 mod param_exprs;
 mod readonly_capture;
 mod role_candidate;
@@ -1250,6 +1251,9 @@ impl Interpreter {
             && self.has_type_direct(own)
         {
             return own.to_string();
+        }
+        if let Some(own) = self.package_type_behind_lexical(base) {
+            return own.resolve();
         }
         if let Some((target, _source)) = parse_coercion_type(base) {
             return self.nominal_type_object_name_for_constraint(target);

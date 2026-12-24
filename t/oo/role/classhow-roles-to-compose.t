@@ -6,7 +6,7 @@ plan 3;
 # `type.^roles_to_compose` to warn about a name collision with a role queued
 # for (native) composition. `roles_to_compose` was entirely unimplemented
 # ("No such method 'roles_to_compose' for invocant of type
-# 'Perl6::Metamodel::ClassHOW'"), a separate MOP gap from the compose-hook
+# 'Metamodel::ClassHOW'"), a separate MOP gap from the compose-hook
 # ordering bug #8845 is mainly about. Verified against `raku`: even a class
 # that DOES compose a role reports an empty `roles_to_compose` once
 # composition has finished (it lists roles still queued, not already-applied

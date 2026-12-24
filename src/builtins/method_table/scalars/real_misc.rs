@@ -175,6 +175,12 @@ fn approx(a: f64, b: f64) -> bool {
     max == 0.0 || (a - b).abs() / max <= 1e-15
 }
 
+/// The Int equal to the finite whole number `f`.
+// Cost: O(1) (O(d) past 64 bits, d = limbs).
+fn whole_number(f: f64) -> Value {
+    num_traits::FromPrimitive::from_f64(f).map_or_else(|| Value::num(f), Value::from_bigint)
+}
+
 /// `.narrow`: the simplest numeric type that holds the value.
 // Cost: O(1).
 fn narrow(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
@@ -192,7 +198,7 @@ fn narrow(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
         ValueView::Num(f) if f.is_finite() => {
             let rounded = f.round();
             if approx(f, rounded) {
-                Value::int(rounded as i64)
+                whole_number(rounded)
             } else {
                 Value::num(f)
             }
@@ -203,7 +209,7 @@ fn narrow(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
                 // Narrow to the real part, then try narrowing that to an Int.
                 let rounded = re.round();
                 if re.is_finite() && approx(re, rounded) {
-                    Value::int(rounded as i64)
+                    whole_number(rounded)
                 } else {
                     Value::num(re)
                 }

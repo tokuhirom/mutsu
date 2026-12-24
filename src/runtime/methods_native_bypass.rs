@@ -56,23 +56,23 @@ impl Interpreter {
     /// Check if a metamodel class name is a HOW type.
     pub(crate) fn is_metamodel_how(class_name: &Symbol) -> bool {
         let cn = class_name.resolve();
-        cn == "Perl6::Metamodel::ClassHOW"
-            || cn == "Perl6::Metamodel::GrammarHOW"
-            || cn == "Perl6::Metamodel::ModuleHOW"
-            || cn == "Perl6::Metamodel::PackageHOW"
-            || cn == "Perl6::Metamodel::SubsetHOW"
-            || cn == "Perl6::Metamodel::EnumHOW"
-            || cn == "Perl6::Metamodel::NativeHOW"
-            || cn == "Perl6::Metamodel::CurriedRoleHOW"
-            || cn == "Perl6::Metamodel::ParametricRoleGroupHOW"
+        cn == "Metamodel::ClassHOW"
+            || cn == "Metamodel::GrammarHOW"
+            || cn == "Metamodel::ModuleHOW"
+            || cn == "Metamodel::PackageHOW"
+            || cn == "Metamodel::SubsetHOW"
+            || cn == "Metamodel::EnumHOW"
+            || cn == "Metamodel::NativeHOW"
+            || cn == "Metamodel::CurriedRoleHOW"
+            || cn == "Metamodel::ParametricRoleGroupHOW"
             // One individual `role` declaration, as opposed to the same-named
             // group above (`types/role_candidate.rs`). Answers the same
             // introspection methods.
-            || cn == "Perl6::Metamodel::ParametricRoleHOW"
-            || cn == "Perl6::Metamodel::ConcreteRoleHOW"
-            || cn == "Perl6::Metamodel::CoercionHOW"
+            || cn == "Metamodel::ParametricRoleHOW"
+            || cn == "Metamodel::ConcreteRoleHOW"
+            || cn == "Metamodel::CoercionHOW"
             // A definiteness-constrained type object's metaclass (ADR-0069).
-            || cn == "Perl6::Metamodel::DefiniteHOW"
+            || cn == "Metamodel::DefiniteHOW"
     }
 
     /// Build the argument list for a HOW method called on a metaobject
@@ -89,9 +89,9 @@ impl Interpreter {
     ///   `Language/structures.rakudoc`). Rakudo's `Metamodel::MethodContainer`
     ///   methods read `self`'s own cached MRO and method table and ignore
     ///   `$obj`, so a HOW in that slot stands for the type its RECEIVER
-    ///   describes, not for the `Perl6::Metamodel::*HOW` class the argument
+    ///   describes, not for the `Metamodel::*HOW` class the argument
     ///   literally is. Without this, `$m.can($m, 'uc')` answered `()`,
-    ///   `$m.name($m)` answered `Perl6::Metamodel::ClassHOW` and `$m.mro($m)`
+    ///   `$m.name($m)` answered `Metamodel::ClassHOW` and `$m.mro($m)`
     ///   answered the metaclass's own MRO.
     ///
     /// Deliberately narrowed to a *metaobject* argument: an ordinary value

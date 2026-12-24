@@ -6174,7 +6174,7 @@ t/oo/mop/metamodel-private-methods.t
 t/oo/mop/metamodel-set-name.t
 t/oo/mop/metamodel-shortname-ver-auth.t
 t/oo/mop/metamodel-subsethow-new-type.t
-t/oo/mop/metamodel-type-objects-named-with-perl6-prefix.t
+t/oo/mop/metamodel-type-objects-names.t
 t/oo/mop/metamodel-uninstantiable-type-bless-and-create.t
 t/oo/mop/mop-add-method-keeps-name.t
 t/oo/mop/mop-can-method-identity.t

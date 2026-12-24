@@ -34,7 +34,8 @@ role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
         self.bless(:$numerator, :$denominator);
     }
     method nude { self.numerator, self.denominator }
-    method Bool { self.numerator != 0 }
+    multi method Bool(Rational:U:) { False }
+    multi method Bool(Rational:D:) { self.numerator != 0 }
     # The numeric surface every Rakudo `Rational` carries. Without it a punned
     # `Rational[Int,Int]` had a numerator and a denominator but no way to say
     # what number it *is*: `.Str` fell through to the type-object rendering
@@ -138,7 +139,7 @@ role GLOBAL::Distribution::Locally does Distribution {
 /// source: `enums`, `pred`, `succ`, `pick`, `roll` and `CALL-ME` all reach
 /// `self.^enum_values`, which a `ClassHOW` does not have, so in Rakudo they die
 /// ("No such method 'enum_values' for invocant of type
-/// 'Perl6::Metamodel::ClassHOW'") and faking them here would be a divergence,
+/// 'Metamodel::ClassHOW'") and faking them here would be a divergence,
 /// not a feature. `.Str` is likewise absent deliberately: Rakudo's composing
 /// class falls back to `Mu.Str` (`Tern<4665716083224>`), even though a real
 /// enum value stringifies to its key.

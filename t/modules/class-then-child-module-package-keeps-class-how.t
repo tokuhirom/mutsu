@@ -8,8 +8,8 @@ use PkcParent;
 
 plan 5;
 
-is PkcParent.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'the parent keeps ClassHOW';
+is PkcParent.HOW.^name, 'Metamodel::ClassHOW', 'the parent keeps ClassHOW';
 is PkcParent.new.value, 42, 'and instantiates as a class';
-is PkcParent.new.how-name, 'Perl6::Metamodel::ClassHOW', 'also from inside its own method';
+is PkcParent.new.how-name, 'Metamodel::ClassHOW', 'also from inside its own method';
 ok PkcParent::Child.new.defined, 'the child module class is still reachable';
 ok PkcParent ~~ Mu && PkcParent.^can('new'), 'the parent has a constructor';

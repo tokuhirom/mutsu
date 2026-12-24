@@ -10,7 +10,7 @@ is module { our $o = 1 }.^name, '<anon|1>', 'anonymous module term renders <anon
 {
     my $m = module { our $p = 2 };
     is $m.WHO<$p>, 2, 'anonymous module term: its `our` lives in its stash';
-    is $m.HOW.^name, 'Perl6::Metamodel::ModuleHOW', 'anonymous module term is a module';
+    is $m.HOW.^name, 'Metamodel::ModuleHOW', 'anonymous module term is a module';
 }
 
 is package { }.^name, '<anon>', 'anonymous package term renders <anon>';

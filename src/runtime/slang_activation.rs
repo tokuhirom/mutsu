@@ -72,18 +72,18 @@ pub(crate) enum SlangRoleKind {
 // Cost: O(1).
 fn lang_how_type(declarator: &str) -> Option<&'static str> {
     Some(match declarator {
-        "class" => "Perl6::Metamodel::ClassHOW",
-        "role" => "Perl6::Metamodel::ParametricRoleHOW",
-        "role-group" => "Perl6::Metamodel::ParametricRoleGroupHOW",
-        "package" => "Perl6::Metamodel::PackageHOW",
-        "module" => "Perl6::Metamodel::ModuleHOW",
-        "grammar" => "Perl6::Metamodel::GrammarHOW",
-        "native" => "Perl6::Metamodel::NativeHOW",
-        "subset" => "Perl6::Metamodel::SubsetHOW",
-        "enum" => "Perl6::Metamodel::EnumHOW",
-        "coercion" => "Perl6::Metamodel::CoercionHOW",
-        "definite" => "Perl6::Metamodel::DefiniteHOW",
-        "generic" => "Perl6::Metamodel::GenericHOW",
+        "class" => "Metamodel::ClassHOW",
+        "role" => "Metamodel::ParametricRoleHOW",
+        "role-group" => "Metamodel::ParametricRoleGroupHOW",
+        "package" => "Metamodel::PackageHOW",
+        "module" => "Metamodel::ModuleHOW",
+        "grammar" => "Metamodel::GrammarHOW",
+        "native" => "Metamodel::NativeHOW",
+        "subset" => "Metamodel::SubsetHOW",
+        "enum" => "Metamodel::EnumHOW",
+        "coercion" => "Metamodel::CoercionHOW",
+        "definite" => "Metamodel::DefiniteHOW",
+        "generic" => "Metamodel::GenericHOW",
         _ => return None,
     })
 }

@@ -9,7 +9,7 @@ plan 20;
 
 my $x = 42;
 is $x.WHAT.^name, 'Int', '.WHAT on an Int';
-is $x.HOW.^name, 'Perl6::Metamodel::ClassHOW', '.HOW on an Int';
+is $x.HOW.^name, 'Metamodel::ClassHOW', '.HOW on an Int';
 is $x.VAR.WHAT.^name, 'Scalar', '.VAR descriptor';
 is Int.^name, 'Int', '.^name on a type object';
 

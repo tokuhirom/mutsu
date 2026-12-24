@@ -71,7 +71,7 @@ fn default(target: &Value, _args: &[Value]) -> Answer {
     };
     Some(Ok(cell.default_value().unwrap_or_else(|| {
         let of = crate::value::lookup_container_constraint(&cell);
-        Value::package(Symbol::intern(of.as_deref().unwrap_or("Any")))
+        constraint_type_object(of.as_deref().unwrap_or("Any"))
     })))
 }
 
@@ -82,7 +82,15 @@ fn of(target: &Value, _args: &[Value]) -> Answer {
         return None;
     };
     let of = crate::value::lookup_container_constraint(&cell).unwrap_or_else(|| "Mu".to_string());
-    Some(Ok(Value::package(Symbol::intern(&of))))
+    Some(Ok(constraint_type_object(&of)))
+}
+
+/// The type object a scalar's recorded constraint names. A `CORE::` pin only
+/// keeps a check off a lexical type of the same spelling (#23111).
+// Cost: O(n), n = length of `constraint`.
+fn constraint_type_object(constraint: &str) -> Value {
+    let name = constraint.strip_prefix("CORE::").unwrap_or(constraint);
+    Value::package(Symbol::intern(name))
 }
 
 /// `Scalar.name`.

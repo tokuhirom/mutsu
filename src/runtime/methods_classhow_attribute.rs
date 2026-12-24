@@ -82,8 +82,31 @@ impl Interpreter {
     /// named by its full name too: the scope that maps the short spelling is
     /// the declaring module's, which the code that later checks a value
     /// against the attribute (a `.new` from another unit) does not see.
-    // Cost: O(1), a few env probes.
+    // Cost: O(n), n = length of `name`, plus a few env probes per type in it.
     pub(crate) fn lexical_type_storage_name(&self, name: String) -> String {
+        if let Some(own) = self.package_type_behind_lexical(&name) {
+            return own.resolve();
+        }
+        // The type arguments of `Array[P]` name types of this scope too.
+        if let Some(open) = name.find('[')
+            && name.ends_with(']')
+            && !name.contains(['(', '{', ':'])
+        {
+            let args: Vec<String> = name[open + 1..name.len() - 1]
+                .split_inclusive([',', '[', ']'])
+                .map(|piece| {
+                    let word = piece.trim_end_matches([',', '[', ']']);
+                    let suffix = &piece[word.len()..];
+                    let bare = word.trim_start();
+                    let lead = &word[..word.len() - bare.len()];
+                    if bare.is_empty() || suffix.starts_with('[') {
+                        return piece.to_string();
+                    }
+                    format!("{lead}{}{suffix}", self.lexical_type_storage_name(bare.to_string()))
+                })
+                .collect();
+            return format!("{}[{}]", &name[..open], args.concat());
+        }
         if let Some(bound) = self.env().get(&name)
             && let ValueView::Package(sym) = bound.view()
         {

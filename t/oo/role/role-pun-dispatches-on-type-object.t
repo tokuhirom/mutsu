@@ -73,7 +73,7 @@ is ComposedType.Bool, False,
     'a direct Bool call still sees the bare role type object';
 is ComposedType.is-something, True,
     'the composed method still sees the pun on a later call';
-is ComposedType.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+is ComposedType.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
     'calling the method leaves the role type object as a role';
 my $role = ComposedType;
 is $role.is-something, True,

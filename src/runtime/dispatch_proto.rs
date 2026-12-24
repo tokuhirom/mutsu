@@ -368,7 +368,7 @@ impl Interpreter {
         self.restore_env_preserving_existing(&restored_env, &def.params);
         self.lexicals.exit_readonly_frame(saved_readonly);
         match result {
-            Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap()),
+            Err(e) if e.is_value_exit() => Ok(e.return_value.unwrap()),
             other => other,
         }
     }

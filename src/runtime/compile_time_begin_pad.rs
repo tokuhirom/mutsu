@@ -304,7 +304,20 @@ impl Interpreter {
         }
     }
 
-
+    /// The container a `BEGIN` leaves for `name`, whose container `value` it
+    /// ran against, when the variable is a native scalar: a new one in its
+    /// static state. rakudo gives each `BEGIN` a frame of its own for a
+    /// native lexical and drops what was stored there (#23445). `None` for
+    /// any other variable.
+    // Cost: O(1).
+    pub(super) fn native_begin_start(&mut self, name: &str, value: &Value) -> Option<Value> {
+        let ValueView::ContainerRef(cell) = value.view() else {
+            return None;
+        };
+        let ty = crate::value::lookup_cell_constraint(&cell)?;
+        crate::native_types::is_core_native_type_name(&ty.ty)
+            .then(|| self.typed_begin_start(name, &ty.ty))
+    }
 }
 
 /// What a parameter declared with `type_constraint` holds at BEGIN time:

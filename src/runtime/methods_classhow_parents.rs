@@ -34,7 +34,7 @@ impl Interpreter {
                 _ => Value::array(subtrees),
             });
         }
-        let mro = self.classhow_mro_names(&args[0]);
+        let mro = self.classhow_mro_names_without_does_roles(&args[0]);
         let parents: Vec<Value> = if local {
             // `:local` returns the immediately-declared parent class(es), with
             // composed roles excluded. A user class carries its explicit parents
@@ -67,17 +67,17 @@ impl Interpreter {
                 .map(|p| Value::package(Symbol::intern(&p)))
                 .collect()
         } else if all {
-            // `:all` walks the full MRO but still excludes composed roles.
+            // `:all` is the whole MRO, which has no composed (`does`) role;
+            // a role taken as a parent (`is R`) is in it.
             mro.into_iter()
                 .skip(1)
-                .filter(|p| !self.types.parent_is_role(p))
                 .map(|p| Value::package(Symbol::intern(&p)))
                 .collect()
         } else {
-            // The default form stops at Cool/Any/Mu and drops composed roles.
+            // The default form is the MRO without Cool/Any/Mu.
             mro.into_iter()
                 .skip(1)
-                .filter(|p| p != "Any" && p != "Mu" && p != "Cool" && !self.types.parent_is_role(p))
+                .filter(|p| p != "Any" && p != "Mu" && p != "Cool")
                 .map(|p| Value::package(Symbol::intern(&p)))
                 .collect()
         };
