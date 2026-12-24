@@ -116,8 +116,8 @@ check-array-writes:
 	scripts/check-array-writes.sh
 
 # Ratchet on the panic-family (unwrap/expect/panic!/unreachable!/todo!/
-# unimplemented!) and #[allow( surface in src/ (issue #8186). Both counts may
-# go down, never up. Re-cut after a change that shifts either number:
+# unimplemented!) and #[allow( surface in src/ (issue #8186), counted per file.
+# A count may go down, never up. Re-cut after a fall or after moving code:
 #   scripts/check-panic-surface.py --update
 check-panic-surface:
 	python3 scripts/check-panic-surface.py --self-test
