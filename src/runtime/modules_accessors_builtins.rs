@@ -35,6 +35,7 @@ mod builtins_atomic_shared;
 mod builtins_celled_array;
 mod builtins_coerce;
 pub(crate) mod builtins_collection;
+mod builtins_val;
 mod builtins_collection_classify;
 mod builtins_collection_deepmap;
 mod builtins_collection_extrema;
