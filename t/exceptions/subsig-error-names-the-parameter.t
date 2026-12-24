@@ -3,7 +3,7 @@ use Test;
 # A value a sub-signature cannot take: the message names the routine and every
 # parameter on the way down, as Rakudo's does (#23638).
 
-plan 17;
+plan 18;
 
 sub message(&code) { try code(); $! ?? $!.message !! 'no error' }
 
@@ -64,3 +64,6 @@ for 'sub f(|($a, $b)) { }'  => '($a, $b)',
 lives-ok { EVAL 'sub f(| ($a, $b)) { $a + $b }; f(1, 2) == 3 or die' }, 'a space makes it a capture';
 
 is (-> \x ($a, $b) { "{x.raku} $a $b" })((1, 2)), '(1, 2) 1 2', 'a raw parameter of a pointy block unpacks';
+
+try EVAL 'sub g($a) { }' ~ "\n" ~ 'sub f($a, \@b, $c) { }';
+is $!.line, 2, 'the error of a marked sigil has its line';

@@ -4,7 +4,8 @@
 use crate::parser::parse_result::PError;
 
 /// Refuse `param`, which starts with `|` or `\`, when a sigil or a bracket
-/// follows the marker with no space between them.
+/// follows the marker with no space between them. The error is placed at the end
+/// of the parameter.
 // Cost: O(k), k = length of the refused parameter.
 pub(in crate::parser::stmt) fn refuse_marked_sigil(param: &str) -> Result<(), PError> {
     let Some(after) = param.strip_prefix(['|', '\\']) else {
@@ -24,9 +25,12 @@ pub(in crate::parser::stmt) fn refuse_marked_sigil(param: &str) -> Result<(), PE
         }
         _ => return Ok(()),
     };
-    Err(PError::comp_adhoc(format!(
+    let mut err = PError::comp_adhoc(format!(
         "Obsolete use of | or \\ with sigil on param {refused}"
-    )))
+    ));
+    // Rakudo points just behind the parameter.
+    err.remaining_len = Some(after.len() - refused.len());
+    Err(err)
 }
 
 /// The bracketed text `input` starts with, brackets included.
