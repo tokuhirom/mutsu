@@ -277,7 +277,14 @@ impl Interpreter {
         }
         dims.reverse();
         let target = self.stack.pop().unwrap_or(Value::NIL);
-        if !may_hold_slots(&target) {
+        // A 6.e hash slice over `*` (`%h{*;"b"}`) answers the values it found,
+        // not their containers.
+        let values_only = !is_positional
+            && !assoc_multislice(is_positional)
+            && dims
+                .iter()
+                .any(|dim| matches!(normalize_multidim_dim(dim).view(), ValueView::Whatever));
+        if values_only || !may_hold_slots(&target) {
             self.stack.push(target);
             self.stack.extend(dims);
             return self.exec_multi_dim_index_op(ndims as u32, is_positional);

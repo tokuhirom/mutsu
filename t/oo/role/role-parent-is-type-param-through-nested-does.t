@@ -8,11 +8,11 @@ plan 7;
 # bound HOW class and mints types whose HOW is an instance of it.
 my role P[::H] is H { has $.e is rw; method ANN { 7 } }
 my class C does P[Metamodel::ClassHOW] { }
-is C.^mro.map(*.^name).join(' '), 'C Perl6::Metamodel::ClassHOW Any Mu', 'direct composition';
+is C.^mro.map(*.^name).join(' '), 'C Metamodel::ClassHOW Any Mu', 'direct composition';
 
 my role Q[::H] does P[H] { method new_type(|c) is raw { callwith |c } }
 my class D does Q[Metamodel::ClassHOW] { }
-is D.^mro.map(*.^name).join(' '), 'D Perl6::Metamodel::ClassHOW Any Mu', 'composition through a role';
+is D.^mro.map(*.^name).join(' '), 'D Metamodel::ClassHOW Any Mu', 'composition through a role';
 my $u := D.new_type(:name<y>);
 is $u.HOW.^name, 'D', 'the minted type\'s HOW is an instance of the user class';
 is $u.HOW.ANN, 7, 'with the role\'s methods';

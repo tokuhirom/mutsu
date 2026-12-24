@@ -8,7 +8,7 @@ plan 11;
 # attribute). It was missing from mutsu's core role list, so the name decayed
 # to a bareword and the composition died with `Invalid typename 'Awaitable'`.
 is Awaitable.^name, 'Awaitable', 'Awaitable names itself';
-is Awaitable.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+is Awaitable.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
     'and it is a role, not a class';
 
 class Handler does Awaitable {

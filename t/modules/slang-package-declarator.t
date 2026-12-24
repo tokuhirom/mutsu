@@ -33,7 +33,7 @@ gadget Knob {
 }
 
 is Knob.^name, 'Knob', 'a role declared with a slang declarator has its own name';
-is Knob.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+is Knob.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
     "a declarator whose \$*PKGDECL is 'role' declares a role, not a class";
 
 class UsesKnob does Knob { }

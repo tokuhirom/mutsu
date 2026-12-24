@@ -347,6 +347,46 @@ fn value_to_i64(v: &Value) -> Option<i64> {
     }
 }
 
+/// The last step of `==`: whether two numbers (or numeric strings) that need
+/// no further coercion are equal. An integer or a rational compares exactly,
+/// anything else as a float.
+// Cost: O(d), d = digits of the bigger operand.
+pub(crate) fn numbers_equal(l: &Value, r: &Value) -> bool {
+    // NaN is unordered: NaN == anything is always False
+    if is_nan_value(l) || is_nan_value(r) {
+        return false;
+    }
+    if let (Some(a), Some(b)) = (runtime::to_big_rat_parts(l), runtime::to_big_rat_parts(r))
+        && (is_rationalish(l) || is_rationalish(r))
+    {
+        return runtime::big_rat_parts_equal(a, b);
+    }
+    // Handle Int/BigInt comparison with exact precision
+    match (l.view(), r.view()) {
+        (ValueView::BigInt(a), ValueView::Int(b)) | (ValueView::Int(b), ValueView::BigInt(a)) => {
+            return **a == num_bigint::BigInt::from(b);
+        }
+        (ValueView::BigInt(a), ValueView::BigInt(b)) => return *a == *b,
+        _ => {}
+    }
+    // Two numeric-looking Strs (`"1" == "1 "`, `"1.0" == "1"`) must
+    // compare their NUMERIC value, not their literal bytes — Raku's
+    // numeric-string coercion trims surrounding whitespace, so a
+    // trailing/leading space made two otherwise-equal numbers
+    // compare unequal under the `same_variant` raw-`l == r` shortcut
+    // below. A non-numeric Str never gets this far: it made the
+    // comparison a Failure in `num_eq_values`.
+    let both_numeric_strs = matches!(l.view(), ValueView::Str(_))
+        && matches!(r.view(), ValueView::Str(_))
+        && runtime::to_float_value(l).is_some()
+        && runtime::to_float_value(r).is_some();
+    if !l.same_variant(r) || l.is_nil() || both_numeric_strs {
+        runtime::to_float_value(l) == runtime::to_float_value(r)
+    } else {
+        l == r
+    }
+}
+
 impl Interpreter {
     /// The full `infix:<==>` semantics, shared so that calling the operator as
     /// a routine — `&infix:<==>($a, $b)`, which is exactly what the real
@@ -498,47 +538,7 @@ impl Interpreter {
             // A digit string compares at its exact value, not as an f64.
             let l = numeric_comparison_operand(&l)?.unwrap_or(l);
             let r = numeric_comparison_operand(&r)?.unwrap_or(r);
-            // NaN is unordered: NaN == anything is always False
-            if is_nan_value(&l) || is_nan_value(&r) {
-                return Ok(Value::FALSE);
-            }
-            if let (Some(a), Some(b)) =
-                (runtime::to_big_rat_parts(&l), runtime::to_big_rat_parts(&r))
-                && (is_rationalish(&l) || is_rationalish(&r))
-            {
-                Ok(Value::truth(runtime::big_rat_parts_equal(a, b)))
-            } else {
-                // Handle Int/BigInt comparison with exact precision
-                match (l.view(), r.view()) {
-                    (ValueView::BigInt(a), ValueView::Int(b))
-                    | (ValueView::Int(b), ValueView::BigInt(a)) => {
-                        return Ok(Value::truth(**a == num_bigint::BigInt::from(b)));
-                    }
-                    (ValueView::BigInt(a), ValueView::BigInt(b)) => {
-                        return Ok(Value::truth(*a == *b));
-                    }
-                    _ => {}
-                }
-                // Two numeric-looking Strs (`"1" == "1 "`, `"1.0" == "1"`) must
-                // compare their NUMERIC value, not their literal bytes — Raku's
-                // numeric-string coercion trims surrounding whitespace, so a
-                // trailing/leading space made two otherwise-equal numbers
-                // compare unequal under the `same_variant` raw-`l == r` shortcut
-                // below. A non-numeric Str never gets this far: it made the
-                // comparison a Failure above.
-                let both_numeric_strs = matches!(l.view(), ValueView::Str(_))
-                    && matches!(r.view(), ValueView::Str(_))
-                    && runtime::to_float_value(&l).is_some()
-                    && runtime::to_float_value(&r).is_some();
-                let needs_float = !l.same_variant(&r) || l.is_nil() || both_numeric_strs;
-                if needs_float {
-                    Ok(Value::truth(
-                        runtime::to_float_value(&l) == runtime::to_float_value(&r),
-                    ))
-                } else {
-                    Ok(Value::truth(l == r))
-                }
-            }
+            Ok(Value::truth(numbers_equal(&l, &r)))
         })
     }
 
@@ -880,8 +880,19 @@ impl Interpreter {
         // subjected to the tolerance test (`$*TOLERANCE = 0` would otherwise make
         // `0 < 0` false and wrongly reject every real comparison); only compare the
         // imaginary parts when at least one operand is genuinely Complex.
-        let im_ok = (li == 0.0 && ri == 0.0) || approx_f64(li, ri);
-        let result = approx_f64(lr, rr) && im_ok;
+        //
+        // Two numbers with the same real part are also approximately equal when
+        // both imaginary parts are negligible next to it, which is when `<=>`
+        // orders complex numbers as `Same`: `41 =~= 41+1e-14i`.
+        let zero = |re: f64, im: f64| re == 0.0 && im == 0.0;
+        let scale = if zero(lr, li) || zero(rr, ri) {
+            1.0
+        } else {
+            (lr.abs() + rr.abs()) / 2.0
+        };
+        let negligible = |im: f64| im.abs() <= tolerance * scale;
+        let result = (approx_f64(lr, rr) && ((li == 0.0 && ri == 0.0) || approx_f64(li, ri)))
+            || ((li != 0.0 || ri != 0.0) && lr == rr && negligible(li) && negligible(ri));
         Ok(Value::truth(result))
     }
 }

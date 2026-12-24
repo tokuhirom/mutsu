@@ -11,12 +11,12 @@ role Mn::Mb[::T = Any] {
 }
 
 my $mt = Mn::Mb.mt;
-is $mt.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', 'the name in a pun method is the group';
+is $mt.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', 'the name in a pun method is the group';
 is $mt.^name, 'Mn::Mb', 'its name';
 is $mt.^parameterize(Any).raku, 'Mn::Mb[Any]', '.^parameterize on it builds the curried role';
 is Mn::Mb.^parameterize(Any).raku, 'Mn::Mb[Any]', 'same from outside';
 is Mn::Mb.p, 'Mn::Mb[Any]', 'parameterize inside the body';
-is Mn::Mb[Int].mt.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', 'on a curried role too';
+is Mn::Mb[Int].mt.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', 'on a curried role too';
 
 # `Nil` given to a `has T $.value` of a parametric role resets it to the
 # type's default, like a plain typed attribute.

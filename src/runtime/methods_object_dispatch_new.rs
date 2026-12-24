@@ -1769,11 +1769,13 @@ impl Interpreter {
                     let storage = self.positional_subclass_storage(class_key, elems)?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
+                let mut payload_args = positional_ctor_args.clone();
+                self.int_payload_argument(&class_mro, &mut payload_args)?;
                 super::seed_native_subclass_payloads(
                     &mut attrs,
                     &class_mro,
                     &args,
-                    &positional_ctor_args,
+                    &payload_args,
                 );
                 self.seed_iteration_buffer_storage(class_key, &mut attrs, &class_mro);
                 self.seed_concurrency_payload(&mut attrs, &class_mro, &args);
@@ -2477,8 +2479,7 @@ impl Interpreter {
                     // `Metamodel::ClassHOW.new.new_type: :name(..)`); the
                     // metamethods resolve on it as on the type object.
                     // Cost: O(1).
-                    n if (n.starts_with("Metamodel::") || n.starts_with("Perl6::Metamodel::"))
-                        && n.ends_with("HOW") =>
+                    n if n.starts_with("Metamodel::") && n.ends_with("HOW") =>
                     {
                         Ok(Value::make_instance(name, HashMap::new()))
                     }

@@ -1794,6 +1794,9 @@ pub(crate) fn parametric_role_pun_name(
     } else {
         format!("{role_spelling}\u{0}{}", identity_suffix.join(","))
     };
+    for registered in [&role_spelling, &pun_name] {
+        crate::value::value_arg_role_display::note_value_arg_role(registered, base_name, type_args);
+    }
     (role_spelling, pun_name)
 }
 

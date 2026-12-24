@@ -70,10 +70,17 @@ impl Interpreter {
         // An instance or type object coerces through its `.Numeric` first.
         let coerced = if matches!(
             arg.view(),
-            ValueView::Instance { .. } | ValueView::Package(..)
+            ValueView::Instance { .. } | ValueView::Package(..) | ValueView::Str(_)
         ) {
-            self.call_method_with_values(arg.clone(), "Numeric", vec![])
-                ?
+            let number = self.call_method_with_values(arg.clone(), "Numeric", vec![])?;
+            if crate::value::failure_class::is_failure_value(&number) {
+                return Ok(number);
+            }
+            // `Cool` multiplies its number by `i`, which has no negative zero.
+            if let ValueView::Complex(r, i) = number.view() {
+                return Ok(Value::complex(r * 0.0 - i, r + i * 0.0));
+            }
+            number
         } else {
             arg.clone()
         };
@@ -87,7 +94,8 @@ impl Interpreter {
         let num_val = match n.view() {
             ValueView::Int(i) => i as f64,
             ValueView::Num(f) => f,
-            ValueView::Rat(n, d) => crate::value::rat_to_f64(n, d),
+            ValueView::Rat(n, d) | ValueView::FatRat(n, d) => crate::value::rat_to_f64(n, d),
+            ValueView::BigInt(_) | ValueView::BigRat(..) => n.to_f64(),
             _ => {
                 return Err(RuntimeError::new(
                     "Cannot coerce to Numeric for postfix:<i>".to_string(),

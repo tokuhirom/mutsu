@@ -302,6 +302,7 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
@@ -785,6 +786,10 @@ impl Interpreter {
                 let target = args[0].clone();
                 let method_args = args[1..].to_vec();
                 self.call_method_with_values(target, "indices", method_args)
+            }
+            "rotate" if args.len() == 2 => {
+                let by = args[1].clone();
+                self.call_method_with_values(args[0].clone(), "rotate", vec![by])
             }
             "rindex" => {
                 if args.is_empty() {

@@ -73,11 +73,8 @@ pub fn is_known_compound_type(name: &str) -> bool {
             // gobbling the block, because this list — consulted only to
             // settle that ambiguity — didn't know the name, even though `~~
             // Metamodel::ClassHOW` and `.HOW does Metamodel::ClassHOW` both
-            // already work at runtime. Bare `Metamodel::*` only: verified
-            // against rakudo that the `Perl6::Metamodel::*` spelling is NOT
-            // pre-declared for this check either (`when
-            // Perl6::Metamodel::ClassHOW { }` gobbles the block there too),
-            // so adding it here would diverge from the reference.
+            // already work at runtime. The `Perl6::Metamodel::*` names
+            // Rakudo reported up to 2026.11 were never terms.
             | "Metamodel::ClassHOW"
             | "Metamodel::GrammarHOW"
             | "Metamodel::ParametricRoleHOW"

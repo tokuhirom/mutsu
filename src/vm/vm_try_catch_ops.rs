@@ -455,7 +455,7 @@ impl Interpreter {
             }
             Err(e)
                 if e.return_value.is_some()
-                    && !e.is_succeed()
+                    && !e.is_any_succeed()
                     && !e.is_warn()
                     && !e.is_take()
                     && !e.is_emit() =>
@@ -472,6 +472,7 @@ impl Interpreter {
                     || e.is_next()
                     || e.is_redo()
                     || e.is_proceed()
+                    || e.is_succeed_call()
                     || e.is_warn()
                     || e.is_take()
                     || e.is_emit()

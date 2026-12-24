@@ -8,7 +8,7 @@
 //! `new`, and the three `...ish` methods combine a flag with its `...izable`
 //! twin. The instance has an opaque dispatch shape, so every call entry
 //! reaches these rows through the table; its class is
-//! `Perl6::Metamodel::Archetypes`, an alias of the shape.
+//! `Metamodel::Archetypes`, an alias of the shape.
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
@@ -18,7 +18,7 @@ use crate::value::{RuntimeError, Value, ValueView};
 type Answer = Option<Result<Value, RuntimeError>>;
 
 /// The class an archetypes instance reports (`.^name`).
-pub(crate) const CLASS: &str = "Perl6::Metamodel::Archetypes";
+pub(crate) const CLASS: &str = "Metamodel::Archetypes";
 
 /// The flags `new` takes, each an attribute of the instance.
 const FLAGS: [&str; 11] = [

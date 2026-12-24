@@ -1,7 +1,15 @@
 use super::*;
 
-pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = assign_or_and_expr(input, mode)?;
+/// The loose word-logical chain (`or`/`xor`/`orelse` over `and`/`andthen`/
+/// `notandthen`) around conditionals. The word-logicals are looser than `?? !!`,
+/// so each operand is a whole conditional: `a xor b ?? c !! d and e` is
+/// `a xor ((b ?? c !! d) and e)`. `operand` parses one.
+pub(super) fn word_logical_chain<'a>(
+    input: &'a str,
+    mode: ExprMode,
+    operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr> + Copy,
+) -> PResult<'a, Expr> {
+    let (mut rest, mut left) = word_and_chain(input, mode, operand)?;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -19,21 +27,13 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let sigil =
-                crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &left);
-            let (r, right) = crate::ast::left_sigil::inherit(r, sigil, || {
-                if mode == ExprMode::Full {
-                    assign_or_and_expr(r, mode).map_err(|err| {
-                        enrich_expected_error(
-                            err,
-                            "expected expression after 'or'/'xor'/'orelse'",
-                            r.len(),
-                        )
-                    })
-                } else {
-                    assign_or_and_expr(r, mode)
-                }
-            })?;
+            let (r, right) = word_logical_right(
+                r,
+                &left,
+                mode,
+                "expected expression after 'or'/'xor'/'orelse'",
+                |r| word_and_chain(r, mode, operand),
+            )?;
             left = crate::parser::expr::operators::negate_word_logical(
                 negated,
                 Expr::Binary {
@@ -49,52 +49,6 @@ pub fn or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         break;
     }
     Ok((rest, left))
-}
-
-/// Low-precedence OR/XOR chain for ternary condition parsing.
-/// This intentionally excludes assignment expressions so:
-/// `a = b ?? c !! d` parses as `a = (b ?? c !! d)`.
-pub fn or_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = and_expr_no_assign_mode(input, mode)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if mode == ExprMode::ListopArg {
-            break;
-        }
-        if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
-            parse_word_logical_op(r)
-        {
-            let form = crate::parser::expr::operators::sequential_form(r);
-            let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = and_expr_no_assign_mode(r, mode)?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
-            rest = r;
-            continue;
-        }
-        break;
-    }
-    Ok((rest, left))
-}
-
-/// Assignment expressions at the or/and level: $var = expr
-/// This sits between or/and and not in precedence.
-pub fn assign_or_and_expr(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    and_expr_mode(input, mode)
 }
 
 /// Continue parsing a statement-level word-logical chain, given an
@@ -105,7 +59,7 @@ pub fn assign_or_and_expr(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// parsers: after the RHS is parsed with `expression_no_word_logical` (which
 /// stops before the loose word-logicals), the trailing `... and ...` is parsed
 /// here with `seed` (typically a re-read of the just-assigned variable) as the
-/// left operand. The precedence mirrors `or_expr_mode` wrapping `and_expr_mode`
+/// left operand. The precedence mirrors [`word_logical_chain`]
 /// (`or`/`xor`/`orelse` looser than `and`/`andthen`/`notandthen`), but — because
 /// this runs at *statement* level, where the comma is looser than `=` yet the
 /// word-logicals are looser still — each operand absorbs a full comma list
@@ -195,63 +149,32 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
     Ok((rest, left))
 }
 
-/// Low-precedence: and / andthen / notandthen
-pub fn and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    // The list-infix operators (`Z`/`X`/meta/`...`/feed/`minmax`) sit just below
-    // the loose word-logicals, so their operand — everything down to the item
-    // level — is parsed here, tighter than `and`/`andthen`/`notandthen`.
-    let (mut rest, mut left) = list_infix_top(input, mode)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if mode == ExprMode::ListopArg {
-            break;
-        }
-        if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
-            parse_word_logical_op(r)
-        {
-            let form = crate::parser::expr::operators::sequential_form(r);
-            let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let sigil =
-                crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &left);
-            let (r, right) = crate::ast::left_sigil::inherit(r, sigil, || {
-                if mode == ExprMode::Full {
-                    list_infix_top(r, mode).map_err(|err| {
-                        enrich_expected_error(
-                            err,
-                            "expected expression after 'and'/'andthen'/'notandthen'",
-                            r.len(),
-                        )
-                    })
-                } else {
-                    list_infix_top(r, mode)
-                }
-            })?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
-            rest = r;
-            continue;
-        }
-        break;
+/// The right operand of a loose word-logical after `left`, whose sigil decides
+/// how a nested assignment reads (`$x.say andthen $x = 2`).
+// Cost: O(1) besides `parse`.
+fn word_logical_right<'a>(
+    input: &'a str,
+    left: &Expr,
+    mode: ExprMode,
+    expected: &'static str,
+    parse: impl FnOnce(&'a str) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
+    use crate::ast::left_sigil::{LeftSigil, after, inherit};
+    let parsed = inherit(input, after(LeftSigil::Unset, left), || parse(input));
+    if mode == ExprMode::Full {
+        parsed.map_err(|err| enrich_expected_error(err, expected, input.len()))
+    } else {
+        parsed
     }
-    Ok((rest, left))
 }
 
-pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = not_expr_mode(input, mode)?;
+/// The `and`/`andthen`/`notandthen` level of [`word_logical_chain`].
+fn word_and_chain<'a>(
+    input: &'a str,
+    mode: ExprMode,
+    operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
+    let (mut rest, mut left) = operand(input, mode)?;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -269,7 +192,13 @@ pub fn and_expr_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr>
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = not_expr_mode(r, mode)?;
+            let (r, right) = word_logical_right(
+                r,
+                &left,
+                mode,
+                "expected expression after 'and'/'andthen'/'notandthen'",
+                |r| operand(r, mode),
+            )?;
             left = crate::parser::expr::operators::negate_word_logical(
                 negated,
                 Expr::Binary {

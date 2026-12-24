@@ -231,6 +231,7 @@ impl Compiler {
                 };
                 let has_element_source = element_source.is_some();
                 let mut tagged_source = false;
+                let mut choice_topic = false;
                 if let Some((container, index, is_positional)) = element_source {
                     if let Expr::Index { target, .. } = topic {
                         self.compile_element_topic_root(target);
@@ -242,6 +243,14 @@ impl Compiler {
                         positional: is_positional,
                     });
                     self.fatalize_element_topic(topic);
+                } else if let Some(source) = self.symbolic_container_source(topic) {
+                    self.compile_choice_operand(&source, false);
+                    tagged_source = true;
+                    choice_topic = true;
+                } else if Self::is_choice_topic(topic) {
+                    self.compile_choice_topic(topic);
+                    tagged_source = true;
+                    choice_topic = true;
                 } else {
                     self.compile_expr(topic);
                     if let Some(source_name) = topic.container_var_key() {
@@ -286,7 +295,7 @@ impl Compiler {
                 // ADR-19613, as the statement `Given` arm. Only a bare
                 // variable topic is writable; anything else is read-only, and
                 // a bare `$_` argument in the body is passed as a value.
-                let topic_readonly = !matches!(topic, Expr::Var(_));
+                let topic_readonly = !choice_topic && !matches!(topic, Expr::Var(_));
                 let topic_slot = if restore_outer_topic || has_element_source {
                     None
                 } else {
@@ -1874,6 +1883,19 @@ impl Compiler {
                 // `&g(@a[1] = v)`: bind the element's container when the callee
                 // wants one, else pass the assignment's value (see
                 // `compile_gated_assigned_arg`).
+                if self.may_choose_container(arg)
+                    && self.compile_choice_arg(
+                        &crate::opcode::RwArgCallee::CodeVar {
+                            name_idx: code_var_idx,
+                        },
+                        positional_indices[i],
+                        i as u32,
+                        arg,
+                        &Self::compile_call_on_arg_value,
+                    )
+                {
+                    continue;
+                }
                 if let Some(element) = Self::assign_arg_element(arg) {
                     let callee = crate::opcode::RwArgCallee::CodeVar {
                         name_idx: code_var_idx,
@@ -1950,6 +1972,17 @@ impl Compiler {
                 // `&g(@a[1] = v)`: bind the element's container when the callee
                 // wants one, else pass the assignment's value (see
                 // `compile_gated_assigned_arg`).
+                if self.may_choose_container(arg)
+                    && self.compile_choice_arg(
+                        &crate::opcode::RwArgCallee::Code,
+                        positional_indices[i],
+                        i as u32,
+                        arg,
+                        &Self::compile_call_on_arg_value,
+                    )
+                {
+                    continue;
+                }
                 if let Some(element) = Self::assign_arg_element(arg) {
                     let callee = crate::opcode::RwArgCallee::Code;
                     self.compile_gated_assigned_arg(

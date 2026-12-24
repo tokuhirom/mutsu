@@ -1,5 +1,5 @@
 use crate::ast::Expr;
-use crate::parser::expr::{expression, expression_no_sequence};
+use crate::parser::expr::{expression, expression_no_sequence, expression_no_word_logical};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
@@ -170,6 +170,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         }
     }
     // Try assignment expression: ($var = expr), (@arr = expr), (%hash = expr), or compound forms.
+    // Its value stops at a loose word-logical: `($x = 0 or 5)` is `($x = 0) or 5`.
     let (input, first) = if let Ok((r, var_expr)) = expression_no_sequence(input) {
         let (r2, _) = ws(r)?;
         let assign_target = match &var_expr {
@@ -188,7 +189,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
                 // Simple assignment: ($var = expr)
                 let r2 = &r2[1..];
                 let (r2, _) = ws(r2)?;
-                let (r2, rhs) = expression(r2)?;
+                let (r2, rhs) = expression_no_word_logical(r2)?;
                 (
                     r2,
                     Expr::AssignExpr {
@@ -201,7 +202,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
             {
                 // Binding expression in parens: ($var := expr)
                 let (r2, _) = ws(stripped)?;
-                let (r2, rhs) = expression(r2)?;
+                let (r2, rhs) = expression_no_word_logical(r2)?;
                 (
                     r2,
                     Expr::AssignExpr {
@@ -215,7 +216,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
             {
                 // Compound assignment: ($var += expr)
                 let (r2, _) = ws(stripped)?;
-                let (r2, rhs) = expression(r2)?;
+                let (r2, rhs) = expression_no_word_logical(r2)?;
                 (
                     r2,
                     Expr::AssignExpr {
@@ -237,7 +238,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
             if let Some((stripped, op)) = crate::parser::stmt::assign::parse_compound_assign_op(r2)
             {
                 let (r2, _) = ws(stripped)?;
-                let (r2, rhs) = expression(r2)?;
+                let (r2, rhs) = expression_no_word_logical(r2)?;
                 (
                     r2,
                     Expr::Binary {
@@ -254,6 +255,8 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     } else {
         expression_no_sequence(input)?
     };
+    let (input, first) =
+        crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(input, first)?;
     // Kept un-skipped: the list loop below looks for a line break in the gap.
     let after_first = input;
     let (input, _) = ws(input)?;
