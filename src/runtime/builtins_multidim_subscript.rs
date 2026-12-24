@@ -803,6 +803,16 @@ impl Interpreter {
                 }
             }
 
+            // A subscript on anything but an `@` variable (`$a[1]:delete:p`,
+            // `%h<x>[1]`, a sigilless `a[1]`) names no variable: delete from
+            // the array itself, which its container shares.
+            if delete_after && var_name.is_none() {
+                let mut leaves: Vec<i64> = Vec::new();
+                Self::collect_slice_leaf_indices(&indices, &mut leaves);
+                let source = if target_is_real_array { &target } else { &args[0] };
+                crate::vm::delete_unnamed_array_slots(source, &leaves)?;
+            }
+
             if !is_multi {
                 let (key, mut value, exists) =
                     resolve_positional_scalar(&data_snap, missing_value, &indices[0]);
