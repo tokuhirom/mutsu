@@ -5,26 +5,30 @@
 //! - Integer or fractional values (with `.` separator)
 //! - ASCII digits/letters and Unicode decimal digits (Nd category)
 //!
-//! Errors thrown:
+//! Errors, given as an unhandled `Failure`:
 //! - `X::Syntax::Number::RadixOutOfRange` when radix is not in 2..36
 //! - `X::Str::Numeric` for malformed input (with `source`, `pos`, `reason`)
 
 use crate::value::{RuntimeError, Value, make_big_rat};
+use mutsu_syntax::numeral::read_digits;
 use num_bigint::BigInt;
-use num_traits::{One, Zero};
+use num_traits::Zero;
 use std::collections::HashMap;
 
 fn radix_out_of_range(radix: i64) -> RuntimeError {
     RuntimeError::radix_out_of_range(radix)
 }
 
-fn str_numeric_error(source: &str, pos: usize, radix: i64) -> RuntimeError {
-    let reason = format!("malformed base-{} number", radix);
-    let msg = format!("Cannot convert string to number: {}", reason);
+fn str_numeric_error(source: &str, end: usize, radix: i64) -> RuntimeError {
+    let pos = source[..end].chars().count();
+    let reason = format!("malformed base-{radix} number");
+    let indicator = crate::value::str_numeric::build_source_indicator(source, pos);
+    let msg = format!("Cannot convert string to number: {reason} {indicator}");
     let mut attrs = HashMap::new();
     attrs.insert("source".to_string(), Value::str(source.to_string()));
     attrs.insert("pos".to_string(), Value::int(pos as i64));
     attrs.insert("reason".to_string(), Value::str(reason));
+    attrs.insert("source-indicator".to_string(), Value::str(indicator));
     attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let ex = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
@@ -38,121 +42,66 @@ fn str_numeric_error(source: &str, pos: usize, radix: i64) -> RuntimeError {
 /// Shared by `parse-base` and `nqp::radix`: any Unicode Nd digit counts, and
 /// the fullwidth Latin letters are digits 10..35 like their ASCII forms.
 pub(crate) fn char_digit_value(ch: char, radix: u32) -> Option<u32> {
-    // ASCII fast path: 0-9, A-Z, a-z
-    let v = if ch.is_ascii_digit() {
-        (ch as u32) - ('0' as u32)
-    } else if ch.is_ascii_uppercase() {
-        (ch as u32) - ('A' as u32) + 10
-    } else if ch.is_ascii_lowercase() {
-        (ch as u32) - ('a' as u32) + 10
-    } else if ('\u{FF21}'..='\u{FF3A}').contains(&ch) {
-        (ch as u32) - 0xFF21 + 10
-    } else if ('\u{FF41}'..='\u{FF5A}').contains(&ch) {
-        (ch as u32) - 0xFF41 + 10
-    } else {
-        // Unicode Nd character
-        crate::builtins::unicode::unicode_decimal_digit_value(ch)?
-    };
-    if v < radix { Some(v) } else { None }
+    mutsu_syntax::numeral::digit_value(ch).filter(|value| *value < radix)
 }
 
 /// Parse a string in the given base. The `source` parameter is used for error
 /// reporting and should be the original string before any sign stripping.
 // Cost: O(d^2), d = digits (a BigInt multiply-add per digit over a growing value).
-pub(crate) fn parse_base(s: &str, radix: i64) -> Result<Value, RuntimeError> {
+pub(crate) fn parse_base(s: &str, radix: i64) -> Value {
+    read(s, radix).unwrap_or_else(failure)
+}
+
+/// The unhandled `Failure` rakudo answers with.
+fn failure(error: RuntimeError) -> Value {
+    let mut attrs = HashMap::new();
+    if let Some(exception) = error.exception {
+        attrs.insert("exception".to_string(), *exception);
+    }
+    attrs.insert("handled".to_string(), Value::FALSE);
+    Value::make_instance(crate::sym!("Failure"), attrs)
+}
+
+fn read(s: &str, radix: i64) -> Result<Value, RuntimeError> {
     if !(2..=36).contains(&radix) {
         return Err(radix_out_of_range(radix));
     }
     let radix_u = radix as u32;
-    let source = s;
+    let malformed = |end: usize| Err(str_numeric_error(s, end, radix));
 
-    // Iterate by characters, tracking position in CHAR units (not bytes).
-    let chars: Vec<char> = s.chars().collect();
-    let mut idx = 0usize;
-    let mut negative = false;
-
-    // Optional sign
-    if idx < chars.len() {
-        match chars[idx] {
-            '+' => idx += 1,
-            '-' | '\u{2212}' => {
-                negative = true;
-                idx += 1;
-            }
-            _ => {}
-        }
-    }
-
-    if idx >= chars.len() {
-        return Err(str_numeric_error(source, idx, radix));
-    }
-
-    let radix_big = BigInt::from(radix_u);
-
-    // Integer part
-    let int_start = idx;
-    let mut int_val: BigInt = BigInt::zero();
-    let mut int_digits = 0usize;
-    while idx < chars.len() && chars[idx] != '.' {
-        match char_digit_value(chars[idx], radix_u) {
-            Some(d) => {
-                int_val = &int_val * &radix_big + BigInt::from(d);
-                int_digits += 1;
-                idx += 1;
-            }
-            None => {
-                return Err(str_numeric_error(source, idx, radix));
-            }
-        }
-    }
-
-    let mut has_frac = false;
-    let mut frac_num: BigInt = BigInt::zero();
-    let mut frac_den: BigInt = BigInt::one();
-
-    if idx < chars.len() && chars[idx] == '.' {
-        has_frac = true;
-        idx += 1;
-        let frac_start = idx;
-        while idx < chars.len() {
-            match char_digit_value(chars[idx], radix_u) {
-                Some(d) => {
-                    frac_num = &frac_num * &radix_big + BigInt::from(d);
-                    frac_den *= &radix_big;
-                    idx += 1;
-                }
-                None => {
-                    return Err(str_numeric_error(source, idx, radix));
-                }
-            }
-        }
-        if idx == frac_start {
-            // Trailing dot with no fractional digits — treat as malformed
-            return Err(str_numeric_error(source, idx, radix));
-        }
-    }
-
-    if int_digits == 0 && !has_frac {
-        return Err(str_numeric_error(source, int_start, radix));
-    }
-
-    if has_frac {
-        // Combine: int_val + frac_num/frac_den
-        let combined_num = &int_val * &frac_den + &frac_num;
-        let combined_num = if negative {
-            -combined_num
-        } else {
-            combined_num
+    let (negative, start) = match s.chars().next() {
+        Some('+') => (false, 1),
+        Some(minus @ ('-' | '\u{2212}')) => (true, minus.len_utf8()),
+        _ => (false, 0),
+    };
+    let mut end = start;
+    let mut numerator = BigInt::zero();
+    let mut denominator = None;
+    if !s[start..].starts_with('.') {
+        // Without a digit the whole text is at fault, its sign included.
+        let Some(whole) = read_digits(s, start, radix_u) else {
+            return malformed(0);
         };
-        Ok(make_big_rat(combined_num, frac_den))
-    } else {
-        let val = if negative { -int_val } else { int_val };
-        // Try to represent as Int (i64) if it fits, otherwise BigInt
-        use num_traits::ToPrimitive;
-        if let Some(n) = val.to_i64() {
-            Ok(Value::int(n))
-        } else {
-            Ok(Value::bigint_arc(std::sync::Arc::new(val)))
-        }
+        numerator = whole.value;
+        end = whole.end;
     }
+    if s[end..].starts_with('.') {
+        let Some(fraction) = read_digits(s, end + 1, radix_u) else {
+            return malformed(end + 1);
+        };
+        let scale = BigInt::from(radix_u).pow(fraction.count);
+        numerator = numerator * &scale + fraction.value;
+        denominator = Some(scale);
+        end = fraction.end;
+    }
+    if end != s.len() {
+        return malformed(end);
+    }
+    if negative {
+        numerator = -numerator;
+    }
+    Ok(match denominator {
+        Some(denominator) => make_big_rat(numerator, denominator),
+        None => Value::from_bigint(numerator),
+    })
 }
