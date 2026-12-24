@@ -8723,6 +8723,10 @@ pub struct CompiledCode {
     /// `__mutsu_outer::<name>` env key so `get_outer_var` can resolve it even after
     /// the running frame overwrites the plain name (e.g. a fresh topic `$_`).
     pub outer_ref_names: Vec<String>,
+    /// How many scopes enclose a closure body that has the topic of one of
+    /// them saved in a variable (`$OUTER::_`), else 0. A recompile of the body
+    /// on its own (`.map`, `gather`) counts its scopes from here.
+    pub enclosing_scope_count: u32,
     /// Free variables (names not in this code's own locals) that this code or a
     /// nested closure *writes* (assign / inc-dec / bind). Folded up from nested
     /// closures so an enclosing scope can tell which of *its* locals are mutated
@@ -10496,6 +10500,7 @@ impl CompiledCode {
             free_var_parent_slots: Vec::new(),
             upvalue_parent_slots: Vec::new(),
             outer_ref_names: Vec::new(),
+            enclosing_scope_count: 0,
             free_var_writes: Vec::new(),
             forced_free_var_syms: Vec::new(),
             forced_free_var_writes: Vec::new(),
