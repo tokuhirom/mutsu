@@ -27,12 +27,12 @@ import concurrent.futures
 import json
 import os
 import re
-import resource
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -43,6 +43,8 @@ SEED = 20261219
 KNOWN = ROOT / "ci" / "rakulaws-known-failures.txt"
 
 # A law that never ends can also take all the memory, and the kernel would then kill others too.
+# This bounds the resident memory: mutsu maps a large stack for each thread and touches little of
+# it, so a limit on the mapped memory stopped laws that start many threads.
 MEMORY_LIMIT = 6 << 30
 
 RESULT = re.compile(r"(not )?ok (\d+) - (.*)$")
@@ -79,8 +81,22 @@ def law_name(f):
     return f"{f.parent.name}/{f.stem}"
 
 
-def limit_memory():
-    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
+def resident(pid):
+    """The resident memory of a process in bytes; 0 when it is gone."""
+    try:
+        return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, IndexError):
+        return 0
+
+
+def stop_at_memory_limit(proc, stopped):
+    """Kill the process group of `proc` and set `stopped` once it holds too much memory."""
+    while proc.poll() is None:
+        if resident(proc.pid) > MEMORY_LIMIT:
+            stopped.set()
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        time.sleep(0.2)
 
 
 def run_file(engine, suite, f, seed, timeout):
@@ -90,7 +106,10 @@ def run_file(engine, suite, f, seed, timeout):
         started = time.monotonic()
         proc = subprocess.Popen([engine, str(f)], cwd=suite, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                start_new_session=True, preexec_fn=limit_memory)
+                                start_new_session=True)
+        too_big = threading.Event()
+        watch = threading.Thread(target=stop_at_memory_limit, args=(proc, too_big), daemon=True)
+        watch.start()
         try:
             out, _ = proc.communicate(timeout=timeout)
             status = proc.returncode
@@ -98,6 +117,9 @@ def run_file(engine, suite, f, seed, timeout):
             status = "timeout"
             os.killpg(proc.pid, signal.SIGKILL)
             out, _ = proc.communicate()
+        watch.join()
+        if too_big.is_set():
+            status = "memory"
         return out, {"status": status, "seconds": round(time.monotonic() - started, 1)}
 
 
