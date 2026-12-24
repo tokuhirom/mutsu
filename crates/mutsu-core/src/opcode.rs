@@ -457,6 +457,20 @@ pub enum SmartMatchLhs {
     },
 }
 
+/// What a `for` loop does when its source evaluates to a `Failure`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum FailedSource {
+    /// The source is a container or an itemized value (`for $x`,
+    /// `for $(f())`): the Failure is its one item.
+    IsItem,
+    /// The source is an element or a symbolic name (`for @a[$i]`): one that
+    /// holds a Failure is its item, one that is missing throws.
+    ThrowsIfMissing,
+    /// The source is a plain value (`for f()`): iterating the Failure throws.
+    Throws,
+}
+
 /// Payload of `OpCode::ForLoop`, boxed to keep `size_of::<OpCode>()` small.
 /// This is by far the widest instruction (it used to carry three `Vec<String>`s
 /// plus two `Option<String>`s inline, padding EVERY opcode in every
@@ -684,6 +698,8 @@ pub struct ForLoopSpec {
     /// a `for @a` over a real array skips promoting every element to a
     /// `ContainerRef` cell (#14495).
     pub topic_alias_unobservable: bool,
+    /// What a `Failure` in place of the source does.
+    pub failed_source: FailedSource,
 }
 
 impl ForLoopSpec {

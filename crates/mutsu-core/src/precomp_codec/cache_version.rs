@@ -176,7 +176,8 @@ pub fn interpreter_version() -> String {
     // 153: `CompoundStore::WriteBack` marks a store the compiler added (#23408).
     // 154: `OpCode::SetCallerVar` gained a field (#23397).
     // 155: `OpCode::HeldCells` (#23277).
-    const CACHE_FORMAT_VERSION: u32 = 155;
+    // 156: `ForLoopSpec::failed_source` (#23496).
+    const CACHE_FORMAT_VERSION: u32 = 156;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -5,6 +5,7 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
+use crate::opcode::FailedSource;
 
 /// The items a `for` loop body iterates, as `(index, item)`.
 pub(super) enum ForItemIter<'a> {
@@ -79,6 +80,33 @@ pub(crate) fn for_live_array_item(array: &Value, idx: usize) -> Option<Value> {
 }
 
 impl Interpreter {
+    /// The exception of a `Failure` standing where the loop's source should be.
+    // Cost: O(1).
+    pub(super) fn failed_loop_source(
+        &self,
+        source: &Value,
+        when: FailedSource,
+    ) -> Option<RuntimeError> {
+        if !crate::builtins::method_table::failure::is_failure(source) {
+            return None;
+        }
+        if when == FailedSource::ThrowsIfMissing {
+            let ValueView::Instance { attributes, .. } = source.view() else {
+                return None;
+            };
+            let exception = attributes.as_map().get(crate::sym!("exception")).cloned()?;
+            let ValueView::Instance { class_name, .. } = exception.view() else {
+                return None;
+            };
+            if class_name != crate::sym!("X::OutOfRange")
+                && class_name != crate::sym!("X::NoSuchSymbol")
+            {
+                return None;
+            }
+        }
+        self.element_failure_error(source)
+    }
+
     /// The next `(index, item)` a `for` loop binds, pulling it first from a
     /// streamed `.map`/`.grep` (one element, or one `arity`-element chunk for
     /// a loop that chunks its items).

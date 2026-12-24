@@ -1057,6 +1057,7 @@ impl Compiler {
                     || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: has_raw && !has_rw && !has_copy,
+                failed_source: self.for_failed_source(iterable),
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,
                 ),

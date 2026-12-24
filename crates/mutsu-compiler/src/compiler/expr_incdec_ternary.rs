@@ -18,14 +18,21 @@ impl Compiler {
         op: TokenKind,
         postfix: bool,
     ) -> bool {
-        if matches!(
+        let is_dynamic_entry = matches!(
             expr.peel_parens(),
-            Expr::SymbolicDerefAssign { .. }
-                | Expr::LvalueCall { .. }
-                | Expr::CompoundAssign { .. }
-        ) && let Some(source) = self.symbolic_container_source(expr)
+            Expr::Index { target, .. }
+                if matches!(target.as_ref(), Expr::PseudoStash(stash) if stash == "DYNAMIC::")
+        );
+        if (is_dynamic_entry
+            || matches!(
+                expr.peel_parens(),
+                Expr::SymbolicDerefAssign { .. }
+                    | Expr::LvalueCall { .. }
+                    | Expr::CompoundAssign { .. }
+            ))
+            && let Some(source) = self.symbolic_container_source(expr)
         {
-            // `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`, `($k //= 3)++`
+            // `DYNAMIC::{$k}++`, `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`, `($k //= 3)++`
             self.compile_expr(&Self::incdec_of(Box::new(source), &op, postfix));
             return true;
         }

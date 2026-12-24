@@ -6036,6 +6036,30 @@ impl Compiler {
         )
     }
 
+    /// What the loop does with a `Failure` its iterable evaluates to.
+    // Cost: O(d), d = parentheses around the iterable.
+    fn for_failed_source(&self, iterable: &Expr) -> crate::opcode::FailedSource {
+        use crate::opcode::FailedSource;
+        use crate::token_kind::TokenKind;
+        match iterable.peel_parens() {
+            // These answer one of their operands, container included.
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                ..
+            } => FailedSource::IsItem,
+            // A sigilless variable may stand for a container.
+            Expr::BareWord(name) if self.names_sigilless_binding(name) => FailedSource::IsItem,
+            Expr::Call { .. }
+            | Expr::BareWord(_)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::CallOn { .. } => FailedSource::Throws,
+            Expr::MethodCall { name, .. } if *name != crate::sym!("item") => FailedSource::Throws,
+            Expr::Index { .. } | Expr::SymbolicDeref { .. } => FailedSource::ThrowsIfMissing,
+            _ => FailedSource::IsItem,
+        }
+    }
+
     /// Check if the for-loop iterable involves a `.reverse` call on a container.
     fn for_iterable_is_reversed(iterable: &Expr) -> bool {
         matches!(

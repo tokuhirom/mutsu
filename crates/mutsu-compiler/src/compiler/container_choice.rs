@@ -11,6 +11,7 @@ use super::runtime_key_store::KEY_SLOT;
 use super::symbolic_name_store::{SymbolicName, symbolic_name};
 use crate::ast::{BinaryForm, Expr, IndexSpelling, Literal};
 use crate::opcode::{OpCode, RwArgCallee, RwArgCalleeMark};
+use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
 /// The variable or subscript that reads `key` (`$x`, `@y`) of `stash`.
@@ -426,6 +427,37 @@ impl Compiler {
         }
     }
 
+    /// The variable `DYNAMIC::{key}` names: `$*x` under a literal `$*x`, and
+    /// `$::(...)` under any other key with the sigil of a scalar.
+    // Cost: O(n), n = size of `key`.
+    fn dynamic_variable_source(&mut self, key: &Expr) -> Expr {
+        if let Expr::Literal(lit) = key
+            && let Some(name) = lit.as_str().and_then(|key| key.strip_prefix('$'))
+            && name.starts_with('*')
+        {
+            return Expr::Var(name.to_string());
+        }
+        let (_, held) = self.outside_container_position(|c| c.hold_stash_key(key));
+        let method = |name: &str, arg: Literal| {
+            Box::new(Expr::MethodCall {
+                target: Box::new(held.clone()),
+                name: Symbol::intern(name),
+                args: vec![Expr::Literal(arg)],
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            })
+        };
+        Expr::Ternary {
+            cond: method("starts-with", Literal::str("$*".to_string())),
+            then_expr: Box::new(Expr::SymbolicDeref {
+                sigil: "$".to_string(),
+                expr: method("substr", Literal::int(1)),
+            }),
+            else_expr: Box::new(stash_entry("DYNAMIC::", held.clone())),
+        }
+    }
+
     /// [`Self::symbolic_container_source`] of a name that is only read.
     // Cost: as `symbolic_container_source`.
     fn symbolic_variable_source(&mut self, expr: &Expr) -> Option<Expr> {
@@ -443,14 +475,20 @@ impl Compiler {
                 index,
                 is_positional: false,
                 ..
-            } if !is_held(index) && !matches!(index.as_ref(), Expr::Literal(_)) => {
+            } if !is_held(index) => {
                 let Expr::PseudoStash(stash) = target.as_ref() else {
                     return None;
                 };
+                if stash != "DYNAMIC::" && matches!(index.as_ref(), Expr::Literal(_)) {
+                    return None;
+                }
                 (stash.clone(), index.as_ref().clone(), "")
             }
             _ => return None,
         };
+        if stash == "DYNAMIC::" {
+            return Some(self.dynamic_variable_source(&key));
+        }
         if let Expr::Literal(lit) = &key {
             let key = lit.as_str()?;
             if stash == "LEXICAL::" && !self.lexical_key_is_declared(key) {
