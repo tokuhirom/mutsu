@@ -176,7 +176,9 @@ fn coercion_method_name(target: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(target);
     }
     let shown = crate::value::user_facing_type_name(target).into_owned();
-    std::borrow::Cow::Owned(crate::qualified::last_segment(&shown).to_string())
+    std::borrow::Cow::Owned(
+        crate::qualified::last_segment(Symbol::intern(&shown)).resolve(),
+    )
 }
 
 impl Interpreter {
