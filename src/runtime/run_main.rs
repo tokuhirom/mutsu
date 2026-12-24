@@ -35,10 +35,10 @@ impl Interpreter {
     pub(super) fn run_main(&mut self, main: Value, mainline: Value) -> Result<(), RuntimeError> {
         let has_args_to_capture = self.resolve_function("ARGS-TO-CAPTURE").is_some();
         // A `my sub GENERATE-USAGE` beside the caller is a code value.
-        let lexical_generate_usage = self
-            .env
-            .get("&GENERATE-USAGE")
-            .map(Value::deref_container)
+        // Looked up as `&::("GENERATE-USAGE")` is: a block's routine nobody
+        // mentions has no entry in the environment.
+        let lexical_generate_usage = Some(self.resolve_code_var("GENERATE-USAGE"))
+            .map(|code| code.deref_container().clone())
             .filter(|code| matches!(code.view(), ValueView::Sub(_)));
         let has_generate_usage =
             lexical_generate_usage.is_some() || self.resolve_function("GENERATE-USAGE").is_some();
