@@ -1465,6 +1465,12 @@ pub struct Compiler {
     /// The enclosing topics `$OUTER::_` may name (see `outer_topic`), outermost
     /// first, those of enclosing frames included.
     saved_topics: Vec<outer_topic::SavedTopic>,
+    /// The enclosing scopes a body recompiled on its own does not have in
+    /// `enclosing_scopes` (`CompiledCode::enclosing_scope_count`).
+    missing_scopes: usize,
+    /// Set in a method of a unit that mentions `$OUTER::_`: the method does
+    /// not see the unit's `outer_write_names`.
+    saves_method_topics: bool,
     /// The `OUTER::` keys of the variables that open scopes of this frame
     /// declare further down and share from their entry
     /// ([`OpCode::ShareLaterDecl`]).
@@ -2623,6 +2629,8 @@ impl Compiler {
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
             saved_topics: Vec::new(),
+            missing_scopes: 0,
+            saves_method_topics: false,
             keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
             role_param_scope: None,
@@ -3834,7 +3842,7 @@ impl Compiler {
         sub.in_eval_lineage |= self.in_eval_lineage;
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
-        sub.saved_topics.clone_from(&self.saved_topics);
+        self.inherit_saved_topics(sub);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);

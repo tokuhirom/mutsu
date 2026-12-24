@@ -21,6 +21,10 @@ pub(super) struct SavedTopic {
     name: String,
 }
 
+/// How the variables with a saved topic are named, before the index of the
+/// scope and a number.
+const SAVED_TOPIC_PREFIX: &str = "outer-topic-";
+
 /// Whether `stmt` runs its body with a topic of its own.
 // Cost: O(1).
 fn stmt_binds_topic(stmt: &Stmt) -> bool {
@@ -47,8 +51,48 @@ fn expr_binds_topic(expr: &Expr) -> bool {
 impl Compiler {
     /// Whether the unit mentions `$OUTER::_`.
     // Cost: O(1).
-    fn uses_outer_topic(&self) -> bool {
-        !self.outer_write_names.is_empty() && self.outer_write_names.contains_key("_")
+    pub(super) fn uses_outer_topic(&self) -> bool {
+        self.saves_method_topics
+            || !self.outer_write_names.is_empty() && self.outer_write_names.contains_key("_")
+    }
+
+    /// The scopes around this point, those of enclosing frames included.
+    // Cost: O(1).
+    fn scope_count(&self) -> usize {
+        self.missing_scopes + self.enclosing_scopes.len() + self.local_scopes.len()
+    }
+
+    /// Hand the saved topics to the compiler of a nested body.
+    // Cost: O(c), c = enclosing constructs that bind a topic.
+    pub(super) fn inherit_saved_topics(&self, sub: &mut Compiler) {
+        sub.saves_method_topics = self.saves_method_topics;
+        sub.missing_scopes = self.missing_scopes;
+        if !self.saved_topics.is_empty() {
+            sub.saved_topics.clone_from(&self.saved_topics);
+            sub.code.enclosing_scope_count = self.scope_count() as u32;
+        }
+    }
+
+    /// Seed a recompile of `origin`'s body on its own with the saved topics
+    /// the body reads.
+    // Cost: O(f), f = `origin`'s free variables.
+    pub(super) fn seed_saved_topics_from(&mut self, origin: &crate::opcode::CompiledCode) {
+        if origin.enclosing_scope_count == 0 {
+            return;
+        }
+        self.missing_scopes = origin.enclosing_scope_count as usize;
+        for sym in &origin.free_var_syms {
+            let name = sym.as_str();
+            if let Some((scope, _)) = name
+                .strip_prefix(SAVED_TOPIC_PREFIX)
+                .and_then(|rest| rest.split_once('_'))
+                && let Ok(scope) = scope.parse()
+            {
+                let name = name.to_string();
+                self.saved_topics.push(SavedTopic { scope, name });
+            }
+        }
+        self.saved_topics.sort_by_key(|saved| saved.scope);
     }
 
     /// In front of `stmt`: save the topic when the statement binds its own.
@@ -74,10 +118,10 @@ impl Compiler {
     /// Emit `my $h := $_` and record it for the construct compiled next.
     // Cost: O(1).
     fn save_topic(&mut self) -> bool {
-        let scope = self.enclosing_scopes.len() + self.local_scopes.len() - 1;
+        let scope = self.scope_count() - 1;
         // Unique in the frame: the declaration below emits ops. No program can
         // spell the name (a hyphen before a digit), but closures capture it as they do a user's variable.
-        let name = format!("outer-topic-{scope}_{}", self.code.ops.len());
+        let name = format!("{SAVED_TOPIC_PREFIX}{scope}_{}", self.code.ops.len());
         self.compile_stmt(&bind_group(vec![Stmt::VarDecl {
             marks: VarMarks {
                 bound: true,
@@ -109,11 +153,10 @@ impl Compiler {
     /// enclosing frame with no such construct, which the run time resolves.
     // Cost: O(c), c = enclosing constructs that bind a topic.
     pub(super) fn outer_topic_name(&self, depth: usize) -> Option<String> {
-        let scopes = self.enclosing_scopes.len() + self.local_scopes.len();
-        let target = scopes.checked_sub(depth + 1)?;
+        let target = self.scope_count().checked_sub(depth + 1)?;
         if let Some(saved) = self.saved_topics.iter().find(|s| s.scope >= target) {
             return Some(saved.name.clone());
         }
-        (target >= self.enclosing_scopes.len()).then(|| "_".to_string())
+        (target >= self.missing_scopes + self.enclosing_scopes.len()).then(|| "_".to_string())
     }
 }
