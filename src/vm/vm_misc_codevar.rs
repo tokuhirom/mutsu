@@ -698,6 +698,12 @@ impl Interpreter {
         let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
+        // `OUR::{"X"} = v`: a key with no variable's sigil is a member of the
+        // package, a type, a constant or a routine.
+        if sigil == "OUR::" && !name.starts_with(['$', '@', '%']) {
+            self.stack.push(name_val);
+            return self.exec_index_assign_pseudo_stash_keyed_op(code, sigil_idx);
+        }
         // `OUR::{$key} = v` and `DYNAMIC::{$key} = v`: the key carries the sigil.
         let (sigil, name) = match sigil.as_str() {
             "OUR::" | "DYNAMIC::" => {

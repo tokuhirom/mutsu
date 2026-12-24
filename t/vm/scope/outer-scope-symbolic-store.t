@@ -2,7 +2,7 @@ use Test;
 
 # Stores through a symbolic name reach the variable it spells (#23450).
 
-plan 49;
+plan 51;
 
 # A name that starts with a scope.
 {
@@ -141,6 +141,12 @@ my $k = 'd';
     my $key = '$sym-our';
     OUR::{$key} = 3;
     is $sym-our, 3, 'OUR::{$key} = 3';
+    my $member = 'sym-member';
+    OUR::{$member} = 4;
+    is OUR::<sym-member>, 4, 'OUR::{$key} with no sigil is a member of the package';
+    my $routine = '&sym-routine';
+    OUR::{$routine} = sub { 6 };
+    is OUR::<&sym-routine>(), 6, '... and OUR::{$key} a routine';
     my $*sym-dyn = 1;
     my $dyn = '$*sym-dyn';
     DYNAMIC::{$dyn} = 3;
