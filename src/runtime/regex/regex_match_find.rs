@@ -181,8 +181,12 @@ impl Interpreter {
                 ));
             }
             let mut last_end = 0usize;
+            // `starts` are positions of the stripped text, `last_end` one of
+            // the original: the scan resumes where the last match ended in the
+            // text it runs over.
+            let mut last_stripped_end = 0usize;
             for start in starts {
-                if skip_covered && start < last_end {
+                if skip_covered && start < last_stripped_end {
                     continue;
                 }
                 // `canonical_only` keeps only the first end anyway, and the
@@ -224,6 +228,7 @@ impl Interpreter {
                             break;
                         }
                         last_end = caps.to;
+                        last_stripped_end = end;
                     }
                     out.push(caps);
                     if canonical_only {

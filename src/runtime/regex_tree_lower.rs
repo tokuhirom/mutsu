@@ -5,6 +5,16 @@
 use crate::regex_tree::*;
 
 
+/// Whether a subrule call is the `<at(N)>` assertion with a literal position.
+// Cost: O(n), n = the length of the argument source.
+fn is_literal_at_position(name: &str, args: &SubruleArgs) -> bool {
+    name == "at"
+        && args
+            .source
+            .as_deref()
+            .is_some_and(|source| source.trim().parse::<usize>().is_ok())
+}
+
 /// [`RegexTree`]'s lowering into the runtime matcher plan.
 pub(crate) trait RegexTreeLowerExt {
     /// Lower the tree into the execution matcher plan; `None` keeps the
@@ -514,11 +524,7 @@ impl RegexTreeLowerExt for RegexTree {
                     capturing,
                     args: Some(args),
                 } if args.sym_adverb().is_none()
-                    && !(name == "at"
-                        && args
-                            .source
-                            .as_deref()
-                            .is_some_and(|source| source.trim().parse::<usize>().is_ok())) =>
+                    && !is_literal_at_position(name, args) =>
                 {
                     let source = args.source.as_deref()?;
                     Some(vec![token(
@@ -535,6 +541,13 @@ impl RegexTreeLowerExt for RegexTree {
                     // runtime parser resolve that context-sensitive spelling.
                     None
                 }
+                // `<x=.at(1)>` is the position assertion under an alias, which
+                // the runtime parser builds as it does a bare `<at(1)>`.
+                RegexNode::SubruleAlias {
+                    name,
+                    args: Some(args),
+                    ..
+                } if is_literal_at_position(name, args) => None,
                 RegexNode::SubruleAlias {
                     alias,
                     name,

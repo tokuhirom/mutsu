@@ -1,0 +1,133 @@
+//! The temporary that holds what a call returned while `call() OP= v` reads it
+//! and stores back into it (#23584).
+//!
+//! `l() += 3` runs `l` once: the container it returns is bound to a temporary
+//! (`my $t := l()`), the operator reads the temporary, and the result is stored
+//! through it. An assignment to such a temporary is compiled to
+//! `OpCode::AssignThroughLocal`, not to an ordinary variable store.
+
+use super::{DoBlockOrigin, Expr, Stmt};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The name prefix of the temporaries, which no source variable can have.
+const PREFIX: &str = "__mutsu_call_result_";
+
+/// Whether `name` is a temporary bound to a call's result.
+// Cost: O(1).
+pub fn is_call_result_name(name: &str) -> bool {
+    name.starts_with(PREFIX)
+}
+
+/// Whether `expr` is a call that may return a container: a routine, a callable
+/// or a method. A `__mutsu_*` call is a lowering and an `nqp::` op is no
+/// routine; each has its own rule.
+// Cost: O(1).
+pub fn is_container_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { name, .. } => {
+            // `nqp::atposref_i(@a, $i)` answers a reference to the element.
+            !name.with_str(|n| {
+                n.starts_with("__mutsu_")
+                    || (n.starts_with("nqp::") && !n.starts_with("nqp::atposref_"))
+            })
+        }
+        Expr::CallOn { .. } | Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => true,
+        _ => false,
+    }
+}
+
+/// `my $tmp := call`, and the variable that names the temporary.
+// Cost: O(1) (`call` is moved).
+pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let name = format!("{PREFIX}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let decl = Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: false,
+        name: name.clone(),
+        expr: call,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: false,
+        constant: None,
+        bind: Some(super::bind_decl::BindKind::Scalar),
+        where_constraint: None,
+    };
+    (super::var_marks::with_bound_mark(decl), Expr::Var(name))
+}
+
+/// The statements that run `call` and bind its result, and the variable that
+/// names the result. A method's invocant is bound first unless reading it twice
+/// is the same: the compiler reads it again when the method returned no
+/// container ([`crate::ast::call_result`]'s store falls back to assigning
+/// through the method).
+// Cost: O(1) (`call` is moved).
+pub fn bind_call(mut call: Expr) -> (Vec<Stmt>, Expr) {
+    let mut body = Vec::with_capacity(3);
+    if let Expr::MethodCall { target, .. } = &mut call
+        && !matches!(
+            target.as_ref(),
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::BareWord(_)
+        )
+    {
+        let invocant = std::mem::replace(target.as_mut(), Expr::Literal(crate::ast::Literal::NIL));
+        let (decl, name) = bind_call_result(invocant);
+        body.push(decl);
+        **target = name;
+    }
+    let (decl, result) = bind_call_result(call);
+    body.push(decl);
+    (body, result)
+}
+
+/// For an element of what a call returns (`l()[0]`, `$o.h<a><b>`): the binding
+/// of the call's result to a temporary, and the same element below that
+/// temporary, so the call runs once for the read and the store. Any other
+/// expression comes back unchanged.
+// Cost: O(d), d = subscript depth.
+pub fn hoist_call_root(mut element: Expr) -> Result<(Stmt, Expr), Expr> {
+    fn root(mut expr: &mut Expr) -> &mut Expr {
+        while matches!(expr, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
+            let (Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. }) = expr else {
+                unreachable!("just matched");
+            };
+            expr = target;
+        }
+        expr
+    }
+    if !matches!(element, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
+        return Err(element);
+    }
+    let call = root(&mut element);
+    if !is_container_call(call) {
+        return Err(element);
+    }
+    let call = std::mem::replace(call, Expr::Literal(super::Literal::NIL));
+    let (decl, result) = bind_call_result(call);
+    *root(&mut element) = result;
+    Ok((decl, element))
+}
+
+/// For the expansion of `call() OP= v`, the temporary its leading
+/// declarations bind last: the container that expression yields.
+// Cost: O(1).
+pub fn bound_temporary(expr: &Expr) -> Option<Expr> {
+    let Expr::DoBlock {
+        body,
+        origin: DoBlockOrigin::Desugar,
+        ..
+    } = expr
+    else {
+        return None;
+    };
+    let result = body.iter().map_while(|stmt| match stmt {
+        Stmt::VarDecl { name, .. } if is_call_result_name(name) => Some(name),
+        _ => None,
+    });
+    result.last().map(|name| Expr::Var(name.clone()))
+}

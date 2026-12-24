@@ -15,7 +15,7 @@ use crate::scope::NameScope;
 
 /// The node of a term the parser runs as another shape but spelled one of
 /// the written forms `.DEPARSE` keeps (#14845): a sigiled named capture, a
-/// `Z` chain, a hyper slip, a hyper call and a run of colonpairs.
+/// `Z` chain, a hyper call and a run of colonpairs.
 // Cost: O(n), n = size of the term.
 pub(super) fn view_written(
     names: &NameScope,
@@ -26,7 +26,6 @@ pub(super) fn view_written(
     match spelled.spelling {
         Spelling::CaptureSigil(sigil) => super::match_vars::view_sigiled(expr, sigil),
         Spelling::ZipChain => super::zip_chain::view_node(names, expr),
-        Spelling::HyperSlip => super::hyper_prefix::slip_node(names, expr),
         Spelling::HyperCallTerm => super::hyper_prefix::call_term_node(names, expr),
         Spelling::ColonPairs => view_node(names, expr),
         Spelling::IndirectTail(ref tail) => {

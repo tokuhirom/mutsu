@@ -1,9 +1,8 @@
 //! `OpCode::CaptureRwArgCell`: the container an lvalue call relays to an
 //! `is rw` parameter (#11077).
 //!
-//! `f($h) = 1` and `++f($h)` are rewritten by the parser into
-//! `__mutsu_assign_named_sub_lvalue("f", [$h], 1)` /
-//! `__mutsu_incdec_named_sub_lvalue(...)`, so `f`'s arguments travel inside a
+//! `f($h) = 1` is rewritten by the parser into
+//! `__mutsu_assign_named_sub_lvalue("f", [$h], 1)`, so `f`'s arguments travel inside a
 //! list literal. `MakeArray` boxes a `$`-scalar element into its shared cell
 //! only when the variable holds a plain value; a Hash/Array/object reaches the
 //! routine bare, and an `is rw` parameter rejects it as "a value without a

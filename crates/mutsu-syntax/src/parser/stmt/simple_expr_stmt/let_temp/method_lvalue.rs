@@ -3,6 +3,7 @@
 //! `temp $obj.m;`. Every form becomes one `Stmt::TempMethodAssign`; `let` and
 //! `temp` differ only in when the save is restored.
 
+use crate::ast::temporize::{Assigned, Target};
 use crate::ast::{Expr, Stmt};
 use crate::parser::expr::expression;
 use crate::parser::helpers::ws;
@@ -37,6 +38,17 @@ impl Invocant {
         type_object_invocant_name(invocant)
             .filter(|name| *name != "self")
             .map(|name| Invocant::Type(name.to_string()))
+    }
+
+    /// The method the save names: `^name` for a type's metamethod. `None` for
+    /// any other dispatch modifier, which no save can address.
+    // Cost: O(|name|).
+    fn method_name(&self, name: String, modifier: Option<char>) -> Option<String> {
+        match modifier {
+            Some('^') if matches!(self, Invocant::Type(_)) => Some(format!("^{name}")),
+            None => Some(name),
+            Some(_) => None,
+        }
     }
 
     // Cost: O(n), n = nodes in the method arguments and the value.
@@ -99,10 +111,11 @@ fn temp_method_invocant_name(invocant: &Expr) -> Option<String> {
     }
 }
 
-/// The method-lvalue `temp`/`let` `expr` spells, `expr_rest` being the input
-/// after it. `None` when `expr` is no method-call lvalue.
+/// The method-lvalue `temp`/`let` `expr` spells, `written` being the expression
+/// before its assignment was lowered and `expr_rest` the input after it. `None` when `expr` is no method-call lvalue.
 // Cost: O(n), n = size of the lvalue and the assigned expression.
 pub(super) fn method_lvalue_temporize<'a>(
+    written: &Expr,
     expr: &Expr,
     expr_rest: &'a str,
     is_temp: bool,
@@ -127,28 +140,30 @@ pub(super) fn method_lvalue_temporize<'a>(
         ));
     }
     // A compound assignment through a method lvalue: `temp $obj.indent ~= '
-    // '`, `temp $.indent ~= '  '` (CSS::Writer). The expanded writeback call
-    // already carries the combined value (`$obj.indent ~ '  '`).
-    if let Expr::CompoundAssign {
-        target, expanded, ..
-    } = expr
+    // '`, `temp $.indent ~= '  '` (CSS::Writer): the save, then the assignment
+    // as an ordinary expression, which runs the method once (#23584).
+    if let Expr::CompoundAssign { target, .. } = expr
         && let Expr::MethodCall {
             target: invocant,
             name: method_name,
             args: method_args,
+            modifier,
             ..
         } = target.as_ref()
         && let Some(invocant) = Invocant::of(invocant)
-        && let Some(parts) = crate::rakuast::method_lvalue_call_parts(expanded)
     {
+        let method_name = invocant.method_name(method_name.resolve(), *modifier)?;
+        let save = invocant.temporize(method_name, method_args.clone(), None, is_temp);
         return Some(parse_statement_modifier(
             expr_rest,
-            invocant.temporize(
-                method_name.resolve(),
-                method_args.clone(),
-                Some(parts.value.clone()),
+            match super::temporize(
                 is_temp,
-            ),
+                Target::Method(Box::new(save)),
+                Assigned::Compound(written.clone()),
+            ) {
+                Ok(stmt) => stmt,
+                Err(err) => return Some(Err(err)),
+            },
         ));
     }
     // `temp $.attr = value` / `temp $.attr ~= value`: the `$.attr` lvalue is
@@ -194,11 +209,7 @@ pub(super) fn method_lvalue_temporize<'a>(
         return None;
     };
     let invocant = Invocant::of(target)?;
-    let method_name = match modifier {
-        Some('^') if matches!(invocant, Invocant::Type(_)) => format!("^{}", name.resolve()),
-        None => name.resolve(),
-        Some(_) => return None,
-    };
+    let method_name = invocant.method_name(name.resolve(), *modifier)?;
     Some((|| {
         let (rest_ws, _) = ws(expr_rest)?;
         if rest_ws.starts_with('=') && !rest_ws.starts_with("==") {

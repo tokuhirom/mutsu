@@ -81,12 +81,6 @@ fn runtime_reader_names_routine_and_callable_arguments() {
         panic!("named sub assignment with a slot");
     };
     assert_eq!(named.target_slot.and_then(Value::as_int), Some(3));
-    let Some(ValueLvalueCall::IncDecNamedSub(incdec)) =
-        classify_values(INCDEC_NAMED_SUB, &args[..3])
-    else {
-        panic!("named sub increment");
-    };
-    assert_eq!(incdec.last.as_str(), Some("value"));
     let Some(ValueLvalueCall::AssignCallable(callable)) =
         classify_values(ASSIGN_CALLABLE, &args[..3])
     else {
