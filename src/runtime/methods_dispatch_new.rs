@@ -654,6 +654,7 @@ impl Interpreter {
                     captured_env: attr.captured_env.clone(),
                     captured_unit: attr.captured_unit,
                     declaring_package: attr.declaring_package,
+                    role_param_bindings: attr.role_param_bindings.clone(),
                     build_override,
                     seed: val.clone(),
                     default_is_seed: attr.default_is_seed,
@@ -738,7 +739,12 @@ impl Interpreter {
                         let seeded = provided_attrs[i]
                             .as_ref()
                             .filter(|p| p.arg_idx == arg_idx);
-                        let value = value.deref_container();
+                        let mut value = value.deref_container();
+                        // A Proxy is FETCHed as it lands in the attribute's
+                        // Scalar, as in `.new`.
+                        if seeded.is_none() && sigil == '$' && value.is_proxy_value() {
+                            value = self.auto_fetch_proxy(&value)?;
+                        }
                         // Sigil-coerce like `dispatch_new` does: a `%`-attribute
                         // provided as a (list of) Pair(s) becomes a Hash, a
                         // `@`-attribute provided as a List becomes an Array

@@ -465,7 +465,7 @@ impl Interpreter {
                 let ResolvedCandidate::User { owner, def, .. } = c else {
                     unreachable!("group only contains User candidates")
                 };
-                let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_has_where(def);
+                let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_needs_bind_check(def);
                 let matched = if lazy_where {
                     self.method_args_match_nominal(
                         &super::resolution_lazy_where::CallShape {

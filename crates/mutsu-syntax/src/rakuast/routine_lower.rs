@@ -33,6 +33,7 @@ pub(super) fn lower_sub(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
     let (params, mut param_defs) =
         crate::ast::implicit_placeholder_signature(params, param_defs, &body);
     crate::ast::does_target::mark_does_targets(&name, &mut param_defs, &body);
+    crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     let associativity = is_traits
         .assoc
         .clone()

@@ -5,6 +5,10 @@ use super::registration_class::{
     type_value_name,
 };
 use super::registration_class_decl::{BUILTIN_INHERITABLE_TYPES, BUILTIN_PARENT_TYPES};
+use super::registration_class_compose::substitute_type_param_tokens;
+use super::registration_role_arguments::{
+    RoleArguments, fill_role_arguments, forwarded_param_name, role_arguments,
+};
 use super::registration_role_decl::RoleDeclCx;
 use super::*;
 
@@ -214,6 +218,43 @@ impl Interpreter {
                 .push(role_name_str);
             return Ok(());
         }
+        // `does R1[::T]` inside a parameterized role forwards this
+        // role's type parameter into the parent role. The concrete
+        // value of `::T` is not known until THIS role is itself
+        // concretized, so don't resolve the parent now (that errors
+        // with "cannot use ::T in role application"); record the
+        // forwarding binding (parent-param -> `::T`) via the
+        // role_type_params branch below and defer real composition to
+        // class-application time.
+        // Only a `::T` capture forwards a type parameter (one whose `::` does
+        // not continue an identifier): `does R[Array, Foo::Bar]` merely names
+        // a qualified type.
+        let forwards_type_param = role_name_str.find('[').is_some_and(|start| {
+            let args = &role_name_str[start..];
+            args.match_indices("::").any(|(i, _)| {
+                !args[..i]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
+        }) || role_name_str.find('[').is_some_and(|start| {
+            // `role Sub[::R = Any] does Base[R]`: a bare argument naming one of
+            // THIS role's own type parameters forwards it just as `::R` does.
+            // It is not a value to evaluate here: `R` has no binding until
+            // `Sub` is concretized, and evaluating the bareword yielded a Str
+            // that fixed the parent's parameter to `Str` for every later call.
+            !cx.type_params.is_empty()
+                && parse_role_type_args(&role_name_str[start + 1..role_name_str.len() - 1])
+                    .iter()
+                    .any(|arg| cx.type_params.iter().any(|tp| tp == arg.trim()))
+        });
+        // The parent this role's own parameters select, bound to placeholders
+        // that the composition of this role fills in (#23737).
+        let forwarding = if forwards_type_param {
+            self.resolve_forwarding_role_candidate(&role_name_str, cx.type_params)
+        } else {
+            None
+        };
         // For a CONCRETE parametric parent (`does R1[Bool]`), resolve the
         // specific concretization's RoleDef by arity rather than the
         // by-name `roles` map — with a same-named role group (a
@@ -223,7 +264,9 @@ impl Interpreter {
         // Skip when the application forwards a type param (`R1[::T]`),
         // which `resolve_role_candidate` rejects.
         let concretized_parent =
-            if role_name_str.contains('[') && !crate::qualified::is_qualified_str(&role_name_str) {
+            if let Some((role, _, _)) = &forwarding {
+                Some(role.clone())
+            } else if role_name_str.contains('[') && !crate::qualified::is_qualified_str(&role_name_str) {
                 self.resolve_role_candidate(&role_name_str)
                     .ok()
                     .flatten()
@@ -282,36 +325,6 @@ impl Interpreter {
         // Use resolve_role_candidate to properly handle named
         // arguments and default values in parameterized role
         // composition.
-        // `does R1[::T]` inside a parameterized role forwards this
-        // role's type parameter into the parent role. The concrete
-        // value of `::T` is not known until THIS role is itself
-        // concretized, so don't resolve the parent now (that errors
-        // with "cannot use ::T in role application"); record the
-        // forwarding binding (parent-param -> `::T`) via the
-        // role_type_params branch below and defer real composition to
-        // class-application time.
-        // Only a `::T` capture forwards a type parameter (one whose `::` does
-        // not continue an identifier): `does R[Array, Foo::Bar]` merely names
-        // a qualified type.
-        let forwards_type_param = role_name_str.find('[').is_some_and(|start| {
-            let args = &role_name_str[start..];
-            args.match_indices("::").any(|(i, _)| {
-                !args[..i]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
-            })
-        }) || role_name_str.find('[').is_some_and(|start| {
-            // `role Sub[::R = Any] does Base[R]`: a bare argument naming one of
-            // THIS role's own type parameters forwards it just as `::R` does.
-            // It is not a value to evaluate here: `R` has no binding until
-            // `Sub` is concretized, and evaluating the bareword yielded a Str
-            // that fixed the parent's parameter to `Str` for every later call.
-            !cx.type_params.is_empty()
-                && parse_role_type_args(&role_name_str[start + 1..role_name_str.len() - 1])
-                    .iter()
-                    .any(|arg| cx.type_params.iter().any(|tp| tp == arg.trim()))
-        });
         // Evaluate this parent's precompiled bracket-argument chunks
         // (ADR-0019 D7-3), if any, instead of leaving candidate resolution
         // to re-parse the concatenated parent string — same bail-out as the
@@ -345,7 +358,23 @@ impl Interpreter {
                 None => None,
             }
         };
-        let type_subs: Vec<(String, String)> = if !forwards_type_param
+        // The parent's parameters, bound: every member copied below keeps them.
+        let mut parent_arguments: Option<(Vec<String>, Vec<Value>)> = None;
+        let type_subs: Vec<(String, String)> = if let Some((_, names, values)) = forwarding {
+            let subs = names
+                .iter()
+                .zip(values.iter())
+                .map(|(p, v)| {
+                    let arg = match forwarded_param_name(v) {
+                        Some(own) => own.to_string(),
+                        None => type_value_name(v),
+                    };
+                    (p.clone(), arg)
+                })
+                .collect();
+            parent_arguments = Some((names, values));
+            subs
+        } else if !forwards_type_param
             && let Some((_, resolved_param_names, resolved_values)) =
                 self.resolve_role_candidate_with_args(&role_name_str, pre_args.as_deref())?
         {
@@ -375,11 +404,13 @@ impl Interpreter {
                     bindings.insert(p.clone(), v.clone());
                 }
             }
-            resolved_param_names
+            let subs = resolved_param_names
                 .iter()
                 .zip(resolved_values.iter())
                 .map(|(p, v)| (p.clone(), type_value_name(v)))
-                .collect()
+                .collect();
+            parent_arguments = Some((resolved_param_names, resolved_values));
+            subs
         } else if let Some(parent_type_params) =
             self.types.registry().role_type_params.get(base_role_name)
         {
@@ -396,6 +427,14 @@ impl Interpreter {
             }
         } else {
             Vec::new()
+        };
+        let (parent_names, parent_values) = parent_arguments.unwrap_or_default();
+        let bound = role_arguments(parent_names.iter().zip(parent_values.iter()));
+        let own_arguments = |inherited: &Option<RoleArguments>| {
+            Some(match inherited {
+                Some(inherited) => fill_role_arguments(inherited, &parent_names, &parent_values),
+                None => bound.clone(),
+            })
         };
         for attr in &role.attributes {
             if cx
@@ -438,7 +477,14 @@ impl Interpreter {
                     ));
                 }
             } else {
-                cx.role_def.attributes.push(attr.clone());
+                self.types
+                    .copy_role_attribute_types(base_role_name, name, attr, &type_subs);
+                let mut attr = attr.clone();
+                attr.role_param_bindings = own_arguments(&attr.role_param_bindings);
+                attr.type_constraint = attr
+                    .type_constraint
+                    .map(|tc| substitute_type_param_tokens(&tc, &type_subs));
+                cx.role_def.attributes.push(attr);
             }
             // Its `is built` / `is built(:bind)` goes with it, or a class
             // composing this role never binds the attribute from its
@@ -481,6 +527,7 @@ impl Interpreter {
                             md.original_role = md.role_origin.clone();
                         }
                         md.role_origin = Some(base_role_name.to_string());
+                        md.role_param_bindings = own_arguments(&md.role_param_bindings);
                         md
                     })
                     .collect()
@@ -493,6 +540,7 @@ impl Interpreter {
                             method.original_role = method.role_origin.clone();
                         }
                         method.role_origin = Some(base_role_name.to_string());
+                        method.role_param_bindings = own_arguments(&method.role_param_bindings);
                         method
                     })
                     .collect()

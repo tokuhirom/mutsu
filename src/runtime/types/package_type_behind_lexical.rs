@@ -43,7 +43,8 @@ impl Interpreter {
         };
         let head = head.as_str();
         // A lexical type is bound under its storage name; a constant is a term.
-        let hides = |bound: &Value| match bound.view() {
+        // A captured binding is held in a cell.
+        let hides = |bound: &Value| match bound.deref_container().view() {
             ValueView::Package(ty) => ty.as_str().contains('\u{0}'),
             _ => true,
         };
@@ -61,7 +62,9 @@ impl Interpreter {
         let head = crate::qualified::package_ancestors(own)
             .last()
             .filter(|head| *head != own)?;
-        let ValueView::Package(owner) = self.env.get(head.as_str())?.view() else {
+        // A captured binding is held in a cell.
+        let bound = self.env.get(head.as_str())?.deref_container();
+        let ValueView::Package(owner) = bound.view() else {
             return None;
         };
         if !owner.as_str().contains('\u{0}') {
@@ -73,12 +76,14 @@ impl Interpreter {
     }
 }
 
-/// The spelling of the registered type `own` that no scope reads again: a
-/// storage name (`A\0<id>::B`) is one already, any other name is pinned.
+/// The spelling of the registered type `own` that no scope's lexical type of
+/// the same short name can take over. A storage name (`A\0<id>::B`) is one
+/// already, and a qualified name is looked up from its package; a type of
+/// GLOBAL has no other name than the short one.
 // Cost: O(n), n = length of the name.
 pub(crate) fn pinned_type_name(own: Symbol, smiley: Option<&str>) -> String {
     let smiley = smiley.unwrap_or("");
-    if own.as_str().contains('\u{0}') {
+    if crate::qualified::is_qualified(own) || own.as_str().contains('\u{0}') {
         format!("{own}{smiley}")
     } else {
         format!("CORE::{own}{smiley}")

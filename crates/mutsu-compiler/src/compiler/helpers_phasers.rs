@@ -246,6 +246,35 @@ impl Compiler {
         }
     }
 
+    /// `stmt`, a `my` declaration, without its initializer.
+    // Cost: O(n), n = size of the declaration.
+    fn uninitialized_decl(stmt: &Stmt) -> Option<Stmt> {
+        let mut decl = stmt.clone();
+        let Stmt::VarDecl {
+            name,
+            expr,
+            is_state: false,
+            is_our: false,
+            has_initializer,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+            ..
+        } = &mut decl
+        else {
+            return None;
+        };
+        *has_initializer = false;
+        *expr = if name.starts_with('%') {
+            Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
+        } else if name.starts_with('@') {
+            Expr::Literal(crate::ast::Literal::empty_array())
+        } else {
+            Expr::Literal(crate::ast::Literal::NIL)
+        };
+        Some(decl)
+    }
+
     fn loop_phaser_body(body: &[Stmt], bare: bool) -> Stmt {
         if bare {
             Stmt::SyntheticBlock(body.to_vec())
@@ -313,6 +342,7 @@ impl Compiler {
             )
         });
         let mut hoisted_decls = Vec::new();
+        let mut phaser_decls = Vec::new();
         for stmt in body {
             if body_has_enter && Self::is_enter_hoistable_decl(stmt) {
                 hoisted_decls.push(stmt.clone());
@@ -322,8 +352,43 @@ impl Compiler {
                 kind, body, bare, ..
             } = stmt
             {
+                if *bare
+                    && matches!(
+                        kind,
+                        PhaserKind::First
+                            | PhaserKind::Next
+                            | PhaserKind::Last
+                            | PhaserKind::Leave
+                            | PhaserKind::Keep
+                            | PhaserKind::Undo
+                    )
+                {
+                    phaser_decls.extend(body.iter().filter_map(Self::uninitialized_decl));
+                }
+                if *bare
+                    && matches!(kind, PhaserKind::First)
+                    && let [
+                        decl @ Stmt::VarDecl {
+                            name,
+                            expr,
+                            has_initializer: true,
+                            ..
+                        },
+                    ] = body.as_slice()
+                    && Self::uninitialized_decl(decl).is_some()
+                {
+                    // The declaration is the loop body's; FIRST runs in a
+                    // branch, whose own declaration would end with it.
+                    first_ph.push(Stmt::Assign {
+                        name: name.clone(),
+                        expr: expr.clone(),
+                        op: AssignOp::Assign,
+                        target_is_sigilless: false,
+                    });
+                    continue;
+                }
                 match kind {
-                    PhaserKind::Enter => enter_ph.push(Stmt::Block(body.clone())),
+                    PhaserKind::Enter => enter_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
                         exit_ph.push((kind.clone(), Stmt::Block(body.clone())))
                     }
@@ -523,7 +588,9 @@ impl Compiler {
             });
         }
 
-        let mut loop_body = Vec::new();
+        // A phaser written without a block declares its `my` variable in the
+        // loop body: fresh, and unset until the phaser runs.
+        let mut loop_body = phaser_decls;
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
             expr: Expr::Literal(crate::ast::Literal::TRUE),

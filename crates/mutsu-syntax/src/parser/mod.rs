@@ -146,6 +146,8 @@ mod sink_describe;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;
+pub use stmt::control::rw_block_param;
+pub use stmt::sub_param::make_param;
 
 /// Validate one complete identifier using the parser's lexical grammar.
 /// This does not parse expressions or execute code.
