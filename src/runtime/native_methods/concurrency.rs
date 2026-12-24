@@ -347,9 +347,8 @@ impl Interpreter {
     }
 
     /// The methods of a `Promise::Vow`: `keep` and `break` are rows of the
-    /// method table, reached through their owner (ADR-11276 §9.118); the two
-    /// internal names run the bodies a user scheduler is cued with. `None` for
-    /// any other name.
+    /// method table, reached through their owner (ADR-11276 §9.118). `None`
+    /// for any other name.
     // Cost: O(1) to find the row, plus the handler's own cost.
     pub(in crate::runtime) fn promise_vow_method(
         &mut self,
@@ -357,33 +356,13 @@ impl Interpreter {
         method: &str,
         args: Vec<Value>,
     ) -> Option<Result<Value, RuntimeError>> {
-        if let Some(result) = crate::builtins::method_table::invoke_owner(
+        crate::builtins::method_table::invoke_owner(
             self,
             &["Promise::Vow"],
             method,
             &args,
             || Value::make_instance(crate::sym!("Promise::Vow"), attributes.clone()),
-        ) {
-            return Some(result);
-        }
-        let promise = attributes.get("promise")?.clone();
-        let ValueView::Promise(shared) = promise.view() else {
-            return None;
-        };
-        let arg = args.into_iter().next().unwrap_or(Value::NIL);
-        match method {
-            // The body of the block a user scheduler is cued with for `start`
-            // (see `promise_start_thunk`).
-            // TODO: compile to bytecode -- the cue thunk should call a native
-            // routine, not a method by name (ADR-11276 3G remainder, the
-            // `__mutsu_*` names).
-            "__mutsu_run_start" => Some(self.run_cued_start_body(&shared, arg)),
-            // The body of the block a user scheduler is cued with to dispatch
-            // a resolution's subscribers (ADR-0105 D2).
-            // Cost: O(s), s = the resolution's subscribers.
-            "__mutsu_run_dispatch" => Some(Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&arg))),
-            _ => None,
-        }
+        )
     }
 
     // --- Thread ---

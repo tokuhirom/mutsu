@@ -282,6 +282,7 @@ impl Compiler {
         self.const_operand_mode(expr, true)
     }
 
+    // ast-walkers: allow -- a constant evaluator: folds operands, an unknown node ends it
     fn const_operand_mode(&self, expr: &Expr, begin_time: bool) -> Option<Value> {
         match expr {
             Expr::Literal(v) | Expr::LiteralSrc(v, _) => {

@@ -504,6 +504,7 @@ impl Compiler {
     }
 
     /// Compile MetaOp (Rop, Xop, Zop).
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr_meta_op(&mut self, meta: &str, op: &str, left: &Expr, right: &Expr) {
         // Every branch below dispatches on the *shape* of an operand — a literal
         // list of lvalues, a grouped declaration, an `xx` to thunk per element —
@@ -984,9 +985,8 @@ impl Compiler {
         match left {
             Expr::ArrayVar(name) => Some(format!("@{name}")),
             Expr::Var(name) => Some(name.clone()),
-            // TODO: compile to bytecode a slice writeback for an `Index` left
-            // (`@a[0,1] X[+=] 10`), mirroring the hyper-op `IndexAssignExprNamed`
-            // path; for now such targets fall through and are not mutated.
+            // Any other left side is assigned through its containers
+            // (`compile_assign_targets`), a slice included.
             _ => None,
         }
     }

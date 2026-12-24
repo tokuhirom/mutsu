@@ -157,11 +157,9 @@ check-slow-path:
 	python3 scripts/check-slow-path.py --self-test
 	python3 scripts/check-slow-path.py
 
-# Ratchet on hand-rolled recursive Stmt/Expr walkers (ADR-0137): an AST
-# analysis implements `crate::ast_visit::Visit` instead. Per-file counts live in
-# scripts/ast-walkers-baseline.txt and may go down, never up. Re-cut after
-# porting a walker:
-#   scripts/check-ast-walkers.py --update
+# Ban on hand-rolled recursive Stmt/Expr walkers (ADR-0137): an AST
+# analysis implements `crate::ast_visit::Visit` instead. One that the
+# visitor cannot express carries `// ast-walkers: allow -- <reason>` above it.
 check-ast-walkers:
 	python3 scripts/check-ast-walkers.py --self-test
 	python3 scripts/check-ast-walkers.py
@@ -250,8 +248,12 @@ check-integration-tests:
 	scripts/check-integration-tests.sh
 
 # ADR-22524 D8: the four published crates package under 9 MiB each (crates.io
-# refuses 10 MiB) and pin each other exactly to the workspace version.
+# refuses 10 MiB) and pin each other exactly to the workspace version. The other
+# check on the manifests runs with it: normal and test builds resolve shared
+# dependencies to the same features (#23780).
 check-package-size:
+	scripts/check-build-features.sh --self-test
+	scripts/check-build-features.sh
 	scripts/check-package-size.sh --self-test
 	scripts/check-package-size.sh
 

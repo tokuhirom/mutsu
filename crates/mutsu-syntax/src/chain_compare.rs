@@ -162,6 +162,7 @@ pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> 
 /// every intermediate operand exactly once via a synthesized temp variable.
 /// `ops.len() == operands.len() - 1` is required (the parser only builds a
 /// `ChainedCompare` for `ops.len() >= 2`, i.e. a real chain).
+// ast-walkers: allow -- a lowering: builds a new tree from a comparison chain
 fn build_chain_cmp_expr(
     operands: &[Expr],
     ops: &[(TokenKind, bool)],
