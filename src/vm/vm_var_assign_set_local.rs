@@ -1735,7 +1735,7 @@ impl Interpreter {
             && !is_vardecl
             && name.starts_with('@')
             && !(fills_declared_container
-                && matches!(self.locals[idx].view(), ValueView::Instance { .. }))
+                && self.locals[idx].with_deref(|v| matches!(v.view(), ValueView::Instance { .. })))
             && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
@@ -2392,11 +2392,12 @@ impl Interpreter {
                 };
                 assigned = Value::array_with_kind(items, crate::value::ArrayKind::Array);
             }
-            let class_name = match self.locals[idx].view() {
+            // A captured variable's slot holds the cell around the Blob.
+            let class_name = self.locals[idx].with_deref(|held| match held.view() {
                 ValueView::Instance { class_name, .. } => Some(class_name),
                 ValueView::Package(class_name) => Some(class_name),
                 _ => None,
-            };
+            });
             // When the old local slot holds a Buf/Blob (e.g. from a
             // previous loop iteration or redeclaration), VarDecl (`my @a`)
             // must be allowed to overwrite it. Plain assignments (`@a = ...`)
