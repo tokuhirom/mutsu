@@ -174,7 +174,7 @@ impl Interpreter {
         // Check for lazy inputs
         for arg in &args {
             if Self::is_lazy_for_coerce(arg) {
-                return Err(RuntimeError::cannot_lazy_what("set"));
+                return Err(RuntimeError::cannot_lazy_what("Set"));
             }
         }
         // Elements become store keys below; resolve user `WHICH` first
@@ -315,7 +315,7 @@ impl Interpreter {
         // Check for lazy inputs
         for arg in &args {
             if Self::is_lazy_for_coerce(arg) {
-                return Err(RuntimeError::cannot_lazy_what("bag"));
+                return Err(RuntimeError::cannot_lazy_what("Bag"));
             }
         }
         // Elements become store keys below; resolve user `WHICH` first
@@ -385,7 +385,7 @@ impl Interpreter {
         // Check for lazy inputs
         for arg in &args {
             if Self::is_lazy_for_coerce(arg) {
-                return Err(RuntimeError::cannot_lazy_what("mix"));
+                return Err(RuntimeError::cannot_lazy_what("Mix"));
             }
         }
         // Elements become store keys below; resolve user `WHICH` first

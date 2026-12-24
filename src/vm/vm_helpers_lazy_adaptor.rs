@@ -510,7 +510,7 @@ impl Interpreter {
                 let combine = combine.clone();
                 Ok(one(vec![self.combine_row(&combine, row)?], idx + 1))
             }
-            PipeAdaptor::Repeat { remaining } => {
+            PipeAdaptor::Repeat { remaining, fresh } => {
                 if *remaining == Some(0) {
                     return Ok(AdaptorStep::finished(idx));
                 }
@@ -518,7 +518,7 @@ impl Interpreter {
                     *r -= 1;
                 }
                 let mut out = Vec::new();
-                self.repeat_lhs_into(func, &mut out)?;
+                self.repeat_lhs_into(func, *fresh, &mut out)?;
                 // A repetition that is an empty Slip contributes nothing, and
                 // so would every later one: end the list instead of pulling
                 // forever (`(Slip.new xx *).head(2)` is `()` in Rakudo).

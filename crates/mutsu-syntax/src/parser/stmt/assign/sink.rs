@@ -132,12 +132,30 @@ pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult
     Ok((r, with_list_source(assign, source)))
 }
 
+/// The list assignment `assign` with the sequence its source seeds at `rest`
+/// (`@a = 1, 2 ... 9`); `None` when no sequence operator follows.
+// Cost: O(n), n = length of the list.
+pub(in crate::parser) fn with_assigned_sequence(
+    rest: &str,
+    assign: Expr,
+) -> Option<PResult<'_, Expr>> {
+    let source = list_assign_source(&assign)?.clone();
+    let (sequence, chained) = crate::parser::primary::sequence_from_first_seed(source, rest)?;
+    (!chained).then(|| sequence.map(|(r, sequence)| (r, with_list_source(assign, sequence))))
+}
+
 /// `first` with the items of the comma list at `rest`, if one follows.
 // Cost: O(n), n = length of the list.
 pub(super) fn with_comma_list(rest: &str, first: Expr) -> PResult<'_, Expr> {
     let (mut r, _) = ws(rest)?;
     if !starts_assigned_list(r) {
         return Ok((rest, first));
+    }
+    // `@a = 1, 2 ... 9`: the list is the seed of one sequence.
+    if let Some((sequence, _)) =
+        crate::parser::primary::sequence_from_first_seed(first.clone(), rest)
+    {
+        return sequence;
     }
     let mut items = vec![first];
     while r.starts_with(',') && !r.starts_with(",,") {
@@ -152,21 +170,24 @@ pub(super) fn with_comma_list(rest: &str, first: Expr) -> PResult<'_, Expr> {
     Ok((r, Expr::ArrayLiteral(items)))
 }
 
-/// `@a[0, 1]` / `%h<a b>`: a slice whose keys are written as a list.
+/// A list assignment to a subscript: a slice whose keys are written as a list
+/// (`@a[0, 1]`, `$h<a b>`), or any subscript whose sigil does not make it an
+/// item assignment (`@a[0] = 1, 2`).
 // Cost: O(1).
-fn is_list_slice(target: &Expr) -> bool {
-    matches!(target, Expr::Index { index, .. } if matches!(**index, Expr::ArrayLiteral(_)))
+fn is_list_subscript(assign: &crate::ast::parsed::Assign) -> bool {
+    matches!(&assign.target, Expr::Index { index, .. }
+        if !assign.item || matches!(**index, Expr::ArrayLiteral(_)))
 }
 
-/// The source of a list assignment to an `@`/`%` variable or a slice, which absorbs the
-/// comma list on its right (`@a = %h = 1, 2`).
+/// The source of a list assignment to an `@`/`%` variable or a subscript, which
+/// absorbs the comma list on its right (`@a = %h = 1, 2`, `f(%h<k> = 1, 2)`).
 // Cost: O(1).
-fn list_assign_source(expr: &Expr) -> Option<&Expr> {
+pub(in crate::parser) fn list_assign_source(expr: &Expr) -> Option<&Expr> {
     match expr {
         Expr::Ast(node) => match node.as_ref() {
             crate::ast::parsed::ParsedExpr::Assign(assign)
                 if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_))
-                    || is_list_slice(&assign.target) =>
+                    || is_list_subscript(assign) =>
             {
                 Some(&assign.source)
             }

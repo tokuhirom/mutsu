@@ -90,6 +90,15 @@ fn starts_glued_infix(s: &str) -> bool {
     )
 }
 
+/// Whether the `&` that opens `s` is an infix (`&&`, `&=`, a spaced `&`) rather
+/// than the sigil of a code variable: `Int && given($h)`, `Int & 3`.
+// Cost: O(1).
+fn starts_ampersand_infix(s: &str) -> bool {
+    s.strip_prefix('&').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with(['&', '=']) || rest.starts_with(char::is_whitespace)
+    })
+}
+
 fn starts_hyper_prefix_op(s: &str) -> bool {
     let rest = match s.as_bytes().first() {
         Some(b'+') | Some(b'-') | Some(b'~') | Some(b'?') | Some(b'!') => &s[1..],
@@ -2148,8 +2157,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let is_invocant_colon =
                 r_ws.starts_with(':') && !r_ws.starts_with("::") && r_ws.len() > 1 && {
                     let after = r_ws.as_bytes()[1];
-                    // Colonpair starts: identifier char, !, $, @, %, &, digit
-                    !(after.is_ascii_alphabetic()
+                    // Colonpair starts: identifier char, !, $, @, %, &, digit.
+                    // `foo(@a[0, 1] := 1, 2)` binds.
+                    !(after == b'='
+                        || after.is_ascii_alphabetic()
                         || after == b'_'
                         || after == b'!'
                         || after == b'$'
@@ -2895,7 +2906,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && (next == '$'
             || next == '@'
             || next == '%'
-            || next == '&'
+            || (next == '&' && !starts_ampersand_infix(r))
             || next == ':'
             || next == '\''
             || next == '"'

@@ -1846,80 +1846,18 @@ impl Interpreter {
         list: &LazyList,
         index: &Value,
     ) -> Result<Vec<Value>, RuntimeError> {
-        if list.scan_spec.is_some() {
-            // Scan-based lazy list: compute only as many elements as needed
-            let needed = match index.view() {
-                ValueView::Int(i) if i >= 0 => Some((i as usize).saturating_add(1)),
-                // `AT-POS` numifies a positional index before reading it. An
-                // integral Rat therefore has the same finite bound as its Int
-                // counterpart; treating it as unknown would force an infinite
-                // lazy source to completion (Math::SpecialFunctions' Bernoulli
-                // sequence exposed this through `($n + 2) / 2`).
-                ValueView::Rat(n, d) if d != 0 => n
-                    .checked_div(d)
-                    .filter(|i| *i >= 0)
-                    .map(|i| (i as usize).saturating_add(1)),
-                ValueView::FatRat(n, d) if d != 0 => n
-                    .checked_div(d)
-                    .filter(|i| *i >= 0)
-                    .map(|i| (i as usize).saturating_add(1)),
-                ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-                ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
-                _ => None,
-            };
-            match needed {
-                Some(n) => self.force_scan_lazy_list(list, n),
-                None => self.force_lazy_list_vm(list),
-            }
-        } else if list.coroutine.is_some()
+        let bounded = list.scan_spec.is_some()
+            || list.coroutine.is_some()
             || list.lazy_pipe.is_some()
             || list.sequence_spec.is_some()
             || list.closure_seq.is_some()
-            || list.cat_pull.is_some()
-        {
-            // Gather-based lazy list / lazy map-grep pipeline / infinite
-            // arithmetic-or-closure sequence: force only as many elements as
-            // needed via bounded incremental pull.
-            match index.view() {
-                ValueView::Int(i) if i >= 0 => {
-                    self.force_lazy_list_vm_n(list, (i as usize).saturating_add(1))
-                }
-                // Positional indexing truncates numeric indices toward zero,
-                // just as the ordinary Array/Seq paths do. Keep this read
-                // bounded when the numeric value is an exact Rat/FatRat rather
-                // than falling through to an unbounded full force.
-                ValueView::Rat(n, d) if d != 0 => {
-                    match n.checked_div(d).filter(|i| *i >= 0).map(|i| i as usize) {
-                        Some(i) => self.force_lazy_list_vm_n(list, i.saturating_add(1)),
-                        None => self.force_lazy_list_vm(list),
-                    }
-                }
-                ValueView::FatRat(n, d) if d != 0 => {
-                    match n.checked_div(d).filter(|i| *i >= 0).map(|i| i as usize) {
-                        Some(i) => self.force_lazy_list_vm_n(list, i.saturating_add(1)),
-                        None => self.force_lazy_list_vm(list),
-                    }
-                }
-                ValueView::Range(_, end) if end >= 0 => {
-                    self.force_lazy_list_vm_n(list, (end as usize).saturating_add(1))
-                }
-                ValueView::RangeExcl(_, end) if end > 0 => {
-                    self.force_lazy_list_vm_n(list, end as usize)
-                }
-                // A list of non-negative integer indices (`$s[2, 3]`), possibly
-                // nesting ranges / sublists (`$s[^2, 20]`): force only up to
-                // the largest index + 1, keeping the tail lazy so later pulls
-                // still see mid-iteration changes.
-                _ if index.as_list_items().is_some_and(|items| !items.is_empty())
-                    && index_list_needed(index).is_some() =>
-                {
-                    let needed = index_list_needed(index).unwrap_or(0);
-                    self.force_lazy_list_vm_n(list, needed)
-                }
-                _ => self.force_lazy_list_vm(list),
-            }
-        } else {
-            self.force_lazy_list_vm(list)
+            || list.cat_pull.is_some();
+        match index_list_needed(index).filter(|_| bounded) {
+            // `@lazy[^0]`, `@lazy[()]`: nothing is read, so nothing runs.
+            Some(0) if !matches!(index.view(), ValueView::Int(_)) => Ok(Vec::new()),
+            Some(needed) if list.scan_spec.is_some() => self.force_scan_lazy_list(list, needed),
+            Some(needed) => self.force_lazy_list_vm_n(list, needed),
+            None => self.force_lazy_list_vm(list),
         }
     }
 
@@ -2124,8 +2062,17 @@ pub(super) fn index_list_needed(index: &Value) -> Option<usize> {
         ValueView::Rat(n, d) if d != 0 => n.checked_div(d).map(index_leaf_needed),
         ValueView::FatRat(n, d) if d != 0 => n.checked_div(d).map(index_leaf_needed),
         ValueView::Num(f) if f.is_finite() => Some(index_leaf_needed(f.trunc() as i64)),
-        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        ValueView::Range(_, end) | ValueView::RangeExclStart(_, end) if end != i64::MAX => {
+            Some(index_leaf_needed(end))
+        }
+        ValueView::RangeExcl(_, end) | ValueView::RangeExclBoth(_, end) if end != i64::MAX => {
+            Some(usize::try_from(end).unwrap_or(0))
+        }
+        ValueView::GenericRange { end, .. } => {
+            let end = end.is_numeric().then(|| end.to_f64())?;
+            (end.is_finite() && end < i64::MAX as f64)
+                .then(|| index_leaf_needed(end.trunc() as i64))
+        }
         _ => {
             let items = index.as_list_items()?;
             let mut max = 0usize;

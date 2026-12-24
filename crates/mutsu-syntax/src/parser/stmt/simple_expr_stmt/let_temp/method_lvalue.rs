@@ -54,7 +54,7 @@ impl Invocant {
     // Cost: O(n), n = nodes in the method arguments and the value.
     fn temporize(
         self,
-        method_name: String,
+        method: MethodName,
         method_args: Vec<Expr>,
         value: Option<Expr>,
         is_temp: bool,
@@ -67,6 +67,10 @@ impl Invocant {
             Invocant::Element(e) => (String::new(), false, false, Some(Box::new(e))),
             Invocant::Type(name) => (name, false, true, None),
         };
+        let (method_name, method_expr) = match method {
+            MethodName::Literal(name) => (name, None),
+            MethodName::Quoted(name) => (String::new(), Some(Box::new(name))),
+        };
         Stmt::TempMethodAssign {
             var_name,
             method_name,
@@ -76,8 +80,73 @@ impl Invocant {
             is_attribute,
             type_invocant,
             invocant_expr,
+            method_expr,
         }
     }
+}
+
+/// The method a method-lvalue calls.
+enum MethodName {
+    Literal(String),
+    /// A quoted name that interpolates: `$obj."$m"()`.
+    Quoted(Expr),
+}
+
+/// `temp $obj."$m"() = v`, `temp $obj."$m"() += v`, a bare `temp $obj."$m"();`:
+/// the forms of [`method_lvalue_temporize`] with a method named at run time.
+/// `expr` is the operand as the parser read it, before
+/// [`crate::parser::lowered_assignment`], which no longer tells `."$m"()` from
+/// `.$m`. `None` for any other operand.
+// Cost: O(n), n = size of the lvalue and the assigned expression.
+pub(super) fn quoted_method_temporize<'a>(
+    expr: &Expr,
+    expr_rest: &'a str,
+    is_temp: bool,
+) -> Option<PResult<'a, Stmt>> {
+    use crate::ast::parsed::ParsedExpr;
+    // The value of a plain assignment is part of the save. A compound one
+    // follows it as an ordinary expression, which runs the method once.
+    let (lvalue, value, compound) = match expr {
+        Expr::Ast(node) => match node.as_ref() {
+            ParsedExpr::Assign(assign) => {
+                let lowered = crate::parser::lowered_assignment(expr.clone());
+                let value = crate::rakuast::method_lvalue_assigned_value(&lowered)?;
+                (&assign.target, Some(value.clone()), false)
+            }
+            ParsedExpr::CompoundAssign(assign) => (&assign.target, None, true),
+            _ => return None,
+        },
+        other => (other, None, false),
+    };
+    let Expr::DynamicMethodCall {
+        target,
+        name_expr,
+        args,
+        modifier: None,
+        quoted: true,
+    } = lvalue
+    else {
+        return None;
+    };
+    let save = Invocant::of(target)?.temporize(
+        MethodName::Quoted((**name_expr).clone()),
+        args.clone(),
+        value,
+        is_temp,
+    );
+    let stmt = if compound {
+        match super::temporize(
+            is_temp,
+            Target::Method(Box::new(save)),
+            Assigned::Compound(expr.clone()),
+        ) {
+            Ok(stmt) => stmt,
+            Err(err) => return Some(Err(err)),
+        }
+    } else {
+        save
+    };
+    Some(parse_statement_modifier(expr_rest, stmt))
 }
 
 /// The type a `temp Type.method …` names: a bare name, or one an import spelled.
@@ -132,7 +201,7 @@ pub(super) fn method_lvalue_temporize<'a>(
         return Some(parse_statement_modifier(
             expr_rest,
             invocant.temporize(
-                parts.method_name.to_string(),
+                MethodName::Literal(parts.method_name.to_string()),
                 parts.method_args.to_vec(),
                 Some(parts.value.clone()),
                 is_temp,
@@ -153,7 +222,12 @@ pub(super) fn method_lvalue_temporize<'a>(
         && let Some(invocant) = Invocant::of(invocant)
     {
         let method_name = invocant.method_name(method_name.resolve(), *modifier)?;
-        let save = invocant.temporize(method_name, method_args.clone(), None, is_temp);
+        let save = invocant.temporize(
+            MethodName::Literal(method_name),
+            method_args.clone(),
+            None,
+            is_temp,
+        );
         return Some(parse_statement_modifier(
             expr_rest,
             match super::temporize(
@@ -188,7 +262,7 @@ pub(super) fn method_lvalue_temporize<'a>(
         return Some(parse_statement_modifier(
             expr_rest,
             invocant.temporize(
-                method_name.to_string(),
+                MethodName::Literal(method_name.to_string()),
                 Vec::new(),
                 Some((**value).clone()),
                 is_temp,
@@ -217,12 +291,22 @@ pub(super) fn method_lvalue_temporize<'a>(
             let (rhs_rest, rhs_expr) = expression(rhs_rest)?;
             return parse_statement_modifier(
                 rhs_rest,
-                invocant.temporize(method_name, args.clone(), Some(rhs_expr), is_temp),
+                invocant.temporize(
+                    MethodName::Literal(method_name),
+                    args.clone(),
+                    Some(rhs_expr),
+                    is_temp,
+                ),
             );
         }
         parse_statement_modifier(
             expr_rest,
-            invocant.temporize(method_name, args.clone(), None, is_temp),
+            invocant.temporize(
+                MethodName::Literal(method_name),
+                args.clone(),
+                None,
+                is_temp,
+            ),
         )
     })())
 }

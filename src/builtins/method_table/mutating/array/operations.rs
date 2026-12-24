@@ -52,13 +52,18 @@ pub(super) fn grow(
     // one-argument rule), and several arguments are appended as they are.
     // The deferred `Seq` a lone `.append((1,2).map(...))` flattens (ADR-0058) is
     // reified first; one stored as an element stays unread.
-    if matches!(op, Op::Append | Op::Prepend)
-        && args.len() == 1
-        && crate::builtins::is_infinite_range(&args[0])
+    if matches!(op, Op::Append)
+        && let [source] = args
+        && !matches!(source.view(), ValueView::LazyList(list) if list.is_itemized())
+        && Interpreter::is_lazy_for_coerce(source)
+    {
+        return Err(RuntimeError::cannot_lazy_with_action("push", "Array"));
+    }
+    if matches!(op, Op::Prepend) && args.len() == 1 && crate::builtins::is_infinite_range(&args[0])
     {
         return Err(RuntimeError::typed_msg(
             "X::Cannot::Lazy",
-            "Cannot eagerly append an infinite range",
+            "Cannot eagerly prepend an infinite range",
         ));
     }
     // The one Seq `append` / `prepend` iterates is consumed by it.

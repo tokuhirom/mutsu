@@ -589,6 +589,18 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
     Ok((rest, wrap_finished_expr_at(expr, input, rest)))
 }
 
+/// A list assignment as an argument takes the comma list and the sequence
+/// after it (`say 0, @a = 1, 2 ... 5`); any other argument comes back as it is.
+// Cost: O(n), n = length of the list.
+fn with_assigned_items(rest: &str, arg: Expr) -> PResult<'_, Expr> {
+    use crate::parser::stmt::assign;
+    if assign::list_assign_source(&arg).is_none() {
+        return Ok((rest, arg));
+    }
+    assign::with_assigned_sequence(rest, arg.clone())
+        .unwrap_or_else(|| assign::with_assigned_list(rest, arg))
+}
+
 /// Parse one colon-method argument (`$obj.meth: HERE, ...`) at listop
 /// precedence, then absorb the list-infix operators that bind tighter than the
 /// comma separating the arguments — the same two-step the bare listop path
@@ -599,6 +611,7 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
 /// (it made Digest::SHA1 return its initial hash constants unchanged).
 pub(in crate::parser) fn listop_arg_expr_list_infix(input: &str) -> PResult<'_, Expr> {
     let (rest, expr) = listop_arg_expr(input)?;
+    let (rest, expr) = with_assigned_items(rest, expr)?;
     let (rest, mut expr) = extend_listop_arg_list_infix(rest, input, expr)?;
     // `say 1 + 2 :adverb`: a trailing colonpair binds to the operator, not to
     // the listop it is an argument of.
@@ -668,7 +681,8 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
 }
 
 pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, mut expr) = precedence::call_arg_expr(input)?;
+    let (rest, expr) = precedence::call_arg_expr(input)?;
+    let (rest, mut expr) = with_assigned_items(rest, expr)?;
     if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
         return Ok((r, pair));
     }
