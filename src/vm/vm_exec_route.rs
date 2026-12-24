@@ -70,7 +70,6 @@ impl Interpreter {
             | OpCode::MakeListSlip(..)
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
-            | OpCode::SlipPositionals
             | OpCode::Mod
             | OpCode::Mul
             | OpCode::NativeIntArithmetic { .. }
@@ -85,6 +84,7 @@ impl Interpreter {
             | OpCode::SetVarTypeHoisted { .. }
             | OpCode::SetVarTypeScoped { .. }
             | OpCode::SlipArgCells(..)
+            | OpCode::SlipPositionals
             | OpCode::StrBitNeg
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),

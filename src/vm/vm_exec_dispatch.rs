@@ -3194,7 +3194,7 @@ impl Interpreter {
             }
             // Cost: O(1), plus O(p) for the p positionals of a capture or match.
             OpCode::SlipPositionals => {
-                self.exec_slip_positionals_op()?;
+                self.exec_slip_positionals_op();
                 *ip += 1;
             }
             // Cost: O(e + d), e = elements slipped, d = `depth` (the entries
