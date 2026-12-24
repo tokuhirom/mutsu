@@ -599,6 +599,48 @@ impl Interpreter {
         }
     }
 
+    /// What `::?CLASS` names in the default of an attribute that `declarer`
+    /// wrote, while `built` is constructed: the declaring class itself, or for
+    /// a role the class that composed it (`has $.Version = ::?CLASS.^ver`),
+    /// not the subclass being built.
+    // Cost: O(1) when `built` declares it, else O(m), m = its MRO length.
+    fn attr_default_own_class(&self, built: Symbol, declarer: &str) -> Symbol {
+        if built.as_str() == declarer {
+            return built;
+        }
+        let registry = self.types.registry();
+        let Some(class) = registry.classes.get(built.as_str()) else {
+            return built;
+        };
+        if !registry.roles.contains_key(declarer) {
+            let declarer = Symbol::intern(declarer);
+            return if class.mro.contains(&declarer) {
+                declarer
+            } else {
+                built
+            };
+        }
+        // The MRO lists a composed role beside its class.
+        let composes = |class: &Symbol| {
+            !registry.roles.contains_key(class.as_str())
+                && registry
+                    .class_composed_roles
+                    .get(class.as_str())
+                    .is_some_and(|roles| {
+                        roles
+                            .iter()
+                            .any(|role| role.split('[').next() == Some(declarer))
+                    })
+        };
+        class
+            .mro
+            .iter()
+            .rev()
+            .copied()
+            .find(composes)
+            .unwrap_or(built)
+    }
+
     /// Evaluate one `has $.x = <expr>` initializer with `self_val` bound as
     /// `self` and every already-initialized attribute reachable as `$!a` / `$.a`
     /// (so `has $.c = $!a + $!b` and `has $.total = self.a + self.b` work), in
@@ -702,13 +744,13 @@ impl Interpreter {
             decl_file,
         );
         // The default sees the object under construction as `self` (and, as a
-        // method body's chunk carries it, `__ANON_STATE#`), and the class
-        // being built as `::?CLASS` (`has $.Version = ::?CLASS.^ver` composed
-        // from a role).
+        // method body's chunk carries it, `__ANON_STATE#`), and the class the
+        // declaration belongs to as `::?CLASS`.
+        let own_class = self.attr_default_own_class(class_name, decl_package);
         self.routine_stack
             .attach_fixtures_to_top(crate::value::frame_fixtures::FrameFixtures {
                 invocant: Some(self_val.clone()),
-                class: Some(Value::package(Symbol::intern(&class_name.to_string()))),
+                class: Some(Value::package(own_class)),
                 role: None,
             });
         let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);

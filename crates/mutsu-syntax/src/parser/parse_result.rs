@@ -287,20 +287,24 @@ impl PError {
         Self::comp_group_with_panic(
             complaint,
             is_worry,
-            crate::ast::compile_error::CompileError::make_exception(
-                "X::Comp::AdHoc",
-                &[
-                    (
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
-                    ),
-                    (
-                        "payload",
-                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
-                    ),
-                ],
-            ),
+            Self::adhoc_exception(panic_message),
             message,
+        )
+    }
+
+    /// A fatal `X::Comp::AdHoc`: what rakudo throws for a complaint that has no
+    /// class of its own.
+    pub fn comp_adhoc(message: String) -> Self {
+        let exception = Self::adhoc_exception(&message);
+        Self::fatal_with_exception(message, Box::new(exception))
+    }
+
+    fn adhoc_exception(message: &str) -> crate::ast::compile_error::CompileError {
+        use crate::ast::compile_error::{CompileError, ErrAttr};
+        let text = || ErrAttr::str(message.to_string());
+        CompileError::make_exception(
+            "X::Comp::AdHoc",
+            &[("message", text()), ("payload", text())],
         )
     }
 
