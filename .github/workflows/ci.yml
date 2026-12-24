@@ -4,6 +4,9 @@ on:
   pull_request:
     branches:
       - main
+      # Bug fixes that wait for the v2.0 release collect on this branch. Its
+      # PRs merge by hand: the ruleset's required checks cover only `main`.
+      - post-v2.0
   # `main` is tested hourly, not on every push (ADR-11581). Each PR already ran this whole
   # workflow before it merged; the run on `main` is the post-merge net for what
   # parallel merges can break between them, and the job that saves the cargo
