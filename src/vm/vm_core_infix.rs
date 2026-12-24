@@ -41,7 +41,7 @@ impl Interpreter {
         let direct = match name {
             "<=>" => Some(self.spaceship_values(left.clone(), right.clone())),
             "=~=" => Some(self.approx_eq_values(left.clone(), right.clone())),
-            "o" => Some(Ok(self.compose_callables(left.clone(), right.clone()))),
+            "o" => Some(self.compose_operands(left.clone(), right.clone())),
             "..." | "...^" => Some(loan_env!(
                 self,
                 eval_sequence_values(left.clone(), right.clone(), name == "...^")

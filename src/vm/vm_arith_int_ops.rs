@@ -426,7 +426,7 @@ impl Interpreter {
         // A declared `multi infix:<o>` is a candidate of the core operator.
         let composed = match self.try_user_infix("infix:<o>", &left, &right)? {
             Some(value) => value,
-            None => self.compose_callables(left, right),
+            None => self.compose_operands(left, right)?,
         };
         self.stack.push(composed);
         Ok(())
