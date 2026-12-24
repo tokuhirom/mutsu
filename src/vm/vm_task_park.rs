@@ -286,6 +286,7 @@ impl Interpreter {
             .map_or(0, |frame| frame.invocation_id);
         let frame = ParkedFrame {
             key,
+            code: std::ptr::from_ref(code) as usize,
             ip,
             locals: self.locals.to_vec(),
             invocation_id,

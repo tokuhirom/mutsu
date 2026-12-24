@@ -266,11 +266,12 @@ impl Interpreter {
         let frames = self.call_frames.len();
         let routine_depth = self.lazy_pull_routine_depth();
         let routine_frames = self.routine_stack().len();
+        let code_addr = std::ptr::from_ref(code) as usize;
         let park = &mut self.async_state.task_park;
         park.active.push(ActiveFrame {
             frames,
             code: code.ops.as_ptr() as usize,
-            code_addr: std::ptr::from_ref(code) as usize,
+            code_addr,
             routine_depth,
             routine_frames,
             stack_base,
@@ -279,9 +280,10 @@ impl Interpreter {
             caller,
         });
         match park.resume_chain.pop() {
-            // The same body entered again is the same frame, whether it was
-            // reached as a routine or as a `Sub` value.
-            Some(frame) if frame.key == key || code_key(code) == frame.key => {
+            // The call was replayed with its own arguments, so the same body is
+            // the same frame: a sub called by its name may run as a routine
+            // one time and as a new `Sub` value another.
+            Some(frame) if frame.key == key || frame.code == code_addr => {
                 TaskRootClaim::Resume(Box::new(frame))
             }
             // The chain cannot be followed (it was not this frame that parked

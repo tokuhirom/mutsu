@@ -81,6 +81,8 @@ pub enum FrameKey {
 pub struct ParkedFrame {
     /// Whose frame this is; the frame entered on resume must be the same.
     pub key: FrameKey,
+    /// The address of the `CompiledCode` it ran.
+    pub code: usize,
     /// The op to continue at: the `await` or call op, re-run on resume, or
     /// the outermost loop/`try` op the park unwound through, re-entered with
     /// [`Self::loop_resume`].
