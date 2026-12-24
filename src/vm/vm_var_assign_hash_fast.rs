@@ -477,6 +477,7 @@ impl Interpreter {
         // The element of a lazy-tailed array is reified first (ADR-19760).
         if is_positional {
             self.reify_named_root_for_store(code, name_idx, slot)?;
+            self.refuse_step_outside_shape(code, name_idx, slot)?;
         } else {
             self.failure_key_on_top()?;
         }

@@ -3,7 +3,7 @@ use Test;
 # A write to an element that a shaped array does not have is refused, and one
 # in a closure reaches the array, wherever the closure is.
 
-plan 17;
+plan 18;
 
 my @one[2];
 throws-like { @one[2]++ }, Exception, 'postfix ++ past the end', message => /'Index 2 for dimension 1 out of range (must be 0..1)'/;
@@ -55,3 +55,6 @@ growing;
 
 sub nested { my %h; closures { %h{'a';'b'} = 1; %h{'a';'c'} = 2 }; %h }
 is nested()<a>.sort.join(','), "b\t1,c\t2", 'an ordinary nested container in a closure';
+
+sub only-written { my @m; closures { @m[0;1] = 3 }; my %h; closures { %h{1;2} = 4 }; @m.raku ~ %h.raku }
+is only-written(), '[[Any, 3],]{"1" => ${"2" => 4}}', 'a closure whose only use of the variable is the store';
