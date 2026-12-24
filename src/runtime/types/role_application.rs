@@ -238,7 +238,7 @@ impl Interpreter {
                 let target = match self.parameterized_role_base(base) {
                     RoleBase::Declared(target) | RoleBase::Core(target) => target,
                 };
-                if self.mixin_does_role_application(&mixins, &target, expected) {
+                if self.mixin_does_role_application(mixins, &target, expected) {
                     return Some(true);
                 }
                 let inner = inner.as_ref().clone();
