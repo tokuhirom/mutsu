@@ -371,8 +371,13 @@ impl Interpreter {
                 self.stack.push(Value::seq(prefixes));
                 return Ok(());
             }
-            if let [only] = list.as_slice() {
-                self.stack.push(Value::junction(kind, vec![only.clone()]));
+            // `infix:<|>(+values)` takes the whole list: `[|] 1, 2, 3` is
+            // `any(1, 2, 3)`, not a junction of junctions.
+            // A candidate of the program folds two or more values as usual.
+            if !list.is_empty()
+                && (list.len() == 1 || !self.user_infix_override(&format!("infix:<{base_op}>")))
+            {
+                self.stack.push(Value::junction(kind, list));
                 return Ok(());
             }
         }
@@ -664,7 +669,7 @@ impl Interpreter {
                 if base_op == "o" {
                     let mut acc = list[0].clone();
                     for item in &list[1..] {
-                        acc = self.compose_callables(acc, item.clone());
+                        acc = self.compose_operands(acc, item.clone())?;
                     }
                     self.stack.push(acc);
                     return Ok(());

@@ -60,6 +60,101 @@ pub fn hoist_enter_terms(stmts: &mut Vec<Stmt>) {
     hoist.visit_stmts_mut(stmts);
 }
 
+/// Whether `stmt` is a plain declaration that runs nothing, so a scope can make
+/// it before its `ENTER` phasers run.
+// Cost: O(1).
+pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::VarDecl {
+            has_initializer: false,
+            is_state: false,
+            is_our: false,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+            custom_traits,
+            ..
+        } => custom_traits.is_empty(),
+        Stmt::VarDecl {
+            constant: Some(super::ConstantSigil::Code),
+            expr: Expr::Literal(_) | Expr::Host(_),
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_export: false,
+            bind: None,
+            where_constraint: None,
+            custom_traits,
+            ..
+        } => custom_traits.is_empty(),
+        _ => false,
+    }
+}
+
+/// Move the `ENTER` phasers of an `EVAL`ed unit's reordered top-level `stmts` to the
+/// start of its mainline, behind the plain declarations they may assign.
+/// `prologue` is the length of the unit's BEGIN prologue.
+// Cost: O(n), n = top-level statements.
+pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
+    let is_phaser = |stmt: &Stmt, kinds: &[PhaserKind]| matches!(stmt, Stmt::Phaser { kind, .. } if kinds.contains(kind));
+    let is_enter = |stmt: &Stmt| is_phaser(stmt, &[PhaserKind::Enter]);
+    // An `our` symbol exists from compile time on.
+    let is_plain_our = |stmt: &Stmt| {
+        matches!(
+            stmt,
+            Stmt::VarDecl {
+                is_our: true,
+                has_initializer: false,
+                constant: None,
+                bind: None,
+                custom_traits,
+                ..
+            } if custom_traits.is_empty()
+        )
+    };
+    if !stmts[prologue..].iter().any(is_enter) {
+        return;
+    }
+    // An `ENTER` that ends the unit gives it its value.
+    if let Some(tail) = super::last_value_stmt_index(stmts, super::TailSkip::Markers)
+        && tail >= prologue
+        && is_enter(&stmts[tail])
+        && let Stmt::Phaser { body, .. } = &mut stmts[tail]
+    {
+        let mut hoist = Hoist::default();
+        let value = hoist.enter_ahead(std::mem::take(body), false);
+        stmts.splice(
+            tail..=tail,
+            hoist.around.before.into_iter().chain([Stmt::Expr(value)]),
+        );
+    }
+    let mut start = stmts
+        .iter()
+        .rposition(|stmt| is_phaser(stmt, &[PhaserKind::Check, PhaserKind::Init]))
+        .map_or(prologue, |last| prologue.max(last + 1));
+    while stmts
+        .get(start)
+        .is_some_and(|stmt| is_phaser(stmt, &[PhaserKind::Pre]))
+    {
+        start += 1;
+    }
+    let mut decls = Vec::new();
+    let mut enter = Vec::new();
+    let mut rest = Vec::new();
+    for stmt in stmts.drain(start..) {
+        if is_enter(&stmt) {
+            enter.push(stmt);
+        } else if is_enter_hoistable_decl(&stmt) || is_plain_our(&stmt) {
+            decls.push(stmt);
+        } else {
+            rest.push(stmt);
+        }
+    }
+    stmts.extend(decls);
+    stmts.extend(enter);
+    stmts.extend(rest);
+}
+
 /// The statements that go around the one being walked.
 #[derive(Default)]
 struct Around {

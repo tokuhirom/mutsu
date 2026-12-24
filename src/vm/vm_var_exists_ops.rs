@@ -47,6 +47,17 @@ impl Interpreter {
             self.reify_array_for_index(&target, &index)?;
         }
 
+        // A Capture is subscripted as the list or the hash of its arguments.
+        let target_at = self.stack.len().checked_sub(if is_zen { 1 } else { 2 });
+        if let Some(at) = target_at
+            && let Some(part) = super::vm_capture_element_store::capture_part(
+                &self.stack[at],
+                kind == SubscriptKind::Positional,
+            )
+        {
+            self.stack[at] = part;
+        }
+
         if !is_zen {
             self.seq_subscript_on_top()?;
         }

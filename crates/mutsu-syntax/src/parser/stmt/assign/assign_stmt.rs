@@ -255,7 +255,8 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         // `Stmt::Assign`: an outer assignment would store the per-op result Seq
         // over the container the opcode just mutated.
         //
-        // A hash lists its Pairs, so the assignment to one dies.
+        // A `%` left takes the same path: its values are pairs, so the
+        // operator refuses them as in rakudo.
         if (meta == "X" || meta == "Z") && op != "=" {
             let expr = Expr::MetaOp {
                 meta,

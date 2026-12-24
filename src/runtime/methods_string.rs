@@ -76,6 +76,7 @@ impl Interpreter {
         let mut transforms = SubstCaseTransforms::default();
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
+                let value = &crate::runtime::methods_match_dispatch::match_adverb_value(value);
                 match key.as_str() {
                     "g" | "global" => global = value.truthy(),
                     "x" => x_count = Some(value.clone()),
@@ -137,10 +138,9 @@ impl Interpreter {
         };
         let pattern = &pattern_owned;
         let replacement_val = positional.get(1).cloned();
-        let is_closure = matches!(
-            replacement_val.as_ref().map(Value::view),
-            Some(ValueView::Sub(_)) | Some(ValueView::WeakSub(_)) | Some(ValueView::Routine { .. })
-        );
+        let is_closure = replacement_val
+            .as_ref()
+            .is_some_and(super::methods_string_subst_repl::is_subst_callable);
         // A replacement object is stringified through its `.Str` (#22560).
         let replacement_str = match replacement_val.as_ref() {
             Some(v) if !is_closure => self.stringify_value(v.clone())?,

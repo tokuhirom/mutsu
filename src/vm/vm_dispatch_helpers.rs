@@ -271,7 +271,7 @@ impl Interpreter {
         // this arm it fell to `apply_reduction_op`'s catch-all
         // "Unsupported reduction operator" error (#9050).
         if normalized_op == "o" {
-            return Ok(self.compose_callables(left.clone(), right.clone()));
+            return self.compose_operands(left.clone(), right.clone());
         }
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range

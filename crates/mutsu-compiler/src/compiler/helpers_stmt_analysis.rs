@@ -51,7 +51,9 @@ impl Compiler {
         stmts: &[Stmt],
         is_statement_modifier: bool,
     ) -> Option<usize> {
-        (!is_statement_modifier)
+        // An `elsif` / `orwith` clause is no block: its condition belongs to the
+        // block the conditional is in, and its own branches reset themselves.
+        (!is_statement_modifier && !crate::ast::is_chain_clause(stmts))
             .then(|| self.emit_nested_block_state_reset(stmts))
             .flatten()
     }

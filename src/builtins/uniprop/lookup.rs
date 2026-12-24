@@ -332,6 +332,13 @@ fn property_of_value_name(ch: char, value: &str) -> Value {
     ) {
         return unicode_property_value(ch, "Bidi_Class");
     }
+    match value {
+        "Any" | "Assigned" => {
+            return Value::int(i64::from(!unimatch_general_category(ch, "Cn")));
+        }
+        "Decimal" | "Digit" => return unicode_property_value(ch, "Numeric_Type"),
+        _ => {}
+    }
     let gc = crate::builtins::unicode::unicode_general_category(ch);
     match property_of_value(value) {
         // A General_Category group (`L`, `Letter`, `P`, ...) is a binary
@@ -417,34 +424,79 @@ pub(crate) fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> b
         return east_asian_width_abbrev(ch) == prop_value;
     }
 
+    if let Some(b) = assigned_or_numeric(ch, prop_value) {
+        return b;
+    }
+
     // 4. Block name (case and underscores normalized)
     let block = unimatch_block(ch);
-    block_matches_bare(&block, prop_value)
+    block_matches_bare(&block, prop_value) || (block == "Basic Latin" && prop_value == "ASCII")
+}
+
+/// The names `Any`, `Assigned`, `Decimal`, `Digit` and `Numeric` as a whole
+/// question about `ch`: MoarVM leaves the unassigned codepoints out of `Any`
+/// too, and the last three are the values of Numeric_Type. `None` for another
+/// name.
+// Cost: O(1) (a table lookup).
+fn assigned_or_numeric(ch: char, name: &str) -> Option<bool> {
+    match name {
+        "Any" | "Assigned" => Some(!unimatch_general_category(ch, "Cn")),
+        "Decimal" | "Digit" | "Numeric" => {
+            Some(super::char_props::unicode_numeric_type(ch) == name)
+        }
+        _ => None,
+    }
 }
 
 /// Match against a specific named property.
+// Cost: O(V * m), V = the values of the property, m = chars of `prop_value`.
 fn unimatch_property(ch: char, prop_value: &str, prop_name: &str) -> bool {
-    match prop_name {
-        "gc" | "General_Category" => unimatch_general_category(ch, prop_value),
-        "sc" | "Script" => {
-            let script = crate::builtins::unicode::unicode_script_name(ch);
-            script.eq_ignore_ascii_case(prop_value)
-        }
-        "blk" | "Block" => {
-            let block = unimatch_block(ch);
-            block_matches(&block, prop_value)
-        }
-        "ea" | "East_Asian_Width" => {
-            let val = super::char_props::unicode_east_asian_width(ch);
-            east_asian_width_matches(&val, prop_value)
-        }
-        _ => {
-            // Try to get the property value and compare
-            let val = unicode_property_value(ch, prop_name);
-            let val_str = val.to_string_value();
-            val_str.eq_ignore_ascii_case(prop_value)
-        }
+    let prop_name = long_property_name(super::prop_names::canonical_property_name(prop_name));
+    if prop_name == "Block" {
+        return block_matches(&unimatch_block(ch), prop_value);
     }
+    if prop_name == "General_Category" && unimatch_general_category(ch, prop_value) {
+        return true;
+    }
+    let actual = unicode_property_value(ch, prop_name).to_string_value();
+    actual.eq_ignore_ascii_case(prop_value.trim())
+        || same_value(prop_name, &actual, prop_value.trim())
+}
+
+/// The name `VALUE_ALIASES` files a property under, for a property it has.
+// Cost: O(1).
+fn long_property_name(prop: &str) -> &str {
+    match prop {
+        "bc" => "Bidi_Class",
+        "blk" => "Block",
+        "ccc" => "Canonical_Combining_Class",
+        "dt" => "Decomposition_Type",
+        "ea" => "East_Asian_Width",
+        "gc" => "General_Category",
+        "GCB" => "Grapheme_Cluster_Break",
+        "hst" => "Hangul_Syllable_Type",
+        "InCB" => "Indic_Conjunct_Break",
+        "InSC" => "Indic_Syllabic_Category",
+        "jg" => "Joining_Group",
+        "jt" => "Joining_Type",
+        "lb" => "Line_Break",
+        "nt" => "Numeric_Type",
+        "sc" => "Script",
+        "SB" => "Sentence_Break",
+        "WB" => "Word_Break",
+        _ => prop,
+    }
+}
+
+/// Whether `a` and `b` name one value of the property `prop`: `Latn` and
+/// `Latin` of Script, `230` and `Above` of Canonical_Combining_Class.
+// Cost: O(V * m), V = the values of the property, m = chars of the names.
+fn same_value(prop: &str, a: &str, b: &str) -> bool {
+    let named = |names: &[&str], x: &str| names.iter().any(|n| n.eq_ignore_ascii_case(x));
+    super::value_aliases::VALUE_ALIASES
+        .iter()
+        .find(|(name, _)| *name == prop)
+        .is_some_and(|(_, values)| values.iter().any(|v| named(v, a) && named(v, b)))
 }
 
 /// Check if a character's general category matches the given value.
@@ -468,14 +520,6 @@ fn unimatch_general_category(ch: char, cat: &str) -> bool {
 
     // Exact match.
     GeneralCategory::from_name(cat) == Some(gc)
-}
-
-/// Match an East_Asian_Width value. Rakudo exposes East_Asian_Width using the
-/// short property-value aliases (W, Na, F, H, A, N), so normalise our long-form
-/// value to the short alias and compare against the target as given.
-fn east_asian_width_matches(actual: &str, target: &str) -> bool {
-    let short = east_asian_width_short(actual);
-    !short.is_empty() && short.eq_ignore_ascii_case(target.trim())
 }
 
 /// The short East_Asian_Width alias (`W`, `Na`, ...) of a codepoint.
@@ -566,6 +610,7 @@ pub(crate) fn unimatch_for_codepoint(cp: u32, prop_value: &str, prop_name: Optio
         Some("gc") | Some("General_Category") => gc_matches(),
         Some("blk") | Some("Block") => block_matches(block, prop_value),
         Some(name) => unimatch_property(UNASSIGNED, prop_value, name),
+        None if matches!(prop_value, "Any" | "Assigned") => gc == "Cs",
         // The order `unimatch` tries for a char.
         None => {
             gc_matches()

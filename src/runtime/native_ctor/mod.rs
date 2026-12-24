@@ -15,6 +15,7 @@
 use crate::runtime::*;
 use crate::symbol::Symbol;
 
+mod arguments;
 mod basic;
 mod collections;
 mod concurrency;
@@ -58,12 +59,14 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("BagHash", Interpreter::ctor_bag, false, false),
     ("Blob", Interpreter::ctor_buf, false, true),
     ("Blob[uint8]", Interpreter::ctor_buf, false, true),
+    ("Block", Interpreter::ctor_none, false, false),
     ("Buf", Interpreter::ctor_buf, false, true),
     ("Buf[uint8]", Interpreter::ctor_buf, false, true),
     ("CArray", Interpreter::ctor_array, false, false),
     ("Cancellation", Interpreter::ctor_cancellation, false, true),
     ("Capture", Interpreter::ctor_capture, false, true),
     ("Channel", Interpreter::ctor_channel, false, true),
+    ("Code", Interpreter::ctor_none, false, false),
     ("CompUnit", Interpreter::ctor_compunit, false, false),
     ("CompUnit::DependencySpecification", Interpreter::ctor_compunit_dependencyspecification, false, false),
     ("CompUnit::Handle", Interpreter::ctor_compunit_handle, false, false),
@@ -85,10 +88,10 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Format", Interpreter::ctor_format, false, true),
     ("Formatter", Interpreter::ctor_formatter, false, false),
     ("Hash", Interpreter::ctor_hash, false, false),
-    ("HyperWhatever", Interpreter::ctor_hyperwhatever, false, false),
+    ("HyperWhatever", Interpreter::ctor_none, false, false),
     ("IO::CatHandle", Interpreter::ctor_io_cathandle, true, false),
     ("IO::Socket::INET", Interpreter::ctor_io_socket_inet, false, false),
-    ("Instant", Interpreter::ctor_hyperwhatever, false, false),
+    ("Instant", Interpreter::ctor_none, false, false),
     ("Int", Interpreter::ctor_int, false, true),
     ("IntStr", Interpreter::ctor_allomorph, false, true),
     ("IterationBuffer", Interpreter::ctor_iterationbuffer, false, true),
@@ -98,8 +101,10 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Lock::Async", Interpreter::ctor_lock, false, true),
     ("Lock::ConditionVariable", Interpreter::ctor_lock_conditionvariable, false, true),
     ("Lock::Soft", Interpreter::ctor_lock, false, true),
+    ("Macro", Interpreter::ctor_none, false, false),
     ("Map", Interpreter::ctor_hash, false, false),
     ("Match", Interpreter::ctor_match, false, true),
+    ("Method", Interpreter::ctor_none, false, false),
     ("Mix", Interpreter::ctor_mix, false, false),
     ("MixHash", Interpreter::ctor_mix, false, false),
     ("Num", Interpreter::ctor_num, false, true),
@@ -114,6 +119,9 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("PseudoStash", Interpreter::ctor_stash, false, true),
     ("Rat", Interpreter::ctor_rat, false, true),
     ("RatStr", Interpreter::ctor_allomorph, false, true),
+    ("Regex", Interpreter::ctor_none, false, false),
+    ("Routine", Interpreter::ctor_none, false, false),
+    ("Scalar", Interpreter::ctor_none, false, false),
     ("Seq", Interpreter::ctor_seq, false, false),
     ("Set", Interpreter::ctor_set, false, false),
     ("SetHash", Interpreter::ctor_set, false, false),
@@ -122,6 +130,8 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("Stash", Interpreter::ctor_stash, false, true),
     ("Str", Interpreter::ctor_str, false, true),
     ("StrDistance", Interpreter::ctor_strdistance, false, true),
+    ("Sub", Interpreter::ctor_none, false, false),
+    ("Submethod", Interpreter::ctor_none, false, false),
     ("Supplier", Interpreter::ctor_supplier, false, true),
     ("Supplier::Preserving", Interpreter::ctor_supplier, false, true),
     ("Supply", Interpreter::ctor_supply, false, false),
@@ -132,6 +142,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("ValueObjAt", Interpreter::ctor_objat, false, true),
     ("Version", Interpreter::ctor_version, false, true),
     ("Whatever", Interpreter::ctor_whatever, false, false),
+    ("WhateverCode", Interpreter::ctor_none, false, false),
     ("array", Interpreter::ctor_array, false, false),
     ("blob16", Interpreter::ctor_buf, false, true),
     ("blob32", Interpreter::ctor_buf, false, true),
@@ -176,6 +187,9 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if ctor.unless_user_new && self.has_user_method(call.class_key, "new") {
             return None;
+        }
+        if let Some(refused) = self.native_ctor_refusal(call.class_name.as_str(), &args) {
+            return Some(Err(refused));
         }
         Some((ctor.run)(self, call, args))
     }

@@ -47,7 +47,7 @@ fn call(
     // which a concurrent structural write on another thread reallocates (#11701).
     // A no-op (one relaxed load) until a second VM mutator thread exists, and
     // for a receiver that is no `Hash`/`Array`.
-    // A `.pick`/`.roll` row with no interpreter cannot run user code, so it
+    // A `.pick`/`.roll`/`.head`/`.tail` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
     let sample_leaf = facts & name_fact::SAMPLE_READ != 0 && !row.handler.needs_interp();
@@ -1048,6 +1048,12 @@ pub(crate) fn answer_shapeless(
         return call(row(id), interp, target, args, Named::NONE).map(|(result, _)| result);
     }
     let mut interp = interp;
+    if let Some(interp) = interp.as_deref_mut()
+        && shapeless_name_bits(method) & name_bits::COOL_NUMERIC != 0
+        && let Some(result) = interp.cool_instance_number_via_numeric(target, method.as_str(), args)
+    {
+        return Some(result);
+    }
     // A row that declares named arguments (`flat($levels, :hammer)`) is
     // handed them split from the positionals, as the guard step does; the
     // other rows keep reading every argument as a positional.

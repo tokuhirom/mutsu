@@ -43,9 +43,15 @@ pub(crate) struct HoistedEntry {
     pub(crate) displaced: Option<Arc<FunctionDef>>,
 }
 
-/// Every registry entry one hoisted declaration touched. A name keeps one
-/// record per open scope that has not reached its declaration, outermost first.
-pub(crate) type HoistedDeclRecord = Vec<HoistedEntry>;
+/// Every registry entry one hoisted declaration touched. A plain routine's name
+/// keeps one record per open scope that has not reached its declaration,
+/// outermost first; a `multi`'s keeps one per candidate not reached yet.
+#[derive(Debug, Clone)]
+pub(crate) struct HoistedDeclRecord {
+    /// The declaration's site fingerprint, `None` for a computed name.
+    site: Option<u64>,
+    entries: Vec<HoistedEntry>,
+}
 
 /// A registry key and the def to put back under it (`None` = remove).
 type RegistryUndo = Vec<(Symbol, Option<Arc<FunctionDef>>)>;
@@ -109,9 +115,10 @@ impl Interpreter {
         &mut self,
         name: &str,
         multi: bool,
+        site: Option<u64>,
         before: Vec<(Symbol, Arc<FunctionDef>)>,
     ) {
-        let mut entries: HoistedDeclRecord = Vec::new();
+        let mut entries: Vec<HoistedEntry> = Vec::new();
         for key in self.routine_registry_keys(name, multi) {
             let installed = self.types.routines().functions.get(&key).cloned();
             let displaced = before
@@ -144,28 +151,32 @@ impl Interpreter {
                 displaced: Some(def),
             });
         }
-        // An enclosing block's unreached `sub` of the same name stays recorded
-        // under this one, as long as this one displaced it. Any other record
-        // is of a scope that was left before the declaration, or of this very
-        // declaration's earlier hoist pass. The candidates of a `multi` family
-        // share one record: reaching one of them reaches the family.
         let records = self
             .lexicals
             .hoisted_unreached_decls
             .entry(self.hoisted_decl_key(name))
             .or_default();
         if multi {
-            records.clear();
+            // The candidates of a family are reached one by one: a BEGIN sees
+            // the ones above it. A record of this same site is of a scope that
+            // was left before the declaration.
+            records.retain(|record| record.site != site);
+            records.push(HoistedDeclRecord { site, entries });
+            return;
         }
+        // An enclosing block's unreached `sub` of the same name stays recorded
+        // under this one, as long as this one displaced it. Any other record
+        // is of a scope that was left before the declaration, or of this very
+        // declaration's earlier hoist pass.
         // Nothing to roll back; the declaration still ends its own record.
         if entries.is_empty() {
-            if records.last().is_none_or(|last| !last.is_empty()) {
-                records.push(entries);
+            if records.last().is_none_or(|last| !last.entries.is_empty()) {
+                records.push(HoistedDeclRecord { site, entries });
             }
             return;
         }
         while records.last().is_some_and(|outer| {
-            !outer.iter().any(|o| {
+            !outer.entries.iter().any(|o| {
                 entries.iter().any(|e| {
                     e.key == o.key && displaced_an_outer_declaration(e, o)
                 })
@@ -173,14 +184,15 @@ impl Interpreter {
         }) {
             records.pop();
         }
-        records.push(entries);
+        records.push(HoistedDeclRecord { site, entries });
     }
 
     /// The declaration has now been reached in source order: its in-sequence
     /// `RegisterDecl` is executing, so it is visible to any later BEGIN-time
     /// evaluation exactly as rakudo's compile-time pad install would be.
-    // Cost: O(1).
-    pub(crate) fn mark_hoisted_decl_reached(&mut self, name: &str, multi: bool) {
+    // Cost: O(1) for a plain routine, O(c) for a `multi`, c = its family's
+    // candidates not reached yet.
+    pub(crate) fn mark_hoisted_decl_reached(&mut self, name: &str, multi: bool, site: Option<u64>) {
         if name.starts_with("trait_mod:") {
             self.lexicals.unit_trait_handlers = true;
         }
@@ -189,8 +201,15 @@ impl Interpreter {
         }
         let key = self.hoisted_decl_key(name);
         if let Some(records) = self.lexicals.hoisted_unreached_decls.get_mut(&key) {
-            records.pop();
-            if multi || records.is_empty() {
+            if !multi {
+                records.pop();
+            } else if let Some(at) = records.iter().rposition(|record| record.site == site) {
+                records.remove(at);
+            } else {
+                // A site the hoist pass knew by another fingerprint (#21926).
+                records.clear();
+            }
+            if records.is_empty() {
                 self.lexicals.hoisted_unreached_decls.remove(&key);
             }
         }
@@ -226,7 +245,7 @@ impl Interpreter {
             .cloned()
             .collect();
         let mut undo: RegistryUndo = Vec::new();
-        for entry in records.into_iter().flatten() {
+        for entry in records.into_iter().flat_map(|record| record.entries) {
             // A registration deferred under the key's base (ADR-21203) is
             // materialized before the table is read.
             self.materialize_pending_base(
