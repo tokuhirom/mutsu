@@ -57,13 +57,17 @@ impl Interpreter {
     /// spelling is the member of another `A`.
     // Cost: O(n), n = length of `name`, plus hashed probes.
     fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
-        let (head, rest) = name.split_once("::")?;
-        let ValueView::Package(owner) = self.env.get(head)?.view() else {
+        let own = Symbol::intern(name);
+        let head = crate::qualified::package_ancestors(own)
+            .last()
+            .filter(|head| *head != own)?;
+        let ValueView::Package(owner) = self.env.get(head.as_str())?.view() else {
             return None;
         };
         if !owner.as_str().contains('\u{0}') {
             return None;
         }
+        let rest = &name[head.as_str().len() + 2..];
         let member = crate::qualified::qualified(owner, Symbol::intern(rest));
         self.has_type_direct(member.as_str()).then_some(member)
     }

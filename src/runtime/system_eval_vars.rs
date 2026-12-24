@@ -89,7 +89,8 @@ impl Interpreter {
             return Ok(());
         }
         // Code of a package that calls `EVAL` hands its own variables on.
-        if self.current_package_is_global_name() && !self.env.contains_key("?CLASS") {
+        let class = self.frame_fixture_value(crate::symbol::wk::class_decl());
+        if self.current_package_is_global_name() && class.is_none() {
             Self::check_scope_variables(stmts)?;
         }
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
