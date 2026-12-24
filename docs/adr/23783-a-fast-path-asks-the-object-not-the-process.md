@@ -7,7 +7,9 @@
   [ADR-16595](16595-threads-reach-lexicals-through-their-captured-cells.md),
   [ADR-12875](12875-wrapped-and-method-object-calls-replay-the-call-plan.md),
   [#22598](https://github.com/tokuhirom/mutsu/issues/22598) and
-  [#18020](https://github.com/tokuhirom/mutsu/issues/18020) (earlier cases of the same problem)
+  [#18020](https://github.com/tokuhirom/mutsu/issues/18020) (earlier cases of the same problem),
+  [#19582](https://github.com/tokuhirom/mutsu/issues/19582) (element stores from several threads,
+  implemented under D3 and D4)
 - **Timing**: implementation starts when performance work resumes.
 
 ## Context
@@ -67,9 +69,29 @@ The by-name shared store no longer matters for these paths: ADR-16595 says a pla
 uses it. So `is_thread_clone`, `shared_vars_active` and `atomic_lane_entries_exist` are asked only
 for a name that can use it, which the compiler knows.
 
+Per store, the path touches neither the node's reference count nor the mutex of a cell: a kernel
+resolves the node once at its entry, as it does today with one thread, and a store takes the guard
+and writes. The entry of a celled array also records the cell, and the guard is then the pair of
+cell and node stripes that ADR-0068 uses; under the guard the store checks that the cell still holds
+that node, and declines if it does not.
+
+A kernel that only *reads* an array takes a pointer and a length at entry and reads inline. That is
+sound only while no other thread can grow the array, so once a second thread has existed such a read
+goes through a helper that takes the shared guard and looks at the node again, or through D4.
+
+**Two containers.** `@a[0] = @b[0]` reads the value under `@b`'s guard, releases it, and then takes
+`@a`'s. No fast path holds the guards of two containers. Operations that must (`eqv`, for example)
+keep taking the pair in stripe order.
+
 **D4. Loops may hold the guard for a stretch.** A loop kernel over one array may take the guard once
-for a bounded number of iterations, if nothing in the loop calls out. This is a later step, taken if
-D3 leaves loops too slow.
+for several iterations, if nothing in the loop calls out. It holds it for at most 256 iterations,
+releases it before every safepoint poll, and takes it again afterwards, looking at the node again.
+The bound is there because a `push` from another thread waits for the whole stretch.
+
+**Scalars are not part of this.** A captured scalar's lock is its own cell's, so D1 has nothing to
+change there. [#17971](https://github.com/tokuhirom/mutsu/issues/17971) (`GetLexFree` after a
+`start`) is measured again first; if its target is still missed, the cheaper scalar read is an
+amendment to this ADR.
 
 **D5. Other flags are changed when measured.** #18020 (`NON_EVAL_REFLECTIVE_SEEN`) is known to cost
 and comes next. The rest are only brought under D1's rule.
@@ -77,9 +99,26 @@ and comes next. The rest are only brought under D1's rule.
 ## Expected gain
 
 - After a `.wrap` elsewhere, calls cost what they cost before, plus one comparison.
-- After a `start`, a plain store costs its present 12 ns plus an uncontended lock and unlock, some
-  tens of ns. The estimate for the lock is not measured in this path.
-- Worker threads gain the most: today every store in a `start` block takes the general path.
+- After a `start`, a store costs about 5 to 7 ns more than before it. This was measured with a
+  prototype (main 462367b9b, release build) in which the fast stores take the exclusive stripe guard
+  instead of declining. ns per operation, best of three:
+
+  | operation | before a `start` | after, today | after, prototype | rakudo, after |
+  | --- | ---: | ---: | ---: | ---: |
+  | `@a[$i] = $v` | 13 | 1,939 | 20 | 111 |
+  | the same through a `:=` alias | 14 | 369 | 20 | 229 |
+  | the same, array captured by a closure | 14 | 356 | 21 | 203 |
+  | `@a.push($v)` | 30 | 505 | 35 | 152 |
+  | `%h{$i} = $v` | 46 | 755 | 50 | 72 |
+
+- `@a[$i]` costs 3 ns before and 74 after a `start` today. The prototype did not guard the inline
+  read, so it gives no number for it. The lock alone costs about 14 ns when nobody waits.
+- **Several writers.** The prototype does not reach this case: a `start` block whose store has an
+  index expression still runs the general path, and four threads writing one array take 203 ns per
+  store today and 249 with the prototype (rakudo 94). The lock is not the limit. A separate
+  program in which four threads take one `RwLock` and store a word needs 23 ns per store
+  (exclusive) or 36 (shared). The rest is the cell's mutex, the reference counts and the general
+  path, which D3 removes. #19582's target is rakudo's time or better, about 60 ns per store.
 
 ## Risks and how they are checked
 
@@ -87,7 +126,17 @@ and comes next. The rest are only brought under D1's rule.
   compare the recorded list with the cells actually called.
 - **A data race.** D3 widens the code that writes under ADR-0068's lock. The stress harness of that
   ADR, the Miri jobs and `stress.yml` run on each step.
-- **Deadlock.** A thread holds at most one guard, as today.
+- **Deadlock.** A thread holds at most one guard, as today (a pair counts as one and is taken in
+  stripe order).
+- **A collection that starts while a guard is held.** The collector stops the other threads at
+  safepoints, and a guard holder is inside a leaf: growing the array for a `push` allocates but
+  never collects, because collections run only at safepoints. So the holder finishes and releases
+  before it can be stopped. A thread waiting for a stripe does not answer the stop request until it
+  has the guard, which is as long as one leaf (or one stretch of D4) of the holder. No thread stops
+  at a safepoint with a guard, so that wait always ends. A debug assertion at the safepoint checks
+  that no guard is held.
+- **Waiting under contention.** A stretch of D4 makes others wait longer. The tests run one and four
+  writers, and one writer against a `push` from another thread.
 
 ## Alternatives considered
 
