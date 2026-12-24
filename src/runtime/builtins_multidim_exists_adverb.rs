@@ -33,7 +33,7 @@ impl Interpreter {
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
         // A shaped hash (#19283) tests the entry the key list names.
         if adverb == "none"
-            && let Some(list) = self.shaped_hash_prefix_op(
+            && let Some(list) = self.shaped_hash_subscript_op(
                 target,
                 &indices,
                 crate::runtime::methods_shaped_hash::PrefixOp::Exists { negated },

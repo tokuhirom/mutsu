@@ -7,6 +7,8 @@
 //! role's required method, a forward declaration), so every place that asks
 //! "is this a stub" goes through [`is_marker`].
 
+use crate::ast::{Expr, Stmt};
+
 /// `...`: fails with `X::StubCode` (a Failure to the caller).
 pub const FAIL: &str = "__mutsu_stub_die";
 /// `!!!`: dies with `X::StubCode`.
@@ -21,4 +23,14 @@ pub const DEFAULT_MESSAGE: &str = "Stub code executed";
 // Cost: O(1).
 pub fn is_marker(name: &str) -> bool {
     name == FAIL || name == DIE || name == WARN
+}
+
+/// Whether a routine's body is a stub alone: `{...}`, `{!!!}` or `{???}`.
+// Cost: O(m), m = markers before the first two statements.
+pub fn is_stub_body(body: &[Stmt]) -> bool {
+    let mut semantic = body.iter().filter(|stmt| !stmt.is_marker());
+    matches!(
+        (semantic.next(), semantic.next()),
+        (Some(Stmt::Expr(Expr::Call { name, .. })), None) if is_marker(name.as_str())
+    )
 }

@@ -800,13 +800,7 @@ pub(super) fn validate_callable_param_return_redeclaration(
 }
 
 pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
-    let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-    filtered.len() == 1
-        && matches!(
-            filtered[0],
-            Stmt::Expr(Expr::Call { name, .. })
-                if crate::ast::stub::is_marker(name.as_str())
-        )
+    crate::ast::stub::is_stub_body(body)
 }
 
 fn is_stub_method_def(def: &MethodDef) -> bool {
@@ -875,9 +869,10 @@ fn dedup_method_candidates(defs: &mut Vec<MethodDef>) {
         let duplicate = kept.iter().any(|other| {
             std::sync::Arc::ptr_eq(&other.body, &def.body)
                 && method_positional_signature(other) == method_positional_signature(&def)
-                && (other.original_role.is_some()
-                    || def.original_role.is_some()
-                    || other.role_param_bindings == def.role_param_bindings)
+                && super::registration_role_arguments::same_role_arguments(
+                    &other.role_param_bindings,
+                    &def.role_param_bindings,
+                )
         });
         if !duplicate {
             kept.push(def);

@@ -360,7 +360,7 @@ impl Compiler {
     pub(super) fn compile_block_inline_body(&mut self, stmts: &[Stmt]) {
         // The block is a `:=` source: only its own tail hands out a container.
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-        let saved = self.push_dynamic_scope_lexical();
+        let saved = self.push_body_scope(stmts);
         if stmts.is_empty() {
             self.code.emit(OpCode::LoadNil);
             self.pop_dynamic_scope_lexical(saved);

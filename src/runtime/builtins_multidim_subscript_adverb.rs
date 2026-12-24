@@ -60,6 +60,17 @@ impl Interpreter {
         let indices = self.resolve_multidim_indices(target, raw_indices)?;
 
         // A shaped hash (#19283) is keyed by the key list, or a prefix of one.
+        let shape = adverb.strip_prefix("not-").unwrap_or(&adverb);
+        if matches!(shape, "k" | "v" | "kv" | "p")
+            && has_multi_indices(&indices)
+            && let Some(answer) = self.shaped_hash_subscript_op(
+                target,
+                &indices,
+                crate::runtime::methods_shaped_hash::PrefixOp::Read(&adverb),
+            )?
+        {
+            return Ok(answer);
+        }
         if matches!(adverb.as_str(), "k" | "v" | "kv" | "p")
             && !has_multi_indices(&indices)
             && let Some(answer) = self.shaped_hash_adverb_read(target, &indices, &adverb)?

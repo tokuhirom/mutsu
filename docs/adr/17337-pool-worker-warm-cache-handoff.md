@@ -1,6 +1,7 @@
 # ADR-17337: A pool task starts with warm caches, not a reused interpreter
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #17337 closed
+  2026-11-21)
 - **Date**: 2026-11-12
 - **Issue**: [#17337](https://github.com/tokuhirom/mutsu/issues/17337) (ParaSeq's degree-3
   block `map` costs ~1 ms per 16-element batch)

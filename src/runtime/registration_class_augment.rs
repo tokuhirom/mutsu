@@ -575,6 +575,7 @@ impl Interpreter {
                             default: decl.default.clone(),
                             captured_env: None,
                             captured_unit: None,
+                            role_param_bindings: None,
                             declaring_package: Some(crate::symbol::Symbol::intern(name)),
                             is_rw: decl.is_rw,
                             is_required,
