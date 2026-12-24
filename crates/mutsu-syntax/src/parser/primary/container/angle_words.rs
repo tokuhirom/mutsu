@@ -90,9 +90,7 @@ fn parse_quote_word_list<'a>(
     // where `<=>`, `<==>`, `<=foo>` are ordinary quote-words (`'='`, `'=='`,
     // `'=foo'`) — matching Rakudo. Rejecting `=` broke both the bare word-quote
     // `<=>` and the hash subscript `%h<=>`.
-    if reject_lt_operators
-        && input.starts_with("->")
-    {
+    if reject_lt_operators && input.starts_with("->") {
         return Err(PError::expected("angle list"));
     }
     let end = if quoted_words {

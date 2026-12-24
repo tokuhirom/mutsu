@@ -159,8 +159,7 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
 // Cost: O(w), w = length of the word after the number.
 pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError> {
     if !rest.starts_with(|c: char| c.is_ascii_alphabetic())
-        || !literal
-            .ends_with(|c: char| c.is_ascii_alphabetic() || decimal_digit_value(c).is_some())
+        || !literal.ends_with(|c: char| c.is_ascii_alphabetic() || decimal_digit_value(c).is_some())
     {
         return Ok(());
     }
@@ -172,9 +171,8 @@ pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError>
         word,
         "if" | "unless" | "with" | "without" | "for" | "while" | "until" | "given" | "when"
     );
-    let infix = |op: &str| {
-        crate::core_infix_names::rakudo_declares_infix(op) || matches!(op, "ff" | "fff")
-    };
+    let infix =
+        |op: &str| crate::core_infix_names::rakudo_declares_infix(op) || matches!(op, "ff" | "fff");
     // `3R- 4`, `3Rx 4`: a reversed operator is one word with its `R`.
     let reversed = rest.strip_prefix('R').is_some_and(|op| {
         infix(&word[1..]) || crate::core_infix_names::longest_core_symbolic_infix(op).is_some()
