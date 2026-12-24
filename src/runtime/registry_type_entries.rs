@@ -345,6 +345,7 @@ impl Registry {
             candidate_wrapped_methods,
             method_wrap_owners,
             enum_types,
+            enum_sites,
             how_enums,
             subsets,
             classes,
@@ -512,6 +513,7 @@ impl Registry {
         copy(frozen_dispatchers, &mut dst.frozen_dispatchers, names);
         copy(method_renames, &mut dst.method_renames, names);
         copy(enum_types, &mut dst.enum_types, names);
+        copy(enum_sites, &mut dst.enum_sites, names);
         copy(how_enums, &mut dst.how_enums, names);
         copy(subsets, &mut dst.subsets, names);
         copy(classes, &mut dst.classes, names);

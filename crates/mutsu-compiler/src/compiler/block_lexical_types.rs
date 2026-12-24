@@ -261,7 +261,7 @@ impl Compiler {
         (depth > 0 && !rest.is_empty() && !rest.contains("::")).then_some((rest, depth))
     }
 
-    /// Record a `my subset` declared in a mainline block (not the unit's top
+    /// Record a `my subset` or `my enum` declared in a mainline block (not the unit's top
     /// scope, not a closure or routine body), so a unit-level routine called
     /// from the block keeps resolving the spelling to the unit's type
     /// (ADR-20766 §7, #21848).

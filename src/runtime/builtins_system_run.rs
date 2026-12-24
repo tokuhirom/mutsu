@@ -33,7 +33,7 @@ impl Interpreter {
     pub(super) fn builtin_run(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let proc = self.run_proc(args)?;
         let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
-        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
+        Ok(tag_proc_nl(proc, opts))
     }
 
 
@@ -108,8 +108,8 @@ impl Interpreter {
                 0,
                 0,
                 Value::str(String::new()),
-                opts.capture_err.then(String::new),
-                opts.capture_out.then(String::new),
+                opts.capture_err.then(Vec::new),
+                opts.capture_out.then(Vec::new),
             ));
         }
 
@@ -255,7 +255,7 @@ impl Interpreter {
                     && let Some(mut stdin) = child.stdin.take()
                 {
                     use std::io::Write;
-                    let _ = stdin.write_all(content.as_bytes());
+                    let _ = stdin.write_all(content);
                 }
 
                 let needs_live =
@@ -270,7 +270,6 @@ impl Interpreter {
                                 child,
                                 capture_out: opts.capture_out,
                                 capture_err: opts.capture_err,
-                                bin: opts.bin,
                             },
                         );
                     }
@@ -326,7 +325,7 @@ impl Interpreter {
                         (
                             None,
                             captured_out
-                                .map(|out| format!("{}{}", out, captured_err.unwrap_or_default())),
+                                .map(|out| [out, captured_err.unwrap_or_default()].concat()),
                         )
                     } else {
                         (captured_err, captured_out)
@@ -431,8 +430,8 @@ impl Interpreter {
                     0,
                     0,
                     command_val,
-                    opts.capture_err.then(String::new),
-                    opts.capture_out.then(String::new),
+                    opts.capture_err.then(Vec::new),
+                    opts.capture_out.then(Vec::new),
                 );
                 attach_proc_os_error(&mut proc, &os_error);
                 Ok(proc)
@@ -445,7 +444,7 @@ impl Interpreter {
     pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         let proc = self.shell_proc(args)?;
         let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
-        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
+        Ok(tag_proc_nl(proc, opts))
     }
 
     fn shell_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -502,14 +501,18 @@ fn make_merged_output_pipe()
     ))
 }
 
-/// Record `:nl` and `:enc` on a Proc and on the `out`/`err` pipes it
+/// Record `:nl`, `:enc` and `:chomp` on a Proc and on the `out`/`err` pipes it
 /// already holds: a pipe's `lines`/`get` split on the separator and
 /// decode with the encoding (Shell::Capture's `:nl('#')`,
 /// `:enc('ISO-8859-1')`). A live Proc's pipes are made later from the
-/// Proc, which passes both on.
+/// Proc, which passes them on.
 // Cost: O(1).
-fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
-    let tags: Vec<(&str, String)> = [("nl", nl), ("enc", enc)]
+fn tag_proc_nl(proc: Value, opts: ProcOptions) -> Value {
+    let tags: Vec<(&str, Value)> = [
+        ("nl", opts.nl.map(Value::str)),
+        ("enc", opts.enc.map(Value::str)),
+        ("chomp", opts.chomp.map(Value::truth)),
+    ]
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (k, v)))
         .collect();
@@ -524,12 +527,12 @@ fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
         for pipe in pipes {
             if let ValueView::Instance { attributes: pa, .. } = pipe.view() {
                 for (k, v) in &tags {
-                    pa.insert(k.to_string(), Value::str(v.clone()));
+                    pa.insert(k.to_string(), v.clone());
                 }
             }
         }
         for (k, v) in tags {
-            attributes.insert(k.to_string(), Value::str(v));
+            attributes.insert(k.to_string(), v);
         }
     }
     proc

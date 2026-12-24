@@ -2918,8 +2918,11 @@ impl Interpreter {
         export_tags: Option<&[String]>,
         base_type: Option<&str>,
         roles: &[String],
-        is_my: bool,
+        // The declaration's site when it is a `my enum` (`decl_id`, 0 for a
+        // declaration nobody wrote), `None` for a package's enum.
+        my_site: Option<u64>,
     ) -> Result<Value, RuntimeError> {
+        let is_my = my_site.is_some();
         // An earlier same-named `package`/`module` (a sibling block's `my
         // module Foo`) is no longer what the name means: the enum's own
         // metaobject replaces the one cached for it.
@@ -3007,7 +3010,9 @@ impl Interpreter {
                     }
                 }
             } else {
-                numbering.auto()
+                numbering.auto(|last| {
+                    self.call_method_with_values(last.clone(), "succ", vec![])
+                })?
             };
             enum_variants.push((key.clone(), val));
         }
@@ -3056,7 +3061,11 @@ impl Interpreter {
         let enum_type_key = if is_anonymous {
             "__ANON_ENUM__".to_string()
         } else {
-            self.enum_registry_key(name)
+            self.types.enum_storage_key(
+                self.enum_registry_key(name),
+                is_my,
+                my_site.unwrap_or(0),
+            )
         };
         let enum_type_name = enum_type_key.as_str();
         if enum_type_name != name && !is_anonymous {
@@ -3072,6 +3081,9 @@ impl Interpreter {
                 .enum_types
                 .insert(enum_type_name.to_string(), enum_variants.clone());
         }
+        if !is_anonymous {
+            self.types.note_enum_site(enum_type_name, is_my, my_site.unwrap_or(0));
+        }
         // A `my enum` dies with its enclosing block: `block_declared_vars`
         // (see the caller) tears down its ENV bindings at block exit, but the
         // `enum_types` registry entry above is never removed. Mark it
@@ -3080,7 +3092,13 @@ impl Interpreter {
         // declared a non-`my` type (#8683) -- does not resurrect it once its
         // block has exited.
         if is_my && !is_anonymous {
-            self.types.mark_my_scoped_package_item(name.to_string());
+            // Beside another type of its name only its own key is lexical.
+            let lexical = if enum_type_name.contains('\u{0}') {
+                enum_type_name
+            } else {
+                name
+            };
+            self.types.mark_my_scoped_package_item(lexical.to_string());
         }
         // `enum Flags does Weird (...)`: record the composition the same way a
         // class's `does` does, so type checks (`A ~~ Weird`), method dispatch on

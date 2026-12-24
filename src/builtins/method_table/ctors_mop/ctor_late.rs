@@ -152,7 +152,7 @@ fn range_new(_: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -
 
 // Cost: O(f), f = files named.
 fn argfiles_new(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    is_type(t, "IO::ArgFiles").then(|| Ok(i.argfiles_new_late(&joined(args, named))))
+    is_type(t, "IO::ArgFiles").then(|| i.argfiles_new_late(&joined(args, named)))
 }
 
 // Cost: O(1).
