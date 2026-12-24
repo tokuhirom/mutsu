@@ -1944,7 +1944,7 @@ impl Interpreter {
                     }
                     self.check_where_constraint_against_value(pd, &lazy_value)?;
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &lazy_value)?;
+                        self.bind_param_parts(pd, sub_params, &lazy_value)?;
                     }
                     continue;
                 }
@@ -2173,7 +2173,7 @@ impl Interpreter {
                 // sees the collected list, as for a `*@a` slurpy.
                 self.check_where_constraint_against_value(pd, &slurpy_value)?;
                 if let Some(sub_params) = &pd.sub_signature {
-                    bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                    self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                 }
             } else if pd.slurpy {
                 let is_hash_slurpy = pd.name.starts_with('%');
@@ -2268,7 +2268,7 @@ impl Interpreter {
                         );
                     }
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &capture_value)?;
+                        self.bind_param_parts(pd, sub_params, &capture_value)?;
                     }
                     // Enforce a `where` constraint on the capture parameter
                     // (`sub f(|c where { c.elems == 1 })`). The capture is bound
@@ -2398,7 +2398,7 @@ impl Interpreter {
                                 None,
                             ));
                         }
-                        bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                        self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                     }
                 } else if pd.double_slurpy {
                     // **@ (non-flattening slurpy): keep each argument as-is, skip Pairs
@@ -2554,7 +2554,7 @@ impl Interpreter {
                             );
                         }
                         if let Some(sub_params) = &pd.sub_signature {
-                            bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                            self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                         }
                         positional_idx = args.len();
                         continue;
@@ -2853,7 +2853,7 @@ impl Interpreter {
                     }
                     // Unpack sub-signature from the slurpy array (e.g., *[$a, $b, $c])
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                        self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                     }
                 }
             } else if pd.named || pd.name.starts_with(':') {
@@ -3272,7 +3272,7 @@ impl Interpreter {
                                     pd_name_sym(),
                                     pd.assignment_type_constraint(),
                                 );
-                                bind_sub_signature_from_value(self, sub_params, &bound_value)?;
+                                self.bind_param_parts(pd, sub_params, &bound_value)?;
                             } else {
                                 bind_named_rename_sub_signature(self, sub_params, val, &pd.traits)?;
                             }
@@ -3293,7 +3293,7 @@ impl Interpreter {
                         // trailing sub-signature destructures the named
                         // argument's value, beside the alias binding above.
                         if let Some(outer) = &pd.outer_sub_signature {
-                            bind_sub_signature_from_value(self, outer, &bound_value)?;
+                            self.bind_param_parts(pd, outer, &bound_value)?;
                         }
                         found = true;
                         break;
@@ -3503,7 +3503,7 @@ impl Interpreter {
                 // This must happen even when no arguments remain, so that an
                 // empty capture `|()` binds successfully against a 0-arity call.
                 let capture = sub_signature_target_from_remaining_args(&args[positional_idx..]);
-                bind_sub_signature_from_value(self, sub_params, &capture)?;
+                self.bind_param_parts(pd, sub_params, &capture)?;
                 positional_idx = args.len();
                 continue;
             } else if pd.is_parens()
@@ -3548,7 +3548,7 @@ impl Interpreter {
                         false,
                         false,
                     )?;
-                    bind_sub_signature_from_value(self, sub_params, &arg)?;
+                    self.bind_param_parts(pd, sub_params, &arg)?;
                     positional_idx = target_idx + 1;
                 } else if pd.default.is_none() && !pd.optional_marker {
                     return Err(RuntimeError::new(format!(
@@ -4621,7 +4621,7 @@ impl Interpreter {
                             if let Some(sub_params) = &pd.sub_signature {
                                 let target =
                                     self.env.get(binding_name).cloned().unwrap_or(Value::NIL);
-                                bind_sub_signature_from_value(self, sub_params, &target)?;
+                                self.bind_param_parts(pd, sub_params, &target)?;
                             }
                             // A fresh Hash built from pairs: not the caller's node.
                             if let Some(source_name) = alias_writeback_source.take() {
@@ -4899,7 +4899,7 @@ impl Interpreter {
                             .get(storage_name.as_ref())
                             .cloned()
                             .unwrap_or_else(|| args[positional_idx].clone());
-                        bind_sub_signature_from_value(self, sub_params, &target)?;
+                        self.bind_param_parts(pd, sub_params, &target)?;
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
@@ -4937,7 +4937,7 @@ impl Interpreter {
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         let target = self.env.get(binding_name).cloned().unwrap_or(Value::NIL);
-                        bind_sub_signature_from_value(self, sub_params, &target)?;
+                        self.bind_param_parts(pd, sub_params, &target)?;
                     }
                 } else if !pd.optional_marker && !pd.name.is_empty() {
                     // Positional parameter with no default and no `?` marker is required.

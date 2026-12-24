@@ -62,3 +62,19 @@ impl Compiler {
         })
     }
 }
+
+/// The `$` parts of `param`'s sub-signature that capture a type (`-> (::T $a)`),
+/// with the name each captures.
+// Cost: O(p), p = the parts at any depth.
+pub(super) fn part_captures(param: &crate::ast::ParamDef) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    for part in param.sub_signature.iter().flatten() {
+        if let Some(captured) = &part.type_capture
+            && !part.name.starts_with(['@', '%', '&'])
+        {
+            found.push((part.name.as_str(), captured.as_str()));
+        }
+        found.extend(part_captures(part));
+    }
+    found
+}
