@@ -479,8 +479,13 @@ impl Interpreter {
         last_callbacks: &[Value],
         quit_callbacks: &[Value],
     ) -> Result<bool, RuntimeError> {
+        // The bodies run as part of the react: a `whenever` one of them runs
+        // into is queued for the drive loop, which keeps the react going until
+        // that source is done too.
+        self.async_state.react_active += 1;
         let result =
             self.replay_static_supply_values(attributes, callback, last_callbacks, quit_callbacks);
+        self.async_state.react_active -= 1;
         // The replay is the whole life of this tap: whichever way it ended
         // (done, `done` in the body, a quit), the tap is closed now, so the
         // source's `.on-close` callbacks run (#21768). They run from the

@@ -9,4 +9,10 @@
   values at once, and the exception a string breaks a promise with has that
   string as its `.payload`.
 
+A `react` that replays a list (`whenever Supply.from-list(1, 2) -> $i { … }`)
+waits for the sources its bodies tap: it used to end first, and lose the last
+values of a `whenever` inside that one. Two `whenever`s on one `Supplier` in the
+same `react` each get what is emitted after they were tapped; with an `emit`
+between them the second one got nothing, and the `react` could hang.
+
 Part of #23525.

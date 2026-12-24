@@ -50,6 +50,17 @@ pub(crate) struct ReactSubscription {
 }
 
 impl ReactSubscription {
+    /// The supplier-backed ones of `subs[first..]`, as
+    /// `supplier_sinks_register_batch` takes them.
+    // Cost: O(n), n = `subs.len() - first`.
+    pub(crate) fn supplier_regs(subs: &[Self], first: usize) -> Vec<(u64, usize, Option<u64>)> {
+        subs[first..]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, sub)| sub.supplier_id.map(|sid| (sid, first + i, sub.whenever_id)))
+            .collect()
+    }
+
     /// A subscription with no source wired up and no phasers: every field at
     /// its inert default except `callback`. Callers fill in the source field
     /// (`receiver` / `supplier_id` / `channel` / `promise`) and any collected
@@ -451,6 +462,7 @@ impl Interpreter {
                     super::react_setup::ReactSetup::hold(
                         &mut last.react_setup,
                         sid as u64,
+                        whenever_id,
                         preserving,
                     );
                 }
@@ -461,6 +473,7 @@ impl Interpreter {
                 // it on its next round. Pin emissions until adoption.
                 super::react_setup::hold_pending_subscription(
                     &supply_val,
+                    whenever_id,
                     self.async_state.current_react_waker.as_ref(),
                 );
                 self.async_state.pending_react_subscriptions.push(sub);

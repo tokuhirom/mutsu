@@ -1,7 +1,7 @@
 use Test;
 
 # Leftovers of supplies, schedulers and promises (#23525).
-plan 14;
+plan 21;
 
 # A `whenever` on an on-demand supply whose producer emits from another thread
 # is served to its end, and closed once, when it is tapped inside another
@@ -34,6 +34,88 @@ plan 14;
     }
     $seen.close;
     is $seen.list.sort.join, 'LLLLvvvv', 'LAST runs once for each';
+}
+
+# Two taps of one Supplier in a react each get what is emitted after them.
+{
+    my @got;
+    my $s = Supplier.new;
+    react {
+        whenever $s.Supply { @got.push("a$_") }
+        $s.emit("x");
+        whenever $s.Supply { @got.push("b$_"); done if $_ eq 'z' }
+        $s.emit("y");
+        $s.emit("z");
+    }
+    is @got.join(' '), 'ax ay by az bz', 'two taps in the body';
+}
+{
+    my @got;
+    my $s = Supplier.new;
+    react {
+        whenever Supply.interval(0.01).head(1) {
+            whenever $s.Supply { @got.push("a$_") }
+            $s.emit("x");
+            whenever $s.Supply { @got.push("b$_") }
+            $s.emit("y");
+            $s.done;
+        }
+    }
+    is @got.join(' '), 'ax ay by', 'two taps in a running whenever';
+}
+{
+    my @got;
+    my $s = Supplier.new;
+    react {
+        whenever Supply.from-list(1, 2) -> $i {
+            whenever $s.Supply { @got.push("$i$_") }
+            $s.emit("x");
+            $s.done if $i == 2;
+        }
+    }
+    is @got.join(' '), '1x 1x 2x', 'a tap for each value of a list';
+}
+
+# A react that replays a list waits for what its bodies tapped.
+{
+    my @got;
+    react {
+        whenever Supply.from-list(1, 2) -> $i {
+            whenever Promise.in(.03) { @got.push($i) }
+        }
+    }
+    is @got.sort.join(' '), '1 2', 'a promise';
+}
+{
+    my @got;
+    react {
+        whenever Supply.from-list(1) {
+            whenever Supply.interval(.01) { @got.push($_); done if $_ == 2 }
+        }
+    }
+    is @got.join(' '), '0 1 2', 'a timer, until done';
+}
+{
+    my @got;
+    react {
+        whenever supply { emit 1; emit 2 } -> $i {
+            whenever Supply.on-demand(-> $s { start { sleep .02; $s.emit($i); $s.done } }) {
+                @got.push($_)
+            }
+        }
+    }
+    is @got.sort.join(' '), '1 2', 'the values of a supply block';
+}
+{
+    my $died = '';
+    react {
+        whenever Supply.from-list(1) {
+            whenever Supply.on-demand(-> $s { start { sleep .02; $s.quit('gone') } }) {
+                QUIT { default { $died = .message } }
+            }
+        }
+    }
+    is $died, 'gone', 'a quit reaches the QUIT phaser';
 }
 
 # Each CurrentThreadScheduler has its own handler and no load.
