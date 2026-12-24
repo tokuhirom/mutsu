@@ -25,7 +25,7 @@
 use v6;
 use Test;
 
-plan 28;
+plan 25;
 
 # --- Control: the plain (single-dimension, non-multidim) `:exists` path was
 # already correct before this fix and must stay that way. ------------------
@@ -138,24 +138,6 @@ plan 28;
         'shaped multidim Whatever :delete: second deleted slot does not exist';
     is-deeply (@a[1;0]:exists), False,
         'shaped multidim Whatever :delete: untouched sibling row is unaffected (still a hole)';
-}
-
-# --- The dynamic (`:$delete`) adverb forms go through separate handlers
-# (`__mutsu_multidim_exists_adverb_dyn` / `__mutsu_multidim_subscript_adverb_dyn`)
-# with their own single-coordinate fallback; pin both. ---------------------
-{
-    my @a[2;2];
-    @a[0;0] = 1;
-    @a[0;1] = Any;
-    my $no-delete = False;
-    is-deeply (@a[0;1]:exists:delete($no-delete)), True,
-        'dynamic :exists:delete(False): explicit Any still exists, plain coordinate';
-    is-deeply (@a[0;1]), Any, 'dynamic :exists:delete(False) did not delete';
-
-    my @b;
-    @b[0;1] = 5;
-    is-deeply (@b[0;0]:exists:delete($no-delete)), False,
-        'dynamic :exists:delete(False): autoviv gap does not exist, plain coordinate';
 }
 
 # --- Nested Hash multidim `:exists` is unaffected by this fix (a missing

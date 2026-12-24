@@ -3,7 +3,7 @@ use Test;
 
 # The adverb rules of a multi-dimensional subscript in 6.e, checked with rakudo.
 
-plan 14;
+plan 17;
 
 my @a = [1, 2], [3, 4];
 my %h = a => { b => 1 };
@@ -26,3 +26,15 @@ is-deeply %h, (my % = a => { b => 1 }), 'and deletes nothing';
 my %s = i => 4;
 throws-like { %s{"i";"y"}.sink }, X::AdHoc, message => 'Type Int does not support associative indexing.',
     'a key below an Int';
+
+# A false `:delete` known only at run time: the element itself, an `Any` in it
+# included, exists, and a gap does not.
+my @shaped[2;2];
+@shaped[0;0] = 1;
+@shaped[0;1] = Any;
+my $no-delete = False;
+is-deeply @shaped[0;1]:exists:delete($no-delete), True, 'an explicit Any exists';
+is-deeply @shaped[0;1], Any, 'and stays';
+my @gap;
+@gap[0;1] = 5;
+is-deeply @gap[0;0]:exists:delete($no-delete), False, 'a gap does not exist';

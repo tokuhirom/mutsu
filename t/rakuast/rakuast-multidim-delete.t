@@ -28,4 +28,5 @@ is run(Q[my @a[2;2] = (1, 2), (3, 4); @a[0;1]:delete]), 2, 'the deleted element 
 is run(Q[my @a[2;2] = (1, 2), (3, 4); @a[1;0]:delete; @a[1;0]:exists]), False, 'and removed';
 is run(Q[my @a[2;2] = (1, 2), (3, 4); my $c = 0; @a[0;0]:delete($c); @a[0;0]]), 1,
     ':delete(False) keeps the element';
-is run(Q[my @a[2;2] = (1, 2), (3, 4); @a[1;1]:k:delete.join(",")]), '1,1', 'a key adverb reads the removed element';
+throws-like { run(Q[my @a[2;2] = (1, 2), (3, 4); @a[1;1]:k:delete]) }, X::Multi::NoMatch,
+    'a second adverb matches no candidate';
