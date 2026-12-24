@@ -1166,10 +1166,12 @@ impl RegexParser<'_> {
             }
             // A code block (`{ ... }`, `<?{ ... }>`) is main-slang code: a bracket or
             // quote in it (`<?{ $<open> eq '[' }>`, EEL's `eel-group`) is not regex
-            // structure. Copied through to its matching brace, quote-aware.
+            // structure. Copied through to its matching brace, past quotes
+            // (`q["]`) and nested regexes.
             if ch == '{' && !in_char_class {
                 body.push(ch);
-                crate::regex_syntax::code_block_scan::copy_regex_code_block(chars, &mut body);
+                body.push_str(&read_code_block_body(chars));
+                body.push('}');
                 continue;
             }
             // `)>` is the capture-end token wherever it appears, never a group
