@@ -263,6 +263,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Ok((r_ident, name)) = super::super::ident(r)
             && !matches!(name.as_str(), "where" | "is")
         {
+            // Its own `where` reads it too: `sub c(|c where { c.elems == 2 })`.
+            crate::parser::stmt::simple::register_user_term_symbol(&name);
             let mut p = super::helpers::make_param(name);
             p.slurpy = true;
             p.sigilless = true;

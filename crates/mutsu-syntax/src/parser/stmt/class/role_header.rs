@@ -94,7 +94,7 @@ pub(super) fn parse<'a>(declared: &str, mut rest: &'a str) -> PResult<'a, Header
                 // class, a bare `is export` uses DEFAULT and a tagged form
                 // declares each named tag (and is importable under `:ALL`).
                 is_export = true;
-                super::class_decl::push_export_tags(r, &mut export_tags);
+                super::class_decl::push_export_tags(r, &mut export_tags)?;
                 let tags = export_tags.clone();
                 super::class_decl::note_is(
                     &mut written,

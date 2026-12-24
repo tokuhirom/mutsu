@@ -55,7 +55,7 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
     }
 
     // Use the comprehensive Raku numeric string parser
-    if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(word) {
+    if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(&original) {
         return make_allomorphic(numeric, &original);
     }
 

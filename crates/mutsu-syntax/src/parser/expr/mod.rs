@@ -180,7 +180,7 @@ pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
             // Non-bareword keys (quoted strings, expressions) produce positional pairs,
             // not named arguments. Bareword keys (a => 3) are named arguments.
             let result = fat_arrow_result(is_bareword, pair);
-            return Ok((r, result));
+            return precedence::word_logical_after_pair(r, result);
         }
         expr = wrap_composition_checked(input, expr)?;
         // Wrap WhateverCode expressions in a lambda, but not bare * (Whatever).
@@ -297,7 +297,7 @@ pub(in crate::parser) fn expression_no_assign(input: &str) -> PResult<'_, Expr> 
             form: Default::default(),
         };
         let result = fat_arrow_result(is_bareword, pair);
-        return Ok((r, result));
+        return precedence::word_logical_after_pair(r, result);
     }
     expr = wrap_composition_checked(input, expr)?;
     if should_wrap_whatevercode(&expr) {
@@ -400,19 +400,24 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
-    expression_no_sequence_from(input, precedence::ternary_mode)
+    expression_no_sequence_from(input, precedence::ternary_mode, |rest, pair| {
+        precedence::word_logical_after_pair(rest, pair)
+    })
 }
 
 /// [`expression_no_sequence`] that also stops before the loose word-logicals:
 /// the right side of an item assignment inside an expression.
 // Cost: O(n), n = length of the expression.
 pub(in crate::parser) fn expression_no_sequence_or_word_logical(input: &str) -> PResult<'_, Expr> {
-    expression_no_sequence_from(input, precedence::conditional_mode)
+    expression_no_sequence_from(input, precedence::conditional_mode, |rest, pair| {
+        Ok((rest, pair))
+    })
 }
 
 fn expression_no_sequence_from<'a>(
     input: &'a str,
     entry: fn(&'a str, operators::ExprMode) -> PResult<'a, Expr>,
+    after_pair: fn(&'a str, Expr) -> PResult<'a, Expr>,
 ) -> PResult<'a, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
@@ -446,7 +451,7 @@ fn expression_no_sequence_from<'a>(
             form: Default::default(),
         };
         let result = fat_arrow_result(is_bareword, pair);
-        return Ok((r, result));
+        return after_pair(r, result);
     }
     expr = wrap_composition_checked(input, expr)?;
     // Keep bare `*` as Whatever (Inf). Only wrap true WhateverCode expressions.
@@ -927,8 +932,9 @@ fn reassociated_fat_arrow_pair(left: Expr, value: Expr) -> Expr {
 
 pub(in crate::parser) fn parse_fat_arrow_value(input: &str) -> PResult<'_, Expr> {
     // Fat arrow (=>) has lower precedence than ternary (??!!),
-    // so the RHS should be parsed at ternary level.
-    let (rest, value) = ternary(input)?;
+    // so the RHS should be parsed at ternary level, without the word-logicals,
+    // which are looser than the pair (`1 => 2 and 3`).
+    let (rest, value) = precedence::conditional_mode(input, operators::ExprMode::Full)?;
     fat_arrow_tail(rest, value)
 }
 

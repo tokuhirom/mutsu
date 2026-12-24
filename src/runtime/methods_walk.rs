@@ -59,9 +59,11 @@ impl Interpreter {
                     .collect();
                 (self.mop_receiver_owner(target), roles)
             }
-            _ => return Ok(None),
+            // A plain value (`1.WALK("Str")`): its built-in type's levels.
+            _ => (self.mop_receiver_owner(target), Vec::new()),
         };
         if mixin_role_names.is_empty()
+            && matches!(target.view(), ValueView::Package(_))
             && !self.types.registry().classes.contains_key(&receiver_class_name)
         {
             // A built-in type (e.g. `Grammar`) has no user `class_def`, but WALK
@@ -141,6 +143,7 @@ impl Interpreter {
                 .iter()
                 .filter(|(k, _)| matches!(k, WalkKind::Class))
                 .map(|(_, o)| o.as_str())
+                .filter(|n| !matches!(*n, "Any" | "Mu" | "Cool"))
                 .collect();
             let shadow_chain = self.dispatch_owner_chain(target);
             let shadow_names: Vec<&str> = shadow_chain
@@ -491,6 +494,20 @@ impl Interpreter {
         // itself and (if `:roles`) BFS over its composed roles.
         let class_chain: Vec<String> = self.walk_class_order(class_name, order);
 
+        // Every class ends in the levels each value has, which a walk from the
+        // top starts with; `:super` walks the written parents only.
+        let base_levels = || {
+            self.types
+                .class_mro_readonly(class_name)
+                .unwrap_or_else(|| vec!["Any".to_string(), "Mu".to_string()])
+                .into_iter()
+                .filter(|n| matches!(n.as_str(), "Any" | "Mu" | "Cool"))
+                .map(|n| (WalkKind::Class, n))
+        };
+        if matches!(order, WalkOrder::Descendant) {
+            out.extend(base_levels().rev());
+        }
+
         for cn in &class_chain {
             if cn == "Mu" || cn == "Any" || cn == "Cool" {
                 continue;
@@ -531,10 +548,11 @@ impl Interpreter {
                 }
             }
         }
+        if !matches!(order, WalkOrder::Descendant | WalkOrder::Super) {
+            out.extend(base_levels());
+        }
         out
     }
-
-
 
     /// Compute the ordered list of class names to walk for the requested
     /// ordering. All walks dedup keeping the FIRST occurrence. `Any`/`Mu`/`Cool`
@@ -745,7 +763,7 @@ impl crate::runtime::type_state::TypeState {
     /// Read-only variant of class_mro for use from non-mut helpers.
     fn class_mro_readonly(&self, class_name: &str) -> Option<Vec<String>> {
         self.registry()
-            .class_mro_cached(class_name)
+            .class_mro_readonly(class_name)
             .map(|mro| mro.iter().map(|s| s.resolve()).collect())
     }
 

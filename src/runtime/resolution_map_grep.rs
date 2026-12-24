@@ -521,6 +521,14 @@ impl Interpreter {
             data.params.is_empty() || sub_is_whatever_code(data),
         );
         compiler.seed_prebound_amp_params(&data.params);
+        let written_readonly_params = compiler.seed_readonly_callback_params(
+            &data.params,
+            &data.param_defs,
+            data.compiled_code
+                .as_deref()
+                .is_some_and(|origin| origin.pointy_alias_param),
+            &data.body,
+        );
         compiler.compile_as_block_body();
         // Inline map/grep/first loops consume the callback result from the
         // stack. Keep the unit tail there, including an output statement's
@@ -599,6 +607,15 @@ impl Interpreter {
             normalized_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
                 crate::ast::Literal::NIL,
             )));
+        }
+        // The loop binds the parameters without marking them; a write to a
+        // read-only one is refused by the mark. It ends with the read-only
+        // scope the loop opens for each run.
+        for name in written_readonly_params {
+            normalized_body.insert(
+                0,
+                crate::ast::Stmt::MarkReadonly(name, crate::ast::ReadonlyKind::Alias),
+            );
         }
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         if let Some(origin) = data.compiled_code.as_deref() {

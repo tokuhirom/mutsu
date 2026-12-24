@@ -16,8 +16,8 @@ throws-like 'my role R { my method foo { 1 }; my method foo { 2 } }',
 {
     lives-ok { EVAL 'my class C { my method a { 1 }; my method b { 2 } }' },
         'distinct my methods are allowed';
-    lives-ok { EVAL 'my class C { our method a { 1 }; my method a { 2 } }' },
-        'same name in different scopes is allowed';
+    throws-like 'my class C { our method a { 1 }; my method a { 2 } }',
+        X::Redeclaration, 'an our and a my method of one name';
 }
 {
     class D { method hi { 'hi' } }

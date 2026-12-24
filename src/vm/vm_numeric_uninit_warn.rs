@@ -266,6 +266,9 @@ impl Interpreter {
                     return None;
                 }
             }
+            if crate::ast::outer_topic::names_topic(bare) {
+                return Some("$_".to_string());
+            }
             let held = self.current_scalar(bare);
             return Some(
                 self.scalar_container_name(bare, &held)
