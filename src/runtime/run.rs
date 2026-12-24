@@ -475,20 +475,28 @@ role GLOBAL::X::Wrapper {
 }
 "#;
 
+/// What [`Interpreter::run_unit`] does with a program.
+#[derive(Clone, Copy)]
+enum UnitRun<'a> {
+    Program,
+    /// `-c`.
+    CompileOnly,
+    /// A REPL line, whose last statement is its value.
+    ValueTail,
+    /// `--doc=RENDERER`.
+    Doc(&'a str),
+}
+
 impl Interpreter {
     /// The source-driven half of `$=pod`: the ordinary Pod blocks.
     ///
-    /// `run()` needs this apart from the declarator half. The declarator
+    /// `run()` needs this apart from the declarator half: the declarator
     /// entries want the parsed AST (so each one gets a concrete
     /// routine/attribute `WHEREFORE` rather than a bare type placeholder) and
-    /// the documentation the parse attached, but the fatal Pod-config error
-    /// this half raises (a `:key<>` colonpair with empty angle brackets) has
-    /// to reach the user *before* any parse error -- which is the order
-    /// rakudo reports them in. Running this half first and
-    /// [`Interpreter::add_pod_declarator_entries_from_stmts`] after the parse
-    /// keeps that order intact.
-    pub(crate) fn collect_pod_sources(&mut self, source: &str) -> Result<(), RuntimeError> {
-        self.collect_pod_blocks(source)
+    /// the documentation the parse attached. What is wrong with a Pod block
+    /// is the parse's to report.
+    pub(crate) fn collect_pod_sources(&mut self, source: &str) {
+        self.collect_pod_blocks(source);
     }
 
     /// Populate `$=pod` and the declarator doc-comment table (what `.WHY`
@@ -505,8 +513,8 @@ impl Interpreter {
         source: &str,
         stmts: &[Stmt],
         docs: Vec<DocComment>,
-    ) -> Result<(), RuntimeError> {
-        self.establish_pod_variables_from_stmts_in(source, None, stmts, docs)
+    ) {
+        self.establish_pod_variables_from_stmts_in(source, None, stmts, docs);
     }
 
     /// [`Self::establish_pod_variables_from_stmts`], rebuilding the Pod
@@ -518,44 +526,49 @@ impl Interpreter {
         pod_ranges: Option<&super::io_pod_blocks::PodRanges>,
         stmts: &[Stmt],
         docs: Vec<DocComment>,
-    ) -> Result<(), RuntimeError> {
+    ) {
         match pod_ranges {
-            Some(ranges) => self.collect_pod_blocks_in_ranges(source, ranges)?,
-            None => self.collect_pod_sources(source)?,
+            Some(ranges) => self.collect_pod_blocks_in_ranges(source, ranges),
+            None => self.collect_pod_sources(source),
         }
         self.add_pod_declarator_entries_from_stmts(stmts, docs);
-        Ok(())
     }
 
     /// Run `input` as a program: its final statement is in sink context, as
     /// in Raku (an unhandled `Failure` there throws, a user `sink` runs).
     pub fn run(&mut self, input: &str) -> Result<String, RuntimeError> {
-        self.run_unit(input, true, false)
+        self.run_unit(input, UnitRun::Program)
     }
 
     /// `-c`: compile `input` and run only what happens at compile time -- the
     /// BEGIN prologue and the CHECK phasers -- leaving INIT, the mainline and
     /// END phasers unrun.
     pub fn run_compile_only(&mut self, input: &str) -> Result<String, RuntimeError> {
-        self.run_unit(input, true, true)
+        self.run_unit(input, UnitRun::CompileOnly)
     }
 
     /// Run `input` as a REPL line: its final statement is the line's value
     /// (reported through `last_value`), not sunk — the rule `EVAL` follows.
     pub fn run_value_tail(&mut self, input: &str) -> Result<String, RuntimeError> {
         crate::parser::set_eval_value_tail();
-        self.run_unit(input, false, false)
+        self.run_unit(input, UnitRun::ValueTail)
     }
 
-    /// The body of [`Self::run`] / [`Self::run_value_tail`]; `sink_tail`
-    /// selects whether the unit's final statement is sunk
-    /// (`Compiler::unit_tail_sinks`).
+    /// `--doc=RENDERER`: render the Pod of `input` in place of its mainline.
+    /// Its compile-time and INIT phasers run, those marked `DOC` too.
+    pub fn run_doc(&mut self, input: &str, renderer: &str) -> Result<String, RuntimeError> {
+        self.run_unit(input, UnitRun::Doc(renderer))
+    }
+
+    /// The body of [`Self::run`] and the entry points beside it.
     fn run_unit(
         &mut self,
         input: &str,
-        sink_tail: bool,
-        compile_only: bool,
+        run: UnitRun<'_>,
     ) -> Result<String, RuntimeError> {
+        // Whether the unit's final statement is sunk (`Compiler::unit_tail_sinks`).
+        let sink_tail = !matches!(run, UnitRun::ValueTail);
+        let compile_only = matches!(run, UnitRun::CompileOnly);
         // Fresh top-level program: forget which parse warnings were already
         // surfaced by a previous `run()` on this Interpreter (REPL lines,
         // `#[test]` helpers, ... — see `surfaced_parse_warnings`), so this
@@ -576,12 +589,10 @@ impl Interpreter {
         // the ~20 of them into its capture. Idempotent, so a REPL's second
         // `run()` is a no-op.
         self.hoist_builtin_dynamics();
-        // Only the source-driven half of `$=pod` can be built here: the
-        // declarator half is appended once the AST exists, just below. This
-        // half still runs first so a fatal Pod-config error keeps beating a
-        // parse error to the user. Nothing between here and that append reads
-        // `$=pod`.
-        self.collect_pod_sources(&preprocessed)?;
+        // Only the source-driven half of `$=pod` can be built here, for a
+        // BEGIN that runs at parse time; the declarator half is appended once
+        // the AST exists, just below.
+        self.collect_pod_sources(&preprocessed);
         let file_name = self
             .io
             .program_path
@@ -676,6 +687,9 @@ impl Interpreter {
         // statements only, so an injected prelude role cannot contribute a
         // declarator block.
         self.add_pod_declarator_entries_from_stmts(&stmts, unit_docs);
+        if let UnitRun::Doc(renderer) = run {
+            crate::doc_mode::render_instead(&mut stmts, renderer)?;
+        }
         if let Some(content) = finish_content {
             self.env.insert("=finish".to_string(), Value::str(content));
         }
@@ -696,8 +710,8 @@ impl Interpreter {
         // is never entered at all. Reaching one of these declarations later
         // does not install a second phaser; it only records the scope the body
         // closes over. See `runtime::end_phasers`.
-        // `-c` runs no END phaser: the unit's mainline never runs.
-        if !compile_only {
+        // `-c` and `--doc` run no END phaser: the unit's mainline never runs.
+        if !compile_only && !matches!(run, UnitRun::Doc(_)) {
             self.preregister_main_end_phasers(&stmts);
         }
         // A routine a BEGIN-time expression uses before its declaration (#9927):
@@ -756,6 +770,11 @@ impl Interpreter {
         // executed by the VM instead of the legacy interpreter.  Running them
         // through the interpreter would use a separate variable scope, causing
         // ENTER body assignments to not be visible to the rest of the mainline.
+        // The unit's END phasers count from here, after its ENTER and PRE.
+        let has_end_phasers = !self.control.main_end_slots.is_empty();
+        if has_end_phasers {
+            body_main.insert(0, Stmt::MainlineStart);
+        }
         if !enter_ph.is_empty() {
             let enter_stmts: Vec<Stmt> = enter_ph
                 .into_iter()
@@ -959,7 +978,12 @@ impl Interpreter {
         // The program's own mainline runs once, like a loaded module's, so a
         // routine it registers at its top level keeps its clone id off the
         // frame env too (ADR-0084 §2 group 1, #7817).
+        let outer_unstarted =
+            std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
         let body_result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
+            self.control.drop_main_end_phasers();
+        }
         // The unit ran its CHECK-rewritten tree in place of this program
         // (#17501), whose own LEAVE phasers ran there.
         let superseded = std::mem::take(&mut self.control.mainline_superseded);

@@ -626,6 +626,11 @@ impl Interpreter {
             None
         };
         let signature = make_signature_value_with_owner(info, owner_key, Some(self));
+        // The line tells the parameters of same-named subs apart
+        // (`Interpreter::dispatch_why`).
+        if let Some(line) = data.source_line {
+            crate::runtime::declarator_docs::note_owner_line(&signature, line);
+        }
         // The return type the routine's declaring scope resolved (a `my class`,
         // a `constant` alias): `.signature.returns` must be that type object
         // wherever it is asked from (upstream NativeCall's `return_hash_for`).

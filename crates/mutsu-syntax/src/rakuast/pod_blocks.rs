@@ -136,7 +136,7 @@ fn read_part(kind: &str, text: String) -> Result<Part, Declined> {
     if !text.chars().any(|c| matches!(c, '<' | '«')) {
         return Ok(Part::Text(text));
     }
-    let (atoms, _, _) = parse_atoms(&text, None, false)?;
+    let atoms = parse_atoms(&text)?;
     Ok(if atoms.iter().any(|a| matches!(a, Atom::Markup(_))) {
         Part::Para(atoms)
     } else {
@@ -641,7 +641,13 @@ fn expression(lines: &Lines, text: &str, at: Option<usize>) -> Option<RakuAstNod
     };
     let _statement = at
         .map(|at| super::expr_origins::InStatement::enter(Some(SrcSpan::new(at, at + text.len()))));
-    let list = super::view::statement_list(lines.names, &stmts).ok()?;
+    statement_expression(lines.names, &stmts)
+}
+
+/// The expression of the only statement of `stmts`.
+// Cost: O(n), n = size of the statement.
+fn statement_expression(names: &NameScope, stmts: &[Stmt]) -> Option<RakuAstNode> {
+    let list = super::view::statement_list(names, stmts).ok()?;
     let [field] = list.fields.as_slice() else {
         return None;
     };
@@ -652,6 +658,14 @@ fn expression(lines: &Lines, text: &str, at: Option<usize>) -> Option<RakuAstNod
         return None;
     };
     super::infix_origins::child(statement, "expression").cloned()
+}
+
+/// The value of the colonpair `text`, on its own.
+// Cost: O(n), n = length of the text, plus the parse.
+pub(super) fn pair_value(text: &str) -> Option<RakuAstNode> {
+    let (stmts, _) = crate::parser::parse_fragment_unfinalized(text).ok()?;
+    let pair = statement_expression(&NameScope::default(), &stmts)?;
+    super::infix_origins::child(&pair, "value").cloned()
 }
 
 /// The implicit code block of the indented lines from `i`: the margin is the

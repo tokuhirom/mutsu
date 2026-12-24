@@ -1602,7 +1602,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
         mut parent_args,
         is_rw: class_is_rw,
         is_hidden,
-        hidden_parents,
+        mut hidden_parents,
         custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
@@ -1614,6 +1614,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
             &mut body_parents,
             &mut parent_args,
             &mut false,
+            &mut hidden_parents,
             parent,
         );
     }
@@ -1819,7 +1820,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         mut parent_args,
         is_rw,
         is_hidden,
-        hidden_parents,
+        mut hidden_parents,
         custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
@@ -1827,9 +1828,6 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     let also = super::also_statements::take(&mut body);
     let is_hidden = also.is_hidden || is_hidden;
     written_traits.extend(also.custom_traits);
-    if !hidden_parents.is_empty() {
-        return Err(unsupported(node));
-    }
     // With no written parent a grammar inherits `Grammar`, which the parser
     // puts first in `parents`, before any composed role.
     let mut implicit_grammar_parent = parents.iter().all(|p| does_parents.contains(p));
@@ -1845,6 +1843,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
             &mut body_parents,
             &mut parent_args,
             &mut implicit_grammar_parent,
+            &mut hidden_parents,
             parent,
         );
     }
@@ -1856,7 +1855,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         class_is_rw: is_rw || also.is_rw,
         is_hidden,
         is_lexical: head.is_lexical,
-        hidden_parents: Vec::new(),
+        hidden_parents,
         does_parents,
         repr: None,
         body,
@@ -2026,7 +2025,11 @@ fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     }
     let mut body = lower_package_body(lower_block(names, named_child(node, "body")?)?);
     let mut custom_traits = super::package_traits::lower(names, node)?;
-    custom_traits.extend(super::also_statements::take_for_package(&mut body));
+    // The body of a `unit` package is the rest of the unit, where the trait may
+    // name what an earlier statement declares: it stays in its place there.
+    if scope != "unit" {
+        custom_traits.extend(super::also_statements::take_for_package(&mut body));
+    }
     Ok(Stmt::Package {
         name: crate::symbol::Symbol::intern(&call_name_str(node)?),
         body,
@@ -2770,16 +2773,26 @@ fn lower_parameter(
         }
     }
     if def.is_type_only()
-        && def.where_constraint.is_none()
+        && (def.where_constraint.is_none() || owner.class == RakuAstClass::PointyBlock)
         && let Some(value) = match def.type_constraint.as_deref() {
             Some("True") => Some(true),
             Some("False") => Some(false),
             _ => None,
         }
     {
-        let literal = crate::ast::ParamDef::bool_literal(value);
-        def.type_constraint = literal.type_constraint;
-        def.where_constraint = literal.where_constraint;
+        if def.where_constraint.is_some() {
+            // `-> True where 1 { }`: the value beside its constraint.
+            def.name = super::literal_parameter::NAME.to_string();
+            def.target = ParamTarget::Literal;
+            def.type_constraint = None;
+            def.literal_value = Some(crate::ast::Literal::truth(value));
+            def.required = false;
+            def.block_param = true;
+        } else {
+            let literal = crate::ast::ParamDef::bool_literal(value);
+            def.type_constraint = literal.type_constraint;
+            def.where_constraint = literal.where_constraint;
+        }
     }
     match param_names {
         Some(names) => super::named_param::wrap_aliases(def, &names, parameter),

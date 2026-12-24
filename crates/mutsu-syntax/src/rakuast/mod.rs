@@ -73,6 +73,7 @@ pub mod pod_blocks;
 pub mod pod_entities;
 pub mod pod_nested;
 pub mod pod_table;
+pub mod pod_unit;
 pub mod pointy_bind;
 pub mod post_declared;
 mod quote_nesting;
@@ -144,7 +145,7 @@ mod reduce_term;
 mod spelled_nodes;
 mod topic_postfix;
 mod topic_subscript_origins;
-pub use doc_str::legacy_row_text;
+pub use doc_str::{legacy_row_text, text as doc_node_text};
 mod dynamic_method;
 mod enum_implicit_traits;
 mod enum_term;
@@ -4642,6 +4643,7 @@ pub use assign_writeback::{
 };
 pub use hash_literal::object_hash_expr;
 pub use hyper_prefix::hyper_prefix_expr;
+pub use quoted_string::empty_val_quote;
 pub use word_list::{quoted_word_val, word_list_expr, words_atom_expr};
 
 /// Whether a setting term name is `Term::Named` in rakudo (`now`, `time`).

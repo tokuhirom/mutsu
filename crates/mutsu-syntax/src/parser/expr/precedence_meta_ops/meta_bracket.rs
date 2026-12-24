@@ -419,6 +419,10 @@ pub fn parse_meta_op(input: &str) -> Option<(String, String, usize)> {
     if let Some((meta, op, len)) = crate::parser::stmt::assign::parse_reversed_assign_meta(input) {
         return Some((meta.to_string(), op, len));
     }
+    // `RX=` / `RZ=`: the list assignment with its operands swapped.
+    if let Some(list) = crate::parser::stmt::assign::reversed_plain_list_assign(input) {
+        return Some(("R".to_string(), list.to_string(), 1 + list.len()));
+    }
     // `RX-=` composes to nothing (`cannot_meta_loose_bracket_assign_error`).
     if crate::parser::stmt::assign::is_reversed_list_assign(input) {
         return None;
