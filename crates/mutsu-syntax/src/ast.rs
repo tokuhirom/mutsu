@@ -854,6 +854,14 @@ impl ParamDef {
             && self.sub_signature.is_none()
     }
 
+    /// Whether a loop or callback parameter is bound to the element's own
+    /// container without requiring one: `-> \x`, `-> $x is raw`.
+    // Cost: O(t), t = traits.
+    pub fn aliases_element(&self) -> bool {
+        self.sigilless
+            || (!self.name.starts_with(['@', '%', '&']) && self.traits.iter().any(|t| t == "raw"))
+    }
+
     pub fn is_capture_subsignature(&self) -> bool {
         self.sub_signature.is_some()
             && self.type_constraint.is_none()

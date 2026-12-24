@@ -337,13 +337,15 @@ impl Compiler {
         // container (`for @a -> \v { v = 99 }` mutates @a, and `for %h.kv -> \k,
         // \v { v = 9 }` / `for %h.values -> \v` write back through the value
         // alias). Treat it like an rw param: don't mark it readonly, and write
-        // modifications back.
-        let has_sigilless = param_def.as_ref().is_some_and(|def| def.sigilless)
-            || params_def.iter().any(|def| def.sigilless);
+        // modifications back. `-> $v is raw` is the same binding.
+        let has_raw_alias = param_def
+            .iter()
+            .chain(params_def)
+            .any(crate::ast::ParamDef::aliases_element);
         // rw params come from `<->` or an `is rw` trait — for multi-param blocks
         // the per-param defs live in `params_def`, not `param_def`.
         let has_rw = rw_block
-            || has_sigilless
+            || has_raw_alias
             || param_def
                 .as_ref()
                 .is_some_and(|def| def.traits.iter().any(|t| t == "rw"))
@@ -361,8 +363,7 @@ impl Compiler {
                 .iter()
                 .any(|def| def.traits.iter().any(|t| t == "copy"));
         // `is raw` aliases the element's own container: writable like `is rw`
-        // (a Proxy element runs its STORE) but it neither copies the element nor
-        // writes back, and a value element is not refused.
+        // (a Proxy element runs its STORE), but a value element is not refused.
         let has_raw = param_def
             .as_ref()
             .is_some_and(|def| def.traits.iter().any(|t| t == "raw"))
@@ -891,7 +892,7 @@ impl Compiler {
                         || rw_block
                         || params_def
                             .get(i)
-                            .is_some_and(|d| d.sigilless || d.traits.iter().any(|t| t == "rw"))
+                            .is_some_and(|d| d.aliases_element() || d.traits.iter().any(|t| t == "rw"))
                         // No per-param def (fallback): keep prior behavior and
                         // treat a `\`-prefixed name as rw.
                         || (params_def.get(i).is_none() && p.starts_with('\\'));
@@ -1068,7 +1069,7 @@ impl Compiler {
         // the bound env var rather than the `__mutsu_incdec_nomatch` fallback.
         // They are NOT readonly (rw aliases), so we only add them to the set,
         // not mark them.
-        let sigilless_param_names: Vec<String> = if has_sigilless {
+        let sigilless_param_names: Vec<String> = if has_raw_alias {
             let mut names = Vec::new();
             let single_sigilless = param_def.as_ref().is_some_and(|def| def.sigilless);
             if let Some(p) = param.as_ref().filter(|_| single_sigilless) {

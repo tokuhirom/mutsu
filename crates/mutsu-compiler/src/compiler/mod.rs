@@ -5740,9 +5740,9 @@ impl Compiler {
                 && !has_fallback
                 && !actual_name.starts_with(['@', '%', '&'])
                 && (rw_block
-                    || params_def
-                        .get(i)
-                        .is_some_and(|d| d.sigilless || d.traits.iter().any(|t| t == "rw")));
+                    || params_def.get(i).is_some_and(|d| {
+                        d.aliases_element() || d.traits.iter().any(|t| t == "rw")
+                    }));
             let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
