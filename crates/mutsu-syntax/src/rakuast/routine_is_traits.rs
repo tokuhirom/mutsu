@@ -15,6 +15,8 @@ pub(super) struct IsTraits {
     pub(super) is_raw: bool,
     /// `is hidden-from-backtrace`.
     pub(super) is_hidden_from_backtrace: bool,
+    /// `is pure`, `is nodal`: the entries the parser keeps for them.
+    pub(super) core_marks: Vec<&'static str>,
     /// `is export`'s tags; empty when not exported.
     pub(super) export_tags: Vec<String>,
     /// `is assoc<left>`'s value.
@@ -61,9 +63,13 @@ impl IsTraits {
             ("hidden-from-backtrace", None) if t.fields.len() == 1 => {
                 self.is_hidden_from_backtrace = true
             }
-            // These parser-recognized annotations have no execution field.
-            // Their spelling remains in the routine source record.
-            ("nodal" | "pure" | "readonly", None) if t.fields.len() == 1 => {}
+            ("nodal" | "pure", None) if t.fields.len() == 1 => {
+                self.core_marks
+                    .extend(crate::ast::routine_trait::core_mark(name));
+            }
+            // This parser-recognized annotation has no execution field. Its
+            // spelling remains in the routine source record.
+            ("readonly", None) if t.fields.len() == 1 => {}
             ("export", None) if t.fields.len() == 1 => {
                 if !self.export_tags.iter().any(|tag| tag == DEFAULT_TAG) {
                     self.export_tags.push(DEFAULT_TAG.to_string());

@@ -51,7 +51,8 @@ fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
         return true;
     };
     let Ok((r, _)) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-') else {
-        return true;
+        // `.="$name"()`, `.=&f`: the topic-method term reads these.
+        return false;
     };
     if r.starts_with(['(', ':']) {
         return true;
