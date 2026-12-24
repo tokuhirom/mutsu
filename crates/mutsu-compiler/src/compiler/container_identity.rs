@@ -25,12 +25,41 @@ fn setting_routine(operand: &Expr) -> Option<Expr> {
     (stash == "CORE::" && !bare.is_empty()).then(|| Expr::CodeVar(format!("CORE::{bare}")))
 }
 
+/// The scalar that `operand` binds: `e` for `(my $e := X)` and `($e := X)`.
+// Cost: O(1).
+fn bound_scalar(operand: &Expr) -> Option<&str> {
+    let name = match operand.peel_parens() {
+        Expr::AssignExpr {
+            name,
+            is_bind: true,
+            ..
+        } => name,
+        Expr::DoStmt(stmt) => match stmt.as_ref() {
+            Stmt::BindGroup(group) => match &group[..] {
+                [Stmt::VarDecl { name, .. }] => name,
+                _ => return None,
+            },
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (!name.starts_with(['@', '%', '&', '\\'])).then_some(name)
+}
+
 impl Compiler {
     /// Push whether `left` and `right` are the same container or object, as
     /// a Bool.
     // Cost: O(1) at compile time per operand shape; the emitted opcode's cost
     // is stated on its dispatch arm.
     pub(super) fn compile_container_identity(&mut self, left: &Expr, right: &Expr) {
+        // `(my $e := @b[1]) =:= @b[1]`: bind first, then ask about the variable,
+        // which knows its container; the value of the binding does not.
+        if let Some(name) = bound_scalar(left) {
+            self.compile_expr(left);
+            self.code.emit(OpCode::Pop);
+            self.compile_container_identity(&Expr::Var(name.to_string()), right);
+            return;
+        }
         // `CORE::<&uc>` is the routine `&CORE::uc` is.
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);

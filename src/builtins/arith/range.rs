@@ -60,6 +60,18 @@ pub(crate) fn range_arith(
             let result = range_arith(inner, real, op)?;
             return Some(Value::mixin_with_state(result, (**mixins).clone()));
         }
+        // An instance of a subclass of Range answers one of its own class.
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } => {
+            let payload = crate::symbol::wk::range_payload();
+            let mut attributes = attributes.as_map().clone();
+            let result = range_arith(attributes.get(payload)?, real, op)?;
+            attributes.insert(payload, result);
+            return Some(Value::make_instance(class_name, attributes));
+        }
         _ => {}
     }
     if !range.is_range() {

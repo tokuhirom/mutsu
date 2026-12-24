@@ -217,6 +217,17 @@ impl Interpreter {
             None
         };
 
+        // `is array[int]` and `is Hash[Int, Str]` are the declared type itself:
+        // the parser typed the variable, and its container is made already.
+        if trait_name.starts_with("array[")
+            || (trait_name.starts_with("Hash[") && self.var_type_constraint(name).is_some())
+        {
+            if has_arg {
+                self.stack.pop();
+            }
+            return Ok(());
+        }
+
         // Handle `is default(...)` as a built-in variable trait.
         if trait_name == "default" {
             let default_value = if has_arg {
