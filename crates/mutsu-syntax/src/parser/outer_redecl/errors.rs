@@ -14,6 +14,12 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::SelfInitializer(symbol, line) => {
             build_self_initializer_error(&symbol, line)
         }
+        ScopeDiagnostic::Unbindable(line) => build_bind_error(
+            "X::Bind",
+            "Cannot use bind operator with this left-hand side".to_string(),
+            crate::ast::compile_error::ErrAttrs::new(),
+            line,
+        ),
         ScopeDiagnostic::Rebind(symbol, why, line) => build_rebind_error(&symbol, why, line),
         ScopeDiagnostic::HeredocHiddenName(symbol, line) => {
             build_heredoc_error("X::Syntax::Heredoc::HiddenName", &symbol, line)
@@ -30,7 +36,7 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
     let reason = match why {
         Rebind::Term => "it is a term and terms cannot be rebound",
         Rebind::Code => "Code items cannot be rebound",
-        Rebind::Parameter | Rebind::Allowed => {
+        Rebind::Parameter | Rebind::Allowed | Rebind::Unbindable => {
             "it was bound in a signature and variables\n\
              bound in signatures cannot be rebound unless they were declared with the\n\
              'is rw' or 'is copy' traits"
@@ -42,6 +48,16 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
         "target",
         crate::ast::compile_error::ErrAttr::str(symbol.to_string()),
     );
+    build_bind_error("X::Bind::Rebind", message, attrs, line)
+}
+
+/// The compile-time error `class` with `message`, `attrs` and the line.
+fn build_bind_error(
+    class: &str,
+    message: String,
+    mut attrs: crate::ast::compile_error::ErrAttrs,
+    line: i64,
+) -> ParseFailure {
     attrs.insert(
         "message",
         crate::ast::compile_error::ErrAttr::str(message.clone()),
@@ -56,7 +72,7 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
     }
     err.exception = Some(Box::new(
         crate::ast::compile_error::CompileError::make_instance(
-            crate::symbol::Symbol::intern("X::Bind::Rebind"),
+            crate::symbol::Symbol::intern(class),
             attrs,
         ),
     ));

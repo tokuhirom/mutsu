@@ -88,6 +88,8 @@ pub enum ScopeDiagnostic {
     OuterRedeclaration(String, i64),
     /// `X::Syntax::Variable::Initializer` for `(sigil+name, line)`.
     SelfInitializer(String, i64),
+    /// `X::Bind` for a target with no container to replace, at `line`.
+    Unbindable(i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
     Rebind(String, rebind::Rebind, i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.

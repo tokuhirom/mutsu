@@ -41,6 +41,7 @@ pub(crate) mod builtins_collection_listops;
 mod builtins_sort;
 mod join_separator_junction;
 mod builtins_collection_mapgrep;
+mod scalar_source_callback;
 mod builtins_collection_minmax;
 mod builtins_control_flow;
 mod builtins_fail_site;

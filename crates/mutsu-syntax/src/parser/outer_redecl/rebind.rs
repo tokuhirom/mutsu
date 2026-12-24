@@ -7,7 +7,7 @@
 
 use super::{Ctx, ScopeDiagnostic};
 use crate::ast::var_marks::TermMark;
-use crate::ast::{ParamDef, Stmt};
+use crate::ast::{ConstantSigil, ParamDef, Stmt};
 
 /// Whether a declared name can be the target of `:=`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,10 @@ pub enum Rebind {
     Code,
     /// A sigilless name.
     Term,
+    /// A name with no container of its own to replace: a `constant` with a
+    /// sigil, a native variable, a placeholder, the implicit `@_` and `%_`.
+    /// This one is `X::Bind`.
+    Unbindable,
 }
 
 /// The key of a declared or bound name: its sigil and name, with `\` for a
@@ -38,12 +42,20 @@ fn bind_key(name: &str, sigilless: bool) -> Option<String> {
     Some(format!("{sigil}{base}"))
 }
 
+/// Whether a declaration's type is a native one (`int $x`).
+// Cost: O(|name|).
+fn is_native(type_constraint: Option<&str>) -> bool {
+    type_constraint.is_some_and(crate::native_types::is_native_type_name)
+}
+
 /// What a parameter lets `:=` do to its name.
 // Cost: O(t), t = traits of the parameter.
 fn param_rebind(def: &ParamDef) -> Rebind {
     if def.sigilless {
         Rebind::Term
-    } else if def.traits.iter().any(|t| t == "rw" || t == "copy") {
+    } else if def.traits.iter().any(|t| t == "rw")
+        || def.traits.iter().any(|t| t == "copy") && !is_native(def.type_constraint.as_deref())
+    {
         Rebind::Allowed
     } else if def.name.starts_with('&') {
         Rebind::Code
@@ -105,10 +117,20 @@ impl Ctx {
     /// Records the variable a `Stmt::VarDecl` declares.
     // Cost: O(|name|).
     pub(super) fn note_var_decl(&mut self, stmt: &Stmt) {
-        if let Stmt::VarDecl { name, marks, .. } = stmt {
-            let sigilless = marks.term != TermMark::No;
+        if let Stmt::VarDecl {
+            name,
+            marks,
+            constant,
+            type_constraint,
+            ..
+        } = stmt
+        {
+            let sigilless = marks.term != TermMark::No || *constant == Some(ConstantSigil::Term);
+            let scalar = !name.starts_with(['@', '%', '&']);
             let rebind = if sigilless {
                 Rebind::Term
+            } else if constant.is_some() || scalar && is_native(type_constraint.as_deref()) {
+                Rebind::Unbindable
             } else if marks.pointy_readonly {
                 // The parameter of a `with` or `given` block.
                 Rebind::Parameter
@@ -125,6 +147,13 @@ impl Ctx {
         if self.found.is_some() {
             return;
         }
+        if name
+            .trim_start_matches(['@', '%', '&'])
+            .starts_with(['^', ':'])
+        {
+            self.found = Some(ScopeDiagnostic::Unbindable(self.line));
+            return;
+        }
         let Some(key) = bind_key(name, name.starts_with('\\')) else {
             return;
         };
@@ -137,7 +166,11 @@ impl Ctx {
             .rev()
             .take(depth)
             .find_map(|scope| scope.rebinds.get(&key).copied());
-        if let Some(rebind) = rebind.filter(|r| *r != Rebind::Allowed) {
+        // An `@_` or `%_` that no scope declares is the routine's implicit one.
+        let implicit = rebind.is_none() && depth > 1 && matches!(key.as_str(), "@_" | "%_");
+        if implicit || rebind == Some(Rebind::Unbindable) {
+            self.found = Some(ScopeDiagnostic::Unbindable(self.line));
+        } else if let Some(rebind) = rebind.filter(|r| *r != Rebind::Allowed) {
             let symbol = key.trim_start_matches('\\').to_string();
             self.found = Some(ScopeDiagnostic::Rebind(symbol, rebind, self.line));
         }
