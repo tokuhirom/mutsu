@@ -21,7 +21,8 @@ use crate::symbol::{Symbol, wk};
 use crate::value::{RuntimeError, Value, ValueView};
 
 pub(crate) use crate::value::numeric_payload::{
-    COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD, numeric_payload_of, numeric_subclass_payload,
+    COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD, numeric_payload_of,
+    numeric_subclass_payload,
 };
 
 /// Whether the receiver is a built-in class with a shape of its own and a
@@ -310,7 +311,9 @@ mod tests {
     /// the payloads are stored under.
     #[test]
     fn wk_payload_keys_match_their_constants() {
-        use crate::value::numeric_payload::{COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD, STR_PAYLOAD};
+        use crate::value::numeric_payload::{
+            COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD, STR_PAYLOAD,
+        };
         let pairs = [
             (wk::int_payload(), INT_PAYLOAD),
             (wk::num_payload(), NUM_PAYLOAD),

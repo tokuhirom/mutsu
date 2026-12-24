@@ -138,7 +138,9 @@ pub fn value_which_key(value: &Value) -> String {
                 // too: its class plus the value (`A|3`, as rakudo's).
                 _ if let Some(held) = identity_payload_of(&attributes) => {
                     let which = value_which_key(&held);
-                    let text = which.split_once('|').map_or(which.as_str(), |(_, text)| text);
+                    let text = which
+                        .split_once('|')
+                        .map_or(which.as_str(), |(_, text)| text);
                     format!("{}|{text}", class_name.resolve())
                 }
                 _ => format!(

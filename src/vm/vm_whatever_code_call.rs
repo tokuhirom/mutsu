@@ -30,7 +30,11 @@ impl Interpreter {
     /// [`Self::call_subscript_code_checked`] for an index that is known to be
     /// a code object; any other index is answered as it is.
     // Cost: as [`Self::call_subscript_code`].
-    pub(crate) fn call_index_code(&mut self, index: &Value, len: i64) -> Result<Value, RuntimeError> {
+    pub(crate) fn call_index_code(
+        &mut self,
+        index: &Value,
+        len: i64,
+    ) -> Result<Value, RuntimeError> {
         match index.view() {
             ValueView::Sub(data) => self.call_subscript_code_checked(&data, len),
             _ => Ok(index.clone()),

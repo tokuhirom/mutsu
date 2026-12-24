@@ -310,9 +310,9 @@ pub(crate) fn seed_native_subclass_payloads(
     } else if class_mro.contains(&crate::sym!("Complex")) && !attrs.contains_key(COMPLEX_PAYLOAD) {
         // raku: `Complex.new(\re, \im)`; no argument is `0+0i`.
         let part = |at: usize| {
-            positional_args
-                .get(at)
-                .map_or(0.0, |v| crate::runtime::coerce_to_numeric(v.clone()).to_f64())
+            positional_args.get(at).map_or(0.0, |v| {
+                crate::runtime::coerce_to_numeric(v.clone()).to_f64()
+            })
         };
         attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
     }

@@ -15,3 +15,6 @@ instead?").
 `@a[*-2 .. *]` names the last two elements. The bare `*` endpoint was counted
 as a second parameter, so the range ended at the element count, and a `Range`
 answered an extra `Nil` (#23805).
+
+`eqv` compares the endpoints of two ranges, so `(0 ^.. *) eqv (0 ^.. *)` and
+`(0 ..^ *) eqv (0 ..^ Inf)` are `True`.
