@@ -2,7 +2,7 @@
 //! up while the program runs (ADR-23781 D2).
 //!
 //! Every such instruction carries a [`ByNameReason`]. No other module may build
-//! one (`scripts/check-by-name-ops.py`): a new use states its reason here, and
+//! one (`scripts/check-by-name-ops.sh`): a new use states its reason here, and
 //! a gap is closed by deleting its variant.
 
 use super::*;

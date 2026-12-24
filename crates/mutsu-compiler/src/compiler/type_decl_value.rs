@@ -3,7 +3,7 @@
 use super::*;
 
 impl Compiler {
-    /// Compile a class or role declaration (`my` or `our`)
+    /// Compile a class, role, subset or package declaration (`my` or `our`)
     /// in value position: register it, then leave its type object on the
     /// stack — a declaration is an expression whose value is the type
     /// (`sub f { my class B { } }` returns `B`). Returns `false`, compiling
@@ -49,6 +49,24 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 self.code.emit(OpCode::PushLastRegisteredRole);
                 self.code.emit(OpCode::RoleGroupToCandidate);
+            }
+            Stmt::SubsetDecl { .. } => self.compile_subset_decl(stmt, true),
+            // The name of a `my package` is bound in this scope; any other is
+            // installed under its qualified name, which a package around it
+            // does not resolve from the name as written.
+            Stmt::Package {
+                name, is_my: true, ..
+            } => {
+                self.compile_stmt(stmt);
+                let name_idx = self.code.add_constant(Value::str(name.resolve()));
+                self.emit_bare_word(name_idx);
+            }
+            Stmt::Package { name, .. } => {
+                let installed = self.qualify_package_name(&name.resolve());
+                self.compile_stmt(stmt);
+                let package = Value::package(Symbol::intern(&installed));
+                let idx = self.code.add_constant(package);
+                self.code.emit(OpCode::LoadConst(idx));
             }
             _ => return false,
         }

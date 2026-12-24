@@ -183,7 +183,8 @@ impl Compiler {
         // Fuse `$x OP= rhs` (parsed as `$x = $x OP rhs`) into an atomic RMW for
         // plain env-named scalars; the fused op leaves the new value on the
         // stack, exactly what expression context wants.
-        if self.try_compile_fused_compound_assign(name, expr, None) {
+        let bound = modifies && !is_bind && self.unit_writes.bound.contains(name);
+        if !bound && self.try_compile_fused_compound_assign(name, expr, None) {
             let source_slot = self.local_map.get(name).copied();
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code
@@ -204,6 +205,7 @@ impl Compiler {
             return;
         }
         self.with_escape(true, |c| c.compile_expr(expr));
+        let stored = bound.then(|| self.emit_bound_aggregate_store(name));
         // A read-modify-write of a plain scalar checks its target after the
         // right-hand side, as the statement form does, so a name bound to an
         // immutable value is refused naming that value (#18986).
@@ -239,6 +241,24 @@ impl Compiler {
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         self.code
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
+        if let Some(stored) = stored {
+            self.code.patch_jump(stored);
+        }
+    }
+
+    /// `$t OP= v` with `v` on the stack, for a `$t` some `:=` names: when it
+    /// is bound to an Array or a Hash, store into that and jump, leaving it as
+    /// the value; answers the jump to patch.
+    // Cost: O(1).
+    fn emit_bound_aggregate_store(&mut self, name: &str) -> usize {
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
+        self.code
+            .emit(OpCode::BoundAggregateStore { name_idx, slot });
+        let to_plain = self.code.emit(OpCode::JumpIfFalse(0));
+        let stored = self.code.emit(OpCode::Jump(0));
+        self.code.patch_jump(to_plain);
+        stored
     }
 
     /// `(t = EXPR)` for a sigilless `t`: the store the statement form makes,

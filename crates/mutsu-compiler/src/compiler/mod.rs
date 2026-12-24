@@ -2127,7 +2127,7 @@ pub struct Compiler {
     /// The variables the unit's routines and closures write without declaring
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
-    captured_writes: std::sync::Arc<std::collections::HashSet<String>>,
+    unit_writes: std::sync::Arc<late_writes::UnitWrites>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2751,7 +2751,7 @@ impl Compiler {
             readonly_env_topic: false,
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
-            captured_writes: Default::default(),
+            unit_writes: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3881,7 +3881,7 @@ impl Compiler {
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
-        sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
+        sub.unit_writes = std::sync::Arc::clone(&self.unit_writes);
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.
@@ -6512,7 +6512,7 @@ impl Compiler {
         self.seed_type_aliases(stmts);
         self.seed_outer_write_names(stmts);
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
-        self.captured_writes = std::sync::Arc::new(late_writes::captured_writes(stmts));
+        self.unit_writes = std::sync::Arc::new(late_writes::unit_writes(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
         }
@@ -6882,7 +6882,9 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } => {
+                        Stmt::ClassDecl { .. }
+                        | Stmt::RoleDecl { .. }
+                        | Stmt::SubsetDecl { .. } => {
                             self.compile_type_decl_value(stmt);
                             self.emit_unit_tail_result();
                             continue;

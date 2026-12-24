@@ -95,11 +95,7 @@ impl Compiler {
         if base_op != "=" {
             self.code.note_compound_op(self.code.ops.len());
         }
-        self.code.emit(OpCode::HyperOp {
-            op,
-            dwim_left,
-            dwim_right,
-        });
+        self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
         let source = match cycled_right {
             Some(idx) => {
                 self.emit_read_by_name(idx);

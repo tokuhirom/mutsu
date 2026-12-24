@@ -136,8 +136,8 @@ check-panic-surface:
 check-name-scans:
 	scripts/check-name-scans.sh --self-test
 	scripts/check-name-scans.sh
-	python3 scripts/check-by-name-ops.py --self-test
-	python3 scripts/check-by-name-ops.py
+	scripts/check-by-name-ops.sh --self-test
+	scripts/check-by-name-ops.sh
 
 # Ban on `Env` access under a fixed frame name (ADR-14843, #14843): `self`,
 # `?CLASS` and `?ROLE` live in the frame record, never in an `Env` key. An

@@ -3,7 +3,7 @@
 //! The compiler is meant to resolve a name once, to a place. An instruction
 //! that carries a name instead says here why it does. The compiler's resolver
 //! (`mutsu-compiler`, `compiler/resolve.rs`) is the only code that builds such
-//! an instruction; `scripts/check-by-name-ops.py` refuses any other site.
+//! an instruction; `scripts/check-by-name-ops.sh` refuses any other site.
 
 /// The reason a by-name instruction exists.
 ///
