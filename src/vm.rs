@@ -674,6 +674,7 @@ mod vm_named_method_binding;
 mod vm_native_dispatch;
 mod vm_native_first;
 mod vm_native_floor_ceiling;
+mod vm_symbolic_name_miss;
 pub(crate) use vm_native_floor_ceiling::try_native_floor_ceiling;
 mod vm_native_json;
 mod vm_native_map;

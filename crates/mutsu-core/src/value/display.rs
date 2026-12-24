@@ -157,6 +157,11 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // A role parameterized with a value is named after the value's type
+    // (#23445).
+    if let Some(shown) = super::value_arg_role_display::value_arg_role_display_name(name) {
+        return std::borrow::Cow::Owned(shown);
+    }
     // A parameterized type is named without its named arguments (#15504).
     if let std::borrow::Cow::Owned(plain) = super::constraint_without_named_args(name) {
         return std::borrow::Cow::Owned(user_facing_type_name(&plain).into_owned());

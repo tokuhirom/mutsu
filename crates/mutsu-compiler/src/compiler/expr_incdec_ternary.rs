@@ -18,6 +18,15 @@ impl Compiler {
         op: TokenKind,
         postfix: bool,
     ) -> bool {
+        if matches!(
+            expr.peel_parens(),
+            Expr::SymbolicDerefAssign { .. } | Expr::LvalueCall { .. }
+        ) && let Some(source) = self.symbolic_container_source(expr)
+        {
+            // `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`
+            self.compile_expr(&Self::incdec_of(Box::new(source), &op, postfix));
+            return true;
+        }
         if let Some(name) = Self::assigned_scalar_name(expr) {
             // An assignment yields the scalar it assigned to, so
             // `($x = 6)++` / `++($x = 6)` / `($ = 1)++` run the assignment and

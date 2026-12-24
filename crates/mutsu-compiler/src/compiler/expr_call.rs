@@ -2644,6 +2644,7 @@ impl Compiler {
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
                             && (matches!(arg, Expr::Index { .. })
+                                || self.may_choose_container(arg)
                                 || Self::index_assign_arg_element(arg).is_some()))
                         .then(|| name.resolve());
                         self.compile_named_callee_arg(

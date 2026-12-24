@@ -1097,6 +1097,7 @@ mod block_operator_sets;
 mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
+mod container_choice;
 pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]

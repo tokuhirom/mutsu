@@ -734,6 +734,12 @@ impl Compiler {
                         // what keeps `my @a; (@a[5],)` from growing `@a` while a
                         // later write through the alias still does (rakudo:
                         // `[Any, Any, Any, Any, Any, 9]`).
+                        if rw_arg_callee.is_none()
+                            && !c.suppress_list_var_alias
+                            && c.compile_list_choice_element(elem)
+                        {
+                            continue;
+                        }
                         let element_ref =
                             matches!(elem, Expr::Index { .. } | Expr::MultiDimIndex { .. })
                                 && !c.suppress_list_var_alias;
@@ -1205,6 +1211,16 @@ impl Compiler {
                 };
                 self.compile_expr(&peeled);
             }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if *name == crate::sym!("VAR")
+                && args.is_empty()
+                && self.compile_var_of_choice(target) => {}
             // `@a.map({ $_ })[0].VAR` is the Array element's container.
             Expr::MethodCall {
                 target,
@@ -1978,6 +1994,9 @@ impl Compiler {
                 self.code.patch_jump(jump_else);
                 self.compile_expr(&Expr::IndexBindValue(else_expr.clone()));
                 self.code.patch_jump(jump_end);
+            }
+            Expr::IndexBindValue(rhs) if let Some(source) = self.symbolic_container_source(rhs) => {
+                self.compile_expr(&Expr::IndexBindValue(Box::new(source)));
             }
             Expr::IndexBindValue(rhs) => {
                 // The VM takes the bound value and its source variables; the

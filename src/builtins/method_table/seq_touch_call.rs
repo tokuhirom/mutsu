@@ -40,10 +40,15 @@ static CALL_TOUCHES: &[CallTouch] = &[
         name: "tree",
         touch: tree,
     },
+    CallTouch {
+        owner: "Seq",
+        name: "rotate",
+        touch: rotate,
+    },
 ];
 
 /// The call touch `method` has on a `Seq` receiver, if any.
-// Cost: O(c), c = registered call touches (two), plus a memoized owner check.
+// Cost: O(c), c = registered call touches (three), plus a memoized owner check.
 pub(crate) fn call_touch_of(method: &str) -> Option<CallTouchFn> {
     CALL_TOUCHES
         .iter()
@@ -99,6 +104,18 @@ fn tree(
             ValueView::Int(0) | ValueView::Sub(_) | ValueView::Array(..)
         )
     });
+    Ok(untouched.then_some("cache"))
+}
+
+/// `Seq.rotate(0)` is the receiver itself, untouched (rakudo 2026.12); any
+/// other count takes the iterator.
+// Cost: O(1), plus parsing a string count.
+fn rotate(
+    _: &mut Interpreter,
+    target: &Value,
+    args: &mut [Value],
+) -> Result<Option<&'static str>, RuntimeError> {
+    let untouched = super::collection_rotate::is_seq_rotate_by_zero(target, "rotate", args);
     Ok(untouched.then_some("cache"))
 }
 

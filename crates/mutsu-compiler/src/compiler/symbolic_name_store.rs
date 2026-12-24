@@ -139,7 +139,7 @@ impl Compiler {
     /// Whether a scope around here declares the variable `key` (`$x`), before
     /// or after this point.
     // Cost: O(s), s = scopes in the chain.
-    fn lexical_key_is_declared(&self, key: &str) -> bool {
+    pub(super) fn lexical_key_is_declared(&self, key: &str) -> bool {
         let name = key.strip_prefix('$').unwrap_or(key);
         self.local_scopes
             .iter()

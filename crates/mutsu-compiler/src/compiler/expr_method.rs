@@ -369,6 +369,18 @@ impl Compiler {
             } else {
                 0
             };
+            if !(pair_value_capture || attribute_value_capture)
+                && (list_item_capture && self.compile_list_choice_element(arg)
+                    || !list_item_capture
+                        && self.compile_method_choice_arg(
+                            &mname,
+                            positional_indices[i],
+                            i as u32,
+                            arg,
+                        ))
+            {
+                continue;
+            }
             // Only the closure literal itself is escaping (see
             // `is_closure_literal_arg`); the legacy `then`/`tap`/`act`/`start`
             // names keep marking every argument, as they always did.
@@ -1070,6 +1082,9 @@ impl Compiler {
         let deferred_slips = Self::deferred_slips(args);
         for (i, arg) in args.iter().enumerate() {
             if self.compile_deferred_slip(&deferred_slips, i, arg) {
+                continue;
+            }
+            if self.compile_method_choice_arg(&mname, positional_indices[i], i as u32, arg) {
                 continue;
             }
             // See the sibling loop in `compile_expr_method_call`.
