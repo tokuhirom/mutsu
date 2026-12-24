@@ -562,8 +562,8 @@ impl Compiler {
                         | Expr::MatchRegexTree { .. }
                         | Expr::MatchRegexDynamicAdverbs { .. }
                 );
-                // Only a *destructive* `s///` / `tr///` against a literal LHS is an
-                // X::Assignment::RO. Non-destructive `S///` / `TR///` return a copy
+                // Only a *destructive* `s///` / `tr///` refuses a left side that is only a value;
+                // non-destructive `S///` / `TR///` return a copy
                 // and never write back, so `1 ~~ TR/\#//` must not throw.
                 let rhs_is_destructive = matches!(right, Expr::Subst { .. })
                     || matches!(
@@ -666,8 +666,6 @@ impl Compiler {
                     },
                     _ => None,
                 };
-                let lhs_is_literal = rhs_is_destructive
-                    && matches!(left, Expr::Literal(_) | Expr::RegexLiteral { .. });
                 let rhs_pure_regex = Self::rhs_is_plain_regex_literal(right);
                 // A BARE `$_` RHS reads the ENCLOSING topic, not the LHS the
                 // op is about to topicalize. See the opcode field's doc: the
@@ -687,7 +685,6 @@ impl Compiler {
                     negate: matches!(op, TokenKind::BangTilde),
                     lhs,
                     rhs_is_match_regex,
-                    lhs_is_literal,
                     rhs_pure_regex,
                     rhs_is_bare_topic,
                 });
@@ -1050,7 +1047,6 @@ impl Compiler {
                 native_declared: None,
             })),
             rhs_is_match_regex: false,
-            lhs_is_literal: false,
             rhs_pure_regex: false,
             // This desugar only runs for a DESTRUCTIVE RHS (`s///` / `tr///`),
             // which is never a bare `$_`.

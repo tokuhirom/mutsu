@@ -83,7 +83,6 @@ impl Interpreter {
         negate: bool,
         lhs: Option<&crate::opcode::SmartMatchLhs>,
         rhs_is_match_regex: bool,
-        lhs_is_literal: bool,
         rhs_pure_regex: bool,
         rhs_is_bare_topic: bool,
         compiled_fns: &CompiledFns,
@@ -322,19 +321,6 @@ impl Interpreter {
             &left,
             &right,
         );
-        // A destructive `s///`/`tr///` that actually matched against a string
-        // literal has no writable container to update, so Raku throws
-        // X::Assignment::RO (e.g. `'abc' ~~ s/b/g/`). A non-matching attempt is
-        // a no-op and does not throw.
-        if lhs_is_literal && (was_substitution || was_transliterate) && right.truthy() {
-            // Restore the topic before propagating the error.
-            if let Some(v) = saved_topic {
-                self.env_mut().insert_sym(topic, v);
-            } else {
-                self.env_mut().remove_sym(topic);
-            }
-            return Err(RuntimeError::assignment_ro(Some("Str")));
-        }
         // When the LHS alias *is* the topic itself (`$_ ~~ s///`), the
         // substitution-modified topic must persist — restoring `saved_topic`
         // below would clobber it. Skip the restore in that case.
