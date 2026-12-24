@@ -7,6 +7,11 @@ use super::{Expr, Stmt};
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SignatureDecl {
     pub vars: Vec<SignatureVar>,
+    /// The parameters, when the list needs the full signature syntax
+    /// (`my (Pair $p (:$key)) := …`, `my (|c) := …`): `vars` then only names what
+    /// they declare. Absent for a list `vars` describes on its own.
+    #[serde(default)]
+    pub params: Option<Vec<super::ParamDef>>,
     /// Source order and nesting of the flattened `vars` when a declaration
     /// contains a nested group. Absent for a flat declarator list.
     pub group_shape: Option<Vec<SignatureGroup>>,

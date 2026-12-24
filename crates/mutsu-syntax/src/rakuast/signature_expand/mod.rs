@@ -102,7 +102,7 @@ pub fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
 /// trailing word-logical into it).
 pub fn expand_with_rhs(decl: &SignatureDecl) -> Result<(Vec<Stmt>, Expr), ParseFailure> {
     crate::parser::check_signature(decl)?;
-    if decl.vars.iter().any(|var| var.is_named)
+    if named::needs_binder(decl)
         && let Some(init) = &decl.init
         && init.is_binding
     {
@@ -505,10 +505,12 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             predeclare::assign_into_predeclared(decl, &predeclared)
         };
         stmts.push(decl);
-        // `is copy` / `is readonly` fall through to the read-only copy: rakudo
-        // does not give an `is copy` element of a `my (...)` bind a writable
-        // container either (`my ($a is copy) := ($x,); $a = 3` dies).
-        if is_binding && !binds_element && dvar.name.starts_with(|c: char| c != '@' && c != '%') {
+        // `is copy` is a writable copy, every other element a read-only one.
+        if is_binding
+            && !binds_element
+            && !matches!(dvar.param_trait, Some(ParamTrait::Copy))
+            && dvar.name.starts_with(|c: char| c != '@' && c != '%')
+        {
             stmts.push(Stmt::MarkReadonly(
                 dvar.name.clone(),
                 crate::ast::ReadonlyKind::Immutable,
@@ -561,6 +563,7 @@ mod destructure_group_tests {
 
     fn decl(init: Option<SignatureInit>) -> SignatureDecl {
         SignatureDecl {
+            params: None,
             vars: vec![SignatureVar::plain("$a"), SignatureVar::plain("$b")],
             group_shape: None,
             is_state: false,
