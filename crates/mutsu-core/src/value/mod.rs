@@ -746,6 +746,7 @@ pub mod attribute_class;
 pub mod failure_class;
 mod inline_given;
 pub mod param_trait_meta;
+mod parked_frame;
 pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
@@ -769,6 +770,7 @@ pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicSource};
+pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -4540,6 +4542,10 @@ pub struct GatherCoroutineState {
     /// reads the elements taken so far from that collector instead of
     /// restarting the body. `None` while suspended or finished.
     pub running_collector: Option<usize>,
+    /// The frames of the routines the body was in when it suspended inside
+    /// one of them (#23779), innermost first. The next pull runs the body's
+    /// call op again and each callee rebuilds its frame from here.
+    pub parked_calls: Vec<ParkedFrame>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

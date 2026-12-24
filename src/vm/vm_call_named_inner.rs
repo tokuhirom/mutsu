@@ -499,8 +499,10 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root
+                        && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
+                    {
                         self.park_routine_frame(cf, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));

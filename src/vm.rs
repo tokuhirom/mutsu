@@ -309,6 +309,7 @@ mod vm_multi_light_call;
 mod vm_multi_light_note;
 mod vm_multi_trir_call;
 pub(crate) use vm_multi_trir_call::multi_trir_enabled;
+mod vm_gather_chain;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
 mod vm_nqp_istype_site;

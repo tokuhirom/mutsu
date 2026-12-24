@@ -13,6 +13,11 @@ use crate::runtime::start_task::{ActiveFrame, ArmedAwait, CallKind, FrameKey, Pa
 /// cost by not joining past this.
 const MAX_TASK_CHAIN: usize = 256;
 
+/// The same for a lazy `gather` pull (#23779). It is higher because a `take`
+/// under a frame past it does not block, it runs on, in an endless recursion
+/// for ever.
+const MAX_GATHER_CHAIN: usize = 4096;
+
 /// What a closure or routine frame claimed on entry.
 pub(crate) enum TaskRootClaim {
     /// This frame is not parkable, and no chain is active.
@@ -53,8 +58,7 @@ impl Interpreter {
             // A closure always runs in a call frame of its own, so a
             // closure that did not join cannot be mistaken for one that did:
             // it needs no barrier.
-            let can_replay = crate::runtime::start_task::frame_can_replay(&data.param_defs, code)
-                && self.code_reaches_await(code);
+            let can_replay = self.may_join_chain(&data.param_defs, code, code);
             match self.take_armed_call(CallKind::Closure, 1, || can_replay) {
                 Some(call) => Some(call),
                 None => return TaskRootClaim::No,
@@ -151,15 +155,17 @@ impl Interpreter {
         stack_base: usize,
         frames_pushed: usize,
     ) -> TaskRootClaim {
-        let caller = self.take_armed_call(kind, frames_pushed, || {
-            crate::runtime::start_task::frame_can_replay(params, run_code)
-        });
-        let caller = caller.filter(|_| self.code_reaches_await(key_code));
+        let caller = self
+            .take_armed_call(kind, frames_pushed, || true)
+            .filter(|_| self.may_join_chain(params, key_code, run_code));
         if caller.is_none() {
             let frames = self.call_frames.len();
             self.async_state.task_park.active.push(ActiveFrame {
                 frames,
                 code: 0,
+                code_addr: 0,
+                routine_depth: 0,
+                routine_frames: 0,
                 stack_base,
                 given_base: self.topic_state.inline_given_scopes.len(),
                 barrier_base: 0,
@@ -168,6 +174,25 @@ impl Interpreter {
             return TaskRootClaim::Barrier;
         }
         self.join_task_chain(code_key(key_code), run_code, stack_base, caller)
+    }
+
+    /// Whether a callee's frame (`run_code`, analysed as `key_code`) may join
+    /// the active chain: it can be parked and replayed, and what the chain
+    /// parks on (an `await`, or for a lazy `gather` pull a `take`) is
+    /// reachable from it.
+    // Cost: O(p) plus the memoized reach walk, p = parameters.
+    pub(super) fn may_join_chain(
+        &self,
+        params: &[crate::ast::ParamDef],
+        key_code: &CompiledCode,
+        run_code: &CompiledCode,
+    ) -> bool {
+        use crate::runtime::start_task::{frame_can_replay, taking_frame_can_replay};
+        if self.async_state.task_park.gather {
+            taking_frame_can_replay(params, run_code) && self.code_reaches_take(key_code)
+        } else {
+            frame_can_replay(params, run_code) && self.code_reaches_await(key_code)
+        }
     }
 
     /// The op a closure or routine frame's body starts at, after
@@ -205,7 +230,12 @@ impl Interpreter {
     ) -> Option<ArmedAwait> {
         let frames = self.call_frames.len();
         let park = &mut self.async_state.task_park;
-        let chain_full = park.active.len() >= MAX_TASK_CHAIN;
+        let limit = if park.gather {
+            MAX_GATHER_CHAIN
+        } else {
+            MAX_TASK_CHAIN
+        };
+        let chain_full = park.active.len() >= limit;
         let mut call = park.armed_call.take().filter(|call| {
             call.call_depth + frames_pushed == frames
                 && call.kind == kind
@@ -227,10 +257,15 @@ impl Interpreter {
         caller: Option<ArmedAwait>,
     ) -> TaskRootClaim {
         let frames = self.call_frames.len();
+        let routine_depth = self.lazy_pull_routine_depth();
+        let routine_frames = self.routine_stack().len();
         let park = &mut self.async_state.task_park;
         park.active.push(ActiveFrame {
             frames,
             code: code.ops.as_ptr() as usize,
+            code_addr: std::ptr::from_ref(code) as usize,
+            routine_depth,
+            routine_frames,
             stack_base,
             given_base: self.topic_state.inline_given_scopes.len(),
             barrier_base: park.ranges - park.capable,
@@ -271,6 +306,7 @@ impl Interpreter {
             .extend(frame.inline_given_scopes);
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
+        self.resume_invocation(frame.invocation_id);
         frame.ip
     }
 }
