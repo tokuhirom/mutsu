@@ -34,7 +34,7 @@ use Test;
 {
     class C {}
     is C.new.WHAT.raku, 'C', 'bare .WHAT still the macro when unshadowed';
-    is C.new.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'bare .HOW still the macro';
+    is C.new.HOW.^name, 'Metamodel::ClassHOW', 'bare .HOW still the macro';
     is C.new.WHO.Str, 'C', 'bare .WHO still the macro';
 }
 

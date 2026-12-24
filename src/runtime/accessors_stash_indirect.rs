@@ -246,7 +246,7 @@ impl Interpreter {
                     // `Metamodel::X`, by an indirect name too
                     // (`::("Metamodel::CoercionHOW")`, Getopt::Long), as a
                     // literal `Metamodel::X` already is. rakudo does not
-                    // answer the `Perl6::Metamodel::X` spelling here.
+                    // answer the `Metamodel::X` spelling here.
                     || crate::qualified::split_qualified(name_sym).is_some_and(|(head, tail)| {
                         head.as_str() == "Metamodel"
                             && crate::value::is_core_metamodel_name(tail.as_str())

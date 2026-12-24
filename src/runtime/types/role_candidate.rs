@@ -3,10 +3,10 @@
 //! Rakudo keeps two distinct meta-objects for what source code writes as one
 //! `role R { ... }`:
 //!
-//! * the **role group** (`Perl6::Metamodel::ParametricRoleGroupHOW`), which the
+//! * the **role group** (`Metamodel::ParametricRoleGroupHOW`), which the
 //!   installed *name* `R` resolves to and which dispatches across every
 //!   same-named candidate, and
-//! * the **individual parametric role** (`Perl6::Metamodel::ParametricRoleHOW`),
+//! * the **individual parametric role** (`Metamodel::ParametricRoleHOW`),
 //!   one per `role` declaration, which is what the declaration *expression*
 //!   evaluates to and what `R.^candidates` hands out.
 //!

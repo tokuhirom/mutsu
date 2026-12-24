@@ -20,4 +20,4 @@ is Named.new.^name, 'Named', 'the class still instantiates';
 
 # The override is lexical to the importing unit: a module that did not import
 # it keeps the default HOW.
-is supersede-probe-how(), 'Perl6::Metamodel::ClassHOW', 'another unit is unaffected';
+is supersede-probe-how(), 'Metamodel::ClassHOW', 'another unit is unaffected';

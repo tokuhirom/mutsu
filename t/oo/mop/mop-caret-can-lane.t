@@ -29,7 +29,7 @@ ok 5.^can("Str").elems > 0, 'a built-in value';
 # Asking `.HOW` of a class first must not hide its methods from `.^can`.
 class E { has $.x; method e { } }
 my $e-how = E.HOW;
-is $e-how.^name, 'Perl6::Metamodel::ClassHOW', '.HOW of a plain class';
+is $e-how.^name, 'Metamodel::ClassHOW', '.HOW of a plain class';
 is E.^can("e").elems, 1, '.^can after .HOW was asked';
 is E.^name, 'E', '.^name after .HOW was asked';
 

@@ -29,7 +29,7 @@ sub walk(Str $prefix, Mu $stash, %seen) {
         # classes there (`ContainerDescriptor::Untyped`, an NQPClassHOW) and
         # the metamodel's own slots (`Metamodel::CoercionHOW::root`, whose
         # `.^name` dies) are not types the setting declares.
-        next if $raw && !(try $v.HOW.^name.starts-with('Perl6::Metamodel::') && $v.^name eq $name);
+        next if $raw && !(try $v.HOW.^name.starts-with('Metamodel::') && $v.^name eq $name);
         take $name;
         my $who := $v.WHO;
         walk($name, $who, %seen) if who-keys($who);

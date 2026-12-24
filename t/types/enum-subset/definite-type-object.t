@@ -51,11 +51,11 @@ nok Int:U.ACCEPTS(42),  'Int:U.ACCEPTS(42)';
 ok  Int:U.ACCEPTS(Int), 'Int:U.ACCEPTS(Int)';
 
 # --- .HOW is DefiniteHOW, not ClassHOW --------------------------------------
-is Int:D.HOW.^name, 'Perl6::Metamodel::DefiniteHOW', 'Int:D.HOW is DefiniteHOW';
-is Int:U.HOW.^name, 'Perl6::Metamodel::DefiniteHOW', 'Int:U.HOW is DefiniteHOW';
-is Any:D.HOW.^name, 'Perl6::Metamodel::DefiniteHOW', 'Any:D.HOW is DefiniteHOW';
-is Int.HOW.^name,   'Perl6::Metamodel::ClassHOW',    'unconstrained Int.HOW is ClassHOW';
-is Int:_.HOW.^name, 'Perl6::Metamodel::ClassHOW',    'Int:_.HOW is ClassHOW';
+is Int:D.HOW.^name, 'Metamodel::DefiniteHOW', 'Int:D.HOW is DefiniteHOW';
+is Int:U.HOW.^name, 'Metamodel::DefiniteHOW', 'Int:U.HOW is DefiniteHOW';
+is Any:D.HOW.^name, 'Metamodel::DefiniteHOW', 'Any:D.HOW is DefiniteHOW';
+is Int.HOW.^name,   'Metamodel::ClassHOW',    'unconstrained Int.HOW is ClassHOW';
+is Int:_.HOW.^name, 'Metamodel::ClassHOW',    'Int:_.HOW is ClassHOW';
 is Int:D.HOW.name(Int:D), 'Int:D', 'DefiniteHOW.name reports the constrained name';
 
 # --- .^base_type / .^definite ----------------------------------------------

@@ -3,11 +3,11 @@ use Test;
 plan 3;
 
 # `.HOW` on an enum VALUE (`Solid`, an instance of `Fuel`), not just on the
-# enum TYPE object (`Fuel`), must report `Perl6::Metamodel::EnumHOW`. Enum
+# enum TYPE object (`Fuel`), must report `Metamodel::EnumHOW`. Enum
 # values have their own dedicated `Value` representation, distinct from a
 # plain class `Instance`; `dispatch_how`'s type-name resolution had no case
 # for it and fell through to a catch-all that reported `Mu` (hence
-# `Perl6::Metamodel::ClassHOW`) for every enum value's `.HOW`, even though the
+# `Metamodel::ClassHOW`) for every enum value's `.HOW`, even though the
 # type object's own `.HOW` already resolved correctly. Distributions that
 # tell an enum value apart from a plain `Int` via `$value.HOW ~~
 # Metamodel::EnumHOW` (ASN::BER's `Serializer`/`Parser`) silently picked the

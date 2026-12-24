@@ -53,6 +53,6 @@ impl Interpreter {
 fn definitehow_method_not_found(method: &str) -> RuntimeError {
     RuntimeError::new(format!(
         "X::Method::NotFound: No such method '{method}' for invocant of type \
-         'Perl6::Metamodel::ClassHOW'"
+         'Metamodel::ClassHOW'"
     ))
 }

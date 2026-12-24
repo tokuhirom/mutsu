@@ -138,7 +138,7 @@ role GLOBAL::Distribution::Locally does Distribution {
 /// source: `enums`, `pred`, `succ`, `pick`, `roll` and `CALL-ME` all reach
 /// `self.^enum_values`, which a `ClassHOW` does not have, so in Rakudo they die
 /// ("No such method 'enum_values' for invocant of type
-/// 'Perl6::Metamodel::ClassHOW'") and faking them here would be a divergence,
+/// 'Metamodel::ClassHOW'") and faking them here would be a divergence,
 /// not a feature. `.Str` is likewise absent deliberately: Rakudo's composing
 /// class falls back to `Mu.Str` (`Tern<4665716083224>`), even though a real
 /// enum value stringifies to its key.

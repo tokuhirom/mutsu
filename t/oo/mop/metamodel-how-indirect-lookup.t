@@ -6,7 +6,7 @@ use Test;
 plan 7;
 
 for <CoercionHOW DefiniteHOW NativeHOW GenericHOW EnumHOW> -> $how {
-    is ::("Metamodel::$how").^name, "Perl6::Metamodel::$how", "::('Metamodel::$how')";
+    is ::("Metamodel::$how").^name, "Metamodel::$how", "::('Metamodel::$how')";
 }
 
 class Foo { has $.v; method COERCE(Int(Str) $v) { Foo.new(:$v) } }

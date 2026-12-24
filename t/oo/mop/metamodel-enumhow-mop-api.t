@@ -9,7 +9,7 @@ plan 27;
 {
     my constant E = Metamodel::EnumHOW.new_type(:name<E>, :base_type(Int));
     is E.^name, 'E', 'new_type names the type';
-    is E.HOW.^name, 'Perl6::Metamodel::EnumHOW', 'the type reports EnumHOW';
+    is E.HOW.^name, 'Metamodel::EnumHOW', 'the type reports EnumHOW';
     is E.^is_composed, 0, 'not composed before .^compose';
     is E.^elems, 0, 'no values yet';
     is-deeply E.^enum_values, {}, 'enum_values is empty';

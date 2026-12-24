@@ -22,9 +22,9 @@ is @types[0].return-type.raku, 'Associative[Int,Str]', 'a shaped typed hash has 
 is @types[0].container-type.raku, 'Hash[Int,Str]', '... as its container';
 is @types[1].return-type.raku, 'Associative[Any,Int]', 'an untyped shaped hash has Any elements';
 is @types[1].container-type.raku, 'Hash[Any,Int]', '... as its container';
-is int8.HOW.^name, 'Perl6::Metamodel::NativeHOW', 'int8 has a NativeHOW';
-is str.HOW.^name, 'Perl6::Metamodel::NativeHOW', 'str has a NativeHOW';
-is Int.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'Int has a ClassHOW';
+is int8.HOW.^name, 'Metamodel::NativeHOW', 'int8 has a NativeHOW';
+is str.HOW.^name, 'Metamodel::NativeHOW', 'str has a NativeHOW';
+is Int.HOW.^name, 'Metamodel::ClassHOW', 'Int has a ClassHOW';
 is num64.^nativesize, 64, 'a native float knows its size';
 is int8.^nativesize, 8, 'a native int too';
 nok int.^nativesize.defined, 'int has no size of its own';

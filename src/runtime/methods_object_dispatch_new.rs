@@ -2477,8 +2477,7 @@ impl Interpreter {
                     // `Metamodel::ClassHOW.new.new_type: :name(..)`); the
                     // metamethods resolve on it as on the type object.
                     // Cost: O(1).
-                    n if (n.starts_with("Metamodel::") || n.starts_with("Perl6::Metamodel::"))
-                        && n.ends_with("HOW") =>
+                    n if n.starts_with("Metamodel::") && n.ends_with("HOW") =>
                     {
                         Ok(Value::make_instance(name, HashMap::new()))
                     }

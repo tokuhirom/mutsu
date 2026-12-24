@@ -30,8 +30,8 @@ is RakuAST::IntLiteral.^roles.map(*.^name).join(' '),
     'RakuAST::CompileTimeValue RakuAST::Contextualizable RakuAST::CaptureSource RakuAST::MayCreateBlock RakuAST::CheckTime RakuAST::Sinkable',
     '.^roles of a class';
 is RakuAST::Code.^roles.map(*.^name).join(' '), 'RakuAST::ParseTime', '.^roles of a role';
-is RakuAST::Code.HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW', 'a role\'s metaclass';
-is RakuAST::IntLiteral.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'a class\'s metaclass';
+is RakuAST::Code.HOW.^name, 'Metamodel::ParametricRoleHOW', 'a role\'s metaclass';
+is RakuAST::IntLiteral.HOW.^name, 'Metamodel::ClassHOW', 'a class\'s metaclass';
 
 my $lit = RakuAST::IntLiteral.new(42);
 ok $lit ~~ RakuAST::Literal, 'a literal node smartmatches Literal';

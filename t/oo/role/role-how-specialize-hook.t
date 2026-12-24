@@ -19,7 +19,7 @@ multi sub trait_mod:<is>(Method:D \meth, :$also!) {
 }
 
 role Ber { method real is also<x> { 'Str' } }
-ok $how-name.starts-with('Perl6::Metamodel::ParametricRoleHOW'), 'role body trait sees ParametricRoleHOW';
+ok $how-name.starts-with('Metamodel::ParametricRoleHOW'), 'role body trait sees ParametricRoleHOW';
 ok $is-prole, '$*PACKAGE.HOW ~~ Metamodel::ParametricRoleHOW';
 
 # Composing the role drives the user `specialize` override on its HOW.
