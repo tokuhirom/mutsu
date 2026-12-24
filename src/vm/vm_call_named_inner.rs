@@ -406,7 +406,7 @@ impl Interpreter {
         // it parked.
         let task_claim = self.claim_routine_frame(cf, saved_stack_depth, true);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
         let mut result = Ok(());
         let mut explicit_return: Option<Value> = None;
         let mut explicit_origin = crate::value::ReturnOrigin::Routine;

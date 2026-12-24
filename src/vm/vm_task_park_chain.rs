@@ -210,15 +210,17 @@ impl Interpreter {
     #[inline]
     pub(super) fn task_frame_start(
         &mut self,
+        code: &CompiledCode,
         claim: TaskRootClaim,
         saved_stack_depth: usize,
     ) -> (usize, bool) {
         match claim {
             TaskRootClaim::No | TaskRootClaim::Barrier => (0, false),
             TaskRootClaim::Fresh => (0, true),
-            TaskRootClaim::Resume(frame) => {
-                (self.restore_parked_frame(frame, saved_stack_depth), true)
-            }
+            TaskRootClaim::Resume(frame) => (
+                self.restore_parked_frame(code, frame, saved_stack_depth),
+                true,
+            ),
         }
     }
 
@@ -306,6 +308,7 @@ impl Interpreter {
     #[inline(never)]
     pub(super) fn restore_parked_frame(
         &mut self,
+        code: &CompiledCode,
         frame: Box<ParkedFrame>,
         saved_stack_depth: usize,
     ) -> usize {
@@ -319,6 +322,8 @@ impl Interpreter {
             .extend(frame.inline_given_scopes);
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
+        self.async_state.suspended_registries = frame.registries;
+        self.reinstall_frame_routines(code);
         self.resume_invocation(frame.invocation_id);
         frame.ip
     }

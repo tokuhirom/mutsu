@@ -770,7 +770,7 @@ pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicSource};
-pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts};
+pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts, SuspendedRegistry};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -4546,6 +4546,8 @@ pub struct GatherCoroutineState {
     /// one of them (#23779), innermost first. The next pull runs the body's
     /// call op again and each callee rebuilds its frame from here.
     pub parked_calls: Vec<ParkedFrame>,
+    /// The routine tables of the regions of the body it suspended in.
+    pub registries: Vec<SuspendedRegistry>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

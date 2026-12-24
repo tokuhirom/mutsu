@@ -99,4 +99,16 @@ pub struct ParkedFrame {
     /// The resume records of the loops and `try` regions the park unwound
     /// through (the records a lazy `gather` suspends with, ADR-19820 §2).
     pub loop_resume: Option<ForLoopResumeState>,
+    /// The routine tables of the regions the frame was in.
+    pub registries: Vec<SuspendedRegistry>,
+}
+
+/// The routine tables a region that declares a `sub` had when it suspended.
+#[derive(Clone, Debug)]
+pub struct SuspendedRegistry {
+    /// The code object (its ops' address) and the op of the region.
+    pub code: usize,
+    pub ip: usize,
+    /// The interpreter's registry snapshot, which this crate cannot name.
+    pub tables: std::sync::Arc<dyn std::any::Any + Send + Sync>,
 }

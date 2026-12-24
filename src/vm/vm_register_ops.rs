@@ -440,6 +440,7 @@ impl Interpreter {
                     state_scope_id: crate::value::next_instance_id(),
                     running_collector: None,
                     parked_calls: Vec::new(),
+                    registries: Vec::new(),
                 })),
                 lazy_pipe: None,
                 closure_seq: None,

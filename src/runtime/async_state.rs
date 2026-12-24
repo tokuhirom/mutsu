@@ -65,6 +65,9 @@ pub(crate) struct AsyncState {
     /// they become ready instead of waiting out its idle cap.
     pub(crate) current_react_waker: Option<crate::value::waker::ReactWaker>,
     pub(crate) gather_for_loop_resume: Option<crate::value::ForLoopResumeState>,
+    /// The routine tables of the suspended regions of the frame that is being
+    /// parked or resumed (`vm::vm_region_registry`).
+    pub(crate) suspended_registries: Vec<crate::value::SuspendedRegistry>,
     /// Transient hand-off from a consumed `ForLoopResumeState` to its loop
     /// executor: the mid-body ip the resumed iteration's first body run
     /// starts at (see `ForLoopResumeState::resume_body_ip`).

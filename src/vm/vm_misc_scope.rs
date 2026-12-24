@@ -736,11 +736,25 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let end = body_end as usize;
-        let snapshot = self.snapshot_routine_registry();
-        let result = self.run_range(code, *ip + 1, end, compiled_fns);
+        let stack_base = self.stack.len();
+        let resume_ip = self.clause_gather_resume(code, *ip);
+        let snapshot = self.open_routine_region(code, *ip, resume_ip.is_some());
+        let start = resume_ip.unwrap_or(*ip + 1);
+        let mut result =
+            self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
+        // A suspended body goes on from where it stopped, with its subs.
+        let suspended = matches!(&result, Err(e)
+            if super::vm_try_catch_gather::is_gather_take_limit_signal(e)
+                || Self::is_await_park(e));
+        if suspended {
+            result = result.map_err(|e| {
+                let body_stack = self.suspended_body_stack(&e, code, stack_base);
+                self.park_try_catch_gather_suspend(code, *ip, end, e, body_stack)
+            });
+        }
         // Restore on the error path too: a `return`/`die` escaping the body must
         // still unwind the declarations it made.
-        self.restore_routine_registry(snapshot);
+        self.close_routine_region(code, *ip, snapshot, suspended);
         result?;
         *ip = end;
         Ok(())
@@ -916,7 +930,7 @@ impl Interpreter {
         let owned_slots = &facts.owned_slots;
         let state_slots = &facts.state_slots;
         let binds_own_topic = facts.binds_own_topic;
-        let routine_snapshot = self.snapshot_routine_registry();
+        let routine_snapshot = self.open_routine_region(code, *ip, resume_ip.is_some());
         // The block's by-name writes go to a tier of their own, chained over the
         // enclosing env, so the exit below merges back just those writes instead
         // of diffing the whole visible env against a saved copy (#9170).
@@ -1146,7 +1160,7 @@ impl Interpreter {
             self.run_range(code, post_start, end, compiled_fns)
         };
 
-        self.restore_routine_registry(routine_snapshot);
+        self.close_routine_region(code, *ip, routine_snapshot, suspended);
 
         // Pop the block-declared variables set.
         let block_declared = self.lexicals.block_declared_vars.pop().unwrap_or_default();

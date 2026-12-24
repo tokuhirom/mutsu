@@ -42,7 +42,13 @@ impl Interpreter {
         // did not, so `sub foo() {...}` inside it permanently replaced an outer
         // `foo`. The compiler sets `scope_routines` only when the body actually
         // declares a routine, so the common case pays nothing.
-        let routine_snapshot = scope_routines.then(|| self.snapshot_routine_registry());
+        let do_ip = *ip;
+        let resumable = isolation == crate::opcode::DoBlockIsolation::None;
+        let resume_ip = resumable
+            .then(|| self.async_state.take_try_catch_gather_resume(code, do_ip))
+            .flatten();
+        let routine_snapshot =
+            scope_routines.then(|| self.open_routine_region(code, do_ip, resume_ip.is_some()));
         // `OpCode::BlockScope` raises `block_scope_depth` for every statement
         // bare block unconditionally, which is what lets a closure escaping the
         // block still call the routine it declared: `RegisterSub` only stashes
@@ -63,13 +69,7 @@ impl Interpreter {
         // (#18259). Only a block with no env tier of its own: a scope-isolating
         // block's exit reverts its declarations, which a resume could not
         // restore.
-        let do_ip = *ip;
-        let resumable = isolation == crate::opcode::DoBlockIsolation::None;
-        let body_start = if resumable {
-            self.region_gather_resume(code, do_ip, compiled_fns)
-        } else {
-            Ok(body_start)
-        };
+        let body_start = resume_ip.unwrap_or(body_start);
         // A scope-isolating block runs over a block tier (see `vm_block_env`),
         // so its exit reads back only what it wrote by name, and saves just the
         // local slots it may have to revert rather than the whole frame (#9170).
@@ -130,9 +130,7 @@ impl Interpreter {
                 .enter_block(depth, package, line, file)
         });
         let mut suspended = false;
-        let result = match body_start
-            .and_then(|start| self.run_range(code, start, end, compiled_fns))
-        {
+        let result = match self.run_range(code, body_start, end, compiled_fns) {
             Ok(()) => Ok(()),
             Err(e)
                 if resumable && crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) =>
@@ -179,7 +177,7 @@ impl Interpreter {
             self.pop_block_scope_depth();
         }
         if let Some(routine_snapshot) = routine_snapshot {
-            self.restore_routine_registry(routine_snapshot);
+            self.close_routine_region(code, do_ip, routine_snapshot, suspended);
         }
         // Restore scope if the block isolates
         if let Some((saved_env, isolate_set, revert_slots, nested)) = saved_env {
