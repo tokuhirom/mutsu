@@ -5530,6 +5530,13 @@ pub enum OpCode {
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
     /// values are added to the enclosing block's declared names.
     RegisterEnum(u32),
+    /// Install an `our` enum declared inside code in its package, as the
+    /// compile-time half of the declaration. Stack: `[] → []`.
+    ///
+    /// `idx` indexes `CompiledCode::stmt_pool` as for [`OpCode::RegisterEnum`],
+    /// `package_idx` the constant holding the package's name. The values it
+    /// computes are the ones the declaration's own `RegisterEnum` installs.
+    RegisterEnumShell { idx: u32, package_idx: u32 },
     /// `augment class X { ... }`. `site_id` is a compile-time hash of the
     /// declaring package, source line and body (same recipe as
     /// [`OpCode::BeginOnceExpr`]'s), so it identifies this TEXTUAL augment
@@ -15610,6 +15617,7 @@ impl CompiledCode {
                     | OpCode::BlockLocalScope { .. }
                     | OpCode::RegisterDecl(_)
                     | OpCode::RegisterEnum(_)
+                    | OpCode::RegisterEnumShell { .. }
                     | OpCode::RegisterPackage { .. }
                     | OpCode::RegisterPackageMy { .. }
                     | OpCode::DeclareRequireStub { .. }

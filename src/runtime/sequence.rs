@@ -437,10 +437,15 @@ impl Interpreter {
                     } else {
                         // The last three seeds decide, whatever came before.
                         let gaps = &diffs[diffs.len() - 2..];
-                        if (gaps[0] - gaps[1]).abs() >= 1e-12 {
-                            return Err(sequence_deduction_error(&seeds[seeds.len() - 3..]));
+                        let last = &seeds[seeds.len() - 3..];
+                        if (gaps[0] - gaps[1]).abs() < 1e-12 {
+                            SeqMode::Arithmetic(gaps[1])
+                        } else if endpoint.is_none() {
+                            // An endless sequence still hands out its seeds.
+                            SeqMode::Undeducible(last.to_vec())
+                        } else {
+                            return Err(sequence_deduction_error(last));
                         }
-                        SeqMode::Arithmetic(gaps[1])
                     }
                 } else {
                     SeqMode::Arithmetic(diffs[diffs.len() - 1])
@@ -771,7 +776,7 @@ impl Interpreter {
             // may have hidden state or side effects. Strict consumers reify
             // them through their explicit forcing paths.
             (SeqMode::Closure, Some(EndpointKind::Value(_))) => 0,
-            (SeqMode::Closure, None) => 0,
+            (SeqMode::Closure | SeqMode::Undeducible(_), None) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
@@ -904,6 +909,7 @@ impl Interpreter {
         if !matches!(mode, SeqMode::Closure)
             && !outcome.ended
             && (endpoint_kind.is_some()
+                || matches!(mode, SeqMode::Undeducible(_))
                 || (matches!(mode, SeqMode::Arithmetic(_)) && !counts_by_int))
         {
             let state = crate::value::ClosureSeqState {
@@ -962,7 +968,7 @@ impl Interpreter {
                 SeqMode::Geometric(ratio) => {
                     Some(crate::value::SequenceSpec::Geometric { ratio: *ratio })
                 }
-                SeqMode::Closure => None,
+                SeqMode::Closure | SeqMode::Undeducible(_) => None,
             };
             if let Some(spec) = seq_spec {
                 Ok(Value::lazy_list(crate::gc::Gc::new(
@@ -1021,7 +1027,7 @@ pub(super) fn normalize_sequence_arg(value: &Value) -> Value {
     }
 }
 
-fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
+pub(super) fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
     let from_str = from
         .iter()
         .map(Value::to_string_value)

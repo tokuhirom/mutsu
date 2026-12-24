@@ -253,6 +253,9 @@ pub(crate) struct TypeState {
     /// Bare enum variant names poisoned by redeclaration from different enums.
     /// Maps bare name -> latest enum package name.
     pub(crate) poisoned_enum_aliases: std::sync::Arc<HashMap<String, String>>,
+    /// The variants of each `our` enum installed ahead of the code that
+    /// declares it, by `decl_id`: the declaration does not compute them again.
+    pub(crate) enum_shell_values: std::sync::Arc<HashMap<u64, Vec<(String, EnumValue)>>>,
     /// Per-scope stack of bare enum names introduced, for cleanup on scope exit.
     pub(crate) enum_scope_names: Vec<Vec<(String, u64)>>,
     /// Fully-qualified names of `my`-scoped classes/subs inside packages.
@@ -398,6 +401,7 @@ impl TypeState {
             package_block_types: Default::default(),
             class_body_enum_keys: Default::default(),
             poisoned_enum_aliases: Default::default(),
+            enum_shell_values: Default::default(),
             enum_scope_names: vec![Vec::new()],
             my_scoped_package_items: Default::default(),
             our_scoped_package_items: Default::default(),
@@ -503,6 +507,7 @@ impl TypeState {
             package_block_types: self.package_block_types.clone(),
             class_body_enum_keys: self.class_body_enum_keys.clone(),
             poisoned_enum_aliases: self.poisoned_enum_aliases.clone(),
+            enum_shell_values: self.enum_shell_values.clone(),
             enum_scope_names: self.enum_scope_names.clone(),
             my_scoped_package_items: self.my_scoped_package_items.clone(),
             our_scoped_package_items: self.our_scoped_package_items.clone(),

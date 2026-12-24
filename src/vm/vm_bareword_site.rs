@@ -593,6 +593,7 @@ pub(super) fn chunk_declares_no_types(code: &CompiledCode) -> bool {
                 matches!(
                     op,
                     OpCode::RegisterEnum(..)
+                        | OpCode::RegisterEnumShell { .. }
                         | OpCode::RegisterSubset { .. }
                         | OpCode::RegisterPackage { .. }
                         | OpCode::RegisterPackageMy { .. }

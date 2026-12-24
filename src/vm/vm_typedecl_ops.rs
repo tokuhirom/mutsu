@@ -2,6 +2,7 @@
 use super::*;
 use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
+use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
 
 /// Whether two spellings of a trait with its bracket (`rec[1, 2]`) are the same
@@ -93,6 +94,51 @@ impl Interpreter {
         }
     }
 
+    /// Install the `our` enum `idx`, declared inside code, in the package
+    /// `package_idx` names. A declaration that fails here is left to the code
+    /// that holds it.
+    // Cost: O(k), k = enum values registered.
+    pub(super) fn exec_register_enum_shell_op(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+        package_idx: u32,
+    ) {
+        let Some(Stmt::EnumDecl {
+            name,
+            variants,
+            is_export,
+            export_tags,
+            base_type,
+            roles,
+            language_version,
+            decl_id,
+            ..
+        }) = code.stmt_pool.get(idx as usize)
+        else {
+            return;
+        };
+        let saved = self.current_package();
+        self.set_current_package(code.constants[package_idx as usize].to_string_value());
+        let registered = loan_env!(
+            self,
+            with_catch_marker(|this| this.register_enum_decl(
+                name.as_str(),
+                variants,
+                (*is_export).then_some(export_tags.as_slice()),
+                base_type.as_deref(),
+                roles,
+                EnumSite::Shell(*decl_id),
+            ))
+        );
+        if registered.is_ok_and(|map| !map.is_nil()) {
+            let key = self.enum_registry_key(name.as_str());
+            self.types
+                .store_language_revision_from_version(&key, language_version);
+        }
+        self.set_current_package(saved);
+    }
+
     pub(super) fn exec_register_enum_op(
         &mut self,
         code: &CompiledCode,
@@ -128,7 +174,11 @@ impl Interpreter {
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
                     roles,
-                    is_my.then_some(*decl_id),
+                    if *is_my {
+                        EnumSite::My(*decl_id)
+                    } else {
+                        EnumSite::Package(*decl_id)
+                    },
                 )
             )?;
             // A `my enum` is lexical: its type name and every variant name die

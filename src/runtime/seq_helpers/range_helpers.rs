@@ -329,12 +329,18 @@ impl Interpreter {
 /// The texts of a range's endpoints, an open one being `-Inf` or `Inf`.
 // Cost: O(n), n = their length.
 fn range_text_bounds(range: &Value) -> (String, String) {
-    let (start, end) = range_raw_endpoints(range);
+    let ValueView::GenericRange { start, end, .. } = range.view() else {
+        let (start, end) = Interpreter::range_raw_string_bounds(range);
+        let open = |text: String, limit: i64, name: &str| {
+            if text == limit.to_string() { name.to_string() } else { text }
+        };
+        return (open(start, i64::MIN, "-Inf"), open(end, i64::MAX, "Inf"));
+    };
     let text = |bound: &Value, open: &str| match bound.view() {
         ValueView::Whatever | ValueView::HyperWhatever => open.to_string(),
         _ => bound.to_string_value(),
     };
-    (text(&start, "-Inf"), text(&end, "Inf"))
+    (text(start, "-Inf"), text(end, "Inf"))
 }
 
 /// Whether a value compares as a number: anything but a string that does not

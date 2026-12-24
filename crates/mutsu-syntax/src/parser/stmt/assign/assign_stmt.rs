@@ -695,7 +695,8 @@ pub(in crate::parser) fn is_list_infix_source(source: &Expr) -> bool {
         Expr::MetaOp { meta, .. } => matches!(meta.as_str(), "X" | "Z" | "S"),
         Expr::InfixFunc { name, .. } => name == "minmax",
         // `1 ^... 5` is the sequence without its first element.
-        Expr::MethodCall { target, .. } => is_sequence(target),
+        // Any other call around one is a statement prefix (`lazy 1 ... 5`).
+        Expr::MethodCall { target, name, .. } => name.as_str() == "skip" && is_sequence(target),
         Expr::Spelled(spelled) => {
             matches!(
                 spelled.spelling,

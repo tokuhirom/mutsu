@@ -7994,6 +7994,12 @@ impl Interpreter {
                 self.exec_register_enum_op(code, *idx)?;
                 *ip += 1;
             }
+            // Cost: O(k), k = enum values registered.
+            OpCode::RegisterEnumShell { idx, package_idx } => {
+                self.sync_source_line(code, *ip);
+                self.exec_register_enum_shell_op(code, *idx, *package_idx);
+                *ip += 1;
+            }
             // Cost: O(size of the augment body) per execution.
             OpCode::AugmentClass {
                 idx,

@@ -22,9 +22,13 @@
 //! registered by then) and sees the unit's lexicals in their static state: a
 //! role body that bumps `my $n` declared above the routine leaves `$n`
 //! bumped (#10524).
+//!
+//! An `our` enum is installed the same way (#23642), its values computed there
+//! and only there: the declaration's own `RegisterEnum` takes them over. Its
+//! keys go into the package too, unless a type of the name is there.
 
 use super::Compiler;
-use crate::ast::{NestedTypeShell, Stmt};
+use crate::ast::{Expr, NestedTypeShell, Stmt};
 use crate::ast_visit::{Visit, walk_stmt};
 
 /// Collects class/role declarations nested in code, each with the packages
@@ -107,14 +111,30 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 if self.in_code {
                     self.record(stmt);
                 }
+                let saved = std::mem::replace(&mut self.in_shell_class, false);
                 self.walk_package(&name.resolve(), stmt);
+                self.in_shell_class = saved;
             }
             // `unit module M;` packages the rest of the scope. The compiler
             // switches its package when it reaches the marker, so the
             // following statements' shells qualify against it there.
             Stmt::Package { is_unit: true, .. } => {}
             Stmt::Package { is_my: true, .. } => {}
+            Stmt::Package { name, .. } if self.in_code => {
+                // The package's body is code that may never run either.
+                if let Some(subs) = our_subs_of(stmt) {
+                    self.record(&subs);
+                }
+                self.packages.push(name.resolve().to_string());
+                walk_stmt(self, stmt);
+                self.packages.pop();
+            }
             Stmt::Package { name, .. } => self.walk_package(&name.resolve(), stmt),
+            Stmt::EnumDecl {
+                name, is_my: false, ..
+            } if (self.in_code || self.in_shell_class) && !name.as_str().is_empty() => {
+                self.record(stmt);
+            }
             // Transparent groupings: they open no scope that runs later.
             Stmt::SetLine(..) | crate::ast::sequence!(_) => walk_stmt(self, stmt),
             _ => {
@@ -140,11 +160,12 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
     collector.found
 }
 
-/// The `our` routines of the class `decl`, as a declaration of its package:
-/// the class's body installs them, and it does not run with the shell.
+/// The `our` routines and constants of the class or package `decl`, as a
+/// declaration of its package: its body installs them, and it does not run
+/// with the shell. A constant is taken when computing it twice is not seen.
 // Cost: O(s), s = statements of the body, plus a copy of each routine.
 fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
-    let Stmt::ClassDecl { name, body, .. } = decl else {
+    let (Stmt::ClassDecl { name, body, .. } | Stmt::Package { name, body, .. }) = decl else {
         return None;
     };
     let subs: Vec<Stmt> = body
@@ -152,6 +173,13 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
         .filter(|stmt| match stmt {
             Stmt::SubDecl { scope, .. } => *scope == crate::ast::SubScope::Our,
             Stmt::ProtoDecl { is_our, .. } => *is_our,
+            Stmt::VarDecl {
+                constant: Some(_),
+                is_our: true,
+                expr,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty() && is_plain_value(expr),
             _ => false,
         })
         .cloned()
@@ -166,6 +194,20 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
         decl_id: 0,
         spans: None,
     })
+}
+
+/// Whether `expr` is built from literals alone, so that computing it has no
+/// effect and reads no variable.
+// Cost: O(n), n = size of `expr`.
+fn is_plain_value(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(_) => true,
+        Expr::Spelled(spelled) => is_plain_value(&spelled.expr),
+        Expr::ArrayLiteral(items) => items.iter().all(is_plain_value),
+        Expr::Unary { expr, .. } => is_plain_value(expr),
+        Expr::Binary { left, right, .. } => is_plain_value(left) && is_plain_value(right),
+        _ => false,
+    }
 }
 
 impl Compiler {
@@ -189,6 +231,12 @@ impl Compiler {
         }
         if matches!(shell.decl, Stmt::Package { .. }) {
             self.compile_stmt(&shell.decl);
+        } else if matches!(shell.decl, Stmt::EnumDecl { .. }) {
+            let idx = self.code.add_stmt(shell.decl.clone());
+            let package = crate::value::Value::str(self.current_package.clone());
+            let package_idx = self.code.add_constant(package);
+            self.code
+                .emit(crate::opcode::OpCode::RegisterEnumShell { idx, package_idx });
         } else {
             self.emit_type_decl_shell(&shell.decl, true);
         }
