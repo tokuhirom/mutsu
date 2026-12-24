@@ -6,6 +6,26 @@
 use super::*;
 
 impl Interpreter {
+    /// An attribute the snippet's mainline uses (`EVAL '$!p = 1'`) is
+    /// `X::Syntax::NoSelf`, unless the `EVAL` runs where a `self` is in scope.
+    // Cost: O(n), n = size of the snippet; O(d) env probe when one is found.
+    pub(crate) fn check_eval_mainline_attributes(
+        &self,
+        stmts: &[Stmt],
+    ) -> Result<(), RuntimeError> {
+        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+            return Ok(());
+        };
+        if self.get_env_self().is_some() {
+            return Ok(());
+        }
+        let mut attrs = ValueMap::default();
+        let message = format!("Variable {variable} used where no 'self' is available");
+        attrs.insert("message".to_string(), Value::str(message));
+        attrs.insert("variable".to_string(), Value::str(variable));
+        Err(RuntimeError::typed("X::Syntax::NoSelf", attrs))
+    }
+
     /// Placeholder variables ($^x, @_, ...) used directly in the mainline are
     /// X::Placeholder::Mainline. This must take precedence over the undeclared
     /// check (otherwise `@_` would be reported as X::Undeclared).

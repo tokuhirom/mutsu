@@ -375,6 +375,7 @@ impl Interpreter {
             "exit" => self.builtin_exit(&args),
             "RUN-MAIN" => self.builtin_run_main(&args),
             "__mutsu_default_args_to_capture" => self.builtin_default_args_to_capture(&args),
+            "__mutsu_default_generate_usage" => self.builtin_default_generate_usage(&args),
             "__PROTO_DISPATCH__" => self.call_proto_dispatch(),
             "__mutsu_dispatcher_redispatch" => {
                 let mut it = args.into_iter();
@@ -421,6 +422,14 @@ impl Interpreter {
             "made" => self.builtin_made(),
             "__mutsu_make_format" => self.builtin_make_format(&args),
             "__mutsu_quotewords_atom" => self.builtin_quotewords_atom(&args),
+            // A colonpair among the words (`« :b<c> »`) is no text.
+            "__mutsu_quotewords_val" if matches!(args[0].view(), ValueView::Pair(..) | ValueView::ValuePair(..)) => {
+                Ok(args[0].clone())
+            }
+            "__mutsu_quotewords_val" => {
+                let text = self.stringify_value(args[0].clone())?;
+                Ok(crate::runtime::builtins_collection::builtin_val(&[Value::str(text)]))
+            }
             "__mutsu_words_atom" => self.builtin_words_atom(&args),
             "undefine" => Ok(Value::package(crate::symbol::wk::any())),
             "from-json" | "to-json" => self.builtin_core_json(name, &args),
@@ -668,6 +677,7 @@ impl Interpreter {
             // spelling, so a user's own `sub list` cannot capture it.
             "list" => self.builtin_list(&args),
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
+            "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
             "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
             "lol" => Ok(Value::array(args.clone())),
@@ -868,7 +878,7 @@ impl Interpreter {
                     Some(ValueView::Str(s)) => s.parse::<i64>().unwrap_or(10),
                     _ => 10,
                 };
-                crate::builtins::parse_base::parse_base(&s, radix)
+                Ok(crate::builtins::parse_base::parse_base(&s, radix))
             }
             // File I/O
             "slurp" => self.builtin_slurp(&args),

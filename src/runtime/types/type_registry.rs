@@ -910,6 +910,29 @@ impl Interpreter {
         None
     }
 
+    /// The type the bare `name` names in a method of a `my` class that declares
+    /// it (`my class Forest { class Frog {}; method f { my Frog $x } }`). The
+    /// parse writes the full name for a type of an `our` package
+    /// (`parser::type_qualify`); a `my` one has a storage name only the run
+    /// time knows (`Forest\0<id>::Frog`).
+    // Cost: O(1) when no running package is lexical, else O(d), d = its
+    // nesting depth.
+    pub(crate) fn type_of_lexical_package(&self, name: &str) -> Option<String> {
+        if name.is_empty() || name.contains(['[', '(', '{', ':']) || self.has_type_direct(name) {
+            return None;
+        }
+        self.running_package_candidates()
+            .into_iter()
+            .flatten()
+            .filter(|package| package.contains('\u{0}'))
+            .find_map(|package| {
+                self.resolve_type_in_scope_chain(
+                    crate::symbol::Symbol::intern(package),
+                    crate::symbol::Symbol::intern(name),
+                )
+            })
+    }
+
     /// The declared type `name` names when looked up from `start` and each
     /// package enclosing it, innermost first.
     // Cost: O(d), d = nesting depth of `start`.
