@@ -73,7 +73,6 @@ impl Interpreter {
         target_slot: Option<u32>,
         is_positional: bool,
     ) -> Option<Result<(), RuntimeError>> {
-        let depth = self.stack.len().checked_sub(2)?;
         let held = match target_slot.and_then(|slot| self.locals.get(slot as usize)) {
             Some(held) => held,
             None => self.env().get_sym(code.const_sym(name_idx))?,
@@ -90,6 +89,43 @@ impl Interpreter {
             return None;
         }
         let target = held.deref_container();
+        self.store_into_capture(&target, is_positional)
+    }
+
+    /// `\($x)[0] = v`: the target, the index and the value are on the stack.
+    /// `None` (and the stack as it was) as [`Self::try_capture_subscript_store`].
+    // Cost: as `try_capture_subscript_store`.
+    pub(super) fn try_computed_capture_store(
+        &mut self,
+        is_positional: bool,
+    ) -> Option<Result<(), RuntimeError>> {
+        let base = self.stack.len().checked_sub(3)?;
+        let target = self.stack[base].deref_container();
+        if !matches!(target.descalarize().view(), ValueView::Capture { .. }) {
+            return None;
+        }
+        // The named store's order: the value, then the index.
+        self.stack[base..].rotate_left(1);
+        self.stack.swap(base, base + 1);
+        let target_entry = self.stack.pop()?;
+        let result = self.store_into_capture(&target, is_positional);
+        if result.is_none() {
+            let index = self.stack.pop()?;
+            let value = self.stack.pop()?;
+            self.stack.extend([target_entry, index, value]);
+        }
+        result
+    }
+
+    /// Store the value below the index on the stack into the element of the
+    /// Capture `target`.
+    // Cost: as `try_capture_subscript_store`.
+    fn store_into_capture(
+        &mut self,
+        target: &Value,
+        is_positional: bool,
+    ) -> Option<Result<(), RuntimeError>> {
+        let depth = self.stack.len().checked_sub(2)?;
         // `$c[*-1]`: a Capture counts its positionals.
         if is_positional && matches!(self.stack[depth + 1].view(), ValueView::Sub(_)) {
             let list = match target.descalarize().view() {
@@ -141,4 +177,36 @@ impl Interpreter {
             Ok(())
         }))
     }
+}
+
+/// The part of a Capture that a subscript addresses: the list of its
+/// positionals for `[ ]`, the hash of its named arguments for `{ }`. `None` for
+/// any other value.
+// Cost: O(n), n = arguments of that part.
+pub(crate) fn capture_part(value: &Value, is_positional: bool) -> Option<Value> {
+    let held = value.deref_container();
+    match held.descalarize().view() {
+        ValueView::Capture { positional, .. } if is_positional => Some(Value::array_with_kind(
+            Value::array_arc(positional.to_vec()),
+            crate::value::ArrayKind::List,
+        )),
+        ValueView::Capture { named, .. } => Some(Value::hash(named.clone())),
+        _ => None,
+    }
+}
+
+/// The error for `:delete` on the Capture `value`, `None` for another value.
+// Cost: O(1).
+pub(super) fn capture_delete_error(value: &Value, kind: SubscriptKind) -> Option<RuntimeError> {
+    let held = value.deref_container();
+    if !matches!(held.descalarize().view(), ValueView::Capture { .. }) {
+        return None;
+    }
+    let what = match kind {
+        SubscriptKind::Positional => "elements",
+        _ => "values",
+    };
+    Some(RuntimeError::new(format!(
+        "Can not remove {what} from a Capture"
+    )))
 }
