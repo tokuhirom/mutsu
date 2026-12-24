@@ -31,8 +31,7 @@ fn captured_candidates_are_in_declaration_order() {
     i.run("multi f(Int $x) { 1 }\nmulti f(Str $x) { 2 }\nmulti f(Num $x) { 3 }\n")
         .expect("setup program runs");
     let mut defs: Vec<std::sync::Arc<crate::runtime::FunctionDef>> = i
-        .types
-        .routines()
+        .types.routines()
         .functions
         .iter_all()
         .filter(|(key, _)| key.as_str().starts_with("GLOBAL::f/"))
