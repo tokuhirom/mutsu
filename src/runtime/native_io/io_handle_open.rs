@@ -51,7 +51,7 @@ impl Interpreter {
                 state.encoding = if bin {
                     "bin".to_string()
                 } else {
-                    "utf-8".to_string()
+                    "utf8".to_string()
                 };
             }
             if explicit.contains("enc")

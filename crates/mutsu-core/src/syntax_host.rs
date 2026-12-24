@@ -11,6 +11,10 @@ static PARSE_HOOKS: crate::parse_hooks::ParseHooks = crate::parse_hooks::ParseHo
         crate::regex_syntax::parse::regex_parse::validate_regex_structurally(pattern)
             .map_err(Into::into)
     },
+    validate_regex_declaration: |pattern, has_sym| {
+        crate::regex_syntax::parse::regex_parse::validate_regex_declaration(pattern, has_sym)
+            .map_err(Into::into)
+    },
     note_source: crate::opcode::note_dispatcher_mention,
     enter_parse_region: || Box::new(crate::profile::enter(crate::profile::Region::Parse)),
     queue_parse_sorry: |error: &CompileError, source, at| {

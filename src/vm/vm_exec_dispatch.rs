@@ -3302,6 +3302,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::IndexBindValue => {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
+                let sources = self.writable_bind_sources(sources);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The call-site `VarRef` tag is provenance; the marker carries
                 // the variable's value or cell. A sigilless term (`Mu \v`)
@@ -8263,7 +8264,7 @@ impl Interpreter {
                 } else {
                     *depth as usize
                 };
-                let val = loan_env!(self, get_caller_var(name, depth))?;
+                let val = loan_env!(self, read_caller_var(name, depth))?;
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.
                 self.stack.push(val.into_deref());
@@ -8439,6 +8440,14 @@ impl Interpreter {
                 if let Some(raw) = self
                     .stack
                     .last()
+                    // A read-only parameter that shares its cell (`my $a :=
+                    // $n`) still hands on a name that refuses assignments.
+                    .filter(|bound| {
+                        bound.as_varref().is_none_or(|(name, ..)| {
+                            self.lexicals.readonly_kind_sym(name)
+                                != Some(crate::ast::ReadonlyKind::Alias)
+                        })
+                    })
                     .and_then(Value::varref_slot)
                     .filter(|slot| *slot != u32::MAX)
                     .and_then(|slot| self.locals.get(slot as usize))

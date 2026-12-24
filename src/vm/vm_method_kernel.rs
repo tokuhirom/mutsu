@@ -265,7 +265,12 @@ impl MethodKernel {
                     modifier_idx: None,
                     quoted: false,
                     arg_sources_idx: None,
-                } if body.const_sym(*name_idx) == crate::sym!("sqrt") => KOp::Sqrt,
+                    // In 6.e the root of a negative number is a `Complex`.
+                } if body.const_sym(*name_idx) == crate::sym!("sqrt")
+                    && !crate::builtins::math_prim::negative_domain_is_complex() =>
+                {
+                    KOp::Sqrt
+                }
                 OpCode::CallMethod {
                     name_idx,
                     arity: 0,

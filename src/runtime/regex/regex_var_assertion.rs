@@ -64,7 +64,7 @@ impl Interpreter {
         let _closure_scope_guard = closure_scope
             .clone()
             .map(super::regex_helpers::RegexInterpClosureScopeGuard::activate);
-        let refusal = refusal.or_else(|| self.check_undeclared_vars_in_pattern(&text));
+        let refusal = refusal.or_else(|| self.check_undeclared_vars_in_pattern(&text, !is_regex));
         if let Some(err) = refusal {
             crate::runtime::regex_parse::PENDING_REGEX_ERROR.with(|e| {
                 *e.borrow_mut() = Some(err);

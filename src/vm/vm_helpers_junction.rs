@@ -509,8 +509,15 @@ impl Interpreter {
                         // The end test is `~~`: an endpoint whose class
                         // overrides `WHICH` matches by value (#22966).
                         let which_reached = match state.endpoint.as_ref() {
-                            Some(endpoint) => self.user_which_identical(&item, endpoint),
-                            None => None,
+                            Some(endpoint)
+                                if matches!(
+                                    endpoint.view(),
+                                    crate::value::ValueView::Instance { .. }
+                                ) =>
+                            {
+                                Some(self.object_endpoint_accepts(&item, endpoint)?)
+                            }
+                            _ => None,
                         };
                         let reached_endpoint = which_reached.unwrap_or_else(|| {
                             state.endpoint.as_ref().is_some_and(|endpoint| {

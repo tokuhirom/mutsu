@@ -12,10 +12,10 @@ use crate::value::temporal_core::date_attrs;
 use crate::value::{AttrMap, RuntimeError, Value};
 
 pub(super) static ROWS: &[MethodRow] = &[
-    super::narrow_row!("Date", "succ", 0, succ_row),
-    super::narrow_row!("Date", "pred", 0, pred_row),
-    super::narrow_row!("Date", "first-date-in-month", 0, first_date_in_month_row),
-    super::narrow_row!("Date", "last-date-in-month", 0, last_date_in_month_row),
+    super::definite_row!("Date", "succ", 0, succ_row),
+    super::definite_row!("Date", "pred", 0, pred_row),
+    super::definite_row!("Date", "first-date-in-month", 0, first_date_in_month_row),
+    super::definite_row!("Date", "last-date-in-month", 0, last_date_in_month_row),
     super::narrow_row!("Date", "Date", 0, to_date_row),
     super::narrow_row!("Date", "DateTime", 0, to_datetime_row),
     super::narrow_row!("Date", "Int", 0, int_row),
@@ -77,7 +77,7 @@ pub(crate) fn to_date(attributes: &AttrMap) -> Value {
 // Cost: O(a), a = attributes of the instance.
 pub(crate) fn to_datetime(attributes: &AttrMap) -> Value {
     let (year, month, day) = date_attrs(attributes);
-    temporal::make_datetime(year, month, day, 0, 0, 0.0, 0)
+    temporal::make_datetime((year, month, day, 0, 0, 0.into(), 0))
 }
 
 /// `Date.Int` (and `Numeric`, `Real`): the day count, the Modified Julian Day

@@ -106,6 +106,11 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     }
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
+    let has_sym = [":sym<", ":sym«", ":<"]
+        .iter()
+        .any(|sym| name.contains(sym));
+    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym)
+        .map_err(PError::from_runtime)?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {
@@ -341,7 +346,12 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
-    super::reject_duplicate_methods(&name, &body, false)?;
+    let source = super::BodySource {
+        start: r,
+        rest,
+        name: name_span,
+    };
+    super::reject_duplicate_methods(&name, &body, false, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
     // A `grammar G { also is Base; }` body carries its parent the same way a
     // `class` body does; without this extraction the bare `is(also, Base)`

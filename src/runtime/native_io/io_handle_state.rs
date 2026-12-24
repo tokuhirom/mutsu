@@ -419,6 +419,9 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.set_pipe_encoding(target_val, args) {
+            return result;
+        }
         if crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
             return Ok(self.unopened_handle_encoding(target_val, args.first()));
         }
@@ -433,6 +436,7 @@ impl Interpreter {
                 self.set_handle_encoding(target_val, Some("bin".to_string()))?;
                 return Ok(Value::NIL);
             }
+            self.require_encoding(&encoding)?;
             self.set_handle_encoding(target_val, Some(encoding.clone()))?;
             return Ok(Value::str(encoding));
         }

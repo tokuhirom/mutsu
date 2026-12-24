@@ -847,7 +847,7 @@ impl Interpreter {
                 let nth = a.nth.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_nth(&a.pattern, &nth, &text, start)
+                self.smart_match_nth(a, &nth, &text, start)
             }
             // :c/:continue -- search from $/.to (or 0) onwards (non-anchored)
             (_, ValueView::RegexWithAdverbs(a))
@@ -889,15 +889,15 @@ impl Interpreter {
                 self.clear_match_state();
                 false
             }
-            // :x(N) without :g/:ex/:ov -- require at least N non-overlapping matches,
-            // return first N in $/.
+            // :x(N) -- require at least N matches (non-overlapping ones without
+            // :ov/:ex), return the first N in $/.
             (_, ValueView::RegexWithAdverbs(a))
-                if !a.global && !a.exhaustive && !a.overlap && a.repeat.is_some() =>
+                if a.repeat.is_some() && (!a.global || a.overlap || a.exhaustive) =>
             {
                 let x = a.repeat.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_x(&a.pattern, &x, &text, start)
+                self.smart_match_x(a, &x, &text, start)
             }
             // :g (global) -- find all non-overlapping matches
             // Cost: `~~ m:g//`: O(n + r log r) plus per-match engine work, n = chars of
@@ -939,73 +939,11 @@ impl Interpreter {
                 self.apply_multi_regex_captures(&selected, &text);
                 true
             }
-            // :ov (overlap) -- find longest match at each starting position
-            (_, ValueView::RegexWithAdverbs(a)) if a.overlap => {
-                let pattern = &a.pattern;
+            // :ov (overlap), :ex (exhaustive)
+            (_, ValueView::RegexWithAdverbs(a)) if a.overlap || a.exhaustive => {
                 let text = self.regex_match_text(left);
-                let pattern = pattern.to_string();
                 let start = self.multi_match_scan_start(a, &text);
-                let all = self.regex_match_all_with_captures_from(&pattern, &text, start.from);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                // Keep longest match at each starting position
-                let mut best_by_start: std::collections::BTreeMap<usize, RegexCaptures> =
-                    std::collections::BTreeMap::new();
-                for capture in all {
-                    let key = capture.from;
-                    match best_by_start.get(&key) {
-                        Some(existing) if capture.to <= existing.to => {}
-                        _ => {
-                            best_by_start.insert(key, capture);
-                        }
-                    }
-                }
-                let selected = start.apply(best_by_start.into_values().collect());
-                if selected.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                self.apply_multi_regex_captures(&selected, &text);
-                true
-            }
-            // :ex (exhaustive) -- find ALL possible matches
-            (_, ValueView::RegexWithAdverbs(a)) if a.exhaustive => {
-                let pattern = &a.pattern;
-                let repeat = &a.repeat;
-                let text = self.regex_match_text(left);
-                let pattern = pattern.to_string();
-                let start = self.multi_match_scan_start(a, &text);
-                let mut all = self.regex_match_all_with_captures_from(&pattern, &text, start.from);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                // :exhaustive orders matches by start position ascending and,
-                // at each position, longest first.
-                all.sort_by(|a, b| a.from.cmp(&b.from).then(b.to.cmp(&a.to)));
-                let mut all = start.apply(all);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                let selected = match repeat.as_ref().map(Self::match_x_bounds) {
-                    Some(bounds) => {
-                        let earliest = all.iter().map(|c| c.from).min().unwrap_or(0);
-                        all.retain(|c| c.from == earliest);
-                        let Some(selected) = bounds.and_then(|(lo, hi)| {
-                            Self::select_matches_by_repeat_bounds(all, lo, hi)
-                        }) else {
-                            self.clear_multi_match_state();
-                            return false;
-                        };
-                        selected
-                    }
-                    None => all,
-                };
-                self.apply_multi_regex_captures(&selected, &text);
-                true
+                self.smart_match_every(a, &text, start)
             }
             // Array/List ~~ Regex: iterate elements, match each individually
             (ValueView::Array(items, ..), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {

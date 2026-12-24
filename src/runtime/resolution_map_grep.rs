@@ -1762,6 +1762,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_amp_shadowed_calls_from(origin);
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_enclosing_variables_from(origin);

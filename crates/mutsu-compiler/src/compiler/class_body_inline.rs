@@ -144,6 +144,9 @@ impl Compiler {
     /// registers, so the method bodies compile them as outer lexicals.
     // Cost: O(p), p = per-entry statements.
     pub(super) fn declare_inline_class_body_lexicals(&mut self, per_entry: &[Stmt]) {
+        // They are the class body's variables: a `my` of the same name in the
+        // routine is another one.
+        let routine_vars = self.assigned_my_vars.clone();
         for stmt in per_entry {
             if plain_scalar_decl(stmt).is_none() {
                 continue;
@@ -160,6 +163,7 @@ impl Compiler {
             }
             self.compile_stmt(&decl);
         }
+        self.assigned_my_vars = routine_vars;
     }
 
     /// Run the per-entry statements after `RegisterDecl`, with the class as

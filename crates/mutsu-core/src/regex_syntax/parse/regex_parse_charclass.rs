@@ -1173,7 +1173,10 @@ impl RegexParser<'_> {
                     }
                 } else {
                     // Check if this is a known built-in character class name
-                    let is_known_builtin = Self::is_builtin_char_class_name(class_name);
+                    // `<+ws>` calls the rule, which is no single character.
+                    let is_whole_rule = matches!(class_name, "ws" | "ident" | "wb" | "ww");
+                    let is_known_builtin =
+                        is_whole_rule || Self::is_builtin_char_class_name(class_name);
                     // Check if the name resolves as a grammar token in the current package
                     let is_grammar_token =
                         !is_known_builtin && self.grammar_defines_token_or_proto(class_name);
@@ -1223,7 +1226,7 @@ impl RegexParser<'_> {
                             inline_branches.extend(patterns);
                         }
                         _ => {
-                            if adding && is_grammar_token {
+                            if adding && (is_grammar_token || is_whole_rule) {
                                 subrule_branches.push(class_name.to_string());
                             } else {
                                 let item = ClassItem::NamedBuiltin(class_name.to_string());

@@ -230,6 +230,21 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         // else. The inner is compared by IDENTITY, not `eqv`: the base of
         // `[1, 2] but A` is a reference type, so two of them are not `===`
         // (raku agrees) even though they are `eqv`.
+        // Two allomorphs compare by their halves, whatever is mixed into them
+        // (`(<5> but R) === <5>`).
+        (ValueView::Mixin(a_inner, a_mix), ValueView::Mixin(b_inner, b_mix))
+            if crate::value::types::allomorph_type_name(a_inner, a_mix).is_some()
+                && crate::value::types::allomorph_type_name(b_inner, b_mix).is_some() =>
+        {
+            values_identical(a_inner, b_inner)
+                && match (
+                    crate::value::types::allomorph_text(a_mix),
+                    crate::value::types::allomorph_text(b_mix),
+                ) {
+                    (Some(a), Some(b)) => values_identical(a, b),
+                    _ => false,
+                }
+        }
         (ValueView::Mixin(a_inner, a_mix), ValueView::Mixin(b_inner, b_mix)) => {
             values_identical(a_inner, b_inner)
                 && crate::value::types::mixin_identity_key(a_mix)
@@ -266,11 +281,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 // mismatch, which `Option` equality already gives us.
                 return a_which == b_which;
             }
-            if a_name == b_name
-                && (is_stash_class_name(a_name)
-                    || crate::value::supply_class::is_supply_class(a_class)
-                    || a_name == "IO::Special")
-            {
+            if a_name == b_name && (is_stash_class_name(a_name) || a_name == "IO::Special") {
                 left.eqv(right)
             } else if a_name == b_name && (a_name == "ObjAt" || a_name == "ValueObjAt") {
                 // ObjAt/ValueObjAt instances are === when their WHICH content matches

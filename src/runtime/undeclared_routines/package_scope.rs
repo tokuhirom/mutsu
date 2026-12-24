@@ -19,7 +19,9 @@ impl Scan {
             self.declared.insert(package.resolve());
         }
         let first = self.frames.len();
+        self.at_package_body = true;
         walk_stmt(self, stmt);
+        self.at_package_body = false;
         // The body is the last scope the declaration opened directly in the
         // current one.
         if let Some(body) = (first..self.frames.len())
@@ -40,9 +42,11 @@ impl Scan {
         };
         let saved = self.current;
         self.current = Some(frame);
+        self.package_terms.push(self.terms.len());
         self.terms.push(HashSet::new());
         walk_stmts(self, body);
         self.terms.pop();
+        self.package_terms.pop();
         self.current = saved;
     }
 }

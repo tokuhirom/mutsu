@@ -763,6 +763,8 @@ impl Interpreter {
         // undo it. Pop runs unconditionally (mirrors the block cleanup
         // being exception-safe), so a failing snippet is cleaned up too.
         self.types.push_lexical_class_scope();
+        // Two enums that share a member name poison it in this unit only.
+        self.types.push_enum_scope();
         let mut free_var_writes = Vec::new();
         // `nqp::getcomp("Raku").eval` keeps what this unit declares for
         // the next line of a REPL session (runtime::repl_compiler); the
@@ -787,6 +789,7 @@ impl Interpreter {
             .filter(|n| crate::env::is_plain_user_lexical(n))
             .map(|n| crate::symbol::Symbol::intern(n))
             .collect();
+        self.types.pop_enum_scope();
         self.types.pop_lexical_class_scope();
         if let Ok(value) = &outcome
             && self.eval_result_is_unresolved_bareword(&stmts, value)

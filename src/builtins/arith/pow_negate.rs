@@ -373,6 +373,9 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
             }
         }
         _ => {
+            if let Some(seconds) = super::temporal::instance_duration_raw_value(&val) {
+                return Ok(super::temporal::make_duration_real(&arith_negate(seconds)?));
+            }
             crate::runtime::require_numeric_candidate(&val)?;
             Ok(Value::int(-crate::runtime::to_int(&val)))
         }
