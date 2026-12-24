@@ -153,7 +153,9 @@ pub fn with_then_branch(
                 target_is_sigilless: false,
             });
         } else if let Some(ref pdef) = param_def {
-            if let Some(ref sub_params) = pdef.sub_signature {
+            if super::for_capture::is_capture(pdef) {
+                with_body.extend(super::for_capture::capture_binds(pdef, tmp_var.clone()));
+            } else if let Some(ref sub_params) = pdef.sub_signature {
                 // A destructuring parameter unpacks the condition value into the
                 // sub-signature's lexicals. The unpack is the shared lowering
                 // `for` and `given` use; the copy that used to live here called a

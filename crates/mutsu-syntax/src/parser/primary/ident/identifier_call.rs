@@ -2107,9 +2107,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             full_name.push_str(smiley);
             r = &r[2..];
         } else if let Some(smiley) = super::term_literals::invalid_smiley(&full_name, r) {
-            crate::parser::stmt::sub_param::check_invalid_type_smiley(&Some(format!(
-                "{full_name}:{smiley}"
-            )))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(
+                &format!("{full_name}:{smiley}"),
+                r,
+            )?;
         }
         (r, full_name)
     };

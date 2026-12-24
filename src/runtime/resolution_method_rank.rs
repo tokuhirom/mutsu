@@ -13,8 +13,8 @@ impl Interpreter {
         &self,
         def: &MethodDef,
         shared_positions: usize,
-    ) -> (usize, usize, usize, usize) {
-        let mut rank = (0, 0, 0, 0);
+    ) -> [usize; 3] {
+        let mut rank = [0; 3];
         let mut positional_index = 0;
         for p in def.param_defs.iter() {
             if !p.is_invocant && !p.named && !p.is_variadic() {
@@ -24,16 +24,14 @@ impl Interpreter {
                     continue;
                 }
             }
-            if p.literal_value.is_some() {
-                rank.0 += 1;
-            }
             if !p.named
-                && ((p.where_constraint.is_some() && !p.is_variadic())
+                && (p.literal_value.is_some()
+                    || (p.where_constraint.is_some() && !p.is_variadic())
                     || p.type_constraint.as_deref().is_some_and(|tc| {
                         self.types.constraint_is_subset(crate::runtime::resolution_method::constraint_base_for_distance(tc))
                     }))
             {
-                rank.1 += 1;
+                rank[0] += 1;
             }
             if !p.is_invocant
                 && !p.named
@@ -42,17 +40,17 @@ impl Interpreter {
                 && !p.onearg
                 && (p.name.starts_with('@') || p.name.starts_with('%') || p.name.starts_with('&'))
             {
-                rank.2 += 1;
+                rank[1] += 1;
             }
             if !p.is_invocant && p.traits.iter().any(|t| t == "rw") {
-                rank.3 += 1;
+                rank[2] += 1;
             }
         }
         rank
     }
 
     /// The [`MultiRank`] of one matched method candidate: the nominal tier
-    /// (literal and typed positional counts) of
+    /// (typed positional count) of
     /// [`Self::params_specificity_rank`], the type distance and profile of
     /// `method_candidate_type_distance_profile` — both the walks multi-SUB
     /// dispatch ranks by —, the refinement tier of
@@ -68,24 +66,19 @@ impl Interpreter {
         owner: Symbol,
     ) -> MultiRank {
         let params = method_rank_params(def);
-        // A literal is nominally as narrow as the argument it equals, so
-        // `multi method m($f, 'khz')` beats `multi method m(Numeric $n, Str:D
-        // $u)` for `m(0.1, 'khz')` although its first parameter is untyped
-        // (CSS::Writer's unit conversion).
-        let (literals, typed, ..) = self.params_specificity_rank(&params, args);
+        let (typed, ..) = self.params_specificity_rank(&params, args);
         let (distance, profile) = self.method_candidate_type_distance_profile(args, def, owner);
-        let n = self.method_candidate_narrowness(def, shared_positions);
+        let refinement = self.method_candidate_narrowness(def, shared_positions);
         MultiRank {
-            nominal: (literals, typed),
+            nominal: typed,
             distance,
-            refinement: [n.0, n.1, n.2, n.3],
-            constrained_slot: 1,
+            refinement,
             non_slurpy: !multi_rank::has_slurpy_positional(&params),
             arity: multi_rank::positional_arity(&params),
             // A refined candidate (`where`, `subset`) carries rakudo's
             // bind-check flag, as for subs (see `candidate_rank_key`).
-            bind_check: n.1 > 0 || multi_rank::needs_named_bind_check(&params),
-            optional: n.1 == 0 && multi_rank::has_optional_positional(&params),
+            bind_check: refinement[0] > 0 || multi_rank::needs_named_bind_check(&params),
+            optional: refinement[0] == 0 && multi_rank::has_optional_positional(&params),
             decl_order,
             profile,
             // An explicit invocant type (`multi method m(RM:D:)`) is the
@@ -271,7 +264,7 @@ impl Interpreter {
                 self.method_rank_key(arg_values, def, usize::MAX, order, *owner)
             })
             .collect();
-        // The candidates tied on the leading tiers (literal count, type
+        // The candidates tied on the leading tiers (typed count, type
         // distance), in match-list order.
         let lead = |r: &MultiRank| (std::cmp::Reverse(r.nominal), r.distance);
         let best_lead = ranks.iter().map(lead).min()?;
@@ -290,8 +283,7 @@ impl Interpreter {
                 .min()
                 .unwrap_or(0);
             for (rank, (_, def)) in ranks.iter_mut().zip(all_matches.iter()) {
-                let n = self.method_candidate_narrowness(def, shared);
-                rank.refinement = [n.0, n.1, n.2, n.3];
+                rank.refinement = self.method_candidate_narrowness(def, shared);
             }
         }
         // Rakudo's tiers over every candidate, the ones that did not bind

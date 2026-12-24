@@ -2091,6 +2091,10 @@ pub enum OpCode {
     /// argument (gisting as `(...)`), while a `|EXPR` pipe-slip skips this
     /// op and still flattens. See `exec_say_op` / `flatten_slip_args`.
     DeSlip,
+    /// Check a value against a pointy block's sub-signature before the reads
+    /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
+    /// are the positional counts of `mutsu_syntax::unpack_check`.
+    UnpackCheck { min: i32, max: i32 },
     /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
     /// as the block's value is that parameter's own read-only `Scalar`, a
     /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,
@@ -12373,6 +12377,21 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // `our $x` binds the bare name in the env to the package variable's
+        // cell, and the exit of its scope gives the name back to the variable
+        // it shadowed from there: an enclosing `my $x` needs its mirror
+        // (#23620).
+        for op in &self.ops {
+            if let OpCode::DeclareOurScalar { slot, .. } = op
+                && let Some(name) = self.locals.get(*slot as usize)
+            {
+                for (peer, other) in self.locals.iter().enumerate() {
+                    if other == name && peer != *slot as usize {
+                        self.needs_env_sync[peer] = true;
+                    }
+                }
+            }
+        }
         // A regex match writes `$/` by name, so a `$/` that is a local or a
         // parameter lives in the env as well as its slot.
         if let Some(&slot) = locals_map.get("/") {
@@ -18068,8 +18087,13 @@ impl CompiledFunction {
                 .strip_prefix('!')
                 .or_else(|| match_key.strip_prefix('.'))
                 .or_else(|| match_key.strip_prefix('*'))
-                .unwrap_or(match_key)
-                .to_string();
+                .unwrap_or(match_key);
+            // `:$` answers to the empty name (`'' => v` out of a hash).
+            let match_key = if crate::ast::is_anonymous_param_name(&pd.name) {
+                String::new()
+            } else {
+                match_key.to_string()
+            };
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
             let fill_from_slot = crate::ast::default_reads_earlier_param(&self.param_defs, pd)
