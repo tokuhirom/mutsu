@@ -1,6 +1,6 @@
 use crate::ast::attr_twigils::{attr_twigil_in_expr, attr_twigil_in_stmt};
 use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
-use crate::ast::{Expr, RoutineDeclarator, Stmt};
+use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
