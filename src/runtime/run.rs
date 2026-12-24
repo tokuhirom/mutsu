@@ -744,7 +744,8 @@ impl Interpreter {
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
         // them (it only looks at the top-level statements).
-        let stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
+        let mut stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
+        crate::ast::prefix_phaser_decls::hoist_enter_terms(&mut stmts);
         let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
             self.split_block_phasers(&stmts);
         // A top-level END is dropped from the body outright: it is installed

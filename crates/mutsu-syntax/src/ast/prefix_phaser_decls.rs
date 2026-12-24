@@ -29,15 +29,34 @@
 //! the slot.
 
 use super::bind_decl::{self, BindKind};
+use super::outer_topic::{is_outer_topic, outer_topic_name};
 use super::var_marks::{TermMark, VarMarks};
 use super::{AssignOp, DoBlockOrigin, Expr, Literal, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr_mut, walk_stmt, walk_stmt_mut};
 
 /// Move the declarations of the prefix phasers in a unit's top-level `stmts`,
 /// and in every block below, to the scope each phaser stands in.
+///
+/// The same walk finds out whether a block reads the topic of a block around
+/// it (`$OUTER::_`), which `outer_topic` then names.
 // Cost: O(n), n = size of the tree.
 pub fn hoist(stmts: &mut Vec<Stmt>) {
-    Hoist::default().visit_stmts_mut(stmts);
+    let mut hoist = Hoist::default();
+    hoist.visit_stmts_mut(stmts);
+    if hoist.outer_topic {
+        super::outer_topic::name_topics(stmts);
+    }
+}
+
+/// Move the `ENTER` terms of a unit's top-level `stmts` alone, ahead of the
+/// split that takes the unit's `ENTER` phasers out of its body.
+// Cost: O(n), n = size of the tree.
+pub fn hoist_enter_terms(stmts: &mut Vec<Stmt>) {
+    let mut hoist = Hoist {
+        enter_only: true,
+        ..Default::default()
+    };
+    hoist.visit_stmts_mut(stmts);
 }
 
 /// The statements that go around the one being walked.
@@ -61,6 +80,10 @@ struct Hoist {
     /// Whether an `ENTER` term stays where it is: in a parameter's default or
     /// an attribute's initializer, which no statement list holds.
     keep_enter: bool,
+    /// Whether only `ENTER` terms are moved.
+    enter_only: bool,
+    /// Whether the walk met an `$OUTER::_`.
+    outer_topic: bool,
     around: Around,
 }
 
@@ -146,7 +169,7 @@ fn read_var(name: &str) -> Expr {
 
 /// A plain declaration of `name` initialized with `expr`.
 // Cost: O(1).
-fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<BindKind>) -> Stmt {
+pub(super) fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<BindKind>) -> Stmt {
     Stmt::VarDecl {
         name,
         anonymous: false,
@@ -158,7 +181,8 @@ fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<BindKind>) -
         is_export: false,
         export_tags: Vec::new(),
         custom_traits: Vec::new(),
-        has_initializer: true,
+        // As the parser writes it: a bound right-hand side is no initializer.
+        has_initializer: bind.is_none(),
         constant: None,
         bind,
         marks,
@@ -453,6 +477,9 @@ impl VisitMut for Hoist {
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if let Stmt::Assign { name, .. } = stmt {
+            self.outer_topic |= is_outer_topic(name);
+        }
         match stmt {
             // No scope of its own: what its statements declare goes around it.
             crate::ast::sequence!(_) => {
@@ -467,7 +494,7 @@ impl VisitMut for Hoist {
                 body,
                 bare: true,
                 ..
-            } => {
+            } if !self.enter_only => {
                 let Some((decl, vars)) =
                     sole_declaration(body).and_then(|decl| Some((decl, declared(decl)?)))
                 else {
@@ -528,11 +555,15 @@ impl VisitMut for Hoist {
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        self.outer_topic |= match expr {
+            Expr::AssignExpr { name, .. } => is_outer_topic(name),
+            _ => outer_topic_name(expr).is_some(),
+        };
         match expr {
             Expr::PhaserExpr {
                 kind: kind @ (PhaserKind::Begin | PhaserKind::Check | PhaserKind::Init),
                 body,
-            } if matches!(body.as_slice(), [Stmt::Expr(_)]) => {
+            } if !self.enter_only && matches!(body.as_slice(), [Stmt::Expr(_)]) => {
                 let Some((decl, vars)) =
                     sole_declaration(body).and_then(|decl| Some((decl, declared(decl)?)))
                 else {
