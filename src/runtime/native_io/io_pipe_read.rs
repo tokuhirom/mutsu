@@ -162,7 +162,7 @@ impl Interpreter {
 
     /// The registered name of the encoding `enc` (`latin1` is `iso-8859-1`).
     // Cost: O(e), e = registered encodings.
-    fn pipe_encoding_name(&self, enc: &str) -> String {
+    pub(super) fn pipe_encoding_name(&self, enc: &str) -> String {
         match self.io.find_encoding(enc) {
             Some(entry) => entry.name.clone(),
             None => enc.to_lowercase(),

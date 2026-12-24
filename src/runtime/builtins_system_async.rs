@@ -210,6 +210,10 @@ impl Interpreter {
     /// `get-await-handle`; native Promise and Channel values remain leaves for
     /// the specialized wait/receive paths below.
     fn await_normalize(&mut self, v: Value) -> Result<Value, RuntimeError> {
+        // A type object has nothing to wait for: the caller refuses it.
+        if matches!(v.view(), ValueView::Package(_)) {
+            return Ok(v);
+        }
         if let ValueView::Instance { class_name, .. } = v.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {

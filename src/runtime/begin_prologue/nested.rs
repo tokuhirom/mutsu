@@ -160,6 +160,7 @@ pub(super) fn lift_in_stmt<'a>(
         next_owner: "",
         begin_scope: 0,
         lifting_declaration: false,
+        lifting_constant: false,
     };
     walker.walk_stmt(stmt, None);
 }
@@ -178,6 +179,9 @@ struct Walker<'a> {
     /// a `BEGIN` block: it joins the prologue as itself, so an error it raises
     /// is its own (`X::Augment::NoSuchType`), not `X::Comp::BeginTime`.
     lifting_declaration: bool,
+    /// The initializer of a `constant` is being lifted: it may read a variable
+    /// of the `EVAL`'s caller, by name.
+    lifting_constant: bool,
 }
 
 #[derive(Default)]
@@ -370,7 +374,10 @@ impl Walker<'_> {
             return;
         }
         let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
-        if self.lift(&body, Some(&slot), &PhaserKind::Begin) {
+        self.lifting_constant = true;
+        let lifted = self.lift(&body, Some(&slot), &PhaserKind::Begin);
+        self.lifting_constant = false;
+        if lifted {
             *expr = slot_read(slot);
         }
     }

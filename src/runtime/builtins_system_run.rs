@@ -292,6 +292,12 @@ impl Interpreter {
                         }
                         let mut in_attrs = HashMap::new();
                         in_attrs.insert("proc-pid".to_string(), Value::int(pid));
+                        if let Some(enc) = &opts.enc {
+                            in_attrs.insert("enc".to_string(), Value::str(enc.clone()));
+                        }
+                        if opts.bin {
+                            in_attrs.insert("bin".to_string(), Value::TRUE);
+                        }
                         Value::make_instance(crate::sym!("IO::Pipe"), in_attrs)
                     } else {
                         Value::NIL
