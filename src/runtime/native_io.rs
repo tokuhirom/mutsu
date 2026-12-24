@@ -17,6 +17,7 @@ mod io_path_mutate;
 mod io_path_read;
 mod io_path_stat;
 mod io_pipe;
+pub(crate) mod pipe_buffer;
 pub(crate) mod io_spec_kind;
 mod io_spec_paths;
 mod io_spec_split;

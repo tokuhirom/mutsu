@@ -1284,7 +1284,6 @@ both	S32-container/cat	a Hash gives its pairs
 both	S32-container/cat	a pattern matches on the lines that cat joins as on their text
 both	S32-container/cat	cat of nothing is empty, cat of one value or list is its values
 both	S32-container/cat	several lists, divided by commas or by ;, follow one another
-#23573	S32-encoding/encoding	bytes that are no UTF-8 come through a program as utf8-c8 and are the same bytes when written as it
 #23520	S32-exceptions/compile-errors	types that are not there in a return type, or after hides and does
 #23520	S32-exceptions/compile-errors	what is not closed says what was opened and what would close it
 #23520	S32-exceptions/declaration-errors	comments, Pod and quotes that do not end

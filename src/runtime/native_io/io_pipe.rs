@@ -1,3 +1,4 @@
+use super::pipe_buffer::IoPipeState;
 use super::*;
 use crate::value::AttrMap;
 
@@ -21,8 +22,8 @@ impl Interpreter {
                     {
                         use std::io::Write;
                         for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
+                            let s = self.encode_for_pipe(attributes, &arg.to_string_value())?;
+                            let _ = stdin.write_all(&s);
                         }
                         let _ = stdin.flush();
                     }
@@ -37,8 +38,8 @@ impl Interpreter {
                     {
                         use std::io::Write;
                         for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
+                            let s = self.encode_for_pipe(attributes, &arg.to_string_value())?;
+                            let _ = stdin.write_all(&s);
                         }
                         let _ = stdin.write_all(b"\n");
                         let _ = stdin.flush();
@@ -54,8 +55,8 @@ impl Interpreter {
                     {
                         use std::io::Write;
                         for arg in args {
-                            let s = arg.to_string_value();
-                            let _ = stdin.write_all(s.as_bytes());
+                            let s = self.encode_for_pipe(attributes, &arg.to_string_value())?;
+                            let _ = stdin.write_all(&s);
                         }
                         let _ = stdin.write_all(b"\n");
                         let _ = stdin.flush();
@@ -141,145 +142,42 @@ impl Interpreter {
                 _ => {}
             }
         }
-        // Handle "live" IO::Pipe from a live Proc (has `live-pid`).
         // `run(..., :nl($sep))`: the separator `lines`/`get` split on.
         let nl = attributes
             .get("nl")
             .map(|v| v.to_string_value())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "\n".to_string());
-        if let Some(ValueView::Int(live_pid)) = attributes.get("live-pid").map(Value::view) {
-            let pipe_type = attributes
+        let chomp = chomps_lines(attributes);
+        // A pipe of a live Proc is known by the child's pid: a read that
+        // needs all of the output reaps the child first.
+        let live = attributes.get("live-pid").and_then(Value::as_int).map(|pid| {
+            let is_err = attributes
                 .get("pipe-type")
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|| "out".to_string());
-            let finalize_and_get_content = || -> String {
-                let pid = live_pid;
-                if let Ok(mut map) = super::builtins_system::live_proc_map().lock()
-                    && let Some(mut state) = map.remove(&pid)
-                {
-                    // Do NOT close stdin here -- let the explicit .close handle it.
-                    // Closing stdin prematurely breaks concurrent writes from `start` blocks.
-                    // What a line-at-a-time `get` read ahead precedes the
-                    // rest of the pipe.
-                    let with_pending = |is_err: bool, rest: Option<String>| {
-                        let pending = crate::runtime::live_pipe_lines::take_pending(pid, is_err);
-                        if pending.is_empty() {
-                            return rest;
-                        }
-                        let mut text = String::from_utf8_lossy(&pending).into_owned();
-                        text.push_str(&rest.unwrap_or_default());
-                        Some(text)
-                    };
-                    let captured_out: Option<String> = if state.capture_out {
-                        with_pending(
-                            false,
-                            state.child.stdout.take().and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-                        )
-                    } else {
-                        None
-                    };
-                    let captured_err: Option<String> = if state.capture_err {
-                        with_pending(
-                            true,
-                            state.child.stderr.take().and_then(|s| crate::runtime::exit_aware_read::slurp_pipe(s).ok()),
-                        )
-                    } else {
-                        None
-                    };
-                    let (exitcode, signal): (i64, i64) = match crate::runtime::builtins_system_proc_wait::wait_child(&mut state.child)
-                    // A pending worker `exit` (#13092): the interpreter is
-                    // halted and unwinds; the status read here is discarded.
-                    .unwrap_or_else(|_| Err(std::io::Error::other("exit pending")))
-                {
-                        Ok(status) => super::builtins_system::exit_status_parts(&status),
-                        Err(_) => (-1i64, 0i64),
-                    };
-                    if let Ok(mut fmap) = super::builtins_system::finalized_proc_map().lock() {
-                        fmap.insert(
-                            pid,
-                            super::builtins_system::FinalizedProc {
-                                exitcode,
-                                signal,
-                                captured_out,
-                                captured_err,
-                            },
-                        );
-                    }
-                }
-                if let Ok(fmap) = super::builtins_system::finalized_proc_map().lock()
-                    && let Some(finalized) = fmap.get(&pid)
-                {
-                    let text = match pipe_type.as_str() {
-                        "out" => finalized.captured_out.clone().unwrap_or_default(),
-                        "err" => finalized.captured_err.clone().unwrap_or_default(),
-                        _ => String::new(),
-                    };
-                    // A text-mode pipe reads the CR-LF grapheme as "\n".
-                    let pipe_is_bin = matches!(
-                        attributes.get("bin").map(Value::view),
-                        Some(ValueView::Bool(true))
-                    );
-                    if !pipe_is_bin && text.contains("\r\n") {
-                        text.replace("\r\n", "\n")
-                    } else {
-                        text
-                    }
-                } else {
-                    String::new()
-                }
-            };
+                .is_some_and(|v| v.to_string_value() == "err");
+            (pid, is_err)
+        });
+        if let Some((pid, is_err)) = live {
             match method {
-                "slurp" | "slurp-rest" | "Str" | "gist" => {
-                    let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
-                    let pipe_bin = matches!(
-                        attributes.get("bin").map(Value::view),
-                        Some(ValueView::Bool(true))
-                    );
-                    let content = finalize_and_get_content();
-                    if has_bin || pipe_bin {
-                        return Ok(Self::make_buf(content.into_bytes()));
-                    }
-                    return Ok(Value::str(content));
-                }
-                "lines" => {
-                    let content = pipe_recode(finalize_and_get_content(), attributes);
-                    let lines = pipe_split_lines(&content, &nl);
-                    // `IO::Handle.lines` is a Seq, on a pipe as on a file.
-                    return Ok(Value::seq(lines));
-                }
                 // A line at a time while the child runs: it may answer a
                 // line and then wait on its stdin for the parent.
-                "get" => {
-                    if nl == "\n"
-                        && let Some(line) = crate::runtime::live_pipe_lines::read_line(
-                            live_pid,
-                            pipe_type == "err",
-                        )
-                    {
-                        return Ok(line.map(Value::str).unwrap_or(Value::NIL));
+                "get" if nl == "\n" => {
+                    if let Some(line) = crate::runtime::live_pipe_lines::read_line(pid, is_err, chomp) {
+                        let Some(line) = line else {
+                            return Ok(Value::NIL);
+                        };
+                        return Ok(Value::str(self.decode_from_pipe(attributes, None, &line)?));
                     }
-                    let content = finalize_and_get_content();
-                    let line = if nl == "\n" {
-                        content.lines().next().unwrap_or("")
-                    } else {
-                        content.split(nl.as_str()).next().unwrap_or("")
-                    };
-                    return Ok(Value::str(line.to_string()));
                 }
                 "close" => {
-                    let _ = finalize_and_get_content();
+                    super::native_methods::finalize_live_proc(pid, false);
                     // `.close` on a Proc pipe returns the owning Proc.
                     if let Ok(map) = super::builtins_system::proc_by_pid_map().lock()
-                        && let Some(proc) = map.get(&live_pid)
+                        && let Some(proc) = map.get(&pid)
                     {
                         return Ok(proc.clone());
                     }
                     return Ok(Value::TRUE);
-                }
-                "encoding" => return Ok(Value::str("utf8".to_string())),
-                "IO" | "path" => {
-                    return Ok(Value::package(crate::sym!("IO::Path")));
                 }
                 // The OS descriptor of the child's stdout/stderr pipe end, as
                 // rakudo's `IO::Pipe.native-descriptor` answers it: a caller
@@ -290,9 +188,9 @@ impl Interpreter {
                     {
                         use std::os::unix::io::AsRawFd;
                         if let Ok(map) = super::builtins_system::live_proc_map().lock()
-                            && let Some(state) = map.get(&live_pid)
+                            && let Some(state) = map.get(&pid)
                         {
-                            let fd = if pipe_type == "err" {
+                            let fd = if is_err {
                                 state.child.stderr.as_ref().map(|s| s.as_raw_fd())
                             } else {
                                 state.child.stdout.as_ref().map(|s| s.as_raw_fd())
@@ -306,155 +204,171 @@ impl Interpreter {
                         "native-descriptor: pipe has no file descriptor",
                     ));
                 }
-                _ => {}
+                "encoding" | "IO" | "path" | "proc" => {}
+                _ => super::native_methods::finalize_live_proc(pid, false),
             }
         }
 
-        // Look up persistent per-pipe cursor state (if any). Repeated calls
-        // on the same logical IO::Pipe share this so `.get` / `.lines` can
-        // advance through buffered content line by line.
-        let pipe_id = attributes.get("pipe-id").and_then(|v| {
-            if let ValueView::Int(i) = v.view() {
-                Some(i)
-            } else {
-                None
-            }
-        });
-        if let Some(id) = pipe_id {
-            match method {
-                "get" => {
-                    if let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock()
-                        && let Some(state) = map.get_mut(&id)
-                    {
-                        if state.closed {
-                            return Err(RuntimeError::io_closed("get"));
-                        }
-                        if state.cursor >= state.content.len() {
-                            return Ok(Value::NIL);
-                        }
-                        let rest = &state.content[state.cursor..];
-                        let (line, advance) = if let Some(pos) = rest.find(nl.as_str()) {
-                            let line = rest[..pos].trim_end_matches('\r').to_string();
-                            (line, pos + nl.len())
-                        } else {
-                            (rest.to_string(), rest.len())
-                        };
-                        state.cursor += advance;
-                        return Ok(Value::str(line));
-                    }
-                    return Ok(Value::NIL);
-                }
-                "lines" => {
-                    if let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock()
-                        && let Some(state) = map.get_mut(&id)
-                    {
-                        if state.closed {
-                            return Err(RuntimeError::io_closed("lines"));
-                        }
-                        let rest = state.content[state.cursor..].to_string();
-                        state.cursor = state.content.len();
-                        let rest = pipe_recode(rest, attributes);
-                        let lines = pipe_split_lines(&rest, &nl);
-                        return Ok(Value::seq(lines));
-                    }
-                    return Ok(Value::seq(vec![]));
-                }
-                "eof" => {
-                    if let Ok(map) = super::builtins_system::io_pipe_state_map().lock()
-                        && let Some(state) = map.get(&id)
-                    {
-                        return Ok(Value::truth(state.cursor >= state.content.len()));
-                    }
-                    return Ok(Value::TRUE);
-                }
-                // `.slurp` / `.slurp-rest` read from the current cursor to the
-                // end (so `$p.out.get; $p.out.slurp-rest` yields the remainder)
-                // and leave the pipe drained, like IO::Handle.
-                "slurp" | "slurp-rest" => {
-                    let close = crate::runtime::call_helpers::named_bool(args, "close");
-                    let rest = {
-                        let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock() else {
-                            return Ok(Value::str(String::new()));
-                        };
-                        let Some(state) = map.get_mut(&id) else {
-                            return Ok(Value::str(String::new()));
-                        };
-                        let rest = state.content[state.cursor..].to_string();
-                        state.cursor = state.content.len();
-                        if close {
-                            state.closed = true;
-                        }
-                        rest
-                    };
-                    let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
-                    let pipe_bin = matches!(
-                        attributes.get("bin").map(Value::view),
-                        Some(ValueView::Bool(true))
-                    );
-                    if has_bin || pipe_bin {
-                        return Ok(Self::make_buf(rest.into_bytes()));
-                    }
-                    return Ok(Value::str(rest));
-                }
-                _ => {}
-            }
-        }
-        let content = attributes
-            .get("content")
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
+        // The captured output and how far it is read, shared by every copy of
+        // this pipe.
+        let pipe_id = match live {
+            Some((pid, is_err)) => Some(super::builtins_system::live_pipe_id(pid, is_err)),
+            None => attributes.get("pipe-id").and_then(Value::as_int),
+        };
         match method {
-            "slurp" | "slurp-rest" | "Str" | "gist" => {
-                let has_bin = crate::runtime::call_helpers::named_bool(args, "bin");
-                let pipe_bin = matches!(
-                    attributes.get("bin").map(Value::view),
-                    Some(ValueView::Bool(true))
-                );
-                if has_bin || pipe_bin {
-                    return Ok(Self::make_buf(content.into_bytes()));
-                }
-                Ok(Value::str(content))
-            }
-            "encoding" => Ok(Value::str("utf8".to_string())),
-            "close" => {
-                if let Some(id) = pipe_id
+            "close" | "proc" => {
+                if method == "close"
+                    && let Some(id) = pipe_id
                     && let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock()
                     && let Some(state) = map.get_mut(&id)
                 {
                     state.closed = true;
                 }
-                // Return the parent Proc object so that `$pipe.close === $proc`
+                // `$pipe.close === $proc`
                 if let Some(id) = pipe_id
                     && let Ok(map) = super::builtins_system::pipe_proc_map().lock()
                     && let Some(proc_val) = map.get(&id)
                 {
                     return Ok(proc_val.clone());
                 }
-                Ok(Value::TRUE)
+                return Ok(if method == "close" { Value::TRUE } else { Value::NIL });
             }
-            "proc" => {
-                // Return the parent Proc object
-                if let Some(id) = pipe_id
-                    && let Ok(map) = super::builtins_system::pipe_proc_map().lock()
-                    && let Some(proc_val) = map.get(&id)
-                {
-                    return Ok(proc_val.clone());
+            // The IO::Path type object (not an instance)
+            "IO" | "path" => return Ok(Value::package(crate::sym!("IO::Path"))),
+            _ => {}
+        }
+        let Ok(mut map) = super::builtins_system::io_pipe_state_map().lock() else {
+            return Ok(Value::NIL);
+        };
+        let mut nothing = IoPipeState::new(Vec::new());
+        let state = pipe_id.and_then(|id| map.get_mut(&id)).unwrap_or(&mut nothing);
+        self.read_captured_pipe(state, attributes, method, args, &nl)
+    }
+
+    /// `method` on the captured output of a child.
+    // Cost: O(n), n = bytes left (they are decoded once), for a read of all of
+    // them; O(r) for a later text read, r = bytes read.
+    fn read_captured_pipe(
+        &self,
+        state: &mut IoPipeState,
+        attributes: &AttrMap,
+        method: &str,
+        args: &[Value],
+        nl: &str,
+    ) -> Result<Value, RuntimeError> {
+        let named = |name| crate::runtime::call_helpers::named_bool(args, name);
+        let count = args.iter().find(|arg| !arg.is_string_pair_value()).map(crate::runtime::to_int);
+        let count = count.map(|n| usize::try_from(n).unwrap_or(0));
+        let is_bin = attributes.get("bin").is_some_and(Value::truthy) && state.encoding.is_none();
+        if state.closed && matches!(method, "get" | "lines" | "words" | "getc" | "readchars" | "read") {
+            return Err(RuntimeError::io_closed(method));
+        }
+        let chomp = chomps_lines(attributes);
+        let encoding = state.encoding.clone();
+        let decode = |bytes: &[u8]| self.decode_from_pipe(attributes, encoding.as_deref(), bytes);
+        let encode = |text: &str| self.encode_for_pipe(attributes, text);
+        match method {
+            // From the current position to the end, as of any handle.
+            "slurp" | "slurp-rest" => {
+                let close = named("close");
+                let value = if named("bin") || is_bin {
+                    Self::make_buf(state.take_bytes(None, encode)?)
+                } else {
+                    Value::str(state.read_text(decode, |text| (text.to_string(), text.len()))?)
+                };
+                state.closed |= close;
+                Ok(value)
+            }
+            "read" => Ok(Self::make_buf(
+                state.take_bytes(Some(count.unwrap_or(65536)), encode)?,
+            )),
+            "Str" | "gist" => {
+                if is_bin {
+                    return Ok(Self::make_buf(state.all_bytes().to_vec()));
                 }
-                Ok(Value::NIL)
+                Ok(Value::str(decode(state.all_bytes())?))
             }
-            "IO" | "path" => {
-                // Returns the IO::Path type object (not an instance)
-                Ok(Value::package(crate::sym!("IO::Path")))
+            "get" => {
+                if state.at_end() {
+                    return Ok(Value::NIL);
+                }
+                Ok(Value::str(state.read_text(decode, |text| {
+                    match text.find(nl) {
+                        Some(at) => {
+                            let read = at + nl.len();
+                            (text[..if chomp { at } else { read }].to_string(), read)
+                        }
+                        None => (text.to_string(), text.len()),
+                    }
+                })?))
+            }
+            "lines" => {
+                let lines = state.read_text(decode, |text| pipe_split_lines(text, nl, count, chomp))?;
+                state.closed |= named("close");
+                Ok(Value::seq(lines))
+            }
+            "words" => {
+                let words = state.read_text(decode, |text| {
+                    (text.split_whitespace().map(Value::str_from).collect(), text.len())
+                })?;
+                state.closed |= named("close");
+                Ok(Value::seq(words))
+            }
+            "getc" | "readchars" => {
+                if method == "getc" && state.at_end() {
+                    return Ok(Value::NIL);
+                }
+                let chars = if method == "getc" { 1 } else { count.unwrap_or(65536) };
+                Ok(Value::str(state.read_text(decode, |text| {
+                    use crate::grapheme_break::UnicodeSegmentation;
+                    let end = text.graphemes(true).take(chars).map(str::len).sum();
+                    (text[..end].to_string(), end)
+                })?))
+            }
+            // What is left, in chunks of `:size` bytes or characters.
+            "Supply" => {
+                let size = crate::runtime::call_helpers::named_value(args, "size")
+                    .map_or(65536, |size| usize::try_from(crate::runtime::to_int(&size)).unwrap_or(0))
+                    .max(1);
+                let chunks: Vec<Value> = if is_bin {
+                    let bytes = state.take_bytes(None, encode)?;
+                    bytes.chunks(size).map(|chunk| Self::make_buf(chunk.to_vec())).collect()
+                } else {
+                    state.read_text(decode, |text| {
+                        use crate::grapheme_break::UnicodeSegmentation;
+                        let chars: Vec<&str> = text.graphemes(true).collect();
+                        let chunks = chars.chunks(size).map(|chunk| Value::str(chunk.concat()));
+                        (chunks.collect(), text.len())
+                    })?
+                };
+                let attrs = HashMap::from([
+                    ("live".to_string(), Value::FALSE),
+                    ("values".to_string(), Value::array(chunks)),
+                ]);
+                Ok(Value::make_instance(crate::sym!("Supply"), attrs))
+            }
+            "eof" => Ok(Value::truth(state.at_end())),
+            "encoding" => {
+                if let Some(name) = args.iter().find(|arg| !arg.is_string_pair_value()) {
+                    state.encoding = Some(name.to_string_value());
+                }
+                let name = match &state.encoding {
+                    Some(name) => name.clone(),
+                    None if is_bin => return Ok(Value::NIL),
+                    None => pipe_encoding(attributes),
+                };
+                Ok(Value::str(match self.io.find_encoding(&name) {
+                    Some(entry) => entry.name.clone(),
+                    None => name,
+                }))
             }
             "split" => {
-                // Basic split for IO::Pipe
                 let separator = args
                     .first()
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
-                let skip_empty = args
-                    .iter()
-                    .any(|a| matches!(a.view(), ValueView::Pair(k, v) if k == "skip-empty" && v.truthy()));
+                let skip_empty = named("skip-empty");
+                let content = decode(state.all_bytes())?;
                 let parts: Vec<Value> = content
                     .split(&separator)
                     .filter(|s| !skip_empty || !s.is_empty())
@@ -469,35 +383,63 @@ impl Interpreter {
         }
     }
 
+    /// The text of `bytes` from a pipe, in `encoding` or else the pipe's own.
+    /// A text handle reads the CR-LF grapheme as `"\n"`.
+    // Cost: O(n), n = bytes.
+    fn decode_from_pipe(
+        &self,
+        attributes: &AttrMap,
+        encoding: Option<&str>,
+        bytes: &[u8],
+    ) -> Result<String, RuntimeError> {
+        let text = match encoding {
+            Some(name) => self.decode_with_encoding(bytes, name)?,
+            None => self.decode_with_encoding(bytes, &pipe_encoding(attributes))?,
+        };
+        Ok(if text.contains("\r\n") {
+            text.replace("\r\n", "\n")
+        } else {
+            text
+        })
+    }
 
+    /// The bytes of `text` in the pipe's encoding.
+    // Cost: O(n), n = bytes of `text`.
+    fn encode_for_pipe(&self, attributes: &AttrMap, text: &str) -> Result<Vec<u8>, RuntimeError> {
+        self.encode_with_encoding(text, &pipe_encoding(attributes))
+    }
 }
 
-/// A text pipe's remaining content as its lines: split on `nl`, without
-/// a trailing empty line, each line's CR dropped.
-// Cost: O(n), n = content length.
-fn pipe_split_lines(content: &str, nl: &str) -> Vec<Value> {
-    let trimmed = content.strip_suffix(nl).unwrap_or(content);
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    trimmed
-        .split(nl)
-        .map(|s| Value::str(s.trim_end_matches('\r').to_string()))
-        .collect()
+/// The name in the `:enc` of the call that made the pipe.
+// Cost: O(1).
+fn pipe_encoding(attributes: &AttrMap) -> String {
+    attributes
+        .get("enc")
+        .map_or_else(|| "utf8".to_string(), |v| v.to_string_value())
 }
 
-/// The captured text (read as UTF-8) in the pipe's `:enc`: a single-byte
-/// encoding reads each byte of that UTF-8 as one character.
-// Cost: O(n), n = content length; O(1) without a single-byte `:enc`.
-fn pipe_recode(content: String, attributes: &AttrMap) -> String {
-    let Some(enc) = attributes.get("enc").map(|v| v.to_string_value()) else {
-        return content;
-    };
-    match enc.to_ascii_lowercase().as_str() {
-        "iso-8859-1" | "latin-1" | "latin1" | "iso_8859-1" => {
-            content.bytes().map(char::from).collect()
-        }
-        "ascii" => content.bytes().map(|b| char::from(b & 0x7f)).collect(),
-        _ => content,
+/// Whether `lines` and `get` drop the separator: all but `:!chomp` pipes.
+// Cost: O(1).
+fn chomps_lines(attributes: &AttrMap) -> bool {
+    attributes.get("chomp").is_none_or(Value::truthy)
+}
+
+/// The first `limit` lines of a text pipe's remaining content (all without
+/// one), split on `nl`, without a trailing empty line; and the bytes read.
+/// Without `chomp` a line keeps its separator.
+// Cost: O(r), r = bytes read.
+fn pipe_split_lines(content: &str, nl: &str, limit: Option<usize>, chomp: bool) -> (Vec<Value>, usize) {
+    let mut lines = Vec::new();
+    let mut at = 0;
+    while at < content.len() && limit.is_none_or(|limit| lines.len() < limit) {
+        let rest = &content[at..];
+        let (line, read) = match rest.find(nl) {
+            Some(end) if chomp => (&rest[..end], end + nl.len()),
+            Some(end) => (&rest[..end + nl.len()], end + nl.len()),
+            None => (rest, rest.len()),
+        };
+        lines.push(Value::str_from(line));
+        at += read;
     }
+    (lines, at)
 }

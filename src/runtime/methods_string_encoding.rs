@@ -345,10 +345,9 @@ fn encoding_display_name(enc: &str) -> String {
     }
 }
 
-/// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
 /// The `X::Encoding::Unknown` of a name no encoding has.
 // Cost: O(n), n = bytes of `name`.
-fn unknown_encoding_error(name: &str) -> RuntimeError {
+pub(super) fn unknown_encoding_error(name: &str) -> RuntimeError {
     let mut attrs = crate::value::ValueMap::default();
     attrs.insert(
         "message".to_string(),
@@ -358,6 +357,7 @@ fn unknown_encoding_error(name: &str) -> RuntimeError {
     RuntimeError::typed("X::Encoding::Unknown", attrs)
 }
 
+/// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
 fn encode_codepoint_error(enc: &str, ch: char) -> RuntimeError {
     RuntimeError::new(format!(
         "Error encoding {} string: could not encode codepoint {}",

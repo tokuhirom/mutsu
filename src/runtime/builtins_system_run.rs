@@ -31,13 +31,16 @@ impl Interpreter {
     /// `run(...)`: [`Self::run_proc`], then the `:nl` separator onto the Proc
     /// and its captured pipes.
     pub(super) fn builtin_run(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let proc = self.run_proc(args)?;
+        // Read once: an `:in($pipe)` is emptied by it.
         let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
-        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
+        self.check_pipe_encoding(opts.enc.as_deref())?;
+        let tags = opts.pipe_tags();
+        let proc = self.run_proc(args, opts)?;
+        Ok(tag_proc_pipes(proc, tags))
     }
 
 
-    fn run_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    fn run_proc(&self, args: &[Value], mut opts: ProcOptions) -> Result<Value, RuntimeError> {
         if args.is_empty() {
             return Ok(crate::runtime::builtins_system_proc::make_proc_instance(
                 -1,
@@ -93,7 +96,6 @@ impl Interpreter {
             }
         }
 
-        let mut opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 0);
         // Rakudo's :merge captures the combined stdout/stderr stream in .out
         // for run() when no explicit :out(False) disables capture. Keep this
         // separate from capture_err: a merged Proc exposes the data through
@@ -108,8 +110,8 @@ impl Interpreter {
                 0,
                 0,
                 Value::str(String::new()),
-                opts.capture_err.then(String::new),
-                opts.capture_out.then(String::new),
+                opts.capture_err.then(Vec::new),
+                opts.capture_out.then(Vec::new),
             ));
         }
 
@@ -255,7 +257,7 @@ impl Interpreter {
                     && let Some(mut stdin) = child.stdin.take()
                 {
                     use std::io::Write;
-                    let _ = stdin.write_all(content.as_bytes());
+                    let _ = stdin.write_all(content);
                 }
 
                 let needs_live =
@@ -326,7 +328,7 @@ impl Interpreter {
                         (
                             None,
                             captured_out
-                                .map(|out| format!("{}{}", out, captured_err.unwrap_or_default())),
+                                .map(|out| [out, captured_err.unwrap_or_default()].concat()),
                         )
                     } else {
                         (captured_err, captured_out)
@@ -431,8 +433,8 @@ impl Interpreter {
                     0,
                     0,
                     command_val,
-                    opts.capture_err.then(String::new),
-                    opts.capture_out.then(String::new),
+                    opts.capture_err.then(Vec::new),
+                    opts.capture_out.then(Vec::new),
                 );
                 attach_proc_os_error(&mut proc, &os_error);
                 Ok(proc)
@@ -442,13 +444,29 @@ impl Interpreter {
 
 
 
-    pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let proc = self.shell_proc(args)?;
-        let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
-        Ok(tag_proc_nl(proc, opts.nl, opts.enc))
+    /// Refuse the `:enc` of a call when no encoding has that name.
+    // Cost: O(k), k = known encodings.
+    fn check_pipe_encoding(&self, name: Option<&str>) -> Result<(), RuntimeError> {
+        match name {
+            Some(name)
+                if self.io.find_encoding(name).is_none()
+                    && super::methods_string_codec::lookup_encoding_rs_codec(name).is_none() =>
+            {
+                Err(super::methods_string_encoding::unknown_encoding_error(name))
+            }
+            _ => Ok(()),
+        }
     }
 
-    fn shell_proc(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_shell(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
+        self.check_pipe_encoding(opts.enc.as_deref())?;
+        let tags = opts.pipe_tags();
+        let proc = self.shell_proc(args, opts)?;
+        Ok(tag_proc_pipes(proc, tags))
+    }
+
+    fn shell_proc(&self, args: &[Value], mut opts: ProcOptions) -> Result<Value, RuntimeError> {
         let command_str = args
             .first()
             .map(|v| v.to_string_value())
@@ -464,7 +482,6 @@ impl Interpreter {
             ));
         }
 
-        let mut opts = crate::runtime::builtins_system_proc::extract_proc_options(args, 1);
         // As for `run`: `:merge` captures the combined stream in `.out`.
         if opts.merge && !opts.out_explicit {
             opts.capture_out = true;
@@ -502,34 +519,30 @@ fn make_merged_output_pipe()
     ))
 }
 
-/// Record `:nl` and `:enc` on a Proc and on the `out`/`err` pipes it
+/// Record `:nl`, `:enc` and `:!chomp` on a Proc and on the pipes it
 /// already holds: a pipe's `lines`/`get` split on the separator and
 /// decode with the encoding (Shell::Capture's `:nl('#')`,
 /// `:enc('ISO-8859-1')`). A live Proc's pipes are made later from the
-/// Proc, which passes both on.
+/// Proc, which passes them on.
 // Cost: O(1).
-fn tag_proc_nl(proc: Value, nl: Option<String>, enc: Option<String>) -> Value {
-    let tags: Vec<(&str, String)> = [("nl", nl), ("enc", enc)]
-        .into_iter()
-        .filter_map(|(k, v)| v.map(|v| (k, v)))
-        .collect();
+fn tag_proc_pipes(proc: Value, tags: Vec<(&'static str, Value)>) -> Value {
     if tags.is_empty() {
         return proc;
     }
     if let ValueView::Instance { attributes, .. } = proc.view() {
         let pipes: Vec<Value> = {
             let map = attributes.as_map();
-            ["out", "err"].iter().filter_map(|s| map.get(*s).cloned()).collect()
+            ["in", "out", "err"].iter().filter_map(|s| map.get(*s).cloned()).collect()
         };
         for pipe in pipes {
             if let ValueView::Instance { attributes: pa, .. } = pipe.view() {
                 for (k, v) in &tags {
-                    pa.insert(k.to_string(), Value::str(v.clone()));
+                    pa.insert(k.to_string(), v.clone());
                 }
             }
         }
         for (k, v) in tags {
-            attributes.insert(k.to_string(), Value::str(v));
+            attributes.insert(k.to_string(), v);
         }
     }
     proc

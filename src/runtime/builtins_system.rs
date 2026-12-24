@@ -318,8 +318,6 @@ pub(super) fn live_proc_map() -> &'static LiveProcMap {
 pub(super) struct FinalizedProc {
     pub exitcode: i64,
     pub signal: i64,
-    pub captured_out: Option<String>,
-    pub captured_err: Option<String>,
 }
 
 type FinalizedProcMap = std::sync::Mutex<HashMap<i64, FinalizedProc>>;
@@ -329,21 +327,21 @@ pub(super) fn finalized_proc_map() -> &'static FinalizedProcMap {
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-/// Per-pipe buffered-read state for IO::Pipe instances returned by
-/// `shell(..., :out)` / `run(..., :out)`. Keyed by the `pipe-id` attribute
-/// on the IO::Pipe instance so that repeated method calls on the same
-/// logical pipe share cursor state even after the instance value is cloned.
-pub(crate) struct IoPipeState {
-    pub(crate) content: String,
-    pub(crate) cursor: usize,
-    pub(crate) closed: bool,
-}
-
-type IoPipeStateMap = std::sync::Mutex<HashMap<i64, IoPipeState>>;
+/// The captured output of finished children by pipe: the `pipe-id` attribute
+/// of the IO::Pipe that `shell(..., :out)` / `run(..., :out)` returned, or
+/// [`live_pipe_id`]. Every copy of one pipe shares the position.
+type IoPipeStateMap = std::sync::Mutex<HashMap<i64, super::native_io::pipe_buffer::IoPipeState>>;
 
 pub(crate) fn io_pipe_state_map() -> &'static IoPipeStateMap {
     static MAP: OnceLock<IoPipeStateMap> = OnceLock::new();
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// The key in [`io_pipe_state_map`] of an output pipe of the child `pid` of a
+/// live Proc. It is negative, where a `pipe-id` is positive.
+// Cost: O(1).
+pub(crate) fn live_pipe_id(pid: i64, is_err: bool) -> i64 {
+    -(2 * pid + i64::from(is_err))
 }
 
 /// Maps pipe-id to the parent Proc instance so that IO::Pipe.close and
@@ -379,13 +377,15 @@ pub(super) struct ProcOptions {
     pub(super) out_explicit: bool,
     pub(super) capture_in: bool,
     pub(super) in_pipe_pid: Option<i64>,
-    pub(super) in_pipe_content: Option<String>,
+    pub(super) in_pipe_content: Option<Vec<u8>>,
     pub(super) bin: bool,
     /// `:nl` (`:nl-in` too): the line separator the Proc's text pipes split
     /// `lines`/`get` on.
     pub(super) nl: Option<String>,
     /// `:enc`: the encoding the Proc's text pipes decode with.
     pub(super) enc: Option<String>,
+    /// `:!chomp` clears it: `lines` and `get` keep the separator.
+    pub(super) chomp: bool,
     pub(super) win_verbatim_args: bool,
     /// When :out is given an IO::Handle, store the handle ID to dup the fd
     pub(super) out_handle_id: Option<usize>,
