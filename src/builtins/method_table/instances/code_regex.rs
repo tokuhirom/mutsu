@@ -29,13 +29,19 @@ pub(super) fn answer(target: &Value, op: CodeOp) -> Answer {
         | CodeOp::IsDispatcher
         | CodeOp::Yada
         | CodeOp::Rw
-        | CodeOp::Prec(PrecQuery::ImplementationDetail)
+        | CodeOp::Prec(PrecQuery::ImplementationDetail | PrecQuery::Iffy)
         | CodeOp::Onlystar => Value::FALSE,
         CodeOp::Dispatcher | CodeOp::Dispatchees | CodeOp::Soft => Value::NIL,
         CodeOp::Package => Value::package(crate::sym!("Mu")),
         CodeOp::Candidates => Value::array(vec![target.clone()]),
         CodeOp::Prec(PrecQuery::Prec) => Value::hash(ValueMap::default()),
-        CodeOp::Prec(PrecQuery::Precedence | PrecQuery::Associative) => Value::str(String::new()),
+        CodeOp::Prec(
+            PrecQuery::Precedence
+            | PrecQuery::Associative
+            | PrecQuery::Category
+            | PrecQuery::Thunky,
+        ) => Value::str(String::new()),
+        CodeOp::Prec(PrecQuery::Properties) => Value::package(crate::sym!("OperatorProperties")),
         CodeOp::Wrap
         | CodeOp::Unwrap
         | CodeOp::IsWrapped

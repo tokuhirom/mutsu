@@ -1536,7 +1536,7 @@ impl Interpreter {
                 // Callables follow the MRO Sub -> Routine -> Block -> Code -> Callable.
                 // A method augmented onto any ancestor (e.g. `augment class Block`)
                 // must still be found when invoked on a concrete Sub/Block value.
-                ["Routine", "Block", "Code", "Callable"]
+                ["Sub", "Routine", "Block", "Code", "Callable"]
                     .into_iter()
                     .find(|ancestor| self.has_user_method(ancestor, method))
             } else {
@@ -1795,6 +1795,7 @@ impl Interpreter {
                                 | "Block"
                                 | "Routine"
                                 | "Sub"
+                                | "Operator"
                                 | "Method"
                                 | "Submethod"
                                 | "Regex"

@@ -124,6 +124,7 @@ impl Interpreter {
 fn code_type_sym(name: &str) -> Option<crate::symbol::Symbol> {
     Some(match name {
         "Sub" => crate::sym!("Sub"),
+        "Operator" => crate::sym!("Operator"),
         "Block" => crate::sym!("Block"),
         "Method" => crate::sym!("Method"),
         "Submethod" => crate::sym!("Submethod"),

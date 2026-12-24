@@ -175,6 +175,10 @@ pub(super) static ROWS: &[MethodRow] = &[
     prec_row!("precedence", Precedence),
     prec_row!("associative", Associative),
     prec_row!("is-implementation-detail", ImplementationDetail),
+    prec_row!("category", Category),
+    prec_row!("properties", Properties),
+    prec_row!("thunky", Thunky),
+    prec_row!("iffy", Iffy),
     MethodRow {
         owner: "Block",
         name: "phasers",

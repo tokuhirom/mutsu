@@ -243,12 +243,12 @@ impl Interpreter {
         if matches!(constraint, "Callable" | "Code" | "Block")
             && matches!(
                 value_type,
-                "Sub" | "Routine" | "Method" | "Block" | "Regex"
+                "Sub" | "Operator" | "Routine" | "Method" | "Block" | "Regex"
             )
         {
             return true;
         }
-        if constraint == "Routine" && matches!(value_type, "Sub" | "Method" | "Routine") {
+        if constraint == "Routine" && matches!(value_type, "Sub" | "Operator" | "Method" | "Routine") {
             return true;
         }
         // Exception hierarchy: the X::* types are subtypes of Exception, but
