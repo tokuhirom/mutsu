@@ -99,7 +99,7 @@ const DELETED_VARIABLE: char = '\u{1}';
 // Cost: O(|package| + |key|).
 fn deleted_member(package: &str, key: &str) -> Symbol {
     let package = if package.is_empty() { "GLOBAL" } else { package };
-    Symbol::intern(&format!("{package}::{key}"))
+    crate::qualified::qualified(Symbol::intern(package), Symbol::intern(key))
 }
 
 impl OurVarTable {
@@ -209,7 +209,11 @@ impl OurVarTable {
             Some(b'@' | b'%' | b'&') => key.split_at(1),
             _ => ("", key),
         };
-        let (package, bare) = rest.rsplit_once("::").unwrap_or(("GLOBAL", rest));
+        let rest = Symbol::intern(rest);
+        let (package, bare) = match crate::qualified::split_qualified(rest) {
+            Some((package, bare)) => (package.as_str(), bare.as_str()),
+            None => ("GLOBAL", rest.as_str()),
+        };
         let members = if sigil.is_empty() {
             vec![deleted_member(package, &format!("${bare}")), deleted_member(package, bare)]
         } else {
