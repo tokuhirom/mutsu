@@ -201,14 +201,18 @@ impl VisitMut for Ctx {
                 self.note_routine(&name);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
-                let anon = matches!(
+                // `supersede sub` replaces the routine on purpose.
+                let exempt = matches!(
                     stmt,
                     Stmt::SubDecl {
                         scope: SubScope::Anon,
                         ..
+                    } | Stmt::SubDecl {
+                        supersede: true,
+                        ..
                     }
                 );
-                if !anon {
+                if !exempt {
                     self.check_redeclared_routine(&name, family, site);
                 }
                 self.scoped(seeds, |c| {
