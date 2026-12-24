@@ -68,6 +68,12 @@ pub(crate) fn unicode_numeric_type(ch: char) -> String {
 
 /// Case mapping properties.
 pub(crate) fn case_mapping(ch: char, prop: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    // The mapping is a `Str`, so it is composed like one.
+    raw_case_mapping(ch, prop).nfc().collect()
+}
+
+fn raw_case_mapping(ch: char, prop: &str) -> String {
     match prop {
         "Lowercase_Mapping" | "lc" => ch.to_lowercase().to_string(),
         "Uppercase_Mapping" | "uc" => ch.to_uppercase().to_string(),

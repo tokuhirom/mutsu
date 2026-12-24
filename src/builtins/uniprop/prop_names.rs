@@ -40,6 +40,7 @@ static PROPERTY_NAMES: &[&str] = &[
     "VS",
     "White_Space",
     "WSpace",
+    "space",
     "Uppercase",
     "Upper",
     "Lowercase",
@@ -75,7 +76,19 @@ static PROPERTY_NAMES: &[&str] = &[
     "Full_Composition_Exclusion",
     "Comp_Ex",
     "Pattern_White_Space",
+    "Pat_WS",
     "Pattern_Syntax",
+    "Pat_Syn",
+    "Logical_Order_Exception",
+    "LOE",
+    "Prepended_Concatenation_Mark",
+    "PCM",
+    "Modifier_Combining_Mark",
+    "MCM",
+    "IDS_Unary_Operator",
+    "IDSU",
+    "ID_Compat_Math_Start",
+    "ID_Compat_Math_Continue",
     "Other_Alphabetic",
     "OAlpha",
     "Other_Lowercase",
@@ -102,16 +115,23 @@ static PROPERTY_NAMES: &[&str] = &[
     "XIDC",
     "Emoji",
     "Emoji_Presentation",
+    "EPres",
     "Emoji_Modifier",
+    "EMod",
     "Emoji_Modifier_Base",
+    "EBase",
     "Emoji_Component",
+    "EComp",
     "Extended_Pictographic",
+    "ExtPict",
     "Regional_Indicator",
+    "RI",
     "General_Category",
     "gc",
     "Script",
     "sc",
     "Age",
+    "age",
     "Block",
     "blk",
     "Name",
@@ -183,30 +203,28 @@ static PROPERTY_NAMES: &[&str] = &[
     "Emoji_All",
 ];
 
-fn fold(name: &str) -> String {
-    name.chars()
-        .filter(|c| !matches!(c, '_' | ' ' | '-'))
-        .flat_map(|c| c.to_lowercase())
-        .collect()
+/// MoarVM's rule for the name of a property or of a property value: the exact
+/// spelling, or that spelling without its underscores, lowercased or not
+/// (`White_Space`, `white_space`, `WhiteSpace` and `whitespace`, but neither
+/// `WHITE_SPACE` nor `White_space`).
+// Cost: O(m), m = chars of `input`.
+pub(crate) fn name_matches(input: &str, name: &str) -> bool {
+    fn same(input: &str, name: impl Iterator<Item = u8> + Clone) -> bool {
+        input.bytes().eq(name.clone()) || input.bytes().eq(name.map(|b| b.to_ascii_lowercase()))
+    }
+    same(input, name.bytes()) || same(input, name.bytes().filter(|&b| b != b'_'))
 }
 
-/// The spelling of `prop` the lookup tables know. Rakudo matches property
-/// names without regard to case or underscores (`uniprop($c, "white_space")`),
-/// so an unknown spelling is folded and compared to every known long name; a name
+/// The spelling of `prop` the lookup tables know, by [`name_matches`]; a name
 /// that is already exact, or matches nothing, is returned unchanged.
 // Cost: O(1) for an exact name, O(P) otherwise, P = known property names.
-pub(super) fn canonical_property_name(prop: &str) -> std::borrow::Cow<'_, str> {
+pub(super) fn canonical_property_name(prop: &str) -> &str {
     if PROPERTY_NAMES.contains(&prop) {
-        return std::borrow::Cow::Borrowed(prop);
+        return prop;
     }
-    let folded = fold(prop);
-    // Only long names are matched loosely: rakudo rejects a short alias in the
-    // wrong case (`Nv`, `Nt`; `t/regex/regex-property-abbrev-value-arg.t`).
-    match PROPERTY_NAMES
+    PROPERTY_NAMES
         .iter()
-        .find(|n| n.len() >= 6 && fold(n) == folded)
-    {
-        Some(n) => std::borrow::Cow::Borrowed(n),
-        None => std::borrow::Cow::Borrowed(prop),
-    }
+        .find(|name| name_matches(prop, name))
+        .copied()
+        .unwrap_or(prop)
 }
