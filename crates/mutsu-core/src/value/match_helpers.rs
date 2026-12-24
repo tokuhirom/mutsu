@@ -19,6 +19,9 @@ pub fn match_raku_repr(attributes: &AttrMap) -> String {
 struct EscapedOrig {
     raw: String,
     escaped: String,
+    /// Whether some character of `raw` spans several code points, so that an
+    /// offset into it is not the number `.from` reports.
+    wide: bool,
 }
 
 impl EscapedOrig {
@@ -29,8 +32,20 @@ impl EscapedOrig {
             self.raw.push_str(orig);
             self.escaped.clear();
             push_escaped_orig(orig, &mut self.escaped);
+            self.wide = crate::grapheme_index::graphemes_are_chars(orig) != Some(true);
         }
         out.push_str(&self.escaped);
+    }
+
+    /// The offset `.from` / `.pos` report for the code-point offset `cp` into
+    /// the subject last pushed.
+    // Cost: O(1); O(p) for a subject with a multi-code-point character, p =
+    // code points before `cp`.
+    fn visible(&self, cp: i64) -> i64 {
+        match usize::try_from(cp) {
+            Ok(at) if self.wide => cp_to_grapheme_index(&self.raw, at) as i64,
+            _ => cp,
+        }
     }
 }
 
@@ -71,6 +86,8 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
 
     out.push_str("Match.new(:orig(\"");
     esc.push(&orig, out);
+    // `.raku` reports the offsets `.from` / `.pos` do.
+    let (from, pos) = (esc.visible(from), esc.visible(pos));
     let _ = write!(out, "\"), :from({from}), :pos({pos})");
 
     // Positional captures (:list)
@@ -105,9 +122,8 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
             let mut pairs: Vec<String> = entries
                 .iter()
                 .map(|(k, v)| {
-                    let mut pair = format!(":{k}(");
-                    write_value_raku(v, &mut pair, esc);
-                    pair.push(')');
+                    let mut pair = String::new();
+                    write_named_capture(k, v, &mut pair, esc);
                     pair
                 })
                 .collect();
@@ -125,9 +141,7 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
                 if i > 0 {
                     out.push(',');
                 }
-                let _ = write!(out, ":{k}(");
-                write_value_raku(v, out, esc);
-                out.push(')');
+                write_named_capture(k, v, out, esc);
             }
             out.push_str(")))");
         }
@@ -143,6 +157,24 @@ fn write_match_raku(attributes: &AttrMap, out: &mut String, esc: &mut EscapedOri
     }
 
     out.push(')');
+}
+
+/// One pair of a Match's `:hash`: `:name(…)`, or `"G::a" => …` for a capture
+/// whose name a colonpair cannot spell.
+// Cost: O(n), n = the length written.
+fn write_named_capture(key: &str, val: &Value, out: &mut String, esc: &mut EscapedOrig) {
+    if super::raku_repr::is_adverbial_pair_key(key) {
+        out.push(':');
+        out.push_str(key);
+        out.push('(');
+        write_value_raku(val, out, esc);
+        out.push(')');
+    } else {
+        out.push('"');
+        push_escaped_orig(key, out);
+        out.push_str("\" => ");
+        write_value_raku(val, out, esc);
+    }
 }
 
 /// Append the `.raku` representation of a value to `out`, recursing into Match

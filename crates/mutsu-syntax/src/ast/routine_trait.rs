@@ -26,6 +26,9 @@ pub enum RoutineTrait {
         name: String,
         args: Option<Vec<Expr>>,
     },
+    /// `also TRAIT;`: a trait written as a statement of a package body. The
+    /// parser applies it as a header trait; it is no part of the header.
+    Also(Box<RoutineTrait>),
     Unsupported(String),
 }
 
@@ -110,6 +113,34 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     if !traits.is_empty() {
         body.insert(0, Stmt::Ast(Box::new(ParsedStmt::RoutineTraits(traits))));
     }
+}
+
+/// Add `traits` to the record that opens `body`, which may have none yet.
+// Cost: O(n + t), n = statements in the body, t = traits.
+pub fn append(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
+    let record = body.iter_mut().find_map(|stmt| match stmt {
+        Stmt::Ast(node) => match node.as_mut() {
+            ParsedStmt::RoutineTraits(record) => Some(record),
+            _ => None,
+        },
+        _ => None,
+    });
+    match record {
+        Some(record) => record.extend(traits),
+        None => attach(body, traits),
+    }
+}
+
+/// The `also TRAIT;` statements of a package body, in source order.
+// Cost: O(n) to find the record, n = statements in the body.
+pub fn also(body: &[Stmt]) -> impl Iterator<Item = &RoutineTrait> {
+    get(body)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|item| match item {
+            RoutineTrait::Also(item) => Some(&**item),
+            _ => None,
+        })
 }
 
 /// Whether a routine's return type was written as a `returns` / `of` trait

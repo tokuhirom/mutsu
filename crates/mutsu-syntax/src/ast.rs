@@ -3705,6 +3705,10 @@ pub enum Stmt {
         /// names the object whose attribute is saved and restored (#16165).
         #[serde(default)]
         invocant_expr: Option<Box<Expr>>,
+        /// The name of a call whose quoted name interpolates
+        /// (`temp $obj."$m"() = v`): `method_name` is then empty.
+        #[serde(default)]
+        method_expr: Option<Box<Expr>>,
     },
     /// A construct the parser built in its RakuAST shape, kept only by a parse
     /// whose tree the RakuAST conversion reads (ADR-10723 Stage 2,
@@ -4799,10 +4803,6 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
-    /// `is rw` was written in the body as `also is rw;` (a `Statement::Also`
-    /// in RakuAST), not on the declaration.
-    #[serde(default)]
-    pub rw_also: bool,
 }
 
 #[cfg(test)]

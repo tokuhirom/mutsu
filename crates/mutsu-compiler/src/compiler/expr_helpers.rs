@@ -322,7 +322,7 @@ impl Compiler {
             TokenKind::Ident(name) if name == "but" => Some(OpCode::ButMixin { tuple: false }),
             TokenKind::Ident(name) if name == "isa" => Some(OpCode::Isa),
             TokenKind::Ident(name) if name == "does" => Some(OpCode::Does { tuple: false }),
-            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat),
+            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat { fresh: false }),
             TokenKind::Ident(name) if name == "o" => Some(OpCode::FunctionCompose),
             // Pair
             TokenKind::FatArrow => Some(OpCode::MakePair),
@@ -569,6 +569,14 @@ impl Compiler {
     /// expression may skip the thunk and repeat its value — a whitelist of
     /// "known side-effecting calls" is exactly the incomplete static analysis
     /// AGENTS.md warns about (any user sub call has to re-run).
+    /// Whether evaluating an `xx` left side again would build another list: a
+    /// comma list that holds anything but literals (`(@a, 2)`).
+    // Cost: O(n), n = items of the list.
+    pub(super) fn xx_lhs_builds_list(expr: &Expr) -> bool {
+        matches!(expr.peel_parens(), Expr::ArrayLiteral(items)
+            if !items.iter().all(|item| matches!(item.peel_parens(), Expr::Literal(_))))
+    }
+
     pub(super) fn xx_lhs_needs_reeval(expr: &Expr) -> bool {
         !Self::xx_lhs_is_pure_value(expr)
     }

@@ -120,7 +120,7 @@ pub fn declarator_docs_of(node: &RakuAstNode) -> Option<(Option<String>, Option<
     declarator_docs::docs_of(node)
 }
 mod also_origins;
-mod also_rw;
+mod also_statements;
 mod anon_body_origins;
 pub mod arg_invocant;
 pub mod arg_list_queries;
@@ -167,7 +167,7 @@ mod infix_func;
 mod mixin_value;
 mod sink_propagation;
 mod type_capture_ctor;
-pub use infix_func::add_colonpair;
+pub use infix_func::{add_colonpair, is_reducible_flip_flop};
 mod angle_subscript;
 mod assign_ro;
 mod bracketed_infix;
@@ -4635,8 +4635,9 @@ fn field_to_value(fv: &RakuAstFieldValue) -> Item {
 pub use assign_ro::{assignment_ro_expr, literal_assign_ro_expr};
 pub use assign_target::{assign_to_target_expr, unwrap_grouped_lvalue};
 pub use assign_writeback::{
-    callable_lvalue_assign_expr, method_lvalue_assign_expr, method_lvalue_call,
-    method_lvalue_call_parts, method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
+    callable_lvalue_assign_expr, dynamic_method_lvalue_assign_expr, method_lvalue_assign_expr,
+    method_lvalue_assigned_value, method_lvalue_call, method_lvalue_call_parts,
+    method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
     subscript_adverb_lvalue_assign_expr,
 };
 pub use hash_literal::object_hash_expr;

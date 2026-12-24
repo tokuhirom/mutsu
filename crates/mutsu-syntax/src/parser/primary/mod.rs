@@ -2,6 +2,7 @@ pub mod container;
 // Re-exported so other parser subtrees (e.g. crate::parser::expr postfix
 // parsing) can build the same X::Comp::FailGoal for unterminated brackets.
 pub use container::fail_goal_error_at;
+pub(in crate::parser) use container::sequence_from_first_seed;
 pub use container::{lift_list_infix_in_arg_list, try_parse_sequence_arg_list};
 pub use container::{spelled_subscript_index_expr, word_list_end};
 // Exposed for declarator trait-argument sugar (`is TraitName<a b>`), which

@@ -86,7 +86,22 @@ use std::path::Path;
 /// check rather than mis-decoded. `MTS2` marks the bincode 2 (varint) encoding.
 const CACHE_MAGIC: &[u8; 4] = b"MTS2";
 
-pub(crate) use crate::precomp_codec::cache_version::interpreter_version;
+/// The version stamp of this crate's cache files: `mutsu-core`'s stamp, plus
+/// the sources of the runtime and the compiler, which decide what a cached
+/// AST and chunk hold.
+// Cost: O(1) after the first call, plus a clone of the string.
+pub(crate) fn interpreter_version() -> String {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            format!(
+                "{}+src{}",
+                crate::precomp_codec::cache_version::interpreter_version(),
+                env!("MUTSU_SOURCES")
+            )
+        })
+        .clone()
+}
 
 /// The thread-local parser state a module's parse leaves behind, which a cache
 /// hit would otherwise skip. See the module docs for why this exists and what
@@ -423,9 +438,25 @@ mod tests {
             "version stamp must carry exe component: {v}"
         );
         assert!(
-            !v.ends_with("+exe0"),
+            !v.contains("+exe0"),
             "exe mtime should resolve to a real timestamp, got: {v}"
         );
+    }
+
+    #[test]
+    fn version_stamp_includes_the_source_hashes() {
+        // Two builds can share the mtime (a packager's fixed date, a replaced
+        // `libmutsu_capi.so` under an unchanged host), so the stamp must also
+        // name the sources: those of the core and parser, and those of the
+        // runtime and compiler.
+        let v = interpreter_version();
+        for tag in ["+core", "+src"] {
+            let hash = v.split(tag).nth(1).and_then(|rest| rest.split('+').next());
+            assert!(
+                hash.is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit())),
+                "version stamp must carry a source hash after `{tag}`: {v}"
+            );
+        }
     }
 
     #[test]

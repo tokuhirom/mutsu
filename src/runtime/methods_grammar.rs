@@ -419,8 +419,15 @@ impl Interpreter {
         args: &[Value],
         cp_position: Option<(usize, bool)>,
     ) -> Result<Value, RuntimeError> {
+        // From 6.e on a parse leaves the caller's `$/` alone (#23500).
+        let saved = self
+            .grammar_parse_returns_failure(package_name)
+            .then(|| self.save_match_state());
         let parsed =
             self.dispatch_package_parse_impl(receiver, package_name, method, args, cp_position);
+        if let Some(saved) = saved {
+            self.restore_match_state(saved);
+        }
         // A parse that answered (a Match, or a failed Match) is over: a subrule
         // argument-binding error it recorded without raising belongs to that
         // parse alone and must not surface from the next unrelated `~~` or

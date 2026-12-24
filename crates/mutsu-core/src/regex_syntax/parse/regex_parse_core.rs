@@ -1380,6 +1380,8 @@ impl RegexParser<'_> {
         let mut ws_barriers: Vec<usize> = Vec::new();
         let mut anchor_start = false;
         let mut anchor_end = false;
+        let mut fold_modes =
+            super::regex_parse_fold_modes::FoldModes::new(ignore_case, ignore_mark);
         let mut pending_named_capture: Option<String> = None;
         // Set when `pending_named_capture` came from an angle-bracket alias of a
         // char class / Unicode property (`<foo=[bao]>`, `<bar=:Letter>`) rather
@@ -2078,6 +2080,7 @@ impl RegexParser<'_> {
                         &mut ignore_mark,
                         &mut sigspace,
                     ) {
+                        fold_modes.switch_at(tokens.len(), ignore_case, ignore_mark);
                         // Advance chars by the number of characters consumed
                         let consumed = remaining.len() - modifier_rest.len();
                         for _ in 0..consumed {
@@ -2582,9 +2585,7 @@ impl RegexParser<'_> {
                                         name.split(',').map(|s| s.trim()).collect();
                                     let mut resolved: Vec<char> = Vec::new();
                                     for part in &parts {
-                                        if let Some(c) =
-                                            crate::token_kind::lookup_unicode_char_by_name(part)
-                                        {
+                                        if let Some(c) = Self::class_c_name_char(part) {
                                             resolved.push(c);
                                         }
                                     }
@@ -2598,6 +2599,20 @@ impl RegexParser<'_> {
                                             resolved.into_iter().collect(),
                                             ignore_case,
                                         ),
+                                        ignore_case,
+                                        ignore_mark,
+                                    )
+                                } else if chars.peek().is_some_and(char::is_ascii_digit) {
+                                    // `\c65`: a decimal codepoint without brackets.
+                                    let mut digits = String::new();
+                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+                                        digits.push(digit);
+                                    }
+                                    let Some(c) = Self::class_c_name_char(&digits) else {
+                                        continue;
+                                    };
+                                    super::regex_parse_escape::codepoint_escape_atom(
+                                        RegexAtom::Literal(c),
                                         ignore_case,
                                         ignore_mark,
                                     )
@@ -2618,9 +2633,7 @@ impl RegexParser<'_> {
                                         name.push(ch);
                                         chars.next();
                                     }
-                                    if let Some(c) =
-                                        crate::token_kind::lookup_unicode_char_by_name(&name)
-                                    {
+                                    if let Some(c) = Self::class_c_name_char(name.trim()) {
                                         super::regex_parse_escape::codepoint_escape_atom(
                                             RegexAtom::CharClass(CharClass {
                                                 negated: true,
@@ -2632,6 +2645,23 @@ impl RegexParser<'_> {
                                     } else {
                                         continue;
                                     }
+                                } else if chars.peek().is_some_and(char::is_ascii_digit) {
+                                    // `\C65`: a decimal codepoint without brackets.
+                                    let mut digits = String::new();
+                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+                                        digits.push(digit);
+                                    }
+                                    let Some(c) = Self::class_c_name_char(&digits) else {
+                                        continue;
+                                    };
+                                    super::regex_parse_escape::codepoint_escape_atom(
+                                        RegexAtom::CharClass(CharClass {
+                                            negated: true,
+                                            items: vec![ClassItem::Char(c)],
+                                        }),
+                                        ignore_case,
+                                        ignore_mark,
+                                    )
                                 } else {
                                     RegexAtom::Literal('C')
                                 }
@@ -2902,10 +2932,10 @@ impl RegexParser<'_> {
                                                     name.split(',').map(|s| s.trim()).collect();
                                                 for part in &parts {
                                                     if let Some(resolved_char) =
-                                                crate::token_kind::lookup_unicode_char_by_name(part)
-                                            {
-                                                literal.push(resolved_char);
-                                            }
+                                                        Self::class_c_name_char(part)
+                                                    {
+                                                        literal.push(resolved_char);
+                                                    }
                                                 }
                                             } else {
                                                 literal.push('c');
@@ -3529,6 +3559,8 @@ impl RegexParser<'_> {
                                                 || rhs.starts_with("-:")
                                                 || rhs.starts_with(":!")
                                                 || rhs.starts_with("!:")
+                                                // `<x=.at(1)>`
+                                                || at_position(rhs).is_some()
                                                 // `<x=@w>`: an array-variable
                                                 // alternation under an alias
                                                 // (`@(…)` is code: it runs at
@@ -4456,7 +4488,11 @@ impl RegexParser<'_> {
                                         RegexAtom::ZeroWidth
                                     } else if let Some(pos) = at_position(trimmed) {
                                         // <at(N)> / <.at(N)> / <?at(N)> — zero-width
-                                        // assertion: match at position N
+                                        // assertion: match at position N. Bare, it
+                                        // captures as every subrule call does.
+                                        if trimmed.starts_with("at(") {
+                                            pending_builtin_named_capture = Some("at".to_string());
+                                        }
                                         RegexAtom::AtPosition(pos, false)
                                     } else if let Some(sub) = trimmed
                                         .strip_prefix('?')
@@ -5513,6 +5549,8 @@ impl RegexParser<'_> {
                 }
             }
         }
+        let (tokens, ws_barriers) =
+            fold_modes.scope_tokens(tokens, ws_barriers, &mut ignore_case, &mut ignore_mark);
         let tokens = merge_grapheme_literal_tokens(tokens, &ws_barriers);
         let tokens = match rewrite_tilde_tokens(tokens, ignore_case, ignore_mark) {
             Ok(tokens) => tokens,
