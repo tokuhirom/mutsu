@@ -511,8 +511,9 @@ day it is not practical.) So:
   addition must arrive as a new file (the `scripts/interp-fields.d/` pattern), never as an edit to
   one shared count line, which every parallel PR rewrites.
 
-Releases are a version-bump PR plus a `vX.Y.Z` tag pushed on its merge commit — see the
-`cut-release` skill; **push a `v*` tag only there, when the user asked for a release**. All four
+Releases are a version-bump PR plus a `vX.Y.Z` tag pushed on its merge commit — see
+[docs/release-process.md](docs/release-process.md) for the cycle around one and the `cut-release`
+skill for the commands; **push a `v*` tag only there, when the user asked for a release**. All four
 release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pass another.
 
 ## Issues, planning and news

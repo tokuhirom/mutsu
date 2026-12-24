@@ -61,7 +61,11 @@ Four components:
      (`exclude.txt`) and accepted divergences (ADR-0130) stay out of it.
   2. The ledger's "Regressed since the previous ledger" section is empty.
   3. No open `release:A` issue.
-- **Release mode.** In the days before a release, only bug fixes, small fixes and localized perf
+- **Release work starts 24 hours before the release** (user decision, 2026-12-24). From then on
+  `main` takes only the release's own work, and development goes on in a `post-vX.Y` branch. The
+  whole cycle, including the upstream survey for the next release, is in
+  [docs/release-process.md](docs/release-process.md).
+- **Release mode.** In the days before that, only bug fixes, small fixes and localized perf
   land. New issues are triaged:
   - `release:A`: must fix before the release.
   - `release:B`: a small, safe wrong-answer fix.

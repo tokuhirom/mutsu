@@ -2605,8 +2605,8 @@ impl RegexParser<'_> {
                                 } else if chars.peek().is_some_and(char::is_ascii_digit) {
                                     // `\c65`: a decimal codepoint without brackets.
                                     let mut digits = String::new();
-                                    while chars.peek().is_some_and(char::is_ascii_digit) {
-                                        digits.push(chars.next().unwrap());
+                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+                                        digits.push(digit);
                                     }
                                     let Some(c) = Self::class_c_name_char(&digits) else {
                                         continue;
@@ -2648,8 +2648,8 @@ impl RegexParser<'_> {
                                 } else if chars.peek().is_some_and(char::is_ascii_digit) {
                                     // `\C65`: a decimal codepoint without brackets.
                                     let mut digits = String::new();
-                                    while chars.peek().is_some_and(char::is_ascii_digit) {
-                                        digits.push(chars.next().unwrap());
+                                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+                                        digits.push(digit);
                                     }
                                     let Some(c) = Self::class_c_name_char(&digits) else {
                                         continue;

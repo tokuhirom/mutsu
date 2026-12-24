@@ -31,6 +31,7 @@ impl Compiler {
             is_attribute,
             type_invocant,
             invocant_expr,
+            method_expr,
         } = stmt
         else {
             return;
@@ -43,6 +44,12 @@ impl Compiler {
             Expr::BareWord(var_name.clone())
         } else {
             Expr::Var(var_name.clone())
+        };
+        // The save and the assignment call one method, so a name that has to be
+        // computed (`temp $obj."{ $i++ }"()`) is computed once.
+        let method = match method_expr {
+            Some(name) => self.hold_stash_key(name).1,
+            None => Expr::Literal(crate::ast::Literal::str(method_name.clone())),
         };
         let frame_invocant = invocant_expr.is_none() && (var_name == "self" || is_attribute);
         if frame_invocant {
@@ -58,7 +65,7 @@ impl Compiler {
                 name: Symbol::intern("__mutsu_temp_method_save"),
                 args: vec![
                     invocant.clone(),
-                    Expr::Literal(crate::ast::Literal::str(method_name.clone())),
+                    method.clone(),
                     Expr::ArrayLiteral(method_args.clone()),
                     Expr::Literal(if is_let {
                         crate::ast::Literal::FALSE
@@ -93,7 +100,7 @@ impl Compiler {
         };
         let assign_expr = crate::lvalue_call::assign_method(
             invocant,
-            Expr::Literal(crate::ast::Literal::str(method_name.clone())),
+            method,
             method_args.clone(),
             value,
             crate::lvalue_call::AssignMethodHints {

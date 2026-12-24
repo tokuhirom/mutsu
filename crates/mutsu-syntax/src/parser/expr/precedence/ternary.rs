@@ -354,6 +354,26 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
             };
             return Ok((r2, bind));
         }
+        if let Expr::Index {
+            target,
+            index,
+            is_positional,
+            spelling,
+        } = &expr
+            && let Ok((r2, rhs)) =
+                crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after_ws)
+        {
+            return Ok((
+                r2,
+                crate::parser::index_bind_expr(
+                    target.clone(),
+                    index.clone(),
+                    *is_positional,
+                    *spelling,
+                    rhs,
+                ),
+            ));
+        }
     }
 
     // Handle simple assignment (=) in call-arg context.

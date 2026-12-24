@@ -148,7 +148,7 @@ impl Interpreter {
             | OpCode::JumpIfNotRole(..)
             | OpCode::Lcm
             | OpCode::Leg
-            | OpCode::ListRepeat
+            | OpCode::ListRepeat { .. }
             | OpCode::MakeNamedArg { .. }
             | OpCode::MakePair
             | OpCode::MakeRoleInit

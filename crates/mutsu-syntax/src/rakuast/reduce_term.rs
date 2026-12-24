@@ -7,14 +7,16 @@
 //! - a metaoperator reduction carries the metaoperator node as its infix
 //!   (`[Z+]` is `MetaInfix::Zip(Infix("+"))`, `[R-]` `MetaInfix::Reverse(...)`),
 //!   where `[Z]` / `[X]` alone stay plain infixes; `[!after]` is
-//!   `MetaInfix::Negate(Infix("after"))`, `[!=]` and `[!~~]` plain infixes.
+//!   `MetaInfix::Negate(Infix("after"))`, `[!=]` and `[!~~]` plain infixes;
+//! - `[ff]` has a `FlipFlop` as its infix.
 //!
 //! mutsu keeps `Expr::Reduction { op, expr }` with the metaoperator as part of
 //! the operator string and the list as one expression, so the view splits them
 //! and the lowering joins them back.
 
+use super::infix_func::infix_node;
 use super::lower::{child_node, lower_expr, named_child, positional_leaf, unsupported};
-use super::view::{node_field, plain_infix, view_expr};
+use super::view::{node_field, view_expr};
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
 use crate::ast::parse_failure::ParseFailure;
@@ -63,9 +65,9 @@ pub(super) fn view(names: &NameScope, op: &str, expr: &Expr) -> Result<RakuAstNo
         Some((class, base)) => RakuAstNode {
             origin: Default::default(),
             class,
-            fields: vec![node_field(None, plain_infix(base))],
+            fields: vec![node_field(None, infix_node(base))],
         },
-        None => plain_infix(infix_op),
+        None => infix_node(infix_op),
     };
     let mut args = Vec::new();
     for item in expr.comma_items() {
@@ -101,12 +103,16 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         }
     };
     let op = match infix.class {
-        RakuAstClass::Infix => base(infix)?,
+        RakuAstClass::Infix | RakuAstClass::FlipFlop => base(infix)?,
         class => {
             let letter = meta_letter(class).ok_or_else(|| unsupported(node))?;
             let inner = match infix.fields.first().map(|f| &f.value) {
                 Some(RakuAstFieldValue::Node(v)) => match v.view() {
-                    ItemView::RakuAst(inner) if inner.class == RakuAstClass::Infix => inner,
+                    ItemView::RakuAst(inner)
+                        if matches!(inner.class, RakuAstClass::Infix | RakuAstClass::FlipFlop) =>
+                    {
+                        inner
+                    }
                     _ => return Err(unsupported(node)),
                 },
                 _ => return Err(unsupported(node)),
