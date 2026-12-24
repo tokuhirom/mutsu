@@ -119,13 +119,14 @@ impl Interpreter {
         &mut self,
         target: &Value,
     ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Array(items, kind) = target.view() else {
-            return None;
-        };
         if !holds_proxy_element(target) {
             return None;
         }
         // A FETCH runs user code, which may reach this list.
+        let list = crate::value::container_read::read_operand(target.clone());
+        let ValueView::Array(items, kind) = list.view() else {
+            return None;
+        };
         let items = items.to_vec();
         let mut fetched = Vec::with_capacity(items.len());
         for item in items {
@@ -243,6 +244,12 @@ pub(crate) fn row_owes_element_fetch(facts: u8, target: &Value) -> bool {
 /// Whether the list `target` has a `Proxy` among its elements.
 // Cost: O(e), e = elements.
 pub(crate) fn holds_proxy_element(target: &Value) -> bool {
+    if !target.is_array_view_value() {
+        return false;
+    }
+    // Another thread may be changing the list.
+    let _read_exclusion = crate::value::container_lock::multi_mutator_threads_live()
+        .then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, target));
     matches!(target.view(), ValueView::Array(items, ..) if items.iter().any(is_proxy_element))
 }
 
