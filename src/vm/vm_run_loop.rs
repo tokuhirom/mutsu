@@ -498,6 +498,15 @@ impl Interpreter {
         self.with_nested_registers(|me| me.run_inner_guarded(code, compiled_fns))
     }
 
+    /// [`Self::run_nested`] for the body of a module, class or role.
+    pub(crate) fn run_nested_declaration_body(
+        &mut self,
+        code: &CompiledCode,
+        compiled_fns: &CompiledFns,
+    ) -> Result<Option<Value>, RuntimeError> {
+        self.with_nested_registers_keeping_marks(|me| me.run_inner_guarded(code, compiled_fns))
+    }
+
     /// Take the recorded resume point if (and only if) it belongs to `code`.
     /// A mismatched fingerprint means the point was recorded in a different
     /// (typically callee) frame — resuming there would jump to an arbitrary
@@ -529,6 +538,18 @@ impl Interpreter {
     }
 
     pub(crate) fn with_nested_registers<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        // Read-only marks are kept by bare name, so a `my $p` in the nested
+        // code lifts the mark of an outer read-only `$p`. The scope puts back
+        // what the run changed, once per run and not per loop iteration
+        // (#23433).
+        let _readonly_guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        self.with_nested_registers_keeping_marks(f)
+    }
+
+    /// [`Self::with_nested_registers`] for the body of a module, class or role:
+    /// a `my @names is List` there stays read-only for the routines of that
+    /// body, which run after it, so its marks outlive the run.
+    fn with_nested_registers_keeping_marks<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         // GC safepoint (§9.2a `nested_run`): the nested-VM entry boundary.
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::NestedRun, 0);
         // Save the per-execution registers (the fields `Interpreter::new` initializes

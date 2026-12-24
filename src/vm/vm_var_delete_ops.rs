@@ -1101,11 +1101,47 @@ impl Interpreter {
         }) {
             return Ok(removed);
         }
+        if names_positions(&idx) && has_unremovable_elements(container) {
+            return Err(RuntimeError::new(format!(
+                "Can not remove elements from a {}",
+                crate::runtime::value_type_name(container)
+            )));
+        }
         Ok(match idx.view() {
             ValueView::Array(keys, ..) => Value::array(vec![Value::NIL; keys.len()]),
             _ => Value::NIL,
         })
     }
+}
+
+/// Whether the subscript `idx` is a position or a list of positions.
+// Cost: O(k), k = indices.
+fn names_positions(idx: &Value) -> bool {
+    match idx.view() {
+        ValueView::Int(_) => true,
+        ValueView::Array(keys, ..) => keys.iter().all(|k| matches!(k.view(), ValueView::Int(_))),
+        _ => false,
+    }
+}
+
+/// Whether `container` is a defined value with elements that `:delete` cannot
+/// take out: a Range, a Seq, a Capture, or a lone Str or number.
+// Cost: O(1).
+fn has_unremovable_elements(container: &Value) -> bool {
+    matches!(
+        container.descalarize().view(),
+        ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+            | ValueView::Seq(_)
+            | ValueView::Capture { .. }
+            | ValueView::Str(_)
+            | ValueView::Int(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+    )
 }
 
 /// Delete element(s) from an array container.

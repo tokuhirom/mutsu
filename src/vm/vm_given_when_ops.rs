@@ -741,7 +741,10 @@ impl Interpreter {
         let run_start = self
             .clause_gather_resume(code, default_ip)
             .unwrap_or(body_start);
-        match self.run_range(code, run_start, end, compiled_fns) {
+        let clause = crate::runtime::when_clause_depth::WhenClauseGuard::new();
+        let run = self.run_range(code, run_start, end, compiled_fns);
+        drop(clause);
+        match run {
             Ok(()) => {}
             Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
                 return Err(self

@@ -166,7 +166,7 @@ impl Interpreter {
 
     /// [`Self::pop_set_operands`] after the operands are popped: the operands
     /// read as the element lists the built-in operator walks.
-    // Cost: O(e) for a user `Iterable` instance, e = its elements; O(1) otherwise.
+    // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     pub(super) fn walk_set_operands(
         &mut self,
         left: Value,
@@ -179,6 +179,15 @@ impl Interpreter {
         let shaped =
             |v: Value| crate::value::shaped_array::shaped_array_leaves_list(&v).unwrap_or(v);
         let (left, right) = (shaped(left), shaped(right));
+        // The members are the values of the `Proxy`s among the elements.
+        let left = match self.list_with_proxies_fetched(&left) {
+            Some(fetched) => fetched?,
+            None => left,
+        };
+        let right = match self.list_with_proxies_fetched(&right) {
+            Some(fetched) => fetched?,
+            None => right,
+        };
         // Every set operator walks its operands, and may run user code over
         // them (an element's `.WHICH`), so a shared Array/Hash operand is read
         // as a snapshot (ADR-0068 §20).

@@ -72,8 +72,7 @@ impl Interpreter {
         }
         let facts = entry.name_facts();
         if facts & method_table::name_fact::VAR != 0
-            || (facts & method_table::name_fact::RENDERS_ELEMENTS != 0
-                && Self::holds_nested_proxy(target))
+            || crate::runtime::proxy_store::row_owes_element_fetch(facts, target)
         {
             return None;
         }
@@ -201,8 +200,7 @@ impl Interpreter {
         }
         let facts = entry.name_facts();
         if facts & method_table::name_fact::VAR != 0
-            || (facts & method_table::name_fact::RENDERS_ELEMENTS != 0
-                && Self::holds_nested_proxy(target))
+            || crate::runtime::proxy_store::row_owes_element_fetch(facts, target)
             || self.native_lever_a_user_override_sym(target, method_sym)
         {
             return None;

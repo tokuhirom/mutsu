@@ -127,6 +127,8 @@ pub(crate) mod name_fact {
     pub(crate) const RENDERS_ELEMENTS: u8 = 1 << 4;
     /// The method is `VAR`.
     pub(crate) const VAR: u8 = 1 << 5;
+    /// [`crate::runtime::proxy_store::computes_with_elements`].
+    pub(crate) const COMPUTES_ELEMENTS: u8 = 1 << 6;
 }
 
 impl PackedRow {
@@ -159,6 +161,10 @@ fn facts_of(name: &str) -> u8 {
         ),
         (super::ANY_VIA_ITERATOR.contains(&name), VIA_ITERATOR),
         (super::native_array_result::retypes(name), RETYPES),
+        (
+            crate::runtime::proxy_store::computes_with_elements(name),
+            COMPUTES_ELEMENTS,
+        ),
         (
             crate::runtime::Interpreter::renders_receiver_elements(name),
             RENDERS_ELEMENTS,
