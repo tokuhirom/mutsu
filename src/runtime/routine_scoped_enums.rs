@@ -242,7 +242,7 @@ impl crate::runtime::type_state::TypeState {
         let mut made: Vec<(String, EnumValue)> = Vec::with_capacity(variants.len());
         for (variant, value) in variants {
             let value = match value {
-                None => numbering.auto(),
+                None => numbering.auto(|_| Err(())).ok()?,
                 Some(crate::ast::Expr::Literal(literal)) => numbering.given(&(literal.to_value()))?,
                 Some(_) => return None,
             };

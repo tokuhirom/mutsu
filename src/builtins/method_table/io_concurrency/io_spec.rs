@@ -15,6 +15,7 @@
 //! an error in Rakudo, and no row answers it.
 
 use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
+use crate::runtime::io_spec_lexical;
 use crate::runtime::{Interpreter, SpecKind};
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -234,12 +235,9 @@ fn canonpath_row(
         return Some(Ok(Value::str_from("")));
     }
     let path = first.map(Value::to_string_value).unwrap_or_default();
-    Some(Ok(Value::str(match kind {
-        SpecKind::Win32 => Interpreter::canonpath_win32(&path, parent),
-        SpecKind::Cygwin => Interpreter::canonpath_cygwin(&path, parent),
-        SpecKind::Qnx => Interpreter::canonpath_qnx(&path, parent),
-        SpecKind::Unix => Interpreter::canonpath_unix(&path, parent),
-    })))
+    Some(Ok(Value::str(io_spec_lexical::canonpath(
+        kind, &path, parent,
+    ))))
 }
 
 /// `splitpath($path, :nofile)`.

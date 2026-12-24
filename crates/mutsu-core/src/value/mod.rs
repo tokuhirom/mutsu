@@ -3961,11 +3961,7 @@ pub use crate::token_kind::VersionPart;
 #[derive(Debug, Clone)]
 pub enum SequenceSpec {
     /// Arithmetic progression: next = last + step
-    Arithmetic {
-        step: i64,
-        /// Whether the seed values are all Int (enables Int-typed output)
-        all_int: bool,
-    },
+    Arithmetic { step: i64 },
     /// Geometric progression: next = last * num / den
     GeometricRat { num: i64, den: i64 },
     /// Geometric progression with floating-point ratio

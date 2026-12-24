@@ -11,11 +11,10 @@ pub(crate) const RESOLVE_NOT_EXISTING: &str = "Doesn't resolve to an existing pa
 impl Interpreter {
 
 
-    pub(crate) fn io_path_extension_with_n_parts(path: &str, parts: i64) -> Option<String> {
+    pub(crate) fn io_path_extension_with_n_parts(basename: &str, parts: i64) -> Option<String> {
         if parts == 0 {
             return Some(String::new());
         }
-        let (_, basename) = Self::split_path_for_extension(path);
         let dot_idx = io_path_extension_dot_index_for_n_parts(basename, parts)?;
         Some(basename[dot_idx + 1..].to_string())
     }
@@ -98,6 +97,24 @@ impl Interpreter {
     }
 }
 
+/// `resolve_io_path` of an absolute path written for another platform
+/// (`C:\\foo`, or `\\foo` on Unix): nothing of it exists here, so every part is
+/// kept as written and only `..` acts.
+// Cost: O(p), p = path length.
+pub(crate) fn resolve_foreign_path(
+    kind: super::io_spec_kind::SpecKind,
+    path: &str,
+    completely: bool,
+) -> Result<String, RuntimeError> {
+    let resolved = super::io_spec_lexical::canonpath(kind, path, true);
+    let (_, dir, _) = super::io_spec_lexical::splitpath(kind, &resolved, false);
+    // The last part need not exist, the ones before it must.
+    if completely && dir.len() > 1 {
+        return Err(RuntimeError::new(RESOLVE_NOT_EXISTING));
+    }
+    Ok(resolved)
+}
+
 /// rakudo's `IO::Path.resolve` walk over an absolute path: a `..` drops
 /// the last part resolved so far (which is already symlink-free), an
 /// existing part is canonicalized (following its symlinks), and a part
@@ -140,9 +157,11 @@ pub(crate) fn resolve_io_path(
         }
     }
 
-    Ok(crate::runtime::Interpreter::cleanup_io_path_lexical(&crate::runtime::io_env::stringify_path(
-        &resolved,
-    )))
+    Ok(super::io_spec_lexical::canonpath(
+        super::io_spec_kind::SpecKind::platform(),
+        &crate::runtime::io_env::stringify_path(&resolved),
+        false,
+    ))
 }
 
 fn io_path_extension_dot_index_for_n_parts(basename: &str, parts: i64) -> Option<usize> {
