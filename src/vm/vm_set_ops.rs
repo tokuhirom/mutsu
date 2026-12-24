@@ -114,6 +114,7 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        refuse_lazy_collection(&right)?;
         let result = self.set_contains(&right, &left);
         Ok(Value::truth(result))
     }
@@ -133,6 +134,7 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        refuse_lazy_collection(&left)?;
         let result = self.set_contains(&left, &right);
         Ok(Value::truth(result))
     }
@@ -376,4 +378,14 @@ pub(super) fn quant_hash_strict_subset(left: &Value, right: &Value) -> bool {
         }
     }
     strictly_less
+}
+
+/// `(elem)` and `(cont)` look through a finite collection only; rakudo names
+/// `(elem)` for both.
+// Cost: O(1).
+fn refuse_lazy_collection(collection: &Value) -> Result<(), RuntimeError> {
+    if crate::runtime::Interpreter::is_lazy_for_coerce(collection.descalarize()) {
+        return Err(RuntimeError::cannot_lazy_action("(elem)"));
+    }
+    Ok(())
 }

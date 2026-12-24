@@ -28,8 +28,10 @@ impl Interpreter {
         // A lazy/infinite source cannot be sorted: throw X::Cannot::Lazy instead
         // of materializing it (matches raku). The comparator (a Sub) is never
         // lazy, so scanning all positionals is safe.
-        if positional.iter().any(Self::is_lazy_for_coerce) {
-            return Err(RuntimeError::cannot_lazy("sort"));
+        if let Some(source) = positional.iter().find(|arg| Self::is_lazy_for_coerce(arg)) {
+            return Err(crate::builtins::method_table::lazy_refusal::for_method(
+                "sort", source,
+            ));
         }
 
         // Which candidate binds: a leading Callable is the comparator only

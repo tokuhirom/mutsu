@@ -911,7 +911,8 @@ impl Interpreter {
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)
             | ValueView::RangeExclBoth(..)
-            | ValueView::GenericRange { .. } => false,
+            | ValueView::GenericRange { .. }
+            | ValueView::Whatever => false,
             _ => true,
         };
         // Whether the subscript is a single SCALAR index rather than a list of
@@ -925,7 +926,7 @@ impl Interpreter {
         // bare `Int` -- and only the rvalue shape consults it.
         let idx_is_scalar_subscript = match idx.view() {
             ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Seq(_) | ValueView::Slip(_) => false,
+            ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => false,
             _ => true,
         };
         // An *itemized* list/Range subscript is a SINGLE subscript, not a slice

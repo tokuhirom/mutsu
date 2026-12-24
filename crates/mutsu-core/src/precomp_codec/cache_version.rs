@@ -185,8 +185,10 @@ pub fn interpreter_version() -> String {
     // 162: `Spelling` lost `HyperSlip`, which shifted its later variants (156 on
     //      `main`).
     // 163: `OpCode::AssignThroughLocal`, `LocalHoldsContainer`, `StepThroughLocal` (#23584).
-    // 164: `SignatureDecl::params` (#23585).
-    const CACHE_FORMAT_VERSION: u32 = 164;
+    // 164: `Stmt::TempMethodAssign` gained `method_expr` (#23521).
+    // 165: `OpCode::ListRepeat` gained `fresh` (#23527).
+    // 166: `SignatureDecl::params` (#23585).
+    const CACHE_FORMAT_VERSION: u32 = 166;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

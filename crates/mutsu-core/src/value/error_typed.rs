@@ -314,13 +314,14 @@ impl RuntimeError {
         let msg = format!("Cannot {} a lazy list onto a {}", action, onto);
         let mut attrs = ValueMap::default();
         attrs.insert("action".to_string(), Value::str(action.to_string()));
+        attrs.insert("what".to_string(), Value::str(onto.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::Cannot::Lazy", attrs)
     }
 
     /// X::Cannot::Lazy with a `what` attribute (e.g., for coercion to Bag/Set/Mix)
     pub fn cannot_lazy_what(what: &str) -> Self {
-        let msg = format!("Cannot coerce a lazy list to a {}", what);
+        let msg = format!("Cannot coerce a lazy list onto a {}", what);
         let mut attrs = ValueMap::default();
         attrs.insert("action".to_string(), Value::str("coerce".to_string()));
         attrs.insert("what".to_string(), Value::str(what.to_string()));
