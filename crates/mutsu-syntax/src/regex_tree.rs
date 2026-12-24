@@ -2110,9 +2110,7 @@ impl Parser {
             .take_while(|ch| ch.is_alphabetic())
             .count();
         let opening: String = self.chars[start + 1..].iter().take(letters + 1).collect();
-        if crate::regex_source_scan::regex_declarator(&opening).is_none() {
-            return None;
-        }
+        crate::regex_source_scan::regex_declarator(&opening)?;
         let mut depth = 0usize;
         let mut quote = None;
         let mut end = start + 1;
