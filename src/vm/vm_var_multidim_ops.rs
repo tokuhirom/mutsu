@@ -15,7 +15,7 @@ impl Interpreter {
         source: &Value,
         bind_cell: Option<&crate::gc::Gc<crate::value::ContainerCell>>,
     ) -> Result<bool, RuntimeError> {
-        let target = self.env().get(var_name).cloned().unwrap_or(Value::NIL);
+        let target = self.subscripted_variable(code, var_name);
         if crate::runtime::utils::shaped_array_shape(&target.deref_container()).is_none() {
             return Ok(false);
         }
@@ -1224,10 +1224,10 @@ impl Interpreter {
         // `%h{'a';1}` of a shaped hash names one entry (#19283).
         let shaped_hash_entry = !is_positional
             && !dims.iter().any(dim_is_multi)
-            && self.env().get(&var_name).is_some_and(|v| {
-                v.with_deref(crate::value::shaped_hash::shaped_hash_dims)
-                    .is_some()
-            });
+            && self
+                .subscripted_variable(code, &var_name)
+                .with_deref(crate::value::shaped_hash::shaped_hash_dims)
+                .is_some();
         let is_slice_assignment = !shaped_hash_entry && is_multi_dim_slice(&dims, is_positional);
         let one_element = slice_of_one_element(&dims, is_positional);
         let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
@@ -1237,7 +1237,13 @@ impl Interpreter {
         // it resolves each dimension against the actual nested container as it
         // descends (a flat pre-pass mis-resolves a deeper `*`/slice — it would
         // use the outermost length, not the inner container's).
-        let target_val = self.env().get(&var_name).cloned().unwrap_or(Value::NIL);
+        let target_val = self.subscripted_variable(code, &var_name);
+        // The shape lives on the array itself (`ArrayData.shape`), so a
+        // `:=`-bound shaped array carries it too (ADR-0097).
+        // Read through a capture cell: an escaping closure's `@a[3;3]` is a
+        // shared `ContainerRef`, which `mutate_named_container` below writes
+        // through -- the bounds check has to see the same array (#9488).
+        let is_shaped = crate::runtime::utils::is_shaped_array(&target_val.deref_container());
         let protocol = if is_positional {
             "ASSIGN-POS"
         } else {
@@ -1247,17 +1253,6 @@ impl Interpreter {
         let into_storage = storage.is_some();
         let target_val = storage.unwrap_or(target_val);
         let resolved_dims = self.resolve_multidim_indices_for_assign(&target_val, &dims)?;
-
-        // Check if target is a shaped array - use bounds-checked assignment.
-        // The shape lives on the array itself (`ArrayData.shape`), so a
-        // `:=`-bound shaped array carries it too (ADR-0097).
-        // Read through a capture cell: an escaping closure's `@a[3;3]` is a
-        // shared `ContainerRef`, which `mutate_named_container` below writes
-        // through -- the bounds check has to see the same array (#9488).
-        let is_shaped = self
-            .env()
-            .get(&var_name)
-            .is_some_and(|v| crate::runtime::utils::is_shaped_array(&v.deref_container()));
 
         // A slot a multi-index `BIND-POS` bound to a bare value holds a
         // read-only cell (`Value::bound_element`, #10984). Rakudo reports a
