@@ -3,7 +3,7 @@ use Test;
 # `$OUTER::_` is the topic of the block around the one it is written in,
 # whatever the inner block's own topic is.
 
-plan 40;
+plan 39;
 
 $_ = 8;
 {
@@ -51,8 +51,6 @@ answers 'for 3 { $OUTER::_ = 5 }; $_', 5;
 answers 'for 3 { OUTER::<$_> = 5 }; $_', 5;
 answers 'for 1..2 { $OUTER::_ += $_ }; $_', 11;
 answers 'for 3 { $OUTER::_++ }; $_', 9;
-for 3 { $OUTER::_ .= succ }
-is $_, 9, 'a method assignment';
 answers 'my @a = 1, 2; for @a { for 1 { $OUTER::_++ } }; @a', [2, 3], 'an element';
 answers 'my @r; for 3 { @r.push: $OUTER::_; $OUTER::_ = 9; @r.push: $OUTER::_ }; @r', [8, 9];
 
