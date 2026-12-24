@@ -367,7 +367,6 @@ impl Compiler {
                         let temp_name =
                             format!("__mutsu_xx_target_{}", super::compile_session::mint());
                         self.compile_expr(target);
-                        self.code.emit(OpCode::Dup);
                         self.emit_set_named_var(&temp_name);
                         Expr::MethodCall {
                             target: Box::new(Expr::Var(temp_name)),

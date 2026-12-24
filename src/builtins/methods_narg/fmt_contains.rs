@@ -137,6 +137,25 @@ pub(crate) fn validate_one_fmt_argument(fmt: &str) -> Result<(), RuntimeError> {
     })
 }
 
+/// The entries of a Hash or a QuantHash as key and value, which `.fmt` renders
+/// one per line; `None` for any other value.
+// Cost: O(e), e = entries.
+pub(crate) fn associative_entries(target: &Value) -> Option<Vec<(Value, Value)>> {
+    Some(match target.view() {
+        ValueView::Hash(h) => h.iter().map(|(k, v)| (h.typed_key(k), v.clone())).collect(),
+        ValueView::Set(s, _) => s.iter().map(|k| (s.typed_key(k), Value::TRUE)).collect(),
+        ValueView::Bag(b, _) => b
+            .iter()
+            .map(|(k, v)| (b.typed_key(k), Value::from_bigint(v.clone())))
+            .collect(),
+        ValueView::Mix(m, _) => m
+            .iter()
+            .map(|(k, v)| (m.typed_key(k), v.to_value()))
+            .collect(),
+        _ => return None,
+    })
+}
+
 /// Format one item of a `List.fmt` (see [`list_item_pair_split`]).
 // Cost: O(f + n), f = chars of the format, n = chars of the rendered value.
 pub(crate) fn fmt_list_item(fmt: &str, item: &Value) -> Result<String, RuntimeError> {
@@ -198,71 +217,34 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
         )))
     };
     match target.view() {
-        ValueView::Hash(items) => {
-            if has_directives && items.iter().any(|(_, v)| fmt_value_needs_coercion(v)) {
-                return None;
-            }
-            join(
-                items
-                    .iter()
-                    .map(|(k, v)| {
-                        runtime::format_sprintf_args(&fmt, &[Value::str(k.to_string()), v.clone()])
-                    })
-                    .collect(),
-                "\n",
-            )
-        }
-        ValueView::Bag(items, _) => {
+        _ if let Some(entries) = associative_entries(target) => {
             if has_directives
-                && items
+                && entries
                     .iter()
-                    .any(|(k, _)| fmt_value_needs_coercion(&items.typed_key(k)))
+                    .any(|(k, v)| fmt_value_needs_coercion(k) || fmt_value_needs_coercion(v))
             {
                 return None;
             }
-            join(
-                items
-                    .iter()
-                    .map(|(k, v)| {
-                        runtime::format_sprintf_args(
-                            &fmt,
-                            &[items.typed_key(k), Value::from_bigint(v.clone())],
-                        )
-                    })
-                    .collect(),
-                "\n",
-            )
-        }
-        ValueView::Set(items, _) => {
-            if has_directives
-                && items
-                    .iter()
-                    .any(|k| fmt_value_needs_coercion(&items.typed_key(k)))
+            // One directive is for the key alone; else each entry is a Pair,
+            // and `Pair.fmt` counts its directives.
+            if runtime::sprintf_directive_count(&fmt) == 1 {
+                return join(
+                    entries
+                        .into_iter()
+                        .map(|(k, _)| runtime::format_sprintf_args(&fmt, &[k]))
+                        .collect(),
+                    "\n",
+                );
+            }
+            if !entries.is_empty()
+                && let Err(e) = runtime::sprintf::validate_sprintf_directives(&fmt, 2)
             {
-                return None;
+                return Some(Err(e));
             }
             join(
-                items
-                    .iter()
-                    .map(|k| runtime::format_sprintf_args(&fmt, &[items.typed_key(k), Value::TRUE]))
-                    .collect(),
-                "\n",
-            )
-        }
-        ValueView::Mix(items, _) => {
-            if has_directives
-                && items
-                    .iter()
-                    .any(|(k, _)| fmt_value_needs_coercion(&items.typed_key(k)))
-            {
-                return None;
-            }
-            join(
-                items
-                    .iter()
-                    .map(|(k, v)| {
-                        runtime::format_sprintf_args(&fmt, &[items.typed_key(k), v.to_value()])
-                    })
+                entries
+                    .into_iter()
+                    .map(|(k, v)| runtime::format_sprintf_args(&fmt, &[k, v]))
                     .collect(),
                 "\n",
             )
@@ -342,11 +324,9 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
 // Cost: O(n), n = chars of the rendering.
 fn fmt_default(target: &Value) -> Option<Result<Value, RuntimeError>> {
     let rendered = match target.view() {
-        ValueView::Hash(items) => items
-            .iter()
-            .map(|(k, v)| {
-                runtime::format_sprintf_args("%s\t%s", &[Value::str(k.to_string()), v.clone()])
-            })
+        _ if let Some(entries) = associative_entries(target) => entries
+            .into_iter()
+            .map(|entry| runtime::format_sprintf_args("%s\t%s", &[entry.0, entry.1]))
             .collect::<Vec<_>>()
             .join("\n"),
         ValueView::Pair(..) | ValueView::ValuePair(..) => fmt_default_item(target),

@@ -1248,12 +1248,9 @@ impl Interpreter {
                             .is_some_and(|weight| weight.is_finite() && *weight == 1.0)
                     })
             }
-            // Mix ~~ Set: all mix elements must have unit weights and exist in the set.
+            // Mix ~~ Set: the Mix's keys, whatever their weights.
             (ValueView::Mix(mix, _), ValueView::Set(set, _)) => {
-                mix.len() == set.len()
-                    && mix.iter().all(|(key, weight)| {
-                        weight.is_finite() && *weight == 1.0 && set.contains(key)
-                    })
+                mix.len() == set.len() && mix.iter().all(|(key, _)| set.contains(key))
             }
             // X ~~ Set: coerce LHS to a Set (using its elements) and compare
             (_, ValueView::Set(rhs_set, _))

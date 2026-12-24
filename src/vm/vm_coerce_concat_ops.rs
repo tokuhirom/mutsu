@@ -51,7 +51,8 @@ impl Interpreter {
     }
 
     /// The Array `depth` entries below the stack top becomes the List of its
-    /// elements' containers (`OpCode::ArrayElementCells`).
+    /// elements' containers, and a Pair there a List of that one pair
+    /// (`OpCode::ArrayElementCells`).
     // Cost: O(e), e = elements.
     pub(super) fn exec_array_element_cells_op(&mut self, depth: usize) {
         let at = self.stack.len() - 1 - depth;
@@ -62,6 +63,10 @@ impl Interpreter {
                 .unwrap_or(operand);
         if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
+        } else if operand.is_any_pair_value() {
+            // In a list a slipped pair is an element with the key it has; only
+            // an argument list makes a named argument of it.
+            self.stack[at] = Value::array(vec![operand]);
         }
     }
 

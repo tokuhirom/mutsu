@@ -43,6 +43,11 @@ pub(crate) fn embedded_container_type_name(target: &Value) -> Option<String> {
             declared_type: items.declared_type.clone(),
         },
         ValueView::Hash(items) => Interpreter::hashdata_type_info(&items)?,
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            return Some(crate::value::quanthash_render::quanthash_type_name(target)?)
+                .filter(|name| name.contains('['))
+                .map(String::from);
+        }
         _ => return None,
     };
     match info.declared_type.clone() {

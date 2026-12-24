@@ -204,7 +204,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
             for k in &keys {
                 k.hash(&mut hasher);
             }
-            format!("Set|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         ValueView::Bag(bag, _) => {
             let mut pairs: Vec<(&String, &num_bigint::BigInt)> = bag.iter().collect();
@@ -215,7 +215,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 k.hash(&mut hasher);
                 v.hash(&mut hasher);
             }
-            format!("Bag|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         ValueView::Mix(mix, _) => {
             let mut pairs: Vec<(&String, &crate::value::MixWeight)> = mix.iter().collect();
@@ -226,7 +226,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 k.hash(&mut hasher);
                 v.to_f64().to_bits().hash(&mut hasher);
             }
-            format!("Mix|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         // A Capture is a value type whose identity is its parts': the positionals
         // as `(WHICH)` concatenated, then the named arguments sorted by key as
@@ -505,4 +505,10 @@ fn package_which_text(name: Symbol) -> Value {
     ));
     PACKAGE_WHICH_TEXT.with(|memo| memo.borrow_mut().insert(name, text.clone()));
     text
+}
+
+/// The type name in a QuantHash's identity, `Set[Int]` for a parameterized one.
+// Cost: O(n), n = chars of the name.
+fn quanthash_type(target: &Value) -> std::borrow::Cow<'static, str> {
+    crate::value::quanthash_render::quanthash_type_name(target).unwrap_or_default()
 }

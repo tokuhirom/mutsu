@@ -94,10 +94,6 @@ both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and
 both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
 #23510	S02-types/arrays-more	an array declared with a type, in each spelling, takes only values of it
 both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X::Item that names it
-#23503	S02-types/bag	Bag.Mix and Bag.Set and back
-#23503	S02-types/bag	a Bag is a Set with counts: .Set forgets them
-#23503	S02-types/bag	a Set and a Bag give a Bag; two Sets under (+) give a Bag
-#23503	S02-types/bag	pairs are element => count; a Bag of pairs sums them
 #23522	S02-types/blocks	a bare block that wants an argument cannot be run where it stands
 #23522	S02-types/blocks	code that takes nothing refuses an argument, and a block a named one
 #23518	S02-types/bool	Bool is an enum: keys, values, coercion from Int
@@ -111,7 +107,6 @@ both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X
 #23515	S02-types/instant	Instants order as their times do
 #23515	S02-types/instant	a Duration is a Real that does arithmetic
 #23515	S02-types/instant	an Instant is made from POSIX time and gives it back
-#23503	S02-types/iterators	the iterator of a Set, Bag or Mix gives a pair for each element with its weight
 #23527	S02-types/list	a lazy list is lazy, and its prefix is the eager one's
 #23527	S02-types/list	setting elems by a slice and by a whatever
 #23527	S02-types/list	xx repeats the list
@@ -165,8 +160,6 @@ both	S02-types/list-cases	a negative number in a variable as a subscript
 #23521	S02-types/lists-more	the number of elements of a list without an end is a Failure
 #23521	S02-types/lists-more	the of of Hash and of a new Hash is Mu
 #23521	S02-types/lists-more	two lists of the same things are not the same list
-#23503	S02-types/mix	a Mix of plain elements counts them as a Bag does
-#23503	S02-types/mix	a Mix with whole positive weights is that Bag
 both	S02-types/more-types	* takes any value and forgets it
 both	S02-types/more-types	-« Set and Set».method go to each element
 both	S02-types/more-types	Set »+» Int is the Set of the results, so are the other operators
@@ -177,18 +170,7 @@ both	S02-types/more-types	a native num can be given Nil: it is a number all the 
 both	S02-types/more-types	a variable can be declared with any type that the synopses name, and is of that type
 both	S02-types/more-types	and the number types among them take a number
 both	S02-types/more-types	for an optional one it stands for nothing: the type or the default comes in
-#23503	S02-types/more-types	two Sets have no order, so » « between them is refused
-#23503	S02-types/mutable-sets	a hyper step gives the old values and steps the original
-#23503	S02-types/mutable-sets	a negative value: a SetHash keeps the element, a BagHash drops it, a MixHash weighs it
-#23503	S02-types/mutable-sets	a value set through values, pairs or kv is set
-#23503	S02-types/mutable-sets	grab without a number gives one element and takes it out
-#23503	S02-types/mutable-sets	grab(n) gives min(n, total) elements and takes just those out
-#23503	S02-types/mutable-sets	grabpairs without a number gives one pair
-#23503	S02-types/mutable-sets	set to zero and back through the same view, every element stays
-#23503	S02-types/mutable-sets	set to zero through values, pairs or kv, every element goes
-#23503	S02-types/mutable-sets	stepped down through values, pairs or kv, each count is one less, and at none the element goes
-#23503	S02-types/mutable-sets	text that is not a number is refused as a count, however it is put
-#23503	S02-types/mutable-sets	the steps on a missing key of a variable that holds nothing yet
+#23589	S02-types/more-types	two Sets have no order, so » « between them is refused
 both	S02-types/native	negation wraps around
 #23510	S02-types/native	the coercion methods take numeric strings
 #23510	S02-types/native-int	a value that needs more than the 64 bits there are cannot be stored
@@ -196,12 +178,6 @@ both	S02-types/native	negation wraps around
 #23510	S02-types/native-num	a power too small for a num fails with an underflow
 #23510	S02-types/native-num	no Int in an infinity or NaN: X::Numeric::CannotConvert
 #23520	S02-types/number-cases	a literal that a typed variable refuses: the value and the type are told
-#23503	S02-types/quanthash	a hash of BagHash or of MixHash knows the type of its values
-#23503	S02-types/quanthash	an empty one is of the type it was made from
-#23503	S02-types/quanthash-cases	.hash and .Hash: a Hash with the same keys and weights, each key as it is
-#23503	S02-types/quanthash-cases	a Set takes a weight for what it is as a Bool
-#23503	S02-types/quanthash-cases	a set, a bag or a mix ~~ another one
-#23503	S02-types/quanthash-cases	pairs and hashes by the method: the value is the weight
 #23527	S02-types/quanthash-cases-2	an Int hash does not take the hash of a set with a Str key
 #23527	S02-types/quanthash-cases-2	any of the six to any of the six
 #23527	S02-types/quanthash-cases-2	how many: below zero, fractions, NaN and the empty one
@@ -218,11 +194,6 @@ both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 #23507	S02-types/range-more	adding, taking away, scaling and dividing move both ends and keep what is excluded
 #23507	S02-types/range-more	min and max with :k, :kv and :p give the place too
 #23507	S02-types/range-more	min and max with an adverb switched off are min and max
-#23503	S02-types/set	Set.SetHash.Set and Set.Bag.Set and Set.Mix.Set give the Set back
-#23503	S02-types/set-making	a class that does Baggy works like one
-#23503	S02-types/set-making	from any of the six to any other: the same keys
-#23503	S02-types/set-views	a Bag or Mix matches a Set of the same keys, whatever the counts
-#23503	S02-types/set-views	fmt writes each key, or key and value, and joins them
 #23510	S02-types/shaped	a native shaped array starts at zero and wraps like its type
 #23510	S02-types/shaped	assigning a list of rows fills a 2-D array
 #23501	S02-types/six-e	a range is true when it has an element
@@ -424,17 +395,8 @@ both	S03-operators/programs	a superscript exponent goes before ** on its right
 #23527	S03-operators/repeat	a list xx n repeats the list as n items; flat gives elems * n
 #23527	S03-operators/repeat	v xx * goes on for ever
 #23516	S03-operators/same-or-not	two names are =:= when one is bound to the other, whatever they hold
-#23503	S03-operators/sets	a Bag and a Set together work as Bags
-#23503	S03-operators/sets-refused	a Failure on either side of a set operator is thrown
-#23503	S03-operators/sets-typed	Z with a set operator works on the first of each, then the second
 both	S03-operators/sets-typed	a Bag is properly under another if it is under it, and not equal
-#23503	S03-operators/sets-typed	a key is an element of any kind of operand if it has a weight
-#23503	S03-operators/sets-typed	an element of a range is one of the values it steps through
 both	S03-operators/sets-typed	equal, under and over, of operands of any kinds, by the weight of every key
-#23503	S03-operators/sets-typed	one operand of any kind: itself, as a Set, Bag or Mix
-#23503	S03-operators/sets-typed	the operators written between their operands
-#23503	S03-operators/sets-typed	three operands in any order
-#23503	S03-operators/sets-typed	two operands of any kinds: the weights and the type of the result
 #23505	S03-operators/true-or-false	&&=, ||=, //= and ^^= keep the variable or take the other side
 #23505	S03-operators/true-or-false	the long names of andthen, orelse and notandthen do the same to the sides of a list
 #23507	S03-sequence/basic	...^ leaves the end out when it is reached

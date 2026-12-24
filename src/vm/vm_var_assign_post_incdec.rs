@@ -3,6 +3,16 @@ use crate::opcode::compound_store_sites::CompoundStore;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
+/// Whether a type name is one of the QuantHashes, parameterized or not.
+// Cost: O(length of the name).
+fn is_quanthash_name(name: &str) -> bool {
+    let base = name.split('[').next().unwrap_or(name);
+    matches!(
+        base,
+        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+    )
+}
+
 impl Interpreter {
     /// Apply a fused compound-assignment base operator to `left OP right` by
     /// reusing the exact `exec_*_op` the plain `Binary` path runs (so operator
@@ -282,6 +292,7 @@ impl Interpreter {
                     | "MixHash"
                     | "Seq"
             )
+            && !(constraint.contains('[') && is_quanthash_name(constraint))
             && !self.is_container_subclass(constraint)
             && !new_val.is_nil()
             && !self.declared_type_accepts(constraint, new_val)?

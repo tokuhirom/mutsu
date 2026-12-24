@@ -129,7 +129,11 @@ impl Interpreter {
         // value as is (`coerce_container_cell_store`'s two early answers), so
         // it is written through the slot's own handle: the handle clone and
         // its release cost more than the store (#7573).
+        // A cell with a side edge may stand for something else, whose store
+        // `coerce_container_cell_store` runs: a weight of a QuantHash
+        // (`my $r := $bag-hash.pairs[0].value`).
         if arc.readonly_kind().is_none()
+            && !arc.may_have_side_edges()
             && crate::value::lookup_cell_constraint_unless_trivial(&arc).is_none()
         {
             let v = self.stack.pop().unwrap_or(Value::NIL);

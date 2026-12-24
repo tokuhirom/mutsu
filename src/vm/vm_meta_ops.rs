@@ -163,46 +163,11 @@ impl Interpreter {
                                 results.push(Value::value_pair(k, it.next().unwrap_or(Value::NIL)));
                             }
                         } else {
-                            // Check for 3-way zip reduction case ([Z+] a, b, c)
-                            // where left has exactly 2 elements and the second
-                            // is a list.
-                            let left_list = if is_unbounded_operand(&left) {
-                                Vec::new()
-                            } else {
-                                crate::vm::vm_zip_rows::zip_operand_list(&left)
-                            };
-                            let nested_left = if left_list.len() == 2 {
-                                match left_list[1].view() {
-                                    ValueView::Array(..)
-                                    | ValueView::Seq(_)
-                                    | ValueView::Slip(_) => Some((
-                                        left_list[0].clone(),
-                                        runtime::value_to_list(&left_list[1]),
-                                    )),
-                                    _ => None,
-                                }
-                            } else {
-                                None
-                            };
-                            for (i, row) in rows.into_iter().enumerate() {
+                            for row in rows {
                                 let mut it = row.into_iter();
                                 let l = it.next().unwrap_or(Value::NIL);
                                 let r = it.next().unwrap_or(Value::NIL);
-                                if let Some((ref first, ref extra)) = nested_left {
-                                    let mut v =
-                                        self.eval_infix_shape(op_shape.as_ref(), first, &r)?;
-                                    if let Some(extra_i) = extra.get(i) {
-                                        v =
-                                            self.eval_infix_shape(op_shape.as_ref(), &v, extra_i)?;
-                                    }
-                                    results.push(v);
-                                } else {
-                                    results.push(self.eval_infix_shape(
-                                        op_shape.as_ref(),
-                                        &l,
-                                        &r,
-                                    )?);
-                                }
+                                results.push(self.eval_infix_shape(op_shape.as_ref(), &l, &r)?);
                             }
                         }
                         // `Z` is a Seq (so `.^name` is Seq, `.raku` shows `.Seq`).

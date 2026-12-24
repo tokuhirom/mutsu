@@ -685,6 +685,9 @@ impl Interpreter {
         };
         let op = args[0].to_string_value();
         let routine = format!("prefix:<{}>", op);
+        if let Some(result) = self.hyper_prefix_quanthash(&op, &routine, &args[1])? {
+            return Ok(result);
+        }
         fn apply_hyper_prefix(
             interp: &mut Interpreter,
             routine: &str,
