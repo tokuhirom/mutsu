@@ -1118,6 +1118,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
 mod expr;
