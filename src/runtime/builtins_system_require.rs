@@ -890,7 +890,10 @@ impl Interpreter {
         let module_value =
             module_value.ok_or_else(|| RuntimeError::new("require expects a module"))?;
         let module_string = match module_value.view() {
-            ValueView::Package(name) => name.resolve(),
+            // A type of a module loaded before is stored under its own name.
+            ValueView::Package(name) => {
+                crate::value::user_facing_type_name(name.as_str()).into_owned()
+            }
             ValueView::Str(name) => name.to_string(),
             ValueView::Instance { .. } => missing_symbol_name_from_failure(&module_value)
                 .unwrap_or_else(|| module_value.to_string_value()),

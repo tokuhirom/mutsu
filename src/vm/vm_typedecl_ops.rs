@@ -241,6 +241,7 @@ impl Interpreter {
             repr,
             is_native,
             is_grammar,
+            implicit_grammar_parent,
             in_nested_scope: _,
             export_tags,
             declarator,
@@ -516,7 +517,13 @@ impl Interpreter {
                         .iter()
                         .find(|(key, _)| key == p)
                         .map(|(_, args)| args.as_slice());
-                    (self.lexical_env_remap_name(p), pre_args)
+                    let core_default = *implicit_grammar_parent && p == "Grammar";
+                    let mapped = if core_default {
+                        p.clone()
+                    } else {
+                        self.lexical_env_remap_name(p)
+                    };
+                    (mapped, pre_args)
                 })
                 // Qualify a bare parent that names a sibling class in the current
                 // package but collides with a built-in namespace (`class X::Decode

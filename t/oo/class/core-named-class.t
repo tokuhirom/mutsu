@@ -4,7 +4,7 @@ use lib 't/lib';
 # A class or role declared under a core type's name is a type of its own: the
 # values of the core type are none of its instances (#23539).
 
-plan 44;
+plan 47;
 
 {
     class Range { method elems { 99 }; method who { 'mine' } }
@@ -84,4 +84,13 @@ class Doer does Numeric { }
 {
     use CoreNamed::Far;
     is far(), 'mine', 'a module that uses such a module';
+}
+{
+    my sub names(\type) { type.^mro.map(*.^name).join(' ') }
+    grammar Grammar { method mine { 'mine' } }
+    grammar OfCore { token TOP { \d+ } }
+    grammar OfOurs is Grammar { token TOP { \d+ } }
+    is names(OfCore), 'OfCore Grammar Match Capture Cool Any Mu', 'a grammar inherits the core Grammar by default';
+    ok OfCore.parse('12'), '... and parses';
+    is names(OfOurs) ~ ' ' ~ OfOurs.mine, 'OfOurs Grammar Grammar Match Capture Cool Any Mu mine', '... and the program\'s when it says so';
 }
