@@ -1259,7 +1259,15 @@ impl RegexParser<'_> {
             // A trailing or interior empty branch (`/ a | /`, `/ | /`) is a null
             // regex. A single leading empty branch is allowed for alignment
             // (`/ | a /`, `/ || a /`).
-            if let Some(err) = null_regex_if_empty_branch(&top_alts, true) {
+            // A `|` branch that opens with `&&` (`/ a |&& b /`) has an empty
+            // first conjunct, which only `||` lets it leave out.
+            let empty_conjunct = !is_sequential
+                && top_alts
+                    .iter()
+                    .any(|alt| alt.trim_start().starts_with("&&"));
+            if let Some(err) = null_regex_if_empty_branch(&top_alts, true)
+                .or_else(|| empty_conjunct.then(make_null_regex_error))
+            {
                 PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(err));
                 return None;
             }
