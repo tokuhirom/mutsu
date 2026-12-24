@@ -70,7 +70,7 @@ pub(super) fn view_node(
 /// constraint beside it; rakudo's tree has a parameter whose type is named
 /// `True`. `None` for any other literal parameter.
 // Cost: O(n), n = size of the parameter.
-pub(super) fn constrained_bool(pd: &ParamDef) -> Option<ParamDef> {
+fn constrained_bool(pd: &ParamDef) -> Option<ParamDef> {
     let literal = pd.literal_value.as_ref()?;
     let crate::ast::LitView::Bool(value) = literal.view() else {
         return None;
@@ -109,6 +109,9 @@ pub(super) fn named_value_view(
     pd: &ParamDef,
     type_setting: bool,
 ) -> Option<Result<RakuAstNode, ParseFailure>> {
+    if let Some(named) = constrained_bool(pd) {
+        return Some(super::view::parameter(names, &named, type_setting));
+    }
     if let Some(name) = pd.bool_literal_name() {
         let named = ParamDef {
             type_constraint: Some(name.to_string()),

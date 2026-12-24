@@ -200,6 +200,20 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     lower_contents(names, node)
 }
 
+/// `q:v//`: the empty string under the `val` processor alone.
+// Cost: O(1).
+pub fn empty_val_quote() -> RakuAstNode {
+    let mut node = super::view::quoted_string(Item::str(String::new()));
+    node.fields.insert(
+        0,
+        RakuAstField {
+            name: Some("processors"),
+            value: RakuAstFieldValue::List(vec![Item::str("val".to_string())]),
+        },
+    );
+    node
+}
+
 // Cost: O(n), n = segments and their expression sizes.
 fn lower_contents(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let segments = list_field(node, "segments")?;

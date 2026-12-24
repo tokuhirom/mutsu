@@ -5,8 +5,8 @@
 
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::view::{
-    empty_val_quote, leaf_field, name_from_identifier, node_field, quoted_string,
-    regex_declaration_with_body, regex_node, signature, simple_type_node, unsupported, word_quote,
+    leaf_field, name_from_identifier, node_field, quoted_string, regex_declaration_with_body,
+    regex_node, signature, simple_type_node, unsupported, word_quote,
 };
 use crate::rakuast::{Item, RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::regex_tree::RegexTree;
@@ -94,7 +94,7 @@ fn view_value(names: &NameScope, v: &Value) -> Result<RakuAstNode, ParseFailure>
             class: RakuAstClass::VersionLiteral,
             fields: vec![leaf_field(None, Item::from_value(v))],
         }),
-        ValueView::Mixin(..) if is_empty_allomorph(v) => Ok(empty_val_quote()),
+        ValueView::Mixin(..) if is_empty_allomorph(v) => Ok(crate::rakuast::empty_val_quote()),
         ValueView::Mixin(..) => match allomorph_word(v) {
             Some(word) => Ok(word_quote(word)),
             None => Err(unsupported("mixin literal")),
