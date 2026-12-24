@@ -158,9 +158,10 @@ impl Interpreter {
                 let caller = unsafe { &*(frame.caller_code as *const CompiledCode) };
                 if let Some(i) = caller.locals.iter().position(|name| name == env_key)
                     && let Some(value) = region.get(i)
-                    && !dormant(caller, i, value)
+                    // The caller has not reached this declaration.
+                    && !value.is_nil()
                 {
-                    return Some(from_slot(value));
+                    return Some(value.clone());
                 }
             }
             if let Some(value) = frame.saved_env.get_sym_in_frame(sym) {

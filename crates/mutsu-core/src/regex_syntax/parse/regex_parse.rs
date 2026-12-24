@@ -440,10 +440,15 @@ pub fn validate_regex_structurally(pattern: &str) -> Result<(), RuntimeError> {
 pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), RuntimeError> {
     // The flat scans read a comment as pattern text, and a declaration is
     // where comments are written.
-    if !pattern.contains('#') {
+    let without_dropped;
+    let pattern = if pattern.contains('#') {
+        without_dropped = drop_quantifiers_after_opener_comments(pattern);
+        &without_dropped
+    } else {
         crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
         crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
-    }
+        pattern
+    };
     if !has_sym || !pattern.contains("sym") {
         return validate_regex_parse(pattern);
     }
@@ -458,6 +463,52 @@ pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), Ru
         }
     }
     validate_regex_parse(&named)
+}
+
+/// `pattern` without the quantifiers rakudo drops: one that follows a bracketed
+/// comment right after a branch opener (`|| #|{x}? 'b'`) quantifies nothing and
+/// is no error (`RegexTreeParser::parse_sequence` drops it too).
+// Cost: O(n * c), n = pattern length, c = comments of the pattern.
+fn drop_quantifiers_after_opener_comments(pattern: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut after_opener = false;
+    let mut i = 0;
+    while let Some(&ch) = chars.get(i) {
+        let start = i;
+        if ch == '\\' {
+            i = (i + 2).min(chars.len());
+            after_opener = false;
+        } else if let Some(end) = regex_comment_end(&chars, i) {
+            i = end;
+            let bracketed = matches!(chars.get(start + 1), Some('`' | '|' | '='))
+                && chars.get(start + 2).is_some_and(|&open| {
+                    crate::source_comments::matching_bracket(open) == chars.get(end - 1).copied()
+                });
+            let mark = (end..chars.len()).find(|&at| !chars[at].is_whitespace());
+            if let Some(mark) =
+                mark.filter(|&at| after_opener && bracketed && matches!(chars[at], '*' | '+' | '?'))
+            {
+                out.extend(&chars[start..end]);
+                i = mark + 1;
+                if chars.get(i) == Some(&'?') {
+                    i += 1;
+                }
+                continue;
+            }
+        } else {
+            i += 1;
+            if matches!(ch, '\'' | '"') {
+                while chars.get(i).is_some_and(|c| *c != ch) {
+                    i += if chars[i] == '\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(chars.len());
+            }
+            after_opener = matches!(ch, '|' | '[' | '(') || (after_opener && ch.is_whitespace());
+        }
+        out.extend(&chars[start..i]);
+    }
+    out
 }
 
 fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {

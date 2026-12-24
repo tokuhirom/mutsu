@@ -1410,7 +1410,11 @@ impl Compiler {
                     // initializer is assigned to it, so a closure made in
                     // between, or a name bound to it, sees the new value. A
                     // declaration with a type or a trait still makes its own.
-                    let ordinary = !declares_term
+                    // The parameters of an inlined block (`for @a -> ($x, $y)`)
+                    // are declared here too, with a value but no initializer:
+                    // they are variables of that block.
+                    let ordinary = (has_init || is_default_init)
+                        && !declares_term
                         && !binds_term
                         && !marks.begin_static
                         && !*is_dynamic

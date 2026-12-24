@@ -38,6 +38,8 @@ impl Compiler {
     /// here; any other one still runs where it is written.
     // Cost: O(n), n = size of `stmts`.
     pub(super) fn publish_nested_constants(&mut self, stmts: &[Stmt]) {
+        // A type of the unit's own by that name is what the unit reads.
+        let types = super::body_scans::declared_type_names(stmts);
         for decl in super::body_scans::nested_constants(stmts) {
             let Stmt::VarDecl {
                 name,
@@ -51,6 +53,7 @@ impl Compiler {
             };
             // A name the setting has too is the setting's outside the body.
             if name.starts_with(['@', '%', '&'])
+                || types.contains(name.as_str())
                 || crate::ast::core_named_type::is_core_type_name(name)
                 || mutsu_syntax::rakuast::frontend::is_setting_term(name)
                 || matches!(name.as_str(), "X" | "CX" | "Metamodel" | "Rakudo")

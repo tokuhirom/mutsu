@@ -631,6 +631,21 @@ pub(super) fn nested_constants(stmts: &[Stmt]) -> Vec<&Stmt> {
     scan.out
 }
 
+/// The types declared at the top level of `stmts`.
+// Cost: O(n), n = statements of the list.
+pub(super) fn declared_type_names(stmts: &[Stmt]) -> std::collections::HashSet<String> {
+    stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::SubsetDecl { name, .. }
+            | Stmt::EnumDecl { name, .. } => Some(name.resolve()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Collects `constant Name = Type` aliases anywhere in the unit.
 #[derive(Default)]
 struct TypeAliasScan {
