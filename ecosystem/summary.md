@@ -8,9 +8,9 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 | metric | value |
 |---|---|
 | **dist parity** (published headline) | **100.0%** (1367/1367) |
-| file parity | 100.0% (5371/5371) |
+| file parity | 100.0% (5372/5372) |
 | assertion parity | 100.0% |
-| accepted divergences (out of the KPI, ADR-0130) | 15 file(s) |
+| accepted divergences (out of the KPI, ADR-0130) | 14 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
@@ -1206,7 +1206,7 @@ _None._
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 47/47 |
+| `ParaSeq` | 0.2.7 | green | 48/48 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | skipped | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
