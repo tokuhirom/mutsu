@@ -5,6 +5,17 @@
 //! asked about, or deleted. A list inside the list stays a level of its own.
 use super::*;
 
+/// The number of elements of the Array `target`, read while no other thread
+/// restructures it; `None` when it is no Array.
+// Cost: O(1).
+pub(super) fn array_len(target: &Value) -> Option<usize> {
+    let ValueView::Array(elements, ..) = target.view() else {
+        return None;
+    };
+    let _read = crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+    Some(elements.len())
+}
+
 impl Interpreter {
     /// `index` with each `*-1` run, and each `*`, endless range and lazy list
     /// counted out, for the elements of the Array `target`. A lazy list stops
@@ -16,10 +27,20 @@ impl Interpreter {
         index: Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
+        // The common index, which needs nothing from the array.
+        if matches!(index.view(), ValueView::Int(_)) {
+            return Ok(index);
+        }
         let ValueView::Array(elements, ..) = target.view() else {
             return Ok(index);
         };
-        let len = elements.len();
+        // Another thread may be restructuring a shared array (ADR-0068 §20):
+        // each read holds the node's stripe, and no user code runs under it.
+        let guard =
+            || crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+        let Some(len) = array_len(target) else {
+            return Ok(index);
+        };
         if let Some(indices) = crate::runtime::utils::expand_unbounded_range_dim(&index, len) {
             return Ok(Value::array(indices));
         }
@@ -27,6 +48,7 @@ impl Interpreter {
             ValueView::Sub(code) => self.call_subscript_code_checked(&code, len as i64),
             ValueView::LazyList(list) if list.is_lazy_now() => {
                 let mut there = self.force_lazy_list_vm_n(&list, len)?;
+                let _read = guard();
                 let missing = there.iter().position(|item| {
                     usize::try_from(crate::runtime::to_int(item))
                         .map_or(true, |i| i >= len || elements.hole_at(i))

@@ -147,7 +147,19 @@ impl Compiler {
         let Some((callers, scope)) = split_caller_stash(stash) else {
             return false;
         };
-        if let Some(lexical) = self.block_caller_stash(stash) {
+        let binds = matches!(value, Expr::IndexBindValue(_));
+        let in_block = callers == 1 && self.in_immediate_block();
+        let lexical = match scope {
+            // A block's caller is the scope around it, and a bind names that
+            // scope's variable: `{ $CALLER::x := 5 }`.
+            "" if binds && in_block && literal_variable_key(index).is_some() => {
+                Some("OUTER::".to_string())
+            }
+            // The frame's own pad is the frame.
+            "MY::" if binds && !in_block => Some("CALLER::".repeat(callers)),
+            _ => self.block_caller_stash(stash),
+        };
+        if let Some(lexical) = lexical {
             self.compile_expr(&Expr::IndexAssign {
                 target: Box::new(Expr::PseudoStash(lexical)),
                 index: Box::new(index.clone()),
@@ -157,8 +169,6 @@ impl Compiler {
             });
             return true;
         }
-        let binds = matches!(value, Expr::IndexBindValue(_));
-        let in_block = callers == 1 && self.in_immediate_block();
         let refused_bind = binds && stash.starts_with("CALLERS::") && !in_block;
         if !refused_bind {
             let literal = matches!(index, Expr::Literal(_));

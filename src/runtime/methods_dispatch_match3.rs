@@ -4,7 +4,7 @@ use crate::value::types::is_stash_class_name;
 
 /// The methods `dispatch_method_by_name_3` answers from a late row of the
 /// receiver's MRO (ADR-11276 §9.139).
-const MATCH3_LATE_BY_MRO: [&str; 11] = [
+const MATCH3_LATE_BY_MRO: [&str; 12] = [
     "Numeric",
     "run",
     "Date",
@@ -15,6 +15,7 @@ const MATCH3_LATE_BY_MRO: [&str; 11] = [
     "values",
     "AT-KEY",
     "EXISTS-KEY",
+    "DELETE-KEY",
     "EXISTS-POS",
 ];
 

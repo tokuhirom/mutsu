@@ -1157,6 +1157,10 @@ impl Interpreter {
         let no_strict = Self::env_is_no_strict(&restored_env);
         for (k, v) in closed.writes.iter() {
             let (k, v) = (*k, v.clone());
+            // `use strict` / `no strict` hold to the end of the block.
+            if Self::is_strict_pragma_mark(k) {
+                continue;
+            }
             let in_saved = restored_env.contains_key_sym(k);
             if !in_saved {
                 fresh_keys.push(k);

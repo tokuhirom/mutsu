@@ -879,6 +879,22 @@ impl Compiler {
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
+            && let Some(Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            }) = super::container_choice::xor_as_conditional(call.callable)
+        {
+            // `($x ^^ $y) = rhs`: the one true operand is assigned.
+            self.compile_expr(&Expr::Ternary {
+                cond,
+                then_expr: Box::new(Self::ternary_branch_assign(&then_expr, call.value)),
+                else_expr: Box::new(Self::ternary_branch_assign(&else_expr, call.value)),
+            });
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
             && let Expr::Ternary {
                 cond,
                 then_expr,
@@ -911,7 +927,9 @@ impl Compiler {
                 op,
                 crate::token_kind::TokenKind::SlashSlash
                     | crate::token_kind::TokenKind::OrOr
+                    | crate::token_kind::TokenKind::OrWord
                     | crate::token_kind::TokenKind::AndAnd
+                    | crate::token_kind::TokenKind::AndWord
             )
         {
             // `A // B = v` (`//` binds tighter than `=`), `(A || B) = v`,
@@ -942,7 +960,9 @@ impl Compiler {
                     left_assign,
                     right_assign,
                 ),
-                crate::token_kind::TokenKind::OrOr => (tmp_var, left_assign, right_assign),
+                crate::token_kind::TokenKind::OrOr | crate::token_kind::TokenKind::OrWord => {
+                    (tmp_var, left_assign, right_assign)
+                }
                 _ => (tmp_var, right_assign, left_assign),
             };
             let desugared = Expr::desugar_block(vec![

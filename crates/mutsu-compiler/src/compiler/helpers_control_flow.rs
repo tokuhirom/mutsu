@@ -601,6 +601,15 @@ impl Compiler {
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
                 c.compile_phaser_branch(then_branch, PhaserBlockResult::Push);
+            } else if is_statement_modifier
+                && let [tail @ (Stmt::Expr(_) | Stmt::Assign { .. })] = then_branch
+            {
+                // No block, so no scope of its own (#23597).
+                match tail {
+                    Stmt::Expr(expr) if rw_branch => c.compile_return_rw_arg(expr),
+                    Stmt::Expr(expr) => c.with_stmt_root(|c| c.compile_expr(expr)),
+                    _ => c.compile_tail_stmt_value(tail),
+                }
             } else {
                 c.rw_tail_branch = rw_branch;
                 c.compile_stmts_value(then_branch);
@@ -868,7 +877,14 @@ impl Compiler {
             Self::loop_body_let_frame(stmts)
         };
         let Some(needs_value) = frame else {
-            self.in_scope_restored_body(|c| c.compile_body_with_implicit_try(stmts));
+            self.in_scope_restored_body(|c| {
+                // A `for` modifier's body is a block; its frame is parked here.
+                if is_statement_modifier && c.pending_scope_frame.is_none() {
+                    c.compile_modifier_body(stmts);
+                } else {
+                    c.compile_body_with_implicit_try(stmts);
+                }
+            });
             return;
         };
         let idx = self.code.emit(OpCode::LetBlock {
@@ -1144,6 +1160,39 @@ impl Compiler {
     pub(super) fn compile_body_with_implicit_try(&mut self, stmts: &[Stmt]) {
         self.with_succeed_barrier(stmts, |c| {
             c.compile_body_with_implicit_try_inner(stmts, false)
+        });
+    }
+
+    /// The body of a statement modifier (`EXPR if COND`, `EXPR while COND`) in
+    /// sink context. A modifier is no block, so a simple statement is compiled
+    /// in the enclosing scope and `OUTER::` from it is the enclosing scope's
+    /// `OUTER::` (#23597), as [`Self::compile_modifier_body_value`] does.
+    // Cost: as compiling the body.
+    pub(super) fn compile_modifier_body(&mut self, stmts: &[Stmt]) {
+        let simple = !Self::has_catch_or_control(stmts)
+            && stmts.iter().all(|stmt| {
+                matches!(
+                    stmt,
+                    Stmt::SetLine(..)
+                        | Stmt::Expr(_)
+                        | Stmt::Assign { .. }
+                        | Stmt::Say(_)
+                        | Stmt::Put(_)
+                        | Stmt::Print(_)
+                        | Stmt::Note(_)
+                )
+            });
+        if !simple {
+            self.compile_body_with_implicit_try(stmts);
+            return;
+        }
+        self.with_succeed_barrier(stmts, |c| {
+            for stmt in stmts {
+                c.compile_stmt(stmt);
+                if Self::stmt_nets_a_stack_value(stmt) {
+                    c.code.emit(OpCode::Pop);
+                }
+            }
         });
     }
 

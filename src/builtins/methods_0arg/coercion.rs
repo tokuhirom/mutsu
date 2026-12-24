@@ -326,11 +326,12 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::RangeExclStart(start, end)
         | ValueView::RangeExclBoth(start, end) => {
             let mut named = ValueMap::default();
-            let infinite = crate::builtins::methods_0arg::is_infinite_range(target);
-            let bound = |b: i64| match b {
-                i64::MIN => Value::num(f64::NEG_INFINITY),
+            // `1..Inf` holds its open end as the largest (or smallest) integer.
+            let infinite = super::is_infinite_range(target);
+            let bound = |n: i64| match n {
                 i64::MAX => Value::num(f64::INFINITY),
-                b => Value::int(b),
+                i64::MIN => Value::num(f64::NEG_INFINITY),
+                n => Value::int(n),
             };
             named.insert("min".to_string(), bound(start));
             named.insert("max".to_string(), bound(end));
@@ -359,22 +360,17 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             excl_end,
         } => {
             let mut named = ValueMap::default();
-            let bound = |b: &Value, open: f64| match b.view() {
-                ValueView::Whatever | ValueView::HyperWhatever => Value::num(open),
-                _ => b.clone(),
-            };
-            named.insert("min".to_string(), bound(start, f64::NEG_INFINITY));
-            named.insert("max".to_string(), bound(end, f64::INFINITY));
-            if let Some(Ok(infinite)) =
-                crate::builtins::method_table::collections::range::infinite(target, &[])
-            {
-                named.insert("infinite".to_string(), infinite);
-            }
+            named.insert("min".to_string(), (**start).clone());
+            named.insert("max".to_string(), (**end).clone());
             named.insert("excludes-min".to_string(), Value::truth(excl_start));
             named.insert("excludes-max".to_string(), Value::truth(excl_end));
             let is_int = matches!(start.view(), ValueView::Int(_) | ValueView::BigInt(_))
                 && matches!(end.view(), ValueView::Int(_) | ValueView::BigInt(_));
             named.insert("is-int".to_string(), Value::truth(is_int));
+            named.insert(
+                "infinite".to_string(),
+                Value::truth(super::is_infinite_range(target)),
+            );
             Ok(Value::capture(vec![], named))
         }
         // Duration / Instant expose their seconds as a `tai` named (a Rat),

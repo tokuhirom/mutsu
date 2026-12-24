@@ -210,7 +210,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let rest = keyword("grammar", input).ok_or_else(|| PError::expected("grammar declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
     // Consume optional type adverbs (`:ver<...>`, etc.) on the grammar name
