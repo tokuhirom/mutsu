@@ -72,20 +72,21 @@ impl Interpreter {
         let count = width.as_int().map_or(1, |n| n.max(0) as usize);
         let (rest, values) = if stays_lazy(&list) {
             let skipped = Value::int(offset as i64);
-            let mut from = self.call_method_with_values(list, "skip", vec![skipped])?;
+            let mut from = self.try_compiled_method_or_interpret(list, "skip", vec![skipped])?;
             // Read twice below.
             if matches!(from.view(), ValueView::Seq(_)) {
-                from = self.call_method_with_values(from, "cache", vec![])?;
+                from = self.try_compiled_method_or_interpret(from, "cache", vec![])?;
             }
             let count = Value::int(count as i64);
-            let head = self.call_method_with_values(from.clone(), "head", vec![count.clone()])?;
+            let head =
+                self.try_compiled_method_or_interpret(from.clone(), "head", vec![count.clone()])?;
             // Read now, or the elements still to be computed count as missing.
             let head = match head.view() {
                 ValueView::Seq(body) => self.reify_seq_body(&body)?,
                 ValueView::LazyList(lazy) => self.force_lazy_list_vm(&lazy)?,
                 _ => crate::runtime::value_to_list(&head),
             };
-            let rest = self.call_method_with_values(from, "skip", vec![count])?;
+            let rest = self.try_compiled_method_or_interpret(from, "skip", vec![count])?;
             (rest, head)
         } else {
             let mut values = crate::runtime::value_to_list(&list);
