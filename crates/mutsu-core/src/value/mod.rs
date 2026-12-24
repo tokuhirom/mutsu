@@ -636,6 +636,7 @@ mod error_construct;
 mod error_typed;
 mod host_value_ext;
 pub mod missing_param;
+pub mod value_arg_role_display;
 pub use host_value_ext::install_codec as install_host_value_codec;
 pub use host_value_ext::{install_host_factory, make_scalar_cell};
 mod ast_host_state;

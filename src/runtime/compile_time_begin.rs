@@ -1357,6 +1357,7 @@ impl Interpreter {
                 None => self.env.remove(&name),
             };
             let value = value.unwrap_or(Value::NIL);
+            let value = self.native_begin_start(&name, &value).unwrap_or(value);
             // A scalar of a scope around it keeps its container: that is the
             // scope's static pad container, which a closure the run made
             // captured, and which the replay binds as the variable's static
