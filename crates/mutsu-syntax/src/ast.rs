@@ -2557,7 +2557,8 @@ pub struct NestedTypeShell {
     /// outermost first, as written (a `GLOBAL::` prefix makes one absolute).
     /// Empty = the package the top-level statement itself is in.
     pub packages: Vec<String>,
-    /// The class or role declaration, as written.
+    /// The class or role declaration, as written, or a `Stmt::Package` holding
+    /// the `our` routines of such a class.
     pub decl: Stmt,
 }
 
