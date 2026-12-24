@@ -1534,6 +1534,11 @@ impl Interpreter {
         if let Some(prec) = &new_def.op_prec {
             new_def.routine_cell().note_op_prec(prec.clone());
         }
+        new_def.routine_cell().note_declared_traits(
+            custom_traits.iter().map(|(t, _)| t.as_str()),
+            new_def.is_hidden_from_backtrace,
+            new_def.deprecated_message.as_ref(),
+        );
         // The seeded values must equal what the lazy fill would compute while
         // the body is still attached — a divergence here would silently change
         // multi-candidate identity or redeclaration comparison after the

@@ -308,6 +308,11 @@ impl Interpreter {
         if decl.multi && (!decl.is_my || decl.is_submethod) {
             method_cell.note_method_family(Symbol::intern(name), Symbol::intern(&resolved_method_name));
         }
+        method_cell.note_declared_traits(
+            decl.custom_traits.iter().map(|(t, _)| t.as_str()),
+            decl.is_hidden_from_backtrace,
+            decl.deprecated_message.as_ref(),
+        );
         let def = MethodDef {
             value_prototype: decl.value_prototype.map(|site| std::sync::Arc::new(
                 crate::value::RoutinePrototype::new(site, method_cell.clone()))),
