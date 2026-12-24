@@ -8,7 +8,9 @@ use super::registration_class::{
     should_treat_role_arg_as_type_expr, substitute_type_params_in_method, type_value_name,
 };
 use super::registration_class_decl::BUILTIN_PARENT_TYPES;
-use super::registration_role_arguments::{RoleArguments, fill_role_arguments, role_arguments};
+use super::registration_role_arguments::{
+    RoleArguments, fill_role_arguments, first_composed_attribute, role_arguments,
+};
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -495,6 +497,9 @@ impl Interpreter {
                 .filter(|own| !own.is_empty()),
             None => candidate_role_bindings.clone(),
         };
+        // The role named last is initialized first, right after the class's own
+        // attributes.
+        let mut place = first_composed_attribute(&cx.class_def.attributes, Symbol::intern(cx.name));
         for attr in &role.attributes {
             if cx
                 .class_def
@@ -546,7 +551,8 @@ impl Interpreter {
                 }
                 let mut attr = attr.clone();
                 attr.role_param_bindings = member_bindings(&attr.role_param_bindings);
-                cx.class_def.attributes.push(attr);
+                cx.class_def.attributes.insert(place, attr);
+                place += 1;
             }
             // Carry the role attribute's `is built(:bind)`/`is built` trait
             // onto the composing class too (#8573) -- without this, a
