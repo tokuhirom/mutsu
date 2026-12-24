@@ -39,14 +39,18 @@ impl super::Compiler {
     /// call evaluates its source once as a value and once as a container.
     // Cost: O(d), d = depth of the subscripts.
     fn is_scalar_operand(expr: &Expr) -> bool {
-        match expr {
-            Expr::Var(_) => true,
-            Expr::Index { target, index, .. } => {
-                matches!(index.as_ref(), Expr::Literal(lit) if lit.as_int().is_some() || lit.as_str().is_some())
-                    && (matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_))
-                        || Self::is_scalar_operand(target))
+        let mut operand = expr;
+        while let Expr::Index { target, index, .. } = operand {
+            let repeatable = matches!(index.as_ref(), Expr::Literal(lit)
+                if lit.as_int().is_some() || lit.as_str().is_some());
+            if !repeatable {
+                return false;
             }
-            _ => false,
+            if matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_)) {
+                return true;
+            }
+            operand = target;
         }
+        matches!(operand, Expr::Var(_))
     }
 }
