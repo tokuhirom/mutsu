@@ -1743,6 +1743,12 @@ impl Compiler {
                 });
             }
         }
+        // `map BLOCK, $x`: the topic is `$x`'s container (#23413).
+        else if !suppress_listop_rewrite
+            && let Some(call) = Self::scalar_source_callback(name, args)
+        {
+            self.compile_expr(&call);
+        }
         // `map BLOCK, $a, $b` (two or more list arguments) is `($a, $b).map(BLOCK)`:
         // rakudo's `map(&code, +values)` keeps each argument's container, so the
         // callback's topic aliases `$a` and `$b` (`map { h($_) }, $*OUT, $*ERR`

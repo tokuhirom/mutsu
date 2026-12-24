@@ -302,6 +302,7 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),

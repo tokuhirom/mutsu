@@ -117,7 +117,7 @@ throws-like { @s.splice(0, -1) }, X::OutOfRange, 'a negative size is out of rang
 throws-like { @s.splice('x', 1) }, X::Multi::NoMatch, 'a Str offset matches no candidate';
 throws-like { @s.splice(0, 0, (1..*).lazy) }, X::Cannot::Lazy, 'a lazy replacement is refused';
 my Int @ts = 1, 2, 3;
-throws-like { @ts.splice(1, 0, 'x') }, X::TypeCheck::Splice, 'splice checks the replacement type';
+throws-like { @ts.splice(1, 0, 'x') }, X::TypeCheck::Assignment, 'splice checks the replacement type';
 
 # --- a scalar holding an array, a bound alias ----------------------------------------------
 my $r = [1, 2];

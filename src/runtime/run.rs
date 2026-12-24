@@ -34,7 +34,8 @@ role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
         self.bless(:$numerator, :$denominator);
     }
     method nude { self.numerator, self.denominator }
-    method Bool { self.numerator != 0 }
+    multi method Bool(Rational:U:) { False }
+    multi method Bool(Rational:D:) { self.numerator != 0 }
     # The numeric surface every Rakudo `Rational` carries. Without it a punned
     # `Rational[Int,Int]` had a numerator and a denominator but no way to say
     # what number it *is*: `.Str` fell through to the type-object rendering
@@ -1529,7 +1530,7 @@ impl Interpreter {
         // `mem::take(self)` + `VM::new` ping-pong), exactly like the VM-side
         // `vm_run_block_raw`. `run_nested` saves/resets/restores the per-execution
         // registers and flags env_dirty so the outer locals re-sync from env.
-        let result = self.run_nested(code, compiled_fns);
+        let result = self.run_nested_declaration_body(code, compiled_fns);
         // Slice F (env<->locals coherence): a deferred class/role body that
         // mutates an outer lexical (`class C { $tracker = 99 }`) writes it into
         // `env` by name; record those names so the caller (the class/role

@@ -19,16 +19,14 @@ impl Interpreter {
         }
         let func = self.loop_callback(args.iter().take(1).cloned().collect()).pop();
         let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
-        // Check if the source is a single named array variable for rw writeback
-        let source_var = if args.len() == 2 {
-            arg_sources
+        // One Array to run over (`@a`, `@$x`, a `$x` bound to one): its elements
+        // take what the callback writes.
+        let writes_back = args.len() == 2
+            && (arg_sources
                 .get(1)
                 .and_then(|entry| entry.as_ref())
-                .filter(|name| name.starts_with('@'))
-                .cloned()
-        } else {
-            None
-        };
+                .is_some_and(|name| name.starts_with('@'))
+                || matches!(args[1].view(), ValueView::Array(_, crate::value::ArrayKind::Array)));
         if args.len() == 2 && crate::runtime::comb_regex_lazy::routes_to_method_form(&args[1]) {
             let method_args: Vec<Value> = func.into_iter().collect();
             return self.call_method_with_values(args[1].clone(), "map", method_args);
@@ -92,7 +90,7 @@ impl Interpreter {
                 }
             }
         }
-        if source_var.is_some() {
+        if writes_back {
             // The listop twin of the method form's rw path (ADR-0058 §9.4):
             // `map { $_++ }, @a` writes its mutations back into `@a`, and used
             // to run the whole map RIGHT HERE to do it. It defers like every

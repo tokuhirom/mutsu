@@ -351,6 +351,7 @@ pub(crate) use vm_backtrace::setting_frame;
 mod vm_attr_detach;
 mod vm_backtrace_lazy;
 pub(crate) mod vm_bareword_store;
+pub(crate) mod vm_bound_list_store;
 mod vm_call_defined;
 mod vm_cell_descriptor_hook;
 mod vm_check_read_only;

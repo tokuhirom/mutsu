@@ -39,7 +39,7 @@ impl Interpreter {
             Some("CX::Redo")
         } else if signal.is_proceed() {
             Some("CX::Proceed")
-        } else if signal.is_succeed() {
+        } else if signal.is_any_succeed() {
             Some("CX::Succeed")
         } else if signal.is_warn() {
             Some("CX::Warn")

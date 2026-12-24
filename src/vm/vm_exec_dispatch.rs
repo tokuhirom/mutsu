@@ -1181,7 +1181,7 @@ impl Interpreter {
                                 ));
                             }
                             Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => {}
-                            None => self.check_readonly_for_modify_sym(&name, name_sym)?,
+                            None => self.check_whole_store_readonly(&name, name_sym)?,
                         }
                     }
                 } else if raw_mode {
@@ -1262,19 +1262,16 @@ impl Interpreter {
                     return Ok(());
                 }
                 // The `@` twin: a closure or routine assigning to a captured
-                // bound slice (`my @s := @a[1, 2]; { @s = 8, 9 }()`) writes
-                // through its cells, as the declaring frame's `SetLocal` does.
-                // The mark is on the bound value (ADR-0097), so it reaches
-                // every frame that sees the variable.
+                // name bound to a List, a Range or a Blob (`my @s := @a[1, 2];
+                // { @s = 8, 9 }()`) stores into the bound value, as the
+                // declaring frame's `SetLocal` does (`vm_bound_list_store`).
                 if !raw_mode
                     && !is_bind_ctx
                     && !is_rebind
                     && !self.vardecl_context().get()
-                    && name.starts_with('@')
-                    && let Some(holder) = self.env().get_sym(name_sym).map(Value::deref_container)
-                    && crate::vm::vm_var_assign_set_local::is_bound_array_slice_holder(&holder)
+                    && let Some(holder) = self.bound_positional_store_holder(&name, name_sym)
                 {
-                    self.store_through_bound_slice(&holder, &raw_val)?;
+                    self.store_into_bound_positional(&holder, &raw_val)?;
                     *ip += 1;
                     return Ok(());
                 }
@@ -5581,7 +5578,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::Succeed => {
-                return Err(RuntimeError::succeed_signal());
+                return Err(self.succeed_error(None));
             }
             // Cost: O(1).
             OpCode::ReactDone => {
@@ -5758,6 +5755,15 @@ impl Interpreter {
             // index.
             OpCode::UndefineAggregate(name_idx) => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                // `undefine @q` assigns `Empty`, which a bound List refuses.
+                if let Some(holder) =
+                    self.bound_positional_store_holder(name, code.const_sym(*name_idx))
+                {
+                    self.store_into_bound_positional(&holder, &Value::slip(Vec::new()))?;
+                    self.stack.push(holder);
+                    *ip += 1;
+                    return Ok(());
+                }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
                         ValueView::Array(arc, _) => {

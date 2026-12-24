@@ -2572,6 +2572,10 @@ pub fn make_reduced_rat(num: i64, den: i64) -> Value {
 }
 
 pub fn make_rat(num: i64, den: i64) -> Value {
+    // `-(-2**63)` does not fit in 64 bits.
+    if num == i64::MIN || den == i64::MIN {
+        return make_big_rat(NumBigInt::from(num), NumBigInt::from(den));
+    }
     let (n, d) = crate::ast::literal::normalize_rat(num, den);
     Value::Rat(n, d)
 }

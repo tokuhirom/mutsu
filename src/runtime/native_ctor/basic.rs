@@ -10,7 +10,7 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        crate::runtime::methods_object_native_ctors_buf_num::build_native_int_value(&args)
+        crate::runtime::methods_object_native_ctors_buf_num::build_native_int_value(self, &args)
     }
 
     /// `Num`.
