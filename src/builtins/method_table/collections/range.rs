@@ -152,10 +152,16 @@ pub(crate) fn infinite(target: &Value, _args: &[Value]) -> Option<Result<Value, 
         ValueView::Range(..)
         | ValueView::RangeExcl(..)
         | ValueView::RangeExclStart(..)
-        | ValueView::RangeExclBoth(..)
-        | ValueView::GenericRange { .. } => Some(Ok(Value::truth(
+        | ValueView::RangeExclBoth(..) => Some(Ok(Value::truth(
             crate::builtins::methods_0arg::is_infinite_range(target),
         ))),
+        // A NaN end is no bound either.
+        ValueView::GenericRange { start, end, .. } => {
+            let nan = |e: &Value| matches!(e.view(), ValueView::Num(f) if f.is_nan());
+            Some(Ok(Value::truth(
+                nan(start) || nan(end) || crate::builtins::methods_0arg::is_infinite_range(target),
+            )))
+        }
         _ => None,
     }
 }

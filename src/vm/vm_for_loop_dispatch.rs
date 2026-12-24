@@ -3,6 +3,10 @@ use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
 use crate::opcode::FailedSource;
 
+/// How close to `i64::MAX` an endless count may start and still use the machine
+/// counter: no loop runs this many iterations.
+const NEAR_INT_MAX: i64 = 1 << 40;
+
 impl Interpreter {
     // Cost: O(1) per iteration on a Range, lazy source or plain Array; O(e) at
     // entry otherwise, e = elements copied from the iterable.
@@ -257,6 +261,10 @@ impl Interpreter {
                 }
                 _ => None,
             };
+            // An endless count that starts next to `i64::MAX` leaves it soon: the
+            // lazy path below goes on with big integers.
+            let int_range = int_range
+                .filter(|&(start, end, _)| end != i64::MAX || start < i64::MAX - NEAR_INT_MAX);
             if let Some((start, end_val, inclusive)) = int_range {
                 let body_start = *ip + 1;
                 let loop_end = spec.body_end as usize;
