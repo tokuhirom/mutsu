@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::ast::{ParamDef, Stmt};
+use crate::value::HostValueExt;
 use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
 /// The signatures a statement introduces for its own body.
@@ -45,14 +46,29 @@ fn stmt_signatures(stmt: &Stmt) -> Vec<&[ParamDef]> {
     }
 }
 
-/// The type captures (`::T`) a list of signatures declares.
+/// The type captures (`::T`) a list of signatures declares, those of nested
+/// signatures (`@a (::T $x)`) and the sigilless parameters (`\T`) included: such
+/// a parameter may hold a type.
 fn signature_captures<'a>(sigs: impl IntoIterator<Item = &'a [ParamDef]>) -> Vec<String> {
-    sigs.into_iter()
-        .flatten()
-        .filter_map(|pd| pd.captured_type_name())
-        .filter(|name| !name.is_empty() && !crate::qualified::is_qualified_str(name))
-        .map(str::to_string)
-        .collect()
+    let mut names = Vec::new();
+    for pd in sigs.into_iter().flatten() {
+        if let Some(name) = pd.captured_type_name()
+            && !name.is_empty()
+            && !crate::qualified::is_qualified_str(name)
+        {
+            names.push(name.to_string());
+        }
+        if pd.sigilless {
+            names.push(pd.name.clone());
+        }
+        for nested in [&pd.sub_signature, &pd.outer_sub_signature]
+            .into_iter()
+            .flatten()
+        {
+            names.extend(signature_captures([nested.as_slice()]));
+        }
+    }
+    names
 }
 
 /// The type captures in scope at the current node.
@@ -445,34 +461,99 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
     }
 }
 
-/// Finds the first type argument (`Array[Numerix]`) that names an undeclared
-/// type, in a variable, attribute, parameter or return type.
-/// A type the program parameterizes that rakudo refuses while parsing.
-pub(crate) enum BadTypeArgs {
-    /// `Array[Numerix]`: the argument names no type.
-    Undeclared(String),
-    /// `List[Int]`: the type takes no parameters.
+/// A type name of a declaration or signature that nothing declares, or that
+/// is parameterized though it takes no parameters.
+pub(crate) enum UndeclaredType {
+    /// A type argument, `Numerix` of `my Array[Numerix] $x`.
+    Argument(String),
+    /// The type written before the declared name, with the declarator.
+    Declaration {
+        constraint: String,
+        declarator: &'static str,
+    },
+    /// The type of an `of` trait, `my $x of Foo`.
+    OfTrait(String),
+    /// The key type of a hash, `my %h{Foo}`.
+    HashKey(String),
+    /// The type of a parameter, `-> Foo $x { }`.
+    Parameter(String),
+    /// The type a method returns, `method m(--> Foo) { }`.
+    Return(String),
+    /// A type that takes no parameters and is given some, `List[Int]`
+    /// (#23396).
     NotParametric(String),
 }
 
+/// The first undeclared type of a unit.
+pub(crate) struct UndeclaredTypeUse {
+    pub(super) found: UndeclaredType,
+    /// The line of the statement that names it.
+    pub(super) line: i64,
+    /// The unit's types visible there, which the error may suggest.
+    pub(super) in_scope: Vec<String>,
+}
+
+/// Finds the first undeclared type a declaration, parameter or return type
+/// names, itself or as an argument (`Array[Numerix]`).
 pub(super) struct TypeArgs<'a> {
     pub(super) interp: &'a Interpreter,
     /// The type names visible at the statement being walked: those declared
-    /// outside the unit, and the unit's own once their declaration is
-    /// reached. rakudo resolves a type argument where it is written, so a
+    /// outside the unit, and the unit's own from their declaration to the end
+    /// of its scope. rakudo resolves a type where it is written, so a
     /// type declared further down is not visible yet (#20084). A forward
     /// stub (`class B { ... }`) declares it.
     visible: HashSet<String>,
-    /// The unit's own type names whose declaration is not reached yet: not
-    /// visible, even if the registry already holds them.
+    /// The unit's own type names that are not visible here, even if the
+    /// registry already holds them.
     pending: HashSet<String>,
+    /// Every name that was visible at some point up to here. A `::`-qualified
+    /// name reaches into a package that ended, and so does code in a package
+    /// body (its package may be the same one, reopened).
+    reached: HashSet<String>,
+    /// The unit's packages, which the run time refuses as a type.
+    packages: HashSet<String>,
+    /// The visible names that end with the innermost statement list (`my
+    /// class`) and with the innermost package body (`our`), innermost last.
+    lexical: Vec<String>,
+    packaged: Vec<String>,
+    package_depth: usize,
+    /// Judge the type a declaration itself names, not only type arguments.
+    judge_declarations: bool,
+    /// How many statement lists a `use` imports into the walk is in: what they
+    /// see is not known, so nothing in them is judged.
+    opaque: usize,
     /// The unit's own classes that take no parameters, declared so far.
     plain_classes: HashSet<String>,
     captures: Captures,
-    pub(super) found: Option<BadTypeArgs>,
-    /// The line of the statement being walked, and of the argument found.
+    pub(super) found: Option<UndeclaredTypeUse>,
+    /// The line of the statement being walked.
     line: i64,
-    pub(super) found_line: i64,
+}
+
+/// Whether the type declaration `stmt` is lexically scoped (`my`), and whether
+/// it exports its name. `None` for any other statement.
+// Cost: O(1).
+fn type_decl_scope(stmt: &Stmt) -> Option<(bool, bool)> {
+    match stmt {
+        Stmt::ClassDecl {
+            is_lexical,
+            export_tags,
+            ..
+        } => Some((*is_lexical, export_tags.is_some())),
+        Stmt::RoleDecl {
+            is_lexical,
+            is_export,
+            ..
+        } => Some((*is_lexical, *is_export)),
+        Stmt::SubsetDecl {
+            is_my, is_export, ..
+        }
+        | Stmt::EnumDecl {
+            is_my, is_export, ..
+        } => Some((*is_my, *is_export)),
+        Stmt::Package { is_my, .. } => Some((*is_my, false)),
+        _ => None,
+    }
 }
 
 impl<'a> TypeArgs<'a> {
@@ -482,29 +563,66 @@ impl<'a> TypeArgs<'a> {
     pub(super) fn new(
         interp: &'a Interpreter,
         declared: &HashSet<String>,
-        own: &HashSet<String>,
+        own: DeclaredTypes,
+        judge_declarations: bool,
     ) -> Self {
-        TypeArgs {
+        let visible: HashSet<String> = declared.difference(&own.types).cloned().collect();
+        let mut scan = TypeArgs {
             interp,
-            visible: declared.difference(own).cloned().collect(),
-            pending: own.clone(),
+            reached: HashSet::new(),
+            visible,
+            pending: own.types,
+            packages: own.packages,
+            lexical: Vec::new(),
+            packaged: Vec::new(),
+            package_depth: 0,
+            judge_declarations,
+            opaque: 0,
             plain_classes: HashSet::new(),
             captures: Captures::default(),
             found: None,
             line: 1,
-            found_line: 1,
+        };
+        for name in scan.visible.clone() {
+            scan.reach(&name);
+        }
+        scan
+    }
+
+    /// Records `name` as a type a package body may see: the last part of a
+    /// compound name (`subset Table::Position`) is one in the package `Table`.
+    // Cost: O(n), n = the length of `name`.
+    fn reach(&mut self, name: &str) {
+        if crate::qualified::is_qualified_str(name) {
+            let last = crate::qualified::unqualified_part(Symbol::intern(name));
+            self.reached.insert(last.as_str().to_string());
+        }
+        self.reached.insert(name.to_string());
+    }
+
+    fn report(&mut self, found: UndeclaredType) {
+        if self.found.is_none() && self.opaque == 0 {
+            self.found = Some(UndeclaredTypeUse {
+                found,
+                line: self.line,
+                in_scope: self.visible.iter().cloned().collect(),
+            });
         }
     }
 
     fn check(&mut self, tc: Option<&str>) {
         if self.found.is_none()
             && let Some(tc) = tc
+            && let Some(name) = self.interp.first_undeclared_type_arg(
+                tc,
+                &self.visible,
+                &self.pending,
+                &self.captures,
+            )
         {
-            self.found = self
-                .interp
-                .first_undeclared_type_arg(tc, &self.visible, &self.pending, &self.captures)
-                .map(BadTypeArgs::Undeclared);
-            self.found_line = self.line;
+            self.report(UndeclaredType::Argument(name));
+        }
+        if let Some(tc) = tc {
             self.check_parametric(tc);
         }
     }
@@ -526,22 +644,230 @@ impl<'a> TypeArgs<'a> {
             if base.is_empty() || base.starts_with(':') || self.captures.contains(base) {
                 continue;
             }
-            let own = self.visible.contains(base) || self.pending.contains(base);
+            let own = self.visible.contains(base)
+                || self.pending.contains(base)
+                || self.reached.contains(base);
             let plain = if own {
                 self.plain_classes.contains(base)
             } else {
                 self.interp.is_non_parametric_type(base)
             };
             if plain {
-                self.found = Some(BadTypeArgs::NotParametric(base.to_string()));
-                self.found_line = self.line;
+                self.report(UndeclaredType::NotParametric(base.to_string()));
                 return;
             }
+        }
+    }
+
+    /// Whether `name`, a plain or `::`-qualified type name, may name a type here.
+    // Cost: a few set, registry and environment probes.
+    fn is_known(&self, name: &str) -> bool {
+        if self.captures.contains(name)
+            || self.visible.contains(name)
+            || self.packages.contains(name)
+            || crate::known_types::is_known_type_constraint(name)
+        {
+            return true;
+        }
+        if crate::qualified::is_qualified_str(name) {
+            return self
+                .interp
+                .qualified_param_type_is_known(name, &self.reached, &self.packages);
+        }
+        if self.package_depth > 0 && self.reached.contains(name) {
+            return true;
+        }
+        !self.pending.contains(name) && self.interp.may_name_declaration_type(name)
+    }
+
+    /// Judges the type `tc` a declaration names, then its key type.
+    // Cost: O(n) plus the probes of `is_known`, n = the length of `tc`.
+    fn check_declared(&mut self, tc: &str, found: impl FnOnce(String) -> UndeclaredType) {
+        if !self.judge_declarations || self.found.is_some() {
+            return;
+        }
+        if let Some(name) = super::undeclared_decl_type::nominal_name(tc)
+            && !self.is_known(name)
+        {
+            self.report(found(tc.to_string()));
+            return;
+        }
+        if let Some(key) = super::undeclared_decl_type::written_key_type(tc) {
+            self.check_key(key);
+        }
+    }
+
+    // Cost: as `is_known`.
+    fn check_key(&mut self, key: &str) {
+        if self.judge_declarations
+            && let Some(name) = super::undeclared_decl_type::nominal_name(key)
+            && !self.is_known(name)
+        {
+            self.report(UndeclaredType::HashKey(name.to_string()));
+        }
+    }
+
+    /// Ends the visibility of the names recorded in `list` past `mark`.
+    // Cost: O(k), k = the names recorded since.
+    fn end_scope(&mut self, list: impl Fn(&mut Self) -> &mut Vec<String>, mark: usize) {
+        for name in list(self).split_off(mark) {
+            self.visible.remove(&name);
+            self.pending.insert(name);
+        }
+    }
+
+    /// Makes the names `stmt` declares visible, to the end of their scope.
+    // Cost: O(d), d = the names it declares.
+    fn declare(&mut self, stmt: &Stmt) {
+        let mut own = TypeDecls {
+            harvest: None,
+            out: DeclaredTypes::default(),
+        };
+        own.collect_declared(stmt);
+        let scope = type_decl_scope(stmt);
+        for name in own.out.types {
+            self.pending.remove(&name);
+            self.reach(&name);
+            if !self.visible.insert(name.clone()) {
+                continue;
+            }
+            match scope {
+                Some((true, _)) => self.lexical.push(name),
+                Some((false, false)) if self.package_depth > 0 => self.packaged.push(name),
+                _ => {}
+            }
+        }
+        // `my ::K $x` declares the capture `K` in the scope.
+        if let Stmt::VarDecl {
+            type_constraint: Some(tc),
+            ..
+        } = stmt
+            && let Some(captured) = crate::qualified::type_capture_name(tc)
+        {
+            self.visible.insert(captured.to_string());
+        }
+        // `my \T = Int` declares a term, which may hold a type.
+        if let Stmt::VarDecl { name, marks, .. } = stmt
+            && (marks.sigilless_decl || marks.term != crate::ast::var_marks::TermMark::No)
+        {
+            self.visible.insert(name.clone());
+        }
+    }
+
+    /// The types a declaration statement names.
+    // Cost: O(n) plus a few probes, n = the length of its type.
+    fn check_statement(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::VarDecl {
+                name,
+                type_constraint: Some(tc),
+                is_state,
+                is_our,
+                marks,
+                ..
+            } => {
+                let parameter =
+                    marks.pointy_param || marks.pointy_native_param || marks.pointy_copy;
+                // `my Foo &f` constrains what the routine returns.
+                let returned = name
+                    .starts_with('&')
+                    .then(|| tc.strip_prefix("Callable[")?.strip_suffix(']'))
+                    .flatten();
+                if parameter {
+                    self.check_declared(tc, UndeclaredType::Parameter);
+                } else if marks.type_from_of {
+                    self.check_declared(tc, UndeclaredType::OfTrait);
+                } else if !marks.type_from_trait {
+                    let declarator = match (is_state, is_our) {
+                        (true, _) => "state",
+                        (_, true) => "our",
+                        _ => "my",
+                    };
+                    self.check_declared(returned.unwrap_or(tc), |constraint| {
+                        UndeclaredType::Declaration {
+                            constraint,
+                            declarator,
+                        }
+                    });
+                }
+                self.check(Some(tc));
+            }
+            // A class with a parent or a role may get its parameters from it.
+            Stmt::ClassDecl {
+                parents,
+                does_parents,
+                ..
+            } => {
+                if parents.is_empty() && does_parents.is_empty() {
+                    let mut own = TypeDecls {
+                        harvest: None,
+                        out: DeclaredTypes::default(),
+                    };
+                    own.collect_declared(stmt);
+                    self.plain_classes.extend(own.out.classes);
+                }
+                for parent in parents {
+                    self.check_parametric(parent);
+                }
+            }
+            Stmt::SubsetDecl {
+                base,
+                base_is_explicit,
+                ..
+            } => {
+                if *base_is_explicit {
+                    self.check_declared(base, UndeclaredType::OfTrait);
+                }
+                self.check_parametric(base);
+            }
+            Stmt::HasDecl {
+                type_constraint,
+                type_smiley,
+                hash_key_type,
+                is_embedded,
+                is_our,
+                is_my,
+                ..
+            } => {
+                if let Some(tc) = type_constraint {
+                    let declarator = match (is_embedded, is_our, is_my) {
+                        (true, _, _) => "HAS",
+                        (_, true, _) => "our",
+                        (_, _, true) => "my",
+                        _ => "has",
+                    };
+                    let found = |constraint| UndeclaredType::Declaration {
+                        constraint,
+                        declarator,
+                    };
+                    match type_smiley {
+                        Some(smiley) if !tc.contains(['(', '[', ':']) => {
+                            self.check_declared(&format!("{tc}:{smiley}"), found)
+                        }
+                        _ => self.check_declared(tc, found),
+                    }
+                }
+                self.check(type_constraint.as_deref());
+                if let Some(key) = hash_key_type {
+                    self.check_key(key);
+                }
+                self.check(hash_key_type.as_deref());
+            }
+            _ => {}
         }
     }
 }
 
 impl<'ast> Visit<'ast> for TypeArgs<'_> {
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        let mark = self.lexical.len();
+        let opaque = usize::from(super::undeclared_names::imports_into(body));
+        self.opaque += opaque;
+        walk_stmts(self, body);
+        self.opaque -= opaque;
+        self.end_scope(|v| &mut v.lexical, mark);
+    }
+
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if self.found.is_some() {
             return;
@@ -549,45 +875,24 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
         if let Stmt::SetLine(n, _) = stmt {
             self.line = *n;
         }
+        // A desugared group declares in the scope it stands in.
+        if let crate::ast::sequence!(stmts) = stmt {
+            walk_stmts(self, stmts);
+            return;
+        }
         // A type is visible inside its own declaration (`class A { has
         // Array[A] $.next }`) and after it.
-        let mut own = TypeDecls {
-            harvest: None,
-            out: DeclaredTypes::default(),
-        };
-        own.collect_declared(stmt);
-        for name in own.out.types {
-            self.pending.remove(&name);
-            self.visible.insert(name);
-        }
-        match stmt {
-            // A class with a parent or a role may get its parameters from it.
-            Stmt::ClassDecl {
-                parents,
-                does_parents,
-                ..
-            } if parents.is_empty() && does_parents.is_empty() => {
-                self.plain_classes.extend(own.out.classes);
-            }
-            Stmt::ClassDecl { parents, .. } => {
-                for parent in parents {
-                    self.check_parametric(parent);
-                }
-            }
-            Stmt::SubsetDecl { base, .. } => self.check_parametric(base),
-            Stmt::VarDecl {
-                type_constraint, ..
-            } => self.check(type_constraint.as_deref()),
-            Stmt::HasDecl {
-                type_constraint,
-                hash_key_type,
-                ..
-            } => {
-                self.check(type_constraint.as_deref());
-                self.check(hash_key_type.as_deref());
-            }
-            _ => {}
-        }
+        self.declare(stmt);
+        self.check_statement(stmt);
+        // What a `unit` package declares stays visible: nothing follows it.
+        let package = matches!(
+            stmt,
+            Stmt::Package { is_unit: false, .. }
+                | Stmt::ClassDecl { is_unit: false, .. }
+                | Stmt::RoleDecl { .. }
+        ) || matches!(stmt, Stmt::AugmentClass { .. });
+        let mark = self.packaged.len();
+        self.package_depth += usize::from(package);
         let added = signature_captures(stmt_signatures(stmt));
         Captures::scoped(
             self,
@@ -600,13 +905,44 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
                 {
                     v.check(return_type.as_deref());
                 }
+                // A sub's is judged with its signature (`SubParamTypes`).
+                if let Stmt::MethodDecl {
+                    return_type: Some(tc),
+                    body,
+                    ..
+                } = stmt
+                {
+                    if crate::ast::routine_trait::return_type_is_trait(body) {
+                        v.check_declared(tc, UndeclaredType::OfTrait);
+                    } else {
+                        v.check_declared(tc, UndeclaredType::Return);
+                    }
+                }
                 walk_stmt(v, stmt)
             },
         );
+        if package {
+            self.package_depth -= 1;
+            self.end_scope(|v| &mut v.packaged, mark);
+        }
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if self.found.is_some() {
+            return;
+        }
+        // `:(Foo $x)` is a constant built from its parameters.
+        if let Expr::Host(value) = expr
+            && let Some(info) = crate::value::signature::extract_sig_info(value.value())
+        {
+            if let Some(defs) = &info.param_defs {
+                let added = signature_captures([defs.as_slice()]);
+                Captures::scoped(self, |v| &mut v.captures, added, |v| {
+                    for param in defs.iter() {
+                        v.visit_param(param);
+                    }
+                });
+            }
             return;
         }
         let added = expr_captures(expr);
@@ -624,6 +960,12 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {
+        // A literal parameter (`-> 42 { }`) names no type.
+        if let Some(tc) = &param.type_constraint
+            && (!param.name.starts_with("__") || param.is_type_only())
+        {
+            self.check_declared(tc, UndeclaredType::Parameter);
+        }
         self.check(param.type_constraint.as_deref());
         walk_param(self, param);
     }

@@ -46,6 +46,7 @@ mod eval_package_exports;
 mod eval_routine_magicals;
 mod eval_type_scans;
 mod eval_var_scan;
+mod undeclared_decl_type;
 mod rakuast_attributes;
 mod exception_control;
 mod exception_message;

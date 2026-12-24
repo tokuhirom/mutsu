@@ -139,7 +139,7 @@ impl Interpreter {
         self.check_eval_class_redeclarations(stmts)?;
         self.check_eval_undeclared_trusts(stmts)?;
         crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
-        self.check_eval_undeclared_type_args(stmts)?;
+        self.check_eval_undeclared_types(stmts, !imports_unseen)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;
         if !imports_unseen {

@@ -49,7 +49,7 @@ impl Interpreter {
             return Ok(None);
         }
         let param_defs = def.param_defs.clone();
-        let indices = self.autothread_indices_for_params(&args, &junction_indices, &param_defs);
+        let indices = self.autothread_indices_for_method_params(&args, &junction_indices, &param_defs);
         if indices.is_empty() {
             return Ok(None);
         }

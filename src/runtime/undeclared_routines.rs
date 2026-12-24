@@ -616,10 +616,6 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
-        crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
-        if let Some((bad, line)) = self.bad_type_args_mainline(stmts) {
-            return Err(self.bad_type_args_error(bad, line));
-        }
         let terms = self.undeclared_terms_mainline(stmts);
         let mut guards = Vec::new();
         self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &terms)?;

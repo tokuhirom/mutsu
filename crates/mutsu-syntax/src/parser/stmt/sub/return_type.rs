@@ -275,22 +275,14 @@ pub fn parse_param_list_with_return_inner(
     if let Some((r, invocant_type)) = parse_implicit_invocant_marker(head) {
         let (r, _) = ws(r)?;
         rest = r;
-        // A definedness smiley (`Foo:D:` / `Foo:U:`) on an anonymous invocant
-        // constrains dispatch and must survive as an invocant param so that
-        // `multi method g(Foo:U:)` and `multi method g(Foo:D:)` are distinct
-        // candidates rather than collapsing into an ambiguous pair. A type
-        // capture has to survive for the same reason — it is the only record of
-        // the captured name. Other anonymous typed markers (`Foo:`) are still
-        // discarded as before.
-        if invocant_capture.is_some()
-            || invocant_type.ends_with(":D")
-            || invocant_type.ends_with(":U")
-        {
-            let mut inv = super::param_list::make_smiley_invocant_param(invocant_type, head);
-            inv.type_capture = invocant_capture;
-            inv.multi_invocant = multi_invocant;
-            params.push(inv);
-        }
+        // The type of an anonymous invocant (`Foo:`, `Foo:D:`) constrains the
+        // call and the dispatch, so it is a parameter: `multi method g(Foo:U:)`
+        // and `multi method g(Foo:D:)`, or `(Parent:)` and `(Child:)`, are
+        // distinct candidates. A type capture is recorded there too.
+        let mut inv = super::param_list::make_typed_invocant_param(invocant_type, head);
+        inv.type_capture = invocant_capture;
+        inv.multi_invocant = multi_invocant;
+        params.push(inv);
         if rest.starts_with(')') {
             return Ok((rest, (params, return_type)));
         }
