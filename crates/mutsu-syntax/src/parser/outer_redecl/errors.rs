@@ -1,6 +1,7 @@
 //! The typed compile-time errors the declaration-scope walk reports.
 
 use super::ScopeDiagnostic;
+use super::rebind::Rebind;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parse_failure::RuntimeErrorCode;
 
@@ -13,6 +14,7 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::SelfInitializer(symbol, line) => {
             build_self_initializer_error(&symbol, line)
         }
+        ScopeDiagnostic::Rebind(symbol, why, line) => build_rebind_error(&symbol, why, line),
         ScopeDiagnostic::HeredocHiddenName(symbol, line) => {
             build_heredoc_error("X::Syntax::Heredoc::HiddenName", &symbol, line)
         }
@@ -20,6 +22,45 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_heredoc_error("X::Syntax::Heredoc::AmbiguousName", &symbol, line)
         }
     }
+}
+
+/// Build the compile-time error rakudo raises for a `:=` to a parameter or a
+/// term: `X::Bind::Rebind`, whose `target` is the name.
+fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
+    let reason = match why {
+        Rebind::Term => "it is a term and terms cannot be rebound",
+        Rebind::Code => "Code items cannot be rebound",
+        Rebind::Parameter | Rebind::Allowed => {
+            "it was bound in a signature and variables\n\
+             bound in signatures cannot be rebound unless they were declared with the\n\
+             'is rw' or 'is copy' traits"
+        }
+    };
+    let message = format!("Cannot bind to '{symbol}' because {reason}");
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "target",
+        crate::ast::compile_error::ErrAttr::str(symbol.to_string()),
+    );
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    if line > 0 {
+        attrs.insert("line", crate::ast::compile_error::ErrAttr::int(line));
+    }
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        err.set_line(Some(line as usize));
+    }
+    err.exception = Some(Box::new(
+        crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Bind::Rebind"),
+            attrs,
+        ),
+    ));
+    err
 }
 
 /// Build the compile-time error rakudo 2026.11 raises for a heredoc body name

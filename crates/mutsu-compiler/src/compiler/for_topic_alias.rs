@@ -538,9 +538,13 @@ mod tests {
 
     #[test]
     fn param_rebinds_are_found() {
-        assert!(param_rebound(&body_of("for ^3 -> $t { $t := 5 }"), "t"));
+        // The parser refuses `:=` to a read-only parameter.
         assert!(param_rebound(
-            &body_of("for ^3 -> $t { my $f = { $t := 5 } }"),
+            &body_of("for ^3 -> $t is copy { $t := 5 }"),
+            "t"
+        ));
+        assert!(param_rebound(
+            &body_of("for ^3 -> $t is copy { my $f = { $t := 5 } }"),
             "t"
         ));
         assert!(!param_rebound(

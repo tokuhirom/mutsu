@@ -13,9 +13,9 @@ use crate::symbol::Symbol;
 /// parameter's final value back to the topic source — `given @a -> @p { @p.push }`
 /// aliases `@a`, matching Raku. `is copy` uses `=` (a fresh copy) so nothing is
 /// written back. The declaration reads its value through `Expr::GivenPointyTopic`,
-/// independently of dynamic `$_`. `body` is the block the parameter is for.
-pub fn pointy_topic_bind(pd: &ParamDef, body: &[Stmt]) -> Stmt {
-    let binding = pointy_topic_bind_inner(pd, body);
+/// independently of dynamic `$_`.
+pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
+    let binding = pointy_topic_bind_inner(pd);
     // A pointy `given`/`with` parameter reads the new topic exactly once, when
     // its synthetic declaration initializes. After that binding, the block's
     // `$_` continues to refer to the enclosing topic. Mark the declaration so
@@ -27,7 +27,7 @@ pub fn pointy_topic_bind(pd: &ParamDef, body: &[Stmt]) -> Stmt {
     binding
 }
 
-fn pointy_topic_bind_inner(pd: &ParamDef, body: &[Stmt]) -> Stmt {
+fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
     if let Some(sub_params) = &pd.sub_signature {
         let topic = Expr::Var("_".to_string());
         // A destructuring parameter (`given $obj -> (:@list, |) { ... }`,
@@ -65,7 +65,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef, body: &[Stmt]) -> Stmt {
         if target.starts_with(['@', '%']) {
             stmts = vec![crate::ast::var_marks::bound_decl_group(stmts.remove(0))];
         }
-        crate::param_destructure::destructure_declaring(target, sub_params, body, &mut stmts);
+        crate::param_destructure::destructure_declaring(target, sub_params, &mut stmts);
         return Stmt::SyntheticBlock(stmts);
     }
     let topic = Expr::GivenPointyTopic;
@@ -188,6 +188,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef, body: &[Stmt]) -> Stmt {
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
+                pointy_readonly: is_fixed_param(pd),
                 // A sigilless parameter (`given $x -> \ex`) is a term: the body spells
                 // it as a bare word, so, as for `with`/`if` (`simple_pointy_bind`), the
                 // declaration says the name reads from its slot and is not a
@@ -278,6 +279,13 @@ fn sigilless_term(sigilless: bool) -> TermMark {
     } else {
         TermMark::No
     }
+}
+
+/// Whether the parameter `pd` cannot be bound again: only `is rw` and
+/// `is copy` leave a name for `:=` to change.
+// Cost: O(t), t = traits of the parameter.
+pub(super) fn is_fixed_param(pd: &ParamDef) -> bool {
+    !pd.sigilless && !pd.traits.iter().any(|t| t == "rw" || t == "copy")
 }
 
 /// Build the declaration used for a pointy parameter on a non-lvalue topic.
@@ -396,7 +404,7 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
             call,
         ];
     } else {
-        let binding = pointy_topic_bind(&pd, &body);
+        let binding = pointy_topic_bind(&pd);
         body.insert(0, binding);
     }
     body

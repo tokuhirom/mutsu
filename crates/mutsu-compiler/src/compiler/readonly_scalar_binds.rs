@@ -87,6 +87,14 @@ impl Compiler {
             && self.rebound_scalars.keeps_binding(name)
     }
 
+    /// Whether a `for` over `iterable` runs once over a readonly scalar
+    /// (`sub f($x) { for $x { ... } }`): the topic is then a value.
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    pub(super) fn is_readonly_scalar_iterable(&self, iterable: &Expr) -> bool {
+        matches!(iterable.peel_parens(), Expr::Var(name)
+            if Self::is_plain_scalar_name(name) && self.is_readonly_scalar_param(name))
+    }
+
     /// A readonly scalar read, possibly parenthesized.
     // Cost: O(d), d = the depth of the lexical scope chain.
     fn readonly_bind_source(&self, rhs: &Expr) -> bool {

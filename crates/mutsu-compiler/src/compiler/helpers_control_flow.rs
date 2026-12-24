@@ -1365,17 +1365,21 @@ impl Compiler {
         // something takes them away on exit: the stub package of a `require`
         // (declared at the head of the body, as a branch's would be), a `my
         // class`/`my package`/`my role` (#10594) and a `sub`, which the whole
-        // body and its handlers see. The ordinary `my` variables of the body
-        // need no help.
+        // body and its handlers see. Of the `my` variables only one bound to a
+        // value (`my $x := 3`) needs the scope: it is readonly by name, for
+        // whatever reads that name.
         let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
-        let own_scope = (is_block && Self::try_body_binds_lexical_types(body)).then(|| {
-            let idx = self.code.emit(OpCode::BlockLocalScope {
-                body_end: 0,
-                succeed_boundary: false,
+        let binds_value = !super::require_stubs::is_prefix_try_body(body)
+            && super::body_scans::marks_readonly(body);
+        let own_scope = (is_block && (binds_value || Self::try_body_binds_lexical_types(body)))
+            .then(|| {
+                let idx = self.code.emit(OpCode::BlockLocalScope {
+                    body_end: 0,
+                    succeed_boundary: false,
+                });
+                self.hoist_sub_decls(&main_stmts, true);
+                idx
             });
-            self.hoist_sub_decls(&main_stmts, true);
-            idx
-        });
         let try_idx = self.code.emit(OpCode::TryCatch {
             catch_start: 0,
             control_start: 0,

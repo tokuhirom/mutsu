@@ -16,6 +16,9 @@ struct BodyKind<'a> {
     promoted_decls: &'a [String],
     /// The sigilless pointy parameter the body reads as a bare word.
     term_param: Option<&'a str>,
+    /// The read-only scalar parameter of a `-> $x { }`, which has no
+    /// `ParamDef` to say so.
+    readonly_param: Option<&'a str>,
     /// Bind the body's call-only `my sub`s as frame lexicals (ADR-0113), as
     /// `compile_sub_body` does for a `sub`. Set for a method body, which is
     /// compiled once at its declaration and never recompiled from its AST.
@@ -1526,6 +1529,21 @@ impl Compiler {
         self.compile_closure_body_of_kind(params, param_defs, body, kind)
     }
 
+    /// Compile the body of a one-parameter pointy block without traits
+    /// (`-> $x { }`), whose `$` parameter `param` is read-only.
+    pub fn compile_pointy_body(&mut self, param: &str, body: &[Stmt]) -> CompiledCode {
+        let kind = BodyKind {
+            readonly_param: (param != "_" && !param.starts_with(['@', '%', '&', '*']))
+                .then_some(param),
+            // As in `compile_closure_body`.
+            rw_tail: true,
+            rw_tail_block: true,
+            frame_lexicals: true,
+            ..BodyKind::default()
+        };
+        self.compile_closure_body_of_kind(&[param.to_string()], &[], body, kind)
+    }
+
     /// Compile a synthesized WhateverCode body whose expression-position
     /// declarations lexically belong to the surrounding source block.
     pub fn compile_closure_body_with_promoted_decls(
@@ -1609,6 +1627,7 @@ impl Compiler {
             rw_tail_block,
             promoted_decls,
             term_param,
+            readonly_param,
             frame_lexicals,
             definite_return_marks_nested,
         } = kind;
@@ -1771,6 +1790,11 @@ impl Compiler {
         // Bake the positional-param → slot map now, while `local_map` still holds
         // exactly the parameter slots (before the body can shadow them). §1.5.
         sub_compiler.note_decont_scalar_params(param_defs);
+        if let Some(param) = readonly_param {
+            sub_compiler
+                .readonly_scalar_params
+                .insert(param.to_string());
+        }
         sub_compiler.record_param_local_slots(params, param_defs);
         // A `sub` declared in a *block* is lexical to it. A statement-level block
         // gets that from `BlockScope`; a block compiled as a callable has no such

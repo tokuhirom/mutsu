@@ -398,7 +398,6 @@ impl Compiler {
                     if let Some(sub_params) = &def.sub_signature {
                         crate::param_destructure::mark_readonly_targets(
                             sub_params,
-                            body,
                             &mut bind_prefix,
                         );
                     }
@@ -1041,7 +1040,8 @@ impl Compiler {
                 single_array_source_local: self
                     .for_single_array_source_local(&Self::for_single_array_source(iterable)),
                 body_declares_routines: Self::stmts_declare_routines(&loop_body),
-                source_items_are_bare: self.receiver_provably_yields_bare_items(iterable),
+                source_items_are_bare: self.receiver_provably_yields_bare_items(iterable)
+                    || self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
                     || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
