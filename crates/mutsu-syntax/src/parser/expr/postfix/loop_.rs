@@ -2319,6 +2319,7 @@ fn postfix_expr_loop_from<'a>(
                 }
             }
             let Some(end) = balanced_end else {
+                crate::parser::unclosed::quote(crate::parser::unclosed::WORD_SUBSCRIPT, r);
                 return Err(PError::expected_at("closing '>'", r));
             };
             let content = &r[..end];

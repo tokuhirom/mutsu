@@ -387,7 +387,11 @@ fn my_decl_hoisting<'a>(
 
     // Destructuring: my ($a, $b) = expr  or  my Int:D ($x = 5)
     if rest.starts_with('(') {
-        return parse_destructuring_decl(rest, is_state, is_our, type_constraint, apply_modifier);
+        return crate::parser::unclosed::bracketed(
+            crate::parser::unclosed::MALFORMED_PARAMETER,
+            rest,
+            || parse_destructuring_decl(rest, is_state, is_our, type_constraint, apply_modifier),
+        );
     }
 
     // Parse variable
