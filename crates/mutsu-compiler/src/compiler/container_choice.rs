@@ -122,38 +122,10 @@ fn is_element(expr: &Expr) -> bool {
 
 /// `a ^^ b ^^ c` as the conditional that names the operand it answers, or
 /// `None` for another expression, or one whose operands cannot be read twice.
-// Cost: O(n * 2^a), n = size of the operands, a = operands (at most 4).
+/// The answer is the one true operand, `Nil` when there are two, and the last
+/// operand when there is none.
+// Cost: O(n * a), n = size of the operands, a = operands (at most 4).
 pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
-    fn operands<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
-        if let Expr::Binary {
-            left,
-            op: TokenKind::XorXor,
-            right,
-            ..
-        } = expr
-        {
-            operands(left, out);
-            out.push(right);
-        } else {
-            out.push(expr);
-        }
-    }
-    // The one true operand, `Nil` when there are two, the last when there is
-    // none.
-    fn pick(rest: &[&Expr], found: Option<&Expr>) -> Expr {
-        let (test, rest) = (rest[0], &rest[1..]);
-        let (then_expr, else_expr) = match (rest.is_empty(), found) {
-            (true, Some(found)) => (Expr::Literal(Literal::NIL), found.clone()),
-            (true, None) => return test.clone(),
-            (false, Some(_)) => (Expr::Literal(Literal::NIL), pick(rest, found)),
-            (false, None) => (pick(rest, Some(test)), pick(rest, None)),
-        };
-        Expr::Ternary {
-            cond: Box::new(test.clone()),
-            then_expr: Box::new(then_expr),
-            else_expr: Box::new(else_expr),
-        }
-    }
     let expr = expr.peel_parens();
     if !matches!(
         expr,
@@ -164,13 +136,31 @@ pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
     ) {
         return None;
     }
-    let mut row = Vec::new();
-    operands(expr, &mut row);
-    (row.len() <= 4
-        && row
+    let row = expr.flatten_binary_chain(&TokenKind::XorXor);
+    if row.len() > 4
+        || !row
             .iter()
-            .all(|operand| Compiler::choice_reads_twice(operand)))
-    .then(|| pick(&row, None))
+            .all(|operand| Compiler::choice_reads_twice(operand))
+    {
+        return None;
+    }
+    let when = |test: &Expr, then_expr: Expr, else_expr: Expr| Expr::Ternary {
+        cond: Box::new(test.clone()),
+        then_expr: Box::new(then_expr),
+        else_expr: Box::new(else_expr),
+    };
+    let (last, before) = row.split_last()?;
+    let mut answer = (*last).clone();
+    for (i, test) in before.iter().enumerate().rev() {
+        let alone = row[i + 1..]
+            .iter()
+            .rev()
+            .fold((*test).clone(), |alone, other| {
+                when(other, Expr::Literal(Literal::NIL), alone)
+            });
+        answer = when(test, alone, answer);
+    }
+    Some(answer)
 }
 
 impl Compiler {

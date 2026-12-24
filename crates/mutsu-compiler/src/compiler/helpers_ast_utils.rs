@@ -252,12 +252,16 @@ impl Compiler {
                 then_expr,
                 else_expr,
             } => {
-                let then_assign = Self::assign_expr_for_lvalue(then_expr, value)?;
-                let else_assign = Self::assign_expr_for_lvalue(else_expr, value)?;
+                let branch = |target: &Expr| {
+                    Box::new(
+                        Self::assign_expr_for_lvalue(target, value)
+                            .unwrap_or_else(|| Self::refused_assign(target, value)),
+                    )
+                };
                 Some(Expr::Ternary {
                     cond: cond.clone(),
-                    then_expr: Box::new(then_assign),
-                    else_expr: Box::new(else_assign),
+                    then_expr: branch(then_expr),
+                    else_expr: branch(else_expr),
                 })
             }
             _ => None,
@@ -271,39 +275,32 @@ impl Compiler {
     /// immutable value". Used to desugar a ternary lvalue on the LHS of `=` where
     /// one branch may not be assignable.
     pub(super) fn ternary_branch_assign(target: &Expr, value: &Expr) -> Expr {
-        match target.peel_parens() {
-            // Each branch on its own: one of them may not be assignable.
-            Expr::Ternary {
-                cond,
-                then_expr,
-                else_expr,
-            } => {
-                return Expr::Ternary {
-                    cond: cond.clone(),
-                    then_expr: Box::new(Self::ternary_branch_assign(then_expr, value)),
-                    else_expr: Box::new(Self::ternary_branch_assign(else_expr, value)),
-                };
-            }
-            Expr::Literal(lit) if matches!(lit.view(), crate::ast::LitView::Nil) => {
-                return Expr::AssignExpr {
-                    name: "Nil".to_string(),
-                    expr: Box::new(value.clone()),
-                    is_bind: false,
-                };
-            }
-            _ => {}
+        Self::assign_expr_for_lvalue(target, value)
+            .unwrap_or_else(|| Self::refused_assign(target, value))
+    }
+
+    /// The assignment of `value` to `target`, which is not assignable: both are
+    /// evaluated, then the read-only error is raised.
+    // Cost: O(n), n = size of both expressions.
+    fn refused_assign(target: &Expr, value: &Expr) -> Expr {
+        if let Expr::Literal(lit) = target.peel_parens()
+            && matches!(lit.view(), crate::ast::LitView::Nil)
+        {
+            return Expr::AssignExpr {
+                name: "Nil".to_string(),
+                expr: Box::new(value.clone()),
+                is_bind: false,
+            };
         }
-        Self::assign_expr_for_lvalue(target, value).unwrap_or_else(|| {
-            Expr::desugar_block(vec![
-                Stmt::Expr(target.clone()),
-                Stmt::Expr(value.clone()),
-                Stmt::Expr(Expr::Call {
-                    name: crate::symbol::Symbol::intern("__mutsu_assignment_ro"),
-                    args: Vec::new(),
-                    listop: false,
-                }),
-            ])
-        })
+        Expr::desugar_block(vec![
+            Stmt::Expr(target.clone()),
+            Stmt::Expr(value.clone()),
+            Stmt::Expr(Expr::Call {
+                name: crate::symbol::Symbol::intern("__mutsu_assignment_ro"),
+                args: Vec::new(),
+                listop: false,
+            }),
+        ])
     }
 
     /// Peel the source-preserving compound-assignment marker (`$x += 1`,
