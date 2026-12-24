@@ -30,6 +30,7 @@ use crate::runtime::methods_signature_errors::{make_no_candidates_error, make_x_
 use crate::runtime::utils::{is_shaped_array, make_empty_array_failure_what};
 use crate::value::{ArrayKind, RuntimeError, Value, ValueView};
 
+mod native_splice;
 mod operations;
 use operations::{grow, shrink, splice};
 

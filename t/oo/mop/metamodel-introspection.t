@@ -44,9 +44,9 @@ ok Looked.^can('say').elems >= 1, '.^can walks the MRO';
     my $any-object = 'random object';
     my $metadata = $any-object.HOW;
 
-    is $metadata.^name, 'Perl6::Metamodel::ClassHOW', 'a HOW reports its own metaclass';
+    is $metadata.^name, 'Metamodel::ClassHOW', 'a HOW reports its own metaclass';
     is $metadata.^mro.map(*.^name).join(' '),
-       'Perl6::Metamodel::ClassHOW Any Mu',
+       'Metamodel::ClassHOW Any Mu',
        '.^mro on a HOW is the metaclass MRO';
 
     my @can = $metadata.can($metadata, 'uc');

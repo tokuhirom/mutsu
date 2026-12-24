@@ -287,6 +287,53 @@ impl Interpreter {
     }
 
 
+    /// Record the shown name of the role application `registered` (`R[4]`,
+    /// shown as `R[Int]`). `values` are what the candidate's parameters are
+    /// bound to: the positional arguments the header wrote name the role, its
+    /// defaults and named arguments do not, and a slurpy parameter holds
+    /// several.
+    // Cost: O(n + c + a), n = |registered|, c = candidates of the role, a =
+    // arguments.
+    fn note_composed_role_name(
+        &self,
+        registered: &str,
+        base: &str,
+        role_id: u64,
+        values: &[Value],
+    ) {
+        let Some(written) = registered
+            .split_once('[')
+            .and_then(|(_, args)| args.strip_suffix(']'))
+        else {
+            return;
+        };
+        // An argument evaluated before (`$obj does R[:a]`) is spelled as its
+        // `Pair`'s `Str`, with a tab behind the key.
+        let written = parse_role_type_args(written)
+            .iter()
+            .filter(|arg| !arg.trim_start().starts_with(':') && !arg.contains('\t'))
+            .count();
+        let registry = self.types.registry();
+        let defs = registry
+            .role_candidates
+            .get(base)
+            .and_then(|all| all.iter().find(|c| c.role_def.role_id == role_id))
+            .map_or(&[][..], |c| &c.type_param_defs[..]);
+        let mut args: Vec<Value> = Vec::with_capacity(written);
+        for (k, value) in values.iter().enumerate() {
+            match defs.get(k) {
+                Some(def) if def.named => {}
+                Some(def) if def.slurpy => match value.view() {
+                    ValueView::Array(items, _) => args.extend(items.iter().cloned()),
+                    _ => args.push(value.clone()),
+                },
+                _ => args.push(value.clone()),
+            }
+        }
+        args.truncate(written);
+        crate::value::value_arg_role_display::note_value_arg_role(registered, base, &args);
+    }
+
     /// Compose one resolved role candidate (attributes, methods, deferred
     /// body, transitive parents) into the class under construction.
     pub(super) fn compose_role_into_class(
@@ -319,6 +366,7 @@ impl Interpreter {
                     .insert(base_role_name.to_string());
             }
         }
+        self.note_composed_role_name(resolved_parent_name, base_role_name, role.role_id, &role_arg_values);
         self.types.queue_role_how_specialize(cx.name, base_role_name, role.role_id);
         cx.out
             .composed_roles_list

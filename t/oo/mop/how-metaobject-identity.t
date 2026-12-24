@@ -36,13 +36,13 @@ nok Foo.HOW === Int.HOW,    'user-class and Int metaobjects differ';
 # Mutable built-in collection metaobjects include Rakudo's anonymous
 # implementation-role compositions.  These are real HOW type layers, not a
 # display-only suffix: WHAT sees the same composed type as ^name.
-is Hash.HOW.^name, 'Perl6::Metamodel::ClassHOW+{<anon>}',
+is Hash.HOW.^name, 'Metamodel::ClassHOW+{<anon>}',
     'Hash HOW has its anonymous implementation-role mixin';
-is (%).HOW.^name, 'Perl6::Metamodel::ClassHOW+{<anon>}',
+is (%).HOW.^name, 'Metamodel::ClassHOW+{<anon>}',
     'a hash value has the composed Hash HOW';
-is Array.HOW.^name, 'Perl6::Metamodel::ClassHOW+{<anon>}+{<anon>}',
+is Array.HOW.^name, 'Metamodel::ClassHOW+{<anon>}+{<anon>}',
     'Array HOW has both anonymous implementation-role mixins';
-is Set.HOW.^name, 'Perl6::Metamodel::ClassHOW+{<anon>}',
+is Set.HOW.^name, 'Metamodel::ClassHOW+{<anon>}',
     'Set HOW has its anonymous implementation-role mixin';
 is Hash.HOW.WHAT.^name, Hash.HOW.^name,
     'HOW.WHAT retains the composed metaobject type';

@@ -2757,12 +2757,7 @@ impl Compiler {
                         // A conditional over elements (`$t := $c ?? 1 !! $t<k>`)
                         // binds the selected branch's element the same way.
                         scalar_elem_bind = matches!(expr, Expr::Index { .. })
-                            || matches!(
-                                expr,
-                                Expr::Ternary { then_expr, else_expr, .. }
-                                    if matches!(then_expr.as_ref(), Expr::Index { .. })
-                                        || matches!(else_expr.as_ref(), Expr::Index { .. })
-                            )
+                            || self.is_container_choice(expr)
                             // `$t := do { ...; $s }`: the block's tail names
                             // the container (#23236).
                             || Self::is_bind_container_block(expr);
@@ -2931,7 +2926,10 @@ impl Compiler {
                 self.emit_code_var_check(effective_name, execution_expr, store);
                 self.emit_set_named_var(effective_name);
                 if matches!(op, AssignOp::Bind) {
-                    self.fuse_bind_local_scalar(effective_name);
+                    // An arm of a conditional ends in a jump to the store.
+                    if !self.is_container_choice(expr) {
+                        self.fuse_bind_local_scalar(effective_name);
+                    }
                 }
             }
             Stmt::If {
@@ -3579,13 +3577,19 @@ impl Compiler {
                     // unresolved, so the body's write lands in the element.
                     // A short-circuit choice (`given $a // 2`) tags whichever
                     // operand won, at run time (#20102).
-                    let choice_topic =
-                        !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
+                    let symbolic_topic = (!is_copy_topic && !alias_unobservable)
+                        .then(|| self.symbolic_container_source(topic))
+                        .flatten();
+                    let choice_topic = symbolic_topic.is_some()
+                        || !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
                     // `given @a[0; 1]` and `given $o.list[0]` alias the element
                     // the subscript names through its own container (#23213).
                     let element_ref_topic =
                         !is_copy_topic && !alias_unobservable && self.is_element_loop_source(topic);
                     match topic {
+                        _ if let Some(source) = &symbolic_topic => {
+                            self.compile_choice_operand(source, false);
+                        }
                         _ if choice_topic => self.compile_choice_topic(topic),
                         Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
                             match self.local_map.get(name).copied() {

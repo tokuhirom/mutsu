@@ -121,7 +121,7 @@ impl Interpreter {
             }
             if !is_native {
                 return Err(RuntimeError::new(format!(
-                    "No such method 'set_{name}' for invocant of type 'Perl6::Metamodel::ClassHOW'"
+                    "No such method 'set_{name}' for invocant of type 'Metamodel::ClassHOW'"
                 )));
             }
             let value = match arg {

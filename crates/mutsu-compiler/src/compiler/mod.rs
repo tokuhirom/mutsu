@@ -1096,6 +1096,7 @@ mod block_operator_sets;
 mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
+mod container_choice;
 pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]
@@ -1161,6 +1162,7 @@ mod method_body_captures;
 mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
+mod scalar_source_callback;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;

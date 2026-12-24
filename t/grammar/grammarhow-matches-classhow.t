@@ -11,7 +11,7 @@ class C { }
 
 ok G.HOW ~~ Metamodel::ClassHOW, 'a GrammarHOW is a ClassHOW';
 ok G.HOW ~~ Metamodel::GrammarHOW, 'a GrammarHOW is a GrammarHOW';
-is G.HOW.^name, 'Perl6::Metamodel::GrammarHOW', 'its name is unchanged';
+is G.HOW.^name, 'Metamodel::GrammarHOW', 'its name is unchanged';
 nok C.HOW ~~ Metamodel::GrammarHOW, 'a ClassHOW is no GrammarHOW';
 ok C.HOW ~~ Metamodel::ClassHOW, 'a ClassHOW is a ClassHOW';
 nok G.HOW ~~ Metamodel::EnumHOW, 'a GrammarHOW is no EnumHOW';

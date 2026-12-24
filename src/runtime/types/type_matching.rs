@@ -487,6 +487,10 @@ impl Interpreter {
         // package chain, keeping any definiteness smiley.
         if bracket_start.is_none() && !constraint.contains('(') {
             let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+            // Pinned (#23111): what follows must not read the short name again.
+            if let Some(own) = self.package_type_behind_lexical(base) {
+                return Some(format!("CORE::{own}{}", smiley.unwrap_or("")));
+            }
             // A measured RakuAST name nobody declared is not an alias, a
             // relative compound name or a published head: Raku cannot bind a
             // qualified name with `constant`, and a declaration of the same
@@ -1179,6 +1183,16 @@ impl Interpreter {
                 }
                 return self.type_matches_value_unviewed_why(plain, value, why);
             }
+        }
+        // `GLOBAL::Name` where a `my class Name` hides the package's type
+        // (#23445): the short name is not to be read in this scope again.
+        let (spelled, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        if let Some(own) = self.package_type_behind_lexical(spelled) {
+            let own = format!("{own}{}", smiley.unwrap_or(""));
+            self.types.core_pin_depth += 1;
+            let matched = self.type_matches_value_unviewed_why(&own, value, why);
+            self.types.core_pin_depth -= 1;
+            return matched;
         }
         // `CORE::Name` names the type the scope outside every `my` declaration
         // of `Name` sees. The parser writes it for a type position that

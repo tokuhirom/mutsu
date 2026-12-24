@@ -88,12 +88,17 @@ impl Interpreter {
             }
         };
         let queue_start =
-            if err.is_next() && crate::vm::vm_helpers_lazy::label_matches(&err.label, label) {
+            // A `when` that matched ends the iteration, not the loop.
+            if err.is_succeed()
+                || err.is_next()
+                    && crate::vm::vm_helpers_lazy::label_matches(&err.label, label)
+            {
                 body_end
             } else if err.is_next()
                 || err.is_last()
                 || err.is_redo()
                 || err.is_return()
+                || err.is_succeed_call()
                 || (Self::is_inline_catchable(&err) && !self.control.is_halted())
             {
                 exit_start as usize

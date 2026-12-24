@@ -34,6 +34,8 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
+        let source = self.symbolic_container_source(arg);
+        let arg = source.as_ref().unwrap_or(arg);
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {
@@ -766,6 +768,21 @@ impl Compiler {
     /// mutates must be promoted to shared `ContainerRef` cells (escape analysis).
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
+        if let Some(source) = self.symbolic_container_source(arg) {
+            self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
+        // `f(OUTER::<$x>)`, `my $r := $OUTER::x`: the variable, not its value.
+        if Self::is_outer_entry(arg) {
+            let is_bind = std::mem::take(&mut self.bind_target_direct);
+            self.outside_container_position(|c| c.compile_expr(arg));
+            if self.emit_outer_entry_cell() {
+                self.emit_bind_index_tag();
+            } else if !is_bind {
+                self.code.emit(OpCode::ContainerizePair);
+            }
+            return;
+        }
         // Read-and-clear at entry, like `bind_target_direct` below.
         let is_call_arg = std::mem::take(&mut self.call_arg_direct);
         // `f(++$p)` where `$p` is one of THIS routine's native `is rw`
@@ -853,6 +870,16 @@ impl Compiler {
             if let Some(j) = jump_end {
                 self.code.patch_jump(j);
             }
+            return;
+        }
+        // Any other conditional over containers: the arm it picks is the
+        // argument. A bind's own conditional is compiled below.
+        if !self.bind_target_direct
+            && self.compile_container_choice(arg, |c, arm| {
+                c.call_arg_direct = is_call_arg;
+                c.compile_call_arg_with_escape(arm, escaping);
+            })
+        {
             return;
         }
         // Read-and-clear immediately: this call is the *direct* bind-target
@@ -1322,6 +1349,33 @@ impl Compiler {
         escaping: bool,
     ) {
         let arg = Self::peel_assign_parens(arg);
+        if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
+            if let Some(source) = self.symbolic_container_source(arg) {
+                self.compile_named_callee_arg(callee, positional, &source, escaping);
+                return;
+            }
+            if self.compile_container_choice(arg, |c, arm| {
+                c.compile_named_callee_arg(callee, positional, arm, escaping);
+                if let (Some(callee), Some(positional)) = (callee, positional) {
+                    c.mark_arg_as_rw_container_candidate(callee, positional, arm);
+                }
+            }) {
+                return;
+            }
+        }
+        self.compile_unconditional_callee_arg(callee, positional, arg, escaping);
+    }
+
+    /// [`Self::compile_named_callee_arg`] of an argument that chooses no
+    /// container at run time.
+    // Cost: O(n), n = nodes of `arg`.
+    fn compile_unconditional_callee_arg(
+        &mut self,
+        callee: Option<&str>,
+        positional: Option<u32>,
+        arg: &Expr,
+        escaping: bool,
+    ) {
         // A bare `$_` of a read-only slot-closed topic (ADR-19613) is the
         // slot's content as it stands: the source's own cell when the topic
         // aliases a container (a sigilless source bound to a variable), so the

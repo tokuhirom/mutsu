@@ -1483,6 +1483,11 @@ impl Interpreter {
         if name.contains(['(', '[', '{']) {
             return None;
         }
+        // `GLOBAL::Foo` behind a `my class Foo` is the package's own type; the
+        // walk would read the lexical one (#23445).
+        if self.package_type_behind_lexical(name).is_some() {
+            return None;
+        }
         let mut current = name.to_string();
         for _ in 0..16 {
             // A sigil-less `constant Foo = Int` is a term (#9962); a

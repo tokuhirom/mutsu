@@ -176,11 +176,8 @@ pub const BUILTIN_PARENT_TYPES: &[&str] = &[
     "Stash",
     "PseudoStash",
     "Metamodel::ClassHOW",
-    "Perl6::Metamodel::ClassHOW",
     "Metamodel::GrammarHOW",
-    "Perl6::Metamodel::GrammarHOW",
     "Metamodel::ParametricRoleHOW",
-    "Perl6::Metamodel::ParametricRoleHOW",
 ];
 
 /// NQP unboxes a numeric literal at its call site before a string op sees it.

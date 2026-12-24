@@ -171,7 +171,7 @@ pub fn constraint_without_named_args(constraint: &str) -> std::borrow::Cow<'_, s
         items.push(inner[start..].trim());
         let is_named = |item: &str| {
             item.strip_prefix(':')
-                .and_then(|r| r.chars().next())
+                .and_then(|r| r.strip_prefix('!').unwrap_or(r).chars().next())
                 .is_some_and(|c| c.is_alphabetic() || c == '_')
                 && !matches!(item, ":D" | ":U" | ":_")
         };

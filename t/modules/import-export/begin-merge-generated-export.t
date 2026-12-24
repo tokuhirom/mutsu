@@ -11,7 +11,7 @@ plan 3;
 use GeneratedExportHook;
 
 is generated(), 'from the generated EXPORT', 'the generated EXPORT hook ran for the importer';
-is found-exporthow(), 'Perl6::Metamodel::ClassHOW',
+is found-exporthow(), 'Metamodel::ClassHOW',
     "the resolver answered the unit's own EXPORTHOW";
 my gadget Widget { }
 ok Widget.HOW ~~ Metamodel::ClassHOW, "the unit's own declarator is exported";

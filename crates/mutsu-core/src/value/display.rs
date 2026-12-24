@@ -82,8 +82,8 @@ fn anon_type_display_name(name: &str) -> Option<String> {
     Some(format!("<anon|{}>", n + 1))
 }
 
-/// The names under `Metamodel::` that Rakudo defines as `Perl6::Metamodel::X`
-/// (every one but `Primitives`, which is a `Metamodel::Primitives` proper).
+/// The names of Rakudo's metamodel classes and metaroles, without their
+/// `Metamodel::` prefix (every one but `Primitives`, which is a Raku class).
 // Cost: O(log n), n = the number of names (binary search over a sorted table).
 pub fn is_core_metamodel_name(name: &str) -> bool {
     static NAMES: &[&str] = &[
@@ -157,6 +157,11 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // A role parameterized with a value is named after the value's type
+    // (#23445).
+    if let Some(shown) = super::value_arg_role_display::value_arg_role_display_name(name) {
+        return std::borrow::Cow::Owned(shown);
+    }
     // A parameterized type is named without its named arguments (#15504).
     if let std::borrow::Cow::Owned(plain) = super::constraint_without_named_args(name) {
         return std::borrow::Cow::Owned(user_facing_type_name(&plain).into_owned());
@@ -178,14 +183,6 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
         }
     }
     if !name.contains('\u{0}') {
-        // Rakudo's metamodel classes and metaroles are really named
-        // `Perl6::Metamodel::X`; `Metamodel::X` is only the alias they are
-        // reachable under (`Metamodel::ClassHOW.^name`).
-        if let Some(rest) = name.strip_prefix("Metamodel::")
-            && is_core_metamodel_name(rest)
-        {
-            return std::borrow::Cow::Owned(format!("Perl6::{name}"));
-        }
         // Fast path: nothing mangled anywhere, no allocation needed.
         if let Some(display) = anon_type_display_name(name) {
             return std::borrow::Cow::Owned(display);

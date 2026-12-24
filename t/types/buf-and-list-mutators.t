@@ -100,16 +100,16 @@ plan 41;
 # ---------------------------------------------------------------------------
 {
     my Int @a = 1, 2, 3;
-    throws-like { @a.splice(1, 0, "x") }, X::TypeCheck::Splice,
-      message => 'Type check failed in splice; expected Int but got Str (Str)',
-      'a wrong-typed splice insert throws X::TypeCheck::Splice';
+    throws-like { @a.splice(1, 0, "x") }, X::TypeCheck::Assignment,
+      message => 'Type check failed for an element of @a; expected Int but got Str ("x")',
+      'a wrong-typed splice insert throws X::TypeCheck::Assignment';
     is-deeply @a, Array[Int].new(1, 2, 3), 'the rejected splice left the array alone';
 }
 
 {
     my Int @a = 1, 2, 3;
-    throws-like { @a.splice(1, 0, Nil) }, X::TypeCheck::Splice,
-      message => 'Type check failed in splice; expected Int but got Any (Any)',
+    throws-like { @a.splice(1, 0, Nil) }, X::TypeCheck::Assignment,
+      message => 'Type check failed for an element of @a; expected Int but got Any (Any)',
       'a Nil splice insert into a typed array throws (it decays to Any)';
     is-deeply @a, Array[Int].new(1, 2, 3), 'the rejected Nil splice left the array alone';
 }
@@ -139,8 +139,8 @@ plan 41;
     my Int @a = 1, 2, 3;
     my @b = 4, 5;
     my @c = 6, 7;
-    throws-like { @a.splice(1, 0, @b, @c) }, X::TypeCheck::Splice,
-      message => 'Type check failed in splice; expected Int but got Array (Array)',
+    throws-like { @a.splice(1, 0, @b, @c) }, X::TypeCheck::Assignment,
+      message => 'Type check failed for an element of @a; expected Int but got Array ([4, 5])',
       'several Array args do NOT flatten, so each is checked as an Array';
 }
 

@@ -1094,7 +1094,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             Expr::Binary {
                 left: Box::new(Expr::Var("_".to_string())),
                 op: TokenKind::StarStar,
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                right: Box::new(Expr::Literal(exp)),
                 form: Default::default(),
             },
         ));

@@ -80,7 +80,10 @@ impl Interpreter {
             } else {
                 self.bound_lexical_type_storage(base)
             };
-            let resolved = if let Some(storage) = lexical {
+            let resolved = if let Some(own) = self.package_type_behind_lexical(base) {
+                // Pinned: what follows must not read the short name again.
+                Some(format!("CORE::{own}{}", smiley.unwrap_or("")))
+            } else if let Some(storage) = lexical {
                 Some(format!("{}{}", storage.as_str(), smiley.unwrap_or("")))
             } else if runtime::is_known_type_constraint(base)
                 || is_core_raku_type(base)
@@ -586,10 +589,11 @@ impl Interpreter {
             // is merged (ADR-11136).
             || self.module_name_hidden_here(declared_constraint))
             && !is_core_raku_type(declared_constraint)
-            // `CORE::Int` names the setting's type.
-            && !declared_constraint
-                .strip_prefix("CORE::")
-                .is_some_and(crate::known_types::is_known_type_constraint)
+            // `CORE::Int` names the setting's type, `CORE::Foo` the registered
+            // type a lexical `Foo` hides.
+            && !declared_constraint.strip_prefix("CORE::").is_some_and(|own| {
+                crate::known_types::is_known_type_constraint(own) || self.has_type_direct(own)
+            })
             // A RakuAST node class is a type object, not a registered class
             // (ADR-0011): `my RakuAST::Name $n` is checked like a parameter
             // of that type, by the general match below.

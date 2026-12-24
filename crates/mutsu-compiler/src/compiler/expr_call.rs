@@ -1743,6 +1743,12 @@ impl Compiler {
                 });
             }
         }
+        // `map BLOCK, $x`: the topic is `$x`'s container (#23413).
+        else if !suppress_listop_rewrite
+            && let Some(call) = Self::scalar_source_callback(name, args)
+        {
+            self.compile_expr(&call);
+        }
         // `map BLOCK, $a, $b` (two or more list arguments) is `($a, $b).map(BLOCK)`:
         // rakudo's `map(&code, +values)` keeps each argument's container, so the
         // callback's topic aliases `$a` and `$b` (`map { h($_) }, $*OUT, $*ERR`
@@ -2638,6 +2644,7 @@ impl Compiler {
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
                             && (matches!(arg, Expr::Index { .. })
+                                || self.may_choose_container(arg)
                                 || Self::index_assign_arg_element(arg).is_some()))
                         .then(|| name.resolve());
                         self.compile_named_callee_arg(
