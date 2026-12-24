@@ -133,17 +133,22 @@ fn unprime_list_items(items: Vec<Expr>) -> Vec<Expr> {
 
 /// `expr` without the WhateverCode around an `X`/`Z` application, and without
 /// those around the applications that lead its chain.
-fn unprime_xz_metaop(expr: Expr) -> Expr {
+fn unprime_xz_metaop(mut expr: Expr) -> Expr {
     let is_xz = |e: &Expr| matches!(e, Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z");
-    let mut expr = match expr {
-        Expr::WhateverCurry(body, _) if is_xz(&body) => *body,
-        other => other,
-    };
-    if is_xz(&expr)
-        && let Expr::MetaOp { left, .. } = &mut expr
-    {
-        let taken = std::mem::replace(left.as_mut(), Expr::Whatever);
-        **left = unprime_xz_metaop(taken);
+    let mut link = &mut expr;
+    loop {
+        if matches!(&*link, Expr::WhateverCurry(body, _) if is_xz(body))
+            && let Expr::WhateverCurry(body, _) = std::mem::replace(link, Expr::Whatever)
+        {
+            *link = *body;
+        }
+        if !is_xz(link) {
+            break;
+        }
+        let Expr::MetaOp { left, .. } = link else {
+            break;
+        };
+        link = left.as_mut();
     }
     expr
 }
