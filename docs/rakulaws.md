@@ -25,8 +25,8 @@ listed one holds.
   breaks after the fix may have another cause; move it to that issue.
 - **A newly broken law:** compare with the reference before calling it a mutsu bug. Rakudo breaks
   some laws itself.
-- A law file that never ends on mutsu is stopped by a time and a memory limit, and its laws without a
-  result count as failing.
+- A law file that never ends on mutsu is stopped by a time limit and by a limit on its resident
+  memory, and its laws without a result count as failing.
 
 ## First run (2026-12-24)
 
@@ -41,3 +41,6 @@ RakuLaws `0cfde2e8`, seed 20261219, mutsu `post-v2.0` b9d41b1e, Rakudo 2026.11:
 | broken only by Rakudo | 295 |
 
 A second mutsu run gave the same result for every law.
+
+The same day, after the first fixes (`post-v2.0` a0cefc39 plus #23569): 823 broken only by mutsu, 287
+without a result (17 files stop early), 294 broken by both. 200 laws of the list hold again.

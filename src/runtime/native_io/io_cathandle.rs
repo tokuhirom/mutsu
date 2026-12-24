@@ -34,17 +34,17 @@ impl Interpreter {
 
     /// Build a fresh `IO::CatHandle` instance from positional source values and
     /// `:chomp` / `:nl-in` / `:encoding` named args (the `.new` constructor).
-    pub(crate) fn build_io_cathandle(&mut self, class_name: Symbol, args: &[Value]) -> Value {
+    pub(crate) fn build_io_cathandle(&mut self, class_name: Symbol, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut attrs = self.cathandle_attrs(args);
         // Raku's `IO::CatHandle.new` immediately opens the first source handle
         // (via `.open` -> `.next-handle`), firing the `on-switch` callback once
         // for that initial handle. Reproduce that eager open so `.next-handle`,
         // `.on-switch` counting and `.opened` match rakudo.
-        let _ = self.cat_next_handle(
+        self.cat_next_handle(
             &mut attrs,
             &mut crate::runtime::native_methods::AttrPublisher::detached(),
-        );
-        Value::make_instance(class_name, attrs)
+        )?;
+        Ok(Value::make_instance(class_name, attrs))
     }
 
     /// `$*ARGFILES`: an `IO::ArgFiles` cat over the program's arguments. Its
@@ -220,7 +220,9 @@ impl Interpreter {
 
     /// Open one source value into a read handle, applying the cat's `chomp` /
     /// `nl-in` / `encoding`. Returns `None` when the source cannot be opened.
-    fn cat_open_source(&mut self, src: &Value, attrs: &AttrMap) -> Option<Value> {
+    /// Open one source of the cat; a file that cannot be opened is an error.
+    // Cost: O(1) plus one open(2).
+    fn cat_open_source(&mut self, src: &Value, attrs: &AttrMap) -> Result<Value, RuntimeError> {
         let chomp = attrs.get("chomp").cloned().unwrap_or(Value::TRUE);
         let nl_in = attrs
             .get("nl-in")
@@ -243,14 +245,12 @@ impl Interpreter {
                 let handle = if opened {
                     handle
                 } else {
-                    match self.native_io_handle_method(
+                    let opened = self.native_io_handle_method(
                         &handle,
                         "open",
                         vec![Value::pair("r".to_string(), Value::TRUE)],
-                    ) {
-                        Ok(v) if matches!(v.view(), ValueView::Instance { .. }) => v,
-                        _ => return None,
-                    }
+                    )?;
+                    Self::sink_failure_to_error(opened)?
                 };
                 let _ = self.native_io_handle_method(&handle, "chomp", vec![chomp]);
                 let _ = self.native_io_handle_method(&handle, "nl-in", vec![nl_in]);
@@ -260,7 +260,7 @@ impl Interpreter {
                     Value::str(enc.clone())
                 };
                 let _ = self.native_io_handle_method(&handle, "encoding", vec![encoding_arg]);
-                Some(handle)
+                Ok(handle)
             }
             _ => {
                 // IO::Path or Str source: open a fresh read handle.
@@ -289,12 +289,7 @@ impl Interpreter {
                 } else {
                     open_args.push(Value::pair("enc".to_string(), Value::str(enc)));
                 }
-                match self.native_io_handle(&h_attrs, "open", open_args) {
-                    Ok(v) if matches!(v.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle")) => {
-                        Some(v)
-                    }
-                    _ => None,
-                }
+                Self::sink_failure_to_error(self.native_io_handle(&h_attrs, "open", open_args)?)
             }
         }
     }
@@ -319,7 +314,7 @@ impl Interpreter {
         &mut self,
         attrs: &mut AttrMap,
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         if attrs.get(ARGFILES_FROM_ARGS).is_some_and(Value::truthy) {
             attrs.insert(ARGFILES_FROM_ARGS.to_string(), Value::FALSE);
             let sources = self.argfiles_sources_from_args();
@@ -336,50 +331,47 @@ impl Interpreter {
             _ => Value::NIL,
         };
         let on_switch = attrs.get("on-switch").cloned().unwrap_or(Value::NIL);
-        loop {
-            let pos = attrs.get("pos").and_then(val_int).unwrap_or(0) as usize;
-            let sources: Vec<Value> = match attrs.get("sources").map(Value::view) {
-                Some(ValueView::Array(items, ..)) => items.to_vec(),
-                _ => Vec::new(),
-            };
-            if pos >= sources.len() {
-                attrs.insert("active".to_string(), Value::NIL);
-                attrs.insert("path".to_string(), Value::NIL);
-                // Exhaustion still fires on-switch with a Nil active handle,
-                // matching rakudo (so the count is `handles + 1`).
-                // The callback reads the cat (`$cat.path`): it sees the switch.
-                publish.publish(attrs);
-                self.cat_fire_on_switch(&on_switch, Value::NIL, old);
-                return Value::NIL;
-            }
-            attrs.insert("pos".to_string(), Value::int((pos + 1) as i64));
-            if let Some(handle) = self.cat_open_source(&sources[pos], attrs) {
-                // `.path`/`.IO` reflect the *original source* (`$source.IO`),
-                // not the opened handle's absolutized path: raku's
-                // `is-deeply $cat.path, @files.map(*.IO)[$n]` compares against
-                // the source's own IO::Path (which preserves the relative path
-                // string *and* its `CWD`), so derive it from the source value.
-                // An IO::Path's `.IO` is itself, so clone it directly to keep
-                // the original `CWD` (routing through method dispatch rebuilds
-                // the path against the process cwd and loses it).
-                let path_val = match sources[pos].view() {
-                    ValueView::Instance { class_name, .. }
-                        if class_name == crate::sym!("IO::Path")
-                            || class_name.as_str().starts_with("IO::Path::") =>
-                    {
-                        sources[pos].clone()
-                    }
-                    _ => self
-                        .call_method_with_values(sources[pos].clone(), "IO", vec![])
-                        .unwrap_or(Value::NIL),
-                };
-                attrs.insert("active".to_string(), handle.clone());
-                attrs.insert("path".to_string(), path_val);
-                publish.publish(attrs);
-                self.cat_fire_on_switch(&on_switch, handle.clone(), old);
-                return handle;
-            }
+        let pos = attrs.get("pos").and_then(val_int).unwrap_or(0) as usize;
+        let sources: Vec<Value> = match attrs.get("sources").map(Value::view) {
+            Some(ValueView::Array(items, ..)) => items.to_vec(),
+            _ => Vec::new(),
+        };
+        if pos >= sources.len() {
+            attrs.insert("active".to_string(), Value::NIL);
+            attrs.insert("path".to_string(), Value::NIL);
+            // Exhaustion still fires on-switch with a Nil active handle,
+            // matching rakudo (so the count is `handles + 1`).
+            // The callback reads the cat (`$cat.path`): it sees the switch.
+            publish.publish(attrs);
+            self.cat_fire_on_switch(&on_switch, Value::NIL, old);
+            return Ok(Value::NIL);
         }
+        attrs.insert("pos".to_string(), Value::int((pos + 1) as i64));
+        let handle = self.cat_open_source(&sources[pos], attrs)?;
+        // `.path`/`.IO` reflect the *original source* (`$source.IO`),
+        // not the opened handle's absolutized path: raku's
+        // `is-deeply $cat.path, @files.map(*.IO)[$n]` compares against
+        // the source's own IO::Path (which preserves the relative path
+        // string *and* its `CWD`), so derive it from the source value.
+        // An IO::Path's `.IO` is itself, so clone it directly to keep
+        // the original `CWD` (routing through method dispatch rebuilds
+        // the path against the process cwd and loses it).
+        let path_val = match sources[pos].view() {
+            ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("IO::Path")
+                    || class_name.as_str().starts_with("IO::Path::") =>
+            {
+                sources[pos].clone()
+            }
+            _ => self
+                .call_method_with_values(sources[pos].clone(), "IO", vec![])
+                .unwrap_or(Value::NIL),
+        };
+        attrs.insert("active".to_string(), handle.clone());
+        attrs.insert("path".to_string(), path_val);
+        publish.publish(attrs);
+        self.cat_fire_on_switch(&on_switch, handle.clone(), old);
+        Ok(handle)
     }
 
     /// Ensure there is an active handle, opening the first/next source if needed.
@@ -388,19 +380,19 @@ impl Interpreter {
         &mut self,
         attrs: &mut AttrMap,
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         let active = attrs.get("active").cloned();
         if let Some(active) = &active
             && matches!(active.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle"))
         {
-            return active.clone();
+            return Ok(active.clone());
         }
         // Don't advance the cursor past sources here unless nothing has opened yet.
         let pos = attrs.get("pos").and_then(val_int).unwrap_or(0);
         if pos == 0 {
             return self.cat_next_handle(attrs, publish);
         }
-        Value::NIL
+        Ok(Value::NIL)
     }
 
     /// Read the next line across all handles, switching when one is exhausted.
@@ -410,14 +402,14 @@ impl Interpreter {
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
     ) -> Result<Value, RuntimeError> {
         loop {
-            let active = self.cat_ensure_active(attrs, publish);
+            let active = self.cat_ensure_active(attrs, publish)?;
             if active.is_nil() {
                 return Ok(Value::NIL);
             }
             self.cat_sync_active_settings(attrs);
             let line = self.native_io_handle_method(&active, "get", vec![])?;
             if line.is_nil() {
-                let next = self.cat_next_handle(attrs, publish);
+                let next = self.cat_next_handle(attrs, publish)?;
                 if next.is_nil() {
                     return Ok(Value::NIL);
                 }
@@ -434,14 +426,14 @@ impl Interpreter {
         publish: &mut crate::runtime::native_methods::AttrPublisher<'_>,
     ) -> Result<Value, RuntimeError> {
         loop {
-            let active = self.cat_ensure_active(attrs, publish);
+            let active = self.cat_ensure_active(attrs, publish)?;
             if active.is_nil() {
                 return Ok(Value::NIL);
             }
             self.cat_sync_active_settings(attrs);
             let c = self.native_io_handle_method(&active, "getc", vec![])?;
             if c.is_nil() {
-                let next = self.cat_next_handle(attrs, publish);
+                let next = self.cat_next_handle(attrs, publish)?;
                 if next.is_nil() {
                     return Ok(Value::NIL);
                 }
@@ -470,7 +462,7 @@ impl Interpreter {
         if attrs.get("bin").is_some_and(|v| v.truthy()) {
             let mut bytes: Vec<u8> = Vec::new();
             loop {
-                let active = self.cat_ensure_active(attrs, publish);
+                let active = self.cat_ensure_active(attrs, publish)?;
                 if active.is_nil() {
                     break;
                 }
@@ -480,7 +472,7 @@ impl Interpreter {
                 } else {
                     bytes.extend(chunk.to_string_value().into_bytes());
                 }
-                if self.cat_next_handle(attrs, publish).is_nil() {
+                if self.cat_next_handle(attrs, publish)?.is_nil() {
                     break;
                 }
             }
@@ -488,13 +480,13 @@ impl Interpreter {
         }
         let mut out = String::new();
         loop {
-            let active = self.cat_ensure_active(attrs, publish);
+            let active = self.cat_ensure_active(attrs, publish)?;
             if active.is_nil() {
                 break;
             }
             let s = self.native_io_handle_method(&active, "slurp", vec![])?;
             out.push_str(&s.to_string_value());
-            if self.cat_next_handle(attrs, publish).is_nil() {
+            if self.cat_next_handle(attrs, publish)?.is_nil() {
                 break;
             }
         }
@@ -677,7 +669,7 @@ impl Interpreter {
                 let stdin = self.get_dynamic_handle("$*IN").unwrap_or(Value::NIL);
                 attrs.insert(ARGFILES_STDIN.to_string(), stdin);
             } else {
-                let _ = self.cat_next_handle(&mut attrs, publish);
+                self.cat_next_handle(&mut attrs, publish)?;
             }
         }
         if let Some(stdin) = attrs.get(ARGFILES_STDIN).cloned()
@@ -740,7 +732,7 @@ impl Interpreter {
                 let count = args.first().and_then(val_int).map(|n| n as usize);
                 let mut out = String::new();
                 loop {
-                    let active = self.cat_ensure_active(&mut attrs, publish);
+                    let active = self.cat_ensure_active(&mut attrs, publish)?;
                     if active.is_nil() {
                         break;
                     }
@@ -757,7 +749,7 @@ impl Interpreter {
                         .native_io_handle_method(&active, "readchars", chunk_args)?
                         .to_string_value();
                     if chunk.is_empty() {
-                        if self.cat_next_handle(&mut attrs, publish).is_nil() {
+                        if self.cat_next_handle(&mut attrs, publish)?.is_nil() {
                             break;
                         }
                         continue;
@@ -779,7 +771,7 @@ impl Interpreter {
                 let want = args.first().and_then(val_int).unwrap_or(65536).max(0) as usize;
                 let mut bytes: Vec<u8> = Vec::new();
                 while bytes.len() < want {
-                    let active = self.cat_ensure_active(&mut attrs, publish);
+                    let active = self.cat_ensure_active(&mut attrs, publish)?;
                     if active.is_nil() {
                         break;
                     }
@@ -796,7 +788,7 @@ impl Interpreter {
                         .map(|b| b as u8)
                         .collect();
                     if chunk_bytes.is_empty() {
-                        if self.cat_next_handle(&mut attrs, publish).is_nil() {
+                        if self.cat_next_handle(&mut attrs, publish)?.is_nil() {
                             break;
                         }
                         continue;
@@ -806,7 +798,7 @@ impl Interpreter {
                 // `.read` always returns a `Buf[uint8]` (buf8) in Raku.
                 Self::make_buf(bytes)
             }
-            "next-handle" => self.cat_next_handle(&mut attrs, publish),
+            "next-handle" => self.cat_next_handle(&mut attrs, publish)?,
             "close" | "DESTROY" => {
                 self.cat_close(&mut attrs);
                 Value::TRUE
@@ -816,14 +808,14 @@ impl Interpreter {
                 if attrs.get("closed").is_some_and(|v| v.truthy()) {
                     Value::TRUE
                 } else {
-                    let active = self.cat_ensure_active(&mut attrs, publish);
+                    let active = self.cat_ensure_active(&mut attrs, publish)?;
                     if active.is_nil() {
                         Value::TRUE
                     } else {
                         let e = self.native_io_handle_method(&active, "eof", vec![])?;
                         if e.truthy() {
                             // Peek the next handle to decide true EOF.
-                            let next = self.cat_next_handle(&mut attrs, publish);
+                            let next = self.cat_next_handle(&mut attrs, publish)?;
                             Value::truth(next.is_nil())
                         } else {
                             Value::FALSE
@@ -838,7 +830,7 @@ impl Interpreter {
                 if attrs.get("closed").is_some_and(|v| v.truthy()) {
                     Value::FALSE
                 } else {
-                    let active = self.cat_ensure_active(&mut attrs, publish);
+                    let active = self.cat_ensure_active(&mut attrs, publish)?;
                     Value::truth(matches!(active.view(), ValueView::Instance { .. }))
                 }
             }
@@ -901,7 +893,7 @@ impl Interpreter {
                     Some(ValueView::Nil) | None
                 ) && attrs.get("pos").and_then(val_int).unwrap_or(0) == 0
                 {
-                    let _ = self.cat_ensure_active(&mut attrs, publish);
+                    self.cat_ensure_active(&mut attrs, publish)?;
                 }
                 attrs.get("path").cloned().unwrap_or(Value::NIL)
             }
@@ -911,12 +903,12 @@ impl Interpreter {
                 // simple, eager view, return active + remaining-opened handles.
                 let mut out = Vec::new();
                 loop {
-                    let active = self.cat_ensure_active(&mut attrs, publish);
+                    let active = self.cat_ensure_active(&mut attrs, publish)?;
                     if active.is_nil() {
                         break;
                     }
                     out.push(active);
-                    if self.cat_next_handle(&mut attrs, publish).is_nil() {
+                    if self.cat_next_handle(&mut attrs, publish)?.is_nil() {
                         break;
                     }
                 }
@@ -931,7 +923,7 @@ impl Interpreter {
                 ) && attrs.get("pos").and_then(val_int).unwrap_or(0) == 0
                     && !attrs.get("closed").is_some_and(|v| v.truthy())
                 {
-                    let _ = self.cat_ensure_active(&mut attrs, publish);
+                    self.cat_ensure_active(&mut attrs, publish)?;
                 }
                 match attrs.get("active").cloned() {
                     Some(active) if matches!(active.view(), ValueView::Instance { .. }) => {
@@ -956,7 +948,7 @@ impl Interpreter {
                 ) && attrs.get("pos").and_then(val_int).unwrap_or(0) == 0
                     && !attrs.get("closed").is_some_and(|v| v.truthy())
                 {
-                    let _ = self.cat_ensure_active(&mut attrs, publish);
+                    self.cat_ensure_active(&mut attrs, publish)?;
                 }
                 match attrs.get("path").cloned() {
                     Some(p) if !p.is_nil() => Value::str(p.to_string_value()),
@@ -982,7 +974,7 @@ impl Interpreter {
                 // on demand). `.seek` operates on the active handle only and
                 // never switches handles. On an exhausted/zero-source cat the
                 // result is Nil.
-                let active = self.cat_ensure_active(&mut attrs, publish);
+                let active = self.cat_ensure_active(&mut attrs, publish)?;
                 if matches!(active.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle"))
                 {
                     self.native_io_handle_method(&active, method, args)?
@@ -993,7 +985,7 @@ impl Interpreter {
             "t" => {
                 // `.t` (is-this-a-TTY) of the active handle; a cat with no active
                 // handle (exhausted/zero-source) is not a TTY, so `False`.
-                let active = self.cat_ensure_active(&mut attrs, publish);
+                let active = self.cat_ensure_active(&mut attrs, publish)?;
                 if matches!(active.view(), ValueView::Instance { class_name, .. } if class_name == crate::sym!("IO::Handle"))
                 {
                     self.native_io_handle_method(&active, "t", vec![])?
@@ -1020,7 +1012,7 @@ impl Interpreter {
                 if is_bin {
                     let mut bytes: Vec<u8> = Vec::new();
                     loop {
-                        let active = self.cat_ensure_active(&mut attrs, publish);
+                        let active = self.cat_ensure_active(&mut attrs, publish)?;
                         if active.is_nil() {
                             break;
                         }
@@ -1030,7 +1022,7 @@ impl Interpreter {
                         } else {
                             bytes.extend(chunk.to_string_value().into_bytes());
                         }
-                        if self.cat_next_handle(&mut attrs, publish).is_nil() {
+                        if self.cat_next_handle(&mut attrs, publish)?.is_nil() {
                             break;
                         }
                     }

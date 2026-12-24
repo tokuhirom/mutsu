@@ -73,9 +73,10 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        crate::vm::refuse_joined_junction(args)?;
         let mut content = String::new();
         for arg in args {
-            content.push_str(&self.render_str_value(arg));
+            self.collect_str_threaded(arg, &mut content)?;
         }
         self.write_to_handle_value_trying(target_val, &content, false, "print")?;
         Ok(Value::TRUE)
@@ -140,6 +141,18 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        crate::vm::refuse_joined_junction(args)?;
+        // A lone Junction autothreads: a line for each eigenstate.
+        if let [arg] = args
+            && matches!(arg.view(), ValueView::Junction { .. })
+        {
+            let mut lines = Vec::new();
+            self.collect_put_lines(arg, &mut lines)?;
+            for line in &lines {
+                self.write_to_handle_value_trying(target_val, line, true, "put")?;
+            }
+            return Ok(Value::TRUE);
+        }
         let mut content = String::new();
         for arg in args {
             content.push_str(&self.render_str_value(arg));
@@ -158,7 +171,7 @@ impl Interpreter {
         let content_value = args.first().cloned().unwrap_or(Value::str(String::new()));
         let is_buf = crate::runtime::Interpreter::is_buf_value(&content_value);
         if is_buf {
-            let bytes = crate::runtime::Interpreter::extract_buf_bytes(&content_value);
+            let bytes = crate::runtime::Interpreter::extract_buf_raw_bytes(&content_value);
             self.write_bytes_to_handle_value(target_val, &bytes)?;
         } else {
             let content = content_value.to_string_value();

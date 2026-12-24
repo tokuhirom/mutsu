@@ -47,6 +47,9 @@ pub struct SeqGen {
     pub is_string_seq: bool,
     /// Single-character strings step by codepoint.
     pub use_codepoint: bool,
+    /// The strings step by `.succ`/`.pred` as those methods define them: the
+    /// sequence was written with two or more seeds, or has no endpoint.
+    pub string_steps: bool,
     /// Zero-padded digit strings step in this radix.
     pub digit_string_radix: Option<u32>,
     /// Equal-width strings step through each character's range in product order.

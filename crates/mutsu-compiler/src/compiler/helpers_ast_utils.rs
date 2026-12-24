@@ -562,7 +562,7 @@ impl Compiler {
     }
 
     /// Whether a statement list declares a lexical type (`my class`,
-    /// `my role`, `my grammar`) at its top level: a body compiled as its own
+    /// `my role`, `my grammar`, `my enum`) at its top level: a body compiled as its own
     /// chunk must then run inside a block scope, whose exit takes the type's
     /// name out of scope again (#18178).
     // Cost: O(n), n = top-level statements.
@@ -576,7 +576,7 @@ impl Compiler {
                 } | Stmt::RoleDecl {
                     is_lexical: true,
                     ..
-                }
+                } | Stmt::EnumDecl { is_my: true, .. }
             )
         })
     }

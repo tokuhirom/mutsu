@@ -13,8 +13,23 @@ impl Interpreter {
                 }
             }
             ValueView::Bool(b) => Some(if b { 1.0 } else { 0.0 }),
+            ValueView::BigInt(_) | ValueView::FatRat(..) | ValueView::BigRat(..) => {
+                Some(v.to_f64())
+            }
             _ => None,
         }
+    }
+
+    /// The gap between two neighbouring seeds. Exact numbers are subtracted
+    /// exactly, so seeds beyond a `Num`'s 53 bits keep their step.
+    // Cost: O(1) (O(b) for big numbers, b = their size in bits).
+    pub(in crate::runtime) fn seq_seed_gap(a: &Value, b: &Value) -> Option<f64> {
+        let (fa, fb) = (Self::seq_value_to_f64(a)?, Self::seq_value_to_f64(b)?);
+        let exact = |v: &Value| !matches!(v.view(), ValueView::Num(_) | ValueView::Bool(_));
+        if exact(a) && exact(b) {
+            return Some(crate::builtins::arith::arith_sub(b.clone(), a.clone()).to_f64());
+        }
+        Some(fb - fa)
     }
 
     pub(in crate::runtime) fn seq_value_to_rat(v: &Value) -> Option<(i64, i64)> {
@@ -107,8 +122,14 @@ impl Interpreter {
         }
         match (a.view(), b.view()) {
             (ValueView::Int(x), ValueView::Int(y)) => x == y,
+            (
+                ValueView::Int(_) | ValueView::BigInt(_),
+                ValueView::Int(_) | ValueView::BigInt(_),
+            ) => crate::runtime::compare_values(a, b) == 0,
             (ValueView::Str(x), ValueView::Str(y)) => *x == *y,
             (ValueView::Bool(x), ValueView::Bool(y)) => x == y,
+            (ValueView::Complex(..), ValueView::Complex(..)) => a == b,
+            (ValueView::Package(x), ValueView::Package(y)) => x == y,
             // A Str endpoint smartmatches like `Str.ACCEPTS`: the generated
             // value's string form compared with `eq` (`0 ... "2"` stops at 2).
             (_, ValueView::Str(y)) => **y == a.to_string_value(),
@@ -242,21 +263,39 @@ impl Interpreter {
 
     // Add step to a sequence value, preserving type where possible
     pub(in crate::runtime) fn seq_add(val: &Value, step: f64) -> Value {
+        let whole = step == step.floor() && step.abs() < i64::MAX as f64;
+        // What a machine integer cannot hold, or is no plain Int/Rat/Num,
+        // is the ordinary addition.
+        let general = || {
+            crate::builtins::arith::arith_add(val.clone(), Value::int(step as i64))
+                .unwrap_or_else(|_| Value::num(step))
+        };
         match val.view() {
             ValueView::Int(i) => {
-                if step == step.floor() && step.abs() < i64::MAX as f64 {
-                    Value::int(i + step as i64)
+                if whole {
+                    i.checked_add(step as i64).map_or_else(general, Value::int)
                 } else {
                     Value::num(i as f64 + step)
                 }
             }
             ValueView::Num(f) => Value::num(f + step),
             ValueView::Rat(n, d) => {
-                if d != 0 && step == step.floor() && step.abs() < i64::MAX as f64 {
-                    make_rat(n + step as i64 * d, d)
+                if d != 0 && whole {
+                    (step as i64)
+                        .checked_mul(d)
+                        .and_then(|s| n.checked_add(s))
+                        .map_or_else(general, |n| make_rat(n, d))
                 } else {
                     Value::num(crate::value::rat_to_f64(n, d) + step)
                 }
+            }
+            ValueView::BigInt(_)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+                if whole =>
+            {
+                general()
             }
             _ => Value::num(Self::seq_value_to_f64(val).unwrap_or(0.0) + step),
         }

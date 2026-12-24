@@ -155,6 +155,7 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
             roles: Vec::new(),
             complaint: None,
             language_version: super::super::simple::current_language_version(),
+            decl_id: crate::ast::next_class_decl_id(),
         },
     ))
 }
@@ -477,6 +478,7 @@ pub(super) fn parse_enum_decl_body_with_type(
                         roles,
                         complaint,
                         language_version: super::super::simple::current_language_version(),
+                        decl_id: crate::ast::next_class_decl_id(),
                     },
                 ));
             }
@@ -508,6 +510,7 @@ pub(super) fn parse_enum_decl_body_with_type(
             roles,
             complaint,
             language_version: super::super::simple::current_language_version(),
+            decl_id: crate::ast::next_class_decl_id(),
         },
     ))
 }

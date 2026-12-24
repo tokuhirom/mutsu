@@ -54,6 +54,19 @@ impl Interpreter {
         }
     }
 
+    /// Whether the return spec of `code`'s routine names a type its frame hides
+    /// (`CompiledCode::unit_hidden_lexicals`): a block of the unit declares
+    /// one of that spelling.
+    // Cost: O(1) for a routine that hides nothing; else one symbol probe.
+    pub(crate) fn unit_hides_type_of(&self, code: &CompiledCode, spec: Option<&str>) -> bool {
+        let (Some(hidden), Some(spec)) = (&code.unit_hidden_lexicals, spec) else {
+            return false;
+        };
+        !hidden.is_empty()
+            && Symbol::lookup(crate::type_smiley::strip_type_smiley(spec))
+                .is_some_and(|sym| hidden.contains(&sym))
+    }
+
     /// Hide from the running frame root, just marked
     /// [`crate::env::Env::mark_outer_is_unit`] for `code`, the program-scope
     /// names `code`'s lexical outer does not declare: the compile-time set of
