@@ -181,6 +181,7 @@ pub fn parse_regex_call_arg_list(input: &str) -> Option<(&str, Vec<crate::ast::E
 pub mod stmt_ending_brace;
 pub mod term_boundary;
 pub mod term_origins;
+mod unclosed;
 mod unit_passes;
 pub mod unit_revisions;
 pub mod unit_state;
@@ -1314,6 +1315,20 @@ fn source_ends_with_infix(before: &str) -> bool {
     false
 }
 
+/// Whether `before` ends in a number, a variable or a closing bracket.
+// Cost: O(w), w = length of the last word and the whitespace after it.
+fn source_ends_with_term(before: &str) -> bool {
+    let before = before.trim_end();
+    let word = before
+        .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | '\'' | '.'))
+        .map_or(before, |at| &before[at..]);
+    before.ends_with([')', ']', '}', '"', '\''])
+        || word.starts_with(['$', '@', '%', '&']) && word.len() > 1
+        || word
+            .trim_start_matches(|c: char| !c.is_alphanumeric())
+            .starts_with(|c: char| c.is_ascii_digit())
+}
+
 fn parse_error_hint(message: &str) -> Option<&'static str> {
     if message.contains("method name") {
         Some("check method-call syntax after '.' (for example: '$obj.method').")
@@ -1467,7 +1482,13 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
         // Operators whose operand parser fails without an "after X operator"
         // alternative (`1 and`, `1 =>`, `1 Z`) are recognised by the source
         // text in front of the failure instead.
+        // With a term in front of the failure, the operator has its operand, in a
+        // bracket that is left open: `1 + (2 * 3`.
+        let operand_left_open = source_ends_with_term(&source[..consumed])
+            .then(|| unclosed::error_at(tail))
+            .flatten();
         let missing_term_after_infix = e.typed_convention_message().is_none()
+            && operand_left_open.is_none()
             && tail.trim_start().starts_with([';', ')', ']', '}']) | tail.trim().is_empty()
             && (e
                 .messages
@@ -1507,6 +1528,8 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             err.set_pre_post_context(pre, post);
             err.set_parse_pos(pos);
             with_parse_hint(err)
+        } else if let Some(open) = unclosed::error_at(tail) {
+            render_parse_error(source, open)
         } else if let Some(context) = near_snippet(tail, 60) {
             let mut err = ParseFailure::with_location(
                 format!(
@@ -1681,6 +1704,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     let _core_type_fold = core_type_fold::begin_unit();
     crate::trace::trace_log!("parse", "parser start memo={}", memo_enabled);
     primary::set_original_source(input);
+    unclosed::reset();
     // Split off =finish content before parsing
     let (source, finish_content) = split_finish_section(input);
     let _doc_unit = decl_doc::begin_unit(source);
@@ -1796,7 +1820,7 @@ fn settle_unit(
         // is the answer outright, as it always was.
         return Err(render_parse_error(source, error));
     }
-    passes.publish_sink_warnings();
+    passes.publish_warnings();
     decl_doc::finish_unit();
     // Every decision the parser and its whole-unit passes make
     // about the unit's terms is made: they can carry where they
@@ -1980,6 +2004,7 @@ pub(crate) fn parse_program_recovering_unfinalized(
     // caller's source state and restore it before returning.
     let saved_source_state = primary::snapshot_source_state();
     primary::set_original_source(input);
+    unclosed::reset();
     // Its offsets are into `input`, not the enclosing unit's source: keep its
     // declarator comments out of the enclosing unit's doc table.
     let _doc_unit = decl_doc::mute_unit();

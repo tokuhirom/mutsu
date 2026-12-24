@@ -34,8 +34,8 @@ pub(super) use angle_words::{
     angle_term, double_angle_list, double_angle_term, find_nested_angle_close_pub,
     french_quote_list, french_quote_term,
 };
-pub use array::fail_goal_error_at;
 pub(super) use array::percent_hash_literal;
+pub use array::{fail_goal_error, fail_goal_error_at};
 // `is foo[1,2,3]` variable-trait argument sugar parses its bracket as an array
 // literal, from `parser::stmt::decl::my_decl`.
 pub(in crate::parser) use array::array_literal;
