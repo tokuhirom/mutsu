@@ -1197,58 +1197,40 @@ impl Compiler {
             // ($var1, literal, $var2, ...)[idx] = value
             // When the target is a literal list, resolve which element is
             // being assigned and write through to the original variable.
-            if let Some(indices) = Self::extract_literal_int_indices(index) {
-                // Multi-index slice or single index
-                if indices.len() == 1 {
-                    // Single index: ($foo, "x")[0] = 23
-                    let i = indices[0] as usize;
-                    if i < elements.len() {
-                        if let Expr::Var(name) = &elements[i] {
-                            self.compile_unassigned_elements(&elements[..i]);
-                            self.compile_unassigned_elements(&elements[i + 1..]);
-                            self.compile_expr(value);
-                            let name_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.code.emit(OpCode::AssignExpr(name_idx, false));
-                        } else if let Expr::DoStmt(decl_stmt) = &elements[i]
-                            && let Stmt::VarDecl { name, .. } = decl_stmt.as_ref()
-                        {
-                            // `(my $x = $a, 6)[0] = 10`: an inline declaration
-                            // in a list literal denotes the freshly-declared
-                            // variable's own container (#7556 section F), so
-                            // the store writes through it exactly like the
-                            // `Expr::Var` case above -- run the declaration
-                            // (and its initializer) first for its side effect.
-                            self.compile_unassigned_elements(&elements[..i]);
-                            self.compile_stmt(decl_stmt);
-                            self.compile_unassigned_elements(&elements[i + 1..]);
-                            self.compile_expr(value);
-                            let name_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.code.emit(OpCode::AssignExpr(name_idx, false));
-                        } else {
-                            // Assigning to a literal element — emit code
-                            // that throws X::Assignment::RO at runtime.
-                            self.compile_expr(target);
-                            self.compile_expr(index);
-                            self.compile_expr(value);
-                            self.code.emit(OpCode::IndexAssignGeneric {
-                                is_positional: outer_positional,
-                            });
-                        }
-                    } else {
-                        self.compile_expr(target);
-                        self.compile_expr(index);
-                        self.compile_expr(value);
-                        self.code.emit(OpCode::IndexAssignGeneric {
-                            is_positional: outer_positional,
-                        });
-                    }
-                } else {
-                    // Multi-index slice: ($foo, 42, $bar, 19)[0, 2] = (23, 24)
-                    // Compile value first, then distribute assignments
-                    self.compile_list_slice_assign(elements, &indices, value);
+            // A `|@a` in the list shifts the positions after it, and a slice is
+            // stored at run time, through the containers the list holds.
+            let position = match index {
+                Expr::Literal(lit) => lit.as_int(),
+                _ => None,
+            };
+            let position = position.and_then(|i| usize::try_from(i).ok()).filter(|_| {
+                !elements
+                    .iter()
+                    .any(|e| super::deferred_slip::slip_operand(e.peel_parens()).is_some())
+            });
+            let assigned = position.and_then(|i| elements.get(i).map(|e| (i, e)));
+            // `($foo, "x")[0] = 23`, and `(my $x = $a, 6)[0] = 10`: an inline
+            // declaration in a list literal denotes the freshly-declared
+            // variable's own container (#7556 section F), so the declaration
+            // (and its initializer) runs first for its side effect.
+            let (name, declaration) = match assigned {
+                Some((_, Expr::Var(name))) => (Some(name), None),
+                Some((_, Expr::DoStmt(stmt))) => match stmt.as_ref() {
+                    Stmt::VarDecl { name, .. } => (Some(name), Some(stmt)),
+                    _ => (None, None),
+                },
+                _ => (None, None),
+            };
+            if let (Some((i, _)), Some(name)) = (assigned, name) {
+                self.compile_unassigned_elements(&elements[..i]);
+                if let Some(stmt) = declaration {
+                    self.compile_stmt(stmt);
                 }
+                self.compile_unassigned_elements(&elements[i + 1..]);
+                self.compile_expr(value);
+                let name_idx = self.code.add_constant(Value::str(name.clone()));
+                self.code.emit(OpCode::AssignExpr(name_idx, false));
             } else {
-                // Non-literal index — fall through to generic
                 self.compile_expr(target);
                 self.compile_expr(index);
                 self.compile_expr(value);
@@ -1343,92 +1325,6 @@ impl Compiler {
                 ndims: dimensions.len() as u32,
                 is_positional,
             });
-        }
-    }
-
-    /// Extract literal integer indices from an index expression.
-    /// Returns `Some(vec![i])` for `Literal(Int(i))`, or `Some(vec![i, j, ...])`
-    /// for `ArrayLiteral([Literal(Int(i)), Literal(Int(j)), ...])`.
-    fn extract_literal_int_indices(index: &Expr) -> Option<Vec<i64>> {
-        match index {
-            Expr::Literal(lit) => lit.as_int().map(|i| vec![i]),
-            Expr::ArrayLiteral(items) => {
-                let mut result = Vec::with_capacity(items.len());
-                for item in items {
-                    if let Expr::Literal(lit) = item
-                        && let Some(i) = lit.as_int()
-                    {
-                        result.push(i);
-                    } else {
-                        return None;
-                    }
-                }
-                Some(result)
-            }
-            _ => None,
-        }
-    }
-
-    /// Compile a list-slice assignment: ($foo, 42, $bar, 19)[0, 2] = (23, 24)
-    /// Each index maps to an element in the target ArrayLiteral.
-    /// Variable elements get assigned; literal elements cause X::Assignment::RO.
-    fn compile_list_slice_assign(&mut self, elements: &[Expr], indices: &[i64], value: &Expr) {
-        // The variable an element denotes: one it reads, or one it declares.
-        fn variable(element: &Expr) -> Option<&String> {
-            match element {
-                Expr::Var(name) => Some(name),
-                Expr::DoStmt(stmt) => match stmt.as_ref() {
-                    Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => Some(name),
-                    _ => None,
-                },
-                _ => None,
-            }
-        }
-        // Check if all indexed elements are variables (for success path)
-        // or if any is a literal (for error path — dies-ok test).
-        let mut all_vars = true;
-        let mut has_literal = false;
-        for &i in indices {
-            let i = i as usize;
-            if i < elements.len() && variable(&elements[i]).is_none() {
-                all_vars = false;
-                has_literal = true;
-            }
-        }
-
-        if all_vars {
-            // Extract value elements: compile value, then assign each element
-            // to the corresponding variable.
-            // The list is built first (its declarations and calls run), then
-            // the value is computed into an array.
-            self.compile_unassigned_elements(elements);
-            self.compile_expr(value);
-            // For each index, extract element and assign to var.
-            for (pos, &i) in indices.iter().enumerate() {
-                let i = i as usize;
-                if let Some(name) = elements.get(i).and_then(variable) {
-                    // Dup the value array, index into it, assign to var
-                    self.code.emit(OpCode::Dup);
-                    let idx = self.code.add_constant(Value::int(pos as i64));
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Index {
-                        is_positional: true,
-                    });
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::AssignExpr(name_idx, false));
-                    self.code.emit(OpCode::Pop);
-                }
-            }
-            // The value array is still on the stack.
-        } else if has_literal {
-            // If any indexed element is a literal, the assignment should die
-            // with X::Assignment::RO since literals are immutable containers.
-            let ro_call = Expr::Call {
-                name: Symbol::intern("__mutsu_assignment_ro"),
-                args: Vec::new(),
-                listop: false,
-            };
-            self.compile_expr(&ro_call);
         }
     }
 }

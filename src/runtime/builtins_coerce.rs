@@ -86,7 +86,7 @@ impl Interpreter {
             if args.len() == 1 && self.buf_coercion_keeps(name, &value) {
                 return Ok(value);
             }
-            return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(Symbol::intern(name), args));
+            return self.build_native_buf_value(Symbol::intern(name), args);
         }
         // Several arguments are one List to coerce (`Int(3, 4)` is 2).
         let value = match args {

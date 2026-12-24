@@ -223,7 +223,7 @@ impl Interpreter {
         }
         // A Buf/Blob spelling the table does not list (`Buf[uint16]`, ...).
         if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(&cn) {
-            Some(Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(class_name, args)))
+            Some(self.build_native_buf_value(class_name, args))
         } else if cn == "Date" {
             Some(
                 self.fetch_proxy_ctor_args(args)

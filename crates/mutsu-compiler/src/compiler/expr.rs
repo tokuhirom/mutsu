@@ -760,7 +760,7 @@ impl Compiler {
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
-                            .then(|| super::list_item_cells::containers_source(elem))
+                            .then(|| super::list_item_cells::kept_source(elem))
                             .flatten();
                         let elem = cells.as_ref().unwrap_or(elem);
                         if is_root_list && Self::is_nqp_loop_call(elem) {
@@ -904,6 +904,15 @@ impl Compiler {
             // reserved special form handled by the compiler, so lower the call to
             // an ordinary assignment (which binds arg0 as an lvalue and applies
             // type checks). Same for the bind form `infix:<:=>`.
+            // `$x.map({ $_ })` read for the containers `$x` holds.
+            Expr::Call { .. } if super::list_item_cells::held_cells_call(expr).is_some() => {
+                if let Some((held, cells)) = super::list_item_cells::held_cells_call(expr) {
+                    self.compile_expr(held);
+                    // A slice is the `List` of the elements' own cells.
+                    self.mark_trailing_index_as_invocant_ref(held, false, true, false);
+                    self.code.emit(OpCode::HeldCells(cells));
+                }
+            }
             Expr::Call { name, args, .. }
                 if args.len() == 2
                     && matches!(name.resolve().as_str(), "infix:<=>" | "infix:<:=>") =>
@@ -1043,6 +1052,18 @@ impl Compiler {
                     quoted: false,
                     sugar: kind.method() == "list",
                 });
+            }
+            // The Slip of an array holds the element containers (#23277).
+            Expr::MethodCall {
+                target, name, args, ..
+            } if *name == crate::sym!("Slip")
+                && args.is_empty()
+                && matches!(target.peel_parens(), Expr::ArrayVar(_))
+                && super::list_item_cells::containers_source(expr).is_some() =>
+            {
+                if let Some(cells) = super::list_item_cells::containers_source(expr) {
+                    self.compile_expr(&cells);
+                }
             }
             Expr::MethodCall {
                 target,
@@ -1293,6 +1314,8 @@ impl Compiler {
                     | Expr::CodeVar(_)
                     | Expr::BareWord(_)
             ) && !self.is_readonly_loop_param_var(target))
+                || matches!(name.as_str(), "values" | "pairs" | "kv")
+                    && super::list_item_cells::held_scalar(target).is_some()
                 || Self::is_dostmt_vardecl(target)
                 || Self::assigned_scalar_name(target).is_some()
                 || Self::is_any_type_literal(target) =>

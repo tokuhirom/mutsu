@@ -32,7 +32,7 @@ impl Interpreter {
             target.descalarize()
         };
         if is_positional {
-            self.buf_element_reference(target, index)
+            listed_reference(target, index).or_else(|| self.buf_element_reference(target, index))
         } else {
             quanthash_element_reference(target, index)
         }
@@ -128,6 +128,36 @@ impl Interpreter {
         Some(reference)
     }
 
+    /// `OpCode::HeldCells`: the value on top of the stack read for the
+    /// containers of its elements.
+    // Cost: O(1); O(n) for a Buf of n elements, and for an Array of n wanted as
+    // a List.
+    pub(crate) fn exec_held_cells_op(
+        &mut self,
+        cells: crate::opcode::HeldCells,
+    ) -> Result<(), RuntimeError> {
+        use crate::opcode::HeldCells;
+        let held = self.stack.pop().unwrap_or(Value::NIL);
+        let bare = held.deref_container();
+        let bare = bare.descalarize();
+        let read = match bare.view() {
+            ValueView::Instance { .. }
+                if !matches!(cells, HeldCells::ArraySeq | HeldCells::ArrayList) =>
+            {
+                self.buf_element_reference(bare, &Value::WHATEVER)
+            }
+            ValueView::Array(_, kind) if cells != HeldCells::Buf && kind.is_real_array() => {
+                Some(self.builtin_array_cells(
+                    vec![bare.clone()],
+                    matches!(cells, HeldCells::List | HeldCells::ArrayList),
+                )?)
+            }
+            _ => None,
+        };
+        self.stack.push(read.unwrap_or(held));
+        Ok(())
+    }
+
     /// Replace each element reference among the `n` values on top of the stack
     /// by the value it reads: the items of a list literal.
     // Cost: O(n).
@@ -184,6 +214,41 @@ impl Interpreter {
             }
         };
         Some(Value::array(positions.into_iter().map(reference).collect()))
+    }
+}
+
+/// The item of the list `target` at `index`, when it is itself a reference to
+/// an element of a buffer (`$buf.list[0]`).
+// Cost: O(1).
+pub(crate) fn listed_reference(target: &Value, index: &Value) -> Option<Value> {
+    let position = index_to_usize(index);
+    let item = match target.view() {
+        ValueView::Array(items, _) => items.get(position?).cloned(),
+        ValueView::Seq(items) => items.get(position?).cloned(),
+        _ => None,
+    }?;
+    crate::runtime::native_pos_ref::is_native_pos_ref(&item).then_some(item)
+}
+
+/// `list` with the references to buffer elements in it read.
+// Cost: O(n), n = the list's items.
+pub(crate) fn list_as_read(list: &Value) -> Value {
+    match list.view() {
+        ValueView::Array(items, kind)
+            if items
+                .iter()
+                .any(crate::runtime::native_pos_ref::is_native_pos_ref) =>
+        {
+            let items = items
+                .iter()
+                .map(|item| fetch_element_ref(item).unwrap_or_else(|| item.clone()))
+                .collect();
+            Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(items)),
+                kind,
+            )
+        }
+        _ => list.clone(),
     }
 }
 

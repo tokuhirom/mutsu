@@ -505,14 +505,23 @@ impl Interpreter {
             self.answer_bind_expression_value(bound);
             return Ok(());
         }
+        if is_positional
+            && !binds_position
+            && self.try_named_seq_slice_store(code, name_idx, target_slot)?
+        {
+            self.attr_elem_op_epilogue(code, name_idx, pre);
+            return Ok(());
+        }
         let depth = self.stack.len();
-        if let Err(err) = self.exec_index_assign_expr_named_op(
-            code,
-            name_idx,
-            is_positional,
-            target_slot,
-            element_share,
-        ) {
+        if let Err(err) = self.with_slip_root_as_list(code, name_idx, target_slot, |vm| {
+            vm.exec_index_assign_expr_named_op(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                element_share,
+            )
+        }) {
             // A refused store a handler may resume (#14153) leaves the stack
             // as before the op's two operands.
             if err.element_store_resume().is_some() {

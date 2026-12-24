@@ -12,7 +12,7 @@ use super::*;
 
 /// What a chained bind with a slice does.
 pub(super) enum ChainedSliceBind {
-    /// No level is a slice: the ordinary single-element bind applies.
+    /// No level is a slice, and the container is no Buf: the ordinary single-element bind applies.
     NotASlice,
     /// The bind is refused with `X::Bind`.
     Refused,
@@ -44,9 +44,6 @@ impl Interpreter {
         if inner.iter().any(is_slice) {
             return Ok(ChainedSliceBind::Refused);
         }
-        let ValueView::Array(keys, ..) = last.view() else {
-            return Ok(ChainedSliceBind::NotASlice);
-        };
         let mut container = root;
         for (level, index) in inner.iter().enumerate() {
             let positional = positional_flags.get(level).copied().unwrap_or(true);
@@ -60,6 +57,15 @@ impl Interpreter {
                 crate::vm::vm_var_assign_bind_path::subscript_peek_step(c, &key, positional)
             });
         }
+        // An element of a Buf has no container to bind.
+        if container.as_ref().is_some_and(|c| {
+            crate::runtime::buf_elements::is_buffer_with_elements(c.deref_container().descalarize())
+        }) {
+            return Ok(ChainedSliceBind::Refused);
+        }
+        let ValueView::Array(keys, ..) = last.view() else {
+            return Ok(ChainedSliceBind::NotASlice);
+        };
         let positional = positional_flags.get(inner.len()).copied().unwrap_or(true);
         let takes_bind =
             container.is_some_and(|c| match c.deref_container().descalarize().view() {

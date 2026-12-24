@@ -609,6 +609,14 @@ impl Interpreter {
                 method_raw == "postfix:<++>",
             );
         }
+        // `$buf>>++` steps the elements where they are stored.
+        let target = if matches!(method_raw, "postfix:<++>" | "postfix:<-->")
+            && let Some(elements) = self.element_reference(&target, &Value::WHATEVER, true)
+        {
+            elements
+        } else {
+            target
+        };
         // Hyper method/postfix on a Hash applies to each *value*, preserving the
         // keys: `%h>>.uc` and `%h>>!` yield a Hash, not a list of pairs.
         let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
@@ -781,6 +789,18 @@ impl Interpreter {
                 };
                 cell.lock().unwrap().clone_from(&new_val);
                 results.push(inner);
+                continue;
+            }
+            // The same for an element of a `Buf`, whose container is a Proxy.
+            if steps_container && item.is_proxy_value() {
+                let old = self.auto_fetch_proxy(item)?;
+                let new_val = if method == "postfix:<++>" {
+                    self.increment_value_smart(&old)?
+                } else {
+                    self.decrement_value_smart(&old)?
+                };
+                self.assign_proxy_lvalue(item.clone(), new_val)?;
+                results.push(old);
                 continue;
             }
             // A shared `ContainerRef` element (a `.grep` rw alias / `:=`-bound

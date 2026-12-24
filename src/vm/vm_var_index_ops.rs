@@ -364,6 +364,10 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        // A Slip's elements are bound as a List's are (#23277).
+        if terminal && raw_list_elem {
+            self.slip_target_as_list(1);
+        }
         // The raw element of an unshaped `List` at a plain non-negative `Int`
         // (`($A[4], $A[1])` building a List from a List parameter): what the
         // immutable-list arm below answers, without the receiver probes the

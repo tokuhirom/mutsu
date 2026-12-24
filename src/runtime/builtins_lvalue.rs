@@ -467,7 +467,7 @@ impl Interpreter {
             {
                 // The source is another Buf, a list of elements or one element
                 // (`Buf.STORE(Blob)`, `(Iterable)`, `(Any:D)`).
-                let elems = Self::flatten_buf_args(vec![value]);
+                let elems = self.buf_new_elements(class_name.as_str(), std::slice::from_ref(&value))?;
                 crate::value::value_buf::replace_buf_elems(&attributes, class_name, elems);
                 Some(result.clone())
             }

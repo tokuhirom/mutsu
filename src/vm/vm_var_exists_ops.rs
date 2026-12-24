@@ -73,6 +73,10 @@ impl Interpreter {
             }
         }
 
+        // A Slip has the elements a List of them has.
+        if !is_zen {
+            self.slip_target_as_list(1);
+        }
         // A `[ ]` subscript addresses the element its `Int` names, and an object
         // with its own `EXISTS-POS` is handed that `Int` (`@o[1.2]:exists` calls
         // `EXISTS-POS(1)`, #15996). A user `postcircumfix:<[ ]>` has already had

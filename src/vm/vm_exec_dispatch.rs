@@ -3231,7 +3231,11 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::DerefContainer => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
-                self.stack.push(val.into_deref());
+                // An element of a `Buf` (`.value++ for $buf.pairs`) is held by
+                // a reference in place of a cell.
+                let val = val.into_deref();
+                let held = crate::runtime::native_pos_ref::fetch_native_pos_ref(&val);
+                self.stack.push(held.unwrap_or(val));
                 *ip += 1;
             }
             // Cost: O(1).
@@ -5392,7 +5396,9 @@ impl Interpreter {
                 if !lean {
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                        vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                        vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
+                            vm.exec_delete_index_named_op(code, *name_idx, *slot, *kind)
+                        })
                     })?;
                     self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 }
@@ -5483,6 +5489,12 @@ impl Interpreter {
                     self.stack.pop();
                     self.stack.push(elements);
                 }
+                *ip += 1;
+            }
+            // Cost: O(1); O(n) for a Buf of n elements, and for an Array
+            // wanted as a List.
+            OpCode::HeldCells(cells) => {
+                self.exec_held_cells_op(*cells)?;
                 *ip += 1;
             }
             // Cost: O(E), E = nodes of the hash tree walked (the result has one entry per node).
@@ -5988,13 +6000,15 @@ impl Interpreter {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.exec_index_assign_expr_nested_op(
-                        code,
-                        *name_idx,
-                        *outer_positional,
-                        *inner_positional,
-                        *target_slot,
-                    )
+                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
+                        vm.exec_index_assign_expr_nested_op(
+                            code,
+                            *name_idx,
+                            *outer_positional,
+                            *inner_positional,
+                            *target_slot,
+                        )
+                    })
                 });
                 self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -6016,13 +6030,15 @@ impl Interpreter {
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
-                    vm.exec_index_assign_deep_nested_op(
-                        code,
-                        *name_idx,
-                        *depth,
-                        *positional_flags_idx,
-                        *target_slot,
-                    )
+                    vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
+                        vm.exec_index_assign_deep_nested_op(
+                            code,
+                            *name_idx,
+                            *depth,
+                            *positional_flags_idx,
+                            *target_slot,
+                        )
+                    })
                 });
                 self.worded_store_result(code, *ip, stored)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);

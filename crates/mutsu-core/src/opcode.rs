@@ -1329,6 +1329,21 @@ pub enum CodeVarStore {
     Constant,
 }
 
+/// What [`OpCode::HeldCells`] makes of an Array.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum HeldCells {
+    /// Nothing: only the elements of a `Buf` are wanted.
+    Buf,
+    /// A Seq of the element cells, read as the Array is iterated.
+    Seq,
+    /// The same, with a `Buf` left as it is.
+    ArraySeq,
+    /// A List of them.
+    List,
+    /// The same, with a `Buf` left as it is.
+    ArrayList,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum OpCode {
@@ -3986,6 +4001,12 @@ pub enum OpCode {
     /// Any other source keeps the list that was read.
     /// Stack: `[list, source] → [list]`
     ForBufElements,
+    /// What a scalar, an element or an accessor answers, read for the
+    /// containers of the elements it holds: references to the elements of a
+    /// `Buf`, the element cells of an Array as `HeldCells` says. Any other
+    /// value stays itself.
+    /// Stack: `[v] → [list | v]`
+    HeldCells(HeldCells),
     /// Hash hyperslice: recursively iterate hash with given adverb mode.
     /// Stack: `[target] → [result list]`
     HyperSlice(u8),

@@ -159,6 +159,13 @@ impl Interpreter {
         };
         // An accessor answering an immutable `Map` (`has Map:D $.env`) exposes
         // no writable element: `$o.env<k> = v` dies as `$map<k> = v` does.
+        if is_bind
+            && crate::runtime::buf_elements::is_buffer_with_elements(
+                current.deref_container().descalarize(),
+            )
+        {
+            return Err(RuntimeError::bind_lhs());
+        }
         if current.is_immutable_map() {
             return Err(super::refuse_map_assignment(
                 current.descalarize(),
@@ -170,6 +177,18 @@ impl Interpreter {
         let index = self.length_relative_store_index(index, &current);
         if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(&index) {
             return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
+        }
+        // A Slip's element is stored to through its own container, or refused.
+        if !is_bind
+            && matches!(index.view(), ValueView::Int(_))
+            && let Some(stored) = crate::vm::vm_slip_element_store::store_into_slip(
+                &current,
+                &index.to_string_value(),
+                &value,
+            )
+        {
+            stored?;
+            return Ok(value);
         }
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, whatever handed the aggregate back.

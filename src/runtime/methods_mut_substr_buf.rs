@@ -1,5 +1,5 @@
 use super::*;
-use crate::value::value_buf::{buf_attrs, buf_elems, buf_elems_or_empty, extend_buf_elems, make_buf};
+use crate::value::value_buf::{buf_attrs, buf_elems_or_empty, extend_buf_elems, make_buf};
 
 impl Interpreter {
     // Cost: O(n + r), n = chars of the target, r = chars of the replacement (the
@@ -185,10 +185,14 @@ impl Interpreter {
             Some(c) => c.deref_container(),
             None => target,
         };
-        let new_bytes = if let ValueView::Instance { attributes, .. } = value.view() {
-            buf_elems_or_empty(&attributes)
-        } else {
-            Vec::new()
+        let value = value.deref_container().descalarize().clone();
+        let new_bytes = match value.view() {
+            ValueView::Instance { attributes, .. }
+                if crate::value::value_buf::has_buf_elems(&attributes) =>
+            {
+                buf_elems_or_empty(&attributes)
+            }
+            _ => return Err(self.typecheck_binding_parameter_failure("$new", "Blob", &value)),
         };
 
         // See `assign_substr_rw`: `subbuf-rw`'s from/length are plain offsets,
@@ -335,81 +339,6 @@ impl Interpreter {
         Ok(updated)
     }
 
-    /// Recursively flatten arguments for Buf mutate methods.
-    /// Handles nested arrays, Seq, Slip, and Buf/Blob instances.
-    pub(crate) fn flatten_buf_args(args: Vec<Value>) -> Vec<Value> {
-        let mut result = Vec::new();
-        for a in args {
-            let handled = match a.view() {
-                ValueView::Int(_) => false,
-                ValueView::Array(items, ..) => {
-                    // Recursively flatten
-                    result.extend(Self::flatten_buf_args(items.to_vec()));
-                    true
-                }
-                ValueView::Seq(items) => {
-                    // Recursively flatten
-                    result.extend(Self::flatten_buf_args(items.to_vec()));
-                    true
-                }
-                ValueView::Slip(items) => {
-                    // Recursively flatten
-                    result.extend(Self::flatten_buf_args(items.to_vec()));
-                    true
-                }
-                ValueView::Instance {
-                    class_name,
-                    attributes,
-                    ..
-                } if crate::runtime::utils::is_buf_or_blob_class(class_name.as_str()) => {
-                    result.extend(buf_elems_or_empty(&attributes));
-                    true
-                }
-                _ => false,
-            };
-            if !handled {
-                result.push(a);
-            }
-        }
-        result
-    }
-
-    /// The arguments of a `Buf` push/append flattened, with every element that
-    /// is a Proxy (a `CArray[uint8]` slot, `UIntPosRef`) fetched, and every
-    /// plain object (not a number, string or buffer) coerced through `.Int`.
-    // Cost: O(k) plus one `.Int` call per object element, k = elements.
-    pub(crate) fn coerce_buf_element_objects(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Vec<Value>, RuntimeError> {
-        let mut items = Self::flatten_buf_args(args.to_vec());
-        for item in items.iter_mut() {
-            if item.is_proxy_value() {
-                *item = self.auto_fetch_proxy(item)?;
-            } else if let ValueView::Instance { class_name, .. } = item.view()
-                && !crate::runtime::utils::is_buf_or_blob_class(class_name.as_str())
-            {
-                *item = self.call_method_with_values(item.clone(), "Int", vec![])?;
-            }
-        }
-        Ok(items)
-    }
-
-    /// The `X::TypeCheck` of a `Str` pushed onto a `Buf`.
-    // Cost: O(1).
-    pub(crate) fn buf_element_type_error(got: &Value) -> RuntimeError {
-        let msg = "Type check failed in assignment; expected Int but got Str".to_string();
-        let mut ex_attrs = HashMap::new();
-        ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
-        ex_attrs.insert("got".to_string(), got.clone());
-        ex_attrs.insert("expected".to_string(), Value::str("Int".to_string()));
-        let exception =
-            Value::make_instance(crate::sym!("X::TypeCheck"), ex_attrs);
-        let mut err = RuntimeError::new(msg);
-        err.exception = Some(Box::new(exception));
-        err
-    }
-
     /// The `X::Cannot::Empty` of a `pop` or `shift` of an empty `Buf`.
     // Cost: O(1).
     pub(crate) fn buf_empty_error(method: &str) -> RuntimeError {
@@ -425,6 +354,24 @@ impl Interpreter {
         let mut err = RuntimeError::new(message);
         err.exception = Some(Box::new(exception));
         err
+    }
+
+    /// The elements the growing mutator `op` adds to the buffer in `attrs`. On
+    /// a refusal the buffer keeps what was stored before it, as in rakudo.
+    // Cost: O(k), k = elements added.
+    pub(crate) fn buf_growth(
+        &mut self,
+        attrs: &crate::value::InstanceAttrs,
+        class: Symbol,
+        op: BufOp,
+        end: crate::value::value_buf::BufEnd,
+        args: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        self.buf_added_elements(class.as_str(), op.fill(), args)
+            .map_err(|refused| {
+                extend_buf_elems(attrs, class, &refused.stored, end);
+                refused.error
+            })
     }
 
     pub(crate) fn buf_mutate_method(
@@ -460,12 +407,7 @@ impl Interpreter {
             return Err(RuntimeError::new("Not a Buf".to_string()));
         };
 
-        // Validate and flatten args to int values
-        // String args should throw X::TypeCheck
-        if let Some(bad) = args.iter().find(|a| matches!(a.view(), ValueView::Str(_))) {
-            return Err(Self::buf_element_type_error(bad));
-        }
-        let new_items: Vec<Value> = Self::flatten_buf_args(args);
+        let new_items = self.buf_growth(&attrs_cell, class_name_sym, op, end, &args)?;
         // Encode and append only the *new* elements. Rebuilding the whole
         // attribute map here (decode every existing byte to a boxed `Value`,
         // extend, re-encode) made filling a buffer quadratic — see #7680.
@@ -485,66 +427,57 @@ impl Interpreter {
         Ok(updated)
     }
 
-    /// Remove `count` elements at `offset` from `bytes` (Raku's `Buf.splice`
-    /// argument rules), insert the replacement, and return the removed elements.
-    /// Shared by the named-receiver path and the by-value row.
+    /// `Buf.splice` on `bytes`, the elements of the buffer `target`: remove
+    /// `$size` elements at `$offset`, put the elements of the third argument
+    /// there, and answer the removed ones.
     // Cost: O(e + k), e = elements, k = replacement elements.
-    pub(crate) fn splice_buf_bytes(bytes: &mut Vec<Value>, args: &[Value]) -> Vec<Value> {
-    // .splice(offset?, count?, replacement*): remove `count` elements
-    // at `offset` (defaults: offset 0, count = rest), insert the
-    // replacement bytes, return a Buf of the removed elements. With no
-    // args this removes everything (offset 0, count = len). A negative
-    // offset/count counts from the end (Raku semantics).
-    let len = bytes.len() as i64;
-    let resolve = |v: &Value| -> i64 {
-        match v.view() {
-            ValueView::Int(i) => i,
-            ValueView::Whatever => len,
-            ValueView::Num(n) => n as i64,
-            ValueView::Str(s) => s.parse::<i64>().unwrap_or(0),
-            ValueView::Mixin(inner, _) => match inner.as_ref().view() {
-                ValueView::Int(i) => i,
-                _ => 0,
-            },
-            _ => 0,
+    pub(crate) fn splice_buf_bytes(
+        &mut self,
+        target: &Value,
+        class: Symbol,
+        bytes: &mut Vec<Value>,
+        args: &[Value],
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let args: Vec<Value> = args.iter().map(Value::deref_container).collect();
+        let Some(offset) = args.first() else {
+            return Ok(std::mem::take(bytes));
+        };
+        let offset = offset.descalarize();
+        let replacement = args.get(2).map(Value::descalarize);
+        let no_offset = !super::buf_elements::is_int(offset) || super::buf_elements::is_type_object(offset);
+        // `Any:U` and a third argument too many bind to no candidate.
+        if no_offset
+            || args.len() > 3
+            || replacement.is_some_and(super::buf_elements::is_type_object)
+        {
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target, "splice", &args,
+            ));
         }
-    };
-    let offset = match args.first() {
-        Some(v) => {
-            let o = resolve(v);
-            if o < 0 { (len + o).max(0) } else { o.min(len) }
-        }
-        None => 0,
-    };
-    let count = match args.get(1) {
-        Some(v) => {
-            let c = resolve(v);
-            if c < 0 { (len - offset + c).max(0) } else { c }
-        }
-        None => len - offset,
-    };
-    let start = offset as usize;
-    let end = ((offset + count).min(len).max(offset)) as usize;
-    // Replacement bytes: flatten any remaining args (Buf/Blob bytes or
-    // integer bytes).
-    let mut replacement: Vec<Value> = Vec::new();
-    for arg in args.iter().skip(2) {
-        match arg.view() {
-            ValueView::Instance { attributes, .. }
-                if buf_elems(&attributes).is_some() =>
-            {
-                replacement.extend(buf_elems_or_empty(&attributes));
+        let len = bytes.len() as i64;
+        let start = super::to_int(offset);
+        let size = match args.get(1).map(Value::descalarize) {
+            None => len - start,
+            Some(size) if matches!(size.view(), ValueView::Whatever) => len - start,
+            Some(size) if super::buf_elements::is_int(size) => super::to_int(size),
+            Some(size) => {
+                let size = self.call_method_with_values(size.clone(), "Int", vec![])?;
+                super::to_int(&size)
             }
-            // A plain list/array of replacement values (`<3 2 1>`,
-            // `(3, 2, 1)`): coerce each element to a byte, matching
-            // the scalar arm — otherwise Str elements leak into the
-            // Buf and render as 0.
-            ValueView::Array(items, ..) => replacement
-                .extend(items.iter().map(|it| Value::int(resolve(it) & 0xff))),
-            _ => replacement.push(Value::int(resolve(arg) & 0xff)),
+        };
+        let out_of_range = crate::builtins::method_table::scalars::blob_read::subbuf_out_of_range;
+        if size < 0 {
+            return Err(out_of_range("Len element to subbuf", size, bytes.len()));
         }
-    }
-    bytes.splice(start..end, replacement).collect()
+        if !(0..=len).contains(&start) {
+            return Err(out_of_range("\"From argument to subbuf", start, bytes.len()));
+        }
+        let new_items = match replacement {
+            Some(replacement) => self.buf_spliced_elements(class.as_str(), replacement)?,
+            None => Vec::new(),
+        };
+        let end = start.saturating_add(size).min(len);
+        Ok(bytes.splice(start as usize..end as usize, new_items).collect())
     }
 
     pub(crate) fn buf_pop_shift_splice(
@@ -610,7 +543,7 @@ impl Interpreter {
                 Ok(shifted)
             }
             BufOp::Splice => {
-                let removed = Self::splice_buf_bytes(&mut bytes, &args);
+                let removed = self.splice_buf_bytes(&target, class_name_sym, &mut bytes, &args)?;
                 let updated = Value::write_back_sharing(
                     &attrs_cell,
                     class_name_sym,

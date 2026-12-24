@@ -42,8 +42,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let class_name = &c.class_name;
-            // Shared with the VM's native fast path (pure code-unit build).
-            Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_utf_value(*class_name, &args))
+            self.build_native_buf_value(*class_name, &args)
     }
 
     /// `Buf`, `buf8`, `Buf[uint8]`, `Blob`, `blob8`, `Blob[uint8]`, `buf16`, `buf32`, `buf64`, `blob16`, `blob32`, `blob64`.
@@ -53,9 +52,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let class_name = &c.class_name;
-            // Shared with the VM's native fast path (the byte-overlay
-            // build is pure data; see `build_native_buf_value`).
-            Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(*class_name, &args))
+            self.build_native_buf_value(*class_name, &args)
     }
 
     /// `Rat`.

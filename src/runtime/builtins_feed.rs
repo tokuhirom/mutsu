@@ -183,7 +183,7 @@ impl Interpreter {
     /// such containers answers itself: a native array's `.sort` is a native
     /// array. With `as_list` the answer is a List.
     // Cost: O(1); with `as_list` O(n), n = elements.
-    pub(super) fn builtin_array_cells(
+    pub(crate) fn builtin_array_cells(
         &mut self,
         mut args: Vec<Value>,
         as_list: bool,

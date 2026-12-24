@@ -5,18 +5,18 @@
 //! (Rakudo composes the `Blob` role into both, and into the encoding buffers,
 //! which share `Blob`'s shape).
 
-use super::{Handler, MethodRow, RowFlags};
+use super::{Handler, MethodRow, Named, RowFlags};
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! both {
-    ($name:literal, $arity:literal, $flags:expr, $handler:ident) => {
+    ($name:literal, $arity:literal, $flags:expr, $handler:expr) => {
         [
             MethodRow {
                 owner: "Blob",
                 name: $name,
                 arity: $arity,
-                handler: Handler::Narrow($handler),
+                handler: $handler,
                 flags: $flags,
                 named: &[],
             },
@@ -24,7 +24,7 @@ macro_rules! both {
                 owner: "Buf",
                 name: $name,
                 arity: $arity,
-                handler: Handler::Narrow($handler),
+                handler: $handler,
                 flags: $flags,
                 named: &[],
             },
@@ -38,10 +38,15 @@ const ALLOCATE: RowFlags = RowFlags::TYPE_OBJECT_OK
     .or(RowFlags::OBJECT_ARGS);
 
 pub(super) static ROWS: &[MethodRow] = &{
-    let [a1, b1] = both!("allocate", 1, ALLOCATE, allocate);
-    let [a2, b2] = both!("allocate", 2, ALLOCATE, allocate);
-    let [e1, e2] = both!("encoding", 0, RowFlags::TYPE_OBJECT_OK, encoding);
-    let [c1, c2] = both!("chars", 0, RowFlags::NONE, chars);
+    let [a1, b1] = both!("allocate", 1, ALLOCATE, Handler::Interp(allocate));
+    let [a2, b2] = both!("allocate", 2, ALLOCATE, Handler::Interp(allocate));
+    let [e1, e2] = both!(
+        "encoding",
+        0,
+        RowFlags::TYPE_OBJECT_OK,
+        Handler::Narrow(encoding)
+    );
+    let [c1, c2] = both!("chars", 0, RowFlags::NONE, Handler::Narrow(chars));
     [a1, b1, a2, b2, e1, e2, c1, c2]
 };
 
@@ -49,15 +54,27 @@ pub(super) static ROWS: &[MethodRow] = &{
 /// `$elems` elements, zero or the fill (a value, or a list or buffer cycled
 /// through). Every candidate is `Blob:U:`, so an instance matches none.
 // Cost: O(n), n = the elements allocated.
-fn allocate(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    let ValueView::Package(name) = target.view() else {
-        return Some(Err(
-            crate::runtime::methods_signature_errors::builtin_method_no_match(
-                target, "allocate", args,
-            ),
-        ));
+fn allocate(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let defined_int = |v: &Value| {
+        crate::runtime::buf_elements::is_int(v.descalarize())
+            && !crate::runtime::buf_elements::is_type_object(v.descalarize())
     };
-    Some(Interpreter::buf_allocate(name, args))
+    let name = match target.view() {
+        ValueView::Package(name) if args.first().is_some_and(defined_int) => name,
+        _ => {
+            return Some(Err(
+                crate::runtime::methods_signature_errors::builtin_method_no_match(
+                    target, "allocate", args,
+                ),
+            ));
+        }
+    };
+    Some(interp.buf_allocate(name, args))
 }
 
 /// `Blob.encoding`: the encoding of an encoding buffer (`utf8` is `utf-8`),

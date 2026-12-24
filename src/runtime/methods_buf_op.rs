@@ -5,6 +5,7 @@
 //! `buf_pop_shift_splice` and the by-value path), so none of them reads the
 //! method name again. The name is kept only for the messages that quote it.
 
+use super::buf_elements::BufFill;
 use crate::value::value_buf::BufEnd;
 
 /// One of `Buf`'s mutators.
@@ -33,6 +34,18 @@ impl BufOp {
             Self::Shift => "shift",
             Self::Splice => "splice",
             Self::Reallocate => "reallocate",
+        }
+    }
+
+    /// How the elements the mutator stores are named in a type-check message.
+    // Cost: O(1).
+    pub(crate) fn fill(self) -> BufFill {
+        match self {
+            Self::Push => BufFill::Push,
+            Self::Append => BufFill::Append,
+            Self::Unshift => BufFill::Unshift,
+            Self::Prepend => BufFill::Prepend,
+            Self::Pop | Self::Shift | Self::Splice | Self::Reallocate => BufFill::Splice,
         }
     }
 

@@ -369,6 +369,11 @@ impl Interpreter {
                     crate::runtime::utils::value_to_list(&t)
                 };
                 Value::real_array(items)
+            } else if let Some(items) = Self::buf_as_byte_items(&t)
+                && subscript_is_positional == Some(true)
+            {
+                target_is_coerced_list = true;
+                Value::real_array(items)
             } else if subscript_is_positional == Some(true) && t.package_symbol().is_some() {
                 // A type object has no elements: `$t[0]:p` is `()`. A missing
                 // one reads as `Any`, as an empty Array's does.

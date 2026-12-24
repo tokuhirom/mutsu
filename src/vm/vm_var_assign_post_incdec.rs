@@ -728,12 +728,29 @@ impl Interpreter {
             if crate::runtime::utils::is_native_elems_class(&cn)
                 && crate::value::value_buf::has_buf_elems(&attributes)
             {
-                if crate::runtime::utils::is_blob_like_class(&cn) {
-                    return Err(RuntimeError::assignment_ro(Some("Blob")));
-                }
                 let i = key
                     .parse::<usize>()
                     .map_err(|_| RuntimeError::new("Index out of range"))?;
+                if crate::runtime::utils::is_blob_like_class(&cn) {
+                    let Some(held) = crate::value::value_buf::buf_elem_at(&attributes, i) else {
+                        return Err(crate::runtime::buf_elements::blob_out_of_range(
+                            &attributes,
+                            i as i64,
+                        ));
+                    };
+                    let op = match (return_new, increment) {
+                        (true, true) => "prefix:<++>",
+                        (true, false) => "prefix:<-->",
+                        (false, true) => "postfix:<++>",
+                        (false, false) => "postfix:<-->",
+                    };
+                    return Err(
+                        crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                            op,
+                            Some(&held),
+                        ),
+                    );
+                }
                 let old =
                     crate::value::value_buf::buf_elem_at(&attributes, i).unwrap_or(Value::int(0));
                 let effective = Self::normalize_incdec_source(old);

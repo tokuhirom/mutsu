@@ -540,7 +540,7 @@ impl Interpreter {
             let parametric_name = format!("{}[{}]", base_name.resolve(), type_args_name);
             if crate::runtime::utils::is_buf_or_blob_class(&parametric_name) {
                 let class_name = Symbol::intern(&parametric_name);
-                return Ok(crate::runtime::methods_object_native_ctors_buf_num::build_native_buf_value(class_name, &args));
+                return self.build_native_buf_value(class_name, &args);
             }
             let base_name_str = base_name.resolve();
             // Punning a *parameterised* role: build a real class that composes

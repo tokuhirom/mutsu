@@ -133,23 +133,8 @@ fn run(
     if !matches!(target.view(), ValueView::Instance { .. }) {
         return None;
     }
-    // An element that is an object rather than an Int (a `CArray[uint8]` slot
-    // reference, `UIntPosRef`) contributes its integer value, as rakudo's
-    // `append` coerces each element.
-    let coerced;
-    let args = if op.growing_end().is_some() {
-        match interp.coerce_buf_element_objects(args) {
-            Ok(items) => {
-                coerced = items;
-                &coerced[..]
-            }
-            Err(e) => return Some(Err(e)),
-        }
-    } else {
-        args
-    };
     let Some(name) = place.name().map(str::to_string) else {
-        return by_value(&target, op, args);
+        return by_value(interp, &target, op, args);
     };
     Some(match op {
         BufOp::Reallocate => interp.buf_reallocate(&name, target, args),
@@ -166,7 +151,12 @@ fn run(
 /// answer. `pop` and `shift` answer the element they would remove and leave the
 /// buffer alone.
 // Cost: O(e + k), e = elements, k = arguments' elements.
-fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+fn by_value(
+    interp: &mut Interpreter,
+    target: &Value,
+    op: BufOp,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
     let ValueView::Instance {
         class_name,
         attributes,
@@ -177,11 +167,10 @@ fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, R
         return None;
     };
     if let Some(end) = op.growing_end() {
-        // A `Str` element is a type error, as it is for a named buffer.
-        if let Some(bad) = args.iter().find(|a| matches!(a.view(), ValueView::Str(_))) {
-            return Some(Err(Interpreter::buf_element_type_error(bad)));
-        }
-        let new_items = Interpreter::flatten_buf_args(args.to_vec());
+        let new_items = match interp.buf_growth(&attributes, class_name, op, end, args) {
+            Ok(items) => items,
+            Err(error) => return Some(Err(error)),
+        };
         // Only the new elements are encoded; the existing ones are carried
         // across without being decoded to boxed `Value`s (#7680).
         //
@@ -230,7 +219,10 @@ fn by_value(target: &Value, op: BufOp, args: &[Value]) -> Option<Result<Value, R
         // `Blob` is immutable and has no `splice`.
         BufOp::Splice if !crate::runtime::utils::is_blob_like_class(class_name.as_str()) => {
             let mut bytes = buf_elems_or_empty(&attributes);
-            let removed = Interpreter::splice_buf_bytes(&mut bytes, args);
+            let removed = match interp.splice_buf_bytes(target, class_name, &mut bytes, args) {
+                Ok(removed) => removed,
+                Err(error) => return Some(Err(error)),
+            };
             Value::write_back_sharing(
                 &attributes,
                 class_name,
