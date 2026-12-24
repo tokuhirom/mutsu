@@ -78,6 +78,8 @@ subtest 'which MAIN' => {
         'a value of an enum only the signature names';
     is main-out('multi MAIN(5) { print "five" }; multi MAIN($x) { print "other" }', '05'), 'five',
         'a literal parameter compares by value';
+    is main-out('multi MAIN("5") { print "five" }; multi MAIN($x) { print "other" }', '5'), 'five',
+        'and a string literal by the text';
     like main-out('multi MAIN(Int $x) { print 1 }; multi MAIN(Str $x) { print 2 }', '5'),
         /'Ambiguous call'/, 'an allomorph is as much an Int as a Str';
 }
