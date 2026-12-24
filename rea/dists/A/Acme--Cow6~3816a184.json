@@ -8,10 +8,131 @@
     "unresolved": []
   },
   "dist": "Acme::Cow6",
-  "files": [],
+  "files": [
+    {
+      "cmp": "no_baseline",
+      "path": "t/._balloon.t",
+      "raku": {
+        "first_failure": "Error while reading from file: Malformed UTF-8 near bytes 00 00 a2",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.08,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/._cow.t",
+      "raku": {
+        "first_failure": "Error while reading from file: Malformed UTF-8 near bytes 00 00 a2",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.06,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/._file.t",
+      "raku": {
+        "first_failure": "Error while reading from file: Malformed UTF-8 near bytes 00 00 a2",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.05,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/._pm.t",
+      "raku": {
+        "first_failure": "Error while reading from file: Malformed UTF-8 near bytes 00 00 a2",
+        "nok": 0,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.04,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "parity",
+      "mutsu": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 0.11,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      },
+      "path": "t/balloon.t",
+      "raku": {
+        "nok": 0,
+        "ok": 3,
+        "plan": 3,
+        "secs": 1.54,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "pass"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/cow.t",
+      "raku": {
+        "first_failure": "Cannot resolve caller print(Acme::Cow:D: BOOTStr); none of these signatures matches:",
+        "nok": 0,
+        "ok": 0,
+        "plan": 3,
+        "secs": 1.37,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/file.t",
+      "raku": {
+        "first_failure": "Cannot resolve caller print(Acme::Cow:D: BOOTStr); none of these signatures matches:",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 1.72,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    },
+    {
+      "cmp": "no_baseline",
+      "path": "t/pm.t",
+      "raku": {
+        "first_failure": "Cannot resolve caller print(Acme::Cow::Frogs:D: BOOTStr); none of these signatures matches:",
+        "nok": 0,
+        "ok": 0,
+        "plan": 1,
+        "secs": 1.88,
+        "skip": 0,
+        "todo": 0,
+        "verdict": "die"
+      }
+    }
+  ],
   "load": {
     "Acme::Cow::DragonAndCow:auth<cpan:ELIZABETH>:api<perl6>": "ok",
-    "Acme::Cow::Example:auth<cpan:ELIZABETH>:api<perl6>": "Cannot have a multi candidate for 'new' when an only method is also in the package 'Acme::Cow::Example'",
+    "Acme::Cow::Example:auth<cpan:ELIZABETH>:api<perl6>": "ok",
     "Acme::Cow::Frogs:auth<cpan:ELIZABETH>:api<perl6>": "ok",
     "Acme::Cow::MechAndCow:auth<cpan:ELIZABETH>:api<perl6>": "ok",
     "Acme::Cow::Stegosaurus:auth<cpan:ELIZABETH>:api<perl6>": "ok",
@@ -20,10 +141,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "a6e4c97b",
+    "mutsu_commit": "b1bab1c0",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -34,12 +155,12 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/A/Acme%3A%3ACow6/Acme%3A%3ACow6%3Aver%3C0.0.1%3E%3Aauth%3Ccpan%3AELIZABETH%3E.tar.gz"
   },
-  "status": "blocked_load",
+  "status": "green",
   "totals": {
-    "baseline_assertions": 0,
-    "baseline_files": 0,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
+    "baseline_assertions": 3,
+    "baseline_files": 1,
+    "mutsu_assertions": 3,
+    "parity_files": 1,
     "regressed_files": 0
   },
   "version": "0.0.1"

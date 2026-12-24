@@ -16,11 +16,11 @@
       "cmp": "no_baseline",
       "path": "t/01-basic.t",
       "raku": {
-        "first_failure": "in whatevercode  at /home/runner/.cache/mutsu-ecosystem/run/ecosweep-js69r4d2/dist/sustenance-master/lib/.precomp/18623FA875E0207FE6D6C6CD6A393CC04D4FFE82/35/35889DB544BF9F1A01CFC4485E19DFD8AF84165D l",
+        "first_failure": "in whatevercode  at /home/runner/.cache/mutsu-ecosystem/run/ecosweep-wz8cbaht/dist/sustenance-master/lib/.precomp/18623FA875E0207FE6D6C6CD6A393CC04D4FFE82/7D/7D8725A1796FB880C3631694780A0793B2D957E8 l",
         "nok": 0,
         "ok": 1,
         "plan": 3,
-        "secs": 2.37,
+        "secs": 3.52,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -38,10 +38,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "a6e4c97b",
+    "mutsu_commit": "b1bab1c0",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
