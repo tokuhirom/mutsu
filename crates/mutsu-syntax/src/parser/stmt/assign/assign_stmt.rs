@@ -758,7 +758,7 @@ fn leftmost_list_infix_operand(source: &mut Expr) -> &mut Expr {
             | Expr::Binary { left, .. } => left,
             Expr::MethodCall { target, .. } => target,
             Expr::Spelled(spelled) => &mut spelled.expr,
-            _ => unreachable!("is_list_infix_source accepts no other shape"),
+            other => return other,
         };
     }
     operand
@@ -804,7 +804,8 @@ pub(in crate::parser) fn comma_items_expr(items: Vec<Expr>) -> Expr {
     }
 }
 
-/// The right operand of a list infix [`is_list_infix_source`] accepts.
+/// The right operand of a list infix [`is_list_infix_source`] accepts, or
+/// `source` itself when it is none.
 // Cost: O(1).
 fn list_infix_right_operand(source: &mut Expr) -> &mut Expr {
     let mut infix = source;
@@ -814,9 +815,13 @@ fn list_infix_right_operand(source: &mut Expr) -> &mut Expr {
             Expr::Spelled(spelled) => &mut spelled.expr,
             Expr::MetaOp { right, .. } | Expr::Binary { right, .. } => return right,
             Expr::InfixFunc { right, .. } => {
-                return right.last_mut().expect("an infix has two operands");
+                if right.is_empty() {
+                    right.push(Expr::Literal(crate::ast::Literal::NIL));
+                }
+                let last = right.len() - 1;
+                return &mut right[last];
             }
-            _ => unreachable!("is_list_infix_source accepts no other shape"),
+            other => return other,
         };
     }
 }
