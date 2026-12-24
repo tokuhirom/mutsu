@@ -1236,10 +1236,13 @@ fn attribute<'a>(
         let message = format!(
             "Attribute definition of type {tc_display} needs to be marked as required or given an initializer"
         );
-        attrs.insert("what", crate::ast::compile_error::ErrAttr::str("Attribute"));
+        attrs.insert(
+            "what",
+            crate::ast::compile_error::ErrAttr::str("Attribute".to_string()),
+        );
         attrs.insert(
             "maybe",
-            crate::ast::compile_error::ErrAttr::str("marked as required or"),
+            crate::ast::compile_error::ErrAttr::str("marked as required or".to_string()),
         );
         attrs.insert("type", crate::ast::compile_error::ErrAttr::str(tc_display));
         attrs.insert(
@@ -1256,10 +1259,7 @@ fn attribute<'a>(
             Symbol::intern("X::Syntax::Variable::MissingInitializer"),
             attrs,
         );
-        return Err(PError::fatal_with_exception(
-            message,
-            Box::new(ex),
-        ));
+        return Err(PError::fatal_with_exception(message, Box::new(ex)));
     }
 
     // Auto-default: typed scalar attribute with no explicit default → use type object
