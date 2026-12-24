@@ -827,7 +827,7 @@ impl Interpreter {
         // A type of a file with no `unit` package is not told apart from one
         // the loading program sees already.
         !symbol.starts_with(['&', '$', '@', '%'])
-            && !self.types.has_class(&format!("{module}::{symbol}"))
+            && !self.types.has_class(crate::qualified::qualified_text(module, symbol).as_str())
     }
 
     fn require_import_symbols(
