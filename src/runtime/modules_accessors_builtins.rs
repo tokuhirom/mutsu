@@ -102,6 +102,7 @@ mod method_defer_lazy_where;
 mod reified_kind;
 mod fallback_prefailed;
 mod builtins_operators_infix;
+mod builtins_operators_infix_arity;
 mod builtins_operators_infix_control;
 mod builtins_operators_infix_identity;
 pub(crate) use builtins_operators_infix::is_set_operator;
