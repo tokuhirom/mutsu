@@ -6609,7 +6609,10 @@ impl Compiler {
                 };
                 let sunk_tail = self.unit_tail_sinks
                     && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
-                if is_last && !sunk_tail {
+                // `also is TRAIT;` of a unit package applies a trait; it has no value.
+                let declares_trait =
+                    self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some();
+                if is_last && !sunk_tail && !declares_trait {
                     match stmt {
                         Stmt::Expr(expr) => {
                             // Tail expression becomes the body value -> escapes.

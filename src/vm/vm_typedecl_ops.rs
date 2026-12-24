@@ -22,6 +22,20 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
         .map(|(_, written)| written.as_str())
 }
 
+/// The first trait of a class or role declaration that only a
+/// `trait_mod:<is>` candidate of the program can apply. With no candidate,
+/// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
+/// for `hidden`, `rw` and `implementation-detail` accept an argument.
+// Cost: O(t), t = traits on the declaration.
+fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
+    traits.iter().map(|(name, _)| name.as_str()).find(|name| {
+        !name.starts_with("__")
+            && !matches!(*name, "hidden" | "implementation-detail" | "rw")
+            && !crate::runtime::native_decl::is_native_type_trait(name)
+            && !crate::runtime::array_type_trait::is_array_type_trait(name)
+    })
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -1328,6 +1342,13 @@ impl Interpreter {
                 let has_trait_mod = !traits_ran_in_shell
                     && (self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
                         || self.has_any_trait_mod_is());
+                if !has_trait_mod
+                    && !traits_ran_in_shell
+                    && let Some(unknown) = user_type_trait(custom_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
+                }
                 if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
                     let type_obj = Value::package(Symbol::intern(&storage_name));
                     // Dispatch explicitly parsed custom traits (with args)
@@ -2168,9 +2189,16 @@ impl Interpreter {
                     .registry()
                     .nested_shell_traits_applied
                     .contains(decl_id);
-            let has_trait_mod = (!pass.hoisted || pass.hoisted_nested)
-                && !traits_already_ran
-                && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
+            let has_trait_mod =
+                traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            if traits_run_here
+                && !has_trait_mod
+                && !self.has_any_trait_mod_is()
+                && let Some(unknown) = user_type_trait(custom_traits)
+            {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
+            }
             if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
                 self.types
                     .registry_mut()

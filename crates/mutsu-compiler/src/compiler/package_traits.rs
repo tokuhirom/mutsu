@@ -3,6 +3,18 @@
 use super::*;
 
 impl Compiler {
+    /// `also is TRAIT;` among the statements of a `unit module M;`: the trait
+    /// is applied to `M` where the statement stands, after the `use`s and the
+    /// `trait_mod:<is>` candidates in front of it.
+    // Cost: O(a), a = size of the trait's argument.
+    pub(super) fn compile_unit_package_also(&mut self, stmt: &Stmt) {
+        if let Some(applied) = crate::parser::stmt_also_is(stmt) {
+            let package = Value::str(self.current_package.clone());
+            let package_idx = self.code.add_constant(package);
+            self.emit_package_traits(Some(package_idx), &[applied]);
+        }
+    }
+
     pub(super) fn emit_package_traits(
         &mut self,
         package_idx: Option<u32>,
