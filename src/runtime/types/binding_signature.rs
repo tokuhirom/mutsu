@@ -2405,12 +2405,6 @@ impl Interpreter {
                     let mut items = Vec::new();
                     while positional_idx < args.len() {
                         let val = unwrap_varref_value(args[positional_idx].clone());
-                        let is_explicit_named_value_pair = matches!(
-                            val.view(),
-                            ValueView::ValuePair(key, _)
-                                if matches!(key.view(), ValueView::Str(_))
-                                    && explicit_named_keys.contains(&key.to_string_value())
-                        );
                         if let ValueView::Slip(slipped) = val.view() {
                             // A Slip slips into the list even here: `**@`
                             // keeps each other argument whole, but a Slip is
@@ -2418,7 +2412,7 @@ impl Interpreter {
                             // its surroundings (`f((1, 2).Slip, 3)` binds
                             // `[1, 2, 3]`).
                             items.extend(slipped.iter().cloned());
-                        } else if !val.is_string_pair_value() && !is_explicit_named_value_pair {
+                        } else if !val.is_string_pair_value() {
                             items.push(val);
                         }
                         positional_idx += 1;
@@ -2458,13 +2452,7 @@ impl Interpreter {
                         let raw_arg = args[positional_idx].clone();
                         positional_idx += 1;
                         let arg = unwrap_varref_value(raw_arg);
-                        let is_explicit_named_value_pair = matches!(
-                            arg.view(),
-                            ValueView::ValuePair(key, _)
-                                if matches!(key.view(), ValueView::Str(_))
-                                    && explicit_named_keys.contains(&key.to_string_value())
-                        );
-                        if arg.is_string_pair_value() || is_explicit_named_value_pair {
+                        if arg.is_string_pair_value() {
                             // Named arg -- leave for *%_ slurpy; keep scanning.
                             continue;
                         }
@@ -2732,15 +2720,6 @@ impl Interpreter {
                         match arg.view() {
                             ValueView::Pair(..) => {
                                 // Named arg -- leave for *%_ slurpy or post-loop check
-                            }
-                            ValueView::ValuePair(key, _)
-                                if matches!(key.view(), ValueView::Str(..))
-                                    && explicit_named_keys.contains(&key.to_string_value()) =>
-                            {
-                                // A named argument represented as a ValuePair
-                                // has already been consumed by its explicit
-                                // named parameter; it must not become an
-                                // element of the positional slurpy.
                             }
                             ValueView::Array(..)
                             | ValueView::Range(..)
