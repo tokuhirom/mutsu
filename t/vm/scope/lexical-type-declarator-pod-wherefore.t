@@ -20,9 +20,9 @@ class Outer {
     method inner { Inner }
 }
 
-is $=pod[0].WHEREFORE.HOW.^name, 'Perl6::Metamodel::ModuleHOW', 'a my module documents a module';
+is $=pod[0].WHEREFORE.HOW.^name, 'Metamodel::ModuleHOW', 'a my module documents a module';
 ok $=pod[0].WHEREFORE === TestModule, 'and is that module';
-is $=pod[1].WHEREFORE.HOW.^name, 'Perl6::Metamodel::PackageHOW', 'a my package documents a package';
+is $=pod[1].WHEREFORE.HOW.^name, 'Metamodel::PackageHOW', 'a my package documents a package';
 ok $=pod[1].WHEREFORE === TestPackage, 'and is that package';
 ok $=pod[2].WHEREFORE === TC, 'a my class documents that class';
 ok $=pod[3].WHEREFORE === TS, 'a my subset documents that subset';

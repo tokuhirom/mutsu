@@ -82,8 +82,8 @@ fn anon_type_display_name(name: &str) -> Option<String> {
     Some(format!("<anon|{}>", n + 1))
 }
 
-/// The names under `Metamodel::` that Rakudo defines as `Perl6::Metamodel::X`
-/// (every one but `Primitives`, which is a `Metamodel::Primitives` proper).
+/// The names of Rakudo's metamodel classes and metaroles, without their
+/// `Metamodel::` prefix (every one but `Primitives`, which is a Raku class).
 // Cost: O(log n), n = the number of names (binary search over a sorted table).
 pub fn is_core_metamodel_name(name: &str) -> bool {
     static NAMES: &[&str] = &[
@@ -183,14 +183,6 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
         }
     }
     if !name.contains('\u{0}') {
-        // Rakudo's metamodel classes and metaroles are really named
-        // `Perl6::Metamodel::X`; `Metamodel::X` is only the alias they are
-        // reachable under (`Metamodel::ClassHOW.^name`).
-        if let Some(rest) = name.strip_prefix("Metamodel::")
-            && is_core_metamodel_name(rest)
-        {
-            return std::borrow::Cow::Owned(format!("Perl6::{name}"));
-        }
         // Fast path: nothing mangled anywhere, no allocation needed.
         if let Some(display) = anon_type_display_name(name) {
             return std::borrow::Cow::Owned(display);

@@ -125,8 +125,14 @@ impl Compiler {
                 ..
             } => (*then_expr, *else_expr),
         };
-        (Self::choice_operand_source(a).is_some() || Self::choice_operand_source(b).is_some())
-            .then_some(choice)
+        let aliased = |operand: &Expr| {
+            Self::choice_operand_source(operand).is_some()
+                || matches!(
+                    operand.peel_parens(),
+                    Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
+                )
+        };
+        (aliased(a) || aliased(b)).then_some(choice)
     }
 
     /// Whether `topic` is a choice whose winning operand may be a variable
@@ -173,6 +179,28 @@ impl Compiler {
         self.compile_choice_topic_as(topic, true);
     }
 
+    /// Compile an operand the choice may return, tagged as what the topic
+    /// aliases: a variable, an element, or what a nested choice picks.
+    // Cost: O(n), n = AST nodes of the operand.
+    pub(super) fn compile_choice_operand(&mut self, operand: &Expr, as_item: bool) {
+        if let Some(source) = self.symbolic_container_source(operand) {
+            self.compile_choice_operand(&source, as_item);
+        } else if Self::is_choice_topic(operand) {
+            self.compile_choice_topic_as(operand, as_item);
+        } else if self.is_element_loop_source(operand.peel_parens()) {
+            let element = operand.peel_parens();
+            if as_item {
+                self.compile_element_loop_source(element);
+            } else {
+                self.compile_element_reference(element);
+            }
+            self.code.emit(OpCode::ClearContainerRefTag);
+        } else {
+            self.compile_expr(operand);
+            self.emit_choice_branch_tag(operand, as_item);
+        }
+    }
+
     // Cost: O(n), n = AST nodes of the topic.
     fn compile_choice_topic_as(&mut self, topic: &Expr, as_item: bool) {
         let Some(choice) = Self::topic_choice(topic) else {
@@ -194,8 +222,7 @@ impl Compiler {
                     OpCode::JumpIfTrue(0)
                 });
                 self.code.emit(OpCode::Pop);
-                self.compile_expr(right);
-                self.emit_choice_branch_tag(right, as_item);
+                self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
                 self.emit_choice_branch_tag(left, as_item);
@@ -206,8 +233,7 @@ impl Compiler {
                 self.code.emit(OpCode::Dup);
                 let jump_left = self.code.emit(OpCode::JumpIfFalse(0));
                 self.code.emit(OpCode::Pop);
-                self.compile_expr(right);
-                self.emit_choice_branch_tag(right, as_item);
+                self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
                 self.emit_choice_branch_tag(left, as_item);
@@ -220,12 +246,10 @@ impl Compiler {
             } => {
                 self.compile_expr(cond);
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
-                self.compile_expr(then_expr);
-                self.emit_choice_branch_tag(then_expr, as_item);
+                self.compile_choice_operand(then_expr, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_else);
-                self.compile_expr(else_expr);
-                self.emit_choice_branch_tag(else_expr, as_item);
+                self.compile_choice_operand(else_expr, as_item);
                 self.code.patch_jump(jump_end);
             }
         }

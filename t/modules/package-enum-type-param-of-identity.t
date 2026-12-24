@@ -17,7 +17,7 @@ module M {
 
 ok M::keyof() === M::E2, 'Hash[V,E].keyof is the enum';
 ok M::of() === M::E2, 'Array[E].of is the enum';
-is M::of().HOW.^name, 'Perl6::Metamodel::EnumHOW', 'with the enum metaclass';
+is M::of().HOW.^name, 'Metamodel::EnumHOW', 'with the enum metaclass';
 ok M::E2::B ~~ M::of(), 'its value matches it';
 is Array[M::E2].^name, 'Array[E2]', 'the parameterized name keeps the declared name';
 

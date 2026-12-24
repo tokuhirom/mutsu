@@ -160,10 +160,7 @@ impl crate::runtime::type_state::TypeState {
             return false;
         };
         let is_role_how = |name: &str| {
-            matches!(
-                name,
-                "Metamodel::ParametricRoleHOW" | "Perl6::Metamodel::ParametricRoleHOW"
-            )
+            name == "Metamodel::ParametricRoleHOW"
         };
         let name = sym.resolve();
         is_role_how(&name)

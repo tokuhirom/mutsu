@@ -37,9 +37,9 @@ plan 10;
     is $::($prefix ~ $suffix), 99, 'symbolic deref with concatenated name';
 }
 
-# Non-existent variable returns Nil
+# Non-existent variable returns a Failure
 {
-    is $::("nonexistent"), Nil, 'symbolic deref of non-existent var returns Nil';
+    isa-ok $::("nonexistent"), Failure, 'symbolic deref of non-existent var returns a Failure';
 }
 
 # &::("name") - code symbolic dereference

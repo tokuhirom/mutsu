@@ -33,9 +33,9 @@ impl Interpreter {
             };
             let supported = matches!(
                 how_name.as_str(),
-                "Perl6::Metamodel::ClassHOW"
-                    | "Perl6::Metamodel::GrammarHOW"
-                    | "Perl6::Metamodel::EnumHOW"
+                "Metamodel::ClassHOW"
+                    | "Metamodel::GrammarHOW"
+                    | "Metamodel::EnumHOW"
             ) || (self.is_metamodel_how_class(&how_name)
                 && self
                     .types.registry()
@@ -44,9 +44,7 @@ impl Interpreter {
                     .is_some_and(|class_def| {
                         class_def.mro.iter().any(|parent| {
                             crate::sym_in!(*parent, "Metamodel::ClassHOW"
-                                    | "Metamodel::GrammarHOW"
-                                    | "Perl6::Metamodel::ClassHOW"
-                                    | "Perl6::Metamodel::GrammarHOW")
+                                    | "Metamodel::GrammarHOW")
                         })
                     }));
             if !supported {

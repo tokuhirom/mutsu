@@ -51,8 +51,8 @@ impl Interpreter {
         };
         if let Some(method) = method {
             let how = match self.types.registry().package_kinds.get(package.as_str()) {
-                Some(crate::ast::PackageKind::Module) => "Perl6::Metamodel::ModuleHOW",
-                _ => "Perl6::Metamodel::PackageHOW",
+                Some(crate::ast::PackageKind::Module) => "Metamodel::ModuleHOW",
+                _ => "Metamodel::PackageHOW",
             };
             return Err(RuntimeError::meta_method_not_found(method, how));
         }

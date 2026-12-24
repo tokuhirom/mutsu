@@ -142,22 +142,27 @@ fn array_at_pos_as_index(expr: &Expr) -> Option<Expr> {
 }
 
 /// Whether binding to `expr` aliases an existing container: a variable, an
-/// element, or a conditional choosing between such.
+/// element, a symbolic name (`$::($n)`), or a conditional with such an arm.
 // Cost: O(b), b = branches of the conditional.
 fn binds_a_container(expr: &Expr) -> bool {
+    // `my $x := (%h<k>)`: the compiler binds through the parentheses itself.
+    if matches!(expr, Expr::Grouped(_)) {
+        return false;
+    }
     let mut pending = vec![expr];
     while let Some(branch) = pending.pop() {
-        match branch {
-            Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. } => {}
+        match branch.peel_parens() {
+            Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. } => return true,
+            Expr::SymbolicDeref { sigil, .. } if sigil == "$" => return true,
             Expr::Ternary {
                 then_expr,
                 else_expr,
                 ..
             } => pending.extend([then_expr.as_ref(), else_expr.as_ref()]),
-            _ => return false,
+            _ => {}
         }
     }
-    true
+    false
 }
 
 /// The `VarDecl` inside the lowered form of a binding declaration (see

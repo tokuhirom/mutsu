@@ -141,10 +141,7 @@ impl Interpreter {
                 .find(|c| crate::runtime::accessors_state::is_metamodel_class_name(c))
         };
         let native_short = native_how.as_deref().map(|native| {
-            native
-                .strip_prefix("Perl6::Metamodel::")
-                .or_else(|| native.strip_prefix("Metamodel::"))
-                .unwrap_or(native)
+            native.strip_prefix("Metamodel::").unwrap_or(native)
         });
         // A subset metaclass mints a SUBSET: `:refinee` is the base type and
         // `:refinement` the predicate, registered like a `subset ... of ...
@@ -198,7 +195,7 @@ impl Interpreter {
         if let Some(short) = native_short {
             self.types.registry_mut()
                 .declared_native_how
-                .insert(name.clone(), format!("Perl6::Metamodel::{short}"));
+                .insert(name.clone(), format!("Metamodel::{short}"));
         }
         if !how_class.starts_with("Metamodel::") && self.types.registry().classes.contains_key(how_class)
         {
