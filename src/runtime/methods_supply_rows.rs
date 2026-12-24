@@ -335,8 +335,9 @@ impl Interpreter {
             SupplyOp::Tap | SupplyOp::Act | SupplyOp::OnClose => {
                 self.call_native_instance_method_mut_in_place(&attributes, "Supply", op.name(), args)
             }
-            // A synchronous supply is already serial and sane.
-            SupplyOp::Serialize | SupplyOp::Sanitize => Ok(target),
+            // A synchronous supply is already serial and sane, and any supply
+            // is its own `.Supply`.
+            SupplyOp::Serialize | SupplyOp::Sanitize | SupplyOp::Supply => Ok(target),
             _ => self.dispatch_supply_transform(target, op.name(), &args),
         })
     }
