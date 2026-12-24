@@ -7,7 +7,7 @@ use crate::value::shaped_hash::{shaped_hash_dims, storage_key};
 
 /// A key list as the `:k` / `:kv` adverbs report it: one itemized value.
 // Cost: O(1).
-fn itemized(list: Value) -> Value {
+pub(super) fn itemized(list: Value) -> Value {
     match list.view() {
         ValueView::Array(items, _) => Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
@@ -15,35 +15,6 @@ fn itemized(list: Value) -> Value {
         ),
         _ => list,
     }
-}
-
-/// The keys one dimension of a slice subscript names, a `*` aside.
-// Cost: O(k), k = keys.
-fn dim_keys(dim: &Value) -> Vec<Value> {
-    match dim.view() {
-        ValueView::Array(keys, _) => keys.to_vec(),
-        _ => vec![dim.clone()],
-    }
-}
-
-/// The key lists the dimensions `dims` name, the last one running fastest.
-// Cost: O(m·d), m = key lists, d = dimensions.
-fn named_key_lists(dims: &[Value]) -> Vec<Vec<Value>> {
-    let mut lists: Vec<Vec<Value>> = vec![Vec::with_capacity(dims.len())];
-    for dim in dims {
-        let keys = dim_keys(dim);
-        lists = lists
-            .into_iter()
-            .flat_map(|list| {
-                keys.iter().map(move |key| {
-                    let mut longer = list.clone();
-                    longer.push(key.clone());
-                    longer
-                })
-            })
-            .collect();
-    }
-    lists
 }
 
 /// What a partial-depth subscript of a shaped hash does to the entries it
@@ -275,63 +246,6 @@ impl Interpreter {
         }))
     }
 
-    /// `%h{"a","b";1}` or `%h{*;1}` on the shaped hash `target`: the value of
-    /// each key list the dimensions `dims` name. A `*` names the keys of the
-    /// entries there are. `None` when `target` is not a shaped hash.
-    // Cost: O(m·d) for m key lists named, or O(n·k) with a `*`, n = entries of
-    // the hash, k = keys written in `dims`; d = dimensions.
-    pub(crate) fn shaped_hash_read_slice(
-        &mut self,
-        target: &Value,
-        dims: &[Value],
-    ) -> Result<Option<Value>, RuntimeError> {
-        let target = target.deref_container();
-        let Some(types) = shaped_hash_dims(&target) else {
-            return Ok(None);
-        };
-        if !dims.iter().any(|dim| matches!(dim.view(), ValueView::Whatever)) {
-            let mut values = Vec::new();
-            for list in named_key_lists(dims) {
-                values.extend(self.shaped_hash_read(&target, &list)?);
-            }
-            return Ok(Some(Value::array(values)));
-        }
-        if dims.len() != types.len() {
-            return Err(dimensions_error("access", dims.len(), types.len()));
-        }
-        // The storage keys each dimension accepts; `None` for a `*`.
-        let accepted: Vec<Option<Vec<String>>> = dims
-            .iter()
-            .map(|dim| match dim.view() {
-                ValueView::Whatever => None,
-                _ => Some(
-                    dim_keys(dim)
-                        .into_iter()
-                        .map(|key| storage_key(&[key]))
-                        .collect(),
-                ),
-            })
-            .collect();
-        let ValueView::Hash(hash) = target.view() else {
-            return Ok(None);
-        };
-        let Some(key_lists) = hash.original_keys.as_ref() else {
-            return Ok(Some(Value::array(Vec::new())));
-        };
-        let values = hash.map.iter().filter(|(key, _)| {
-            key_lists.get(key.as_str()).is_some_and(|list| {
-                let parts = shaped_hash_parts(list);
-                parts.iter().zip(&accepted).all(|(part, keys)| {
-                    keys.as_ref()
-                        .is_none_or(|keys| keys.contains(&storage_key(std::slice::from_ref(part))))
-                })
-            })
-        });
-        Ok(Some(Value::array(
-            values.map(|(_, value)| value.deref_container()).collect::<Vec<_>>(),
-        )))
-    }
-
     /// `%h{a;b} = value` on the shaped hash `target`. `false` when `target`
     /// is not a shaped hash.
     // Cost: O(d), d = dimensions (plus the value's type check).
@@ -365,37 +279,6 @@ impl Interpreter {
                 .insert(key, list);
         });
         Ok(true)
-    }
-
-    /// `%h{"a","b";1} = 5,6` on the shaped hash `target`: the next of `values`
-    /// for each key list the dimensions `dims` name, the last dimension
-    /// running fastest. An entry past the last value gets the type object of
-    /// the hash's values. `stored` receives what each entry was given.
-    // Cost: O(n·d), n = entries named, d = dimensions.
-    pub(crate) fn shaped_hash_store_slice(
-        &mut self,
-        target: &mut Value,
-        dims: &[Value],
-        values: Vec<Value>,
-        stored: &mut Vec<Value>,
-    ) -> Result<(), RuntimeError> {
-        if dims.iter().any(|dim| matches!(dim.view(), ValueView::Whatever)) {
-            return Err(RuntimeError::new(
-                "Cannot assign to *, as the order of keys is non-deterministic",
-            ));
-        }
-        let missing = target.with_deref(|v| match v.view() {
-            ValueView::Hash(hash) => hash.value_type.clone(),
-            _ => None,
-        });
-        let missing = Value::package(Symbol::intern(missing.as_deref().unwrap_or("Any")));
-        let mut values = values.into_iter();
-        for list in named_key_lists(dims) {
-            let value = values.next().unwrap_or_else(|| missing.clone());
-            self.shaped_hash_store(target, &list, value.clone())?;
-            stored.push(value);
-        }
-        Ok(())
     }
 
     /// The entries of a hash assigned to a shaped hash variable
@@ -485,7 +368,7 @@ pub(crate) fn shaped_hash_parts(key: &Value) -> Vec<Value> {
 /// rakudo's `X::NotEnoughDimensions` / `X::TooManyDimensions` for a shaped
 /// hash subscript of `got` keys where `needed` are declared.
 // Cost: O(1).
-fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
+pub(super) fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
     let (class, message) = if got < needed {
         (
             "X::NotEnoughDimensions",

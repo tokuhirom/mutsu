@@ -1440,7 +1440,7 @@ impl Interpreter {
     /// The read of a shaped hash's multi-dimensional subscript; `None` when
     /// `target` is not a shaped hash.
     // Cost: O(d) for one entry, d = dimensions; a slice costs what
-    // `shaped_hash_read_slice` does.
+    // `shaped_hash_slice_op` does.
     fn shaped_hash_subscript(
         &mut self,
         target: &Value,
@@ -1448,7 +1448,11 @@ impl Interpreter {
     ) -> Result<Option<Value>, RuntimeError> {
         if dims.iter().any(dim_is_multi) {
             let keys = dims.iter().map(normalize_multidim_dim).collect::<Vec<_>>();
-            self.shaped_hash_read_slice(target, &keys)
+            self.shaped_hash_slice_op(
+                target,
+                &keys,
+                crate::runtime::methods_shaped_hash::PrefixOp::Read(""),
+            )
         } else {
             self.shaped_hash_read(target, dims)
         }

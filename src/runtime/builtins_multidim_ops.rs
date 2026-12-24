@@ -77,7 +77,7 @@ impl Interpreter {
         // list names, as rakudo 2026.11's `Hash::Shaped.DELETE-KEY` does.
         if let Some((name, dims)) = args.split_first()
             && let Some(target) = self.env.get(&name.to_string_value()).cloned()
-            && let Some(list) = self.shaped_hash_prefix_op(
+            && let Some(list) = self.shaped_hash_subscript_op(
                 &target,
                 dims,
                 crate::runtime::methods_shaped_hash::PrefixOp::Delete,
