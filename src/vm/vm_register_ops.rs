@@ -839,8 +839,15 @@ impl Interpreter {
         let mut captures: std::collections::HashMap<usize, Vec<Env>> =
             std::collections::HashMap::new();
         for (method_code, signature_reads) in method_codes {
+            // A variable the body only writes (`method inc { ++$x }`) is
+            // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
-            for sym in signature_reads {
+            for sym in method_code
+                .free_var_writes
+                .iter()
+                .copied()
+                .chain(signature_reads)
+            {
                 if !capture_syms.contains(&sym) {
                     capture_syms.push(sym);
                 }
