@@ -313,6 +313,13 @@ pub fn scope_lexical_types() -> Vec<(String, String)> {
     stmt::simple::scope_lexical_types()
 }
 
+/// The type names composing the class `decl` resolves in the scope around it
+/// (see `stmt::simple::composed_type_names`).
+// Cost: O(n), n = size of the declaration.
+pub fn composed_type_names(decl: &crate::ast::Stmt) -> Vec<String> {
+    stmt::simple::composed_type_names(decl)
+}
+
 /// The `&`-sigiled variables and parameters of the open scopes (see
 /// `stmt::simple::scope_code_var_names`).
 // Cost: O(v), v = variables and parameters of the open scopes.

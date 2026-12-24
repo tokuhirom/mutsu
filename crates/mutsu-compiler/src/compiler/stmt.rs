@@ -1403,6 +1403,12 @@ impl Compiler {
                         return;
                     }
                 }
+                // The BEGIN copy of a block's declaration binds the variable to
+                // its static cell: it is that scope's own `my` all the same, so
+                // a sub registered there captures it (#23430).
+                if marks.begin_static && !is_plain_my && !*is_state && !*is_our {
+                    self.my_vars_current_scope.insert(name.clone());
+                }
                 let is_dynamic = *is_dynamic || self.var_is_dynamic(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
                 // The BEGIN prologue's declaration-only half of `my &f := ...`
