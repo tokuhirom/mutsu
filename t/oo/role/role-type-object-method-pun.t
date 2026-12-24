@@ -24,7 +24,7 @@ role R {
 is R.gx, 7, 'a role body lexical from a method on the type object';
 is R.gx, 7, '... on a second call';
 is $runs, 1, 'the role body ran once';
-is R.how, 'Perl6::Metamodel::ClassHOW', 'the method runs on a class (the pun)';
+is R.how, 'Metamodel::ClassHOW', 'the method runs on a class (the pun)';
 is R.cls, 'R', '$?CLASS is the pun, named after the role';
 is R.rl, 'R', '$?ROLE is the role';
 is R.me.^name, 'R', 'self reports the role name';
@@ -34,7 +34,7 @@ is R.callp, 'p', 'a private method of the role';
 is R.kv, 42, 'a class declared in a role method';
 
 is R.^name, 'R', 'the role keeps its name';
-is R.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', 'the role is still a role';
+is R.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', 'the role is still a role';
 
 class C does R { }
 is C.new.gx, 7, 'a class composing the role afterwards';

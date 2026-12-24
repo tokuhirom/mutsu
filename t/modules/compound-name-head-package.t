@@ -11,7 +11,7 @@ plan 9;
 class B::C { }
 is B.^name, 'B', 'a one-letter head is the package';
 is B.WHAT.raku, 'B', 'its type object';
-is B.HOW.^name, 'Perl6::Metamodel::PackageHOW', 'it is a package';
+is B.HOW.^name, 'Metamodel::PackageHOW', 'it is a package';
 nok B.defined, 'a type object is undefined';
 is B::C.^name, 'B::C', 'the class itself is unchanged';
 
@@ -20,5 +20,5 @@ is Bb.^name, 'Bb', 'a longer head is the package too';
 
 use HeadPkgViv::Leaf;
 is HeadPkgViv.^name, 'HeadPkgViv', 'a head a loaded module declared is the package';
-is HeadPkgViv.HOW.^name, 'Perl6::Metamodel::PackageHOW', 'that head is a package';
+is HeadPkgViv.HOW.^name, 'Metamodel::PackageHOW', 'that head is a package';
 is HeadPkgViv::Leaf.hello, 'leaf', 'the module class still resolves';

@@ -1808,10 +1808,6 @@ pub(crate) fn is_metamodel_class_name(name: &str) -> bool {
             // `new_type` override reaches the native subset-minting
             // `new_type` (#16347).
             | "Metamodel::SubsetHOW"
-            | "Perl6::Metamodel::SubsetHOW"
-            | "Perl6::Metamodel::ClassHOW"
-            | "Perl6::Metamodel::GrammarHOW"
-            | "Perl6::Metamodel::ParametricRoleHOW"
     )
 }
 

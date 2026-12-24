@@ -92,27 +92,8 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         {
             values_identical(left, inner)
         }
-        // The public `Metamodel::*HOW` names and the internal
-        // `Perl6::Metamodel::*HOW` names denote the same singleton type
-        // objects.  The latter is what `.HOW.WHAT` reports, while user code
-        // (including Method::Protected) compares it with the former.
-        (ValueView::Package(a), ValueView::Package(b)) => {
-            // The same name is the same type object; only two different
-            // spellings need their text compared (`a === Node` on a
-            // linked list's sentinel ran two `resolve` allocations per test).
-            if a == b {
-                return true;
-            }
-            fn canonical_meta_name(name: &str) -> &str {
-                match name.strip_prefix("Perl6::") {
-                    Some(rest) if rest.starts_with("Metamodel::") && rest.ends_with("HOW") => rest,
-                    _ => name,
-                }
-            }
-            let a_name = a.resolve();
-            let b_name = b.resolve();
-            canonical_meta_name(&a_name) == canonical_meta_name(&b_name)
-        }
+        // The same name is the same type object.
+        (ValueView::Package(a), ValueView::Package(b)) => a == b,
         // A `but`-mixed type object (`Box.^pun but Marker`) is the composed
         // class its instances' `.WHAT` answers (#17206).
         (ValueView::Mixin(inner, mixins), ValueView::Package(name))
@@ -327,7 +308,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 // derived from the calendar value, not the allocated instance.
                 value_which_key(left) == value_which_key(right)
             } else if a_name == b_name
-                && a_name.starts_with("Perl6::Metamodel::")
+                && a_name.starts_with("Metamodel::")
                 && a_name.ends_with("HOW")
             {
                 // A metaobject (`.HOW`) is canonical per introspected type in raku:

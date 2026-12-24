@@ -15,7 +15,7 @@ use TopPkgNames::A;
 is TopPkgNames::A::a(), 'ac', "a package block's routine is reachable by its qualified name";
 is TopPkgNames::C::c(), 'c', "so is a transitively loaded unit module's";
 is TopPkgNames::A.^name, 'TopPkgNames::A', 'the package resolves as a bareword';
-is TopPkgNames::C.HOW.^name, 'Perl6::Metamodel::ModuleHOW', "a unit module keeps its kind";
+is TopPkgNames::C.HOW.^name, 'Metamodel::ModuleHOW', "a unit module keeps its kind";
 is ::('TopPkgNames::C').^name, 'TopPkgNames::C', 'indirect lookup finds a unit module';
 is ::('TopPkgNames::A').^name, 'TopPkgNames::A', '... and a package block';
 is-deeply TopPkgNames::.keys.sort.list, <A C>.list, 'both are members of the enclosing stash';

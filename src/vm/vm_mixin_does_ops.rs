@@ -248,7 +248,7 @@ impl Interpreter {
         if self.types.is_role_type_name(type_name) {
             return crate::runtime::did_you_mean::method_not_found(
                 "mixin",
-                "Perl6::Metamodel::ParametricRoleGroupHOW",
+                "Metamodel::ParametricRoleGroupHOW",
             );
         }
         does_type_object_error("but", type_name)

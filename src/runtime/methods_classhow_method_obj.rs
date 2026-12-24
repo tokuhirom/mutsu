@@ -931,13 +931,12 @@ impl Interpreter {
         // A meta-object (`$type.HOW`) is a `Metamodel::*HOW` type object here;
         // its metamethods are the `ctors_mop` rows owned by that HOW class
         // (`nqp::can($type.HOW, "roles")`, the probe `RakuAST::Utils` makes).
-        if let Some(owner) = class_name.strip_prefix("Perl6::")
-            && owner.starts_with("Metamodel::")
-            && owner.ends_with("HOW")
-            && crate::builtins::method_table::owner_declares(owner, Symbol::intern(method_name))
+        if class_name.starts_with("Metamodel::")
+            && class_name.ends_with("HOW")
+            && crate::builtins::method_table::owner_declares(&class_name, Symbol::intern(method_name))
         {
             return vec![Value::routine_parts(
-                Symbol::intern(owner),
+                Symbol::intern(&class_name),
                 Symbol::intern(method_name),
                 false,
             )];

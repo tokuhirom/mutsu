@@ -173,7 +173,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                     (29u8, name, attributes.as_map().objat_which()).hash(&mut hasher);
                     return Some(hasher.finish());
                 }
-                if name.starts_with("Perl6::Metamodel::") && name.ends_with("HOW") {
+                if name.starts_with("Metamodel::") && name.ends_with("HOW") {
                     let introspected = attributes
                         .as_map()
                         .get(crate::sym!("name"))
@@ -283,7 +283,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                 return identity_bucket(&Value::NIL);
             }
             23u8.hash(&mut hasher);
-            canonical_meta_name(&name).hash(&mut hasher);
+            name.hash(&mut hasher);
         }
         // A mixin (an allomorph `<1>`, `$x but R`) is `===` only to another
         // mixin with a `===` base and the same composition. A mixed type
@@ -320,16 +320,6 @@ fn identity_bucket(value: &Value) -> Option<u64> {
 // Cost: O(k), k = keys.
 fn key_set_hash<'a>(keys: impl Iterator<Item = &'a String>) -> u64 {
     keys.fold(0u64, |sum, key| sum.wrapping_add(str_bucket(key)))
-}
-
-/// The public `Metamodel::*HOW` spelling of an internal
-/// `Perl6::Metamodel::*HOW` name: `values_identical` treats both as one type.
-// Cost: O(|name|).
-fn canonical_meta_name(name: &str) -> &str {
-    match name.strip_prefix("Perl6::") {
-        Some(rest) if rest.starts_with("Metamodel::") && rest.ends_with("HOW") => rest,
-        _ => name,
-    }
 }
 
 /// The values `unique` / `repeated` have already seen, with a hash index over

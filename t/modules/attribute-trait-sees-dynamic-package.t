@@ -17,7 +17,7 @@ my class Holder {
     has $.a is tagged;
 }
 is @seen[0], 'Holder', 'the class being declared is $*PACKAGE in a class trait';
-is @seen[1], 'Perl6::Metamodel::ClassHOW', 'with its own HOW';
+is @seen[1], 'Metamodel::ClassHOW', 'with its own HOW';
 
 # A role's attribute trait sees the role (its HOW is a ParametricRoleHOW).
 my @roles;
