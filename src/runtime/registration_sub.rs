@@ -704,6 +704,7 @@ impl Interpreter {
             || self.is_resolvable_type(rt)
             || self.has_type(rt)
             || self.is_type_alias_constant(rt)
+            || super::undeclared_decl_type::is_setting_only_type(rt)
         {
             return Ok(());
         }

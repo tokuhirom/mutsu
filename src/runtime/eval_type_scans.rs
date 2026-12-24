@@ -556,28 +556,6 @@ fn type_decl_scope(stmt: &Stmt) -> Option<(bool, bool)> {
     }
 }
 
-/// Types of Rakudo's setting that mutsu does not have. A declaration may name
-/// them, so they are not undeclared.
-const RAKUDO_ONLY_TYPES: &[&str] = &[
-    "CX",
-    "ContainerDescriptor",
-    "Exceptions",
-    "HardRoutine",
-    "JSONException",
-    "MethodDispatcher",
-    "MultiDispatcher",
-    "NumericStringyEnumeration",
-    "Pod",
-    "REPL",
-    "Rakudo",
-    "SignedBlob",
-    "SocketType",
-    "SoftRoutine",
-    "UnsignedBlob",
-    "WrapDispatcher",
-    "X",
-];
-
 impl<'a> TypeArgs<'a> {
     /// `declared` holds every name the scan accepts; `own` those of them the
     /// unit itself declares, visible from their declaration on.
@@ -688,8 +666,7 @@ impl<'a> TypeArgs<'a> {
             || self.visible.contains(name)
             || self.packages.contains(name)
             || crate::known_types::is_known_type_constraint(name)
-            || crate::compile_shared::is_builtin_role_name(name)
-            || RAKUDO_ONLY_TYPES.contains(&name)
+            || super::undeclared_decl_type::is_setting_only_type(name)
         {
             return true;
         }

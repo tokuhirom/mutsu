@@ -62,6 +62,35 @@ pub(super) fn written_key_type(tc: &str) -> Option<&str> {
     Some(key)
 }
 
+/// Types of Rakudo's setting that mutsu does not have. A declaration may name
+/// them, so they are not undeclared.
+const RAKUDO_ONLY_TYPES: &[&str] = &[
+    "CX",
+    "ContainerDescriptor",
+    "Exceptions",
+    "HardRoutine",
+    "JSONException",
+    "MethodDispatcher",
+    "MultiDispatcher",
+    "NumericStringyEnumeration",
+    "Pod",
+    "REPL",
+    "Rakudo",
+    "SignedBlob",
+    "SocketType",
+    "SoftRoutine",
+    "UnsignedBlob",
+    "WrapDispatcher",
+    "X",
+];
+
+/// Whether `name` is a type of the setting that no registry or catalog has: a
+/// role mutsu checks by name, or one of [`RAKUDO_ONLY_TYPES`].
+// Cost: O(1).
+pub(super) fn is_setting_only_type(name: &str) -> bool {
+    crate::compile_shared::is_builtin_role_name(name) || RAKUDO_ONLY_TYPES.contains(&name)
+}
+
 /// `message` followed by rakudo's suggestions, `. Did you mean 'Num'?`.
 // Cost: O(s), s = the length of the suggestions.
 pub(super) fn with_suggestions(message: String, suggestions: &[String]) -> String {
