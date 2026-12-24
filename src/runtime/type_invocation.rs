@@ -125,7 +125,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let value = answer.deref_container();
         if crate::runtime::types::is_failure_value(&value)
-            || !value.is_nil() && self.type_matches_value(ty, value.descalarize())
+            || !value.is_nil() && self.matches_coercion_target(ty, value.descalarize())
         {
             return Ok(answer);
         }

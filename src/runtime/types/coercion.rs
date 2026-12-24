@@ -226,7 +226,7 @@ impl Interpreter {
         if matches!(
             value.view(),
             ValueView::Scalar(_) | ValueView::Array(..) | ValueView::Seq(..) | ValueView::Hash(..)
-        ) && self.type_matches_value(base_target, value.descalarize())
+        ) && self.matches_coercion_target(base_target, value.descalarize())
         {
             return Ok(value);
         }
@@ -239,7 +239,7 @@ impl Interpreter {
         match value.view() {
             ValueView::Bool(_) if base_target == "Bool" => return Ok(value),
             ValueView::Bool(_) | ValueView::Mixin(..)
-                if self.type_matches_value(base_target, &value) =>
+                if self.matches_coercion_target(base_target, &value) =>
             {
                 return Ok(value);
             }
@@ -251,7 +251,7 @@ impl Interpreter {
         // directly avoids re-dispatching a coercion method that may not exist on
         // the native type via the slow path.
         if matches!(value.view(), ValueView::Instance { .. })
-            && self.type_matches_value(base_target, &value)
+            && self.matches_coercion_target(base_target, &value)
         {
             return Ok(value);
         }
@@ -299,7 +299,7 @@ impl Interpreter {
         if let ValueView::Instance { .. } = value.view()
             && let Some(inner) = crate::runtime::types::native_backed_class::native_backing_value(&value)
             && let Ok(coerced) = self.try_coerce_value_with_method(target, inner)
-            && self.type_matches_value(base_target, &coerced)
+            && self.matches_coercion_target(base_target, &coerced)
         {
             return Ok(coerced);
         }
@@ -321,7 +321,7 @@ impl Interpreter {
             && let Some(inner) = attributes.as_map().get(crate::sym!("value")).cloned()
             && !inner.is_nil()
             && let Ok(coerced) = self.try_coerce_value_with_method(target, inner)
-            && self.type_matches_value(base_target, &coerced)
+            && self.matches_coercion_target(base_target, &coerced)
         {
             return Ok(coerced);
         }
@@ -353,7 +353,7 @@ impl Interpreter {
         if is_failure_value(&result) {
             return Ok(result);
         }
-        if self.type_matches_value(base_target, &result) {
+        if self.matches_coercion_target(base_target, &result) {
             return Ok(result);
         }
         if let Ok(coerced) = self.call_method_with_values(value.clone(), base_target, vec![]) {
@@ -373,7 +373,7 @@ impl Interpreter {
                 Symbol::intern(base_target),
                 std::slice::from_ref(&value),
             )?;
-            if self.type_matches_value(base_target, &coerced) {
+            if self.matches_coercion_target(base_target, &coerced) {
                 return Ok(coerced);
             }
         }
@@ -386,7 +386,7 @@ impl Interpreter {
         // class` never matches `registry().classes` and every such coercion
         // falls straight through to `X::Coerce::Impossible`
         // (`roast/S12-coercion/parameterized.t`).
-        let remapped_base_target = self.lexical_env_remap_name(base_target);
+        let remapped_base_target = self.coercion_target_storage(base_target);
         if self.types.registry().classes.contains_key(&remapped_base_target) {
             // Wrap Pair values in a Scalar container so they are passed as
             // positional arguments to COERCE/new rather than being flattened
@@ -487,7 +487,7 @@ impl Interpreter {
         {
             let type_object = Value::package(Symbol::intern(base_target));
             let built = self.call_method_with_values(type_object, "new", vec![value.clone()])?;
-            if self.type_matches_value(base_target, &built) {
+            if self.matches_coercion_target(base_target, &built) {
                 return Ok(built);
             }
         }
@@ -559,12 +559,17 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (constraint, _) = strip_type_smiley(constraint);
         if let Some((target, source)) = parse_coercion_type(constraint) {
+            let target = target.strip_prefix("CORE::").unwrap_or(target);
             let intermediate = if let Some(src) = source {
                 self.try_coerce_value_for_constraint(src, value)?
             } else {
                 value
             };
-            let resolved_target = self.resolve_constraint_alias(target);
+            let resolved_target = if self.coercion_target_is_settled(target) {
+                std::borrow::Cow::Borrowed(target)
+            } else {
+                self.resolve_constraint_alias(target)
+            };
             // A target declared in the running package under a nested name
             // (`module Pk { class Column::List {...}; sub f(Column::List(Any)
             // $c) {...} }` registers `Pk::Column::List`) is found the way a
@@ -595,7 +600,7 @@ impl Interpreter {
             if let Some(base) = subset_base
                 && base != *resolved_target
             {
-                if self.type_matches_value(&resolved_target, &intermediate) {
+                if self.matches_coercion_target(&resolved_target, &intermediate) {
                     return Ok(intermediate);
                 }
                 let coerced = self.try_coerce_value_for_constraint(
@@ -610,7 +615,7 @@ impl Interpreter {
             // `Str()`, ...) run no user code that could observe it, so they
             // skip the binding (it would cost two interns per Test assertion).
             // A `my class` registers under a mangled name, hence the remap.
-            let class_key = self.lexical_env_remap_name(&resolved_target);
+            let class_key = self.coercion_target_storage(&resolved_target);
             if !self.types.registry().classes.contains_key(class_key.as_str()) {
                 return self.try_coerce_value_with_method(&resolved_target, intermediate);
             }
