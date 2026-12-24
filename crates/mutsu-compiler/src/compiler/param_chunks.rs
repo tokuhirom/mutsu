@@ -346,25 +346,35 @@ impl Compiler {
         param_defs: &[crate::ast::ParamDef],
         out: &mut Vec<(Symbol, bool)>,
     ) {
-        for pd in param_defs {
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            for sym in &chunk.code.free_var_syms {
+                let writes = chunk.code.free_var_writes.contains(sym);
+                if !out.iter().any(|(s, _)| s == sym) {
+                    out.push((*sym, writes));
+                }
+            }
+        });
+    }
+
+    /// Run `f` on each compiled `where`, default and shape expression of
+    /// `param_defs`, sub-signatures included.
+    // Cost: O(p) calls of `f`, p = the parameters' chunks.
+    pub(super) fn visit_param_chunks(
+        param_defs: &[crate::ast::ParamDef],
+        f: &mut impl FnMut(&crate::opcode::CompiledDeclExpr),
+    ) {
+        let mut pending: Vec<&crate::ast::ParamDef> = param_defs.iter().rev().collect();
+        while let Some(pd) = pending.pop() {
             if let Some(chunks) = pd.code.chunks() {
-                let compiled = chunks
+                chunks
                     .where_chunk
                     .iter()
                     .chain(chunks.default_chunk.iter())
-                    .chain(chunks.shape_chunks.iter().flatten());
-                for chunk in compiled {
-                    for sym in &chunk.code.free_var_syms {
-                        let writes = chunk.code.free_var_writes.contains(sym);
-                        if !out.iter().any(|(s, _)| s == sym) {
-                            out.push((*sym, writes));
-                        }
-                    }
-                }
+                    .chain(chunks.shape_chunks.iter().flatten())
+                    .for_each(&mut *f);
             }
-            for nested in pd.sub_signature.iter().chain(&pd.outer_sub_signature) {
-                Self::collect_param_chunk_reads(nested, out);
-            }
+            pending.extend(pd.sub_signature.iter().flatten().rev());
+            pending.extend(pd.outer_sub_signature.iter().flatten().rev());
         }
     }
 }
