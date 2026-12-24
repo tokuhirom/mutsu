@@ -261,7 +261,7 @@ impl Interpreter {
                             format!("${}", name)
                         };
                         self.missing_dynamic_read(&display)
-                    } else if self.module.strict_mode
+                    } else if self.under_use_strict()
                         && !crate::vm::vm_value_helpers::strict_read_exempt(name)
                     {
                         // Read-side counterpart of the `SetGlobal` write
