@@ -222,7 +222,6 @@ pub fn render_error_with_message(
     // For parse errors with source context, show a nice snippet
     if let (Some(code), Some(src), Some(name)) = (err.code(), source, program_name)
         && code.is_parse()
-        && err.line().is_some()
     {
         return format_parse_error(err, src, name);
     }

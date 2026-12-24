@@ -647,6 +647,7 @@ impl crate::runtime::type_state::TypeState {
     /// bare key in sync only when `qualifier` is the most-derived declarer (the
     /// bare key is what the public `$.attr` accessor reads). Otherwise (the common
     /// single-class case, no qualified key) fall back to the bare key as before.
+    // Cost: O(m), m = MRO length, plus one copy of the key.
     pub(crate) fn store_qualified_attr(
         &mut self,
         updated: &mut AttrMap,
@@ -655,18 +656,33 @@ impl crate::runtime::type_state::TypeState {
         attr: &str,
         value: Value,
     ) {
-        let qualified_key = format!("{}\0{}", qualifier, attr);
-        if updated.contains_key(&qualified_key) {
-            updated.insert(qualified_key, value.clone());
-            if self
-                .most_derived_attr_declarer(instance_class, attr)
-                .as_deref()
-                == Some(qualifier)
-            {
-                updated.insert(attr.to_string(), value);
-            }
-        } else {
+        let Some(key) = self.qualified_attr_key(updated, qualifier, attr) else {
+            updated.insert(attr.to_string(), value);
+            return;
+        };
+        let owner_is_most_derived = self
+            .most_derived_attr_declarer(instance_class, attr)
+            .is_some_and(|owner| key.strip_prefix(owner.as_str()).is_some_and(|k| k.starts_with('\0')));
+        updated.insert(key, value.clone());
+        if owner_is_most_derived {
             updated.insert(attr.to_string(), value);
         }
+    }
+
+    /// The per-class storage key of the attribute `attr` that `qualifier`
+    /// declares or inherits, when the instance keeps one (a same-named
+    /// attribute redeclared along the hierarchy).
+    // Cost: O(m), m = MRO length of `qualifier`, plus one copy of the key.
+    pub(crate) fn qualified_attr_key(
+        &mut self,
+        attrs: &AttrMap,
+        qualifier: &str,
+        attr: &str,
+    ) -> Option<String> {
+        let owner = self.most_derived_attr_declarer(qualifier, attr)?;
+        ["", "$", "@", "%", "&"]
+            .iter()
+            .map(|sigil| format!("{owner}\0{sigil}{attr}"))
+            .find(|key| attrs.contains_key(key))
     }
 }

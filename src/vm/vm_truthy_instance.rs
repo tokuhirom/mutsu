@@ -24,6 +24,10 @@ impl Interpreter {
         error: &mut Option<RuntimeError>,
     ) -> bool {
         let cn = class_name.as_str();
+        // A `WalkList` is a List: its candidates decide.
+        if class_name == crate::sym!("WalkList") {
+            return !crate::runtime::utils::value_to_list(val).is_empty();
+        }
         // A mixin type composed on another thread is registered first, as
         // the resolution below does.
         self.adopt_published_mixin(cn);

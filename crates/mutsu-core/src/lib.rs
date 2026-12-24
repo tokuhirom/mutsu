@@ -23,7 +23,6 @@ pub(crate) use mutsu_syntax::known_types;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::native_stack;
 pub(crate) use mutsu_syntax::native_types;
-use mutsu_syntax::numeral_text;
 pub(crate) use mutsu_syntax::op_names;
 use mutsu_syntax::op_prec;
 pub(crate) use mutsu_syntax::packed_strs;

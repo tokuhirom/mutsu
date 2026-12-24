@@ -169,7 +169,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
         type_name.push_str(&suffix);
         rest = r2;
     }
-    if rest.starts_with(":D") || rest.starts_with(":U") || rest.starts_with(":_") {
+    if crate::parser::primary::ident::starts_with_type_smiley(rest) {
         let smiley = &rest[..2];
         rest = &rest[2..];
         // A definedness smiley may precede the parametrization (`Array:D[Int]`)
