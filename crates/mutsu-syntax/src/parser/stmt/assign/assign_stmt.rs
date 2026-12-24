@@ -290,7 +290,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let stmt = Stmt::Expr(super::written_set_assignment(var_expr, spelling, rhs));
         return parse_statement_modifier(rest, stmt);
@@ -320,7 +320,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: None,
+                exception: err.exception,
             })?;
         // Use the sigil-appropriate lvalue expression so `%h ,= %g` / `@a ,= 3`
         // read the current container as a Hash/Array (not a scalar `Var("%h")`),
@@ -345,7 +345,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: None,
+                exception: err.exception,
             })?;
         let (rest, expr) =
             crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
@@ -421,7 +421,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         .map_err(|err| PError {
             messages: merge_expected_messages("expected method name after '.='", &err.messages),
             remaining_len: err.remaining_len.or(Some(stripped.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         // `$x .= Int::abs`: a qualified method name (#22962).
         let (r, method_name) = match r.strip_prefix("::") {
@@ -440,7 +440,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             let (r, a) = parse_call_arg_list(r).map_err(|err| PError {
                 messages: merge_expected_messages("expected method call arguments", &err.messages),
                 remaining_len: err.remaining_len.or(Some(r.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, ')')?;
@@ -533,7 +533,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(rest.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let stmt = Stmt::Expr(super::atomic_compound_call(Expr::Var(name), rhs, negate));
         return parse_statement_modifier(rest, stmt);
@@ -583,7 +583,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             let (after_rhs, rhs) = super::sink::with_block_argument(rest, after_rhs, rhs);
             let assign_expr = wrap_list_infix_left_operand(rhs, |value| {
@@ -630,7 +630,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: None,
+                exception: err.exception,
             })?;
         if is_atomic {
             let stmt = Stmt::Expr(crate::ast::atomic_op::store_var(name, expr));
@@ -656,7 +656,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(rest.len())),
-                exception: None,
+                exception: err.exception,
             })?;
         let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&name);
         let stmt = Stmt::Assign {

@@ -544,16 +544,9 @@ impl Interpreter {
                         base,
                     ))
             {
-                let mut attrs = ValueMap::default();
-                attrs.insert(
-                    "message".to_string(),
-                    Value::str(format!("{} cannot be parameterized", base)),
-                );
-                attrs.insert(
-                    "type".to_string(),
-                    Value::package(crate::symbol::Symbol::intern(base)),
-                );
-                return Err(RuntimeError::typed("X::NotParametric", attrs));
+                return Err(crate::runtime::runtime_class_query::not_parametric_error(
+                    crate::symbol::Symbol::intern(base),
+                ));
             }
             // A genuine literal-value param (`(42)`, `("foo")`) smartmatches a
             // value, so its "constraint" is not a type name and must not be

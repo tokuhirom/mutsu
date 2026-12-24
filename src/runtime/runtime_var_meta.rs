@@ -863,7 +863,7 @@ fn var_meta_value_key(name: &str) -> String {
 
 /// The constraint a `__mutsu_type::*` record holds.
 // Cost: O(1).
-fn type_record_constraint(stored: &Value) -> Option<Value> {
+pub(super) fn type_record_constraint(stored: &Value) -> Option<Value> {
     match stored.view() {
         ValueView::Str(_) => Some(stored.clone()),
         // A `:=` rebind override (`runtime_var_bind_meta`): the value half

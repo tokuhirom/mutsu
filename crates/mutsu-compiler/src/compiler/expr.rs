@@ -267,6 +267,11 @@ impl Compiler {
                     });
                     return;
                 }
+                // `@CALLER::x` is `CALLER::<@x>` (#23397).
+                if let Some(subscript) = pseudo_stash_store::caller_variable_as_subscript(expr) {
+                    self.compile_expr(&subscript);
+                    return;
+                }
                 // `@OUTER::a` names a lexical of an enclosing scope, exactly
                 // like `$OUTER::x` / `OUTER::<@a>` (#10857).
                 if let Some((bare, depth)) = Self::parse_outer_prefix(name) {
@@ -345,6 +350,11 @@ impl Compiler {
                         quoted: false,
                         arg_sources_idx: None,
                     });
+                    return;
+                }
+                // `%CALLER::x` is `CALLER::<%x>` (#23397).
+                if let Some(subscript) = pseudo_stash_store::caller_variable_as_subscript(expr) {
+                    self.compile_expr(&subscript);
                     return;
                 }
                 // `%OUTER::h` -- see the `ArrayVar` twin above (#10857).
@@ -1034,6 +1044,23 @@ impl Compiler {
                     sugar: kind.method() == "list",
                 });
             }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                quoted,
+                sugar,
+            } if let Some(target) = pseudo_stash_store::method_receiver(target, *name) => {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(target),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: *modifier,
+                    quoted: *quoted,
+                    sugar: *sugar,
+                });
+            }
             // `MY.WHO`, `LEXICAL.WHO`: a lexical pseudo-package's stash is the
             // pseudo-stash of this site (`MY::`), read where the pad is live.
             Expr::MethodCall {
@@ -1485,6 +1512,9 @@ impl Compiler {
                 is_bind,
             } => {
                 self.note_copied_list(name, *is_bind, expr);
+                if !*is_bind && self.compile_scope_name_store(name, expr) {
+                    return;
+                }
                 // `($OUTER::x := $y)` stores to the binding `OUTER::` names
                 // (#10676, #10827; see `Stmt::Assign`).
                 let outer_target = self.outer_write_target(name, *is_bind);
@@ -1505,9 +1535,13 @@ impl Compiler {
             Expr::CompoundAssign {
                 target,
                 op,
+                rhs,
                 expanded,
                 ..
             } => {
+                if op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs) {
+                    return;
+                }
                 // `$.attr OP= v` is a read-modify-write through the public
                 // accessor, which raku itemizes -- a non-`rw` scalar accessor
                 // makes the write land in a throwaway. Mark it for the

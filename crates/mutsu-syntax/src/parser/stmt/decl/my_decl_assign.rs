@@ -393,7 +393,7 @@ fn handle_compound_assign(stripped: &str, s: MyDeclState, op: DeclCompoundOp) ->
             &err.messages,
         ),
         remaining_len: err.remaining_len.or(Some(stripped.len())),
-        exception: None,
+        exception: err.exception,
     })?;
     let decl_stmt = Stmt::VarDecl {
         anonymous: s.anonymous,

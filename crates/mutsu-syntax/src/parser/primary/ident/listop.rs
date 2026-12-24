@@ -161,7 +161,7 @@ fn parse_expr_listop_args_inner(input: &str, name: String) -> PResult<'_, Expr> 
         let (r, first) = expression(input).map_err(|err| PError {
             messages: merge_expected_messages("expected listop argument expression", &err.messages),
             remaining_len: err.remaining_len.or(Some(input.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let mut exprs = vec![first];
         let mut r = r;
@@ -187,7 +187,7 @@ fn parse_expr_listop_args_inner(input: &str, name: String) -> PResult<'_, Expr> 
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             exprs.push(expr);
             r = r2;
@@ -223,7 +223,7 @@ fn parse_expr_listop_args_inner(input: &str, name: String) -> PResult<'_, Expr> 
     let (r, first) = call_arg_expr(input).map_err(|err| PError {
         messages: merge_expected_messages("expected listop argument expression", &err.messages),
         remaining_len: err.remaining_len.or(Some(input.len())),
-        exception: None,
+        exception: err.exception,
     })?;
     let (r, first) = extend_listop_arg_list_infix(r, input, first)?;
     let (r, invocant_colon_call) = try_parse_no_paren_invocant_colon_call(&name, first.clone(), r)?;
@@ -267,7 +267,7 @@ fn parse_expr_listop_args_inner(input: &str, name: String) -> PResult<'_, Expr> 
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r2.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         let (r2, arg) = extend_listop_arg_list_infix(r2, input, arg)?;
         args.push(arg);
@@ -349,7 +349,7 @@ pub fn try_parse_no_paren_invocant_colon_call<'a>(
                 &err.messages,
             ),
             remaining_len: err.remaining_len.or(Some(r.len())),
-            exception: None,
+            exception: err.exception,
         })?;
         args.push(first_method_arg);
         r = r2;
@@ -375,7 +375,7 @@ pub fn try_parse_no_paren_invocant_colon_call<'a>(
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r2.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             args.push(arg);
             r = r2;

@@ -53,6 +53,23 @@ pub(crate) fn is_parametric_builtin_type_name(name: &str) -> bool {
     )
 }
 
+/// `Int[0]`: the type takes no parameters.
+// Cost: O(n), n = chars of the name.
+pub(crate) fn not_parametric_error(name: Symbol) -> RuntimeError {
+    RuntimeError::typed(
+        "X::NotParametric",
+        [
+            (
+                "message".to_string(),
+                Value::str(format!("{} cannot be parameterized", name.resolve())),
+            ),
+            ("type".to_string(), Value::package(name)),
+        ]
+        .into_iter()
+        .collect(),
+    )
+}
+
 /// The built-in types that take no type argument: `Int[0]` and `Seq[Int]`
 /// are X::NotParametric in rakudo.
 // Cost: O(1).
@@ -63,6 +80,9 @@ pub(crate) fn is_non_parametric_builtin_type_name(name: &str) -> bool {
             | "Mu"
             | "Cool"
             | "Int"
+            | "int"
+            | "num"
+            | "str"
             | "UInt"
             | "Num"
             | "Rat"

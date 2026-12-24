@@ -494,6 +494,11 @@ fn written_group<'a>(
                 || after_tc_ws.starts_with('&')
                 || after_tc_ws.starts_with('\\')
             {
+                if let Some(smiley) =
+                    crate::parser::stmt::sub_param::smiley_after_type_arguments(r, after_tc)
+                {
+                    return Err(crate::parser::stmt::sub::invalid_param_smiley_error(smiley));
+                }
                 // An outer declaration type (`my Int (...)`) and an inner element
                 // type (`Str $x`) that disagree are X::Syntax::Variable::ConflictingTypes.
                 if let Some(outer) = &type_constraint

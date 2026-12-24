@@ -461,7 +461,8 @@ impl<'ast> Visit<'ast> for CaptureInheritance {
     }
 }
 
-/// A type name of a declaration or signature that nothing declares.
+/// A type name of a declaration or signature that nothing declares, or that
+/// is parameterized though it takes no parameters.
 pub(crate) enum UndeclaredType {
     /// A type argument, `Numerix` of `my Array[Numerix] $x`.
     Argument(String),
@@ -478,6 +479,9 @@ pub(crate) enum UndeclaredType {
     Parameter(String),
     /// The type a method returns, `method m(--> Foo) { }`.
     Return(String),
+    /// A type that takes no parameters and is given some, `List[Int]`
+    /// (#23396).
+    NotParametric(String),
 }
 
 /// The first undeclared type of a unit.
@@ -518,6 +522,8 @@ pub(super) struct TypeArgs<'a> {
     /// How many statement lists a `use` imports into the walk is in: what they
     /// see is not known, so nothing in them is judged.
     opaque: usize,
+    /// The unit's own classes that take no parameters, declared so far.
+    plain_classes: HashSet<String>,
     captures: Captures,
     pub(super) found: Option<UndeclaredTypeUse>,
     /// The line of the statement being walked.
@@ -572,6 +578,7 @@ impl<'a> TypeArgs<'a> {
             package_depth: 0,
             judge_declarations,
             opaque: 0,
+            plain_classes: HashSet::new(),
             captures: Captures::default(),
             found: None,
             line: 1,
@@ -614,6 +621,41 @@ impl<'a> TypeArgs<'a> {
             )
         {
             self.report(UndeclaredType::Argument(name));
+        }
+        if let Some(tc) = tc {
+            self.check_parametric(tc);
+        }
+    }
+
+    /// Refuses `tc` when a type in it that takes no parameters is given some
+    /// (`List[Int]`, `Array[List[Int]]`).
+    // Cost: O(n), n = the length of `tc`, plus a registry lookup per `[`.
+    fn check_parametric(&mut self, tc: &str) {
+        // A string argument may hold any text.
+        if self.found.is_some() || tc.contains(['"', '\'', '<', '{']) {
+            return;
+        }
+        for (open, _) in tc.match_indices('[') {
+            let head = crate::type_smiley::strip_type_smiley(&tc[..open]);
+            let start = head
+                .rfind(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-' | ':' | '\''))
+                .map_or(0, |at| at + head[at..].chars().next().map_or(1, char::len_utf8));
+            let base = &head[start..];
+            if base.is_empty() || base.starts_with(':') || self.captures.contains(base) {
+                continue;
+            }
+            let own = self.visible.contains(base)
+                || self.pending.contains(base)
+                || self.reached.contains(base);
+            let plain = if own {
+                self.plain_classes.contains(base)
+            } else {
+                self.interp.is_non_parametric_type(base)
+            };
+            if plain {
+                self.report(UndeclaredType::NotParametric(base.to_string()));
+                return;
+            }
         }
     }
 
@@ -750,11 +792,34 @@ impl<'a> TypeArgs<'a> {
                 }
                 self.check(Some(tc));
             }
+            // A class with a parent or a role may get its parameters from it.
+            Stmt::ClassDecl {
+                parents,
+                does_parents,
+                ..
+            } => {
+                if parents.is_empty() && does_parents.is_empty() {
+                    let mut own = TypeDecls {
+                        harvest: None,
+                        out: DeclaredTypes::default(),
+                    };
+                    own.collect_declared(stmt);
+                    self.plain_classes.extend(own.out.classes);
+                }
+                for parent in parents {
+                    self.check_parametric(parent);
+                }
+            }
             Stmt::SubsetDecl {
                 base,
-                base_is_explicit: true,
+                base_is_explicit,
                 ..
-            } => self.check_declared(base, UndeclaredType::OfTrait),
+            } => {
+                if *base_is_explicit {
+                    self.check_declared(base, UndeclaredType::OfTrait);
+                }
+                self.check_parametric(base);
+            }
             Stmt::HasDecl {
                 type_constraint,
                 type_smiley,
@@ -881,7 +946,17 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             return;
         }
         let added = expr_captures(expr);
-        Captures::scoped(self, |v| &mut v.captures, added, |v| walk_expr(v, expr));
+        Captures::scoped(
+            self,
+            |v| &mut v.captures,
+            added,
+            |v| {
+                if let Expr::AnonSubParams { return_type, .. } = expr {
+                    v.check(return_type.as_deref());
+                }
+                walk_expr(v, expr)
+            },
+        );
     }
 
     fn visit_param(&mut self, param: &'ast ParamDef) {

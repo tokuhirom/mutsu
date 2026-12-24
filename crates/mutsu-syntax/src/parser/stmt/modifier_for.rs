@@ -30,7 +30,7 @@ pub(super) fn parse_for_modifier<'a>(
                         &err.messages,
                     ),
                     remaining_len: err.remaining_len.or(Some(r.len())),
-                    exception: None,
+                    exception: err.exception,
                 })?;
                 // Parse comma-separated list for `for` modifier: `expr for 1, 2, 3`
                 let (r, iterable) = {

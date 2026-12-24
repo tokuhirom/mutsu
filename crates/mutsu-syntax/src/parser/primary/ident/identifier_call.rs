@@ -1337,7 +1337,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                                 &err.messages,
                             ),
                             remaining_len: err.remaining_len.or(Some(r_after_name.len())),
-                            exception: None,
+                            exception: err.exception,
                         })?;
                     return Ok((r, params_body));
                 }
@@ -1372,7 +1372,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                                 &err.messages,
                             ),
                             remaining_len: err.remaining_len.or(Some(r_sub.len())),
-                            exception: None,
+                            exception: err.exception,
                         })?;
                     return Ok((r, params_body));
                 }
@@ -1429,7 +1429,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                                     &err.messages,
                                 ),
                                 remaining_len: err.remaining_len.or(Some(r_sub.len())),
-                                exception: None,
+                                exception: err.exception,
                             })?;
                         // Wrap with return type info
                         if let Expr::AnonSubParams {
@@ -2580,7 +2580,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     &err.messages,
                 ),
                 remaining_len: err.remaining_len.or(Some(r.len())),
-                exception: None,
+                exception: err.exception,
             })?;
             // A list-infix operator (Z/X/meta/infix func) binds tighter than the
             // comma separating listop arguments, so it is absorbed into the
@@ -3328,7 +3328,7 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
                             &err.messages,
                         ),
                         remaining_len: err.remaining_len.or(Some(r.len())),
-                        exception: None,
+                        exception: err.exception,
                     });
                 }
             }

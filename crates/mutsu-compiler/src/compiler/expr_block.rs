@@ -651,7 +651,17 @@ impl Compiler {
                         let tc_idx = self.code.add_constant(Value::str(tc.clone()));
                         self.emit_set_var_type(name, name_idx, tc_idx, *is_our);
                     }
-                    self.compile_expr(expr);
+                    // An untyped scalar starts out as the `Any` type object.
+                    let starts_as_any = !*has_initializer
+                        && type_constraint.is_none()
+                        && !name.starts_with(['@', '%', '&'])
+                        && Self::is_synthesized_decl_default(expr)
+                        && default_trait_expr.is_none();
+                    if starts_as_any {
+                        self.compile_expr(&Self::any_type_object_expr());
+                    } else {
+                        self.compile_expr(expr);
+                    }
                     let slot = decl_slot.unwrap_or_else(|| self.alloc_local(name));
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);

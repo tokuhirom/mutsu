@@ -111,6 +111,16 @@ pub fn parse_generic_suffix(input: &str) -> PResult<'_, String> {
     Ok((&input[end..], input[..end].to_string()))
 }
 
+/// The smiley written after the type arguments of the type that a parser read
+/// from the start of `input` up to `rest` (`D` for `Array[Int]:D $x`), which
+/// rakudo refuses: the smiley goes before them (`Array:D[Int]`).
+// Cost: O(n), n = the length of the type.
+pub fn smiley_after_type_arguments<'a>(input: &'a str, rest: &str) -> Option<&'a str> {
+    let written = input[..input.len() - rest.len()].trim_end();
+    let (head, smiley) = written.split_at_checked(written.len().checked_sub(1)?)?;
+    (matches!(smiley, "D" | "U" | "_") && head.ends_with("]:")).then_some(smiley)
+}
+
 pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     // Handle ::?CLASS and ::?ROLE pseudo-types
     let (mut rest, mut type_name) = if let Some(r) = input.strip_prefix("::?CLASS") {

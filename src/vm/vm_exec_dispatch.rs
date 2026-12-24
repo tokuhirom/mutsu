@@ -8191,10 +8191,18 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::SetCallerVar { name_idx, depth } => {
+            OpCode::SetCallerVar {
+                name_idx,
+                depth,
+                callers,
+            } => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                loan_env!(self, set_caller_var(name, *depth as usize, val))?;
+                if *callers {
+                    loan_env!(self, set_callers_var(name, *depth as usize, val))?;
+                } else {
+                    loan_env!(self, set_caller_var(name, *depth as usize, val))?;
+                }
                 *ip += 1;
             }
             // Cost: O(1).

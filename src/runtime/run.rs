@@ -803,8 +803,11 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = self.check_routine_forward_vars(&body_main);
-        // So does the check of the types its declarations name.
-        let undeclared_types = self.check_mainline_undeclared_types(&body_main);
+        // So do the check of the types its declarations name and that of
+        // dynamic variables declared after a use.
+        let undeclared_types =
+            crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(&body_main)
+                .and_then(|()| self.check_mainline_undeclared_types(&body_main));
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
