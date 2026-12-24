@@ -12,7 +12,7 @@
 
 use super::Compiler;
 use crate::ast::Expr;
-use crate::opcode::OpCode;
+use crate::opcode::{OpCode, RwArgCallee};
 use crate::token_kind::TokenKind;
 
 impl Compiler {
@@ -99,6 +99,70 @@ impl Compiler {
         }
     }
 
+    /// `emit_deferred_slips` for the arguments `args` of a call of `callee`: a
+    /// slipped Array hands its elements' containers to a callee that binds
+    /// them (`OpCode::SlipArgCells`).
+    // Cost: O(a), a = arguments.
+    pub(super) fn emit_deferred_slip_args(
+        &mut self,
+        deferred: &[bool],
+        args: &[Expr],
+        callee: impl Fn(&mut Self) -> RwArgCallee,
+    ) {
+        let last = deferred.len().saturating_sub(1);
+        for (i, _) in deferred.iter().enumerate().filter(|(_, d)| **d) {
+            if slip_operand(&args[i]).is_some_and(may_hold_array) {
+                let callee = callee(self);
+                self.emit_slip_arg_cells(callee, last as u32, (last - i) as u32);
+            }
+        }
+        self.emit_deferred_slips(deferred);
+    }
+
+    /// The `i`th argument `arg` of a call of `callee` was just compiled: when it
+    /// is a `|EXPR`, let it hand over its elements' containers
+    /// (`OpCode::SlipArgCells`).
+    // Cost: O(1).
+    pub(super) fn mark_slip_arg(
+        &mut self,
+        arg: &Expr,
+        i: usize,
+        callee: impl FnOnce(&mut Self) -> RwArgCallee,
+    ) {
+        if !slip_operand(arg).is_some_and(may_hold_array) {
+            return;
+        }
+        let tail = match self.code.ops.as_slice() {
+            [.., OpCode::MakeSlip] => 1,
+            [.., OpCode::MakeSlip, OpCode::ContainerizePair] => 2,
+            _ => return,
+        };
+        let callee = callee(self);
+        // `op_lines` runs parallel to `ops`.
+        for _ in 0..tail {
+            self.code.ops.pop();
+            self.code.op_lines.pop();
+        }
+        self.emit_slip_arg_cells(callee, i as u32, 0);
+        self.code.emit(OpCode::MakeSlip);
+        if tail == 2 {
+            self.code.emit(OpCode::ContainerizePair);
+        }
+    }
+
+    // Cost: O(1).
+    fn emit_slip_arg_cells(&mut self, callee: RwArgCallee, stack_offset: u32, depth: u32) {
+        self.code
+            .emit(OpCode::SlipArgCells(Box::new(crate::opcode::SlipArgMark {
+                mark: crate::opcode::RwArgCalleeMark {
+                    positional: crate::opcode::RWARG_POSITIONAL_UNKNOWN,
+                    stack_offset,
+                    callee,
+                },
+                depth,
+            })));
+    }
+
     /// `emit_deferred_slips` for a list whose slipped Arrays hand over their
     /// elements' containers.
     // Cost: O(a), a = elements of the list literal.
@@ -146,6 +210,16 @@ fn plain_term(expr: &Expr) -> bool {
             | Expr::HashVar(_)
             | Expr::CodeVar(_)
             | Expr::BareWord(_)
+    )
+}
+
+/// Whether the operand of a `|EXPR` argument may be an Array: a hash slips
+/// pairs, and a word (`|c`, a capture's name) holds its containers already.
+// Cost: O(1).
+fn may_hold_array(operand: &Expr) -> bool {
+    !matches!(
+        operand.peel_parens(),
+        Expr::HashVar(_) | Expr::BareWord(_) | Expr::Literal(_) | Expr::Hash(..)
     )
 }
 

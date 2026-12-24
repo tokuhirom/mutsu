@@ -3203,6 +3203,12 @@ impl Interpreter {
                 self.exec_array_element_cells_op(*depth as usize);
                 *ip += 1;
             }
+            // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
+            // `ArrayElementCells` when the callee binds containers.
+            OpCode::SlipArgCells(slip) => {
+                self.exec_slip_arg_cells_op(code, slip);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
             OpCode::NormalizeReturnSlip => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
