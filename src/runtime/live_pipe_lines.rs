@@ -34,9 +34,8 @@ pub(crate) fn take_pending(pid: i64, is_stderr: bool) -> Vec<u8> {
 }
 
 /// Split the first line off `buf`: the text before its first `\n` (a text
-/// pipe also drops the `\r` of a CR-LF), or all of `buf` at end of input. The
-/// line keeps its end without `chomp`.
-fn split_line(buf: &mut Vec<u8>, at_eof: bool, bin: bool, chomp: bool) -> Option<Vec<u8>> {
+/// pipe also drops the `\r` of a CR-LF), or all of `buf` at end of input.
+fn split_line(buf: &mut Vec<u8>, at_eof: bool, bin: bool) -> Option<String> {
     let end = match buf.iter().position(|b| *b == b'\n') {
         Some(newline) => newline,
         None if at_eof && !buf.is_empty() => buf.len(),
@@ -44,16 +43,13 @@ fn split_line(buf: &mut Vec<u8>, at_eof: bool, bin: bool, chomp: bool) -> Option
     };
     let rest = buf.split_off((end + 1).min(buf.len()));
     let mut line = std::mem::replace(buf, rest);
-    if !chomp {
-        return Some(line);
-    }
     if line.last() == Some(&b'\n') {
         line.pop();
     }
     if !bin && line.last() == Some(&b'\r') {
         line.pop();
     }
-    Some(line)
+    Some(String::from_utf8_lossy(&line).into_owned())
 }
 
 /// The next line of the live pipe `(pid, is_stderr)`: `None` when the
@@ -61,7 +57,7 @@ fn split_line(buf: &mut Vec<u8>, at_eof: bool, bin: bool, chomp: bool) -> Option
 /// `Some(None)` at the end of the pipe.
 // Cost: O(l), l = bytes read up to the line's end (one 4 KiB read at a time),
 // plus the wait for the child to write them.
-pub(crate) fn read_line(pid: i64, is_stderr: bool, chomp: bool) -> Option<Option<Vec<u8>>> {
+pub(crate) fn read_line(pid: i64, is_stderr: bool) -> Option<Option<String>> {
     let mut pending = take_pending(pid, is_stderr);
     // The pipe end leaves the shared state while it is read, so no lock is
     // held across the blocking read.
@@ -85,7 +81,7 @@ pub(crate) fn read_line(pid: i64, is_stderr: bool, chomp: bool) -> Option<Option
     };
     let mut at_eof = false;
     let line = loop {
-        if let Some(line) = split_line(&mut pending, at_eof, bin, chomp) {
+        if let Some(line) = split_line(&mut pending, at_eof, bin) {
             break Some(line);
         }
         if at_eof {
