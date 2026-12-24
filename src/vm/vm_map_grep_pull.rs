@@ -656,13 +656,36 @@ impl Interpreter {
             return Ok(());
         }
         let wrote_back = std::cell::Cell::new(false);
+        // A callback that binds the element's container (`-> \x { x = 7 }`,
+        // `-> |c`) is handed the Array's own cells and writes through them.
+        let element_cells = match func.as_ref().map(Value::view) {
+            Some(ValueView::Sub(data)) => {
+                let origin = crate::runtime::map_grep_plan::sub_origin(&data);
+                let needs = match plan.element_cells {
+                    Some((known, needs)) if known == origin => needs,
+                    _ => crate::runtime::callback_containers::callback_needs_element_cells(&data),
+                };
+                plan.element_cells = Some((origin, needs));
+                needs && Self::promotable_array_len(&live.array_or(&source)).is_some()
+            }
+            _ => false,
+        };
         let fetch = |i: usize| {
-            (start + i < range.end)
-                .then(|| live.get(start + i))
-                .flatten()
+            let at = start + i;
+            if at >= range.end {
+                None
+            } else if element_cells {
+                let array = live.array_or(&source);
+                (at < Self::promotable_array_len(&array)?)
+                    .then(|| array.array_slot_ref(at, true))
+                    .flatten()
+            } else {
+                live.get(at)
+            }
         };
         let mut src = match limit {
             Some(limit) => LoopSource::fed(LoopFeed::new(&fetch, limit)),
+            None if element_cells => LoopSource::list((0..range.len()).map_while(&fetch).collect()),
             None => LoopSource::list(items.slice(start, range.end)),
         };
         let mapped = self.eval_map_over_items_rw_into(func, &mut src, plan, out, &wrote_back);

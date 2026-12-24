@@ -192,14 +192,20 @@ impl Interpreter {
                 }
             }
         }
+        // An only method with a wrapper or a `$!do` of its own (`is native`)
+        // hands its arguments to that code, which its signature does not
+        // bind: `&cb (Int --> Int)` takes nothing apart there.
+        let wrapped_defs = (!def.is_multi && def.routine_cell.has_wrappers())
+            .then(|| self.caches.nominal_param_defs(def));
+        let param_defs = wrapped_defs.as_ref().unwrap_or(&def.param_defs);
         // The `where` clauses and defaults of the signature were compiled in
         // the method's declaring compunit, so a type that unit imported (a
         // module's own role, ADR-11136) must resolve here whoever calls.
         let args_match = match def.source_file.as_deref() {
             Some(file) => self.with_candidate_unit(file, |this| {
-                this.method_args_match(arg_values, &def.param_defs)
+                this.method_args_match(arg_values, param_defs)
             }),
-            None => self.method_args_match(arg_values, &def.param_defs),
+            None => self.method_args_match(arg_values, param_defs),
         };
         if def.param_defs.iter().any(|p| p.where_constraint.is_some()) {
             // A `where` clause is user code: its writes to *dynamic* variables
@@ -443,7 +449,7 @@ impl Interpreter {
                     if !any_multi && first_visible_non_multi.is_none() {
                         first_visible_non_multi = Some(def.clone());
                     }
-                    let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_has_where(def);
+                    let lazy_where = def.is_multi && crate::runtime::resolution_lazy_where::method_def_needs_bind_check(def);
                     let args_match = if lazy_where {
                         self.method_args_match_nominal(
                         &super::resolution_lazy_where::CallShape {

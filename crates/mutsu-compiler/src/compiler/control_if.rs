@@ -296,6 +296,7 @@ impl Compiler {
     pub(super) fn open_if_param_scope(&mut self, param: &str) -> Option<usize> {
         let hides_outer = self.if_param_hides_outer(param);
         self.push_local_scope();
+        self.mark_scope_no_block();
         hides_outer.then(|| {
             self.code.emit(OpCode::BlockLocalScope {
                 body_end: 0,

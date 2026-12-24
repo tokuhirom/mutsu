@@ -107,6 +107,7 @@ impl Encode for CompiledCode {
             dup_named_locals,
             has_dup_named_locals,
             multi_scope_slots,
+            shadowed_slots,
             block_scope_protected_slots,
             my_declared_sym,
             dynamic_declared_sym,
@@ -327,6 +328,7 @@ impl Encode for CompiledCode {
         dup_named_locals.encode(encoder)?;
         has_dup_named_locals.encode(encoder)?;
         encode_u32_set(multi_scope_slots, encoder)?;
+        shadowed_slots.encode(encoder)?;
         encode_map(block_scope_protected_slots, encoder)?;
         encode_sym_set(my_declared_sym, encoder)?;
         encode_sym_set(dynamic_declared_sym, encoder)?;
@@ -520,6 +522,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             dup_named_locals: Decode::decode(decoder)?,
             has_dup_named_locals: Decode::decode(decoder)?,
             multi_scope_slots: decode_set(decoder)?,
+            shadowed_slots: Decode::decode(decoder)?,
             block_scope_protected_slots: decode_map(decoder)?,
             my_declared_sym: decode_set(decoder)?,
             dynamic_declared_sym: decode_set(decoder)?,

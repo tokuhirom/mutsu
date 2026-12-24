@@ -170,7 +170,6 @@ impl OpCode {
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
-            | OpCode::ScalarizeRegexMatchResult
             | OpCode::TopicDotAssign(..)
             | OpCode::RoutineMagic
             | OpCode::BlockMagic

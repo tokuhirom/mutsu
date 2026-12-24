@@ -234,6 +234,13 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        if let Some(err) = slot
+            .and_then(|s| self.locals.get(s as usize))
+            .or_else(|| self.env().get_sym(code.const_sym(name_idx)))
+            .and_then(|target| super::vm_capture_element_store::capture_delete_error(target, kind))
+        {
+            return Err(err);
+        }
         if kind == SubscriptKind::Associative
             && let Some(target) = slot
                 .and_then(|s| self.locals.get(s as usize).cloned())
@@ -879,6 +886,9 @@ impl Interpreter {
         {
             self.stack.push(answer);
             return Ok(());
+        }
+        if let Some(err) = super::vm_capture_element_store::capture_delete_error(&target, kind) {
+            return Err(err);
         }
         if kind == SubscriptKind::Associative {
             self.refuse_keyless_delete(&target)?;

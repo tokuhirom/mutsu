@@ -1,6 +1,7 @@
 # ADR-14916: RakuAST model queries answered from rakudo shapes: `Doc::Block` markup/table, operator properties
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #14916 closed
+  2026-11-21)
 - **Date**: 2026-11-07
 - **Deciders**: Claude (lane:rakuast worker 15)
 - **Issue**: [#14916](https://github.com/tokuhirom/mutsu/issues/14916)

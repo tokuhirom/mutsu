@@ -1,0 +1,157 @@
+//! Which callbacks of `.map` need the containers of an Array's elements, not
+//! their values: `@a.map(-> \x { x = 7 })` writes `@a`.
+//!
+//! Handing out a container turns the array's element into a cell for good, so
+//! a body that only reads the parameter's value keeps getting values.
+
+use crate::ast::{Expr, Stmt};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+use crate::token_kind::TokenKind;
+use crate::value::SubData;
+
+/// Whether `data`, the callback of a `.map` over an Array, binds a sigilless
+/// parameter or a capture (`-> \x`, `-> |c`) whose container its body may
+/// write or hand on. A `$x is rw` or `$x is raw` parameter has its own path
+/// (`eval_map_over_items_rw_into`).
+// Cost: O(p * n), p = parameters, n = AST nodes of the body.
+pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
+    data.param_defs
+        .iter()
+        .any(|pd| pd.sigilless && !pd.named && uses_container(&data.body, &pd.name))
+}
+
+/// Whether `body` uses the sigilless `name` for anything but its value.
+// Cost: O(n), n = AST nodes of the body.
+fn uses_container(body: &[Stmt], name: &str) -> bool {
+    let mut scan = ContainerUse {
+        name: name.trim_start_matches('\\'),
+        found: false,
+        value_reads: Vec::new(),
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if scan.found {
+            return true;
+        }
+    }
+    false
+}
+
+struct ContainerUse<'a> {
+    name: &'a str,
+    found: bool,
+    /// The operands seen so far that name the parameter and are only read for
+    /// its value.
+    value_reads: Vec<*const Expr>,
+}
+
+impl ContainerUse<'_> {
+    // Cost: O(d), d = nested parentheses.
+    fn note_value_read(&mut self, operand: &Expr) {
+        if self.is_param(operand) {
+            self.value_reads.push(std::ptr::from_ref(operand));
+        }
+    }
+
+    // Cost: O(d), d = nested parentheses.
+    fn is_param(&self, expr: &Expr) -> bool {
+        matches!(expr.peel_parens(), Expr::BareWord(name) if name.trim_start_matches('\\') == self.name)
+    }
+}
+
+/// An infix operator that reads the values of its operands.
+// Cost: O(1).
+fn reads_values(op: &TokenKind) -> bool {
+    matches!(
+        op,
+        TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+            | TokenKind::PercentPercent
+            | TokenKind::StarStar
+            | TokenKind::Tilde
+            | TokenKind::EqEq
+            | TokenKind::BangEq
+            | TokenKind::Lt
+            | TokenKind::Lte
+            | TokenKind::Gt
+            | TokenKind::Gte
+    )
+}
+
+/// A method that answers from the value of its invocant alone.
+// Cost: O(1).
+fn reads_invocant_value(name: &str) -> bool {
+    matches!(
+        name,
+        "Int"
+            | "Num"
+            | "Str"
+            | "Bool"
+            | "Numeric"
+            | "Stringy"
+            | "gist"
+            | "raku"
+            | "abs"
+            | "chars"
+            | "comb"
+            | "contains"
+            | "defined"
+            | "elems"
+            | "ends-with"
+            | "fc"
+            | "fmt"
+            | "index"
+            | "key"
+            | "lc"
+            | "name"
+            | "ord"
+            | "sqrt"
+            | "split"
+            | "starts-with"
+            | "substr"
+            | "tc"
+            | "trim"
+            | "uc"
+            | "words"
+            | "^name"
+    )
+}
+
+impl<'ast> Visit<'ast> for ContainerUse<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !self.found {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.found {
+            return;
+        }
+        if self.is_param(expr) {
+            self.found |= !self.value_reads.contains(&std::ptr::from_ref(expr));
+            return;
+        }
+        match expr {
+            Expr::Binary {
+                left, op, right, ..
+            } if reads_values(op) => {
+                self.note_value_read(left);
+                self.note_value_read(right);
+            }
+            Expr::MethodCall { target, name, .. } if reads_invocant_value(name.as_str()) => {
+                self.note_value_read(target);
+            }
+            _ => {}
+        }
+        walk_expr(self, expr);
+    }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        self.found |= matches!(kind, NameKind::AssignTarget | NameKind::Term)
+            && name.trim_start_matches('\\') == self.name;
+    }
+}

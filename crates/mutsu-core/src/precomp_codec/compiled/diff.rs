@@ -250,6 +250,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         atomic_target_syms,
         rw_arg_env_sync_syms,
         multi_scope_slots,
+        shadowed_slots,
         my_declared_sym,
         dynamic_declared_sym,
         dynamic_toplevel_declared_sym,
