@@ -366,7 +366,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         // A negated pair may not carry an argument: `:!foo(3)` is
         // X::Syntax::NegatedPair ("Argument not allowed on negated pair").
         if rest.starts_with(['(', '<', '[', '{']) {
-            return Err(negated_pair_value(&name));
+            return Err(negated_pair_value(name));
         }
         return Ok((
             rest,
