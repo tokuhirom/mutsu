@@ -118,14 +118,34 @@ impl Interpreter {
     /// `Range ~~ Numeric`: whether the range has `count` elements.
     // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
     pub(crate) fn range_count_equals(range: &Value, count: &Value) -> bool {
-        let elems = if Self::range_has_string_endpoints(range)
+        Self::range_count(range) == count.to_f64()
+    }
+
+    /// The number of elements of `range`, `Inf` when it has no end.
+    // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
+    fn range_count(range: &Value) -> f64 {
+        if Self::range_has_string_endpoints(range)
             && !crate::builtins::methods_0arg::is_infinite_range(range)
         {
             value_to_list(range).len() as f64
         } else {
             Self::range_elems_f64(range).max(0.0)
-        };
-        elems == count.to_f64()
+        }
+    }
+
+    /// The one `[ ]` index a Range in a `$` container stands for: its number
+    /// of elements. One without an end has none.
+    // Cost: as `range_count`.
+    pub(crate) fn itemized_range_index(range: &Value) -> Result<Value, RuntimeError> {
+        let count = Self::range_count(range);
+        if count.is_finite() {
+            return Ok(Value::int(count as i64));
+        }
+        let failure = crate::builtins::method_table::scalars::coerce::cannot_convert_to_int_failure(
+            &Value::num(count),
+            count,
+        );
+        Self::unhandled_failure_error(&failure).map(|()| Value::NIL)
     }
 
     /// Compute element count of a range as f64.

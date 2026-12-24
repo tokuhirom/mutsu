@@ -463,7 +463,7 @@ impl Interpreter {
     }
 
     /// `index` as the one index or key it names when it is an itemized list
-    /// (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
+    /// or Range (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
     /// wrapped so that the slice arms, which match every `Array`, leave it
     /// alone. A list that is a slice passes through.
     // Cost: as `itemized_seq_subscript`.
@@ -484,6 +484,9 @@ impl Interpreter {
                 } else {
                     Value::scalar(index.clone())
                 }
+            }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
             }
             _ => index,
         })
