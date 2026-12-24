@@ -273,6 +273,7 @@ fn parse_paren_enum_body(input: &str) -> PResult<'_, Expr> {
 ///
 /// `None` means the element is not a plain name / `name => value` pair, so the
 /// whole body has to stay a computed (`__DYNAMIC__`) expression.
+// ast-walkers: allow -- matches the shape of one element of a literal enum body
 fn enum_variant_from_expr(expr: Expr) -> Option<(String, Option<Expr>)> {
     match expr {
         // A *bare identifier* inside the parenthesised `(...)` enum body is a

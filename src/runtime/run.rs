@@ -1867,6 +1867,7 @@ fn tail_stmt_sinks_fresh_rvalue(stmts: &[Stmt]) -> bool {
         .is_some_and(stmt_tail_is_fresh_rvalue)
 }
 
+// ast-walkers: allow -- a spine: follows the last statement only
 fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
     match stmt {
         // Bare `EVAL "..."` parses as a `Stmt::Call`; other bare sub calls
@@ -1890,6 +1891,7 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
     }
 }
 
+// ast-walkers: allow -- a spine: follows the last statement only
 fn expr_is_fresh_rvalue(expr: &crate::ast::Expr) -> bool {
     use crate::ast::Expr;
     match expr {
