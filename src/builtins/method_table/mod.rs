@@ -70,6 +70,8 @@ mod lazy_pull_truth;
 pub(crate) mod lazy_refusal;
 pub(crate) mod lazy_role;
 pub(crate) use lazy_refusal::error as lazy_refusal_error;
+pub(crate) use lazy_refusal::sorted_range;
+pub(crate) use scalars::numify::numeric_range_elems;
 pub(crate) mod gist_str;
 pub(crate) mod lazy_stream;
 mod mutating;

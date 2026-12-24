@@ -698,6 +698,11 @@ impl Interpreter {
         // Operations that need the full (finite) list cannot run on a lazy or
         // infinite source: throw X::Cannot::Lazy instead of hanging while
         // materializing it, matching raku.
+        if let Some(sorted) =
+            crate::builtins::method_table::sorted_range(method, &target, &args)
+        {
+            return Ok(sorted);
+        }
         if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method, &target) {
             return Err(err);
         }

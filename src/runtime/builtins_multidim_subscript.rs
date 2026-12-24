@@ -330,6 +330,10 @@ impl Interpreter {
         });
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
+        // An index outside a shaped array is an error here too.
+        if subscript_is_positional == Some(true) {
+            self.shaped_subscript(&args[0], std::slice::from_ref(&index))?;
+        }
         let fatal = args.iter().skip(4).any(|a| {
             matches!(a.view(), ValueView::Str(s) if s.as_ref() == crate::ast::SUBSCRIPT_FATAL_MARKER)
         });

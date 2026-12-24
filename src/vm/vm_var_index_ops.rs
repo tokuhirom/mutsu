@@ -1792,7 +1792,7 @@ impl Interpreter {
             } else {
                 None
             };
-        let index = if let Some(target_type) = quant_key_coerce_type {
+        let mut index = if let Some(target_type) = quant_key_coerce_type {
             let coerced =
                 self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
             Self::sink_failure_to_error(coerced)?
@@ -1877,6 +1877,12 @@ impl Interpreter {
         }
         if is_positional && matches!(target.view(), ValueView::Array(..)) {
             crate::vm::vm_var_multidim_helpers::reject_pair_positional_index(&index)?;
+            if !matches!(index.view(), ValueView::Whatever | ValueView::HyperWhatever)
+                && let Some(mut within) =
+                    self.shaped_subscript(&target, std::slice::from_ref(&index))?
+            {
+                index = within.pop().unwrap_or(index);
+            }
         }
         if !is_positional && let Some(result) = self.pair_key_slice(&target, &index) {
             self.stack.push(result);

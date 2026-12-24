@@ -11,7 +11,7 @@ use num_traits::Signed;
 pub(super) fn pick_one(target: &Value) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::Mix(_, _) => Some(Err(RuntimeError::new(
-            "Cannot call .pick on a Mix (immutable)",
+            ".pick is not supported on a Mix, maybe use .roll instead?",
         ))),
         ValueView::Bag(items, _) => Some(Ok(sample_weighted_bag_key(&items).unwrap_or(Value::NIL))),
         ValueView::Set(items, _) => {
@@ -64,7 +64,7 @@ pub(super) fn pick_one(target: &Value) -> Option<Result<Value, RuntimeError>> {
 pub(super) fn pick_n(target: &Value, arg: &Value) -> Option<Result<Value, RuntimeError>> {
     if matches!(target.view(), ValueView::Mix(_, _)) {
         return Some(Err(RuntimeError::new(
-            "Cannot call .pick on a Mix (immutable)",
+            ".pick is not supported on a Mix, maybe use .roll instead?",
         )));
     }
     // Callable args (e.g. WhateverCode `* / 2`) need interpreter to invoke;
