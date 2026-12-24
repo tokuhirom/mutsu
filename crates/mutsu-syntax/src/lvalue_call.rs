@@ -389,7 +389,7 @@ mod tests {
             assign_named_sub("f".into(), vec![], lit()),
             assign_callable(lit(), vec![], lit()),
             incdec_named_sub("f".into(), vec![], "postfix:<++>"),
-            index_assign_method(lit(), "m", &[], lit(), lit(), "x".into()),
+            index_assign_method(lit(), "m", &[], lit(), false, lit(), "x".into()),
             index_delete_method(lit(), "m", lit(), "x".into()),
         ];
         let expected = [
