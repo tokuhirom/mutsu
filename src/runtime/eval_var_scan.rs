@@ -25,13 +25,13 @@ use crate::regex_tree::RegexNode;
 
 mod adverb_names;
 mod forward;
-mod lowered_decls;
-mod refs;
 mod suggest;
 mod type_vars;
-use forward::ForwardUses;
-pub(super) use forward::first_var_used_before_unit_declares;
+mod lowered_decls;
+mod refs;
 use refs::{VarRefs, later_param_in_where};
+pub(super) use forward::first_var_used_before_unit_declares;
+use forward::ForwardUses;
 
 pub(super) type Undeclared = (&'static str, String, Vec<String>);
 
@@ -203,6 +203,7 @@ impl UndeclaredVars<'_> {
     /// which would make an `our` of an unrelated block look declared.
     // Cost: O(1) hash probes.
     fn unit_lexical_declares(&self, name: &str) -> bool {
+
         self.interp.unit_scope_lexical(name, None).is_some()
             || (self.interp.any_lexical_package_frame()
                 && self.interp.module_imported_lexical(name).is_some())
@@ -231,8 +232,7 @@ impl UndeclaredVars<'_> {
         if let Some(names) = &self.interp.module.eval_context_lexicals {
             return names.contains(&crate::symbol::Symbol::intern(name));
         }
-        self.caller_code()
-            .is_some_and(|code| code.eval_scope_names.contains(name))
+        self.caller_code().is_some_and(|code| code.eval_scope_names.contains(name))
     }
 
     /// The compiled code of the frame calling `EVAL`.
@@ -622,7 +622,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.judging(true, |v| walk_stmts(v, body))
             }
             // A block's statements are judged as the snippet's are.
-            Stmt::Block(_) => self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt))),
+            Stmt::Block(_) => {
+                self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)))
+            }
             crate::ast::sequence!(_) => self.judging(true, |v| walk_stmt(v, stmt)),
             // Every other statement with a body opens a scope for it (its
             // parameters, reported as names, are declared there).
@@ -631,7 +633,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // unit's head), so in the compunit mode it is no evidence of a
             // use before a declaration.
             Stmt::Phaser { .. } => self.in_scope(|v| {
-                v.in_lenient_code(|v| v.in_moved_code(|v| v.judging(true, |v| walk_stmt(v, stmt))))
+                v.in_lenient_code(|v| {
+                    v.in_moved_code(|v| v.judging(true, |v| walk_stmt(v, stmt)))
+                })
             }),
             Stmt::Package { .. } | Stmt::AugmentClass { .. } | Stmt::PackageRuntimeBody { .. } => {
                 // A type body's run-time statements are moved to a
@@ -679,7 +683,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             | Stmt::React { .. }
             | Stmt::TokenDecl { .. }
             | Stmt::RuleDecl { .. }
-            | Stmt::ProtoDecl { .. } => self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt))),
+            | Stmt::ProtoDecl { .. } => {
+                self.in_scope(|v| v.judging(true, |v| walk_stmt(v, stmt)))
+            }
             _ => self.judging(true, |v| walk_stmt(v, stmt)),
         }
     }
@@ -707,7 +713,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // ...`, `once my $x`), is a thunk: its declarations go into the
             // enclosing scope, as in rakudo. A block form's body starts with
             // its `SetLine`.
-            Expr::Try { body, .. } | Expr::Once { body } | Expr::Gather(body)
+            Expr::Try { body, .. }
+            | Expr::Once { body }
+            | Expr::Gather(body)
                 if !matches!(body.first(), Some(Stmt::SetLine(..))) =>
             {
                 self.judging(true, |v| walk_expr(v, expr))
@@ -719,7 +727,9 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
             // A supply block's `CLOSE` phaser is registered ahead of the
             // statements its body follows in the source (`supply { my $stop;
             // ...; CLOSE { $stop = True } }`), as the phaser it is.
-            Expr::MethodCall { name, .. } if name.as_str() == "__mutsu_register_close_phaser" => {
+            Expr::MethodCall { name, .. }
+                if name.as_str() == "__mutsu_register_close_phaser" =>
+            {
                 self.in_lenient_code(|v| v.judging(false, |v| walk_expr(v, expr)))
             }
             // Closures and inline blocks are scopes of their own.
@@ -756,3 +766,4 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
         }
     }
 }
+
