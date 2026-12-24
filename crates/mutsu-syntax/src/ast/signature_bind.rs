@@ -17,6 +17,42 @@ use crate::parse_hooks::SignatureParam as ParamInfo;
 pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
     let params = param_infos(&signature)?;
     let static_named = static_named_map(&rhs);
+    let names: Vec<String> = params
+        .iter()
+        .filter(|param| !param.sigiled_name.is_empty())
+        .map(bind_var_name)
+        .collect();
+    let (mut statements, bound_name) = bind_to_temporary(signature, &names, rhs);
+    for param in params {
+        if param.sigiled_name.is_empty() {
+            continue;
+        }
+        let name = bind_var_name(&param);
+        let static_source = if param.is_named {
+            let key = param
+                .named_keys
+                .first()
+                .cloned()
+                .unwrap_or_else(|| name.clone());
+            static_named.as_ref().and_then(|map| map.get(&key).cloned())
+        } else {
+            None
+        };
+        let value = static_source.unwrap_or_else(|| bound_value(&bound_name, &name));
+        statements.push(Stmt::Assign {
+            name,
+            expr: value,
+            op: AssignOp::Bind,
+            target_is_sigilless: false,
+        });
+    }
+    Some(Stmt::SyntheticBlock(statements))
+}
+
+/// The statements that bind `rhs` to `signature` under temporaries, and the name
+/// of the one that holds what each of `names` bound to ([`bound_value`]).
+// Cost: O(v), v = `names`.
+pub fn bind_to_temporary(signature: Expr, names: &[String], rhs: Expr) -> (Vec<Stmt>, String) {
     let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     let temp_name = format!("{TEMP_PREFIX}{id}");
     let bound_name = format!("{temp_name}_bound");
@@ -37,55 +73,63 @@ pub fn expand(signature: Expr, rhs: Expr) -> Option<Stmt> {
         bind: None,
         where_constraint: None,
     };
-    let mut statements = Vec::with_capacity(params.len() + 3);
-    statements.push(decl(temp_name.clone(), rhs));
-    statements.push(decl(
-        bound_name.clone(),
-        Expr::Call {
-            name: crate::symbol::Symbol::intern("__mutsu_sig_bind"),
-            args: vec![
-                signature,
-                Expr::Var(temp_name),
-                Expr::ArrayLiteral(
-                    params
-                        .iter()
-                        .filter(|param| !param.sigiled_name.is_empty())
-                        .map(|param| Expr::Literal(crate::ast::Literal::str(bind_var_name(param))))
-                        .collect(),
-                ),
-            ],
-            listop: false,
-        },
-    ));
-    for param in params {
-        if param.sigiled_name.is_empty() {
-            continue;
-        }
-        let name = bind_var_name(&param);
-        let static_source = if param.is_named {
-            let key = param
-                .named_keys
-                .first()
-                .cloned()
-                .unwrap_or_else(|| name.clone());
-            static_named.as_ref().and_then(|map| map.get(&key).cloned())
-        } else {
-            None
-        };
-        let value = static_source.unwrap_or_else(|| Expr::Index {
-            target: Box::new(Expr::Var(bound_name.clone())),
-            index: Box::new(Expr::Literal(crate::ast::Literal::str(name.clone()))),
-            is_positional: false,
-            spelling: Default::default(),
-        });
-        statements.push(Stmt::Assign {
-            name,
-            expr: value,
-            op: AssignOp::Bind,
-            target_is_sigilless: false,
-        });
+    let names = names
+        .iter()
+        .map(|name| Expr::Literal(crate::ast::Literal::str(name.clone())))
+        .collect();
+    let bound = Expr::Call {
+        name: crate::symbol::Symbol::intern("__mutsu_sig_bind"),
+        args: vec![
+            signature,
+            Expr::Var(temp_name.clone()),
+            Expr::ArrayLiteral(names),
+        ],
+        listop: false,
+    };
+    (
+        vec![decl(temp_name, rhs), decl(bound_name.clone(), bound)],
+        bound_name,
+    )
+}
+
+/// What the variable `name` bound to, read from [`bind_to_temporary`]'s result.
+// Cost: O(|name|).
+pub fn bound_value(bound_name: &str, name: &str) -> Expr {
+    Expr::Index {
+        target: Box::new(Expr::Var(bound_name.to_string())),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(name.to_string()))),
+        is_positional: false,
+        spelling: Default::default(),
     }
-    Some(Stmt::SyntheticBlock(statements))
+}
+
+/// `sub (params) {}.signature`: the signature built when the expression
+/// runs, in the scope it is written in.
+// Cost: O(p), p = the parameters.
+pub fn signature_of_routine(
+    param_defs: Vec<crate::ast::ParamDef>,
+    return_type: Option<String>,
+) -> Expr {
+    let params = param_defs.iter().map(|p| p.name.clone()).collect();
+    let routine = Expr::AnonSubParams {
+        params,
+        param_defs,
+        return_type,
+        body: Vec::new(),
+        is_rw: false,
+        is_raw: false,
+        custom_traits: Default::default(),
+        is_whatever_code: false,
+        declarator: crate::ast::RoutineDeclarator::Sub,
+    };
+    Expr::MethodCall {
+        target: Box::new(routine),
+        name: crate::symbol::Symbol::intern("signature"),
+        args: Vec::new(),
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    }
 }
 
 /// Whether `stmts` are what [`expand`] built. Its binds store what the
