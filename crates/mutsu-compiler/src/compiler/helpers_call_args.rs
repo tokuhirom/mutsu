@@ -1028,6 +1028,8 @@ impl Compiler {
         // than snapshot its value.
         let source_name = match arg {
             Expr::CodeVar(_) => arg.var_key(),
+            // `f(my int $z = 2)` passes the assignment's native value, not `$z`.
+            _ if !is_bind_target && self.is_initialized_native_decl(arg) => None,
             // A bareword this frame does not know as a variable compiles to a
             // `GetBareWord` term lookup: it has no container to tag, and a tag
             // under its bare spelling would let `WrapVarRef` swap in whatever
@@ -1991,6 +1993,23 @@ impl Compiler {
             return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
         }
         None
+    }
+
+    /// Whether `arg` declares a native scalar and initializes it.
+    // Cost: O(1).
+    pub(super) fn is_initialized_native_decl(&self, arg: &Expr) -> bool {
+        let Expr::DoStmt(stmt) = arg.peel_spelled() else {
+            return false;
+        };
+        matches!(
+            stmt.as_ref(),
+            Stmt::VarDecl {
+                name,
+                type_constraint: Some(tc),
+                has_initializer: true,
+                ..
+            } if !name.starts_with(['@', '%', '&']) && self.is_native_type_constraint(tc)
+        )
     }
 
     /// Whether a parameter's declared type is one of Raku's *native* types —

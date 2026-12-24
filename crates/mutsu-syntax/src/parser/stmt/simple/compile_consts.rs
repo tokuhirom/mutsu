@@ -56,6 +56,29 @@ pub fn lookup_int_constant(name: &str) -> Option<i64> {
     })
 }
 
+/// Register `name`, a term constant holding the literal `value`, in the
+/// current scope: a signature that names it takes that literal.
+// Cost: O(|name| + v), v = size of the value.
+pub fn register_literal_constant(name: &str, value: crate::ast::Literal) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.literal_constants.insert(name.to_string(), value);
+        }
+    });
+}
+
+/// The literal a constant `name` visible here holds (see
+/// [`register_literal_constant`]).
+// Cost: O(s + v), s = open scopes, v = size of the value.
+pub fn lookup_literal_constant(name: &str) -> Option<crate::ast::Literal> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .rev()
+            .find_map(|scope| scope.literal_constants.get(name).cloned())
+    })
+}
+
 /// Register `name`, a term constant whose initializer is the operator code
 /// reference `op` (`&infix:<*>`), in the current scope (see
 /// `LexicalScope::operator_constants`).
