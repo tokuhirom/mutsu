@@ -242,10 +242,11 @@ impl Interpreter {
                         .push(role_name_str.to_string());
                     return Ok(());
                 }
-                return Err(RuntimeError::new(format!(
-                    "Unknown role: {}",
-                    role_name_str
-                )));
+                return Err(if op.from_is {
+                    self.types.unknown_parent_error(name, &role_name_str)
+                } else {
+                    self.types.unknown_role_error(&role_name_str)
+                });
             }
         };
         self.types.registry_mut()

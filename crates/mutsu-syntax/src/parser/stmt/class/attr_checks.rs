@@ -1,90 +1,17 @@
-use crate::ast::{Expr, RoutineDeclarator, Stmt};
+use crate::ast::attr_twigils::{attr_twigil_in_expr, attr_twigil_in_stmt};
+use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
-/// Whether `expr` mentions an attribute through its twigil (`$!a`, `$.a`,
-/// `@!a`, ...) somewhere a missing `self` makes that an
-/// `X::Syntax::NoSelf` error.
-// Cost: O(n), n = size of the AST of `expr`.
-pub fn expr_uses_attr_twigil(expr: &Expr) -> bool {
-    let mut scan = AttrTwigilScan::default();
-    scan.visit_expr(expr);
-    scan.found
-}
-
-/// [`expr_uses_attr_twigil`] over a statement.
-// Cost: O(n), n = size of the AST of `stmt`.
-pub fn stmt_uses_attr_twigil(stmt: &Stmt) -> bool {
-    let mut scan = AttrTwigilScan::default();
-    scan.visit_stmt(stmt);
-    scan.found
-}
-
-/// The walk of [`expr_uses_attr_twigil`] (ADR-0137): every position of a
-/// `self`-less body, except the nested declarations that bring a `self` of
-/// their own.
-#[derive(Default)]
-struct AttrTwigilScan {
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for AttrTwigilScan {
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        match stmt {
-            _ if self.found => {}
-            // A nested method has its own `self` (rakudo accepts
-            // `sub f { my method m { $!a } }`); a nested type declares and
-            // checks its own attributes; a regex body is diagnosed by the regex
-            // compiler ("Attribute '$!a' not available inside of a regex").
-            Stmt::MethodDecl { .. }
-            | Stmt::TokenDecl { .. }
-            | Stmt::RuleDecl { .. }
-            | Stmt::ClassDecl { .. }
-            | Stmt::RoleDecl { .. } => {}
-            Stmt::ProtoDecl {
-                is_method: true, ..
-            } => {}
-            _ => walk_stmt(self, stmt),
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        match expr {
-            _ if self.found => {}
-            // A method literal (`method { $!a }`, `anon method m { }`) has its
-            // own `self` too.
-            Expr::AnonSubParams {
-                declarator: RoutineDeclarator::Method | RoutineDeclarator::Submethod,
-                ..
-            } => {}
-            _ => walk_expr(self, expr),
-        }
-    }
-
-    fn visit_name(&mut self, name: &str, kind: NameKind) {
-        // A `$` variable is spelled without its sigil, an `@`/`%` one too,
-        // and an assignment target with it (`@!a = ...`).
-        let name = match kind {
-            NameKind::Var | NameKind::ArrayVar | NameKind::HashVar => name,
-            NameKind::AssignTarget => name.strip_prefix(['@', '%']).unwrap_or(name),
-            _ => return,
-        };
-        // A bare "!" is `$!` (the error variable, e.g. from a no-argument
-        // `die`/`fail`), not the `$!attr` private-twigil form — same
-        // `name.len() > 1` guard used by every other twigil-detection site.
-        // Without it, a bare `die` inside a plain `sub` nested in a class body
-        // was misdiagnosed as X::Syntax::NoSelf.
-        if name.len() > 1 && name.starts_with(['.', '!']) {
-            self.found = true;
-        }
-    }
-}
-
-pub fn no_self_error() -> PError {
-    let msg = "X::Syntax::NoSelf".to_string();
+pub fn no_self_error(variable: &str) -> PError {
+    let msg = format!("Variable {variable} used where no 'self' is available");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "variable",
+        crate::ast::compile_error::ErrAttr::str(variable.to_string()),
+    );
     attrs.insert(
         "message",
         crate::ast::compile_error::ErrAttr::str(msg.clone()),
@@ -254,8 +181,10 @@ pub fn reject_no_self_in_subs(body: &[Stmt]) -> Result<(), PError> {
     for stmt in body {
         // The whole declaration: a parameter default is evaluated without a
         // `self` too (`sub f(:$x = $!a) { }`).
-        if matches!(stmt, Stmt::SubDecl { .. }) && stmt_uses_attr_twigil(stmt) {
-            return Err(no_self_error());
+        if matches!(stmt, Stmt::SubDecl { .. })
+            && let Some(variable) = attr_twigil_in_stmt(stmt)
+        {
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())
@@ -272,9 +201,9 @@ pub fn reject_no_self_in_attr_where(body: &[Stmt]) -> Result<(), PError> {
             where_constraint: Some(wc),
             ..
         } = stmt
-            && expr_uses_attr_twigil(wc)
+            && let Some(variable) = attr_twigil_in_expr(wc)
         {
-            return Err(no_self_error());
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())
@@ -296,12 +225,12 @@ pub fn collect_no_twigil_attr_names(body: &[Stmt]) -> Vec<String> {
     names
 }
 
-/// The walk of [`stmt_uses_var_name_at_body_level`] (ADR-0137): does a
+/// The walk of [`var_name_at_body_level`] (ADR-0137): does a
 /// statement read one of the no-twigil attribute aliases `names` (`has $x`
 /// declares `$!x` with the alias `$x`)?
 struct VarNameScan<'a> {
     names: &'a [String],
-    found: bool,
+    found: Option<String>,
 }
 
 impl<'ast> Visit<'ast> for VarNameScan<'_> {
@@ -312,7 +241,7 @@ impl<'ast> Visit<'ast> for VarNameScan<'_> {
     fn visit_stmt(&mut self, _stmt: &'ast Stmt) {}
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if !self.found {
+        if self.found.is_none() {
             walk_expr(self, expr);
         }
     }
@@ -321,14 +250,14 @@ impl<'ast> Visit<'ast> for VarNameScan<'_> {
         if matches!(kind, NameKind::Var | NameKind::AssignTarget)
             && self.names.iter().any(|n| n == name)
         {
-            self.found = true;
+            self.found = Some(format!("${}", name.trim_start_matches('$')));
         }
     }
 }
 
-/// Check if a statement at class body level uses a no-twigil attribute variable.
+/// The no-twigil attribute variable that a statement at class body level uses.
 // Cost: O(n * k), n = size of the statement's own expressions, k = `names.len()`.
-pub fn stmt_uses_var_name_at_body_level(stmt: &Stmt, names: &[String]) -> bool {
+fn var_name_at_body_level(stmt: &Stmt, names: &[String]) -> Option<String> {
     match stmt {
         // Skip method/sub/token/rule declarations — they have `self`
         Stmt::MethodDecl { .. }
@@ -339,14 +268,14 @@ pub fn stmt_uses_var_name_at_body_level(stmt: &Stmt, names: &[String]) -> bool {
         // A nested type has attributes of its own.
         | Stmt::ClassDecl { .. }
         | Stmt::RoleDecl { .. }
-        | Stmt::Package { .. } => false,
+        | Stmt::Package { .. } => None,
         // Skip HasDecl — declaring the attr is fine, and its default runs with
         // `self`.
-        Stmt::HasDecl { .. } => false,
+        Stmt::HasDecl { .. } => None,
         _ => {
             let mut scan = VarNameScan {
                 names,
-                found: false,
+                found: None,
             };
             walk_stmt(&mut scan, stmt);
             scan.found
@@ -361,8 +290,8 @@ pub fn reject_no_twigil_attr_at_body_level(body: &[Stmt]) -> Result<(), PError> 
         return Ok(());
     }
     for stmt in body {
-        if stmt_uses_var_name_at_body_level(stmt, &names) {
-            return Err(no_self_error());
+        if let Some(variable) = var_name_at_body_level(stmt, &names) {
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())

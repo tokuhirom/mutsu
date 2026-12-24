@@ -450,6 +450,7 @@ impl Interpreter {
         concat_append: bool,
         element_share: bool,
     ) -> Result<(), crate::value::RuntimeError> {
+        self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         let appended_in_place = concat_append
             && self.exec_index_concat_append_op(code, name_idx, is_positional, target_slot)?;
         if appended_in_place {

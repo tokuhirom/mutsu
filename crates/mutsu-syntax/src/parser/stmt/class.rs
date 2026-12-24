@@ -6,6 +6,7 @@
 
 mod attr_checks;
 mod class_decl;
+mod duplicate_names;
 mod export_scan;
 mod grammar_module;
 mod package_block;
@@ -26,6 +27,8 @@ pub use attr_checks::{
     reject_no_self_in_subs, reject_no_twigil_attr_at_body_level, stmt_also_is, stmt_also_is_parent,
     stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw,
 };
+
+pub use duplicate_names::{reject_duplicate_attributes, reject_duplicate_methods};
 
 // Shared token / braced-body helpers used across submodules.
 pub use rule_ws::inject_implicit_rule_ws;
