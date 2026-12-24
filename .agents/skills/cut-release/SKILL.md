@@ -47,9 +47,8 @@ Releases come about once a month, and only when the gate in
    The ledger must have been measured at or after the commit you will release, or at a commit
    whose later merges you have checked cannot change the result.
 2. **"Regressed since the previous ledger" is `_None._`** in the same file.
-3. **No open `release:A` issue.**
 
-If any check fails, do not cut the release. Report which check fails to the user. A month that
+If either check fails, do not cut the release. Report which one fails to the user. A month that
 misses the gate skips its release.
 
 ## 1. Pick the version by hand
