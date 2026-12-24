@@ -51,6 +51,7 @@ pub(super) fn split_unit_bodies(stmts: &mut Vec<Stmt>) {
 /// Split a declaration the prologue takes into its BEGIN-time declaration and
 /// its run-time part. A declaration with no run-time part comes back
 /// unchanged, with `None`.
+// ast-walkers: allow -- a transform: splits the top-level members of a package body
 pub(super) fn split_package_decl(stmt: Stmt) -> (Stmt, Option<Stmt>) {
     match stmt {
         Stmt::ClassDecl {
@@ -156,6 +157,7 @@ fn split_body(body: Vec<Stmt>) -> Result<(Vec<Stmt>, Vec<Stmt>), Vec<Stmt>> {
     Ok((decls, runtime))
 }
 
+// ast-walkers: allow -- a transform: splits the top-level members of a package body
 fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
     match stmt {
         // The line marker goes to both halves, so each statement keeps its line.
@@ -191,6 +193,7 @@ fn split_body_stmt(stmt: Stmt, decls: &mut Vec<Stmt>, runtime: &mut Vec<Stmt>) {
 }
 
 /// Whether `stmt` contributes anything to a body's run-time part.
+// ast-walkers: allow -- looks at the top-level members of a package body only
 fn has_runtime_part(stmt: &Stmt) -> bool {
     match stmt {
         stmt if stmt.is_routine_traits() => false,

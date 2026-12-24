@@ -305,7 +305,12 @@ impl Interpreter {
         // Initialize local variable slots
         self.locals.refill_slots(code.locals.len());
         for (i, name) in code.locals.iter().enumerate() {
-            if let Some(val) = self.env().get(name) {
+            // The invocant is in the frame record, not in the env (ADR-14843).
+            if name == "self" {
+                if let Some(invocant) = self.frame_fixtures().and_then(|f| f.invocant.as_ref()) {
+                    self.locals[i] = invocant.clone();
+                }
+            } else if let Some(val) = self.env().get(name) {
                 self.locals[i] = val.clone();
             }
         }

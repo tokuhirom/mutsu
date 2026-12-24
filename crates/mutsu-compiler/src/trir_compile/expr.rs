@@ -14,6 +14,7 @@ use crate::value::{Value, ValueView};
 
 impl TrirCompiler<'_> {
     /// Compile `e` for its value, answering the bank/kind it left it on.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr(&mut self, e: &Expr) -> Option<TrKind> {
         self.nqp_sourced = false;
         self.nqp_int_result = false;
@@ -223,6 +224,7 @@ impl TrirCompiler<'_> {
     /// Exists for the one shape that dominates a scanner loop body — a bare
     /// `++$pos` — where emitting the value-yielding form and popping it costs
     /// two extra instructions per ITERATION.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr_sink(&mut self, e: &Expr) -> Option<()> {
         if let Expr::Grouped(inner) = e {
             return self.compile_expr_sink(inner);

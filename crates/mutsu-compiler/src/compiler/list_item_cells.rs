@@ -48,10 +48,22 @@ fn subscript_cells(op: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether `expr` is `X[*]`.
+// Cost: O(1).
+fn is_whatever_slice(expr: &Expr) -> bool {
+    matches!(expr, Expr::Index { index, is_positional: true, .. }
+        if matches!(index.as_ref(), Expr::Whatever))
+}
+
 /// `iterable` rewritten to hand out containers, or `None` when it already does
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
+    // `@a[*]`: the slice hands out the containers when it is asked to.
+    let slice = iterable.peel_parens();
+    if is_whatever_slice(slice) {
+        return Some(cells_of(slice, HeldCells::Buf));
+    }
     link_source(
         iterable,
         Link {
@@ -95,6 +107,7 @@ impl Link {
 
 /// [`containers_source`] of a chain, or of one link of it.
 // Cost: O(n), n = AST nodes of `iterable`.
+// ast-walkers: allow -- a rewrite along a method chain down to its array
 fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
     match iterable {
         Expr::Grouped(list) => Some(Expr::Grouped(Box::new(link_source(list, link)?))),
@@ -108,7 +121,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         } => {
             let method = name.as_str();
             let args_fit = match method {
-                "map" | "flatmap" => matches!(args.as_slice(), [block] if is_block(block)),
+                "map" | "flatmap" => matches!(args.as_slice(), [block] if denotes_block(block)),
                 // `.sort(&by)` hands out copies.
                 "sort" => args.is_empty(),
                 _ => true,
@@ -214,7 +227,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                     };
                     vec![call_helper(CELL_LIST, cells)]
                 }
-                ("map", [block, list]) if is_block(block) => {
+                ("map", [block, list]) if denotes_block(block) => {
                     check_root(list)?;
                     let new_list = containers_arg(list);
                     vec![
@@ -460,6 +473,7 @@ pub(super) fn element_of_containers(element: &Expr) -> Option<Expr> {
 /// bottom holds containers: an Array, a hash, whose Pairs carry them, or a list
 /// literal, which holds those of its variables.
 // Cost: O(d), d = length of the chain.
+// ast-walkers: allow -- a spine: follows a method chain down to its array
 fn check_root(expr: &Expr) -> Option<()> {
     match expr {
         Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::ArrayLiteral(_) => Some(()),
@@ -617,7 +631,7 @@ fn containers_arg(list: &Expr) -> Option<Expr> {
     }
 }
 
-fn is_block(expr: &Expr) -> bool {
+fn denotes_block(expr: &Expr) -> bool {
     matches!(
         expr,
         // `*[0]`: the element of the item it is given.
@@ -660,6 +674,7 @@ fn container_block(block: &Expr) -> Option<Expr> {
 
 /// `body` with the value of its last statement handed out as a container.
 // Cost: O(n), n = AST nodes of `body`.
+// ast-walkers: allow -- a rewrite along one path, from a block down to its value
 fn container_body(body: &[Stmt], params: &[&ParamDef], rw_block: bool) -> Option<Vec<Stmt>> {
     let (last, front) = body.split_last()?;
     let last = match last {
@@ -698,6 +713,7 @@ fn container_body(body: &[Stmt], params: &[&ParamDef], rw_block: bool) -> Option
 /// `value` as `|(value,)` when it denotes a container the block did not make:
 /// the topic, a writable parameter, an element, a Pair's value.
 // Cost: O(n), n = AST nodes of `value`.
+// ast-walkers: allow -- a rewrite along one path, from a block down to its value
 fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option<Expr> {
     match value {
         Expr::Var(name) => {

@@ -263,19 +263,19 @@ impl Interpreter {
                     || class_name == crate::sym!("Supplier::Preserving")
                     || class_name == crate::sym!("Proc::Async") =>
             {
-                self.call_method_with_values(supply_val, "Supply", vec![])?
+                self.try_compiled_method_or_interpret(supply_val, "Supply", vec![])?
             }
             ValueView::Instance { class_name, .. }
                 if class_name != crate::sym!("Supply") && class_name != crate::sym!("IO::Socket::Async::Listener") =>
             {
-                self.call_method_with_values(supply_val, "Supply", vec![])?
+                self.try_compiled_method_or_interpret(supply_val, "Supply", vec![])?
             }
             // A plain value or list (`whenever 1`, `whenever @a`) is a
             // source through `.Supply` too: one emit per element (#22991).
             ValueView::Promise(_) | ValueView::Channel(_) | ValueView::Instance { .. } => {
                 supply_val
             }
-            _ => self.call_method_with_values(supply_val, "Supply", vec![])?,
+            _ => self.try_compiled_method_or_interpret(supply_val, "Supply", vec![])?,
         };
         // `whenever $promise.Supply` is `whenever $promise`.
         let supply_val = Self::promise_supply_source(&supply_val).unwrap_or(supply_val);
@@ -303,7 +303,6 @@ impl Interpreter {
         // A bare Channel source inside a `supply` block is coerced through
         // `.Supply`, as `whenever` does for any object: only a `react` frame's
         // drive loop understands a Channel directly.
-        // TODO: compile to bytecode -- this reuses the method-call slow path.
         let in_react_frame = self
             .async_state
             .supply_emit_buffer
@@ -313,7 +312,7 @@ impl Interpreter {
             && !in_react_frame
             && self.async_state.react_active == 0
         {
-            self.call_method_with_values(supply_val, "Supply", vec![])?
+            self.try_compiled_method_or_interpret(supply_val, "Supply", vec![])?
         } else {
             supply_val
         };

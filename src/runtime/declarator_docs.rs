@@ -33,6 +33,8 @@ pub(crate) struct DeclaratorDocs {
     /// the importer and from the module's own routines alike (#12037). Only
     /// modules with at least one documented named declaration have an entry.
     pub(crate) loaded_units: Vec<(Symbol, std::sync::Arc<HashMap<String, DocComment>>)>,
+    /// The `my class`es, `my role`s, ... of the unit, when it has comments.
+    pub(crate) lexical_types: super::lexical_type_docs::LexicalTypes,
 }
 
 /// What the comments of a unit say about the declaration of one name on one
@@ -96,6 +98,22 @@ pub(crate) fn declared_key(key: &str) -> Option<String> {
         declared.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
     }
     Some(declared)
+}
+
+/// The `why_cache` key of the comment at `at` in `doc_comment_list`.
+// Cost: O(1).
+pub(super) fn listed_key(at: usize) -> String {
+    format!("\u{0}{at}")
+}
+
+/// `pod`, the declarator block of a declaration, with `declared` as what it
+/// documents: Rakudo's `set_docee`, which `.WHY` calls.
+// Cost: O(1).
+pub(super) fn documenting(pod: Value, declared: &Value) -> Value {
+    if let ValueView::Instance { attributes, .. } = pod.view() {
+        attributes.insert("WHEREFORE", declared.clone());
+    }
+    pod
 }
 
 impl DeclaratorDocs {
