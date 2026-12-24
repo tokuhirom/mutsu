@@ -162,6 +162,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
         stmts.push(Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 signature_element: true,
+                declared_at: decl.declared_at,
                 ..Default::default()
             },
             anonymous: false,
@@ -470,6 +471,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: binds_element && dvar.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 // The same marks `my \a := $x` carries
                 // (`rakuast::sigilless_lower::build_sigilless_bind_stmt`): the compiler learns
                 // before compiling the declaration that this bind's target is
