@@ -64,6 +64,7 @@ impl Compiler {
 
     /// Replace the implied topic `$_` with `var` in a `.=`-method-call target so
     /// the mutation writes through to the chain's root variable.
+    // ast-walkers: allow -- a rewrite along the target chain of a `.=`, not of the whole subtree
     fn subst_topic_var(expr: &Expr, var: &str) -> Expr {
         match expr {
             Expr::Var(n) if n == "_" => Expr::Var(var.to_string()),
@@ -108,6 +109,7 @@ impl Compiler {
     /// parses as `$x orelse (… andthen …)` and both `.=` still target `$x`). A
     /// sub-chain whose own left names a variable rebinds the root for its right.
     /// Non-`.=` RHS forms (e.g. `$x andthen .say`) are left untouched.
+    // ast-walkers: allow -- a rewrite along the andthen/orelse chain, not of the whole subtree
     fn retarget_chain_rhs(node: &Expr, root: &str) -> Expr {
         match node {
             Expr::AssignExpr {
@@ -815,7 +817,8 @@ impl Compiler {
             && (self.is_container_choice(right)
                 || self.is_symbolic_name(right)
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
-                || Self::is_accessor_shaped_source(right.peel_parens()))
+                || Self::is_accessor_shaped_source(right.peel_parens())
+                || Self::assigns_to_element(right))
         {
             self.compile_expr(left);
             if !self.compile_kept_container(right) {
@@ -1116,6 +1119,7 @@ impl Compiler {
     /// (`my int $x = *; $x + 1`). Do not infer this through arbitrary computed
     /// expressions: `2 ** 62` is an ordinary boxed `Int` operand to Rakudo's
     /// native candidate selection.
+    // ast-walkers: allow -- follows the operands that make the value; an unknown node ends it
     pub(super) fn native_int_operand_signedness(&self, expr: &Expr) -> Option<bool> {
         match expr.peel_parens() {
             Expr::Unary {

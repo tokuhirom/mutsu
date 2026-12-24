@@ -79,6 +79,7 @@ impl PlaceholderMutationScan<'_> {
     /// chain that carries it (a prefix/postfix, an infix operand, a
     /// method-call invocant). A value-path spine, not a subtree search: an
     /// argument mentioning the placeholder does not make the expression it.
+    // ast-walkers: allow -- a spine: follows the operator chain that carries the placeholder
     fn refs_placeholder(&self, e: &Expr) -> bool {
         if self.is_placeholder(e) {
             return true;

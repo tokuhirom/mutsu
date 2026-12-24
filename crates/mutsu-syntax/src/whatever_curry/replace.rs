@@ -66,6 +66,7 @@ impl Replacer<'_> {
 }
 
 impl VisitMut for Replacer<'_> {
+    // ast-walkers: allow -- hands on only the operands that curry; every other node stops (ADR-0033)
     fn visit_expr_mut(&mut self, e: &mut Expr) {
         // `((*))` is a frozen `Whatever` value, not a placeholder: it stays.
         // A single layer of parentheses is transparent, and `is_whatever`

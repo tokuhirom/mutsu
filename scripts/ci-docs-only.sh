@@ -120,8 +120,8 @@ is_doc_path() {
     scripts/gen-internals-manifest.py) return 1 ;;
     # site/e2e.test.mjs renders the bench dashboard with it (#19402).
     scripts/bench-visualize.py) return 1 ;;
-    # `make check-ast-walkers` and `make check-interp-construction` (`make
-    # checks` ratchets) run these. Both sat on the allowlist unnoticed because
+    # `make check-ast-walkers` and `make check-interp-construction` (part
+    # of `make checks`) run these. Both sat on the allowlist unnoticed because
     # the CI checkout this guard ran in did not contain scripts/ at all.
     scripts/check-ast-walkers.py) return 1 ;;
     scripts/check-interp-construction.py) return 1 ;;
@@ -450,7 +450,7 @@ self_test() {
   check false 'the panic ratchet'       scripts/check-panic-surface.py
   check false 'internals site data'     scripts/gen-internals-manifest.py
   check false 'the bench dashboard'     scripts/bench-visualize.py
-  check false 'the AST-walker ratchet'  scripts/check-ast-walkers.py
+  check false 'the AST-walker ban'      scripts/check-ast-walkers.py
   check false 'the interp ratchet'      scripts/check-interp-construction.py
   check false 'the interp-fields ratchet' scripts/interp-field-matrix.py
   check false 'the frame-fixtures ratchet' scripts/check-frame-fixtures.py

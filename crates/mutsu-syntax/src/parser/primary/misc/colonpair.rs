@@ -772,6 +772,7 @@ pub fn wrap_colonpair_sink_source(expr: Expr, source: &str) -> Expr {
     expr
 }
 
+// ast-walkers: allow -- renders a signature item back to source text
 fn render_signature_item(expr: &Expr) -> String {
     match expr {
         Expr::BareWord(name) => name.clone(),

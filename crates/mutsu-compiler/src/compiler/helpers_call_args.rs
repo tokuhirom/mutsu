@@ -30,12 +30,15 @@ impl Compiler {
     /// slot exists, so the identical two-op tail boxes that slot. The cell
     /// outlives the callee frame because it is a GC'd `Gc<crate::value::ContainerCell>`, not a
     /// frame reference.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_return_rw_arg(&mut self, arg: &Expr) {
         if !self.rw_tail_shape_is_container(arg) {
             self.compile_expr(arg);
             return;
         }
-        let source = self.symbolic_container_source(arg);
+        let source = self
+            .symbolic_container_source(arg)
+            .or_else(|| self.assigned_element_source(arg));
         let arg = source.as_ref().unwrap_or(arg);
         if matches!(arg.peel_parens(), Expr::Binary { .. })
             && self.compile_container_choice(arg, Self::compile_return_rw_arg)
@@ -717,6 +720,7 @@ impl Compiler {
 
     /// Check if an expression produces an array value that needs decontainerization
     /// for slurpy flattening at call sites.
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn needs_decont(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) => true,
@@ -738,6 +742,7 @@ impl Compiler {
     /// `f(do { @a })` passes one item, while the marker's first argument is
     /// consumed as the value to install in an element and must retain the
     /// aggregate itself (`%h<k> := do { @a }`).
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
@@ -762,6 +767,7 @@ impl Compiler {
             .is_some_and(Self::bind_target_returns_aggregate_stmt)
     }
 
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate_stmt(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::Expr(expr) => Self::bind_target_returns_aggregate(expr),
@@ -802,9 +808,16 @@ impl Compiler {
     /// block argument genuinely outlives the call frame (it is stored in a
     /// Promise and run later on another thread), so the locals it captures and
     /// mutates must be promoted to shared `ContainerRef` cells (escape analysis).
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
         if let Some(source) = self.symbolic_container_source(arg) {
+            self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
+        if self.bind_target_direct
+            && let Some(source) = self.assigned_element_source(arg)
+        {
             self.compile_call_arg_with_escape(&source, escaping);
             return;
         }
@@ -1444,7 +1457,7 @@ impl Compiler {
         if let Some(callee_name) = callee
             && positional.is_some()
             && !callee_name.starts_with("__mutsu_")
-            && let Some(element) = Self::index_assign_arg_element(arg)
+            && Self::is_assigned_arg(arg, false)
         {
             let name_idx = self.code.add_constant(Value::str(callee_name.to_string()));
             self.compile_gated_assigned_arg(
@@ -1453,7 +1466,9 @@ impl Compiler {
                 positional,
                 0,
                 |s| s.compile_call_arg_with_escape(arg, escaping),
-                |s| s.compile_named_callee_index_arg(callee, positional, &element, escaping),
+                |s, element| {
+                    s.compile_named_callee_index_arg(callee, positional, element, escaping)
+                },
             );
             return;
         }

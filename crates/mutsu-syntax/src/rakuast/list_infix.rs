@@ -423,6 +423,7 @@ pub fn normalize_sequence_waypoints(expr: Expr) -> Expr {
     }
 }
 
+// ast-walkers: allow -- a rewrite along the operand chain of an X/Z metaoperator
 pub fn normalize_chained_zip_meta(expr: Expr) -> Expr {
     match expr {
         Expr::MetaOp {
