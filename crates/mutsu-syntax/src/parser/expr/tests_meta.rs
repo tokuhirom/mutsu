@@ -95,32 +95,26 @@ fn parse_slip_prefix_with_quote_word_list() {
     ));
 }
 
+/// Whether `expr` is the hyper prefix `|<<`.
+fn is_hyper_slip(expr: &Expr) -> bool {
+    matches!(expr, Expr::Ast(node) if matches!(
+        &**node,
+        crate::ast::parsed::ParsedExpr::HyperPrefix(prefix) if prefix.symbol == "|"
+    ))
+}
+
 #[test]
 fn parse_hyper_prefix_slip_left_on_angle_list() {
     let (rest, expr) = expression("|<< <a x y z>").unwrap();
     assert_eq!(rest, "");
-    // The hyper slip is the plain slip, marked for RakuAST.
-    assert!(matches!(
-        expr.peel_spelled(),
-        Expr::Unary {
-            op: TokenKind::Pipe,
-            ..
-        }
-    ));
+    assert!(is_hyper_slip(&expr));
 }
 
 #[test]
 fn parse_hyper_prefix_slip_right_on_angle_list() {
     let (rest, expr) = expression("|>> <a x y z>").unwrap();
     assert_eq!(rest, "");
-    // The hyper slip is the plain slip, marked for RakuAST.
-    assert!(matches!(
-        expr.peel_spelled(),
-        Expr::Unary {
-            op: TokenKind::Pipe,
-            ..
-        }
-    ));
+    assert!(is_hyper_slip(&expr));
 }
 
 #[test]

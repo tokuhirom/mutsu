@@ -485,6 +485,15 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
         ));
     }
     let rest = super::ident::skip_trailing_package_sep(rest);
+    // `$١` is `$1`: a capture number may be written in any script's digits.
+    let name = match name
+        .chars()
+        .map(crate::ucd::numeric::unicode_decimal_digit_ascii)
+        .collect::<Option<String>>()
+    {
+        Some(ascii) if !name.is_empty() => ascii,
+        _ => name,
+    };
     // A positional capture variable (`$0`) is not a long name, so it takes no
     // name colonpairs: `$0:exists` is `$/[0]:exists`, a subscript adverb.
     let (rest, name) = if name.starts_with(|c: char| c.is_ascii_digit()) {
