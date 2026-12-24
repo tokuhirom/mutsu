@@ -54,6 +54,14 @@ impl Compiler {
             && self.emit_inlined_body_placeholder_binds(stmts, ArgSupply::None)
     }
 
+    /// For a bare `{ ... }` in the value position of a body: when it wants an
+    /// argument, emit the error of running it without one and return true.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn tail_block_wants_argument(&mut self, body: &[Stmt]) -> bool {
+        !self.is_construct_body_block(body)
+            && self.emit_inlined_body_placeholder_binds(body, ArgSupply::None)
+    }
+
     fn emit_value_block_placeholder_gate(&mut self, body: &[Stmt]) -> bool {
         // A `do {}` block does not take a signature, so a placeholder variable
         // used directly inside it cannot be captured -> X::Placeholder::Block.
