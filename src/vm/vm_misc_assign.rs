@@ -367,7 +367,7 @@ impl Interpreter {
             .map_or_else(|| name.clone(), str::to_string);
         let store_sym = crate::symbol::Symbol::intern(&store_name);
         self.check_bareword_store(&store_name, store_sym, &name, false)?;
-        self.check_readonly_for_modify(&name)?;
+        self.check_whole_store_readonly(&name, code.const_sym(name_idx))?;
         let rhs = if dot_twigil_rmw {
             None
         } else {
@@ -393,6 +393,18 @@ impl Interpreter {
         {
             self.reify_map_grep_seq(&top)?;
             self.reify_gather_seq(&top)?;
+        }
+        // A name bound to a List, a Range or a Blob is stored into, as
+        // `SetGlobal` decides (`vm_bound_list_store`).
+        if let Some(holder) = self.bound_positional_store_holder(&name, code.const_sym(name_idx)) {
+            let raw_val = self.stack.pop().unwrap_or(Value::NIL);
+            let val = match raw_val.view() {
+                ValueView::VarRef { value, .. } => value.clone(),
+                _ => raw_val,
+            };
+            self.store_into_bound_positional(&holder, &val)?;
+            self.stack.push(holder);
+            return Ok(());
         }
         // ADR-0042 slice 1: read the target hash's own embedded metadata via
         // `element_constraint_for` instead of the scope-blind name-keyed map.
