@@ -75,6 +75,8 @@ impl Interpreter {
         // Parse arguments.
         let mut method_name: Option<String> = None;
         let mut want_roles = false;
+        let mut want_methods = true;
+        let mut want_submethods = true;
         let mut order = WalkOrder::Canonical; // default ordering
         let mut omit_cb: Option<Value> = None;
         let mut include_cb: Option<Value> = None;
@@ -95,6 +97,8 @@ impl Interpreter {
                     "roles" => want_roles = v.truthy(),
                     "omit" => omit_cb = Some(v.clone()),
                     "include" => include_cb = Some(v.clone()),
+                    "methods" => want_methods = v.truthy(),
+                    "submethods" => want_submethods = v.truthy(),
                     _ => {
                         // `:canonical`/`:super`/`:breadth`/`:ascendant`/`:descendant`
                         // /`:preorder`/`:postorder` select the ordering.
@@ -158,9 +162,16 @@ impl Interpreter {
         let mut candidates: Vec<Value> = Vec::new();
         let mut matched: Vec<(WalkKind, String)> = Vec::new();
         for (kind, owner) in &walk_targets {
-            if self
-                .types.lookup_own_walk_method(kind, owner, &receiver_class_name, &method_name)
-                .is_some()
+            let declared = match self.types.lookup_own_walk_method(
+                kind,
+                owner,
+                &receiver_class_name,
+                &method_name,
+            ) {
+                Some(m) => if m.is_submethod { want_submethods } else { want_methods },
+                None => want_methods && self.walks_native_method(kind, owner, &method_name),
+            };
+            if declared
             {
                 // `:include(&cb)` / `:omit(&cb)` filter by calling the callback
                 // with the OWNER type object: keep the candidate only when
@@ -196,6 +207,19 @@ impl Interpreter {
             &method_name,
             &matched,
         )))
+    }
+
+    /// Whether `owner` is a built-in class whose own `method_name` a walk over
+    /// a user class reaches (`Grammar.parse` below a user grammar).
+    // Cost: O(1) expected.
+    fn walks_native_method(&self, kind: &WalkKind, owner: &str, method_name: &str) -> bool {
+        matches!(kind, WalkKind::Class)
+            && !self.types.registry().classes.contains_key(owner)
+            && (builtin_type_has_method(owner, method_name)
+                || crate::builtins::method_introspection::native_method_row_exists(
+                    owner,
+                    method_name,
+                ))
     }
 
     /// WALK over a built-in type that has no user `class_def`. Built-in types
@@ -395,6 +419,19 @@ impl Interpreter {
             let Some(method_def) =
                 self.types.lookup_own_walk_method(&kind, &owner, &receiver_class, &method_name)
             else {
+                // A built-in level's own method (`Grammar.parse`).
+                if self.walks_native_method(&kind, &owner, &method_name) {
+                    let qualified = crate::qualified::qualified_text(&owner, &method_name);
+                    match self.call_method_with_values(
+                        invocant.clone(),
+                        qualified.as_str(),
+                        args.clone(),
+                    ) {
+                        Ok(v) => produced.push(v),
+                        Err(e) if quiet => produced.push(self.fail_error_to_failure_value(&e)),
+                        Err(e) => return Err(e),
+                    }
+                }
                 continue;
             };
             match self.run_resolved_method_compiled_or_treewalk(

@@ -7,12 +7,8 @@ internal `Expr`/`Stmt` AST, so each completed slice should preserve the normal
 
 ## Where work lives
 
-- The `todo:deep` "RakuAST remaining work" issue is the campaign overview and
-  records broad representation gaps.
-- A `todo:ticket` issue contains a self-contained implementation slice that can
-  be completed in one PR.
-- A `todo:deep` issue contains a slice that needs an ADR, parser or
-  internal-AST redesign, or a broader execution campaign.
+- GitHub issues hold the open work, one per finding or slice
+  ([issue-workflow.md](../issue-workflow.md)).
 - `docs/adr/` contains architectural decisions and their current phase/status.
 - `t/rakuast-<slice>.t` is the focused dual-oracle regression test.
 - `news/YYYY-MM/` records completed slices after they merge.

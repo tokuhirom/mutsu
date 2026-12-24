@@ -24,9 +24,8 @@ use crate::token_kind::TokenKind;
 
 use super::adverbs::{
     MatchAdverbs, adverbs_need_value, apply_inline_match_adverbs, build_regex_with_adverbs,
-    parse_compact_match_adverbs, parse_match_adverbs, regex_adverb_error,
-    reject_subst_only_adverbs, reject_trailing_p5_modifiers, starts_with_adverb,
-    validate_regex_pattern_or_perror,
+    parse_compact_match_adverbs, parse_match_adverbs, reject_trailing_p5_modifiers,
+    starts_with_adverb, validate_regex_pattern_or_perror,
 };
 use super::call_args::{
     has_unescaped_statement_boundary, parse_call_arg_list, parse_colon_method_arg,
@@ -228,20 +227,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         }
         let (spec, adverbs) = parse_match_adverbs(rest, "rx")?;
         let pre_ws_len = spec.len();
-        if adverbs.global
-            || adverbs.exhaustive
-            || adverbs.overlap
-            || adverbs.repeat.is_some()
-            || adverbs.nth.is_some()
-            || adverbs.pos
-            || adverbs.continue_
-        {
-            return Err(regex_adverb_error(
-                adverbs.first_match_adverb.as_deref().unwrap_or("g"),
-                Some("rx"),
-                "Match-time adverbs are not allowed on rx// regex literals",
-            ));
-        }
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len;
         // rx allows any non-word character as its delimiter (e.g. `rx|...|`,
@@ -436,7 +421,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -541,7 +525,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -690,7 +673,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -885,8 +867,15 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
         // `m:x(2)(a)`: after a `:` adverb, `(` is a delimiter too (#22962).
         // A compact one (`ms(...)`) is not: that is a call.
-        let had_adverb = spec.len() != after_m.len();
-        let spec = parse_compact_match_adverbs(spec, &mut adverbs);
+        let mut had_adverb = spec.len() != after_m.len();
+        let mut spec = parse_compact_match_adverbs(spec, &mut adverbs);
+        // `ms:g/.../`: the compact form takes adverbs of its own.
+        if !had_adverb && adverbs.sigspace && spec.starts_with(':') {
+            let after = spec;
+            (spec, adverbs) = parse_match_adverbs(after, "m")?;
+            adverbs.sigspace = true;
+            had_adverb = spec.len() != after.len();
+        }
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len || had_adverb;

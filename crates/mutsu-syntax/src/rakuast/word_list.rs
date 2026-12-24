@@ -23,10 +23,15 @@ use crate::symbol::Symbol;
 /// Raku program may declare, and a plain `list(...)` call made every word list
 /// in that compilation unit resolve to the user's routine.
 const WORD_LIST: &str = "__mutsu_word_list";
+/// The words of a `val` quote with more than one part: a list too, but one
+/// word when the parts leave no more (`«$empty x»`).
+const VAL_WORD_LIST: &str = "__mutsu_val_word_list";
 /// An interpolating `words` string, split into plain-string words at run time.
 const WORDS_ATOM: &str = "__mutsu_words_atom";
 /// An interpolating `quotewords` word or `words` string, split into allomorphs.
 const QUOTEWORDS_ATOM: &str = "__mutsu_quotewords_atom";
+/// A quoted word of a `val` quote whose text is known at run time.
+const QUOTEWORDS_VAL: &str = "__mutsu_quotewords_val";
 /// The pair key that marks literal text of a `quotewords` word: it is glued to
 /// the values next to it instead of being split at whitespace.
 const QW_LITERAL: &str = "__mutsu_qw_literal";
@@ -60,7 +65,7 @@ pub fn lower_word_list(items: Vec<WordItem>, val: bool) -> Expr {
         return items.remove(0);
     }
     Expr::Call {
-        name: Symbol::intern(WORD_LIST),
+        name: Symbol::intern(if val { VAL_WORD_LIST } else { WORD_LIST }),
         args: items,
         listop: false,
     }
@@ -121,6 +126,27 @@ fn atom_call(allomorphic: bool, args: Vec<Expr>) -> Expr {
     }
 }
 
+/// A quoted word of a `val` quote (`«"5" 'a b'»`): one word whatever it holds,
+/// and an allomorph when its text is a number.
+// Cost: O(n), n = length of a literal word.
+pub fn quoted_word_val(word: Expr) -> Expr {
+    if let Expr::Literal(literal) = &word
+        && let Some(text) = literal.as_str()
+    {
+        return Expr::Literal(match crate::numeral::parse_numeral(text) {
+            Ok(number) if text.is_empty() || !text.trim().is_empty() => {
+                crate::ast::Literal::allomorph(text, number)
+            }
+            _ => literal.clone(),
+        });
+    }
+    Expr::Call {
+        name: Symbol::intern(QUOTEWORDS_VAL),
+        args: vec![word],
+        listop: false,
+    }
+}
+
 /// The `quotewords` list of `words`, each `(was quoted, its expression)`: a
 /// quoted word is the string itself, an unquoted one an allomorph candidate.
 // Cost: O(w), w = words.
@@ -130,7 +156,7 @@ pub(super) fn lower_quotewords(val: bool, words: Vec<(bool, Expr)>) -> Expr {
             .into_iter()
             .map(|(quoted, expr)| {
                 if quoted {
-                    WordItem::Expr(expr)
+                    WordItem::Expr(if val { quoted_word_val(expr) } else { expr })
                 } else {
                     WordItem::Atom {
                         string: expr,

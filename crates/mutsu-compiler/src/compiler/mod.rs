@@ -6488,10 +6488,13 @@ impl Compiler {
         };
         // A placeholder variable ($^x, @_, ...) directly in the mainline is
         // outside any sub or block -> X::Placeholder::Mainline. Emit the Die
-        // first so it fires before any other statement runs.
+        // first so it fires before any other statement runs. An attribute
+        // (`$!x`) is refused in the program's own unit only: an `END` of a
+        // method and a sub of a role body also compile as a mainline here.
         if self.is_mainline
             && (self.emit_regex_code_block_placeholder_die(stmts)
-                || self.emit_stray_block_placeholder_die(stmts))
+                || self.emit_stray_block_placeholder_die(stmts)
+                || (self.lexical_scope_known && self.emit_mainline_attribute_die(stmts)))
         {
             self.code.compute_needs_env_sync();
             return self.take_compiled();
