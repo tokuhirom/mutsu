@@ -263,7 +263,7 @@ pub(crate) fn push_s_onto_str_array(target: &Value, val: &Value) -> bool {
 /// The native string operand of `push_s` and `bindpos_s`; runtime objects must
 /// already be strings, while the compiler handles literal coercion.
 // Cost: O(1).
-fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
+pub(crate) fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError> {
     if val.is_str_value() {
         return Ok(val.clone());
     }
