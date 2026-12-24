@@ -178,7 +178,9 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
             && self.body_parents.is_empty()
             && self.repr.is_none()
             && !self.is_native
-            && self.export_tags.is_none()
+            // The declaration of a lexical type publishes its export on every
+            // entry, kept or not (`exec_register_class_op`).
+            && (self.export_tags.is_none() || self.is_lexical)
             && self.parent_arg_chunks.is_empty()
             && self.attr_decls.iter().all(|(_, decl)| {
                 !reads_user_lexical(decl.default.as_ref())

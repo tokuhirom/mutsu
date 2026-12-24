@@ -879,17 +879,32 @@ impl Interpreter {
                     return Some(found);
                 }
             }
-        } else if let Some(role_pkg) = self.running_package_candidates()[1]
-            && self.types.registry().roles.contains_key(role_pkg)
-        {
+        } else {
+            let candidates = self.running_package_candidates();
             // A bare name in a ROLE method composed into a GLOBAL class: the
             // role's own enclosing packages (`module M { role R {...}; role
             // Bef {} }`) are its lexical scope, not the composer's.
-            let role_sym = crate::symbol::Symbol::intern(role_pkg);
-            if role_sym != pkg_sym
-                && let Some(found) = self.resolve_type_in_scope_chain(role_sym, name_sym)
+            if let Some(role_pkg) = candidates[1]
+                && self.types.registry().roles.contains_key(role_pkg)
             {
-                return Some(found);
+                let role_sym = crate::symbol::Symbol::intern(role_pkg);
+                if role_sym != pkg_sym
+                    && let Some(found) = self.resolve_type_in_scope_chain(role_sym, name_sym)
+                {
+                    return Some(found);
+                }
+            }
+            // The types of a lexical class (`my class C { class Item { } }`)
+            // are not written with their full names, as the parse does for a
+            // package's: a method names them through the class it is in.
+            for candidate in candidates.into_iter().flatten() {
+                if candidate.contains('\u{0}')
+                    && let candidate_sym = crate::symbol::Symbol::intern(candidate)
+                    && candidate_sym != pkg_sym
+                    && let Some(found) = self.resolve_type_in_scope_chain(candidate_sym, name_sym)
+                {
+                    return Some(found);
+                }
             }
         }
         None

@@ -1239,7 +1239,10 @@ impl Interpreter {
                     .filter(|(k, v)| {
                         !env_snapshot.contains(k)
                             && (crate::runtime::term_names::term_spelling(k.as_str()).is_some()
-                                || matches!(v.view(), ValueView::Package(target)
+                                // A qualified key is a package's own symbol
+                                // (`EXPORTHOW.WHO.<class> = MyHOW`).
+                                || !crate::qualified::is_qualified(**k)
+                                    && matches!(v.view(), ValueView::Package(target)
                                     if target.as_str().contains('\u{0}')
                                         && !(requiring
                                             && crate::ast::core_named_type::is_core_type_name(
