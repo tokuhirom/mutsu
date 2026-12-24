@@ -97,6 +97,7 @@ impl Interpreter {
             }
             "^^" | "xor" => {
                 let mut truthy_val: Option<Value> = None;
+                let mut last = Value::NIL;
                 for arg in args {
                     let val = if let ValueView::Sub(_) = arg.view() {
                         self.call_sub_value(arg.clone(), vec![])?
@@ -108,9 +109,11 @@ impl Interpreter {
                             return Ok(Some(Value::NIL));
                         }
                         truthy_val = Some(val);
+                    } else {
+                        last = val;
                     }
                 }
-                return Ok(Some(truthy_val.unwrap_or(Value::NIL)));
+                return Ok(Some(truthy_val.unwrap_or(last)));
             }
             _ => {}
         }

@@ -957,18 +957,15 @@ impl Compiler {
             Expr::MultiDimIndex {
                 target: index_target,
                 dimensions,
-                is_positional: false,
-            } if dimensions
-                .iter()
-                .all(|dimension| matches!(dimension, Expr::Whatever)) =>
-            {
+                is_positional,
+            } if dimensions.iter().any(is_slice_dimension) => {
                 self.compile_expr(index_target);
                 for dimension in dimensions {
                     self.compile_expr(dimension);
                 }
                 self.code.emit(OpCode::MultiDimIndexBindRef {
                     ndims: dimensions.len() as u32,
-                    is_positional: false,
+                    is_positional: *is_positional,
                 });
             }
             // The parser represents a one-dimensional static slice such as
@@ -1310,7 +1307,7 @@ impl Compiler {
         if args.is_empty()
             && modifier.is_none()
             && matches!(resolved.as_str(), "postfix:<++>" | "postfix:<-->")
-            && matches!(target, Expr::Index { .. })
+            && matches!(target, Expr::Index { .. } | Expr::MultiDimIndex { .. })
         {
             let op = if resolved == "postfix:<++>" {
                 "+="
@@ -1407,5 +1404,22 @@ impl Compiler {
             modifier_idx,
             arg_sources_idx,
         });
+    }
+}
+
+/// Whether a dimension of a multi-dimensional subscript is written as a slice:
+/// `*`, a list or a range.
+// Cost: O(1).
+fn is_slice_dimension(dimension: &Expr) -> bool {
+    match dimension.peel_parens() {
+        Expr::Whatever | Expr::ArrayLiteral(_) | Expr::ArrayVar(_) => true,
+        Expr::Binary { op, .. } => matches!(
+            op,
+            crate::token_kind::TokenKind::DotDot
+                | crate::token_kind::TokenKind::DotDotCaret
+                | crate::token_kind::TokenKind::CaretDotDot
+                | crate::token_kind::TokenKind::CaretDotDotCaret
+        ),
+        _ => false,
     }
 }

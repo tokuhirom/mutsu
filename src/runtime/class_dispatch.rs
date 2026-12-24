@@ -52,6 +52,11 @@ impl Interpreter {
 
     fn format_named_arg_profile(&mut self, key: &str, val: &Value) -> String {
         let type_name = crate::value::types::what_type_name(val);
+        // A Bool is spelled as the flag it is: `:a`, `:!a`.
+        if type_name == "Bool" {
+            let negation = if val.truthy() { "" } else { "!" };
+            return format!(":{negation}{key}");
+        }
         if matches!(
             val.view(),
             ValueView::Instance { .. } | ValueView::Package(_)

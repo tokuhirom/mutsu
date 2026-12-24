@@ -1923,12 +1923,14 @@ impl Interpreter {
                 // A `.map`/`.grep` result is still deferred; the attribute
                 // owns its elements, so pull them now (ADR-0058).
                 self.reify_map_grep_seq(&val)?;
-                        self.attr_initial_value(class_key, &attr_name, sigil, val)?
+                        // What the closure returns is the container, a SetHash included.
+                        crate::runtime::methods_signature::coerce_attr_value_by_sigil(val, sigil)
                     } else if default_is_seed
                         && attr_type_constraint
                             .as_deref()
                             .is_some_and(|tc| {
-                                tc.contains('[') && !tc.contains('(')
+                                crate::runtime::methods_object::native_scalar_default(tc).is_some()
+                                    || tc.contains('[') && !tc.contains('(')
                                     || self.package_type_spelling(tc).is_some()
                             })
                     {
@@ -1974,10 +1976,10 @@ impl Interpreter {
                     // provided value. (The bare type-object default for an
                     // uninitialized coercion attribute coerces to itself.)
                     let val = if sigil == '$'
+                        && !seeds
                         && let Some(tc) = attr_type_constraint.as_ref()
-                        && crate::runtime::types::is_coercion_constraint(tc)
                     {
-                        self.coerce_value_for_constraint(tc, val)
+                        self.attr_converted_value(tc, val)?
                     } else {
                         val
                     };
@@ -2327,11 +2329,15 @@ impl Interpreter {
                     // Plain class element types (`has Int @.nums`) and native
                     // ones (`has int @.x = 1, 2` is an `array[int]`, #21394;
                     // the uninitialized seed is tagged where it is built).
-                    // Coercion and parametric elements keep their pre-existing
+                    // A coercion type converts the elements (#23338).
+                    // Parametric elements keep their pre-existing
                     // construction. A lowercase user `subset` (`has ne @.r`)
                     // is a plain predicate check, like an uppercase class
                     // element.
                     if !crate::runtime::methods_object::is_simple_native_ctor_constraint(&elem_type)
+                        && !crate::runtime::attr_assignment_source::converts_contents(
+                            &elem_type, sigil,
+                        )
                         && !self.types.constraint_is_user_subset(&elem_type)
                         && !crate::runtime::types::is_coercion_constraint(&elem_type)
                         && !(sigil == '@'

@@ -1234,7 +1234,7 @@ impl Interpreter {
                         &how_args,
                     )? {
                         Some((_, def)) => self
-                            .autothread_indices_for_params(&how_args, &[1], &def.param_defs)
+                            .autothread_indices_for_method_params(&how_args, &[1], &def.param_defs)
                             .is_empty(),
                         None => false,
                     }

@@ -494,6 +494,10 @@ fn parse_list_infix_loop_impl<'a>(
                 }
             }
         }
+        // `$a RR~= 2` is an assignment, which the enclosing parser reads.
+        if r.starts_with("RR") && parse_compound_assign_op(r).is_some() {
+            break;
+        }
         // Meta operators: R-, X+, Z~, bare Z, bare X, R[...], etc.
         if let Some((stripped, meta, op_name)) = parse_meta_compound_assign_op(r)
             && meta == "R"

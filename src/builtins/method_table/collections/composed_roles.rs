@@ -121,7 +121,8 @@ pub(crate) fn role_declares(interp: &mut Interpreter, class_name: &str, method: 
         .zip(owner_syms())
         .any(|(owner, &owner_sym)| {
             super::super::owner_row(owner_sym, method, 0).is_some()
-                && interp.class_does_role(class_name, owner)
+                && (interp.class_does_role(class_name, owner)
+                    || super::composed_real::inherits_from_role(interp, class_name, owner))
         })
 }
 

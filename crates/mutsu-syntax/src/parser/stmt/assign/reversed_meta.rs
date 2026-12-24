@@ -15,13 +15,15 @@ pub(super) fn assign_sign_len(rest: &str) -> Option<usize> {
 }
 
 /// `[OP]=` at the start of `input`: the length of the bracketed infix. An
-/// infix looser than assignment takes no assignment metaoperator.
+/// infix looser than assignment takes the assignment metaoperator directly
+/// under `X` / `Z` only (`loose`), and `,` never does.
 // Cost: O(n), n = length of the bracketed infix.
-pub(super) fn bracketed_assign_base(input: &str) -> Option<usize> {
+pub(super) fn bracketed_assign_base(input: &str, loose: bool) -> Option<usize> {
     let end = super::bracket::find_matching_bracket(input)?;
     let inner = input[1..end].trim();
     if inner.is_empty()
-        || crate::parser::expr::precedence_meta_ops::is_looser_than_assignment(inner)
+        || (!loose || inner == ",")
+            && crate::parser::expr::precedence_meta_ops::is_looser_than_assignment(inner)
         || crate::parser::expr::precedence_meta_ops::bracket_infix_at(input).is_none()
     {
         return None;
@@ -47,7 +49,7 @@ pub fn parse_reversed_assign_meta(input: &str) -> Option<(&'static str, String, 
     let base_len = if let Some(len) = assign_sign_len(base) {
         len
     } else if base.starts_with('[') {
-        bracketed_assign_base(base)? + 1
+        bracketed_assign_base(base, false)? + 1
     } else if let Some((rest, _)) = parse_compound_assign_op(base) {
         base.len() - rest.len()
     } else if let Some((rest, _)) = super::parse_set_compound_assign_op(base) {

@@ -215,6 +215,26 @@ fn expand_dot_assign(
                 }),
             ])
         }
+        // `@a[0;1] .= m`, the same for a multi-dimensional subscript.
+        Expr::MultiDimIndex {
+            target: idx_target,
+            dimensions,
+            is_positional,
+        } => {
+            let (mut body, dimensions) = super::compound::hoist_dimensions(dimensions.clone());
+            let assigned_value = method_call_fn(Expr::MultiDimIndex {
+                target: idx_target.clone(),
+                dimensions: dimensions.clone(),
+                is_positional: *is_positional,
+            });
+            body.push(Stmt::Expr(Expr::MultiDimIndexAssign {
+                target: idx_target.clone(),
+                dimensions,
+                value: Box::new(assigned_value),
+                is_positional: *is_positional,
+            }));
+            Expr::desugar_block(body)
+        }
         // ($var = expr).=method => evaluate the assignment, then $var = $var.method
         Expr::AssignExpr { name, .. } => {
             let assign_name = name.clone();

@@ -458,18 +458,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         {
             // The probe's Failure is consumed here, not left to warn on drop.
             numeric.mark_failure_handled();
-            let message = format!("Directive %{base} not applicable for value of type Str");
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert("type".to_string(), Value::str("Str".to_string()));
-            attrs.insert("directive".to_string(), Value::str(base.to_string()));
-            attrs.insert("value".to_string(), arg.clone());
-            attrs.insert("message".to_string(), Value::str(message.clone()));
-            let mut err = RuntimeError::new(message);
-            err.exception = Some(Box::new(Value::make_instance(
-                crate::sym!("X::Str::Sprintf::Directives::BadType"),
-                attrs,
-            )));
-            return Err(err);
+            return Err(directive_bad_type(base, "Str", arg));
         }
         if positional_arg.is_none() {
             arg_index += 1;
@@ -478,9 +467,27 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
     Ok(())
 }
 
+/// The error of a numeric directive (`base`, see [`numeric_directive_base`])
+/// whose argument `value`, of type `type_name`, is no number.
+// Cost: O(l), l = length of the type's name.
+pub(super) fn directive_bad_type(base: char, type_name: &str, value: &Value) -> RuntimeError {
+    let message = format!("Directive %{base} not applicable for value of type {type_name}");
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("type".to_string(), Value::str(type_name.to_string()));
+    attrs.insert("directive".to_string(), Value::str(base.to_string()));
+    attrs.insert("value".to_string(), value.clone());
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Str::Sprintf::Directives::BadType"),
+        attrs,
+    )));
+    err
+}
+
 /// The directive letter Rakudo reports for a numeric sprintf directive that
-/// rejected its `Str` argument, or `None` for a directive taking any value.
-fn numeric_directive_base(spec: char) -> Option<char> {
+/// rejected its argument, or `None` for a directive taking any value.
+pub(super) fn numeric_directive_base(spec: char) -> Option<char> {
     match spec {
         'd' | 'i' => Some('d'),
         'u' => Some('u'),

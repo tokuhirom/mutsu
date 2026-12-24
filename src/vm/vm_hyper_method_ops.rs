@@ -533,7 +533,12 @@ impl Interpreter {
         target_name_idx: Option<u32>,
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
-        let method_raw = name.raw;
+        // The compiler asks for the elements' containers where the results are
+        // written (`@a»[0]»++`, `list_item_cells.rs`).
+        let (method_raw, wants_cells) = match name.raw.strip_prefix("__mutsu_cells:") {
+            Some(subscript) => (subscript, true),
+            None => (name.raw, false),
+        };
         let quoted = name.quoted;
         let target_var: Option<String> = target_name_idx
             .map(|idx| crate::vm::vm_value_helpers::const_str(code, idx).to_string());
@@ -701,7 +706,7 @@ impl Interpreter {
         // One spelling for the whole target: rewrite and intern it once, not
         // per element (#8998).
         let method = crate::vm::vm_call_helpers::rewrite_method_name(method_raw, modifier);
-        let method_sym = if method == method_raw {
+        let method_sym = if method == name.raw {
             name.sym
         } else {
             Symbol::intern(&method)
@@ -710,6 +715,18 @@ impl Interpreter {
         let steps_container = matches!(method.as_str(), "postfix:<++>" | "postfix:<-->");
         let bare_elements = steps_container && hash_keys.is_none() && holds_bare_elements(&target);
         for (idx, item) in items.iter_mut().enumerate() {
+            // A missing element (`@a»[2]»++`): the step creates it.
+            if steps_container && item.is_hash_entry_ref_value() {
+                let old = Self::normalize_incdec_source(item.hash_entry_read());
+                let new = if method == "postfix:<++>" {
+                    self.increment_value_smart(&old)?
+                } else {
+                    self.decrement_value_smart(&old)?
+                };
+                item.hash_entry_write(new);
+                results.push(old);
+                continue;
+            }
             // ADR-0058: an element that is itself a `.map` / `.grep` Seq
             // (`(<a b>, <c>).map({ $_.grep(...) })».join`) has not run its
             // callback; the method sees (and the recursion below walks) the
@@ -984,7 +1001,16 @@ impl Interpreter {
                     let is_positional = method == "postcircumfix:<[ ]>";
                     self.stack.push(item.clone());
                     self.stack.push(item_args[0].clone());
-                    self.exec_index_op_with_positional(is_positional)?;
+                    // Over a hash, the results are the values of a new hash.
+                    if wants_cells && hash_keys.is_none() {
+                        self.exec_index_autovivify_lazy_op_raw_list_elem(
+                            true,
+                            is_positional,
+                            true,
+                        )?;
+                    } else {
+                        self.exec_index_op_with_positional(is_positional)?;
+                    }
                     results.push(self.stack.pop().unwrap_or(Value::NIL));
                     // AT-POS/AT-KEY are nodal: the hyper result is a List even
                     // over an Array target (see `result_kind` below).

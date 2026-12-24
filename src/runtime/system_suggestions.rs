@@ -175,13 +175,22 @@ impl crate::runtime::type_state::TypeState {
     /// X::Undeclared::Symbols `.type_suggestion`.
     // Cost: O(min(t + b, 1000) * l * m), t = registered classes.
     pub(crate) fn suggest_type_names(&self, name: &str) -> Vec<String> {
+        self.suggest_type_names_including(name, &[])
+    }
+
+    /// [`suggest_type_names`](Self::suggest_type_names) plus the types of the
+    /// unit being compiled, which the registry does not hold yet.
+    // Cost: as `suggest_type_names`, plus e = `extra`.
+    pub(crate) fn suggest_type_names_including(&self, name: &str, extra: &[String]) -> Vec<String> {
         let mut suggestions: Vec<String> = TYPENAME_NEWBIES
             .iter()
             .find(|(typo, _)| *typo == name)
             .map(|(_, alternates)| alternates.iter().map(|s| s.to_string()).collect())
             .unwrap_or_default();
         let mut registered: Vec<String> = self.registry().classes.keys().cloned().collect();
+        registered.extend(extra.iter().cloned());
         registered.sort();
+        registered.dedup();
         let candidates = registered
             .iter()
             .map(String::as_str)

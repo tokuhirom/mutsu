@@ -184,6 +184,13 @@ impl Interpreter {
                     if lit.is_nil() || !lit.is_inert_scalar_store_payload() {
                         return None;
                     }
+                    let lit = match plan.attr_constraints[i]
+                        .as_deref()
+                        .and_then(|tc| self.types.native_store_value(tc, &lit))
+                    {
+                        Some(stored) => stored.ok()?,
+                        None => lit,
+                    };
                     let val = crate::runtime::methods_signature::coerce_attr_value_by_sigil(lit, '$');
                     template.insert(sym, Self::itemize_attr_store_value('$', val));
                 }
