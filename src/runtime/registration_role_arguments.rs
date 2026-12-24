@@ -100,7 +100,7 @@ impl Interpreter {
         let mut values = Vec::new();
         for arg in super::registration_class::parse_role_type_args(&parent[start + 1..parent.len() - 1]) {
             let trimmed = arg.trim();
-            let bare = trimmed.strip_prefix("::").unwrap_or(trimmed);
+            let bare = trimmed.trim_start_matches("::");
             if own_params.iter().any(|param| param == bare) {
                 values.push(forwarded_param(bare));
             } else {
