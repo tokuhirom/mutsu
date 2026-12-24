@@ -869,8 +869,6 @@ impl Interpreter {
             // decontainerized value with nothing left to write through.
             // A native/accessor object assigns through its own candidate
             // (`D::y`), not the invocant's override (#10344).
-            // TODO: compile to bytecode -- like `$d.$m() = 5`, this is
-            // reached through the `__mutsu_assign_callable_lvalue` builtin.
             ValueView::Instance {
                 class_name,
                 attributes,

@@ -720,7 +720,7 @@ mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
 mod vm_attr_owner;
-mod vm_capture_element_store;
+pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
 pub(crate) mod vm_slip_element_store;
 mod vm_store_place;
@@ -761,6 +761,7 @@ mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
+mod vm_itemized_args;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
@@ -928,11 +929,13 @@ pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_decl_hash_key_type;
+mod vm_item_arg_container;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;
 mod vm_var_type_user_site;
 mod vm_whatever_code_call;
+mod vm_whatever_slice;
 
 fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
     crate::runtime::compare_values(left, right).cmp(&0)

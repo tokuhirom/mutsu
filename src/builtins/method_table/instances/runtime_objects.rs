@@ -8,6 +8,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
+use crate::builtins::methods_0arg::raku_repr::raku_value;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
@@ -81,12 +82,20 @@ pub(super) static ROWS: &[MethodRow] = &[
     },
     // A declarator block *is* its documentation text: Rakudo's `gist` is the
     // `#|` leading and `#=` trailing comments, newline-joined, as its `Str`
-    // (`say &foo.WHY` prints the doc). `.raku` keeps the instance form.
+    // (`say &foo.WHY` prints the doc).
     MethodRow {
         owner: "Pod::Block::Declarator",
         name: "gist",
         arity: 0,
         handler: Handler::Narrow(|target, _| Some(Ok(Value::str(target.to_string_value())))),
+        flags: RowFlags::NONE,
+        named: &[],
+    },
+    MethodRow {
+        owner: "Pod::Block::Declarator",
+        name: "raku",
+        arity: 0,
+        handler: Handler::Interp(|interp, target, _, _| declarator_raku(interp, target)),
         flags: RowFlags::NONE,
         named: &[],
     },
@@ -101,6 +110,35 @@ pub(super) static ROWS: &[MethodRow] = &[
         named: &[],
     },
 ];
+
+/// `Pod::Block::Declarator.raku`. Rakudo keeps the comments in private lists,
+/// which this shows: `.leading` and `.trailing` answer their joined text, and
+/// `.contents` is computed from them.
+// Cost: O(w + n), w = rendering the declaration, n = chars of the comments.
+fn declarator_raku(interp: &mut Interpreter, target: &Value) -> Answer {
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    let read = |name: &str| attributes.as_map().get(name).cloned();
+    let quoted = |name: &str| match read(name).as_ref().map(Value::view) {
+        Some(ValueView::Str(text)) => Some(raku_value(&Value::str(text.to_string()))),
+        _ => None,
+    };
+    let declared = read("WHEREFORE").unwrap_or_else(|| Value::package(crate::sym!("Any")));
+    let declared = match interp.call_method_with_values(declared, "raku", Vec::new()) {
+        Ok(text) => text.to_string_value(),
+        Err(error) => return Some(Err(error)),
+    };
+    let leading = quoted("leading").unwrap_or_default();
+    let trailing = quoted("trailing").map_or_else(String::new, |text| format!("[{text}],"));
+    let config = read("config")
+        .filter(|config| matches!(config.view(), ValueView::Hash(..)))
+        .map_or_else(|| "{}".to_string(), |config| raku_value(&config));
+    Some(Ok(Value::str(format!(
+        "Pod::Block::Declarator.new(WHEREFORE => {declared}, leading => [{leading}], \
+         trailing => [{trailing}], config => {config}, contents => [])"
+    ))))
+}
 
 // Cost: O(w), w = wrappers in the chain.
 fn restore(interp: &mut Interpreter, target: &Value) -> Answer {
@@ -184,7 +222,7 @@ fn add_declarator_text(target: &Value, key: &str, addition: &Value) -> Answer {
             (None, None) => String::new(),
         }
     };
-    attributes.insert("contents", Value::str(contents));
+    attributes.insert("contents", Value::real_array(vec![Value::str(contents)]));
     // Rakudo hands back the raw `@!leading` / `@!trailing` array. mutsu stores
     // the joined text (the shape `.leading` itself reports), so the
     // accumulated string is returned; every documented idiom uses the call in

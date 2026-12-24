@@ -154,6 +154,7 @@ pub fn fat_arrow_curries(left: &Expr, right: &Expr) -> bool {
     operand_curries(left) || operand_curries(right)
 }
 
+// ast-walkers: allow -- visits only the operands that curry; that list is the semantics
 pub fn contains_xx_with_bare_whatever(expr: &Expr) -> bool {
     match expr.peel_parens() {
         Expr::Binary {
@@ -235,6 +236,7 @@ fn is_grouped_bare_whatever(expr: &Expr) -> bool {
         )
 }
 
+// ast-walkers: allow -- visits only the operands that curry; that list is the semantics
 pub fn contains_whatever(expr: &Expr) -> bool {
     match expr {
         // A frozen `((*))` is a plain value; nothing above it primes.

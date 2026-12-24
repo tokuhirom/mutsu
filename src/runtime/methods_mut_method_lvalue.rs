@@ -1774,11 +1774,12 @@ impl Interpreter {
         if let Some(assigned) = self.assign_lvalue_container(&method_result, value.clone()) {
             return assigned;
         }
-
-        Err(RuntimeError::new(format!(
-            "X::Assignment::RO: rw method '{}' does not expose an assignable attribute",
-            method
-        )))
+        // `method h is rw { %outer }`: the Array or Hash is the container.
+        if let Some(stored) = self.store_into_aggregate_lvalue(&method_result, value)? {
+            return Ok(stored);
+        }
+        // Any other answer has no container: the assignment names that value.
+        Err(self.assignment_ro_error_for(method_result))
     }
 
 

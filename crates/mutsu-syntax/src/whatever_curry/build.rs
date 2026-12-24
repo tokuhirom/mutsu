@@ -72,6 +72,7 @@ fn make_wc_param_for(name: String, body: &[Stmt]) -> ParamDef {
 /// `Expr::WhateverCurry`, and the compiler calls this from its
 /// `Expr::WhateverCurry` arm at compile time. The result is exactly what the
 /// parser used to build on the spot, so emitted bytecode is unchanged.
+// ast-walkers: allow -- a lowering: builds the closure of a curried expression
 pub fn build_closure(expr: &Expr) -> Expr {
     if let Expr::CallOn { target, args } = expr
         && should_wrap_whatevercode(target)
@@ -180,6 +181,7 @@ pub fn build_closure(expr: &Expr) -> Expr {
 /// at an enclosing scope, so using that broader predicate here would mistake
 /// ordinary compositions such as `(^*).roll` for HyperWhatever and give them
 /// slurpy/map semantics.
+// ast-walkers: allow -- visits only the operands that curry; that list is the semantics
 fn contains_hyperwhatever(expr: &Expr) -> bool {
     match expr {
         // `((**))` is a frozen value, not a placeholder; plain parentheses are
@@ -217,6 +219,7 @@ fn contains_hyperwhatever(expr: &Expr) -> bool {
 }
 
 /// Count the number of distinct Whatever (`*`) placeholders in an expression.
+// ast-walkers: allow -- visits only the operands that curry; that list is the semantics
 pub fn count_whatever(expr: &Expr) -> usize {
     match expr {
         // `((*))` is a frozen `Whatever` value and primes nothing; a single

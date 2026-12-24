@@ -2156,6 +2156,13 @@ pub enum OpCode {
     /// [`OpCode::Itemize`] for a `$.attr` call argument: the accessor's own
     /// container, handed out when the parameter binds one, stays as it is.
     ItemizeArg,
+    /// After the `.item` call of an argument (`f($(5))`, `f($x.item)`): when
+    /// the parameter it goes to binds a container (the verdict of the
+    /// [`Self::MarkRwArgRefContext`] in front of the call), replace the item
+    /// on the stack by its container. That is the variable's, named by the
+    /// constant and the local slot (`u32::MAX` for a free name) of the
+    /// payload, or a fresh one for a value.
+    ItemArgContainer(Option<(u32, u32)>),
     /// De-itemize a `for … -> @a` chunk element while preserving the source
     /// array's element type (see `Expr::DeitemizeForBind`). Falls back to plain
     /// list flattening for non-array values.
@@ -2689,8 +2696,6 @@ pub enum OpCode {
         /// syntactic shape, not on whether the RHS happens to read the topic.
         rhs_is_bare_topic: bool,
     },
-    /// Scalarize a multi-match regex result: Nil -> 0, Positional -> elems, Match -> 1.
-    ScalarizeRegexMatchResult,
 
     // -- Divisibility --
     /// Infix `%%` (is divisible by). Stack: `[left, right] → [result]` (right on top).
@@ -4473,6 +4478,11 @@ pub enum OpCode {
     /// [rhs']`. `slot` is the name's local slot (`u32::MAX` when it is not a
     /// local of this code and lives in `env`).
     SigillessAggregateStore { name_idx: u32, slot: u32 },
+    /// `$t OP= v` where some `:=` of the unit names `$t`: when `$t` (local
+    /// `slot`, or a free name when that is `u32::MAX`) is bound to a mutable
+    /// `Array`/`Hash` itself, replace `v` with it after storing `v` into it,
+    /// and push True. Otherwise push False.
+    BoundAggregateStore { name_idx: u32, slot: u32 },
     /// The store half of `call() OP= v` (`ast::call_result`): pop the value
     /// and store it into the container the local `slot` was bound to, which is
     /// what the call returned. A value that is no container is refused, naming
@@ -6676,14 +6686,7 @@ fn implicit_legacy_param(name: &str) -> ParamDef {
 }
 
 fn is_stub_routine_body(body: &[Stmt]) -> bool {
-    let mut semantic = body.iter().filter(|stmt| !stmt.is_marker());
-    matches!(
-        (semantic.next(), semantic.next()),
-        (
-            Some(Stmt::Expr(Expr::Call { name, .. })),
-            None
-        ) if crate::ast::stub::is_marker(name.as_str())
-    )
+    crate::ast::stub::is_stub_body(body)
 }
 
 /// Recursively surface `has`-attribute names nested inside a `sub`/`method`
@@ -13298,6 +13301,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
             // Element delete / increment mutate the named container in place
@@ -13427,6 +13431,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
                 if matches!(self.constants.get(*idx as usize).map(Value::view), Some(ValueView::Str(name)) if !name.starts_with(['@', '%', '&'])) =>
@@ -13458,6 +13463,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx, .. }
             | OpCode::IndexAssignExprNested { name_idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx, .. }
             | OpCode::IndexElemAutoviv { name_idx, .. } => Some(*name_idx),
             // Element increment/decrement (`@a[$i]++`, `%h{$k}--`) and element

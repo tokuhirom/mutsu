@@ -41,7 +41,9 @@ fn unicode_general_rat_value(c: char) -> Option<(i64, i64)> {
 }
 
 /// The value of a string that is one vulgar fraction (`½`, `↉`): the only
-/// numerals besides decimal digits that a string is a number by.
+/// numerals besides decimal digits that a string is a number by. Another
+/// character with a fraction for its value (U+0F2A, TIBETAN DIGIT HALF ONE)
+/// is none.
 // Cost: O(log n), n = numeric characters known.
 pub fn vulgar_fraction_word(word: &str) -> Option<(i64, i64)> {
     let mut chars = word.chars();
@@ -52,7 +54,9 @@ pub fn vulgar_fraction_word(word: &str) -> Option<(i64, i64)> {
     if c == '↉' {
         return Some((0, 3));
     }
-    unicode_rat_value(c).filter(|&(n, _)| n > 0)
+    matches!(c, '¼'..='¾' | '⅐'..='⅞')
+        .then(|| unicode_rat_value(c))
+        .flatten()
 }
 
 /// Return the integer value for a Unicode numeric character (superscripts, subscripts, etc.).

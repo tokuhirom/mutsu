@@ -62,6 +62,7 @@ impl Interpreter {
             | OpCode::GetGivenPointyTopic
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
+            | OpCode::ItemArgContainer(..)
             | OpCode::Itemize
             | OpCode::ItemizeArg
             | OpCode::ItemizeVar { .. }
@@ -156,7 +157,6 @@ impl Interpreter {
             | OpCode::MakePair
             | OpCode::MakeRoleInit
             | OpCode::NotDivisibleBy
-            | OpCode::ScalarizeRegexMatchResult
             | OpCode::SmartMatchExpr { .. }
             | OpCode::Spaceship
             | OpCode::StrCmpLocals { .. }
@@ -441,6 +441,7 @@ impl Interpreter {
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
+            | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
