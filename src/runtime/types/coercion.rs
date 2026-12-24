@@ -166,7 +166,9 @@ fn coercion_method_name(target: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(target);
     }
     let shown = crate::value::user_facing_type_name(target).into_owned();
-    std::borrow::Cow::Owned(crate::qualified::last_segment(Symbol::intern(&shown)).resolve())
+    std::borrow::Cow::Owned(
+        crate::qualified::last_segment(Symbol::intern(&shown)).resolve(),
+    )
 }
 
 impl Interpreter {
@@ -186,8 +188,7 @@ impl Interpreter {
             return Some(full);
         }
         let method = coercion_method_name(target);
-        self.types
-            .class_has_user_method(class, &method)
+        self.types.class_has_user_method(class, &method)
             .then(|| method.into_owned())
     }
 
@@ -309,8 +310,7 @@ impl Interpreter {
         // `Instance` presents -- e.g. re-coercing a `CM` for a further
         // `Int(CM)` constraint.
         if let ValueView::Instance { .. } = value.view()
-            && let Some(inner) =
-                crate::runtime::types::native_backed_class::native_backing_value(&value)
+            && let Some(inner) = crate::runtime::types::native_backed_class::native_backing_value(&value)
             && let Ok(coerced) = self.try_coerce_value_with_method(target, inner)
             && self.matches_coercion_target(base_target, &coerced)
         {
@@ -328,8 +328,7 @@ impl Interpreter {
             ..
         } = value.view()
             && self
-                .types
-                .class_mro(class_name.as_str())
+                .types.class_mro(class_name.as_str())
                 .iter()
                 .any(|c| *c == crate::sym!("Str"))
             && let Some(inner) = attributes.as_map().get(crate::sym!("value")).cloned()
@@ -343,7 +342,8 @@ impl Interpreter {
         let variants = enum_key
             .as_deref()
             .and_then(|key| self.types.registry().enum_types.get(key).cloned());
-        if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants) {
+        if let (Some(key), Some(variants)) = (enum_key.as_deref(), variants)
+        {
             // The value may still sit in its element's container (`sub f(Map
             // (E(Str) :$e))` given a slurpy `%a`, #23380).
             let value = value.deref_container().into_descalarized();
@@ -382,8 +382,7 @@ impl Interpreter {
             // "xx": "Invalid Date string"); only a missing method goes on.
             // A qualified target (`IO::Path`) names no method of that name.
             Err(err)
-                if !crate::qualified::is_qualified_str(&method)
-                    && !coercion_method_absent(&err, &method) =>
+                if !crate::qualified::is_qualified_str(&method) && !coercion_method_absent(&err, &method) =>
             {
                 return Err(err);
             }
@@ -402,9 +401,7 @@ impl Interpreter {
         // never reaches them. `Blob() :$key!`-style coercion of a list of
         // integers (e.g. Crypt::RC4's `submethod TWEAK(Blob() :$key!)`)
         // needs the same construction `.new(@list)` already uses.
-        if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(
-            base_target,
-        ) {
+        if crate::runtime::methods_object_native_ctors_buf_num::is_native_buf_constructible(base_target) {
             let coerced = self.build_native_buf_value(
                 Symbol::intern(base_target),
                 std::slice::from_ref(&value),
@@ -423,12 +420,7 @@ impl Interpreter {
         // falls straight through to `X::Coerce::Impossible`
         // (`roast/S12-coercion/parameterized.t`).
         let remapped_base_target = self.coercion_target_storage(base_target);
-        if self
-            .types
-            .registry()
-            .classes
-            .contains_key(&remapped_base_target)
-        {
+        if self.types.registry().classes.contains_key(&remapped_base_target) {
             // Wrap Pair values in a Scalar container so they are passed as
             // positional arguments to COERCE/new rather than being flattened
             // into named arguments by the method dispatch logic.
@@ -513,9 +505,7 @@ impl Interpreter {
         // `proto method COERCE` and one `multi` per source type): Rakudo calls
         // it on the role's pun, and the result has to do the role.
         if self.types.has_role(&remapped_base_target)
-            && self
-                .types
-                .role_or_parent_has_method(&remapped_base_target, "COERCE")
+            && self.types.role_or_parent_has_method(&remapped_base_target, "COERCE")
         {
             let coerced = match self.call_method_with_values(
                 Value::package(Symbol::intern(&remapped_base_target)),
@@ -526,7 +516,13 @@ impl Interpreter {
                 Err(err) if !coerce_method_absent(&err) => return Err(err),
                 Err(_) => return Err(coerce_impossible_error(target, &value)),
             };
-            return self.checked_coercion(&remapped_base_target, target, &value, "COERCE", coerced);
+            return self.checked_coercion(
+                &remapped_base_target,
+                target,
+                &value,
+                "COERCE",
+                coerced,
+            );
         }
         if let Some(coerced) = self.coerce_into_builtin_inheriting_role(base_target, &value) {
             return coerced;
@@ -580,8 +576,7 @@ impl Interpreter {
             return None;
         }
         let parents: Vec<String> = self
-            .types
-            .registry()
+            .types.registry()
             .role_parents_of(role_name)
             .into_iter()
             .map(|parent| crate::runtime::class::role_base_name(&parent).to_string())
@@ -656,8 +651,7 @@ impl Interpreter {
             // stays, any other goes through the refinee's own coercion
             // (`N.COERCE`), and a result outside the subset is impossible.
             let subset_base = self
-                .types
-                .registry()
+                .types.registry()
                 .subsets
                 .get(&*resolved_target)
                 .map(|subset| subset.base.clone());
@@ -667,15 +661,11 @@ impl Interpreter {
                 if self.matches_coercion_target(&resolved_target, &intermediate) {
                     return Ok(intermediate);
                 }
-                let coerced = self
-                    .try_coerce_value_for_constraint(&format!("{base}()"), intermediate.clone())?;
-                return self.checked_coercion(
-                    &resolved_target,
-                    target,
-                    &intermediate,
-                    &base,
-                    coerced,
-                );
+                let coerced = self.try_coerce_value_for_constraint(
+                    &format!("{base}()"),
+                    intermediate.clone(),
+                )?;
+                return self.checked_coercion(&resolved_target, target, &intermediate, &base, coerced);
             }
             // Rakudo runs a user target's `COERCE`/`new` with `$*COERCION-TYPE`
             // bound to the coercion type itself (`C1(Any)`, not `C1`) — roast
@@ -684,12 +674,7 @@ impl Interpreter {
             // skip the binding (it would cost two interns per Test assertion).
             // A `my class` registers under a mangled name, hence the remap.
             let class_key = self.coercion_target_storage(&resolved_target);
-            if !self
-                .types
-                .registry()
-                .classes
-                .contains_key(class_key.as_str())
-            {
+            if !self.types.registry().classes.contains_key(class_key.as_str()) {
                 return self.try_coerce_value_with_method(&resolved_target, intermediate);
             }
             let key = coercion_type_key();
@@ -731,12 +716,7 @@ impl Interpreter {
         if resolved_constraint != constraint {
             return self.try_coerce_value_for_constraint(&resolved_constraint, value);
         }
-        let subset = self
-            .types
-            .registry()
-            .subsets
-            .get(&*resolved_constraint)
-            .cloned();
+        let subset = self.types.registry().subsets.get(&*resolved_constraint).cloned();
         if let Some(subset) = subset
             && subset.base != *resolved_constraint
         {

@@ -1,8 +1,20 @@
+use crate::value::LiteralValueExt;
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::LiteralValueExt;
 
 impl Interpreter {
+
+
+
+
+
+
+
+
+
+
+
+
     fn inherited_matching_method_count(
         &mut self,
         class_name: &str,
@@ -92,8 +104,7 @@ impl Interpreter {
         if required.is_multi && !stub_is_nullary(required) {
             return false;
         }
-        self.types
-            .collect_class_attributes(class_name)
+        self.types.collect_class_attributes(class_name)
             .iter()
             .any(|a| a.is_public && a.name == method_name)
     }
@@ -106,11 +117,7 @@ impl Interpreter {
     // Cost: O(c + a), c = candidates of the method, a = roles composed by the
     // proto's role; O(1) without a proto.
     fn drop_only_methods_under_proto(&mut self, class_name: &str, method_name: &str) {
-        let Some(proto) = self
-            .types
-            .registry()
-            .method_entry_proto(class_name, method_name)
-        else {
+        let Some(proto) = self.types.registry().method_entry_proto(class_name, method_name) else {
             return;
         };
         let declarer = proto.package.as_str();
@@ -139,8 +146,7 @@ impl Interpreter {
         // store now, so this function reads/writes it directly instead of an
         // in-flight `ClassDef` parameter.
         let method_names: Vec<String> = self
-            .types
-            .registry()
+            .types.registry()
             .owner_method_names(class_name)
             .iter()
             .map(Symbol::resolve)
@@ -148,8 +154,7 @@ impl Interpreter {
         for method_name in method_names {
             self.drop_only_methods_under_proto(class_name, &method_name);
             let Some(all_defs) = self
-                .types
-                .registry()
+                .types.registry()
                 .user_method_overloads(class_name, &method_name)
             else {
                 continue;
@@ -302,8 +307,7 @@ impl Interpreter {
                             // X::Comp-flavored compile error naming every role
                             // that requires the method.
                             let mut role_names: Vec<String> = self
-                                .types
-                                .registry()
+                                .types.registry()
                                 .user_method_overloads(class_name, &method_name)
                                 .map(|defs| {
                                     defs.iter()
@@ -408,15 +412,11 @@ impl Interpreter {
                 if stubs.is_empty() {
                     continue; // nothing changed, skip update
                 }
-                self.types
-                    .registry_mut()
+                self.types.registry_mut()
                     .remove_user_methods(owner, Symbol::intern(&method_name));
             } else {
-                self.types.registry_mut().set_user_methods(
-                    owner,
-                    Symbol::intern(&method_name),
-                    concrete,
-                );
+                self.types.registry_mut()
+                    .set_user_methods(owner, Symbol::intern(&method_name), concrete);
             }
         }
         Ok(())
@@ -620,23 +620,14 @@ impl Interpreter {
         // and then fails to resolve. It is skipped entirely — no key built, no
         // allocation — for the overwhelmingly common case of a program that
         // spliced no prelude at all.
-        let gate = !self
-            .module
-            .world
-            .prelude_registered_functions
-            .read()
-            .is_empty()
+        let gate = !self.module.world.prelude_registered_functions.read().is_empty()
             || !self
                 .module
-                .world
-                .module_visibility
-                .read()
+                .world.module_visibility.read()
                 .module_routine_providers
                 .is_empty();
         self.bare_name_packages_syms().iter().any(|pkg| {
-            self.types
-                .routines()
-                .has_declared_function(pkg.as_str(), name)
+            self.types.routines().has_declared_function(pkg.as_str(), name)
                 && (!gate || {
                     let key = dispatch_key::qualified_intern(pkg.as_str(), name);
                     self.prelude_visible_here(key) && self.module_routine_visible_here(key)
@@ -671,8 +662,7 @@ impl Interpreter {
                 let keys = self.fn_keys_for_base(name);
                 let packages = self.bare_name_packages_syms();
                 let found = self
-                    .types
-                    .routines()
+                    .types.routines()
                     .has_multi_function(Some(&keys), &packages, name);
                 self.caches.multi_fn_cache.insert(generation, key, found);
                 base_keys = Some(keys);
@@ -700,9 +690,7 @@ impl Interpreter {
         // interned has no keys.
         let base_keys = self.peek_fn_keys_for_base(name);
         let base_keys = base_keys.as_deref();
-        self.types
-            .routines()
-            .has_multi_function(base_keys, &packages, name)
+        self.types.routines().has_multi_function(base_keys, &packages, name)
             && (!self.module.operator_has_import_scope(name)
                 || self.any_visible_candidate_of(base_keys, &packages, name))
     }
@@ -722,10 +710,7 @@ impl Interpreter {
         if !has_fn && !has_multi {
             return Ok(false);
         }
-        let def = self
-            .resolve_function_with_types_at(name, args, site)
-            .ok()
-            .flatten();
+        let def = self.resolve_function_with_types_at(name, args, site).ok().flatten();
         let Some(def) = def else {
             return Ok(false);
         };
@@ -785,6 +770,7 @@ impl Interpreter {
             .flatten()
             .is_some()
     }
+
 }
 
 pub(super) fn validate_callable_param_return_redeclaration(
@@ -928,7 +914,8 @@ pub(super) fn method_signatures_match(required: &MethodDef, candidate: &MethodDe
     if candidate.delegation.is_some() {
         return required.is_private == candidate.is_private;
     }
-    if method_positional_signature(required) != method_positional_signature(candidate)
+    if method_positional_signature(required)
+        != method_positional_signature(candidate)
         || required.is_private != candidate.is_private
     {
         return false;
@@ -1019,7 +1006,8 @@ fn method_signatures_match_with_invocant(required: &MethodDef, candidate: &Metho
     method_signatures_match(required, candidate)
         && (!required.is_multi
             || !candidate.is_multi
-            || invocant_type_constraint(required) == invocant_type_constraint(candidate))
+            || invocant_type_constraint(required)
+                == invocant_type_constraint(candidate))
 }
 
 /// The definedness smiley on a method's invocant (`::?ROLE:U:` -> `U`),
@@ -1059,9 +1047,9 @@ pub(super) fn method_signatures_match_with_invocant_definedness(
 /// accessor can satisfy it. An explicit invocant (`method r(::?ROLE:D:)`)
 /// is not a positional argument (#9727).
 fn stub_is_nullary(def: &MethodDef) -> bool {
-    def.param_defs
-        .iter()
-        .all(|pd| pd.named || pd.slurpy || pd.is_invocant)
+    def.param_defs.iter().all(|pd| {
+        pd.named || pd.slurpy || pd.is_invocant
+    })
 }
 
 /// A routine whose signature already pins the return value (`--> Nil`,
