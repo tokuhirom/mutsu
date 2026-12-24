@@ -140,24 +140,27 @@ impl Interpreter {
         if decomposed && list.len() > 1 {
             list = list.into_iter().map(Value::deitemize_element).collect();
         }
-        // Reduction is list-contextual; when the operand itself is a single list-like
-        // value, flatten that one value into reduction elements.
-        if list.len() == 1 {
-            let only = list.remove(0);
-            list = match only.view() {
-                ValueView::Array(items, kind) if !kind.is_itemized() => {
-                    items.iter().cloned().collect()
+        // One element left is one value, a list included: the single-argument
+        // rule already read the operand's elements above, and it applies once
+        // (`[+] ((1, 2),)` is 2, #23470). An operator that takes a list itself
+        // reads that one value's elements: `[max] ((1, 5),)` is 5.
+        if !scan
+            && let [only] = list.as_slice()
+            && op_callable.is_none()
+            && operator_reads_one_list(base_op)
+        {
+            let items = match only.view() {
+                ValueView::Array(_, kind) if !kind.is_itemized() => {
+                    Some(runtime::value_to_list(only))
                 }
-                ValueView::Seq(items) => items.iter().cloned().collect(),
-                ValueView::LazyList(ll) => {
-                    if let Ok(items) = self.force_lazy_list_vm(&ll) {
-                        items
-                    } else {
-                        vec![only.clone()]
-                    }
-                }
-                _ => vec![only],
+                ValueView::Seq(_) => Some(runtime::value_to_list(only)),
+                ValueView::LazyList(ll) => Some(self.force_lazy_list_vm(&ll)?),
+                _ if only.is_range() && !input_is_lazy => Some(runtime::value_to_list(only)),
+                _ => None,
             };
+            if let Some(items) = items {
+                list = items;
+            }
         }
         // The `R` (reverse) metaop on a reduction reverses the entire fold:
         // `[R op] @list` == `[op] @list.reverse` (and likewise for the scan form
@@ -222,7 +225,7 @@ impl Interpreter {
                     [_] if exclusive => Err(RuntimeError::new(
                         "Too few positionals passed; expected 2 arguments but got 1",
                     )),
-                    [only] => Ok(Value::seq(vec![only.clone()])),
+                    [only] => Ok(Value::seq(runtime::value_to_list(only))),
                     _ => {
                         let op = match (skip_first, exclusive) {
                             (false, false) => "...",
@@ -686,7 +689,10 @@ impl Interpreter {
                             std::iter::once(&list[0]),
                         )?),
                         "%%" => Some(Value::TRUE),
-                        "+|" | "+&" | "+^" => Some(list[0].clone()),
+                        "+|" | "+&" | "+^" | "&&" | "||" | "//" | "and" | "or" => {
+                            Some(Self::itemize_value(list[0].clone()))
+                        }
+                        "x" => Some(Value::str(self.stringify_value(list[0].clone())?)),
                         "~|" | "~&" | "~^" if !value_is_buf(&list[0]) => {
                             Some(Value::str(self.stringify_value(list[0].clone())?))
                         }
@@ -720,7 +726,12 @@ impl Interpreter {
                     }
                     // Coerce Instance values via Numeric()/Bridge() so that
                     // user-defined numeric types work (e.g. `[*] CustomNumify.new`).
-                    let elem = self.coerce_numeric_bridge_value(list[0].clone())?;
+                    // A Range's number is how many elements it has.
+                    let elem = if list[0].is_range() {
+                        self.call_method_with_values(list[0].clone(), "Numeric", Vec::new())?
+                    } else {
+                        self.coerce_numeric_bridge_value(list[0].clone())?
+                    };
                     // A single-element reduction returns the element *numified*,
                     // NOT `op(identity, element)`. The latter is only correct for
                     // the commutative `+`/`*` (where `0 + x == x`); for `-`/`/`/
@@ -807,6 +818,19 @@ impl Interpreter {
         }
         Ok(())
     }
+}
+
+/// Whether the one-argument form of the infix `op` reads the elements of a list
+/// given to it, as the setting's `max`, `Z` and set operators and the
+/// `andthen` family do; `infix:<+>` and the like take it as one value.
+// Cost: O(k), k = length of `op`.
+fn operator_reads_one_list(op: &str) -> bool {
+    let base = op.strip_prefix('R').unwrap_or(op);
+    matches!(
+        base,
+        "max" | "min" | "minmax" | "andthen" | "orelse" | "notandthen"
+    ) || base.starts_with(['Z', 'X'])
+        || crate::vm::vm_misc_reduction_setop::is_set_reduction_op(base)
 }
 
 /// Whether `v` is a `Buf`/`Blob` instance. A `Blob` does NOT do `Iterable`
