@@ -240,12 +240,15 @@ impl Compiler {
         // range, never a single index, which stays a plain element read.
         if !name.starts_with(['@', '%', '&', '\\'])
             && let Expr::Index {
-                is_positional: true,
+                is_positional,
                 target,
                 index,
                 ..
             } = expr
-            && crate::ast::subscript_adverb::subscript_what(target, index) == "slice"
+            && match crate::ast::subscript_adverb::subscript_what(target, index) {
+                "slice" => *is_positional,
+                what => matches!(what, "whatever slice" | "{} slice"),
+            }
         {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
         }
@@ -2851,6 +2854,11 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                         return;
                     }
+                    if modifies && self.unit_writes.bound.contains(effective_name) {
+                        self.compile_expr(expr);
+                        self.code.emit(OpCode::Pop);
+                        return;
+                    }
                     // Fuse `$local ~= rhs` into one instruction that reads the
                     // slot AFTER the RHS and appends in place (#8695). It
                     // performs its own store, so nothing is left to emit.
@@ -3096,27 +3104,6 @@ impl Compiler {
                 is_statement_modifier,
                 uses_block_magic,
             } => {
-                // `for @a[*] { ... }` — a whole-array Whatever slice iterates the
-                // same elements as `for @a`, including aliasing for write-back
-                // (`$_ = 9 for @a[*]` mutates @a). Normalize it to the plain array
-                // source so it reuses the per-element write-back path. Restricted to
-                // a var-rooted array target with the exact `[*]` index.
-                if let Expr::Index {
-                    target,
-                    index,
-                    is_positional: true,
-                    ..
-                } = iterable
-                    && matches!(index.as_ref(), Expr::Whatever)
-                    && Self::for_single_array_source(target).is_some()
-                {
-                    let mut rewritten = stmt.clone();
-                    if let Stmt::For { iterable: it, .. } = &mut rewritten {
-                        *it = (**target).clone();
-                    }
-                    self.compile_stmt(&rewritten);
-                    return;
-                }
                 // `for values %h { ... }` is the routine form of `for %h.values`
                 // and aliases the same value containers (`clip-to 0, $_, 255 for
                 // values %r` writes through). Normalize it to the method form so

@@ -928,11 +928,13 @@ pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_decl_hash_key_type;
+mod vm_item_arg_container;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;
 mod vm_var_type_user_site;
 mod vm_whatever_code_call;
+mod vm_whatever_slice;
 
 fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
     crate::runtime::compare_values(left, right).cmp(&0)
