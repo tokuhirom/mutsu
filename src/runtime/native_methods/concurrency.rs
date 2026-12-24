@@ -65,7 +65,10 @@ impl Interpreter {
         // shared scalar a previous holder committed inside its own
         // critical section (mirrors Semaphore.acquire).
         self.enter_critical_section();
-        let result = run(self, &args[0]);
+        // A `take` in the block that reaches a lazy pull's limit lets the block
+        // finish, as one in a routine does: a pull that suspended in the middle
+        // of it would have to leave the critical section half done (#23764).
+        let result = self.run_take_deferring_op(|interp| run(interp, &args[0]));
         self.threads.leave_critical_section();
         let _ = release_lock(&lock, me);
         result

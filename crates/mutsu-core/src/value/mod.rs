@@ -4231,6 +4231,26 @@ pub struct CatPullSpec {
     pub done: bool,
 }
 
+/// The bindings a scope-isolating block (`do { my $k = ...; take $k }`)
+/// takes back when a lazy pull suspends inside it, which it gets back when it
+/// resumes (#23764).
+#[derive(Debug, Clone, Default)]
+pub struct KeptBindings {
+    /// Local slots, with the values they had inside the block.
+    pub slots: Vec<(usize, Value)>,
+    /// Bindings by name, with the values they had inside the block.
+    pub env: Vec<(Symbol, Value)>,
+}
+
+impl KeptBindings {
+    /// The values held, for a garbage-collector walk.
+    // Cost: O(1) to create, O(n) to run through, n = bindings.
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        let slots = self.slots.iter().map(|(_, value)| value);
+        slots.chain(self.env.iter().map(|(_, value)| value))
+    }
+}
+
 /// Saved for-loop state for resuming a gather coroutine mid-iteration.
 ///
 /// `inner` chains the resume state of a loop NESTED inside this one: when the
@@ -4346,6 +4366,9 @@ pub enum ForLoopResumeState {
         /// The names a bare block (`OpCode::BlockScope`) or branch had declared, which
         /// are its own again when the block resumes. Empty for other regions.
         declared: Vec<Symbol>,
+        /// What a scope-isolating `do` block's exit reverted. Empty for other
+        /// regions.
+        kept: KeptBindings,
         inner: Option<Box<ForLoopResumeState>>,
     },
 }

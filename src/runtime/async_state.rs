@@ -74,6 +74,9 @@ pub(crate) struct AsyncState {
     pub(crate) gather_resume_body_stack: Vec<Value>,
     /// The same hand-off for the names a suspended bare block had declared.
     pub(crate) gather_resume_declared: Vec<crate::symbol::Symbol>,
+    /// The same hand-off for the bindings a suspended `do` block's exit took
+    /// back.
+    pub(crate) gather_resume_kept: crate::value::KeptBindings,
     /// The same hand-off for a list record's `collected`: the values a
     /// collecting `for` gathered before it suspended (#21727).
     pub(crate) gather_resume_collected: Option<Vec<Value>>,
