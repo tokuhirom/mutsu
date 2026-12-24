@@ -2668,9 +2668,6 @@ pub enum OpCode {
         /// True when RHS was originally `m//` (MatchRegex), which affects
         /// failure return value: `m//` failure returns False, bare `//` returns Nil.
         rhs_is_match_regex: bool,
-        /// True when the LHS is a literal (non-lvalue). A destructive `s///`/`tr///`
-        /// that matches against a literal must throw X::Assignment::RO.
-        lhs_is_literal: bool,
         /// True when the RHS is a plain `Regex` literal. Compile-time half
         /// of the Slice 6.3 step 2 gate that lets the smartmatch op skip its
         /// conservative post-match `env_dirty` re-sync (the runtime half checks

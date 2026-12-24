@@ -131,6 +131,17 @@ impl Interpreter {
         out
     }
 
+    /// The text `s///` and `tr///` work on: the topic's `.Str`, so a class's own
+    /// method answers, and an undefined topic is the empty string with a warning.
+    // Cost: O(n), n = length of the text; plus a `Str` call for an object.
+    pub(super) fn subst_subject(&mut self, topic: &Value) -> Result<String, RuntimeError> {
+        let topic = topic.deref_container();
+        match topic.as_str() {
+            Some(text) => Ok(text.to_string()),
+            None => self.render_str_value_checked(&topic),
+        }
+    }
+
     /// Run a substitution against the topic and report what it produced. Shared
     /// by `s///` (which then writes the topic) and `S///` (which does not).
     // Cost: O(n + r) plus per-match engine and replacement work, n = chars of
@@ -139,7 +150,7 @@ impl Interpreter {
     // and the output is built with one forward char->byte cursor.
     fn run_subst(&mut self, op: &SubstOp) -> Result<SubstOutcome, RuntimeError> {
         let topic = self.env().get("_").cloned().unwrap_or(Value::NIL);
-        let text = topic.to_string_value();
+        let text = self.subst_subject(&topic)?;
         self.reset_capture_env_vars();
 
         let target = crate::runtime::MatchTarget::new(&text);
