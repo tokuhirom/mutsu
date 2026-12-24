@@ -401,7 +401,7 @@ impl Compiler {
                 target: t, index, ..
             } => {
                 self.compile_expr(t);
-                self.compile_expr(index);
+                self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
                 if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
                     let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
                     let slot = self.alloc_fresh_local(&name);
