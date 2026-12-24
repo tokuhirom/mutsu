@@ -48,7 +48,7 @@ impl Interpreter {
         ))
     }
 
-    // Cost: as `refuse_mu_topic`, plus the range's `.min` for a refused topic.
+    // Cost: as `refuse_mu_topic`, with the range as the matcher.
     fn refuse_mu_range_topic(&mut self, topic: &Value, range: &Value) -> Result<(), RuntimeError> {
         if !matches!(
             topic.view(),
@@ -57,7 +57,9 @@ impl Interpreter {
         {
             return Ok(());
         }
-        let endpoint = self.call_method_with_values(range.clone(), "min", vec![])?;
+        let Some((endpoint, ..)) = super::vm_comparison_ops::extract_range_parts(range) else {
+            return Ok(());
+        };
         let mut attrs = crate::value::ValueMap::default();
         attrs.insert(
             "message".to_string(),
