@@ -3,7 +3,7 @@ use Test;
 # Arithmetic on a Range, the list of a string Range, and the sum of a large or
 # fractional Range (#23726).
 
-plan 51;
+plan 52;
 
 my role Marked { }
 my $marked = (2..5) but Marked;
@@ -59,3 +59,8 @@ is (3.5e0 .. 9).sum.raku, '36e0', 'a Num';
 is sum(3.5e0 .. 9).raku, '36e0', 'sum as a sub';
 is (5.5 .. 1).sum, 0, 'an empty range';
 is (-Inf .. 3).sum, -Inf, 'an open start';
+
+my $seen = '';
+for '1'..'20' { $seen ~= $_ }
+is $seen, '12', 'a for loop over a string Range';
+is ('9'..'10').Seq.elems + ('z'..'Y').Array.elems + [+]('b'..'a'), 0, 'and the other lists';
