@@ -596,17 +596,44 @@ pub fn power_expr_tight(input: &str) -> PResult<'_, Expr> {
 
 fn power_expr_inner(input: &str, base_parser: fn(&str) -> PResult<'_, Expr>) -> PResult<'_, Expr> {
     let (rest, base) = autoincrement_expr(input, base_parser)?;
-    power_expr_loop(input, rest, base)
+    power_expr_loop(input, rest, base, false)
+}
+
+/// The right operand of `**`, or of an infix declared just looser than it. A
+/// term is read with the `**` chain it starts but without such an infix, so
+/// that `2 ** 3 op 4` is `(2 ** 3) op 4` (#23521); a prefix operator takes its
+/// own operand (`2 ** -3`).
+// Cost: O(n), n = length of the operand.
+fn exponent_expr(input: &str) -> PResult<'_, Expr> {
+    let term = input.starts_with(|c: char| {
+        c.is_alphanumeric() || matches!(c, '_' | '$' | '@' | '%' | '(' | '[' | '"' | '\'')
+    });
+    if !term
+        || crate::parser::expr::precedence::is_loose_not_or_so_prefix(input)
+        || crate::parser::stmt::simple::match_user_declared_prefix_op(input).is_some()
+    {
+        return prefix_expr(input);
+    }
+    let (rest, base) = autoincrement_expr(input, postfix_expr_tight_pub)?;
+    power_expr_loop(input, rest, base, true)
 }
 
 /// Continue the exponentiation level after an already-parsed operand: a user
 /// prefix operator declared tighter than `**` (`sub prefix:<!> is
 /// tighter(&infix:<**>)`) is that operand, so `!1**2` is `(!1)**2`.
 pub fn power_expr_continue<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a, Expr> {
-    power_expr_loop(input, rest, base)
+    power_expr_loop(input, rest, base, false)
 }
 
-fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a, Expr> {
+/// The loop of the exponentiation level. An `exponent` leaves the infixes
+/// declared at or looser than `**` to the chain it is an operand of.
+// Cost: O(n), n = length of the chain.
+fn power_expr_loop<'a>(
+    input: &'a str,
+    rest: &'a str,
+    base: Expr,
+    exponent: bool,
+) -> PResult<'a, Expr> {
     let mut rest = rest;
     let mut base = base;
     // Tracks whether `base`'s top-level `**` shape (if any) was built by this
@@ -629,14 +656,25 @@ fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a,
         // Custom infix ops at power level (between multiplicative and prefix exclusive)
         // (covers is equiv<**>, is tighter<*>, is tighter<**>)
         {
-            use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_PREFIX};
-            if let Some(new_rest) = try_custom_infix_at_level(
+            use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_POWER, PREC_PREFIX};
+            let tightest = if exponent { PREC_POWER } else { PREC_POWER - 1 };
+            let mut taken = try_custom_infix_at_level(
                 r,
                 &mut base,
-                PREC_MULTIPLICATIVE,
+                tightest,
                 PREC_PREFIX - 1,
                 postfix_expr_tight_pub,
-            )? {
+            )?;
+            if taken.is_none() && !exponent {
+                taken = try_custom_infix_at_level(
+                    r,
+                    &mut base,
+                    PREC_MULTIPLICATIVE,
+                    PREC_POWER - 1,
+                    exponent_expr,
+                )?;
+            }
+            if let Some(new_rest) = taken {
                 rest = new_rest;
                 base_is_own_chain = false;
                 continue;
@@ -695,7 +733,7 @@ fn power_expr_loop<'a>(input: &'a str, rest: &'a str, base: Expr) -> PResult<'a,
             && let Some(stripped) = r.strip_prefix("**")
         {
             let (r, _) = ws(stripped)?;
-            let (r, exp) = prefix_expr(r).map_err(|err| {
+            let (r, exp) = exponent_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected exponent expression after '**'", r.len())
             })?; // right-associative, allow prefix on RHS
             base = match base {
