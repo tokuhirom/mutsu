@@ -62,9 +62,11 @@ pub(super) fn written_key_type(tc: &str) -> Option<&str> {
     Some(key)
 }
 
-/// Types of Rakudo's setting that mutsu does not have. A declaration may name
-/// them, so they are not undeclared.
+/// Types of Rakudo's setting that mutsu does not have, or declares only for a
+/// program whose source names them. A declaration may name them, so they are
+/// not undeclared.
 const RAKUDO_ONLY_TYPES: &[&str] = &[
+    "Awaitable::Handle",
     "CX",
     "ContainerDescriptor",
     "Exceptions",
@@ -79,6 +81,7 @@ const RAKUDO_ONLY_TYPES: &[&str] = &[
     "SignedBlob",
     "SocketType",
     "SoftRoutine",
+    "Tappable",
     "UnsignedBlob",
     "WrapDispatcher",
     "X",
