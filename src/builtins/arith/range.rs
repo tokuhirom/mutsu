@@ -60,18 +60,6 @@ pub(crate) fn range_arith(
             let result = range_arith(inner, real, op)?;
             return Some(Value::mixin_with_state(result, (**mixins).clone()));
         }
-        // An instance of a subclass of Range answers one of its own class.
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } => {
-            let payload = crate::symbol::wk::range_payload();
-            let mut attributes = attributes.as_map().clone();
-            let result = range_arith(attributes.get(payload)?, real, op)?;
-            attributes.insert(payload, result);
-            return Some(Value::make_instance(class_name, attributes));
-        }
         _ => {}
     }
     if !range.is_range() {
@@ -86,6 +74,27 @@ pub(crate) fn range_arith(
         excl_start,
         excl_end,
     ))
+}
+
+/// `range` as an instance of the subclass of Range that `like` is one of, with
+/// the attributes of `like`; `range` itself when `like` carries no range.
+// Cost: O(a), a = attributes of `like`.
+pub(crate) fn in_class_of(like: &Value, range: Value) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = like.view()
+    else {
+        return range;
+    };
+    let payload = crate::symbol::wk::range_payload();
+    let mut attributes = attributes.as_map().clone();
+    if !range.is_range() || !attributes.contains_key(payload) {
+        return range;
+    }
+    attributes.insert(payload, range);
+    Value::make_instance(class_name, attributes)
 }
 
 /// Build a Range value, collapsing to the canonical integer-range variant
