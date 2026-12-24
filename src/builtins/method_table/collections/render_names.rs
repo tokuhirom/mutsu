@@ -121,7 +121,9 @@ pub(crate) fn str_row(target: &Value, _args: &[Value]) -> Option<Result<Value, R
                 return None;
             }
         }
-        _ if target.is_range() => {}
+        // A range of dates stringifies its dates, formatter included.
+        _ if target.is_range()
+            && !crate::runtime::Interpreter::list_str_needs_interpreter(target) => {}
         _ => return None,
     }
     Some(Ok(Value::str(target.to_string_value())))

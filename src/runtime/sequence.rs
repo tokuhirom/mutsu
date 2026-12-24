@@ -61,6 +61,9 @@ impl Interpreter {
                 End::Regex(pat) => self
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
+                End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
+                    self.try_smart_match(&elem, ep)?
+                }
                 End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };
             if hit {
@@ -304,6 +307,15 @@ impl Interpreter {
             && extra_rhs.is_empty()
             && let [seed] = seeds.as_slice()
             && let Some(result) = self.eval_enum_sequence(seed, endpoint_kind.as_ref(), exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // Objects step towards an endpoint of their class (`$date ... $later`).
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(EndpointKind::Value(end)) = endpoint_kind.as_ref()
+            && let Some(result) = self.eval_object_sequence(&seeds, end, exclusive)?
         {
             return Ok(result);
         }

@@ -103,6 +103,7 @@ mod sequence_chain;
 mod sequence_enum;
 mod sequence_closure_call;
 mod sequence_gen_run;
+mod sequence_objects;
 pub(crate) mod shared_store;
 pub(crate) mod signal_watcher;
 pub(crate) mod slang_activation;

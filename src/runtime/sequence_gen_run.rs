@@ -292,6 +292,9 @@ impl Interpreter {
                             // The end test is `~~`, so an endpoint whose
                             // class overrides `WHICH` matches by value (#22966).
                             let reached = match self.user_which_identical(&item, ep) {
+                                _ if matches!(ep.view(), ValueView::Instance { .. }) => {
+                                    self.try_smart_match(&item, ep)?
+                                }
                                 Some(identical) => identical,
                                 None => Self::seq_values_equal(&item, ep),
                             };

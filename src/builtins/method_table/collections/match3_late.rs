@@ -44,6 +44,7 @@ pub(super) static ROWS: &[MethodRow] = &[
     late!("Pair", "Str", 0, LATE, list_str),
     late!("Hash", "Str", 0, LATE, list_str),
     late!("Seq", "Str", 0, LATE, list_str),
+    late!("Range", "Str", 0, LATE, list_str),
     late!("Seq", "Stringy", 0, LATE, list_str),
     late!("Any", "AT-KEY", 1, LATE, at_key),
     late!("Any", "EXISTS-KEY", 1, LATE, exists_key),
