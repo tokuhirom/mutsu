@@ -8,7 +8,7 @@ impl Interpreter {
     /// lazy array), as the statement-form `SetLocal` does. Anything else is
     /// returned as it is.
     // Cost: O(1) for a non-Seq or a reified Seq; otherwise the Seq's pull.
-    fn reify_seq_for_aggregate_assign(
+    pub(super) fn reify_seq_for_aggregate_assign(
         &mut self,
         name: &str,
         raw: Value,

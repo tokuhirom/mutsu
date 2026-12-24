@@ -57,6 +57,25 @@ impl Interpreter {
         if let Some(Some(_)) = Self::binding_chain_readonly_kind(&container) {
             return Err(RuntimeError::assignment_ro_value(container.into_deref()));
         }
+        // `@.xs .= map(...)`: the elements come from the Array the store is about
+        // to empty, so they are read first.
+        let sigil = match container.view() {
+            ValueView::Array(..) => Some("@"),
+            ValueView::Hash(_) => Some("%"),
+            _ => None,
+        };
+        let value = match sigil {
+            Some(sigil) => {
+                let value = self.reify_seq_for_aggregate_assign(sigil, value)?;
+                match value.view() {
+                    ValueView::LazyList(list) if !list.preserve_lazy_on_array_assign() => {
+                        self.force_lazy_if_needed(value)?
+                    }
+                    _ => value,
+                }
+            }
+            None => value,
+        };
         let stored = self.assign_through_rw_result(container, value)?;
         self.stack.push(stored);
         Ok(())
