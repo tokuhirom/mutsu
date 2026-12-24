@@ -88,7 +88,10 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             index_expr
         };
         stmts.push(Stmt::VarDecl {
-            marks: Default::default(),
+            marks: crate::ast::var_marks::VarMarks {
+                declared_at: decl.declared_at,
+                ..Default::default()
+            },
             anonymous: false,
             name: dvar.name.clone(),
             expr: value_expr,

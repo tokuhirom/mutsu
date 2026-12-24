@@ -11,6 +11,7 @@
 //! the same shape the BEGIN-prologue split (`runtime::begin_prologue::
 //! destructure`) gives the whole expansion.
 
+use crate::ast::var_marks::{DeclSite, VarMarks};
 use crate::ast::{AssignOp, Expr, SignatureDecl, SignatureInit, Stmt};
 
 /// The names of the targets [`predeclarations`] declares ahead of the RHS:
@@ -36,10 +37,14 @@ pub(super) fn predeclared_names(decl: &SignatureDecl, init: &SignatureInit) -> V
         .collect()
 }
 
-/// The default-initialized declarations of `names`, run before the RHS.
+/// The default-initialized declarations of `names`, run before the RHS, for
+/// the group written at `declared_at`.
 // Cost: O(v), v = names.
-pub(super) fn predeclarations(names: &[String]) -> impl Iterator<Item = Stmt> + '_ {
-    names.iter().map(|name| {
+pub(super) fn predeclarations(
+    names: &[String],
+    declared_at: DeclSite,
+) -> impl Iterator<Item = Stmt> + '_ {
+    names.iter().map(move |name| {
         let expr = if name.starts_with('@') {
             Expr::ArrayLiteral(Vec::new())
         } else if name.starts_with('%') {
@@ -48,7 +53,10 @@ pub(super) fn predeclarations(names: &[String]) -> impl Iterator<Item = Stmt> + 
             Expr::Literal(crate::ast::Literal::NIL)
         };
         Stmt::VarDecl {
-            marks: Default::default(),
+            marks: VarMarks {
+                declared_at,
+                ..Default::default()
+            },
             anonymous: false,
             name: name.clone(),
             expr,
