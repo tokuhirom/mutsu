@@ -37,6 +37,15 @@ fn is_anonymous_block(frame: &RoutineFrame) -> bool {
     frame.is_block && (frame.name.is_empty() || frame.name == crate::sym!("<pointy-block>"))
 }
 
+/// Whether `frame` renders as `block <unit>`. An anonymous `sub` or `method`
+/// has an empty name too, but is a routine of its own (`in sub  at ...`).
+// Cost: O(1).
+fn is_unit_frame(frame: &RoutineFrame) -> bool {
+    frame.name == crate::sym!("<unit>")
+        || frame.name == crate::sym!("<pointy-block>")
+        || (frame.name.is_empty() && frame.is_block)
+}
+
 impl Interpreter {
     /// A callback run by a thread clone can leave only an anonymous block at
     /// the bottom of its stack. That frame is deliberately omitted from concise
@@ -149,6 +158,9 @@ pub(crate) fn setting_frame(subname: &str, file: Value, line: Value) -> Value {
 /// `p` in a backtrace, its `.subname` and its rendered line.
 // Cost: O(|name|).
 fn routine_display_name(frame: &RoutineFrame) -> std::borrow::Cow<'static, str> {
+    if frame.name == crate::sym!("<anon>") {
+        return std::borrow::Cow::Borrowed("");
+    }
     let name = frame.name.resolve();
     if (frame.is_method || frame.is_submethod)
         && let Some(public) = name.strip_prefix('!')
@@ -232,10 +244,7 @@ impl BacktraceCapture {
             // its defining file; the call-site line is within that file.
             let file = frame.def_file.map(|s| s.resolve()).or(file);
             let location = Self::format_location(file.as_deref(), line);
-            if frame.name.is_empty()
-                || frame.name == crate::sym!("<unit>")
-                || frame.name == crate::sym!("<pointy-block>")
-            {
+            if is_unit_frame(frame) {
                 lines.push(format!("  in block <unit>{}", location));
             } else {
                 let kind = if frame.is_submethod {
@@ -374,10 +383,7 @@ impl BacktraceCapture {
             let is_anon_block = is_anonymous_block(frame);
             let subname = if is_anon_block {
                 String::new()
-            } else if frame.name.is_empty()
-                || frame.name == crate::sym!("<unit>")
-                || frame.name == crate::sym!("<pointy-block>")
-            {
+            } else if is_unit_frame(frame) {
                 "<unit>".to_string()
             } else {
                 routine_display_name(frame).to_string()

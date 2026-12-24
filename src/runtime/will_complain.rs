@@ -104,6 +104,7 @@ impl Interpreter {
     // Cost: O(1) while no complaint exists and the value is no Failure; else
     // O(d + m), d = env tiers, m = message length, plus the block's run.
     pub(crate) fn with_complaint(&mut self, err: RuntimeError) -> RuntimeError {
+        let err = self.explained(err);
         after_earlier_failure(self.with_declared_complaint(err))
     }
 
