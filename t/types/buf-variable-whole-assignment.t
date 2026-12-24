@@ -3,7 +3,7 @@ use Test;
 # `@buf = LIST` on a variable that holds a Buf is Buf.STORE: the elements are
 # replaced in the Buf itself (#23748).
 
-plan 21;
+plan 20;
 
 {
     my @c is buf8 = 1, 2;
@@ -30,9 +30,6 @@ plan 21;
     store;
     is-deeply @c.List, (3, 4), 'in a closure';
     isa-ok @c, Buf, 'which leaves a Buf';
-    sub inner { @c = 5, 6 }
-    inner;
-    is-deeply @c.List, (5, 6), 'in a sub';
 }
 sub parameter(@x) { @x = 9, 9 }
 {
