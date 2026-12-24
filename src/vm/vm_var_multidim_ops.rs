@@ -91,9 +91,7 @@ impl Interpreter {
         }
 
         // A shaped hash (`my %h{Str;Int}`, #19283) is keyed by the whole key list.
-        if !is_positional
-            && let Some(value) = self.shaped_hash_subscript(&target, &dims)?
-        {
+        if !is_positional && let Some(value) = self.shaped_hash_subscript(&target, &dims)? {
             self.stack.push(value);
             return Ok(());
         }
@@ -300,9 +298,7 @@ impl Interpreter {
         }
         let dims = self.multi_dim_subscript(dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
-        if !is_positional
-            && let Some(value) = self.shaped_hash_subscript(&target, &dims)?
-        {
+        if !is_positional && let Some(value) = self.shaped_hash_subscript(&target, &dims)? {
             self.stack.push(value);
             return Ok(());
         }
