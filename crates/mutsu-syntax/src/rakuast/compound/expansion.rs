@@ -990,12 +990,17 @@ fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr
 /// back through the target's own form of assignment.
 // Cost: O(n), n = size of the target, plus `combine`.
 fn assign_combined_place(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
-    if let Some(decl) = crate::ast::declared_root::take_declared_root(&mut lhs) {
-        return Ok(Expr::desugar_block(vec![
-            Stmt::Expr(decl),
-            Stmt::Expr(assign_combined_place(lhs, combine)?),
-        ]));
-    }
+    let declaration = crate::ast::declared_root::take_declared_root(&mut lhs);
+    let store = store_combined_place(lhs, combine)?;
+    Ok(match declaration {
+        Some(decl) => Expr::desugar_block(vec![Stmt::Expr(decl), Stmt::Expr(store)]),
+        None => store,
+    })
+}
+
+/// [`assign_combined_place`] for a target that declares nothing.
+// Cost: O(n), n = size of the target, plus `combine`.
+fn store_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
     let assign = |name: String, target: Expr| Expr::AssignExpr {
         name,
         expr: Box::new(combine(target)),
