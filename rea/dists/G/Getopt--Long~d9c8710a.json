@@ -10,23 +10,22 @@
   "dist": "Getopt::Long",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "First arguments are of different types: Int, Int",
         "nok": 0,
-        "ok": 35,
-        "plan": null,
-        "secs": 0.49,
+        "ok": 45,
+        "plan": 45,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 45,
         "plan": 45,
-        "secs": 2.24,
+        "secs": 1.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -41,7 +40,7 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "b1bab1c0",
+    "mutsu_commit": "641b8e61",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -52,13 +51,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/G/Getopt%3A%3ALong/Getopt%3A%3ALong%3Aver%3C0.4.2%3E%3Aauth%3Ccpan%3ALEONT%3E.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 45,
     "baseline_files": 1,
-    "mutsu_assertions": 35,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 45,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.4.2"
 }
