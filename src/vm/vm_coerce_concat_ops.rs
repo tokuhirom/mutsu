@@ -82,10 +82,15 @@ impl Interpreter {
     ) {
         let at = self.stack.len() - 1 - slip.depth as usize;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
-        if matches!(
-            operand.view(),
-            ValueView::Hash(..) | ValueView::Capture { .. }
-        ) || !self.rw_arg_callee_binds_container(code, &slip.mark)
+        // The elements of a native array are in no Scalar.
+        let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
+            if data.value_type.as_deref().is_some_and(crate::native_types::is_native_type_name));
+        if holds_natives
+            || matches!(
+                operand.view(),
+                ValueView::Hash(..) | ValueView::Capture { .. }
+            )
+            || !self.rw_arg_callee_binds_container(code, &slip.mark)
         {
             return;
         }

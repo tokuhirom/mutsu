@@ -204,9 +204,8 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
-                // `for slip(@a) { $_++ }`, `slip(|@a).map(...)`. A list that is
-                // kept, or spread into another one, holds the values.
-                ("slip", [list]) if !link.kept => {
+                // `for slip(@a) { $_++ }`, `for slip(|@a), 3 { $_++ }`.
+                ("slip", [list]) => {
                     let list = slip_operand(list).unwrap_or(list);
                     let cells = if is_array_itself(list) {
                         array_behind(list).clone()
