@@ -217,12 +217,19 @@ impl Ctx {
         if self.repeats_declaration {
             return;
         }
+        let mut seen = std::collections::HashSet::new();
         for var in &group.vars {
             let Some(symbol) = symbol(&var.name, var.sigilless) else {
                 continue;
             };
-            let now = Declared::Variable(DeclSite::default());
-            if self.declare_symbol(symbol.clone(), now).is_some() && self.found.is_none() {
+            let now = Declared::Variable(group.declared_at);
+            let earlier = self.declare_symbol(symbol.clone(), now);
+            // The same declaration met again (`BEGIN my ($a, $b) = …` stands
+            // beside its replay).
+            let repeated =
+                group.declared_at.is_some() && !seen.contains(&symbol) && earlier == Some(now);
+            seen.insert(symbol.clone());
+            if earlier.is_some() && !repeated && self.found.is_none() {
                 let symbol = symbol.trim_start_matches('\\').to_string();
                 self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
             }

@@ -255,6 +255,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         has_nested_group,
         init: None,
         group_traits,
+        declared_at: super::declared_site(declared_end, declared_end),
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     // `my ($x, $y) if 1;`: the modifier governs the declared list's value.
@@ -321,6 +322,7 @@ fn parse_destructuring_call_assign(
             call_assign: true,
         }),
         group_traits,
+        declared_at: super::declared_site(input, input),
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     Ok((rest, settle(stmt).map_err(PError::from_runtime)?))
@@ -378,6 +380,7 @@ fn parse_destructuring_with_rhs(
             call_assign: false,
         }),
         group_traits,
+        declared_at: super::declared_site(input, input),
     };
     let (r, _) = ws(rest)?;
     if crate::parser::expr::starts_with_loose_word_logical(r) {

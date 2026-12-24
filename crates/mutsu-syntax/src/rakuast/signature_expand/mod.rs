@@ -567,6 +567,7 @@ mod destructure_group_tests {
             has_nested_group: false,
             init,
             group_traits: Default::default(),
+            declared_at: Default::default(),
         }
     }
 
