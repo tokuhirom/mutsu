@@ -52,6 +52,13 @@ fn subscript_cells(op: &str) -> Option<&'static str> {
 /// or is no chain this module knows.
 // Cost: O(n), n = AST nodes of `iterable`.
 pub(super) fn containers_source(iterable: &Expr) -> Option<Expr> {
+    // `@a[*]`: the slice hands out the containers when it is asked to.
+    let slice = iterable.peel_parens();
+    if matches!(slice, Expr::Index { index, is_positional: true, .. }
+        if matches!(index.as_ref(), Expr::Whatever))
+    {
+        return Some(cells_of(slice, HeldCells::Buf));
+    }
     link_source(
         iterable,
         Link {

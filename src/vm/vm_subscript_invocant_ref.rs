@@ -124,11 +124,19 @@ impl Interpreter {
         // A slice receiver of a method that hands out its elements is the
         // `List` of the selected elements' own cells (#17401).
         if slice_cells
-            && is_positional
             && let Some(cells) = self.take_subscript_slice_cells(is_positional, false)
         {
             self.dispatch.skip_postcircumfix_overload = false;
             self.stack.push(cells);
+            return Ok(());
+        }
+        if !slice_cells
+            && is_positional
+            && !self.dispatch.lexical_postcircumfix_in_scope()
+            && let Some(values) = self.take_whatever_slice_values()
+        {
+            self.dispatch.skip_postcircumfix_overload = false;
+            self.stack.push(values);
             return Ok(());
         }
         self.exec_index_op_with_positional(is_positional)?;
@@ -575,9 +583,9 @@ impl Interpreter {
     /// Rakudo's slice of element containers does (#13786). An empty selection
     /// is a bound slice too, recognised by its flag rather than by its
     /// contents. `None`, with the stack untouched, unless the subscript is a
-    /// finite list of plain indices or keys into a real `Array`/`Hash` (a
-    /// `Whatever`, a lazy or junction index and every other shape keep the
-    /// ordinary `Index` read).
+    /// finite list of plain indices or keys into a real `Array`/`Hash`, or a `*`
+    /// over an `Array` (a lazy or junction index and every other shape keep
+    /// the ordinary `Index` read).
     ///
     /// A slice that is a value rather than an argument (`bound` false: a
     /// method's receiver, the right side of a `$` assignment) is the plain
@@ -607,6 +615,21 @@ impl Interpreter {
         } else {
             index
         };
+        if matches!(index.view(), ValueView::Whatever) {
+            let cells = if !is_positional {
+                if target.is_immutable_map() {
+                    return None;
+                }
+                target.hash_element_cells(|_, cell| cell)?
+            } else if crate::builtins::method_table::is_native_array(&target) {
+                return None;
+            } else {
+                Self::array_element_cells(&target)?
+            };
+            self.stack.pop();
+            self.stack.pop();
+            return Some(slice_of_cells(cells, bound));
+        }
         let keys: Vec<Value> = match index.view() {
             ValueView::Array(items, _) => items.to_vec(),
             ValueView::Range(..)
@@ -630,14 +653,7 @@ impl Interpreter {
         }
         self.stack.pop();
         self.stack.pop();
-        Some(if bound {
-            Value::bound_slice_array(cells)
-        } else {
-            Value::array_with_kind(
-                crate::gc::Gc::new(crate::value::ArrayData::new(cells)),
-                crate::value::ArrayKind::List,
-            )
-        })
+        Some(slice_of_cells(cells, bound))
     }
 
     /// Arm slice 3b's arrival channel for a `CallMethod` whose receiver is
@@ -692,6 +708,20 @@ impl Interpreter {
             },
         ));
         true
+    }
+}
+
+/// The slice of the containers `cells`: flagged as a bound one, whose
+/// assignment distributes over them, or the plain `List` of them.
+// Cost: O(1).
+fn slice_of_cells(cells: Vec<Value>, bound: bool) -> Value {
+    if bound {
+        Value::bound_slice_array(cells)
+    } else {
+        Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(cells)),
+            crate::value::ArrayKind::List,
+        )
     }
 }
 

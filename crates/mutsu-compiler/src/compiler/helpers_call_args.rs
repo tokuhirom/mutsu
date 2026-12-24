@@ -1878,19 +1878,27 @@ impl Compiler {
         )
     }
 
-    /// True when `arg` is a subscript selecting by a bare `*` / `**`
-    /// (`@a[*]`, `%h{*}`): a whole-container selection the argument producer
-    /// does not hand out as element locations, so the named-call emitter
-    /// leaves it a plain `Index`. A literal index list or a range (`@a[0, 2]`,
-    /// `%h<a c>`, `@a[0..1]`) does reach the producer, which hands a callee
-    /// that binds its argument's location the selected elements' locations
-    /// (#13786) and declines every other shape at run time.
+    /// True when `arg` is a whole-container selection the argument producer
+    /// does not hand out as element locations (`%h{*}`, `@a[**]`), so the
+    /// named-call emitter leaves it a plain `Index`. A literal index list, a
+    /// range or `@a[*]` does reach the producer, which hands a callee that
+    /// binds its argument's location the selected elements' locations (#13786)
+    /// and declines every other shape at run time.
     // Cost: O(1).
     pub(super) fn index_arg_is_whatever_slice(arg: &Expr) -> bool {
-        let Expr::Index { index, .. } = arg else {
+        let Expr::Index {
+            index,
+            is_positional,
+            ..
+        } = arg
+        else {
             return false;
         };
-        matches!(index.as_ref(), Expr::Whatever | Expr::HyperWhatever)
+        match index.as_ref() {
+            Expr::Whatever => !*is_positional,
+            Expr::HyperWhatever => true,
+            _ => false,
+        }
     }
 
     /// Check for placeholder variable conflicts in a block/sub body.
