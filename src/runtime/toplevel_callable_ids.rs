@@ -158,7 +158,7 @@ impl Interpreter {
     /// Record a fresh registration clone id for the routine `package::name`.
     ///
     /// The one writer of the `__mutsu_callable_id::` marker: a registration
-    /// made directly by a module's mainline goes to
+    /// made directly by a module's mainline, or replayed for it, goes to
     /// [`ModuleToplevel::callable_ids`]; every other one stays a lexical env
     /// entry.
     // Cost: O(|package| + |name|) for the memoized key lookup, plus one
@@ -166,12 +166,21 @@ impl Interpreter {
     // spawned thread still shares the table, t = recorded routines).
     pub(crate) fn note_registration_callable_id(&mut self, package: &str, name: &str) {
         let key = MetaNs::CallableId.key_pair_for_strs(package, name);
+        // The replay of a deferred registration (ADR-21203) stands for the one
+        // its unit's mainline would have made, whatever frame it runs in and
+        // however often it runs: an id of its own would start the routine's
+        // `state` anew (#23548).
+        let replayed = self.module.registration_materializing > 0;
+        if replayed && self.module.module_toplevel.callable_ids.contains_key(&key) {
+            return;
+        }
         let id = crate::value::next_instance_id() as i64;
-        if (self.at_module_toplevel() || self.at_program_toplevel())
-            // An env marker for the same routine (an earlier lexical
-            // registration still in scope) would shadow the table; overwrite
-            // it in place rather than leave a stale id in front.
-            && !self.env.contains_key_sym(key)
+        if replayed
+            || (self.at_module_toplevel() || self.at_program_toplevel())
+                // An env marker for the same routine (an earlier lexical
+                // registration still in scope) would shadow the table;
+                // overwrite it in place rather than leave a stale id in front.
+                && !self.env.contains_key_sym(key)
         {
             crate::runtime::cow_table_mut(&mut self.module.module_toplevel.callable_ids)
                 .insert(key, id);
