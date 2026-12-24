@@ -126,37 +126,39 @@ pub(crate) fn role_declares(interp: &mut Interpreter, class_name: &str, method: 
         })
 }
 
-/// Whether `class` is a user class that composes a bare `Positional` /
-/// `Associative` and inherits from no builtin container. A builtin container
-/// (`@x.VAR`, `class L is Array`) answers `.of` from its own row, which this
-/// row must not shadow.
+/// The built-in container `class` inherits from, without type arguments.
+// Cost: O(m), m = the MRO length.
+fn inherited_container(interp: &mut Interpreter, class: Symbol) -> Option<&'static str> {
+    interp.types.class_mro(class.as_str()).iter().find_map(|c| {
+        let c = c.as_str();
+        match c.split_once('[').map_or(c, |(base, _)| base) {
+            "Array" => Some("Array"),
+            "List" => Some("List"),
+            "Hash" => Some("Hash"),
+            "Map" => Some("Map"),
+            "Seq" | "Buf" | "Blob" | "Range" | "Bag" | "Set" | "Mix" => Some("other"),
+            _ => None,
+        }
+    })
+}
+
+/// Whether `class` is a user class whose value type is the `Mu` a bare
+/// `Positional`/`Associative` defaults to: it composes one of the two, or
+/// inherits an untyped `Array`/`Hash`/`Map`. Another built-in container
+/// answers `.of` from its own row, which this row must not shadow.
 // Cost: one map probe, an MRO read, and two memoized role lookups.
-fn bare_container_role_class(interp: &mut Interpreter, class: Symbol) -> bool {
+fn untyped_container_class(interp: &mut Interpreter, class: Symbol) -> bool {
     let name = class.as_str();
     if !interp.types.registry().classes.contains_key(name) {
         return false;
     }
-    let inherits_builtin_container = interp.types.class_mro(name).iter().any(|c| {
-        let c = c.resolve();
-        let base = c.split_once('[').map_or(c.as_str(), |(b, _)| b);
-        matches!(
-            base,
-            "Array"
-                | "List"
-                | "Hash"
-                | "Map"
-                | "Seq"
-                | "Buf"
-                | "Blob"
-                | "Range"
-                | "Bag"
-                | "Set"
-                | "Mix"
-        )
-    });
-    !inherits_builtin_container
-        && (interp.class_does_role(name, "Positional")
-            || interp.class_does_role(name, "Associative"))
+    match inherited_container(interp, class) {
+        Some(container) => matches!(container, "Array" | "Hash" | "Map"),
+        None => {
+            interp.class_does_role(name, "Positional")
+                || interp.class_does_role(name, "Associative")
+        }
+    }
 }
 
 /// The class `target` is an instance or the type object of.
@@ -185,7 +187,7 @@ fn value_type(
     let class = class_of(target)?;
     let value_type = match interp.composed_container_role_value_type(class.as_str()) {
         Some(value_type) => value_type,
-        None if bare_container_role_class(interp, class) => "Mu".to_string(),
+        None if untyped_container_class(interp, class) => "Mu".to_string(),
         None => return None,
     };
     Some(Ok(Value::package(Symbol::intern(&value_type))))
@@ -200,7 +202,16 @@ fn key_type(
     _named: Named<'_>,
 ) -> Answer {
     let class = class_of(target)?;
-    let key_type = interp.composed_container_role_key_type(class.as_str())?;
+    let key_type = match interp.composed_container_role_key_type(class.as_str()) {
+        Some(key_type) => key_type,
+        // The keys of an untyped `Hash` or `Map`.
+        None if interp.types.registry().classes.contains_key(class.as_str())
+            && matches!(inherited_container(interp, class), Some("Hash" | "Map")) =>
+        {
+            "Str(Any)".to_string()
+        }
+        None => return None,
+    };
     Some(Ok(Value::package(Symbol::intern(&key_type))))
 }
 

@@ -460,7 +460,7 @@ impl Interpreter {
                 {
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
-                        self.call_method_with_values(target.clone(), actual_method, Vec::new())
+                        self.call_method_with_values(target.clone(), method, Vec::new())
                             .ok()
                     } else {
                         None
@@ -542,7 +542,7 @@ impl Interpreter {
                 if found_rw {
                     let mut updated = attributes.to_map();
                     let current = if method_args.is_empty() {
-                        self.call_method_with_values(target.clone(), actual_method, Vec::new())
+                        self.call_method_with_values(target.clone(), method, Vec::new())
                             .ok()
                     } else {
                         None

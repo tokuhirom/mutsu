@@ -1,6 +1,6 @@
 ---
 name: clippy-clone-sweep
-description: Run cargo clippy with clippy::redundant_clone (plus nursery/pedantic as a noisy superset) to find genuinely wasted `.clone()` calls, verify a sample, then either fix a small batch directly or file the rest as todo:ticket issues grouped by module. Use when asked for a "clone sweep" / "clippy nursery" pass, or periodically as hygiene — this is not a bug hunt, it is a mechanical quality pass.
+description: Run cargo clippy with clippy::redundant_clone (plus nursery/pedantic as a noisy superset) to find genuinely wasted `.clone()` calls, verify a sample, then either fix a small batch directly or file the rest as refactor issues grouped by module. Use when asked for a "clone sweep" / "clippy nursery" pass, or periodically as hygiene — this is not a bug hunt, it is a mechanical quality pass.
 metadata:
   short-description: Periodic clippy::redundant_clone sweep -> issues or a direct fix
 ---
@@ -93,21 +93,20 @@ it in two places, but the second use only needed a move.
 - **A handful of hits in one or two files** (roughly under ~15): just fix them in place, run
   `make test` (the affected area at minimum), and land it as one small PR — no issue needed.
 - **A large sweep across many files** (the common case — the 2026-09-20 baseline was 1,088 hits
-  across 226 files): file `todo:ticket` issues, one per module-sized cluster, rather than trying
+  across 226 files): file `refactor` issues, one per module-sized cluster, rather than trying
   to fix everything in one PR or filing 226 issues. Balance cluster size against
   "small, self-contained, finishable in one session" (roughly 40-200 hits per cluster worked
   well): group by top-level `src/` subdirectory, and split the largest ones (`src/runtime` was
   498 hits alone) into sub-clusters by filename prefix (`methods_*`, `native*`, `registration*`/
   `resolution*`/`dispatch*`, `regex*`, `types*`/`accessors*`, everything else) so each ticket
   stays in that range. Follow the filing mechanics (labels, title-as-a-sentence, claim protocol)
-  in `docs/issue-workflow.md`; use the `ticket.md` template's shape but adapt the "Repro" section
-  — there is no Raku-level repro for a Rust-internal clone, so replace it with the exact clippy
+  in `docs/issue-workflow.md`; use the `refactor.md` template, and put in it the exact clippy
   invocation plus the affected file list (paths only, not line numbers — they drift; whoever
   works the ticket re-runs the command to get current locations).
 - Leave the `tier:*` label off when filing (per `docs/issue-workflow.md`, that is assigned by a
   later triage pass, not by the filer).
 - **The 2026-09-20 sweep's own issues** are linked from `news/2026-09/` — check there (or search
-  open `todo:ticket` issues whose title mentions "redundant clone" / "wasted `.clone()`") before
+  open `refactor` issues whose title mentions "redundant clone" / "wasted `.clone()`") before
   filing a fresh batch, so a repeat sweep does not duplicate an already-filed cluster that just
   hasn't been picked up yet.
 

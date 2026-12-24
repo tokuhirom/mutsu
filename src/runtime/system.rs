@@ -136,6 +136,7 @@ impl Interpreter {
     /// `Str.AST` makes too, in order.
     pub(super) fn check_eval_all(&self, stmts: &[Stmt], imports_unseen: bool) -> Result<(), RuntimeError> {
         self.check_eval_mainline_placeholders(stmts)?;
+        self.check_eval_mainline_attributes(stmts)?;
         self.check_eval_class_redeclarations(stmts)?;
         self.check_eval_undeclared_trusts(stmts)?;
         crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
