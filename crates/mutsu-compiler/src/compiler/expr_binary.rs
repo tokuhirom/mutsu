@@ -576,6 +576,9 @@ impl Compiler {
                 if rhs_is_destructive && self.compile_subst_on_call_result(left, op, right) {
                     return;
                 }
+                if rhs_is_destructive && self.compile_subst_on_container(left, op, right) {
+                    return;
+                }
                 // `@a[$i] ~~ s///` / `%h<k> ~~ s///`: an element LHS whose
                 // container Raku's substitution writes through. Desugared here
                 // into temp-local reads plus a value-change-gated element
@@ -671,7 +674,14 @@ impl Compiler {
                 // test is on the written shape, so `($_)` is deliberately not
                 // matched here — rakudo answers differently for it.
                 let rhs_is_bare_topic = matches!(right, Expr::Var(n) if n == "_");
-                self.compile_expr(left);
+                // `$o.m ~~ s///` has already called the method.
+                let returned = match left {
+                    Expr::MethodCall { target, .. } if rhs_is_destructive => target
+                        .var_key()
+                        .and_then(|invocant| self.subst_invocants.get(&invocant).cloned()),
+                    _ => None,
+                };
+                self.compile_expr(returned.as_ref().unwrap_or(left));
                 let sm_idx = self.code.emit(OpCode::SmartMatchExpr {
                     rhs_end: 0,
                     negate: matches!(op, TokenKind::BangTilde),

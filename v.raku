@@ -1,1 +1,1 @@
-say Q[-> True where 1 { }].AST
+class A { }; my $x = A.new; $x ~~ s/A/b/; say $x
