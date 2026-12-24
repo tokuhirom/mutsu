@@ -7,8 +7,8 @@
 //! `m:nth(@list)` and `m:x(1..2)` mean what they mean for the methods.
 
 use super::super::*;
-use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 use crate::value::ValueView;
+use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// Where a multi-match `m//` (`:g`, `:ov`, `:ex`, `:nth`, `:x`) starts its
 /// scan: the `:c` / `:pos` offset (a char index), and whether `:pos` anchors

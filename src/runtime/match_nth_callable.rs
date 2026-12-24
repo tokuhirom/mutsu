@@ -48,13 +48,16 @@ impl Interpreter {
         let nth = &crate::runtime::methods_match_dispatch::match_adverb_value(nth);
         let resolved = self.resolve_callable_nth(nth, total)?;
         let single = crate::runtime::methods_match_dispatch::is_single_nth(&resolved);
-        if matches!(nth.view(), ValueView::Sub(_)) && callable_nth_out_of_range(&resolved, total) {
+        if matches!(nth.view(), ValueView::Sub(_))
+            && callable_nth_out_of_range(&resolved, total)
+        {
             return Ok((Vec::new(), single));
         }
         let mut indices = self.resolve_nth_value_indices(&resolved, total)?;
         indices.retain(|&n| n <= total);
         Ok((indices, single))
     }
+
 }
 
 /// Whether a Callable's single-index answer `value` falls outside the
