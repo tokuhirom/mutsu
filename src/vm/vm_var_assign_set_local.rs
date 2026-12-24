@@ -39,54 +39,7 @@ impl Interpreter {
                         .all(|v| v.is_container_ref() || v.is_hash_entry_ref_value()) => {}
             _ => return None,
         }
-        Some(self.store_through_bound_slice(holder, rhs).map(|_| ()))
-    }
-
-    /// Distribute a whole-value assignment through a bound slice's element
-    /// cells (`@s := @a[1, 2]; @s = 8, 9, 10`), bounded by the slice's own
-    /// (fixed) arity: extra RHS values are discarded and a missing one stores
-    /// `Any`, matching raku's bound-slice semantics (roast/S09-subscript/slice.t).
-    /// A deferred hash-entry token is promoted to a cell on its first write,
-    /// in place in `holder`. Returns the stored values as a `List`. The one
-    /// implementation behind every assign path that meets a bound slice: the
-    /// declaring frame's `SetLocal`/`AssignExprLocal` and a closure's or
-    /// routine's `SetGlobal`.
-    // Cost: O(n + m), n = the slice's arity, m = the RHS's elements.
-    pub(crate) fn store_through_bound_slice(
-        &mut self,
-        holder: &Value,
-        rhs: &Value,
-    ) -> Result<Value, RuntimeError> {
-        // Through a shared cell (`my @t := @s`) to the slice it holds; the
-        // slice's array is shared, so an in-place promotion below lands in it.
-        let derefed;
-        let holder = if holder.is_container_ref() {
-            derefed = holder.deref_container();
-            &derefed
-        } else {
-            holder
-        };
-        let cells: Vec<Value> = match holder.view() {
-            ValueView::Array(items, ..) => items.iter().cloned().collect(),
-            _ => Vec::new(),
-        };
-        let rhs_vals = self.assignment_rhs_values(rhs)?;
-        let mut stored = Vec::with_capacity(cells.len());
-        for (i, cell_val) in cells.iter().enumerate() {
-            let v = rhs_vals
-                .get(i)
-                .cloned()
-                .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
-            if let ValueView::ContainerRef(cell) = cell_val.view() {
-                Value::store_through_cell(&cell, &v);
-            } else if matches!(cell_val.view(), ValueView::HashEntryRef { .. }) {
-                let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(cell_val.clone()));
-                Value::store_through_cell(&cell, &v);
-                holder.array_set_in_place(i, Value::container_ref(cell));
-            }
-            stored.push(v);
-        }
-        Ok(Value::array(stored))
+        Some(self.store_into_bound_positional(holder, rhs))
     }
 
     /// `:=` bind of a Positional value to an `@`-sigiled target: preserves the
@@ -1762,14 +1715,11 @@ impl Interpreter {
         let name = &code.locals[idx];
         // The slot's symbol, so the typed-lexical probes below hash no string.
         let name_sym = code.locals_sym.get(idx).copied();
-        // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
-        // ...;` as a statement): the local's OWN elements are shared
-        // `ContainerRef` cells (from the bind-time slice promotion,
-        // roast/S09-subscript/slice.t). A whole-array assignment writes through each
-        // cell instead of replacing the slot, bounded by the slice's own
-        // (fixed) arity — extra RHS values are discarded, matching raku's
-        // bound-slice semantics. See the mirror-image handling in
-        // `vm_var_assign_local.rs`'s expression-context assignment.
+        // An `@` name bound to a List (`@q := (1, 2)`, the slice
+        // `@s := @array[1, 2]`), a Range or a Blob holds no Array to replace:
+        // the assignment stores into the bound value's elements or is refused
+        // (`vm_bound_list_store`). `vm_var_assign_local.rs` does the same for
+        // an assignment in expression context.
         //
         // A `my @x` declaration is never such a write: it creates a fresh
         // container even when the slot still holds an earlier same-named
@@ -1780,10 +1730,10 @@ impl Interpreter {
             && !is_rebind
             && !is_vardecl
             && name.starts_with('@')
-            && is_bound_array_slice_holder(&self.locals[idx])
+            && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
-            self.store_through_bound_slice(&holder, &raw_popped)?;
+            self.store_into_bound_positional(&holder, &raw_popped)?;
             return Ok(());
         }
         // Capture the old hash Arc before assignment for circular reference fixup.
@@ -4599,21 +4549,6 @@ impl Interpreter {
         }
         r
     }
-}
-
-/// Whether an `@` variable's value is a `:=`-bound slice whose whole-value
-/// assignment writes through its element cells: the bind marked it
-/// ([`Value::is_bound_slice`]) and it still holds at least one cell.
-// Cost: O(n), n = the slice's elements (stops at the first cell).
-pub(crate) fn is_bound_array_slice_holder(holder: &Value) -> bool {
-    // A slot another `@` variable was bound to (`my @t := @s`) holds the
-    // shared cell, not the slice itself (#20699).
-    if holder.is_container_ref() {
-        return holder.is_bound_slice() && is_bound_array_slice_holder(&holder.deref_container());
-    }
-    holder.is_bound_slice()
-        && matches!(holder.view(), ValueView::Array(items, ..)
-            if items.iter().any(|v| v.is_container_ref() || v.is_hash_entry_ref_value()))
 }
 
 /// Whether a type constraint could ever have been registered for this

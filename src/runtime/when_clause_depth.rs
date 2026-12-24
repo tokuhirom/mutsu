@@ -51,6 +51,7 @@ impl super::Interpreter {
             return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
         }
         let mut signal = RuntimeError::succeed_signal();
+        signal.control = Some(Control::SucceedCall);
         signal.return_value = value;
         signal
     }

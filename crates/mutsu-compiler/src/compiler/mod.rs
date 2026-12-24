@@ -1160,6 +1160,7 @@ mod method_body_captures;
 mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
+mod scalar_source_callback;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;

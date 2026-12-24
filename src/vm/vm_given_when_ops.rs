@@ -762,9 +762,9 @@ impl Interpreter {
                 *ip = end;
                 return Ok(());
             }
-            Err(e) if e.is_succeed() => {
+            Err(e) if e.is_any_succeed() => {
                 loan_env!(self, topic_state.set_when_matched(true));
-                return Err(e);
+                return Err(e.into_clause_succeed());
             }
             Err(e) => return Err(e),
         }

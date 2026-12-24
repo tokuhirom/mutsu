@@ -271,8 +271,12 @@ pub(crate) fn seed_native_subclass_payloads(
         .any(|name| *name == crate::symbol::wk::int_type())
         && !attrs.contains_key(INT_PAYLOAD)
     {
-        let payload = positional_args.first().map_or(0, crate::runtime::to_int);
-        attrs.insert(INT_PAYLOAD, Value::int(payload));
+        // The constructors made the argument an Int (`int_payload_argument`).
+        let payload = match positional_args.first() {
+            Some(int) if matches!(int.view(), ValueView::BigInt(_)) => int.clone(),
+            first => Value::int(first.map_or(0, crate::runtime::to_int)),
+        };
+        attrs.insert(INT_PAYLOAD, payload);
     } else if class_mro
         .iter()
         .any(|name| *name == crate::symbol::wk::num_type())

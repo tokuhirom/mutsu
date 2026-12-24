@@ -9786,7 +9786,7 @@ impl CompiledCode {
     /// [`Self::succeed_passes_through`]).
     // Cost: O(1).
     pub fn lets_succeed_through(&self, err: &crate::value::RuntimeError) -> bool {
-        self.succeed_passes_through && err.is_succeed()
+        err.is_succeed_call() || self.succeed_passes_through && err.is_succeed()
     }
 
     /// True when this body declares a routine (`sub`/`subset`) directly in its

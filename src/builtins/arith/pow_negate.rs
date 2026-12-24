@@ -228,30 +228,7 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                     Value::num(a.as_ref().to_f64().unwrap_or(0.0).powf(b as f64))
                 }
             }
-            (ValueView::Int(a), ValueView::Num(b)) => {
-                if b.is_finite() && b.fract() == 0.0 && b >= i32::MIN as f64 && b <= i32::MAX as f64
-                {
-                    let exp_i = b as i32;
-                    if exp_i >= 0 {
-                        let exp_u = exp_i as u32;
-                        if let Some(result) = a.checked_pow(exp_u) {
-                            Value::int(result)
-                        } else {
-                            use num_bigint::BigInt;
-                            Value::bigint(BigInt::from(a).pow(exp_u))
-                        }
-                    } else {
-                        let pos = (-exp_i) as u32;
-                        if let Some(base) = a.checked_pow(pos) {
-                            make_rat(1, base)
-                        } else {
-                            Value::num((a as f64).powf(-f64::from(pos)))
-                        }
-                    }
-                } else {
-                    Value::num((a as f64).powf(b))
-                }
-            }
+            (ValueView::Int(a), ValueView::Num(b)) => Value::num((a as f64).powf(b)),
             (ValueView::Int(a), ValueView::BigInt(b)) => {
                 let is_even = (b.as_ref() % 2u8) == NumBigInt::from(0u8);
                 if b.is_zero() || a == 1 {
