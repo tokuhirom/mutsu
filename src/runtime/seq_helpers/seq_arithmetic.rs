@@ -112,6 +112,17 @@ impl Interpreter {
         false
     }
 
+    /// The direction a string seed steps in towards a number: downwards where
+    /// it sorts after the number, as `cmp` orders the two.
+    // Cost: O(n), n = the characters of the two strings.
+    pub(in crate::runtime) fn seq_string_step_to_number(seed: &Value, end: &Value) -> f64 {
+        let after = match end.view() {
+            ValueView::Num(f) if f.is_infinite() => f < 0.0,
+            _ => seed.to_string_value() > end.to_string_value(),
+        };
+        if after { -1.0 } else { 1.0 }
+    }
+
     pub(crate) fn seq_values_equal(a: &Value, b: &Value) -> bool {
         // Junction endpoint: check if a matches any junction value
         if let ValueView::Junction { values, .. } = b.view() {
@@ -133,6 +144,13 @@ impl Interpreter {
             // A Str endpoint smartmatches like `Str.ACCEPTS`: the generated
             // value's string form compared with `eq` (`0 ... "2"` stops at 2).
             (_, ValueView::Str(y)) => **y == a.to_string_value(),
+            // A numeric endpoint compares the number a string term holds.
+            (ValueView::Str(x), _) => {
+                match (x.trim().parse::<f64>().ok(), Self::seq_value_to_f64(b)) {
+                    (Some(x), Some(y)) => x == y,
+                    _ => false,
+                }
+            }
             _ => {
                 if let (Some(fa), Some(fb)) = (Self::seq_value_to_f64(a), Self::seq_value_to_f64(b))
                 {

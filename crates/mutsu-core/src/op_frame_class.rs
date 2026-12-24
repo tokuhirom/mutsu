@@ -517,6 +517,7 @@ impl OpCode {
             | OpCode::RegisterDecl(..)
             | OpCode::ThrowUndeclaredRoutine(..)
             | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnumShell { .. }
             | OpCode::AugmentClass { .. }
             | OpCode::RegisterSubset { .. }
             | OpCode::ReactScope { .. }

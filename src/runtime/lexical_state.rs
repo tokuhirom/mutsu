@@ -234,6 +234,9 @@ pub(crate) struct LexicalState {
     /// first (see `vm/vm_lexsub_aliases.rs`). Empty unless a routine declared
     /// a `my sub` with free variables.
     pub(crate) lexsub_free_aliases: std::sync::Arc<crate::vm::LexSubAliasTable>,
+    /// Alias local name -> the sub it was made for: `lexsub_free_aliases` is
+    /// keyed by the bare sub name, which an imported sub may share.
+    pub(crate) lexsub_alias_owners: std::sync::Arc<crate::vm::LexSubAliasOwners>,
     /// The latest activation's cell per routine-nested sub free variable
     /// (see `vm::LexSubLatestCells`).
     pub(crate) lexsub_latest_cells: std::sync::Arc<crate::vm::LexSubLatestCells>,
@@ -293,7 +296,7 @@ pub(crate) struct LexicalState {
     /// The cell resolution fires ONLY while the innermost named routine frame is
     /// one of these subs — a plain `my sub` that merely shares a captured
     /// variable's name must keep resolving through its own live env capture.
-    pub(crate) escaped_our_sub_names: std::sync::Arc<std::collections::HashSet<String>>,
+    pub(crate) escaped_our_sub_names: std::sync::Arc<crate::vm::EscapedOurSubs>,
     /// Bare (sigil-less) names of the plain `our` SCALARS whose canonical home
     /// is a shared `ContainerRef` cell published under a package-qualified key
     /// (`OpCode::DeclareOurScalar` — see `vm_our_package_vars`). Recorded only
@@ -473,6 +476,7 @@ impl LexicalState {
             candidate_scope_unit: None,
             mainline_lexical_subs: Default::default(),
             lexsub_free_aliases: Default::default(),
+            lexsub_alias_owners: Default::default(),
             lexsub_latest_cells: Default::default(),
             lexsub_code_captures: Default::default(),
             block_routine_shadows: Vec::new(),
@@ -544,6 +548,7 @@ impl LexicalState {
             candidate_scope_unit: None,
             mainline_lexical_subs: self.mainline_lexical_subs.clone(),
             lexsub_free_aliases: self.lexsub_free_aliases.clone(),
+            lexsub_alias_owners: self.lexsub_alias_owners.clone(),
             lexsub_latest_cells: self.lexsub_latest_cells.clone(),
             lexsub_code_captures: self.lexsub_code_captures.clone(),
             // A thread has its own stack. Calls there may use the latest

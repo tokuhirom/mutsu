@@ -903,8 +903,14 @@ impl Interpreter {
                     self.env.insert(key, seed);
                 }
             }
+            let mixed = Value::mixin_with_state(inner.clone(), mixins.clone());
+            let mixin_class = Symbol::intern(&crate::value::types::what_type_name(&mixed));
             let fixtures_mark =
-                self.begin_scoped_invocant(Value::mixin_with_state(inner.clone(), mixins.clone()));
+                self.push_scoped_fixtures(crate::value::frame_fixtures::FrameFixtures {
+                    invocant: Some(mixed),
+                    class: Some(Value::package(mixin_class)),
+                    role: Some(Symbol::intern(role_name)),
+                });
             for (idx, attr) in role.attributes.iter().enumerate() {
                 let attr_name = &attr.name;
                 let default_expr = &attr.default;

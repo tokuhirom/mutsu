@@ -1227,8 +1227,8 @@ mod type_decl_value;
 mod type_redeclaration;
 mod will_complain;
 pub use core_named_types::make_core_named_types_lexical;
-pub use hoist_nested_types::nested_type_decls;
-pub use module_variable::resolve_module_variable;
+pub use hoist_nested_types::{is_plain_value, nested_type_decls};
+pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
 mod param_chunks;
@@ -1551,6 +1551,9 @@ pub struct Compiler {
     /// The shells `deferred_type_shells` collected, emitted once the
     /// top-level statement at address `type_shells_after` has compiled.
     pending_type_shells: Vec<u32>,
+    /// The nested constants of an `EVAL`ed unit whose values the prologue
+    /// leaves in slots: the package name of each and the read of its slot.
+    slot_constants: Vec<(String, Expr)>,
     /// The address of the unit's last leading `use` (see
     /// `deferred_type_shells`); 0 when no shells are pending.
     type_shells_after: usize,
@@ -2658,6 +2661,7 @@ impl Compiler {
             hoisted_type_shells: Vec::new(),
             deferred_type_shells: None,
             pending_type_shells: Vec::new(),
+            slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
@@ -3662,6 +3666,37 @@ impl Compiler {
         if topic_is_element {
             self.inline_callback_params.remove("_");
         }
+    }
+
+    /// Record which parameters of an inline map/grep callback are read-only,
+    /// as compiling the callback on its own does. `alias_param`: the callback
+    /// is a pointy block with one parameter and no traits (`-> $x { }`), which
+    /// has no `ParamDef`. Answers the names among them that `body` may write,
+    /// for the caller to mark: the loop binds the parameters itself.
+    // Cost: O(p * n), p = parameters, n = AST nodes of the body.
+    pub fn seed_readonly_callback_params(
+        &mut self,
+        params: &[String],
+        param_defs: &[crate::ast::ParamDef],
+        alias_param: bool,
+        body: &[Stmt],
+    ) -> Vec<String> {
+        self.note_decont_scalar_params(param_defs);
+        if alias_param
+            && let [param] = params
+            && param != "_"
+            && !param.starts_with(['@', '%', '&', '*', '\\'])
+        {
+            self.readonly_scalar_params.insert(param.clone());
+        }
+        params
+            .iter()
+            .filter(|param| {
+                self.readonly_scalar_params.contains(*param)
+                    && crate::ast::scalar_writes::writes_scalar(body, param)
+            })
+            .cloned()
+            .collect()
     }
 
     /// Give the chunk a hidden local slot for each of an inline map/grep
@@ -6945,7 +6980,7 @@ impl Compiler {
     /// which a slang's `statement` action merges into the scope: rakudo binds
     /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
     /// §2.3). Declaring it first runs nothing.
-    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+    pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::VarDecl {
                 has_initializer: false,

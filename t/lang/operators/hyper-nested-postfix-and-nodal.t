@@ -3,7 +3,7 @@ use Test;
 # Hyper postfix operators and nodal subs on nested lists, elements of a range
 # of Nums, and the leftovers of the same law files (#23670).
 
-plan 32;
+plan 35;
 
 # --- postfix operators go down to the numbers
 is-deeply (1, (2, 3))»i, (1i, $(2i, 3i)), '»i on a nested list';
@@ -68,3 +68,15 @@ for 'my $a is readonly = 5', 'my @a is readonly', 'my $a is nosuch' -> $code {
 }
 throws-like { EVAL 'my $a is nosuch' }, X::Comp::Trait::Unknown, declaring => ' variable', 'what was declared';
 throws-like { EVAL 'my %h is readonly = a => 1' }, X::Comp::Trait::Unknown, 'a hash';
+
+# After a step the inner lists stand in containers; an operator still goes down.
+{
+    my $a = [[2, 3], [4, [5, 6]]];
+    $a»++;
+    sub postfix:<zz>($x) { $x * 2 }
+    is-deeply $a»zz, [[6, 8], [10, [12, 14]]], 'a user postfix after a »++';
+    is-deeply $a»i, [[3i, 4i], [5i, [6i, 7i]]], '»i after a »++';
+    my %h = a => [1, [2, 3]];
+    %h»++;
+    is-deeply %h»zz, {a => [4, [6, 8]]}, 'in a hash';
+}

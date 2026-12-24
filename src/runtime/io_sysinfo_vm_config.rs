@@ -63,6 +63,15 @@ fn env_or(key: &str, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+/// The MoarVM release whose rakudo mutsu's built-in names follow, as `major`,
+/// `minor` and `patch`.
+///
+/// A module asks for it to tell names of rakudo releases apart:
+/// `UML::Translators` expects `Metamodel::ClassHOW` from 2026.12 on and
+/// `Perl6::Metamodel::ClassHOW` before. mutsu has the names of 2026.12 (#23479),
+/// so this is no older than that, whatever `RAKUDO_COMPAT_VERSION` says.
+const MOAR_RELEASE: [&str; 3] = ["2026", "12", "0"];
+
 /// Build the `$*VM.config` hash.
 pub(crate) fn vm_config() -> ValueMap {
     let os = std::env::consts::OS;
@@ -95,6 +104,11 @@ pub(crate) fn vm_config() -> ValueMap {
     let name = reported_vm_name();
     let moar = name == "moar";
     set("name", name);
+    let [major, minor, patch] = MOAR_RELEASE;
+    set("version", format!("{major}.{minor}"));
+    set("versionmajor", major.to_string());
+    set("versionminor", minor.to_string());
+    set("versionpatch", patch.to_string());
     set("osname", osname().to_string());
     set("prefix", install_prefix());
     // be: 0 for little-endian, 1 for big-endian.

@@ -582,7 +582,8 @@ impl Compiler {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                 } else if self.in_eval_unit
-                    && self.current_package == "GLOBAL"
+                    && self.runtime_current_package() == "GLOBAL"
+                    && !self.in_unit_package
                     && self.eval_outer_term_names.contains(name.as_str())
                     && self.lexical_types_in_scope.contains(name.as_str())
                 {

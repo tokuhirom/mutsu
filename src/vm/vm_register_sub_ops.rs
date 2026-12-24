@@ -856,8 +856,17 @@ impl Interpreter {
                 // the innermost named routine frame is one of these subs, so a
                 // plain `my sub` sharing a captured variable's name keeps using
                 // its own live env capture.
-                crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
-                    .insert(resolved_name.clone());
+                let owner =
+                    primary_compiled.map_or((self.current_package_sym(), None), |compiled| {
+                        let cf = compiled.get();
+                        (cf.package_sym(), cf.source_file_sym())
+                    });
+                let subs = crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
+                    .entry(resolved_name.clone())
+                    .or_default();
+                if !subs.contains(&owner) {
+                    subs.push(owner);
+                }
                 let names: Vec<String> = self
                     .lexicals
                     .escaping_our_lexical_names

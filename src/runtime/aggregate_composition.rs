@@ -217,6 +217,25 @@ impl Interpreter {
     }
 
 
+    /// The array or hash the `.VAR` of an `@` or `%` variable stands for: that
+    /// container is the aggregate itself, so a role mixed into it is the
+    /// aggregate's.
+    // Cost: O(1) expected.
+    pub(crate) fn aggregate_of_reflection(&self, target: &Value) -> Option<Value> {
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return None;
+        };
+        let of_aggregate = matches!(
+            attributes.as_map().get("__mutsu_var_target").map(Value::view),
+            Some(ValueView::Str(name)) if name.starts_with(['@', '%'])
+        );
+        let held = of_aggregate
+            .then(|| self.var_meta_contained_value(target))
+            .flatten()?;
+        let (inner, _) = crate::value::peel_mixins(&held);
+        AggregateNode::of(&inner).map(|_| held.clone())
+    }
+
     /// `left but ...` when `left` holds an Array or Hash node: rakudo's
     /// `left.clone.does(...)`. The copy is a fresh node (the original keeps
     /// its own elements and type) that starts with the original's

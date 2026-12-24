@@ -65,8 +65,44 @@ pub(super) fn word_logical_chain<'a>(
 /// word-logicals are looser still — each operand absorbs a full comma list
 /// (`X = 1, 2 and 3, 4` → `(X = 1, 2) and (3, 4)`).
 pub fn word_logical_tail(input: &str, seed: Expr) -> PResult<'_, Expr> {
-    let (rest, left) = and_chain_seeded(input, seed)?;
-    or_chain_continue(rest, left)
+    let (rest, left) = and_chain_seeded(input, seed, wl_operand)?;
+    or_chain_continue(rest, left, wl_operand)
+}
+
+/// The word-logicals after a pair that ended an expression: they are looser
+/// than `=>`, so `1 => 2 and 3` is `(1 => 2) and 3`. Each further operand may be
+/// a pair too.
+// Cost: O(n), n = length of the rest of the chain.
+pub fn word_logical_after_pair(input: &str, seed: Expr) -> PResult<'_, Expr> {
+    // `0 or 1 => 2 and 3`: an `and` belongs to the last operand of the `or`.
+    if let Expr::Binary {
+        left,
+        op: op @ (TokenKind::OrWord | TokenKind::XorXor | TokenKind::OrElse),
+        right,
+        form,
+    } = seed
+    {
+        let (rest, right) = and_chain_seeded(input, *right, pair_operand)?;
+        let seed = Expr::Binary {
+            left,
+            op,
+            right: Box::new(right),
+            form,
+        };
+        return or_chain_continue(rest, seed, pair_operand);
+    }
+    let (rest, left) = and_chain_seeded(input, seed, pair_operand)?;
+    or_chain_continue(rest, left, pair_operand)
+}
+
+/// One operand of [`word_logical_after_pair`]: a conditional, or a pair of them.
+// Cost: O(n), n = length of the operand.
+fn pair_operand(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = super::conditional_mode(input, ExprMode::Full)?;
+    match crate::parser::expr::fat_arrow_pair(input, rest, &expr)? {
+        Some(pair) => Ok(pair),
+        None => Ok((rest, expr)),
+    }
 }
 
 /// Word-logical operand at statement level: a comma list whose elements stop
@@ -76,7 +112,11 @@ fn wl_operand(input: &str) -> PResult<'_, Expr> {
 }
 
 /// Consume a chain of `and`/`andthen`/`notandthen` starting from `seed`.
-fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
+fn and_chain_seeded(
+    input: &str,
+    seed: Expr,
+    operand: fn(&str) -> PResult<'_, Expr>,
+) -> PResult<'_, Expr> {
     let mut rest = input;
     let mut left = seed;
     loop {
@@ -93,7 +133,7 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = wl_operand(r)?;
+            let (r, right) = operand(r)?;
             left = crate::parser::expr::operators::negate_word_logical(
                 negated,
                 Expr::Binary {
@@ -113,7 +153,11 @@ fn and_chain_seeded(input: &str, seed: Expr) -> PResult<'_, Expr> {
 
 /// Continue a chain of `or`/`xor`/`orelse` from an already-parsed `and`-level
 /// left operand. Each `or`-operand is itself a full `and` chain.
-fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
+fn or_chain_continue(
+    input: &str,
+    left0: Expr,
+    operand: fn(&str) -> PResult<'_, Expr>,
+) -> PResult<'_, Expr> {
     let mut rest = input;
     let mut left = left0;
     loop {
@@ -130,8 +174,8 @@ fn or_chain_continue(input: &str, left0: Expr) -> PResult<'_, Expr> {
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, first) = wl_operand(r)?;
-            let (r, right) = and_chain_seeded(r, first)?;
+            let (r, first) = operand(r)?;
+            let (r, right) = and_chain_seeded(r, first, operand)?;
             left = crate::parser::expr::operators::negate_word_logical(
                 negated,
                 Expr::Binary {

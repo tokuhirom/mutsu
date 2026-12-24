@@ -427,6 +427,7 @@ impl Interpreter {
             | OpCode::PreloadModule(..)
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnumShell { .. }
             | OpCode::ResetStateLocals { .. }
             | OpCode::RoutineScope { .. }
             | OpCode::RunCheckCode
