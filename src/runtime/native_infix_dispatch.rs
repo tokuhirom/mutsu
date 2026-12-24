@@ -427,27 +427,16 @@ impl Interpreter {
         // a `subset` of `Int` still beats it. The core candidates are plain
         // nominal types, so they carry no refinement of any kind.
         let args = [left.clone(), right.clone()];
-        let (literal, typed, constrained, subsig, _traits) =
+        let (typed, constrained, subsig, _traits) =
             self.candidate_specificity_rank_for_args(def, &args);
-        // A literal parameter (`multi infix:<->(e1, e2)`, roast
-        // S03-operators/custom.t) is not merely a refinement: rakudo compiles
-        // it to the literal's own type plus an equality constraint, so it is
-        // nominally exactly as narrow as the argument and then wins the tie on
-        // the refinement. `candidate_specificity_rank_for_args` counts it only
-        // in `literal`, leaving `typed` at zero, so add it back here.
-        let literal_positionals = def
-            .param_defs
-            .iter()
-            .filter(|p| !p.named && p.literal_value.is_some() && p.type_constraint.is_none())
-            .count();
         // A parameter whose type and the core one's are unrelated (a mixed-in
         // role against `Rational`) cannot be ranked by counts and distances:
         // rakudo compares the declared types parameter by parameter.
         if let Some(verdict) = self.core_infix_unrelated_verdict(def, &core) {
             return verdict;
         }
-        let user_key = (typed + literal_positionals, literal, constrained, subsig);
-        let core_key = (core.typed, 0usize, 0usize, 0usize);
+        let user_key = (typed, constrained, subsig);
+        let core_key = (core.typed, 0usize, 0usize);
         if user_key != core_key {
             return if core_key > user_key {
                 CoreInfixVerdict::Core

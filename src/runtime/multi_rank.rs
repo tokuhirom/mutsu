@@ -36,7 +36,7 @@ pub(crate) struct RankProfile {
     /// difference is only read as "narrower" between related types. For an
     /// unreached slot (see `unreached`) it is the declared type.
     nominal: [Option<Symbol>; PROFILE_LEN],
-    /// Each parameter's DECLARED type (`None`: a literal or a slurpy, whose
+    /// Each parameter's DECLARED type (`None`: a slurpy, whose
     /// type is not compared), independent of the argument. Rakudo's tiers
     /// are built from declared types, so [`Self::declared_wins`] compares a
     /// pair by these even when an argument is unrelated to one of them.
@@ -357,15 +357,14 @@ impl RankProfile {
 ///
 /// The tier order ([`Self::tier_cmp`]) compares, narrowest first:
 ///
-/// 0. the NOMINAL tier — literal-value count, then meaningfully-typed
-///    positional count (higher is narrower; a method ranks literals only);
+/// 0. the NOMINAL tier — the meaningfully-typed positional count (higher is
+///    narrower);
 /// 1. the type-hierarchy distance of those nominal types (lower is narrower);
 /// 2. the REFINEMENT tier, compared lexicographically, higher is narrower. A
-///    sub fills it with (constrained-parameter count — a `where` clause or a
-///    `subset` type, rakudo draws no line between the two —, sub-signature
-///    count, `rw`/`raw` count, 0); a method with (literals at shared
-///    positions, constrained count, sigilled positional count, `rw`/`raw`
-///    count);
+///    sub fills it with (constrained-parameter count — a `where` clause, a
+///    `subset` type or a literal, rakudo draws no line between them —,
+///    sub-signature count, `rw`/`raw` count); a method with (constrained count
+///    at shared positions, sigilled positional count, `rw`/`raw` count);
 /// 3. whether it declares no slurpy positional (rakudo's `is_narrower`
 ///    consults slurpiness only once every shared positional type is tied, and
 ///    a non-slurpy candidate wins there), then whether it needs a named bind
@@ -384,13 +383,9 @@ impl RankProfile {
 /// ([#8958](https://github.com/tokuhirom/mutsu/issues/8958)).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MultiRank {
-    pub(crate) nominal: (usize, usize),
+    pub(crate) nominal: usize,
     pub(crate) distance: usize,
-    pub(crate) refinement: [usize; 4],
-    /// Which component of [`Self::refinement`] counts the constrained
-    /// parameters (`where`, `subset`): 0 for a sub, 1 for a method (whose
-    /// component 0 counts literals).
-    pub(crate) constrained_slot: usize,
+    pub(crate) refinement: [usize; 3],
     pub(crate) non_slurpy: bool,
     /// `(positional count, required positional count)`, slurpies excluded:
     /// rakudo's `num_types` and `min_arity`, for the arity-mismatch rule of
@@ -472,19 +467,18 @@ impl MultiRank {
         // `is rw` / `is raw` only breaks a tie between parameters of the same
         // type (`multi f(TH $h)` / `multi f(Hash $h is raw)` tie for a value
         // that is both).
-        let writable = if self.constrained_slot == 0 { 2 } else { 3 };
         let by_type = self.profile.declared_differs(&other.profile);
         let key = |r: &MultiRank| {
             let mut key = r.refinement;
             if by_type {
-                key[writable] = 0;
+                key[2] = 0;
             }
             key
         };
         let ord = key(other).cmp(&key(self));
         let rest = |r: &MultiRank| {
             let mut rest = key(r);
-            rest[r.constrained_slot] = 0;
+            rest[0] = 0;
             rest
         };
         if ord == Ordering::Equal || rest(self) != rest(other) {
@@ -562,8 +556,7 @@ impl MultiRank {
         // (`Array[Int]` is narrower than `Array`, #23085).
         // Nor does the distance decide between a class and a role that conforms
         // to it (every role conforms to `Cool`, which may sit nearer).
-        let same_slots = self.nominal.0 == other.nominal.0
-            && self.profile.same_plain_slots(&other.profile);
+        let same_slots = self.profile.same_plain_slots(&other.profile);
         let by_declared = same_slots
             || self.profile.role_mixin
             || other.profile.role_mixin
@@ -606,15 +599,14 @@ impl MultiRank {
     }
 
     /// [`RankProfile::unrelated_types_only`] for two candidates that also agree
-    /// on their literals, invocant and slurpiness.
+    /// on their invocant and slurpiness.
     // Cost: O(r), r = the cost of one `conforms` call.
     fn unrelated_types_only(
         &self,
         other: &MultiRank,
         conforms: &dyn Fn(Symbol, Symbol) -> bool,
     ) -> bool {
-        self.nominal.0 == other.nominal.0
-            && self.invocant == other.invocant
+        self.invocant == other.invocant
             && self.non_slurpy == other.non_slurpy
             && self.profile.unrelated_types_only(&other.profile, conforms)
     }
@@ -917,7 +909,7 @@ pub(crate) fn assign_tiers_with<T>(
     for (r, t) in ranks.iter().zip(&tier_of) {
         // A candidate whose parameter types cannot take the arguments at all
         // (`Str $s where "x"` for an Int) is not in the trial-bind pool.
-        if r.arity_fits && !r.profile.unrelated && (r.nominal.0 > 0 || r.refinement[0] > 0) {
+        if r.arity_fits && !r.profile.unrelated && r.refinement[0] > 0 {
             tier_has_bind_check[t.unwrap_or(0) as usize] = true;
         }
     }

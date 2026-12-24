@@ -38,11 +38,11 @@ fn smiley_colon_pos(tc: &str) -> Option<usize> {
 }
 
 /// Check for invalid type smileys (e.g. Int:foo) in a type constraint string.
-/// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley.
-pub fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(), PError> {
-    if let Some(tc) = type_constraint
-        && let Some(colon_pos) = smiley_colon_pos(tc)
-    {
+/// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley,
+/// at the end of the smiley in `source`, which starts at the written type.
+// Cost: O(|tc|), plus the scan of `source` for the smiley when it is refused.
+pub fn check_invalid_type_smiley(tc: &str, source: &str) -> Result<(), PError> {
+    if let Some(colon_pos) = smiley_colon_pos(tc) {
         let after_colon = &tc[colon_pos + 1..];
         // Extract the smiley portion: only alphanumeric and underscore/hyphen chars
         let smiley_end = after_colon
@@ -71,12 +71,16 @@ pub fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(),
                 Symbol::intern("X::InvalidTypeSmiley"),
                 attrs,
             );
-            return Err(PError::fatal_with_exception(
+            let written = format!(":{smiley}");
+            let after = source
+                .find(&written)
+                .map_or(source, |at| &source[at + written.len()..]);
+            return Err(PError::fatal_with_exception_at(
                 format!(
-                    "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",
-                    smiley
+                    "Invalid type smiley ':{smiley}' used, only ':D', ':U' and ':_' are allowed"
                 ),
                 Box::new(ex),
+                after,
             ));
         }
     }
