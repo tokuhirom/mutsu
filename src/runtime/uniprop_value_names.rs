@@ -29,8 +29,8 @@ pub(crate) enum ValueOf {
     GeneralCategory(&'static str),
     /// A script, by its long name.
     Script(&'static str),
-    /// A block, by its index.
-    Block(usize),
+    /// A block.
+    Block,
 }
 
 /// What `name` is a value of; a Script wins over a Block of the same name.
@@ -55,6 +55,6 @@ pub(crate) fn property_of_value(name: &str) -> Option<ValueOf> {
         return Some(ValueOf::Script(long));
     }
     (0..BLOCK_COUNT)
-        .find(|&i| block_value_names(i).any(|n| name_matches(name, n)))
-        .map(ValueOf::Block)
+        .any(|i| block_value_names(i).any(|n| name_matches(name, n)))
+        .then_some(ValueOf::Block)
 }

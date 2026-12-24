@@ -336,7 +336,7 @@ fn property_of_value_name(ch: char, value: &str) -> Value {
         Some(ValueOf::GcAggregate(members)) => Value::int(i64::from(members.contains(&gc))),
         Some(ValueOf::GeneralCategory(_)) => Value::str_from(gc),
         Some(ValueOf::Script(_)) => unicode_property_value(ch, "Script"),
-        Some(ValueOf::Block(_)) => unicode_property_value(ch, "Block"),
+        Some(ValueOf::Block) => unicode_property_value(ch, "Block"),
         None => Value::int(0),
     }
 }
@@ -405,7 +405,7 @@ pub(crate) fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> b
         Some(ValueOf::GcAggregate(members)) => {
             return members.contains(&crate::builtins::unicode::unicode_general_category(ch));
         }
-        Some(ValueOf::Block(_)) | None => {}
+        Some(ValueOf::Block) | None => {}
     }
     if matches!(prop_value, "W" | "Na" | "F" | "H") {
         return east_asian_width_abbrev(ch) == prop_value;
