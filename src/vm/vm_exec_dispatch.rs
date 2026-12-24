@@ -4865,7 +4865,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                self.exec_make_array_op(code, *n, true)?;
+                if *n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, *n, true)?;
+                }
                 *ip += 1;
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips.
@@ -4877,11 +4879,7 @@ impl Interpreter {
             OpCode::MakeRealArrayOfVar { name_idx, slot } => {
                 if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
                     self.exec_make_array_op(code, 1, true)?;
-                } else if let Some(slip) = self.stack.pop_if(|v| v.slip_is_itemized()) {
-                    // A Slip held in a `$` is one item: `[$slip].elems` is 1.
-                    self.stack
-                        .push(Value::real_array(vec![slip.with_slip_itemized(false)]));
-                } else {
+                } else if !self.real_array_of_itemized_slip() {
                     self.exec_make_array_no_flatten_op(1)?;
                 }
                 *ip += 1;
