@@ -1125,6 +1125,7 @@ mod expr_call;
 mod expr_closure;
 mod expr_data;
 mod expr_feed;
+mod loop_condition_decls;
 mod expr_helpers;
 mod expr_incdec_nested;
 mod expr_incdec_ternary;

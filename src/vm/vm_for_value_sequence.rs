@@ -42,6 +42,8 @@ impl crate::runtime::type_state::TypeState {
     fn is_value_sequence(&self, v: &Value) -> bool {
         match v.view() {
             ValueView::Array(_, kind) => kind.is_immutable_list(),
+            // A range makes its items as they are read (`for $range.list`).
+            _ if v.is_range() => true,
             ValueView::Instance { class_name, .. } => {
                 let mro = self.mro_readonly(class_name.as_str());
                 (mro.iter().any(|base| base == "List") && !mro.iter().any(|base| base == "Array"))

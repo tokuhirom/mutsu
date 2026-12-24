@@ -1753,7 +1753,7 @@ impl Interpreter {
                         ValueView::Pair(key, _) => Some(key),
                         _ => None,
                     })
-                    .find(|key| !key.is_empty() && !consumed_named.contains(*key))
+                    .find(|key| !consumed_named.contains(*key))
             {
                 return Err(RuntimeError::new(format!(
                     "Unexpected named argument '{}' passed",
@@ -5012,11 +5012,6 @@ impl Interpreter {
             for arg in plain_args.iter() {
                 let arg = unwrap_varref_value(arg.clone());
                 if let ValueView::Pair(key, _) = arg.view() {
-                    // Empty-string named args (e.g. from `'' => val` in a hash) are
-                    // silently ignored -- they cannot bind to any named parameter.
-                    if key.is_empty() {
-                        continue;
-                    }
                     // Check if this named arg was consumed by a named param or colon placeholder
                     let consumed = param_defs.iter().any(|pd| {
                         if named_param_consumes_key(pd, key.as_str()) {

@@ -4406,8 +4406,7 @@ pub(super) fn seq_subscript_needed_count(index: &Value) -> Option<usize> {
             .checked_div(d)
             .filter(|i| *i >= 0)
             .map(|i| (i as usize).saturating_add(1)),
-        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        _ if index.is_range() => crate::vm::vm_helpers_lazy::index_list_needed(index),
         ValueView::Array(items, _) => {
             let mut max = 0usize;
             for item in items.iter() {
