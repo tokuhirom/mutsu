@@ -363,10 +363,13 @@ fn push_hyper_result(results: &mut Vec<Value>, result: Value) {
 /// is `($(2,),)` while `(1,2)>>.Array` stays `([1], [2])` — the deciding factor
 /// is the *source* element's shape, not the result's.
 fn itemize_if_descended(source: &Value, result: Value) -> Value {
-    if !matches!(
-        source.view(),
-        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
-    ) {
+    let descended = source.with_deref(|source| {
+        matches!(
+            source.view(),
+            ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Hash(_)
+        )
+    });
+    if !descended {
         return result;
     }
     match result.view() {
@@ -1576,7 +1579,9 @@ impl Interpreter {
                 crate::native_stack::DEEP_RECURSION_MESSAGE,
             ));
         }
-        let (elems, kind): (Vec<Value>, ArrayKind) = match item.view() {
+        // An element a reference was taken of is a container around its value.
+        let held = item.deref_container();
+        let (elems, kind): (Vec<Value>, ArrayKind) = match held.view() {
             ValueView::Array(elems, kind) => (elems.iter().cloned().collect(), kind),
             ValueView::Seq(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
             ValueView::Slip(elems) => (elems.iter().cloned().collect(), ArrayKind::List),
@@ -1588,7 +1593,7 @@ impl Interpreter {
                     let r = self.hyper_apply_leaves(&v, leaf)?;
                     res_map.insert(k, itemize_if_descended(&v, r));
                 }
-                return hash_with_replaced_map(item, res_map)
+                return hash_with_replaced_map(&held, res_map)
                     .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"));
             }
             _ => return leaf(self, item),
