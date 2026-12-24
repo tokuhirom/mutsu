@@ -63,6 +63,11 @@ pub struct ScopeFrame {
     /// How many ops the chunk had when this scope was opened (`None` before
     /// that). Compile-time only, like `scalar_types`.
     pub first_op: Option<u32>,
+    /// Whether no block of the source opens this scope: the parameter of
+    /// `if C -> $x { }`, or a wrapper the compiler makes. What it declares
+    /// belongs to the block inside it, and `OUTER::` does not count it
+    /// (#23597). Compile-time only, like `scalar_types`.
+    pub no_block: bool,
 }
 
 impl ScopeFrame {
@@ -194,6 +199,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
             types: HashMap::new(),
             readonly_scalars: std::collections::HashSet::new(),
             first_op: None,
+            no_block: false,
         }
     }
 }

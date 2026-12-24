@@ -165,12 +165,14 @@ impl Compiler {
     /// Record, for the `BlockScope` at op index `idx`, the enclosing slots its
     /// exit must not re-seed (see `CompiledCode::block_scope_protected_slots`).
     ///
-    /// The innermost local-scope frame is this block's own (pushed by
-    /// `compile_block_construct`). For each name it shadows, the frame's `prev`
-    /// is the slot the name denotes after the block exits — the one slot the
-    /// exit restores. Every ancestor frame that itself shadowed the name
-    /// recorded the slot visible before *it*; those are live bindings further
-    /// out, which the name-keyed exit value does not describe.
+    /// The innermost local-scope frame is this block's own. For each name it
+    /// shadows, the frame's `prev` is the slot the name denotes after the
+    /// block exits, the one slot the exit restores; a name it does not declare
+    /// denotes then what it denotes now. Every ancestor frame that itself
+    /// shadowed the name recorded the slot visible before *it*; those are live
+    /// bindings further out, which the name-keyed exit value does not
+    /// describe.
+    // Cost: O(n), n = names the enclosing scopes declare.
     pub(super) fn record_block_scope_protected_slots(&mut self, idx: usize) {
         if !shadow_slots_active() {
             return;
@@ -179,20 +181,19 @@ impl Compiler {
             return;
         };
         let mut protected = Vec::new();
-        for (name, prev) in own.iter() {
-            let Some(visible) = *prev else {
-                continue;
-            };
-            if visible == u32::MAX {
-                continue;
-            }
-            let sym = crate::symbol::Symbol::intern(name);
-            for frame in ancestors {
-                if let Some(Some(slot)) = frame.get(name)
-                    && *slot != u32::MAX
-                    && *slot != visible
-                {
-                    protected.push((sym, *slot));
+        // Every name an enclosing scope shadows, whether this block declares it
+        // itself or only a loop body inside it does: the exit sees both.
+        for frame in ancestors {
+            for (name, further_out) in frame.iter() {
+                let Some(slot) = *further_out else {
+                    continue;
+                };
+                let visible = match own.get(name) {
+                    Some(prev) => *prev,
+                    None => self.local_map.get(name).copied(),
+                };
+                if slot != u32::MAX && visible.is_some_and(|v| v != u32::MAX && v != slot) {
+                    protected.push((crate::symbol::Symbol::intern(name), slot));
                 }
             }
         }

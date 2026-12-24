@@ -4456,6 +4456,11 @@ impl Interpreter {
                     && !saved.contains_key(&name_sym)
                 {
                     saved.insert(name_sym, Some(prev));
+                    if let Some(shadowed) = local_slot.and_then(|slot| code.shadowed_slot(slot))
+                        && let Some(declared) = self.topic_state.loop_local_vars.last_mut()
+                    {
+                        declared.shadowed_slots.push((name_sym, shadowed));
+                    }
                     if let Some((key, value)) = record {
                         saved.entry(key).or_insert(value);
                     }

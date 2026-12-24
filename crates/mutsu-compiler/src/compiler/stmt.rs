@@ -4317,9 +4317,11 @@ impl Compiler {
                 } else if Self::branch_declares_block_local(body) {
                     self.compile_block_local_branch(body);
                 } else {
+                    let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
                         self.compile_stmt(s);
                     }
+                    self.pop_dynamic_scope_lexical(saved_scope);
                 }
                 self.code.patch_body_end(idx);
             }

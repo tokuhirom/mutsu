@@ -1695,6 +1695,10 @@ pub struct Compiler {
     /// One-shot: the next `push_dynamic_scope_lexical` enters a scope that
     /// does not own its declarations (see [`Self::decl_scope_depth`]).
     pub next_scope_decl_transparent: bool,
+    /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
+    /// is a source block all the same, which `OUTER::` counts (the last
+    /// `{ ... }` of a block or an `EVAL`).
+    pub next_scope_is_source_block: bool,
     /// True while compiling the body of a real (non statement-modifier) loop:
     /// each iteration is a fresh block entry, so a bare expression-position
     /// `my @a` / `my %h` there must not reuse the previous iteration's
@@ -2667,6 +2671,7 @@ impl Compiler {
             decl_scope_depth: 0,
             in_real_loop_body: false,
             next_scope_decl_transparent: false,
+            next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
             call_arg_decl_slots: HashSet::new(),
@@ -4171,6 +4176,12 @@ impl Compiler {
         } else {
             self.alloc_local(name)
         };
+        if is_ancestor_shadow
+            && let Some(outer) = prev
+            && outer != u32::MAX
+        {
+            self.code.shadowed_slots.push((slot, outer));
+        }
         // A slot reached by a second declaring scope is one two independent
         // bindings take turns owning. Record it so ADR-0024's block-scope
         // capture declines to box it — see `CompiledCode::multi_scope_slots`.
@@ -4284,6 +4295,13 @@ impl Compiler {
     /// Emit a read of `bare` from the scope `depth` levels out (`$OUTER::x`,
     /// `OUTER::<$x>`, and their `OUTER::OUTER::` chains).
     fn emit_outer_var_access(&mut self, bare: String, depth: usize) {
+        let depth = self.written_outer_depth(&bare, depth);
+        self.emit_outer_scope_read(bare, depth);
+    }
+
+    /// Emit a read of `bare` from the scope `depth` out in the compiler's
+    /// scope chain.
+    fn emit_outer_scope_read(&mut self, bare: String, depth: usize) {
         if self.outer_is_setting(depth) {
             // The unit mainline's `OUTER::` is outside the unit: none of the
             // program's lexicals is there, and rakudo answers Nil (#17898).
@@ -4355,7 +4373,7 @@ impl Compiler {
         }
         // From a nested scope it is the `OUTER::` that many scopes out.
         if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
-            self.emit_outer_var_access(bare, depth);
+            self.emit_outer_scope_read(bare, depth);
             return;
         }
         let res = lex_scope::resolve_unit(
@@ -7223,6 +7241,7 @@ impl Compiler {
                 self.emit_nil_value();
             }
         }
+        self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
         {
