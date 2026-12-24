@@ -2,7 +2,7 @@ use Test;
 
 # ADR-15530: the block literal of `.protect` runs in place, holding the lock.
 
-plan 73;
+plan 77;
 
 # Another thread can take the lock: the region gave it back.
 sub free($l) { so await Promise.anyof((my $p = start { $l.protect: { 1 } }), Promise.in(20)).then({ $p.status ~~ Kept }) }
@@ -40,6 +40,8 @@ for Lock, Lock::Async -> \L {
     is $v, 9, "$n: the result of a raw routine";
     sub ex { return $l.protect({ $v }) }
     is ex(), 9, "$n: an explicit return";
+    dies-ok { ex()++ }, "$n: which hands back a copy";
+    is $v, 9, "$n: so the variable keeps its value";
     my $w = 1;
     sub late(\x, $) { x }
     is late($l.protect({ $w }), ($w = 2)), 2, "$n: a raw argument sees a later write";

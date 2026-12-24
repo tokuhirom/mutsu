@@ -4,7 +4,7 @@
 the enclosing variables in and out by name. The compiler now puts the block's code where the call
 stands, as it does for `do { ... }`, and a new opcode runs it between taking the lock and giving it
 back (ADR-15530). It does so where only the block's value is used: a statement, the right side of an
-assignment to a scalar, the end of a routine. A receiver that is no plain `Lock` or `Lock::Async` (a
+assignment to a scalar, the end of a routine, a `return`. A receiver that is no plain `Lock` or `Lock::Async` (a
 subclass, a wrapped `protect`, a user class with a method of that name) still gets the ordinary call.
 
 Every other `.protect` now calls the block as the closure it is. The path that ran it inside the
