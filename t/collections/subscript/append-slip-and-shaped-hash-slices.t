@@ -1,6 +1,6 @@
 use Test;
 
-plan 14;
+plan 18;
 
 # A Slip held in a variable is one argument of append and prepend.
 {
@@ -29,6 +29,10 @@ is (quietly FatRat.Real).^name, 'FatRat', 'FatRat.Real is a FatRat';
     %h{"a";2, 3} = 7, 8;
     is-deeply %h.keys.map(*.List).sort.List, (("a", 1), ("a", 2), ("a", 3), ("b", 1)),
         'the keys are key lists';
+    is-deeply %h{"a", "b";1, 2}, (5, 7, 6, Any), 'a slice reads each key list';
+    is-deeply %h{"a";*}.sort.List, (5, 7, 8), 'a * names the keys there are';
+    is-deeply %h{*;1}.sort.List, (5, 6), '... in any dimension';
+    is-deeply %h{*;*}.sort.List, (5, 6, 7, 8), '... and in all';
     %h{"c", "d";1} = 9;
     is-deeply (%h{"c";1}, %h{"d";1}:exists, %h{"d";1}), (9, True, Any), 'a missing value is Any';
     throws-like { %h{*;1} = 1, 2 }, Exception, message => /'Cannot assign to *'/, 'no * dimension';

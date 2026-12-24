@@ -92,8 +92,7 @@ impl Interpreter {
 
         // A shaped hash (`my %h{Str;Int}`, #19283) is keyed by the whole key list.
         if !is_positional
-            && !dims.iter().any(dim_is_multi)
-            && let Some(value) = self.shaped_hash_read(&target, &dims)?
+            && let Some(value) = self.shaped_hash_subscript(&target, &dims)?
         {
             self.stack.push(value);
             return Ok(());
@@ -302,8 +301,7 @@ impl Interpreter {
         let dims = self.multi_dim_subscript(dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
         if !is_positional
-            && !dims.iter().any(dim_is_multi)
-            && let Some(value) = self.shaped_hash_read(&target, &dims)?
+            && let Some(value) = self.shaped_hash_subscript(&target, &dims)?
         {
             self.stack.push(value);
             return Ok(());
@@ -1437,6 +1435,23 @@ impl Interpreter {
             value,
         ));
         Ok(())
+    }
+
+    /// The read of a shaped hash's multi-dimensional subscript; `None` when
+    /// `target` is not a shaped hash.
+    // Cost: O(d) for one entry, d = dimensions; a slice costs what
+    // `shaped_hash_read_slice` does.
+    fn shaped_hash_subscript(
+        &mut self,
+        target: &Value,
+        dims: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        if dims.iter().any(dim_is_multi) {
+            let keys = dims.iter().map(normalize_multidim_dim).collect::<Vec<_>>();
+            self.shaped_hash_read_slice(target, &keys)
+        } else {
+            self.shaped_hash_read(target, dims)
+        }
     }
 
     /// Mutate the container held by `var_name` in place, then write the result
