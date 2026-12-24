@@ -6887,7 +6887,9 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } => {
+                        Stmt::ClassDecl { .. }
+                        | Stmt::RoleDecl { .. }
+                        | Stmt::SubsetDecl { .. } => {
                             self.compile_type_decl_value(stmt);
                             self.emit_unit_tail_result();
                             continue;
