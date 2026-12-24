@@ -33,7 +33,7 @@ impl Interpreter {
         match value.view() {
             // `val(|@list)`: a list of one gives `val` of its element.
             ValueView::Slip(items) => {
-                let converted = self.builtin_val_routine(&items.to_vec())?;
+                let converted = self.builtin_val_routine(&items)?;
                 Ok(Value::slip(match converted.view() {
                     ValueView::Array(items, _) => items.to_vec(),
                     _ => vec![converted],
