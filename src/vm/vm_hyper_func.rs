@@ -200,7 +200,7 @@ impl Interpreter {
                 results.push(result);
                 let updated = self.env().get(&synth).cloned().unwrap_or_else(|| l.clone());
                 self.env_mut().remove(&synth);
-                changed |= !updated.same_binding(&l);
+                changed |= !updated.deref_container().same_binding(&l.deref_container());
                 mutated_left.push(updated);
             } else {
                 let call_args = vec![l, r.clone()];
@@ -381,7 +381,7 @@ impl Interpreter {
                 let v = self.dispatch_hyper_func_call(name, func_value, call_args, compiled_fns)?;
                 let updated = self.env().get(&synth).cloned().unwrap_or_else(|| l.clone());
                 self.env_mut().remove(&synth);
-                changed |= !updated.same_binding(&l);
+                changed |= !updated.deref_container().same_binding(&l.deref_container());
                 result.insert(key.clone(), v);
                 mutated.insert(key, updated);
             } else {
