@@ -552,13 +552,24 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 ..
             } => self.judging(true, |v| {
                 v.visit_expr(cond);
-                for branch in [then_branch, else_branch] {
+                // What the condition of an `elsif` (a lone `If` in the `else`
+                // branch) declares belongs to the scope around the `if`.
+                let elsif = binding_var.is_none() && matches!(&else_branch[..], [Stmt::If { .. }]);
+                let branches: &[&Vec<Stmt>] = if elsif {
+                    &[then_branch]
+                } else {
+                    &[then_branch, else_branch]
+                };
+                for branch in branches {
                     v.in_scope(|v| {
                         if let Some(b) = binding_var {
                             v.declare(b);
                         }
                         walk_stmts(v, branch);
                     });
+                }
+                if elsif {
+                    walk_stmts(v, else_branch);
                 }
             }),
             Stmt::While { cond, body, .. } => self.judging(true, |v| {
