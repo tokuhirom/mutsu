@@ -125,7 +125,6 @@ impl Encode for CompiledCode {
             free_var_parent_slots,
             upvalue_parent_slots,
             outer_ref_names,
-            enclosing_scope_count,
             free_var_writes,
             forced_free_var_syms,
             forced_free_var_writes,
@@ -343,7 +342,6 @@ impl Encode for CompiledCode {
         free_var_parent_slots.encode(encoder)?;
         upvalue_parent_slots.encode(encoder)?;
         outer_ref_names.encode(encoder)?;
-        enclosing_scope_count.encode(encoder)?;
         free_var_writes.encode(encoder)?;
         forced_free_var_syms.encode(encoder)?;
         forced_free_var_writes.encode(encoder)?;
@@ -534,7 +532,6 @@ impl Decode<DecodeCtx> for CompiledCode {
             free_var_parent_slots: Decode::decode(decoder)?,
             upvalue_parent_slots: Decode::decode(decoder)?,
             outer_ref_names: Decode::decode(decoder)?,
-            enclosing_scope_count: Decode::decode(decoder)?,
             free_var_writes: Decode::decode(decoder)?,
             forced_free_var_syms: Decode::decode(decoder)?,
             forced_free_var_writes: Decode::decode(decoder)?,

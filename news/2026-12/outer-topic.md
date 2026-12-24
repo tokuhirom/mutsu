@@ -1,5 +1,7 @@
-# `$OUTER::_` is the topic around a `for`, `given` or `map` block
+# `$OUTER::_` is the topic of the block around
 
-In a block with a topic of its own, `$OUTER::_` and `OUTER::<$_>` gave the
-block's own topic or Nil. They now name the topic of the enclosing scope, for
-reads and writes (#23695).
+`$OUTER::_` (and `OUTER::<$_>`, `$OUTERS::_`, `$OUTER::OUTER::_`) in a body
+that has a topic of its own answered that topic. In `for 3 { … }`,
+`given 3 { … }`, `with 3 { … }`, a block given to `.map`, a `* < $OUTER::_`
+and a routine it is now the topic of the block around, and an assignment to it
+changes that block's `$_`.

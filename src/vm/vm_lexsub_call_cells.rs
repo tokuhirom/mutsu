@@ -263,7 +263,9 @@ impl Interpreter {
         let mut alias_cells: Vec<(Symbol, Symbol, Value)> = Vec::new();
         if let Some(aliases) = self.lexicals.lexsub_free_aliases.get(&name) {
             for &(var, alias) in aliases {
-                if alias_cells.iter().any(|(seen, _, _)| *seen == var) {
+                if alias_cells.iter().any(|(seen, _, _)| *seen == var)
+                    || !self.lexsub_alias_is_of(alias, owner)
+                {
                     continue;
                 }
                 if let Some(cell) = capture

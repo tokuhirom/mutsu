@@ -315,7 +315,10 @@ impl Interpreter {
             }
             return Err(RuntimeError::typed_msg(
                 "X::Role::Parametric::NoSuchCandidate",
-                "No matching candidate found for the parametric role",
+                format!(
+                    "No appropriate parametric role variant available for '{}'",
+                    crate::value::user_facing_type_name(base_role_name)
+                ),
             ));
         }
 

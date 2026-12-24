@@ -766,9 +766,7 @@ impl Compiler {
         // A statement that opens a block takes what it contains out of the
         // routine's own block (#20539).
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
-        let topic = self.enter_topic_stmt(stmt);
         self.compile_stmt_body(stmt);
-        self.leave_topic_construct(topic);
         self.routine_top_stmt = top;
         if let Stmt::VarDecl { name, .. } = stmt {
             self.publish_requested_outer_var(name);
@@ -893,6 +891,7 @@ impl Compiler {
             Stmt::BeginPrologueEnd => {
                 self.prologue_ended = true;
                 self.code.emit(OpCode::EndBeginPrologue);
+                self.publish_slot_constants();
             }
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
@@ -5463,6 +5462,7 @@ impl Compiler {
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
+                    self.shadow_constant_with_enum_or_subset(&name.resolve());
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5494,6 +5494,9 @@ impl Compiler {
                 // never be a real redeclaration, but an expression that compiles
                 // its operand more than once (`class :: {...}.new xx 2`, Test::Selector)
                 // reaches this site twice in one scope.
+                if !self.check_body_lexical_methods(body) {
+                    return;
+                }
                 let is_anon_decl = marks.anon || name.as_str().starts_with("__ANON_CLASS_");
                 if !is_anon_decl && !Self::is_stub_class_body(body) {
                     let cname = name.resolve();
@@ -5613,6 +5616,7 @@ impl Compiler {
             } => {
                 if !Self::is_stub_class_body(body)
                     && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                    || !self.check_body_lexical_methods(body)
                 {
                     return;
                 }
@@ -5646,6 +5650,8 @@ impl Compiler {
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
                 self.note_block_lexical_subset(*name);
+                self.shadow_constant_with_enum_or_subset(&name.resolve());
+                self.record_block_lexical_type_decl(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),

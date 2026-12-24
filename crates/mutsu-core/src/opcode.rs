@@ -5545,6 +5545,13 @@ pub enum OpCode {
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
     /// values are added to the enclosing block's declared names.
     RegisterEnum(u32),
+    /// Install an `our` enum declared inside code in its package, as the
+    /// compile-time half of the declaration. Stack: `[] → []`.
+    ///
+    /// `idx` indexes `CompiledCode::stmt_pool` as for [`OpCode::RegisterEnum`],
+    /// `package_idx` the constant holding the package's name. The values it
+    /// computes are the ones the declaration's own `RegisterEnum` installs.
+    RegisterEnumShell { idx: u32, package_idx: u32 },
     /// `augment class X { ... }`. `site_id` is a compile-time hash of the
     /// declaring package, source line and body (same recipe as
     /// [`OpCode::BeginOnceExpr`]'s), so it identifies this TEXTUAL augment
@@ -8726,10 +8733,6 @@ pub struct CompiledCode {
     /// `__mutsu_outer::<name>` env key so `get_outer_var` can resolve it even after
     /// the running frame overwrites the plain name (e.g. a fresh topic `$_`).
     pub outer_ref_names: Vec<String>,
-    /// How many scopes enclose a closure body that has the topic of one of
-    /// them saved in a variable (`$OUTER::_`), else 0. A recompile of the body
-    /// on its own (`.map`, `gather`) counts its scopes from here.
-    pub enclosing_scope_count: u32,
     /// Free variables (names not in this code's own locals) that this code or a
     /// nested closure *writes* (assign / inc-dec / bind). Folded up from nested
     /// closures so an enclosing scope can tell which of *its* locals are mutated
@@ -10503,7 +10506,6 @@ impl CompiledCode {
             free_var_parent_slots: Vec::new(),
             upvalue_parent_slots: Vec::new(),
             outer_ref_names: Vec::new(),
-            enclosing_scope_count: 0,
             free_var_writes: Vec::new(),
             forced_free_var_syms: Vec::new(),
             forced_free_var_writes: Vec::new(),
@@ -15648,6 +15650,7 @@ impl CompiledCode {
                     | OpCode::BlockLocalScope { .. }
                     | OpCode::RegisterDecl(_)
                     | OpCode::RegisterEnum(_)
+                    | OpCode::RegisterEnumShell { .. }
                     | OpCode::RegisterPackage { .. }
                     | OpCode::RegisterPackageMy { .. }
                     | OpCode::DeclareRequireStub { .. }

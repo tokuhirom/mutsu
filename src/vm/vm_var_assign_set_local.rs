@@ -2952,6 +2952,12 @@ impl Interpreter {
                 self.lexicals.mark_readonly_with(name, kind);
             }
             self.lexicals.mark_sigilless_alias_seen();
+            if is_vardecl
+                && resolved_source == "_"
+                && self.bind_own_topic(code, idx, name, bind_source_slot, &val)
+            {
+                return Ok(());
+            }
             // Create a shared ContainerRef for cross-scope binding (source in
             // outer call frame) OR same-scope rebinding (`:=` on existing vars).
             // ContainerRef ensures bidirectional container sharing: writing to
@@ -3215,17 +3221,6 @@ impl Interpreter {
             // time. The `is_rebind` twin one line up already promotes the pair
             // to a shared `ContainerRef` cell and gets every one of those
             // shapes right, so the declaration form takes the same route.
-            // The topic: `my $h := $_`. A loop, a `given` or a call puts its own
-            // topic under the name `_` and the enclosing one back at its end,
-            // so a write through `$h` cannot go by name (#23695).
-            if is_vardecl
-                && resolved_source == "_"
-                && val_is_simple_scalar
-                && !name.starts_with(['@', '%', '&'])
-                && self.bind_to_topic_cell(code, idx, name, &val)
-            {
-                return Ok(());
-            }
             // `is_percall_pseudo_var` is excluded for the reason spelled out at
             // its definition: `my $ex := $_` must capture the topic's current
             // referent, never promote `_` itself into a shared cell.
@@ -4121,7 +4116,7 @@ impl Interpreter {
             // `SigillessAggregateStore` just stored into in place (ADR-19693
             // D1): the target sees the write, so neither the by-name copy nor
             // the caller's slot drain has anything to do for this hop.
-            let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
+            let target_holds_node = Self::sigilless_store_goes_into(&val)
                 && self
                     .env()
                     .get(&current_alias)

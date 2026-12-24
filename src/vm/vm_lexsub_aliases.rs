@@ -25,6 +25,10 @@ use crate::opcode::LexSubFreeAlias;
 /// its own aliases, and the one bound in the live env chain answers.
 pub(crate) type LexSubAliasTable = rustc_hash::FxHashMap<Symbol, Vec<(Symbol, Symbol)>>;
 
+/// `Interpreter::lexsub_alias_owners`: alias local name (minted once per
+/// declaration) -> the sub the alias was made for.
+pub(crate) type LexSubAliasOwners = rustc_hash::FxHashMap<Symbol, LexSubOwner>;
+
 /// `Interpreter::lexsub_latest_cells`: (sub name, free variable env key) ->
 /// the cell the most recent activation of the declaring routine bound.
 ///
@@ -45,8 +49,22 @@ pub(crate) type LexSubLatestCells = rustc_hash::FxHashMap<(Symbol, Symbol), LexS
 /// owner matches the running routine answers even where the caller's env
 /// holds a same-named variable — the sub's free variable is never the
 /// caller's (mutsu#10114). One whose owner does not match (an unrelated
-/// routine of the same name) answers only where the env has no binding at all.
+/// routine of the same name) answers only where the env has no binding at all,
+/// and never for a routine of another package and file ([`foreign_owner`]).
 pub(crate) type LexSubOwner = (Symbol, Option<Symbol>);
+
+/// `Interpreter::escaped_our_sub_names`: the bare name of each `our` sub
+/// registered in a scope whose lexicals it keeps -> the subs of that name.
+pub(crate) type EscapedOurSubs = rustc_hash::FxHashMap<String, Vec<LexSubOwner>>;
+
+/// Whether a routine of `frame` is another sub that only shares its name with
+/// the one of `owner`: an imported `bump` beside a block's
+/// `module P { my $n; our sub bump { $n } }`. The file alone does not decide:
+/// the program's own is recorded as `None` or by its path.
+// Cost: O(1).
+pub(crate) fn foreign_owner(owner: LexSubOwner, frame: LexSubOwner) -> bool {
+    owner.0 != frame.0 && owner.1 != frame.1
+}
 
 /// One [`LexSubLatestCells`] entry.
 #[derive(Clone)]
@@ -168,7 +186,7 @@ impl Interpreter {
                 crate::runtime::cow_table_mut(&mut self.lexicals.lexsub_latest_cells)
                     .insert((sub, a.var), LexSubLatestCell { owner, cell });
             }
-            self.lexicals.note_lexsub_alias(sub, a);
+            self.lexicals.note_lexsub_alias(sub, a, owner);
         }
         self.record_lexsub_activation(plan, compiled_fns);
     }
@@ -334,6 +352,16 @@ impl Interpreter {
             .is_some_and(|alias| !alias.is_container_ref() && alias.same_binding(resolved))
     }
 
+    /// Whether `alias` was made for a sub a routine of `owner` can be (see
+    /// [`foreign_owner`]).
+    // Cost: O(1).
+    pub(super) fn lexsub_alias_is_of(&self, alias: Symbol, owner: LexSubOwner) -> bool {
+        self.lexicals
+            .lexsub_alias_owners
+            .get(&alias)
+            .is_none_or(|made_for| !foreign_owner(*made_for, owner))
+    }
+
     /// The env binding of the running routine-nested sub's alias for its free
     /// variable `name`: what [`Self::lexsub_alias_sym`] finds, read in the
     /// same env walk that found it rather than walked a second time. `name_sym`
@@ -362,7 +390,9 @@ impl Interpreter {
                 Some(sym) => *var == sym,
                 None => var.as_str() == name,
             })
-            .find_map(|(_, alias)| env.get_sym(*alias))
+            .filter_map(|(_, alias)| Some((alias, env.get_sym(*alias)?)))
+            .find(|(alias, _)| self.lexsub_alias_is_of(**alias, (frame.package, frame.def_file)))
+            .map(|(_, cell)| cell)
     }
 
     #[inline]
@@ -385,7 +415,10 @@ impl Interpreter {
         list.iter()
             .filter(|(var, _)| var.as_str() == name)
             .map(|(_, alias)| *alias)
-            .find(|alias| self.env().get_sym(*alias).is_some())
+            .find(|alias| {
+                self.env().get_sym(*alias).is_some()
+                    && self.lexsub_alias_is_of(*alias, (frame.package, frame.def_file))
+            })
     }
 
     /// True while the running routine is a routine-nested sub with bound
@@ -457,8 +490,10 @@ impl Interpreter {
         if self.active_unit_lexical_bucket().is_some() {
             return None;
         }
-        (entry.owner == (frame.package, frame.def_file) || self.env().get(name).is_none())
-            .then_some(&entry.cell)
+        let running = (frame.package, frame.def_file);
+        (entry.owner == running
+            || (!foreign_owner(entry.owner, running) && self.env().get(name).is_none()))
+        .then_some(&entry.cell)
     }
 
     /// Mutable counterpart of [`Self::lexsub_alias_slot`].
@@ -493,13 +528,16 @@ impl Interpreter {
         let list = self.lexicals.lexsub_free_aliases.get(&callee)?;
         list.iter()
             .filter(|(var, _)| var.as_str() == name)
+            .filter(|(_, alias)| self.lexsub_alias_is_of(*alias, owner))
             .find_map(|(_, alias)| self.env().get_sym(*alias).cloned())
             .or_else(|| {
                 let entry = self
                     .lexicals
                     .lexsub_latest_cells
                     .get(&(callee, Symbol::intern(name)))?;
-                (entry.owner == owner || self.env().get(name).is_none()).then(|| entry.cell.clone())
+                (entry.owner == owner
+                    || (!foreign_owner(entry.owner, owner) && self.env().get(name).is_none()))
+                .then(|| entry.cell.clone())
             })
     }
 
@@ -533,7 +571,7 @@ impl Interpreter {
         for a in &plan.lexsub_free_aliases {
             // The table is what marks a frame of the sub as one whose free
             // variables resolve here, on the write paths too.
-            self.lexicals.note_lexsub_alias(plan.name, a);
+            self.lexicals.note_lexsub_alias(plan.name, a, Some(owner));
             let key = (plan.name, a.var);
             if self.lexicals.lexsub_latest_cells.contains_key(&key) {
                 continue;
@@ -638,7 +676,7 @@ impl crate::runtime::topic_state::TopicState {
 impl crate::runtime::lexical_state::LexicalState {
     /// Record in `lexsub_free_aliases` that `sub` reads `a.var` through
     /// `a.alias`, once.
-    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias) {
+    fn note_lexsub_alias(&mut self, sub: Symbol, a: &LexSubFreeAlias, owner: Option<LexSubOwner>) {
         let known = self
             .lexsub_free_aliases
             .get(&sub)
@@ -648,6 +686,9 @@ impl crate::runtime::lexical_state::LexicalState {
                 .entry(sub)
                 .or_default()
                 .push((a.var, a.alias));
+            if let Some(owner) = owner {
+                crate::runtime::cow_table_mut(&mut self.lexsub_alias_owners).insert(a.alias, owner);
+            }
         }
     }
 }

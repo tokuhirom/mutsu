@@ -1054,6 +1054,11 @@ fn attribute<'a>(
         let rest = &rest[1..];
         let (rest, _) = ws(rest)?;
         let (rest, expr) = expression(rest)?;
+        let expr = if sigil == b'$' {
+            crate::parser::stmt::assign::item_initializer(expr)
+        } else {
+            expr
+        };
         // For @ and % sigils, parse comma-separated list of expressions.
         //
         // This is a comma list like any other, so it obeys the same two rules the

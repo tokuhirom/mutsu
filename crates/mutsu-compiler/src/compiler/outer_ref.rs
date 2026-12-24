@@ -475,11 +475,6 @@ impl Compiler {
                 }
             }
         };
-        if key == "_"
-            && let Some(topic) = self.outer_topic_name(depth)
-        {
-            return Some(topic);
-        }
         // `sub f { $OUTER::x = 5 }; my $x`: the scope declares the name further
         // down, and shares it under its key there (`share_outer_written_decl`).
         if let Some(scope) = self.later_declaring_scope(&key, depth) {

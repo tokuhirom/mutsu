@@ -158,7 +158,6 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         free_var_parent_slots,
         upvalue_parent_slots,
         outer_ref_names,
-        enclosing_scope_count,
         free_var_writes,
         forced_free_var_syms,
         forced_free_var_writes,

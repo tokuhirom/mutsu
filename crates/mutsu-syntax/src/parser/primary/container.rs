@@ -22,7 +22,10 @@ mod sigil_context;
 
 // pub(super) re-exports — visible within crate::parser::primary and its submodules
 pub use angle_words::{angle_words_subscript_items, spelled_subscript_index_expr};
-pub use angle_words::{find_quote_word_close, unclosed_word_quote, word_list_end};
+pub use angle_words::{
+    colonpair_word, find_quote_word_close, starts_colonpair_word, starts_radix_word,
+    unclosed_word_quote, word_list_end,
+};
 // `angle_list` is `pub(crate)` (not `pub(super)`) because declarator
 // trait-argument sugar (`is TraitName<a b>`, in `parser::stmt::decl`) reuses
 // it to parse the `<...>` word-list argument.

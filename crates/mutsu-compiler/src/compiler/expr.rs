@@ -67,12 +67,10 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
-        let topic = self.enter_topic_expr(expr);
         match fatalize.then(|| self.fatal_call(expr)).flatten() {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
         }
-        self.leave_topic_construct(topic);
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -584,7 +582,8 @@ impl Compiler {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                 } else if self.in_eval_unit
-                    && self.current_package == "GLOBAL"
+                    && self.runtime_current_package() == "GLOBAL"
+                    && !self.in_unit_package
                     && self.eval_outer_term_names.contains(name.as_str())
                     && self.lexical_types_in_scope.contains(name.as_str())
                 {

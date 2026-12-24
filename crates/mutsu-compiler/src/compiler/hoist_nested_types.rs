@@ -22,10 +22,15 @@
 //! registered by then) and sees the unit's lexicals in their static state: a
 //! role body that bumps `my $n` declared above the routine leaves `$n`
 //! bumped (#10524).
+//!
+//! An `our` enum is installed the same way (#23642), its values computed there
+//! and only there: the declaration's own `RegisterEnum` takes them over. Its
+//! keys go into the package too, unless a type of the name is there.
 
 use super::Compiler;
-use crate::ast::{NestedTypeShell, Stmt};
-use crate::ast_visit::{Visit, walk_stmt};
+use crate::ast::{Expr, NestedTypeShell, Stmt};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+use std::collections::HashSet;
 
 /// Collects class/role declarations nested in code, each with the packages
 /// enclosing it.
@@ -41,6 +46,9 @@ struct NestedTypeDecls {
     /// Whether an enclosing class is itself declared inside code, so the body
     /// that would install this class's `our` routines may never run.
     in_shell_class: bool,
+    /// The names declared so far inside code, without their sigils: a value
+    /// that reads one is only known when that code runs.
+    code_names: HashSet<String>,
     found: Vec<NestedTypeShell>,
 }
 
@@ -54,6 +62,31 @@ impl NestedTypeDecls {
         walk_stmt(self, stmt);
         self.in_code = saved;
         self.packages.pop();
+    }
+
+    /// Whether a value of an enum reads a name declared inside code.
+    // Cost: O(n), n = size of the values.
+    fn reads_code_name(&self, variants: &[(String, Option<Expr>)]) -> bool {
+        struct Reads<'a> {
+            names: &'a HashSet<String>,
+            found: bool,
+        }
+        impl<'ast> Visit<'ast> for Reads<'_> {
+            fn visit_name(&mut self, name: &str, _kind: NameKind) {
+                self.found |= self.names.contains(bare(name));
+            }
+        }
+        if self.code_names.is_empty() {
+            return false;
+        }
+        let mut reads = Reads {
+            names: &self.code_names,
+            found: false,
+        };
+        for value in variants.iter().filter_map(|(_, value)| value.as_ref()) {
+            reads.visit_expr(value);
+        }
+        reads.found
     }
 
     fn record(&mut self, stmt: &Stmt) {
@@ -107,14 +140,35 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 if self.in_code {
                     self.record(stmt);
                 }
+                let saved = std::mem::replace(&mut self.in_shell_class, false);
                 self.walk_package(&name.resolve(), stmt);
+                self.in_shell_class = saved;
             }
             // `unit module M;` packages the rest of the scope. The compiler
             // switches its package when it reaches the marker, so the
             // following statements' shells qualify against it there.
             Stmt::Package { is_unit: true, .. } => {}
             Stmt::Package { is_my: true, .. } => {}
+            Stmt::Package { name, .. } if self.in_code => {
+                // The package's body is code that may never run either.
+                if let Some(subs) = our_subs_of(stmt) {
+                    self.record(&subs);
+                }
+                self.packages.push(name.resolve().to_string());
+                walk_stmt(self, stmt);
+                self.packages.pop();
+            }
             Stmt::Package { name, .. } => self.walk_package(&name.resolve(), stmt),
+            Stmt::EnumDecl {
+                name,
+                is_my: false,
+                variants,
+                ..
+            } if (self.in_code || self.in_shell_class) && !name.as_str().is_empty() => {
+                if !self.reads_code_name(variants) {
+                    self.record(stmt);
+                }
+            }
             // Transparent groupings: they open no scope that runs later.
             Stmt::SetLine(..) | crate::ast::sequence!(_) => walk_stmt(self, stmt),
             _ => {
@@ -124,6 +178,22 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
             }
         }
     }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        let declares = matches!(
+            kind,
+            NameKind::VarDecl | NameKind::Param | NameKind::BlockParam | NameKind::SubDecl
+        );
+        if declares && (self.in_code || self.in_shell_class) {
+            self.code_names.insert(bare(name).to_string());
+        }
+    }
+}
+
+/// A variable's name without its sigil.
+// Cost: O(1).
+fn bare(name: &str) -> &str {
+    name.trim_start_matches(['$', '@', '%', '&', '\\'])
 }
 
 /// The non-lexical classes and roles declared inside code anywhere in one
@@ -134,24 +204,43 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
         packages: Vec::new(),
         in_code: false,
         in_shell_class: false,
+        code_names: HashSet::new(),
         found: Vec::new(),
     };
     collector.visit_stmt(stmt);
     collector.found
 }
 
-/// The `our` routines of the class `decl`, as a declaration of its package:
-/// the class's body installs them, and it does not run with the shell.
+/// The `our` routines and constants of the class or package `decl`, as a
+/// declaration of its package: its body installs them, and it does not run
+/// with the shell. A constant is taken when computing it twice is not seen.
 // Cost: O(s), s = statements of the body, plus a copy of each routine.
 fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
-    let Stmt::ClassDecl { name, body, .. } = decl else {
+    let (Stmt::ClassDecl { name, body, .. } | Stmt::Package { name, body, .. }) = decl else {
         return None;
     };
+    // A routine of a package calls the package's private ones, which only the
+    // package's own body binds.
+    if matches!(decl, Stmt::Package { .. })
+        && body.iter().any(|stmt| {
+            matches!(stmt, Stmt::SubDecl { scope, is_export: false, .. }
+                if *scope != crate::ast::SubScope::Our)
+        })
+    {
+        return None;
+    }
     let subs: Vec<Stmt> = body
         .iter()
         .filter(|stmt| match stmt {
             Stmt::SubDecl { scope, .. } => *scope == crate::ast::SubScope::Our,
             Stmt::ProtoDecl { is_our, .. } => *is_our,
+            Stmt::VarDecl {
+                constant: Some(_),
+                is_our: true,
+                expr,
+                custom_traits,
+                ..
+            } => custom_traits.is_empty() && is_plain_value(expr),
             _ => false,
         })
         .cloned()
@@ -166,6 +255,32 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
         decl_id: 0,
         spans: None,
     })
+}
+
+/// Whether `expr` is built from literals alone, so that computing it has no
+/// effect and reads no variable.
+// Cost: O(n), n = size of `expr`.
+pub fn is_plain_value(expr: &Expr) -> bool {
+    struct Plain(bool);
+    impl<'ast> Visit<'ast> for Plain {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 &= matches!(
+                expr,
+                Expr::Literal(_)
+                    | Expr::Spelled(_)
+                    | Expr::ArrayLiteral(_)
+                    | Expr::Grouped(_)
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+            );
+            if self.0 {
+                walk_expr(self, expr);
+            }
+        }
+    }
+    let mut plain = Plain(true);
+    plain.visit_expr(expr);
+    plain.0
 }
 
 impl Compiler {
@@ -189,6 +304,12 @@ impl Compiler {
         }
         if matches!(shell.decl, Stmt::Package { .. }) {
             self.compile_stmt(&shell.decl);
+        } else if matches!(shell.decl, Stmt::EnumDecl { .. }) {
+            let idx = self.code.add_stmt(shell.decl.clone());
+            let package = crate::value::Value::str(self.current_package.clone());
+            let package_idx = self.code.add_constant(package);
+            self.code
+                .emit(crate::opcode::OpCode::RegisterEnumShell { idx, package_idx });
         } else {
             self.emit_type_decl_shell(&shell.decl, true);
         }

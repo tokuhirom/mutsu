@@ -250,6 +250,9 @@ pub fn register_parse_affecting_traits(
     {
         let level = match trait_name.as_str() {
             "tighter" => ref_level + 5,
+            // Looser than `**` is still tighter than a symbolic prefix, which
+            // is tighter than an infix just above `*`.
+            "looser" if ref_level == super::super::simple::PREC_POWER => ref_level - 1,
             "looser" => ref_level - 5,
             _ => ref_level,
         };

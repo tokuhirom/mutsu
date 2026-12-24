@@ -137,7 +137,6 @@ impl Compiler {
                 .iter()
                 .map(|sym| sym.as_str().to_string()),
         );
-        self.seed_saved_topics_from(origin);
     }
 
     /// Compile the code as a statement of a role body that composition runs

@@ -256,7 +256,8 @@ impl Compiler {
     /// routine is lexical to this block (`scope_routines`), where inlining it
     /// would register it for the rest of the enclosing closure's caller --
     /// `st { { multi infix:<+>(A, Int) {...} } }` left the candidate behind,
-    /// and a sibling block's same-signature `multi` was then ambiguous.
+    /// and a sibling block's same-signature `multi` was then ambiguous. So does
+    /// one that declares a lexical type, whose name ends with the block.
     ///
     /// The block is a literal its enclosing block re-clones on every run, so its
     /// own `state` restarts per execution, as the statement-position
@@ -265,10 +266,18 @@ impl Compiler {
     // Cost: O(n), n = size of the block body.
     pub(super) fn compile_tail_block_inline(&mut self, stmts: &[Stmt]) {
         let state_reset = self.emit_nested_block_state_reset(stmts);
-        if (Self::body_has_toplevel_when(stmts) || Self::stmts_declare_routines(stmts))
+        let declares_type = super::body_scans::declares_lexical_type(stmts);
+        if (declares_type
+            || Self::body_has_toplevel_when(stmts)
+            || Self::stmts_declare_routines(stmts))
             && !Self::has_catch_or_control(stmts)
         {
-            self.compile_do_block_expr(stmts, &None, crate::ast::DoBlockOrigin::Desugar);
+            let origin = if declares_type {
+                crate::ast::DoBlockOrigin::SourceBlock
+            } else {
+                crate::ast::DoBlockOrigin::Desugar
+            };
+            self.compile_do_block_expr(stmts, &None, origin);
         } else {
             self.compile_block_inline(stmts);
         }
