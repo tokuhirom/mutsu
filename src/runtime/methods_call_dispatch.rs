@@ -689,6 +689,12 @@ impl Interpreter {
         if let Some(result) = self.try_proto_method_body(&target, method, &args) {
             return result;
         }
+        // `Seq.rotate(0)` is the `Seq` itself, lazy or not, still unconsumed.
+        if crate::builtins::method_table::collection_rotate::is_seq_rotate_by_zero(
+            &target, method, &args,
+        ) {
+            return Ok(target);
+        }
         // Operations that need the full (finite) list cannot run on a lazy or
         // infinite source: throw X::Cannot::Lazy instead of hanging while
         // materializing it, matching raku.

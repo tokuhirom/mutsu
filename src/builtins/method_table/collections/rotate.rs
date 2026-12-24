@@ -25,6 +25,31 @@ fn rotate(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>>
     Some(rotate_value(target, args))
 }
 
+/// How far `.rotate($by)` turns the list: `$by` as an `Int(Cool)`.
+// Cost: O(1) for a number, O(c) to parse a string of c chars.
+fn rotate_count(by: &Value) -> i64 {
+    match by.view() {
+        ValueView::Int(i) => i,
+        ValueView::Num(n) => n as i64,
+        ValueView::Rat(n, d) if d != 0 => n / d,
+        ValueView::BigRat(n, d) if d != &num_bigint::BigInt::from(0) => {
+            use num_traits::ToPrimitive;
+            (n / d).to_i64().unwrap_or(1)
+        }
+        ValueView::Bool(b) => i64::from(b),
+        _ => by.to_string_value().parse::<i64>().unwrap_or(1),
+    }
+}
+
+/// Whether `method` with `args` is `Seq.rotate(0)`, which answers the `Seq`
+/// itself without taking its iterator (rakudo 2026.12).
+// Cost: O(1) for any other method; see [`rotate_count`].
+pub(crate) fn is_seq_rotate_by_zero(target: &Value, method: &str, args: &[Value]) -> bool {
+    method == "rotate"
+        && matches!(target.view(), ValueView::Seq(_) | ValueView::LazyList(_))
+        && matches!(args, [by] if rotate_count(&by.deref_container()) == 0)
+}
+
 /// The one implementation of `rotate`, shared by the row and the cascade's arm.
 // Cost: O(e), e = elements of the invocant (copied, then placed at their
 // rotated index).
@@ -64,19 +89,7 @@ pub(crate) fn rotate_value(target: &Value, args: &[Value]) -> Result<Value, Runt
         return Ok(Value::seq(Vec::new()));
     }
     let len = items.len() as i64;
-    let by = match args.first() {
-        Some(v) => match v.view() {
-            ValueView::Int(i) => i,
-            ValueView::Num(n) => n as i64,
-            ValueView::Rat(n, d) if d != 0 => n / d,
-            ValueView::BigRat(n, d) if d != &num_bigint::BigInt::from(0) => {
-                use num_traits::ToPrimitive;
-                (n / d).to_i64().unwrap_or(1)
-            }
-            _ => v.to_string_value().parse::<i64>().unwrap_or(1),
-        },
-        None => 1,
-    };
+    let by = args.first().map_or(1, rotate_count);
     let shift = ((by % len) + len) % len;
     let mut out = vec![Value::NIL; items.len()];
     for (i, item) in items.into_iter().enumerate() {
