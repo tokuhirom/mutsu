@@ -444,6 +444,7 @@ impl Interpreter {
                     default: decl.default.clone(),
                     captured_env: None,
                     captured_unit: None,
+                    role_param_bindings: None,
                     declaring_package: Some(Symbol::intern(cx.name)),
                     is_rw: !decl.is_readonly && decl.is_rw,
                     is_required: self.attr_required_trait(decl)?,
@@ -1246,7 +1247,11 @@ impl Interpreter {
                         // still reachable via a qualified call (self.R1::method).
                         let resolved_by_composing_role =
                             role.methods.get(mname).is_some_and(|defs| {
-                                defs.iter().any(|d| d.role_origin.is_none() && !d.is_my)
+                                defs.iter().any(|d| {
+                                    d.role_origin.is_none() && !d.is_my
+                                        // Composed with the role's own methods.
+                                        || d.role_origin.as_deref() == Some(parent_base)
+                                })
                             });
                         if resolved_by_composing_role {
                             continue;

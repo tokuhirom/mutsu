@@ -646,6 +646,7 @@ impl Interpreter {
                     captured_env: attr.captured_env.clone(),
                     captured_unit: attr.captured_unit,
                     declaring_package: attr.declaring_package,
+                    role_param_bindings: attr.role_param_bindings.clone(),
                     build_override,
                     seed: val.clone(),
                     default_is_seed: attr.default_is_seed,

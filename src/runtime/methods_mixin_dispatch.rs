@@ -756,6 +756,12 @@ impl Interpreter {
                 // so a bare read follows the compiler's implicit zero-arg call
                 // path instead of returning the callable object.
                 let mut method_role_bindings = Vec::new();
+                // A method from a role this one does has its own parameters.
+                let own_bindings = def.role_param_bindings.as_ref().map(|own| {
+                    let (names, values): (Vec<_>, Vec<_>) =
+                        role_param_bindings.iter().cloned().unzip();
+                    super::registration_role_arguments::fill_role_arguments(own, &names, &values)
+                });
                 for (name, value) in &role_param_bindings {
                     let is_callable = callable_role_params.contains(name)
                         && matches!(
@@ -807,6 +813,7 @@ impl Interpreter {
                         method_role_bindings.extend(statics.iter().map(|(k, v)| (k.clone(), v.clone())));
                     }
                 }
+                method_role_bindings.extend(own_bindings.iter().flat_map(|own| own.iter()).cloned());
                 def.role_param_bindings = Some(std::sync::Arc::new(method_role_bindings));
             }
             // Build the attribute set visible to the role method body.
