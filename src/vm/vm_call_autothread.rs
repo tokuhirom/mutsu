@@ -953,7 +953,11 @@ impl Interpreter {
             // A positional past the last declared one is collected by a slurpy
             // if there is one, and is an arity error otherwise; either way it is
             // not threaded.
-            if let Some(pd) = positional_pds.get(idx)
+            let position = args[..idx]
+                .iter()
+                .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                .count();
+            if let Some(pd) = positional_pds.get(position)
                 && !(pd.slurpy || pd.onearg || pd.double_slurpy)
                 && !accepts_junction(self, pd)
             {
