@@ -1,0 +1,255 @@
+//! A name declared twice in one scope.
+//!
+//! For a plain variable (`my $x; my $x`) that is a worry: the second
+//! declaration names the variable the first one made. For a variable of a
+//! group (`my $x; my ($x, $y)`), a sigilless one, a constant, and a routine
+//! that meets a `&` variable or parameter of its name, it is
+//! `X::Redeclaration`.
+//!
+//! What a scope declares without writing it counts too: `$_` in every block
+//! that takes a topic, `$/` and `$!` in a routine.
+
+use super::rebind::param_rebinds;
+use super::{Ctx, Scope, ScopeDiagnostic};
+use crate::ast::parsed::BlockParams;
+use crate::ast::var_marks::{DeclSite, TermMark};
+use crate::ast::{ConstantSigil, Expr, SignatureDecl, Stmt};
+
+/// What declared a name of a scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Declared {
+    /// A parameter, or a variable the scope has without a declaration.
+    Implied,
+    /// A variable declaration, by its place in the source.
+    Variable(DeclSite),
+    /// A routine; `family` for a `multi` or a `proto`.
+    Routine { family: bool },
+}
+
+/// A "Redeclaration of symbol" worry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::parser) struct RedeclarationWorry {
+    pub symbol: String,
+    pub line: i64,
+    /// Where the declared name ends.
+    pub at: u32,
+}
+
+/// The names a routine has besides its parameters.
+const ROUTINE_NAMES: [&str; 3] = ["$_", "$/", "$!"];
+/// The names the unit's own scope has.
+const UNIT_NAMES: [&str; 6] = ["$_", "$/", "$!", "$\u{a2}", "@_", "%_"];
+
+/// The symbol a declared name (`x`, `@x`, `*x`) stands for, `\x` for a
+/// sigilless one; `None` for a name the compiler made up.
+// Cost: O(|name|).
+fn symbol(name: &str, sigilless: bool) -> Option<String> {
+    let base = name.trim_start_matches(['@', '%', '$', '&', '\\']);
+    if base.is_empty() || base.starts_with("__") || base.contains("::") {
+        return None;
+    }
+    if sigilless {
+        return Some(format!("\\{base}"));
+    }
+    Some(match name.starts_with(['@', '%', '$', '&']) {
+        true => name.to_string(),
+        false => format!("${name}"),
+    })
+}
+
+impl Ctx {
+    /// Records that `symbol` is declared here, and answers what its scope had
+    /// under that name. A declaration in the header of a `loop` is the
+    /// enclosing scope's.
+    // Cost: O(1).
+    fn declare_symbol(&mut self, symbol: String, now: Declared) -> Option<Declared> {
+        let scope: &mut Scope = self.scopes.iter_mut().rev().find(|s| !s.header)?;
+        scope.symbols.insert(symbol, now)
+    }
+
+    // Cost: O(n), n = the names.
+    fn imply(&mut self, names: &[&str]) {
+        if let Some(scope) = self.scopes.last_mut() {
+            let implied = names.iter().map(|n| (n.to_string(), Declared::Implied));
+            scope.symbols.extend(implied);
+        }
+    }
+
+    /// The innermost scope is the unit's.
+    // Cost: O(1).
+    pub(super) fn imply_unit_names(&mut self) {
+        self.imply(&UNIT_NAMES);
+    }
+
+    /// The innermost scope is a routine's.
+    // Cost: O(1).
+    pub(super) fn imply_routine_names(&mut self) {
+        self.imply(&ROUTINE_NAMES);
+    }
+
+    /// The innermost scope is a block that takes its topic as `$_`.
+    // Cost: O(1).
+    pub(super) fn imply_topic(&mut self) {
+        self.imply(&["$_"]);
+    }
+
+    /// The innermost scope is the block `block`, which takes its topic as
+    /// `$_` when `topic` and nothing else names it.
+    // Cost: O(p), p = parameters.
+    pub(super) fn imply_block_names(&mut self, params: &BlockParams, topic: bool) {
+        match params {
+            BlockParams::None if topic => self.imply_topic(),
+            BlockParams::None => {}
+            BlockParams::List(defs) => self.note_params(param_rebinds(defs)),
+            BlockParams::Topic { name, def } => {
+                if let Some(name) = name {
+                    self.imply_param(name, name.starts_with('\\'));
+                }
+                self.note_params(param_rebinds(def.as_deref()));
+            }
+        }
+    }
+
+    /// The innermost scope has the parameter `name`.
+    // Cost: O(|name|).
+    pub(super) fn imply_param(&mut self, name: &str, sigilless: bool) {
+        if let Some(symbol) = symbol(name, sigilless)
+            && let Some(scope) = self.scopes.last_mut()
+        {
+            scope.symbols.insert(symbol, Declared::Implied);
+        }
+    }
+
+    /// Records the lexical name of an attribute without a twigil, `has $x`.
+    // Cost: O(|name|).
+    pub(super) fn imply_bare_attribute(&mut self, stmt: &Stmt) {
+        if let Stmt::HasDecl {
+            name,
+            sigil,
+            is_alias: true,
+            ..
+        } = stmt
+        {
+            self.imply_param(&format!("{sigil}{name}"), false);
+        }
+    }
+
+    /// Checks the variable a `Stmt::VarDecl` declares against what its scope
+    /// has already, and records it.
+    // Cost: O(|name|).
+    pub(super) fn check_redeclared_variable(&mut self, stmt: &Stmt) {
+        let Stmt::VarDecl {
+            name,
+            expr,
+            marks,
+            constant,
+            anonymous,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        // The halves of a declaration a `BEGIN` split are one declaration.
+        if self.repeats_declaration
+            || *anonymous
+            || marks.static_half
+            || marks.static_bind_half
+            || marks.begin_static
+        {
+            return;
+        }
+        let sigilless = marks.term != TermMark::No
+            || marks.sigilless_decl
+            || *constant == Some(ConstantSigil::Term);
+        let Some(symbol) = symbol(name, sigilless) else {
+            return;
+        };
+        let line = self.line;
+        let site = marks.declared_at;
+        let fatal = marks.signature_element || marks.sigilless_decl || constant.is_some();
+        // Anything else is a declaration the parser made, such as the
+        // parameter of a `given` block.
+        let written = fatal || site.is_some();
+        // `constant &g := &f` gives a routine another name, which more `multi`
+        // candidates of that name extend.
+        let value = match expr {
+            Expr::Spelled(spelled) => &spelled.expr,
+            expr => expr,
+        };
+        let renames = *constant == Some(ConstantSigil::Code) && matches!(value, Expr::CodeVar(_));
+        let now = match written {
+            _ if renames => Declared::Routine { family: true },
+            true => Declared::Variable(site),
+            false => Declared::Implied,
+        };
+        let Some(earlier) = self.declare_symbol(symbol.clone(), now) else {
+            return;
+        };
+        let same_declaration = site.is_some() && earlier == now;
+        if !written || same_declaration {
+            return;
+        }
+        if fatal || earlier == (Declared::Routine { family: true }) {
+            if self.found.is_none() {
+                let family = matches!(earlier, Declared::Routine { family: true });
+                self.found = Some(match symbol.strip_prefix('&') {
+                    Some(routine) if family => {
+                        ScopeDiagnostic::RedeclaredRoutine(routine.to_string(), line)
+                    }
+                    _ => ScopeDiagnostic::RedeclaredSymbol(
+                        symbol.trim_start_matches('\\').to_string(),
+                        line,
+                    ),
+                });
+            }
+        } else if site.worries {
+            self.worries.push(RedeclarationWorry {
+                symbol,
+                line,
+                at: site.at,
+            });
+        }
+    }
+
+    /// Checks the variables of a group (`my ($x, $y)`), and records them.
+    // Cost: O(n), n = the group's variables.
+    pub(super) fn check_redeclared_group(&mut self, group: &SignatureDecl) {
+        if self.repeats_declaration {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for var in &group.vars {
+            let Some(symbol) = symbol(&var.name, var.sigilless) else {
+                continue;
+            };
+            let now = Declared::Variable(group.declared_at);
+            let earlier = self.declare_symbol(symbol.clone(), now);
+            // The same declaration met again (`BEGIN my ($a, $b) = …` stands
+            // beside its replay).
+            let repeated =
+                group.declared_at.is_some() && !seen.contains(&symbol) && earlier == Some(now);
+            seen.insert(symbol.clone());
+            if earlier.is_some() && !repeated && self.found.is_none() {
+                let symbol = symbol.trim_start_matches('\\').to_string();
+                self.found = Some(ScopeDiagnostic::RedeclaredSymbol(symbol, self.line));
+            }
+        }
+    }
+
+    /// Checks the lexical routine `name` against a `&` variable or parameter
+    /// its scope has already, and records it. Two routines of one name are
+    /// refused where they are installed.
+    // Cost: O(|name|).
+    pub(super) fn check_redeclared_routine(&mut self, name: &str, family: bool) {
+        let Some(symbol) = symbol(&format!("&{name}"), false) else {
+            return;
+        };
+        let line = self.line;
+        let earlier = self.declare_symbol(symbol, Declared::Routine { family });
+        if matches!(earlier, Some(Declared::Implied | Declared::Variable(_)))
+            && self.found.is_none()
+        {
+            self.found = Some(ScopeDiagnostic::RedeclaredRoutine(name.to_string(), line));
+        }
+    }
+}
