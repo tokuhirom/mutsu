@@ -122,35 +122,51 @@ fn starts_assigned_list(r: &str) -> bool {
 /// other expression comes back as it is.
 // Cost: O(n), n = length of the list.
 pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult<'_, Expr> {
-    let (r, _) = ws(rest)?;
-    let Some(source) = list_assign_source(&assign).filter(|_| starts_assigned_list(r)) else {
+    let Some(source) = list_assign_source(&assign) else {
         return Ok((rest, assign));
     };
-    let mut items = vec![source.clone()];
-    let mut r_iter = r;
-    loop {
-        let (r, _) = ws(r_iter)?;
-        if !r.starts_with(',') || r.starts_with(",,") {
-            return Ok((r, with_list_source(assign, Expr::ArrayLiteral(items))));
-        }
-        let (r, _) = ws(&r[1..])?;
-        if r.is_empty() || r.starts_with([';', '}', ')', ']']) {
-            return Ok((r, with_list_source(assign, Expr::ArrayLiteral(items))));
-        }
-        let (r, next) = expression_no_word_logical(r)?;
-        items.push(next);
-        r_iter = r;
+    let (r, source) = with_comma_list(rest, source.clone())?;
+    if r.len() == rest.len() {
+        return Ok((rest, assign));
     }
+    Ok((r, with_list_source(assign, source)))
 }
 
-/// The source of a list assignment to an `@`/`%` variable, which absorbs the
+/// `first` with the items of the comma list at `rest`, if one follows.
+// Cost: O(n), n = length of the list.
+pub(super) fn with_comma_list(rest: &str, first: Expr) -> PResult<'_, Expr> {
+    let (mut r, _) = ws(rest)?;
+    if !starts_assigned_list(r) {
+        return Ok((rest, first));
+    }
+    let mut items = vec![first];
+    while r.starts_with(',') && !r.starts_with(",,") {
+        (r, _) = ws(&r[1..])?;
+        if r.is_empty() || r.starts_with([';', '}', ')', ']']) {
+            break;
+        }
+        let (after, next) = expression_no_word_logical(r)?;
+        items.push(next);
+        (r, _) = ws(after)?;
+    }
+    Ok((r, Expr::ArrayLiteral(items)))
+}
+
+/// `@a[0, 1]` / `%h<a b>`: a slice whose keys are written as a list.
+// Cost: O(1).
+fn is_list_slice(target: &Expr) -> bool {
+    matches!(target, Expr::Index { index, .. } if matches!(**index, Expr::ArrayLiteral(_)))
+}
+
+/// The source of a list assignment to an `@`/`%` variable or a slice, which absorbs the
 /// comma list on its right (`@a = %h = 1, 2`).
 // Cost: O(1).
 fn list_assign_source(expr: &Expr) -> Option<&Expr> {
     match expr {
         Expr::Ast(node) => match node.as_ref() {
             crate::ast::parsed::ParsedExpr::Assign(assign)
-                if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_)) =>
+                if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_))
+                    || is_list_slice(&assign.target) =>
             {
                 Some(&assign.source)
             }

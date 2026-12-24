@@ -263,13 +263,15 @@ impl Scan {
         let Some(first) = name.chars().next() else {
             return;
         };
-        // Only plain lowercase bareword calls are checked: uppercase names are
+        // Only plain bareword calls that start with no uppercase letter (`foo`,
+        // `été`, `一`) are checked: uppercase names are
         // type coercions (a different error class with many more legitimate
         // sources), qualified/adverbed names carry `:`/`::`, and `__`-names
         // are compiler-synthesized.
         // A phaser's name in call form (`BEGIN(1)`, `INIT(2)`) is a call of a
         // routine of that name, which the program has to declare (#20213).
         if !(first.is_ascii_lowercase()
+            || !first.is_ascii() && first.is_alphabetic() && !first.is_uppercase()
             || self.eval && first.is_ascii_uppercase()
             || crate::ast::PhaserKind::is_phaser_keyword(name))
             || name.contains(':')

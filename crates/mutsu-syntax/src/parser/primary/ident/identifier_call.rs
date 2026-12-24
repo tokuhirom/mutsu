@@ -1721,10 +1721,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             // sink expr — evaluate expression and discard result. The prefix
             // covers the whole comma list (`sink $i++, $i++` sinks both).
+            // A block is the whole operand (`sink { ... } // 3`).
             let operand_start = r;
-            let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
-            let (r, expr) =
-                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
+            let (r, expr) = if r.starts_with('{') {
+                crate::parser::primary::primary(r)?
+            } else {
+                let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
+                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?
+            };
             return Ok((
                 r,
                 Expr::Call {

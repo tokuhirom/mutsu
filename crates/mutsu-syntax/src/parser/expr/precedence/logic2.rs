@@ -5,7 +5,7 @@ use crate::parser::expr::precedence_meta_ops::{
 
 pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if input.starts_with("not")
-        && !is_ident_char(input.as_bytes().get(3).copied())
+        && crate::parser::stmt::ends_word(&input[3..])
         && !input[3..].starts_with('(')
         && !followed_by_fat_arrow(&input[3..])
     {
@@ -40,7 +40,7 @@ pub fn not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         ));
     }
     if input.starts_with("so")
-        && !is_ident_char(input.as_bytes().get(2).copied())
+        && crate::parser::stmt::ends_word(&input[2..])
         && !input[2..].starts_with('(')
         && !followed_by_fat_arrow(&input[2..])
     {
