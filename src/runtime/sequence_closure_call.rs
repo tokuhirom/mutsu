@@ -53,7 +53,7 @@ impl Interpreter {
         }
         let matched = match self.vm_call_on_value(endpoint.clone(), args, None) {
             Ok(v) => v,
-            Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
+            Err(e) if e.is_value_exit() => e.return_value.unwrap(),
             Err(e) => return Err(e),
         };
         Ok(matched.truthy())
@@ -146,7 +146,7 @@ fn sequence_step_result(
     // container, which no endpoint comparison would match.
     match result {
         Ok(v) => Ok(Some(v.into_deref())),
-        Err(e) if e.return_value.is_some() => Ok(e.return_value.map(Value::into_deref)),
+        Err(e) if e.is_value_exit() => Ok(e.return_value.map(Value::into_deref)),
         Err(e) if e.is_last() => Ok(None),
         Err(_e) if suppress_generator_error => Ok(None),
         Err(e) => Err(e),
