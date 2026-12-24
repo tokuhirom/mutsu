@@ -292,6 +292,14 @@ pub fn build_compound_assign_expr(
         Expr::Grouped(inner) => *inner,
         other => other,
     };
+    // `(state @t)[0] //= 1`: declare, then assign to an element of the variable.
+    let mut lhs = lhs;
+    if let Some(decl) = crate::ast::declared_root::take_declared_root(&mut lhs) {
+        return Ok(Expr::desugar_block(vec![
+            Stmt::Expr(decl),
+            Stmt::Expr(build_compound_assign_expr(lhs, op, rhs)?),
+        ]));
+    }
     // `(temp $x) += 2`: save, then assign to what was saved.
     let lhs = match crate::rakuast::assign_target::temporized_lvalue(lhs) {
         Ok((save, lvalue)) => {
@@ -981,7 +989,13 @@ fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr
 /// `lhs = combine(lhs)`: the current value of the target, combined, and stored
 /// back through the target's own form of assignment.
 // Cost: O(n), n = size of the target, plus `combine`.
-fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+fn assign_combined_place(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    if let Some(decl) = crate::ast::declared_root::take_declared_root(&mut lhs) {
+        return Ok(Expr::desugar_block(vec![
+            Stmt::Expr(decl),
+            Stmt::Expr(assign_combined_place(lhs, combine)?),
+        ]));
+    }
     let assign = |name: String, target: Expr| Expr::AssignExpr {
         name,
         expr: Box::new(combine(target)),

@@ -129,6 +129,17 @@ impl Compiler {
         expr: &Expr,
         wrap: impl FnOnce(Expr) -> Expr,
     ) -> bool {
+        // `(state %h){$k}++`: declare, then increment the variable's element.
+        if matches!(elem_chain_root(expr), Expr::DoStmt(_))
+            && let mut chain = expr.clone()
+            && let Some(decl) = crate::ast::declared_root::take_declared_root(&mut chain)
+        {
+            self.compile_expr(&Expr::desugar_block(vec![
+                Stmt::Expr(decl),
+                Stmt::Expr(wrap(chain)),
+            ]));
+            return true;
+        }
         // An element below a package stash's entry (`GLOBAL::<%Z><a>++`) is
         // an element of the package variable the entry names, incremented as
         // `%GLOBAL::Z<a>++` is (#18204).
