@@ -116,6 +116,8 @@ struct Ctx {
     declaring_where: Vec<String>,
     /// Whether the walk is inside the body of a `BEGIN`.
     in_begin: bool,
+    /// Inside the statements a `:($a, $b) := …` was expanded to.
+    in_signature_bind: bool,
     /// The first offense found, if any.
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
@@ -274,6 +276,7 @@ impl UnitScan {
             initializing: Vec::new(),
             declaring_where: Vec::new(),
             in_begin: false,
+            in_signature_bind: false,
             found: None,
             next_scope_id: 1,
             heredocs: Vec::new(),

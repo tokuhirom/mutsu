@@ -110,7 +110,7 @@ impl VisitMut for Ctx {
                 // What a `BEGIN` that already ran left in a variable is bound
                 // to it by its replay, a parameter included.
                 let replayed = self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
-                if !replayed {
+                if !replayed && !self.in_signature_bind {
                     self.check_rebind(&key);
                 }
                 self.reference_decl_name(&key);
@@ -168,6 +168,12 @@ impl VisitMut for Ctx {
                 kind: PhaserKind::Begin,
                 ..
             } => self.in_begin(|c| c.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt))),
+            // `:($p) := …` may name a parameter of the routine around it.
+            crate::ast::sequence!(stmts) if crate::ast::signature_bind::is_expansion(stmts) => {
+                let outer = std::mem::replace(&mut self.in_signature_bind, true);
+                walk_stmt_mut(self, stmt);
+                self.in_signature_bind = outer;
+            }
             // Bodies that open a new lexical scope but preserve outer
             // visibility. An attribute's default is a thunk with its own
             // scope (rakudo accepts `has $.a = $y; my $y`).
