@@ -5103,12 +5103,19 @@ impl Interpreter {
                     });
                 if !lean {
                     let pre = self.attr_container_op_prologue(code, *target_name_idx, *target_slot);
-                    self.exec_array_push_op(
-                        code,
-                        *target_name_idx,
-                        *target_slot,
-                        *value_source_idx,
-                    )?;
+                    let push = |vm: &mut Self| {
+                        vm.exec_array_push_op(
+                            code,
+                            *target_name_idx,
+                            *target_slot,
+                            *value_source_idx,
+                        )
+                    };
+                    if target_slot.is_some() {
+                        push(self)?;
+                    } else {
+                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                    }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
                 *ip += 1;
