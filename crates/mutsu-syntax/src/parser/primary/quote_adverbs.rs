@@ -50,6 +50,24 @@ impl QuoteFlags {
         }
     }
 
+    /// Refuses a quote adverb that does not exist, or one that would choose
+    /// between `q` and `qq` again.
+    fn check_adverb(&self, name: &str) -> Result<(), PError> {
+        let base = match name {
+            "q" | "single" => "q",
+            "qq" | "double" => "qq",
+            "b" | "backslash" | "s" | "scalar" | "a" | "array" | "h" | "hash" | "f"
+            | "function" | "c" | "closure" | "x" | "exec" | "execute" | "w" | "words" | "ww"
+            | "quotewords" | "to" | "heredoc" | "o" | "format" | "v" | "val" | "regex" | "nfc"
+            | "nfd" | "nfkc" | "nfkd" => return Ok(()),
+            _ => return Err(PError::comp_adhoc(format!("Unrecognized adverb: :{name}"))),
+        };
+        if self.q_mode || self.qq_mode {
+            return Err(PError::comp_adhoc(format!("Too late for :{base}")));
+        }
+        Ok(())
+    }
+
     /// Apply a named adverb (enable).
     pub fn apply_adverb(&mut self, name: &str) {
         match name {
@@ -60,8 +78,16 @@ impl QuoteFlags {
             "f" | "function" => self.function = true,
             "c" | "closure" => self.closure = true,
             "x" | "exec" | "execute" => self.execute = true,
-            "w" | "words" => self.words = true,
-            "ww" | "quotewords" => self.quotewords = true,
+            // The processors run in the order written: words cut after `:v` are
+            // plain strings.
+            "w" | "words" => {
+                self.words = true;
+                self.val = false;
+            }
+            "ww" | "quotewords" => {
+                self.quotewords = true;
+                self.val = false;
+            }
             "to" | "heredoc" => self.heredoc = true,
             "o" | "format" => {
                 self.format = true;
@@ -147,6 +173,14 @@ impl QuoteFlags {
             .flatten()
     }
 
+    /// [`Self::interpolation_end`] for a character of a word: only one that can
+    /// open an interpolation is tried.
+    pub fn word_interpolation_end<'a>(&self, rest: &'a str) -> Option<&'a str> {
+        (self.has_interpolation() && rest.starts_with(['$', '@', '%', '&', '{']))
+            .then(|| self.interpolation_end(rest))
+            .flatten()
+    }
+
     /// Whether scalar interpolation is active.
     fn interp_scalar(&self) -> bool {
         self.scalar || self.qq_mode
@@ -181,7 +215,10 @@ impl QuoteFlags {
 /// Parse colon-separated adverbs from the input string.
 /// Returns the remaining input after all adverbs.
 /// Example: ":s:b:c" → flags.scalar=true, flags.backslash=true, flags.closure=true
-pub(super) fn parse_colon_adverbs<'a>(mut input: &'a str, flags: &mut QuoteFlags) -> &'a str {
+pub(super) fn parse_colon_adverbs<'a>(
+    mut input: &'a str,
+    flags: &mut QuoteFlags,
+) -> Result<&'a str, PError> {
     loop {
         // Allow whitespace before each colon (e.g. "q :heredoc :c \"EOF\"").
         // Only commit the trim when a `:` adverb actually follows — otherwise
@@ -207,6 +244,16 @@ pub(super) fn parse_colon_adverbs<'a>(mut input: &'a str, flags: &mut QuoteFlags
         let localized_name =
             crate::parser::stmt::simple::l10n_adverb_alias("adverb-q", adverb_name);
         let adverb_name = localized_name.as_deref().unwrap_or(adverb_name);
+        let after = &r[end..];
+        // A negated adverb reads as a colonpair, which has no room for a value.
+        if negated && after.starts_with(['<', '[']) {
+            return Err(crate::parser::primary::misc::negated_pair_value(
+                adverb_name,
+            ));
+        }
+        if !negated {
+            flags.check_adverb(adverb_name)?;
+        }
         if negated {
             // When negating in qq mode, expand qq_mode into individual flags first
             // so that selective negation works (e.g. qq:!a:!c disables array+closure
@@ -216,9 +263,9 @@ pub(super) fn parse_colon_adverbs<'a>(mut input: &'a str, flags: &mut QuoteFlags
         } else {
             flags.apply_adverb(adverb_name);
         }
-        input = &r[end..];
+        input = after;
     }
-    input
+    Ok(input)
 }
 
 /// Parse fused adverb letters after Q (e.g., Qs, Qa, Qb, Qh, Qf, Qc, Qx, Qw, Qww).
@@ -505,7 +552,7 @@ pub(in crate::parser::primary) fn process_q_escape<'a>(
     if let Some(after_q) = input.strip_prefix("\\q") {
         if after_q.starts_with(':') {
             let mut flags = QuoteFlags::q_single();
-            let after_adverbs = parse_colon_adverbs(after_q, &mut flags);
+            let after_adverbs = parse_colon_adverbs(after_q, &mut flags)?;
             if let Some(r) = parse_inline_quote(after_adverbs, &flags)? {
                 let (after, expr) = r;
                 if !current.is_empty() {

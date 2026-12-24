@@ -28,6 +28,9 @@ pub fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, Expr)>> 
         }
         rest = &rest[1..];
         let (r, name) = take_while1(rest, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
+        if !matches!(name, "ver" | "auth" | "api") {
+            return Err(type_adverb_error(name));
+        }
         rest = r;
         let mut value = Expr::Literal(crate::ast::Literal::TRUE);
         if let Some(inner) = rest.strip_prefix('<') {
@@ -59,6 +62,28 @@ pub fn parse_declarator_traits(input: &str) -> PResult<'_, Vec<(String, Expr)>> 
         rest = r;
     }
     Ok((rest, traits))
+}
+
+/// rakudo's refusal of an adverb other than `:ver`, `:auth` and `:api` on the
+/// name a type declaration gives (`role A:U { }`).
+fn type_adverb_error(adverb: &str) -> PError {
+    let msg = format!(
+        "Cannot use adverb {adverb} on a type name (only 'ver', 'auth' and 'api' are understood)"
+    );
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(msg.clone()),
+    );
+    attrs.insert(
+        "adverb",
+        crate::ast::compile_error::ErrAttr::str(adverb.to_string()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::Type::Adverb"),
+        attrs,
+    );
+    PError::fatal_with_exception(msg, Box::new(ex))
 }
 
 /// Returns a slice of the ORIGINAL persistent source buffer, not a copy —
@@ -615,6 +640,8 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
     }
     let (rest, mut body) = package_body_block(r)?;
     crate::rakuast::nested_methods::hoist(&mut body);
+    super::reject_duplicate_methods(&user_name, &body, false)?;
+    super::reject_duplicate_attributes(&user_name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;
     reject_no_twigil_attr_at_body_level(&body)?;
@@ -902,6 +929,8 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    super::reject_duplicate_methods(&name, &body, false)?;
+    super::reject_duplicate_attributes(&name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;
     reject_no_twigil_attr_at_body_level(&body)?;
@@ -961,25 +990,6 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         super::super::simple::register_inline_module_exports(&name, exported_ops);
     }
 
-    // Validate declarator traits: only 'ver', 'auth', and 'api' are allowed on class names
-    for (trait_name, _) in &traits {
-        if trait_name != "ver" && trait_name != "auth" && trait_name != "api" {
-            let msg = format!(
-                "Cannot use adverb {} on a type name (only 'ver', 'auth' and 'api' are understood)",
-                trait_name
-            );
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(msg.clone()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                Symbol::intern("X::Syntax::Type::Adverb"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(msg, Box::new(ex)));
-        }
-    }
     routine_trait::attach(&mut body, written);
     let mut class_stmt = Stmt::ClassDecl {
         spans,

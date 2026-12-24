@@ -119,7 +119,7 @@ Wrap each in `try { ... }; say "survived"`. Also check the wasm build's assumpti
   makes it so.
 - Before filing, re-run each PoC once yourself; never report a sub-agent's claim unverified.
 - Public disclosure is the maintainer's call: report findings to the user first, then file one
-  `tokuhirom/mutsu` issue per finding (`todo:ticket` / `todo:deep`) once they agree. Do not put
+  `tokuhirom/mutsu` issue per finding (`bug`) once they agree. Do not put
   exploit-ready recipes for an unfixed High/Critical into a public issue or doc without that
   agreement.
 - A fix carries a regression test (the PoC, reduced) in the matching `t/` category; a fix that

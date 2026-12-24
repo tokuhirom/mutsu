@@ -424,6 +424,7 @@ fn attribute<'a>(
                 if crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, r).is_some() {
                     return Err(super::my_decl::malformed_scope("has"));
                 }
+                crate::parser::stmt::sub_param::check_invalid_type_smiley(&Some(tc.clone()))?;
                 // Extract smiley suffix and strip it for the type_constraint name
                 let (base, smiley) = if let Some(b) = tc.strip_suffix(":D") {
                     (b.to_string(), Some("D".to_string()))

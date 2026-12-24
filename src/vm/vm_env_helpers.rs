@@ -1268,7 +1268,7 @@ impl Interpreter {
             // not treat that cell as a value to store through the old cell:
             // when both are the same cell this would make it contain itself,
             // and the next definedness/read-through would deadlock while
-            // recursively locking the same Mutex (todo:ticket #8048).
+            // recursively locking the same Mutex (#8048).
             if matches!(val.view(), ValueView::ContainerRef(new_cell) if crate::gc::Gc::ptr_eq(&cell, &new_cell))
             {
                 return true;
