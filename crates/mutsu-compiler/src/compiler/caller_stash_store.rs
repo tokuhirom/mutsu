@@ -63,6 +63,32 @@ fn caller_scope_read(stash: &str, index: &Expr) -> Option<(usize, String)> {
 }
 
 impl Compiler {
+    /// `$CALLER::x := value` as `CALLER::<$x> := value`, and `&CORE::f := value`
+    /// as `CORE::<&f> := value`; `true` when `name` is a variable of a caller
+    /// frame or a routine of the setting and the bind was compiled.
+    // Cost: O(n), n = size of `value` (it is copied), plus compiling it.
+    pub(super) fn compile_stash_var_bind(&mut self, name: &str, value: &Expr) -> bool {
+        let (sigil, rest) = match name.as_bytes().first() {
+            Some(b'@' | b'%' | b'&') => name.split_at(1),
+            _ => ("$", name),
+        };
+        let setting_routine = sigil == "&" && rest.starts_with("CORE::");
+        if !setting_routine && !super::runtime_key_store::is_caller_stash(rest) {
+            return false;
+        }
+        let Some((stash, bare)) = rest.rfind("::").map(|at| rest.split_at(at + 2)) else {
+            return false;
+        };
+        self.compile_expr(&Expr::IndexAssign {
+            target: Box::new(Expr::PseudoStash(stash.to_string())),
+            index: Box::new(Expr::Literal(Literal::str(format!("{sigil}{bare}")))),
+            value: Box::new(Expr::IndexBindValue(Box::new(value.clone()))),
+            is_positional: false,
+            spelling: IndexSpelling::Angle,
+        });
+        true
+    }
+
     /// The stash that names, from an immediate block, what `stash` does: the
     /// block's caller is the scope around it. `None` when that is no change.
     // Cost: O(l), l = the length of the name.

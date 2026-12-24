@@ -2717,9 +2717,13 @@ impl Interpreter {
                 // ADR-0040 slice 1: itemize after native-wrapping (a no-op for a
                 // native scalar; itemize_value_for_element_store only touches
                 // Array/Hash/Seq/Mixin).
-                let native_store_val = Self::itemize_value_for_element_store(
-                    self.wrap_native_int_for_var(decl, &var_name, val.clone()),
-                );
+                let native_store_val =
+                    Self::itemize_value_for_element_store(match &array_elem_constraint {
+                        Some(constraint) if !bind_mode => {
+                            Self::wrap_native_int_by_constraint(constraint, val.clone())?
+                        }
+                        _ => self.wrap_native_int_for_var(decl, &var_name, val.clone())?,
+                    });
                 // Resolve GenericRange with WhateverCode endpoints (e.g. @a[*-4 .. *-1] = ...)
                 let resolved_idx;
                 let idx_for_slice = if let ValueView::GenericRange { .. } = idx.view() {
@@ -7181,7 +7185,11 @@ hash.insert(
                             // `get()<subkey>[1] = …`) updates the shared cell
                             // instead of clobbering it (nested.t 11-12); any
                             // other element takes a store, with the `Nil` decay.
-                            data.assign_elem(i, val.clone(), kind, |t| {
+                            let stored = match arc.value_type.as_deref() {
+                                Some(ty) => Self::wrap_native_int_by_constraint(ty, val.clone())?,
+                                None => val.clone(),
+                            };
+                            data.assign_elem(i, stored, kind, |t| {
                                 self.nominal_element_type_object(t)
                             })
                             .map_err(|native| {

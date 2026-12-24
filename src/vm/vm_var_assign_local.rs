@@ -285,6 +285,19 @@ impl Interpreter {
                         .as_ref()
                         .and_then(|v| v.with_deref(crate::runtime::utils::shaped_array_shape))
                 });
+            let current = match &lhs_shape {
+                Some(_)
+                    if self.locals[idx]
+                        .with_deref(crate::runtime::utils::shaped_array_shape)
+                        .is_none() =>
+                {
+                    self.get_env_with_main_alias(name)
+                }
+                _ => Some(self.locals[idx].clone()),
+            };
+            if let Some(copied) = self.assign_from_shaped(current.as_ref(), &assigned)? {
+                assigned = copied;
+            }
             let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
                 .is_some()
                 || matches!(
@@ -731,7 +744,7 @@ impl Interpreter {
         let mut result = Vec::new();
         let path: Vec<String> = Vec::new();
         hyperslice_recurse(&hash, &path, adverb, &mut result);
-        self.stack.push(Value::array(result));
+        self.stack.push(Value::seq(result));
         Ok(())
     }
 
@@ -744,14 +757,14 @@ impl Interpreter {
         decl: StoreDecl<'_>,
         var_name: &str,
         val: Value,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         if let Some(constraint) = self.decl_type_constraint(decl, var_name)
             && (crate::runtime::native_types::is_native_int_type(&constraint)
                 || constraint == "num32")
         {
-            return Self::wrap_native_int_by_constraint(&constraint, val.clone()).unwrap_or(val);
+            return Self::wrap_native_int_by_constraint(&constraint, val);
         }
-        val
+        Ok(val)
     }
 
     /// For non-native constraints or non-integer values, returns the value unchanged.
@@ -802,6 +815,9 @@ impl Interpreter {
                 if n.to_u64().is_some() {
                     return Ok(val);
                 }
+                if n.sign() == num_bigint::Sign::Minus {
+                    return Err(RuntimeError::cannot_unbox_negative_bigint());
+                }
                 let bits = n.bits();
                 return Err(crate::value::RuntimeError::cannot_unbox_bigint(bits));
             }
@@ -819,7 +835,20 @@ impl Interpreter {
             ValueView::Int(n) => {
                 return Ok(crate::native_values::wrap_native_int_value(base, n).unwrap_or(val));
             }
-            ValueView::BigInt(n) => (**n).clone(),
+            // The value is unboxed at full width before the store narrows it.
+            ValueView::BigInt(n) => {
+                if base.starts_with('u') || matches!(base, "byte" | "size_t") {
+                    if n.sign() == num_bigint::Sign::Minus {
+                        return Err(RuntimeError::cannot_unbox_negative_bigint());
+                    }
+                    if n.to_u64().is_none() {
+                        return Err(RuntimeError::cannot_unbox_bigint(n.bits()));
+                    }
+                } else if n.to_i64().is_none() {
+                    return Err(RuntimeError::cannot_unbox_bigint(n.bits()));
+                }
+                (**n).clone()
+            }
             _ => return Ok(val),
         };
         if native_types::is_in_native_range(base, &big_val) {
@@ -1271,7 +1300,7 @@ pub(crate) fn hyperslice_recurse(
                 } else {
                     let key_array: Vec<Value> =
                         cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                    result.push(Value::array(key_array));
+                    result.push(Value::real_array(key_array));
                 }
             }
             HyperSliceAdverb::DeepKv => {
@@ -1280,7 +1309,7 @@ pub(crate) fn hyperslice_recurse(
                 } else {
                     let key_array: Vec<Value> =
                         cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                    result.push(Value::array(key_array));
+                    result.push(Value::real_array(key_array));
                     result.push(value.clone());
                 }
             }

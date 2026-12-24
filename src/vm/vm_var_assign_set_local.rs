@@ -2270,6 +2270,23 @@ impl Interpreter {
             {
                 assigned = assigned.with_bound_slice_flag();
             }
+            // A shaped source is copied: into the target's shape, or as the
+            // list of its elements into a plain array. A shaped declaration
+            // (`my @a[5]`) has no source, its value is the `[5]` spec.
+            if !is_bind
+                && !is_shaped_decl
+                && (has_explicit_initializer || !is_vardecl)
+                && !crate::vm::vm_var_assign_nil_decay::is_destructure_staging_temp(name)
+            {
+                // `@!x` lives in the invocant's attribute cell.
+                let current = (!is_vardecl).then(|| {
+                    self.read_self_attr_cell_slot(code, idx)
+                        .unwrap_or_else(|| self.locals[idx].clone())
+                });
+                if let Some(copied) = self.assign_from_shaped(current.as_ref(), &assigned)? {
+                    assigned = copied;
+                }
+            }
             // Preserve shaped array property on re-assignment, but only if the
             // new value is NOT already a shaped array (e.g. from Array.new(:shape(...)))
             let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)

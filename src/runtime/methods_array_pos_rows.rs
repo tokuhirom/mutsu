@@ -81,10 +81,16 @@ pub(crate) fn array_pos_late(
             // Cost: O(d), d = dimensions (in place through each level's node).
             ArrayPosMethod::Assign => {
                 let (indices, value) = args.split_at(args.len() - 1);
+                let stored = match items.value_type.as_deref() {
+                    Some(ty) if is_native => {
+                        Interpreter::wrap_native_int_by_constraint(ty, value[0].clone())
+                    }
+                    _ => Ok(value[0].clone()),
+                };
                 shape
                     .as_ref()
                     .map_or(Ok(()), |shape| check_shaped_bounds(shape, indices))
-                    .and_then(|()| multidim_assign_pos(target, indices, value[0].clone()))
+                    .and_then(|()| multidim_assign_pos(target, indices, stored?))
                     .map(|_| value[0].clone())
             }
             ArrayPosMethod::Bind => {
@@ -94,7 +100,11 @@ pub(crate) fn array_pos_late(
                     )));
                 }
                 let (indices, value) = args.split_at(args.len() - 1);
-                multidim_bind_pos(target, indices, value[0].clone()).map(|_| value[0].clone())
+                shape
+                    .as_ref()
+                    .map_or(Ok(()), |shape| check_shaped_bounds(shape, indices))
+                    .and_then(|()| multidim_bind_pos(target, indices, value[0].clone()))
+                    .map(|_| value[0].clone())
             }
             ArrayPosMethod::Delete => {
                 if is_native {
@@ -142,6 +152,11 @@ pub(crate) fn array_pos_late(
             let Some(index) = index else {
                 return Some(Err(RuntimeError::new("Cannot BIND-POS with a negative index")));
             };
+            if let Some(shape) = &shape
+                && let Err(e) = check_shaped_bounds(shape, std::slice::from_ref(idx))
+            {
+                return Some(Err(e));
+            }
             // SAFETY: audited aliased in-place container write (see
             // value::aliased_mut); no borrow into the node is live.
             let data = unsafe { crate::value::gc_contents_mut(&items) };

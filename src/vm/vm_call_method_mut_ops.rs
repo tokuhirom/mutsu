@@ -728,7 +728,11 @@ impl Interpreter {
             // A scalar-held container (`my $a := array[uint8].new`) keeps its
             // live value, element-type metadata included, in its local slot only;
             // `native_int_element_constraint` reads the slot of a declared local.
-            self.wrap_native_int_items(self.store_decl(code, target_slot, false), target_name, args)
+            self.wrap_native_int_items(
+                self.store_decl(code, target_slot, false),
+                target_name,
+                args,
+            )?
         } else {
             args
         };

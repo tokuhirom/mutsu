@@ -56,6 +56,9 @@ impl Compiler {
         // When `is_bind` is true, this is a `:=` rebind in expression context
         // (e.g., `if $_ := $c { }`). We compile it like `Stmt::Assign { op: Bind }`
         // so the old alias is broken and a new one is set up.
+        if is_bind && self.compile_stash_var_bind(name, expr) {
+            return;
+        }
         if is_bind {
             let scalar_target = !name.starts_with(['@', '%', '&']);
             // As in the statement form: parentheses change nothing, and a
@@ -377,6 +380,11 @@ impl Compiler {
             flags |= 4;
         }
         flags |= adverb_bits << 4;
+        if delete {
+            flags |= crate::opcode::EXISTS_THEN_DELETE;
+        }
+        // The delete half reads the index the `:exists` half evaluated.
+        let mut index_slot = None;
         // Record which bracket the subscript was written with, so the VM can
         // read `$c[0]` positionally and `$c{0}` as a key lookup on the same
         // Associative target instead of guessing from the index's type.
@@ -393,7 +401,14 @@ impl Compiler {
                 target: t, index, ..
             } => {
                 self.compile_expr(t);
-                self.compile_expr(index);
+                self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
+                if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
+                    let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
+                    let slot = self.alloc_fresh_local(&name);
+                    self.code.emit(OpCode::Dup);
+                    self.code.emit(OpCode::SetLocal(slot));
+                    index_slot = Some(slot);
+                }
             }
             _ => {
                 self.compile_expr(target);
@@ -455,7 +470,12 @@ impl Compiler {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);
                 }
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 let slot = self.local_map.get(&var_name).copied();
                 let name_idx = self.code.add_constant(Value::str(var_name));
                 self.emit_lex_import_subscript(delete_positional);
@@ -463,7 +483,12 @@ impl Compiler {
                     .emit(OpCode::DeleteIndexNamed(name_idx, slot, delete_kind));
             } else {
                 self.compile_expr(delete_target);
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 self.emit_lex_import_subscript(delete_positional);
                 self.code.emit(OpCode::DeleteIndexExpr(delete_kind));
             }
@@ -860,6 +885,10 @@ impl Compiler {
             && let Some(scope) = Self::parse_outer_stash(stash)
             && let Expr::Literal(lit) = index
             && let crate::ast::LitView::Str(key) = lit.view()
+            // A routine is no variable of the scope chain: the pad lists it.
+            && (matches!(scope, OuterStash::Any)
+                || !key.starts_with('&')
+                || self.full_scope_chain().iter().any(|frame| frame.contains_key(key)))
         {
             // Only `$` is stripped: a scalar lives in `locals`/`env` under its bare
             // name, while `@a`/`%h`/`&f` keep their sigil in the key.
@@ -891,6 +920,7 @@ impl Compiler {
                     self.emit_core_routine_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
+                OuterStash::Unit => self.emit_unit_var_access(bare),
             }
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
@@ -936,6 +966,18 @@ impl Compiler {
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
         }
+
+        // `OUTER::<&f>` for a routine: the entry of the pad `OUTER::MY::` is.
+        let routine_pad = match (target, index) {
+            (Expr::PseudoStash(stash), Expr::Literal(lit))
+                if matches!(Self::parse_outer_stash(stash), Some(OuterStash::At(_)))
+                    && lit.as_str().is_some_and(|key| key.starts_with('&')) =>
+            {
+                Some(Expr::PseudoStash(format!("{stash}MY::")))
+            }
+            _ => None,
+        };
+        let target = routine_pad.as_ref().unwrap_or(target);
 
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame

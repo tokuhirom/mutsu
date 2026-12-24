@@ -103,13 +103,6 @@ pub(crate) fn retract_user_infix_decls(n: u32) {
 pub(crate) static CALLER_VAR_BINDS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
-/// Record one caller-variable binding registration (see `CALLER_VAR_BINDS`).
-#[inline]
-pub(crate) fn note_caller_var_binding() {
-    CALLER_VAR_BINDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    note_local_read_spoiler();
-}
-
 /// Process-wide, monotonic count of events that spoil the Tier B inline
 /// `GetLocal` fast path (ADR-0004 J4d). Zero proves that every probe the
 /// interpreter's `exec_get_local_op` arm runs *before* it reaches the slot is
