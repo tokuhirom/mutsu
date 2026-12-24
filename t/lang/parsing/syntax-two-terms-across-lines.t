@@ -34,7 +34,7 @@ is confusion("use Test\nsin 6;\n"), 'no error', 'a use may end with its line';
 is confusion("my \$a = [1,\n2]\nsin 6;\n"), $msg, 'after a statement of two lines';
 
 is confusion("use v6\nsin 6;\n"), 'no error', 'also a use of a version';
-is confusion("for 1 \{ next\nsin 6 }\n"), 'no error', 'next takes the next line as its arguments';
+is confusion("if 0 \{ for 1 \{ next\nsin 6 } }\n"), 'no error', 'next takes the next line as its arguments';
 
 is confusion("sin 5\n  if 1;\n"), 'no error', 'a modifier on the next line';
 is confusion("sin 5; # a comment\nsin 6;\n"), 'no error', 'a comment after the semicolon';
