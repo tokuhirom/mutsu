@@ -1,18 +1,53 @@
+use super::attr_build_defaults::StagedUpTo;
 use super::*;
 use crate::value::AttrMap;
 
+/// What a construction phase answers: `Ok(Err(failure))` for a `fail` in a
+/// submethod that becomes the constructor's result, `Err` for an exception.
+pub(crate) type PhaseResult = Result<Result<(), Value>, RuntimeError>;
+
+/// Which construction phase a run of steps belongs to, and with it how a
+/// `fail` raised inside a step reaches the caller (the modes keep the
+/// historically asymmetric behavior of the separate phase loops).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConstructionPhase {
+    /// BUILD of `.new`: a role step's `fail` propagates as an error, a class
+    /// step's becomes an X::AdHoc `Failure` (without the pending-failure
+    /// registration).
+    Build,
+    /// BUILD of `bless`: every `fail` propagates.
+    BlessBuild,
+    /// TWEAK: a `fail` becomes the `Failure` the constructor returns.
+    Tweak,
+}
+
 /// How a `fail` raised inside a construction-phase step is surfaced to the
-/// caller of the phase runner. The three modes preserve the (historically
-/// asymmetric) behaviors of the pre-plan phase loops verbatim:
-/// `run_tweak_phase` turned a `fail` from any step into a `Failure` return
-/// value via `fail_error_to_failure_value`; `run_build_phase` propagated a
-/// role-step `fail` as an error but wrapped a class-step `fail` in an inline
-/// X::AdHoc `Failure` (without the pending-failure registration); the bless
-/// BUILD phase propagated everything.
-pub(super) enum PhaseFail {
+/// caller of the phase runner (see [`ConstructionPhase`]).
+enum PhaseFail {
     Propagate,
     TweakFailure,
     BuildFailure,
+}
+
+impl ConstructionPhase {
+    /// The submethod the phase calls.
+    // Cost: O(1).
+    fn method(self) -> (&'static str, Symbol) {
+        match self {
+            Self::Build | Self::BlessBuild => ("BUILD", crate::symbol::wk::build_method()),
+            Self::Tweak => ("TWEAK", crate::symbol::wk::tweak_method()),
+        }
+    }
+
+    /// The modes of a role step and of a class step.
+    // Cost: O(1).
+    fn fail_modes(self) -> (PhaseFail, PhaseFail) {
+        match self {
+            Self::Build => (PhaseFail::Propagate, PhaseFail::BuildFailure),
+            Self::BlessBuild => (PhaseFail::Propagate, PhaseFail::Propagate),
+            Self::Tweak => (PhaseFail::TweakFailure, PhaseFail::TweakFailure),
+        }
+    }
 }
 
 impl Interpreter {
@@ -211,8 +246,8 @@ impl Interpreter {
         Some(def)
     }
 
-    /// Run one construction phase (`BUILD`/`TWEAK`) over the plan's pre-derived
-    /// steps against `inv`'s shared attribute cell (base-first MRO order —
+    /// Run the steps `range` of one construction phase (`BUILD`/`TWEAK`), of the
+    /// plan's pre-derived ones, against `inv`'s shared attribute cell (base-first MRO order —
     /// every step sees and mutates the same live object). `args` are the
     /// constructor's named arguments, passed through to each submethod.
     ///
@@ -228,30 +263,29 @@ impl Interpreter {
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
-        method_name: &'static str,
-        role_fail: PhaseFail,
-        class_fail: PhaseFail,
-    ) -> Result<Result<(), Value>, RuntimeError> {
+        phase: ConstructionPhase,
+        range: std::ops::Range<usize>,
+    ) -> PhaseResult {
+        if range.is_empty() {
+            return Ok(Ok(()));
+        }
         crate::alloc_scope!("phase-steps");
         let Some(cell) = Self::self_instance_attrs(inv) else {
             return Ok(Ok(()));
         };
         let plan = self.native_ctor_plan(class_name);
-        let method_sym = match method_name {
-            "TWEAK" => crate::symbol::wk::tweak_method(),
-            "BUILD" => crate::symbol::wk::build_method(),
-            other => Symbol::intern(other),
-        };
+        let (method_name, method_sym) = phase.method();
+        let (role_fail, class_fail) = phase.fail_modes();
         crate::alloc_scope_named!(_sc_steps, "phase-steps:clone-steps");
-        let steps = if method_name == "BUILD" {
-            plan.build_steps.clone()
-        } else {
+        let steps = if phase == ConstructionPhase::Tweak {
             plan.tweak_steps.clone()
+        } else {
+            plan.build_steps.clone()
         };
         crate::alloc_scope_end!(_sc_steps);
-        if steps.is_empty() {
+        let Some(steps) = steps.get(range) else {
             return Ok(Ok(()));
-        }
+        };
         let live_has_alias = cell
             .as_map()
             .keys()
@@ -261,15 +295,12 @@ impl Interpreter {
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
         let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
-        let staged = method_name == "BUILD" && self.types.has_staged_ancestor_attr_defaults(&cell);
+        let staged = phase != ConstructionPhase::Tweak && self.types.has_staged_ancestor_attr_defaults(&cell);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
             if staged {
-                let owner = match step {
-                    ConstructionPhaseStep::Role { owner, .. } => *owner,
-                    ConstructionPhaseStep::Class { mro_sym, .. } => *mro_sym,
-                };
-                self.apply_staged_ancestor_attr_defaults(inv, &cell, owner)?;
+                let before = StagedUpTo::Before(step.owner());
+                self.apply_staged_ancestor_attr_defaults(inv, &cell, before)?;
             }
             if live_has_alias {
                 probe_owned = Some(cell.to_map());
