@@ -291,7 +291,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         named_child_or_positional(named_child(role_body, "body")?)?,
     )?);
     // `also is TRAIT;` leaves the body for the header, as the parser does it.
-    for (name, args) in take_also_is_parents(&mut body) {
+    for (name, args) in take_also_is(&mut body) {
         header.push(Stmt::DoesDecl {
             name: Symbol::intern(&name),
             args,
@@ -423,11 +423,28 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
 }
 
 /// The class parents a lowered body spells as `also is Parent;`, taken out of
-/// `body` in source order, with the arguments of a parameterized one.
+/// `body` in source order, with the arguments of a parameterized one. A name
+/// the body of `owner` declares itself is that nested type, as the parser
+/// reads it, not an outer type of the same name.
+// Cost: O(n * t), n = number of statements in the body, t = its nested types.
+pub(super) fn take_also_is_parents(owner: &str, body: &mut Vec<Stmt>) -> Vec<AlsoIs> {
+    let nested_types = crate::parser::nested_type_names(body);
+    let mut parents = take_also_is(body);
+    for (name, _) in &mut parents {
+        if nested_types.contains(name) {
+            *name = format!("{owner}::{name}");
+        }
+    }
+    parents
+}
+
+/// The name and arguments of an `also is NAME[...]` statement.
+type AlsoIs = (String, Option<Vec<crate::ast::Expr>>);
+
+/// The `also is NAME;` statements of a lowered body, taken out of `body` in
+/// source order.
 // Cost: O(n), n = number of statements in the body.
-pub(super) fn take_also_is_parents(
-    body: &mut Vec<Stmt>,
-) -> Vec<(String, Option<Vec<crate::ast::Expr>>)> {
+pub(super) fn take_also_is(body: &mut Vec<Stmt>) -> Vec<AlsoIs> {
     let mut parents = Vec::new();
     body.retain_mut(|stmt| match stmt {
         Stmt::DoesDecl {

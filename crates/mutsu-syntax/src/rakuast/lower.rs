@@ -1608,7 +1608,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
     let mut body_parents = Vec::new();
-    for parent in super::role::take_also_is_parents(&mut body) {
+    for parent in super::role::take_also_is_parents(&head.name, &mut body) {
         crate::parser::push_also_is_parent(
             &mut parents,
             &mut body_parents,
@@ -1839,7 +1839,7 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     // `also is Base;` leaves the body for the parents, as the parser does it,
     // so the body-positioned parent is resolved after the body's `use` ran.
     let mut body_parents = Vec::new();
-    for parent in super::role::take_also_is_parents(&mut body) {
+    for parent in super::role::take_also_is_parents(&head.name, &mut body) {
         crate::parser::push_also_is_parent(
             &mut parents,
             &mut body_parents,
