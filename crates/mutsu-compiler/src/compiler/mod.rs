@@ -1791,9 +1791,9 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
-    /// `local_scopes.len()` at the own level of the package body being
-    /// compiled inline (`publish_slots_stmt_shadows`).
-    package_body_level: Option<usize>,
+    /// The own level of the package body being compiled inline
+    /// (`publish_slots_stmt_shadows`).
+    package_body_level: Option<body_scans::PackageBodyLevel>,
     /// That body is the run-time part of one the BEGIN prologue split. The
     /// package store holds its variables already, though not their values, and
     /// keeps what a statement publishes.

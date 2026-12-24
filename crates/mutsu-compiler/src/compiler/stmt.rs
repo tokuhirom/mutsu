@@ -768,9 +768,7 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         self.compile_stmt_body(stmt);
-        if let Some(slots_idx) = shadowed
-            && !self.package_body_split
-        {
+        if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
                 publish: false,
@@ -4317,7 +4315,7 @@ impl Compiler {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
                     self.in_unit_package = true;
-                    self.enter_package_body_level(false);
+                    self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only
                     // `module`/`package` bodies reject `has`.
                     if !matches!(kind, crate::ast::PackageKind::Grammar) {
@@ -4426,7 +4424,7 @@ impl Compiler {
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     let has_handler = Self::has_catch_or_control(body);
-                    let outer_level = self.enter_package_body_level(has_handler);
+                    let outer_level = self.enter_package_body_level(body, has_handler);
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);

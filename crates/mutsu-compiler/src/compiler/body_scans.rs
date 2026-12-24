@@ -746,6 +746,35 @@ impl<'ast> Visit<'ast> for BlockParamNames<'ast> {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
+/// Finds a method hoisted out of a block of a package body, by the marker it
+/// leaves there.
+struct NestedMethodScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for NestedMethodScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::NestedMethodCapture { .. } => self.found = true,
+            _ if is_scope_declaration(stmt) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+}
+
+/// The own level of a package body whose statements are being compiled.
+#[derive(Clone, Copy)]
+pub struct PackageBodyLevel {
+    /// `local_scopes.len()` where the body's own statements are.
+    scopes: usize,
+    /// The index in `local_scopes` of the body's outermost scope.
+    from: usize,
+    /// Whether a block of the body declares a method, which reads the block's
+    /// variables from its capture.
+    nested_methods: bool,
+}
+
 /// The variables the nested scopes of `stmts` declare and `stmts` itself does
 /// not.
 // Cost: O(n), n = size of `stmts`.
@@ -800,51 +829,78 @@ impl super::Compiler {
         true
     }
 
-    /// Note that the scope open now is the own level of a package body whose
-    /// statements follow, or, with `in_try`, the one the region of the body's
-    /// `CATCH` is about to open. Returns the level noted before.
-    // Cost: O(1).
-    pub(super) fn enter_package_body_level(&mut self, in_try: bool) -> Option<usize> {
+    /// Note that the scope open now is the own level of the package body `body`
+    /// or, with `in_try`, that the one the region of the body's `CATCH` is about
+    /// to open is. Returns the level noted before.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn enter_package_body_level(
+        &mut self,
+        body: &[Stmt],
+        in_try: bool,
+    ) -> Option<PackageBodyLevel> {
         let scopes = self.local_scopes.len();
-        self.package_body_level
-            .replace(scopes + usize::from(in_try))
+        let mut scan = NestedMethodScan { found: false };
+        walk_stmts(&mut scan, body);
+        self.package_body_level.replace(PackageBodyLevel {
+            scopes: scopes + usize::from(in_try),
+            from: scopes.saturating_sub(1),
+            nested_methods: scan.found,
+        })
     }
 
     /// When `stmt` is a statement of a package body, at its own level, and a
     /// scope inside it declares a variable of the body, or of a scope around it,
-    /// again: emit the `OpCode::ShadowedBodySlots` that publishes that. Returns its
-    /// slots constant, for the op after the statement. A file's routines
-    /// capture their variables instead (`vm_register_sub_ops.rs`).
+    /// again: emit the `OpCode::ShadowedBodySlots` that publishes that. Returns the
+    /// slots constant of the op after the statement, which takes them back. A
+    /// file's routines capture their variables instead (`vm_register_sub_ops.rs`).
+    ///
+    /// A variable of a scope around the body stays out of the store when a
+    /// block of the body declares a method: a method reads what the store holds
+    /// for its class ahead of its capture, and the block may have a variable of
+    /// that name (#23667).
     // Cost: O(n), n = size of `stmt`, in a package body; O(1) elsewhere.
     pub(super) fn publish_slots_stmt_shadows(&mut self, stmt: &Stmt) -> Option<u32> {
-        if self.package_body_level != Some(self.local_scopes.len())
+        let level = self.package_body_level?;
+        if level.scopes != self.local_scopes.len()
             || self.current_package == "GLOBAL"
             || is_scope_declaration(stmt)
         {
             return None;
         }
-        let names = names_nested_scopes_bind(std::slice::from_ref(stmt));
-        let slots: Vec<Value> = names
-            .into_iter()
-            .filter(|name| {
-                self.local_scopes
-                    .iter()
-                    .rev()
-                    .find(|scope| scope.declares(name))
-                    .is_some_and(|scope| !scope.declares_our(name))
-            })
-            .filter_map(|name| self.local_map.get(name))
-            .map(|slot| Value::int(i64::from(*slot)))
-            .collect();
-        if slots.is_empty() {
+        let mut published = Vec::new();
+        let mut withdrawn = Vec::new();
+        for name in names_nested_scopes_bind(std::slice::from_ref(stmt)) {
+            let declaring = self
+                .local_scopes
+                .iter()
+                .rposition(|scope| scope.declares(name));
+            let (Some(declaring), Some(&slot)) = (declaring, self.local_map.get(name)) else {
+                continue;
+            };
+            let own = if self.package_body_split {
+                self.package_body_lexicals.contains(name)
+            } else {
+                declaring >= level.from
+            };
+            if self.local_scopes[declaring].declares_our(name) || (!own && level.nested_methods) {
+                continue;
+            }
+            let slot = Value::int(i64::from(slot));
+            // The store of a split body keeps the body's own variables.
+            if !(own && self.package_body_split) {
+                withdrawn.push(slot.clone());
+            }
+            published.push(slot);
+        }
+        if published.is_empty() {
             return None;
         }
-        let slots_idx = self.code.add_constant(Value::array(slots));
+        let slots_idx = self.code.add_constant(Value::array(published));
         self.code.emit(OpCode::ShadowedBodySlots {
             slots_idx,
             publish: true,
         });
-        Some(slots_idx)
+        (!withdrawn.is_empty()).then(|| self.code.add_constant(Value::array(withdrawn)))
     }
 
     /// Give the variables of a class or role body that a nested scope of the

@@ -94,7 +94,7 @@ impl Compiler {
         );
         let slots_opened = self.open_split_body_slots(body, lexicals);
         let has_handler = Self::has_catch_or_control(body);
-        let outer_level = self.enter_package_body_level(has_handler);
+        let outer_level = self.enter_package_body_level(body, has_handler);
         let saved_split = std::mem::replace(&mut self.package_body_split, true);
         if has_handler {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
