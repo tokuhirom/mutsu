@@ -2755,7 +2755,10 @@ pub enum OpCode {
     /// `@a.pop xx N` drain the array in bulk. Otherwise the value is
     /// repeated as is. A finite count up to 10**6 is built eagerly; a
     /// larger one or `xx *` yields a lazy sequence.
-    ListRepeat,
+    ListRepeat {
+        /// Each repetition of a list is a list of its own (`(@a, 2) xx 2`).
+        fresh: bool,
+    },
     /// Infix `o` / `∘` (function composition). Stack: `[f, g] → [f∘g]`.
     ///
     /// Pushes a new callable that calls `g` and passes its result to `f`

@@ -704,8 +704,14 @@ impl Interpreter {
         // and so is a lazy operand against a non-lazy one: Rakudo's `eqv`
         // compares `.is-lazy` before any element, and an infinite list cannot
         // be forced to compare its elements anyway (#10846).
+        // One and the same lazy list is `eqv` itself without a look inside.
+        if let (ValueView::LazyList(l), ValueView::LazyList(r)) = (left.view(), right.view())
+            && crate::gc::Gc::ptr_eq(&l, &r)
+        {
+            return Ok(Value::TRUE);
+        }
         match (lazy_eqv_type(&left), lazy_eqv_type(&right)) {
-            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy("eqv")),
+            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy_action("eqv")),
             (Some(_), Some(_)) => return Ok(Value::FALSE),
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
             (None, None) => {}

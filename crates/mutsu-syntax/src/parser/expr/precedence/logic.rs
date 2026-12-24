@@ -354,7 +354,11 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     if r.starts_with(":=") && !r.starts_with("::=") {
         let after = &r[2..];
         let (after, _) = ws(after)?;
-        if let Ok((r2, rhs)) = ternary_mode(after, mode) {
+        // A bind is looser than the comma: its value is the rest of the list
+        // (`@a[@i] := 8, 9`).
+        if let Ok((r2, rhs)) =
+            crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after)
+        {
             match expr.clone() {
                 Expr::Grouped(_) => return Err(PError::no_bind_target(input)),
                 Expr::Var(name) => {

@@ -400,7 +400,9 @@ impl Compiler {
             }
             self.compile_expr(right);
             self.reread_late_written_left(left, right);
-            self.code.emit(OpCode::ListRepeat);
+            self.code.emit(OpCode::ListRepeat {
+                fresh: Self::xx_lhs_builds_list(left),
+            });
             return;
         }
         // Detect `funcname |capture` pattern (listop call with capture slip)

@@ -681,7 +681,7 @@ impl Interpreter {
                 Some(n) if (n as usize) <= Self::REPEAT_EAGER_LIMIT => Ok(Value::seq(
                     std::iter::repeat_n(left.clone(), n as usize).collect(),
                 )),
-                count => Ok(crate::runtime::builtins_operators_repeat::repeat_lazy_value(left, right, count)),
+                count => Ok(crate::runtime::builtins_operators_repeat::repeat_lazy_value(left, right, count, false)),
             },
             "," => {
                 let mut items = match left.view() {

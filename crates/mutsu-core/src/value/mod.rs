@@ -4089,7 +4089,11 @@ pub enum PipeAdaptor {
     /// `LHS xx COUNT` beyond the eager limit or `xx *`: each step builds one
     /// repetition of the spec's `func` (the LHS). `remaining` is `None` for
     /// an infinite count.
-    Repeat { remaining: Option<u64> },
+    Repeat {
+        remaining: Option<u64>,
+        /// Each repetition is a list of its own (`(@a, 2) xx *`).
+        fresh: bool,
+    },
     /// A list literal with a slipped lazy tail (`(1, |[\*] 1..*)`): the
     /// `parts` are walked in order, each pulled element by element, so a
     /// genuinely lazy part is never reified past what a reader asks for.

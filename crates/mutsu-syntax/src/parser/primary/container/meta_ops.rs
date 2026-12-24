@@ -144,7 +144,35 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
     if starts_with_sequence_op(input) {
         return None;
     }
-    let (mut rest, first) = expression_no_sequence(input).ok()?;
+    let (rest, first) = expression_no_sequence(input).ok()?;
+    // `f(@a = 1, 2 ... 9)`: a list assignment takes the whole sequence.
+    if crate::parser::stmt::assign::list_assign_source(&first).is_some() {
+        return crate::parser::stmt::assign::with_assigned_sequence(rest, first);
+    }
+    let (built, chained) = sequence_from_first_seed(first, rest)?;
+    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
+    // parser's waypoint chain (#22962).
+    if chained {
+        return Some(
+            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
+                (
+                    rest,
+                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
+                )
+            }),
+        );
+    }
+    Some(built)
+}
+
+/// The sequence whose seed list opens with `first`, `rest` being the input
+/// after it, and whether another sequence operator follows a one-item seed
+/// list. `None` when the comma list holds no top-level sequence operator.
+// Cost: O(n), n = length of the comma list.
+pub(in crate::parser) fn sequence_from_first_seed(
+    first: Expr,
+    mut rest: &str,
+) -> Option<(PResult<'_, Expr>, bool)> {
     let mut seeds = vec![first];
     let op_input = loop {
         let (rws, _) = ws(rest).ok()?;
@@ -167,10 +195,15 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
             return None;
         }
         let (r2, item) = expression_no_sequence(after).ok()?;
+        // `f(0, @a = 1, 2 ... 9)`: the sequence belongs to that argument.
+        if crate::parser::stmt::assign::list_assign_source(&item).is_some() {
+            return None;
+        }
         seeds.push(item);
         rest = r2;
     };
-    let built = build_sequence_from_seeds(op_input, seeds.clone()).map(|(rest, sequence)| {
+    let single_seed = seeds.len() == 1;
+    let built = build_sequence_from_seeds(op_input, seeds).map(|(rest, sequence)| {
         // `f(1 ... 5,)`: a trailing comma ends the list.
         let after_comma = rest.trim_start().strip_prefix(',').map(str::trim_start);
         match after_comma {
@@ -178,22 +211,11 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
             _ => (rest, sequence),
         }
     });
-    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
-    // parser's waypoint chain (#22962).
-    if seeds.len() == 1
-        && let Ok((rest, _)) = &built
-        && ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r))
-    {
-        return Some(
-            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
-                (
-                    rest,
-                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
-                )
-            }),
-        );
-    }
-    Some(built)
+    let chained = single_seed
+        && built
+            .as_ref()
+            .is_ok_and(|(rest, _)| ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r)));
+    Some((built, chained))
 }
 
 /// Build a sequence `Expr` from already-parsed `seeds`, with `input` positioned at
