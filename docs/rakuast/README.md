@@ -69,3 +69,17 @@ in fields the compiler ignores: `listop` on `Expr::Call` / `Stmt::Call`,
 `CallArg::Named.form` and `Unary.word`. A pass that rebuilds one of these nodes
 must carry the field through (`wrap_composition_operands` once dropped them all).
 
+## At every Rakudo baseline bump
+
+Rakudo is still renaming public RakuAST methods before Raku 6.e. When
+`.rakudo-version` moves, regenerate `rakudo_method_tables.txt`
+(`scripts/gen-rakudo-method-tables.raku`) and, before committing it, run
+
+    scripts/rakuast-method-drift.py
+
+It compares the committed table with the regenerated one and prints, per
+`RakuAST::*` class, the methods added, removed, moved to a parent and probably
+renamed, and whether mutsu has a row for each. Every removed or renamed method
+that mutsu has a row for is updated in the same PR or gets its own issue. The
+last section lists the rows for methods that Rakudo does not have at all; do not
+add to it while upstream's names are unsettled.
