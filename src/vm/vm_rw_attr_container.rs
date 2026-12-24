@@ -25,6 +25,20 @@ use crate::opcode::CompiledCode;
 use crate::runtime::Interpreter;
 use crate::value::{Value, ValueView};
 
+/// Whether an attribute slot holds an aggregate that is itself the container
+/// (`has @.a`, or `$!v := @a`). What a `$` attribute was assigned is itemized
+/// and sits in the attribute's Scalar, so it is not: `$o.v = [1, 2]` followed by
+/// `my $t := $o.v; $t = 5` replaces the Array (#23584).
+// Cost: O(1).
+fn is_its_own_container(held: &Value) -> bool {
+    match held.view() {
+        ValueView::Array(_, kind) => !kind.is_itemized(),
+        ValueView::Hash(_) => !held.hash_is_itemized(),
+        ValueView::Mixin(..) => true,
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// The instance an `AttrContainerRef` is relative to: this frame's `self`.
     ///
@@ -190,10 +204,7 @@ impl Interpreter {
                 map.get(key.as_str())?.clone()
             }
         };
-        if matches!(
-            current.view(),
-            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Mixin(..)
-        ) {
+        if is_its_own_container(&current) {
             return None;
         }
         // An attribute `:=`-bound to something that is not a Scalar has no
@@ -270,10 +281,7 @@ impl Interpreter {
                 (attributes.clone(), map.get(key).cloned(), key)
             })?;
         let current = current?;
-        if matches!(
-            current.view(),
-            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Mixin(..)
-        ) {
+        if is_its_own_container(&current) {
             return None;
         }
         if let ValueView::ContainerRef(cell) = current.view()
@@ -346,8 +354,7 @@ impl Interpreter {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         match inner.view() {
-            ValueView::Array(_, kind) => !kind.is_itemized(),
-            ValueView::Hash(_) => !inner.hash_is_itemized(),
+            ValueView::Array(..) | ValueView::Hash(_) => is_its_own_container(&inner),
             _ => false,
         }
     }
@@ -399,7 +406,7 @@ impl Interpreter {
     /// same cell.
     ///
     /// Declines (`None`) unless `method` is a public `is rw` accessor of a
-    /// present, scalar-shaped slot: raku returns the decontainerized value of a
+    /// present slot that is not an aggregate of its own: raku returns the decontainerized value of a
     /// read-only accessor, and an `@`/`%` value is already a shared container
     /// whose type metadata the aggregate accessor path carries.
     // Cost: O(a + m), a = the class's attributes, m = its MRO length (the
@@ -421,10 +428,7 @@ impl Interpreter {
                 None => (priv_key.clone(), map.get(&priv_key)?.clone()),
             }
         };
-        if matches!(
-            current.view(),
-            ValueView::Array(..) | ValueView::Hash(_) | ValueView::Mixin(..)
-        ) {
+        if is_its_own_container(&current) {
             return None;
         }
         let type_constraint = self.rw_accessor_type_constraint(class_name, method)?;

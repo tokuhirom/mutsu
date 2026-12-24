@@ -12,6 +12,7 @@ pub mod regex_parse_charclass_alts;
 pub mod regex_parse_charclass_union;
 pub mod regex_parse_core;
 pub mod regex_parse_escape;
+pub mod regex_parse_fold_modes;
 pub mod regex_parse_grapheme;
 pub mod regex_parse_ltm_expand;
 pub mod regex_parse_numbering;

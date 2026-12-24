@@ -1,27 +1,9 @@
-//! `++`/`--` applied to the result of a call to an `rw` routine.
+//! `++`/`--` applied to something other than a named lvalue.
 //!
 //! Raku's `prefix:<++>` takes its argument `is rw`, so `++f()` is only legal
-//! when `f` hands back a container — an `is rw` routine, or one whose tail is an
-//! explicit `return-rw`. mutsu compiles every such form (`++f()`, `--f()`,
-//! `f()++`, `f()--`) to a call of `__mutsu_incdec_named_sub_lvalue`, which
-//! decides at RUNTIME whether the named routine is rw-capable: the compiler
-//! cannot know, because the routine may be declared after the use site.
-//!
-//! When it is not rw-capable we raise the very same `X::Multi::NoMatch` that a
-//! bare `++42` raises ("the parameter requires mutable arguments"), so the
-//! diagnostic for `++non_rw_sub()` is unchanged.
-//!
-//! When it is, we read the current value by calling the routine, apply the
-//! `.succ`/`.pred` step, and write the result back through the existing rw-sub
-//! lvalue assignment path (`assign_named_sub_lvalue_with_values`) — the same
-//! mechanism `f() = $v` uses. This calls the routine twice (once to read, once
-//! to resolve the write target), matching what mutsu already does for the
-//! method-accessor form `$obj.attr++`.
-
-//!
-//! A name that resolves to no routine but to an `&`-variable holding a code
-//! object (`my &k = sub h($x is rw) is rw { $x }; k($v)++`) steps through that
-//! code object, the way `k($v) = 5` assigns through it (#10965).
+//! when `f` hands back a container: the call runs once, the compiler binds its
+//! result (`compiler::expr_call_result`), and the container is stepped here. A
+//! value is refused with the same `X::Multi::NoMatch` a bare `++42` raises.
 
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, SubData, Value, ValueView};
@@ -106,41 +88,6 @@ fn first_param_accepts(sig: &str, arg: &Value) -> bool {
 }
 
 impl Interpreter {
-    /// Whether a named routine exposes a writable call result: declared `is rw`
-    /// / `is raw`, or spelling an explicit `return-rw` (which is assignable on
-    /// its own) — see `routine_is_rw_capable`.
-    fn named_sub_is_rw_capable(&mut self, name: &str, call_args: &[Value]) -> bool {
-        self.resolve_function_with_alias(name, call_args, &crate::runtime::CallSite::none())
-            .is_ok_and(|def| def.is_some_and(|def| Self::routine_is_rw_capable(&def)))
-    }
-
-
-    /// The `&name` code object a call to `name` dispatches through when no
-    /// routine of that name resolves, if it is a rw-capable routine.
-    fn rw_capable_callable_var(&self, name: &str) -> Option<Value> {
-        let callable = self.env.get(&format!("&{name}"))?;
-        let rw = match callable.view() {
-            ValueView::Sub(data) => sub_is_rw_capable(&data),
-            ValueView::WeakSub(weak) => weak
-                .upgrade()
-                .is_some_and(|strong| sub_is_rw_capable(&strong)),
-            // A `Method` object (`my &m = C.^lookup('m')`): its `rw` (set for
-            // `is rw` and `is raw`) says whether it hands back a container.
-            // `assign_callable_lvalue_with_values` writes through it with the
-            // invocant as the first argument.
-            ValueView::Instance {
-                class_name,
-                attributes,
-                ..
-            } if crate::sym_in!(class_name, "Method" | "Submethod") => attributes
-                .as_map()
-                .get("rw")
-                .is_some_and(Value::truthy),
-            _ => false,
-        };
-        rw.then(|| callable.clone())
-    }
-
     /// `__mutsu_incdec_nomatch(op_label, operand)`: `++`/`--` on an operand
     /// with no named lvalue shape (`$obj.&m(...)++`, `(EXPR)++`). Raku's
     /// operator takes the operand `is rw`, so what decides is whether the
@@ -170,7 +117,7 @@ impl Interpreter {
             self.store_proxy_lvalue(operand, new.clone())?;
             return Ok(if is_prefix { new } else { current });
         }
-        if let ValueView::ContainerRef(cell) = operand.view() {
+        if let ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) = operand.view() {
             // An undefined old value is the zero the step starts from, as for
             // a variable operand (`my $a; $a++` is 0): `(BEGIN { $x })++`
             // hands out the static container, which holds `Any` (#20856).
@@ -181,93 +128,6 @@ impl Interpreter {
             return Ok(if is_prefix { new } else { current });
         }
         self.builtin_incdec_nomatch(args)
-    }
-
-    /// `__mutsu_incdec_named_sub_lvalue(name, [args], op_label)`
-    ///
-    /// `op_label` is one of `prefix:<++>` / `prefix:<-->` / `postfix:<++>` /
-    /// `postfix:<-->`, so it carries both the direction and the position as well
-    /// as being the text of the fallback `X::Multi::NoMatch` message.
-    // Cost: O(p + c), p = call arguments, c = invoked routine and store cost.
-    pub(crate) fn builtin_incdec_named_sub_lvalue(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        let Some(crate::lvalue_call_values::ValueLvalueCall::IncDecNamedSub(call)) =
-            crate::lvalue_call_values::classify_values(crate::lvalue_call::INCDEC_NAMED_SUB, args)
-        else {
-            return Err(RuntimeError::new(
-                "__mutsu_incdec_named_sub_lvalue expects name, call args, and op label",
-            ));
-        };
-        let name = call.routine.to_string_value();
-        let call_args = Self::sub_call_args_from_value(Some(call.call_args));
-        let op_label = call.last.clone();
-        let label = op_label.to_string_value();
-        let is_inc = label.contains("++");
-        let is_prefix = label.starts_with("prefix");
-
-        // `nqp::atposref_*` answers the element's reference (a shared cell or a
-        // native `IntPosRef`): step what it holds and write through it, calling
-        // the op once.
-        if name.starts_with("nqp::atposref_") {
-            let reference = self.call_function(&name, call_args)?;
-            let current = if reference.is_proxy_value() {
-                self.auto_fetch_proxy(&reference)?
-            } else {
-                reference.clone().deref_container()
-            };
-            let new = if is_inc {
-                self.increment_value_smart(&current)?
-            } else {
-                self.decrement_value_smart(&current)?
-            };
-            match reference.view() {
-                _ if reference.is_proxy_value() => {
-                    self.store_proxy_lvalue(&reference, new.clone())?;
-                }
-                ValueView::ContainerRef(cell) | ValueView::ContainerView(cell) => {
-                    let new = self.coerce_container_cell_store(&cell, new.clone())?;
-                    cell.store(new);
-                }
-                _ => return self.builtin_incdec_nomatch(&[op_label, current]),
-            }
-            return Ok(if is_prefix { new } else { current });
-        }
-
-        if !self.named_sub_is_rw_capable(&name, &call_args) {
-            let Some(callable) = self.rw_capable_callable_var(&name) else {
-                // Raku calls the routine, then finds no container in what
-                // it returned.
-                let result = self.call_function(&name, call_args)?;
-                return self.builtin_incdec_nomatch(&[op_label, result]);
-            };
-            let old = self
-                .call_sub_value(callable.clone(), call_args.clone())?
-                .deref_container();
-            let new = if is_inc {
-                self.increment_value_smart(&old)?
-            } else {
-                self.decrement_value_smart(&old)?
-            };
-            self.assign_callable_lvalue_with_values(callable, call_args, new.clone())?;
-            return Ok(if is_prefix { new } else { old });
-        }
-
-        // An rw routine whose tail is `return-rw @a[$i]` hands back the
-        // element's shared container, not its value (that is the whole point of
-        // `compile_return_rw_arg`). Read through it before stepping, or the
-        // `.succ` would be applied to the container itself.
-        let old = self
-            .call_function(&name, call_args.clone())?
-            .deref_container();
-        let new = if is_inc {
-            self.increment_value_smart(&old)?
-        } else {
-            self.decrement_value_smart(&old)?
-        };
-        self.assign_named_sub_lvalue_with_values(&name, call_args, new.clone())?;
-        Ok(if is_prefix { new } else { old })
     }
 }
 

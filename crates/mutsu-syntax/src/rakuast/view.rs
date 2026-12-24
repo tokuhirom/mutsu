@@ -2402,7 +2402,6 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             Spelling::PseudoPackage(w) => Ok(super::compiler_var::view_pseudo_package(w)),
             Spelling::CaptureSigil(_)
             | Spelling::ZipChain
-            | Spelling::HyperSlip
             | Spelling::HyperCallTerm
             | Spelling::ColonPairs
             | Spelling::IndirectTail(_) => super::colon_pairs::view_written(names, spelled),
