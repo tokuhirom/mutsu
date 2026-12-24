@@ -764,7 +764,11 @@ impl Interpreter {
             // the (possibly nested) index tree from the live binding, then format
             // the pre-delete snapshot. The value/key/exists reported are the
             // pre-deletion state (captured in `data_snap`).
-            if delete_after && let Some(var_name) = var_name.as_ref() {
+            // An attribute (`@!a`) is no variable of the env.
+            let named = var_name
+                .as_ref()
+                .filter(|name| !name.starts_with("@!") && !name.starts_with("@."));
+            if delete_after && let Some(var_name) = named {
                 let hole_type = self
                     .var_type_constraint(var_name)
                     .unwrap_or_else(|| "Any".to_string());
@@ -806,7 +810,7 @@ impl Interpreter {
             // A subscript on anything but an `@` variable (`$a[1]:delete:p`,
             // `%h<x>[1]`, a sigilless `a[1]`) names no variable: delete from
             // the array itself, which its container shares.
-            if delete_after && var_name.is_none() {
+            if delete_after && named.is_none() {
                 let mut leaves: Vec<i64> = Vec::new();
                 Self::collect_slice_leaf_indices(&indices, &mut leaves);
                 let source = if target_is_real_array { &target } else { &args[0] };
