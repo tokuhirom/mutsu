@@ -1,6 +1,6 @@
 use Test;
 
-plan 21;
+plan 26;
 
 # an ENTER written as a term runs when its scope is entered
 {
@@ -68,6 +68,23 @@ plan 21;
 sub countdown($n) { my $x = ENTER { my $m = $n; $m * 2 }; countdown($n - 1) if $n; $x }
 is countdown(3), 6, 'a recursive call has its own';
 is EVAL('my @l; @l.push: 1; @l.push: ENTER { 2 }; @l.join(",")'), '1,2', 'in an EVAL';
+
+# the term stands for the container the phaser returned
+{
+    my $x := ENTER { my $q = 5; $q };
+    $x = 9;
+    is $x, 9, 'a declaration bound to the term is writable';
+    my $s;
+    $s := ENTER { my $q = 5; $q };
+    $s = 9;
+    is $s, 9, 'so is a variable bound to it';
+    my $y = 5;
+    { my $z := ENTER { $y }; $z = 9 }
+    is $y, 9, 'a bound term writes to the variable the phaser named';
+    { $y = 7; my $z = ENTER { $y }; is $z, 7, 'and reads it where it stands' }
+    my $five := ENTER 5;
+    throws-like { $five = 6 }, Exception, 'a term with a plain value stays immutable';
+}
 
 # a variable of the program that its ENTER phaser assigns keeps the value
 for 'my $x; ENTER { $x = 3 }; print $x',
