@@ -270,14 +270,46 @@ impl Interpreter {
                 crate::compiled_operator::MetaKind::Zip
             };
             let count = list.len() as u32;
-            // A plain gather or deferred `.map` operand is read whole by the
-            // product, as when it is written between two infixes.
-            for operand in &list {
-                self.reify_gather_seq(operand)?;
-                self.reify_map_grep_seq(operand)?;
-            }
             self.stack.extend(list);
             return self.exec_meta_op_nary(kind, crate::sym!(""), count);
+        }
+        // `[Zop] a, b, c` / `[Xop] a, b, c` is the one list-associative call
+        // `a Zop b Zop c`, and the scan makes one per prefix.
+        if op_callable.is_none()
+            && !negate
+            && let Some(kind) = self.list_meta_of_reduction(base_op)
+        {
+            if list.is_empty() {
+                self.stack.push(Value::seq(Vec::new()));
+                return Ok(());
+            }
+            let inner = Symbol::intern(&base_op[1..]);
+            if !scan {
+                let count = list.len() as u32;
+                self.stack.extend(list);
+                return self.exec_meta_op_nary(kind, inner, count);
+            }
+            let mut rows = Vec::with_capacity(list.len());
+            for n in 1..=list.len() {
+                // One list on its own is the list of operands.
+                let operands = match list[0].view() {
+                    ValueView::Array(_, item) if n == 1 && !item.is_itemized() => {
+                        runtime::value_to_list(&list[0])
+                    }
+                    ValueView::Seq(_) if n == 1 => runtime::value_to_list(&list[0]),
+                    _ => list[..n].to_vec(),
+                };
+                let count = operands.len() as u32;
+                if count == 0 {
+                    rows.push(Value::seq(Vec::new()));
+                    continue;
+                }
+                self.stack.extend(operands);
+                self.exec_meta_op_nary(kind, inner, count)?;
+                rows.push(self.stack.pop().unwrap_or(Value::NIL));
+            }
+            self.stack.push(Value::seq(rows));
+            return Ok(());
         }
         let mut callable = match op_callable {
             Some(callable) => Some(callable),
@@ -408,94 +440,38 @@ impl Interpreter {
                             out.push(result);
                         }
                     } else {
-                        // Special case for Z/X meta-operators (e.g. [\Z~], [\X~])
-                        // when scan elements are themselves lists. In this case a
-                        // simple left-fold loses structure, so we re-apply the
-                        // operator to the entire prefix at each step.
-                        // E.g. [\Z~](<a b c>, <1 2 3>):
-                        //   step 1 = [Z~](<a b c>)       = ("abc",)
-                        //   step 2 = [Z~](<a b c>,<1 2 3>) = ("a1","b2","c3")
-                        let is_multi_list_zx = callable.is_none()
-                            && list.iter().any(|v| {
-                                matches!(v.view(), ValueView::Array(_, _) | ValueView::Seq(_))
-                            })
-                            && ((base_op.starts_with('Z') && base_op.len() > 1)
-                                || (base_op.starts_with('X') && base_op.len() > 1));
-                        if is_multi_list_zx {
-                            // The inner operator of the `Z`/`X` prefix, decoded
-                            // once for the whole prefix walk below.
-                            let inner_shape =
-                                crate::compiled_operator::InfixShape::lower(&base_op[1..]);
-                            // Compute prefix reductions from scratch at each step
-                            for i in 0..list.len() {
-                                let v = if i == 0 {
-                                    // Single-element: apply inner_op as a left-fold
-                                    // over the first list's elements, wrapped in Seq.
-                                    let items = runtime::value_to_list(&list[0]);
-                                    if items.is_empty() {
-                                        Value::seq(vec![])
-                                    } else {
-                                        let mut acc0 = items[0].clone();
-                                        for item in items.iter().skip(1) {
-                                            acc0 = self.eval_infix_shape(
-                                                inner_shape.as_ref(),
-                                                &acc0,
-                                                item,
-                                            )?;
-                                        }
-                                        Value::seq(vec![acc0])
-                                    }
-                                } else {
-                                    // Apply the Z/X op to all prefix elements
-                                    let mut acc0 = list[0].clone();
-                                    for item in list.iter().take(i + 1).skip(1) {
-                                        acc0 =
-                                            self.eval_infix_shape(op_shape.as_ref(), &acc0, item)?;
-                                    }
-                                    acc0
-                                };
-                                let result = if negate { Value::truth(!v.truthy()) } else { v };
-                                out.push(result);
+                        let mut acc = list[0].clone();
+                        // For certain operators, the first scan element should be
+                        // the result of applying [op] to a single element, not the
+                        // element itself:
+                        //   minmax: [minmax](x) = x..x not x
+                        if callable.is_none() {
+                            if is_set_op {
+                                acc = self.set_reduction_one_arg(base_op, acc)?;
+                            } else if base_op == "minmax" {
+                                // [minmax](x) = x..x for scalars,
+                                // or min(x)..max(x) for array/list x.
+                                acc = crate::runtime::minmax_bounds::minmax_of(std::iter::once(
+                                    &acc,
+                                ))?;
                             }
-                        } else {
-                            let mut acc = list[0].clone();
-                            // For certain operators, the first scan element should be
-                            // the result of applying [op] to a single element, not the
-                            // element itself:
-                            //   Z~/X~ meta-operators: [Z~]("a") = ("a",) not "a"
-                            //   minmax: [minmax](x) = x..x not x
-                            if callable.is_none() {
-                                let zx_prefix = (base_op.starts_with('Z') && base_op.len() > 1)
-                                    || (base_op.starts_with('X') && base_op.len() > 1);
-                                if zx_prefix {
-                                    acc = Value::seq(vec![acc]);
-                                } else if is_set_op {
-                                    acc = self.set_reduction_one_arg(base_op, acc)?;
-                                } else if base_op == "minmax" {
-                                    // [minmax](x) = x..x for scalars,
-                                    // or min(x)..max(x) for array/list x.
-                                    acc = crate::runtime::minmax_bounds::minmax_of(
-                                        std::iter::once(&acc),
-                                    )?;
-                                }
-                            }
+                        }
+                        out.push(acc.clone());
+                        let mut idx = 1usize;
+                        while idx + step <= list.len() {
+                            // Sized for the accumulator plus the step: `vec![acc]` has
+                            // capacity 1, so the extend reallocated once per fold step.
+                            let mut call_args = Vec::with_capacity(1 + step);
+                            call_args.push(acc);
+                            call_args.extend(list[idx..idx + step].iter().cloned());
+                            let v = self.reduction_step_with_args(
+                                op_shape.as_ref(),
+                                callable.as_ref(),
+                                call_args,
+                            )?;
+                            acc = if negate { Value::truth(!v.truthy()) } else { v };
                             out.push(acc.clone());
-                            let mut idx = 1usize;
-                            while idx + step <= list.len() {
-                                // Sized for the accumulator plus the step: `vec![acc]` has
-                                // capacity 1, so the extend reallocated once per fold step.
-                                let mut call_args = Vec::with_capacity(1 + step);
-                                call_args.push(acc);
-                                call_args.extend(list[idx..idx + step].iter().cloned());
-                                let v = self.reduction_step_with_args(
-                                    op_shape.as_ref(),
-                                    callable.as_ref(),
-                                    call_args,
-                                )?;
-                                acc = if negate { Value::truth(!v.truthy()) } else { v };
-                                out.push(acc.clone());
-                                idx += step;
-                            }
+                            idx += step;
                         }
                     }
                     out

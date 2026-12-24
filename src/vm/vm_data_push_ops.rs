@@ -180,7 +180,7 @@ impl Interpreter {
             // been spawned anywhere — and `Digest::SHA1`, whose message schedule
             // relies on that truncation, then produced a silently wrong digest.
             let val = self.checked_push_element(decl, target_name, target_sym, val)?;
-            let val = self.wrap_native_int_push_value(decl, target_name, val);
+            let val = self.wrap_native_int_push_value(decl, target_name, val)?;
             let target = dispatch_target.clone();
             // Track B/Track C: a `state @a` under an active thread context is a
             // shared `ContainerRef` cell. Push INTO the cell under its lock
@@ -369,7 +369,7 @@ impl Interpreter {
         // `Digest::SHA1`'s message schedule relies on that truncation, a `sha1`
         // call after any `start` silently produced a WRONG digest.
         let val = self.checked_push_element(decl, target_name, target_sym, val)?;
-        let val = self.wrap_native_int_push_value(decl, target_name, val);
+        let val = self.wrap_native_int_push_value(decl, target_name, val)?;
 
         // The reference-push path above may replace a plain env value with a
         // shared cell. Re-read that live target before choosing the native
@@ -550,20 +550,19 @@ impl Interpreter {
         decl: StoreDecl<'_>,
         target_name: &str,
         val: Value,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         let Some(constraint) = self.native_int_element_constraint(decl, target_name) else {
-            return val;
+            return Ok(val);
         };
-        match val.view() {
+        Ok(match val.view() {
             ValueView::Slip(items) => Value::slip(
                 items
                     .iter()
                     .map(|v| Self::wrap_native_int_by_constraint(&constraint, v.clone()))
-                    .map(|r| r.unwrap_or(Value::NIL))
-                    .collect(),
+                    .collect::<Result<_, _>>()?,
             ),
-            _ => Self::wrap_native_int_by_constraint(&constraint, val.clone()).unwrap_or(val),
-        }
+            _ => Self::wrap_native_int_by_constraint(&constraint, val)?,
+        })
     }
 
     /// The native integer (or `num32`) element type of the array variable `name`, if any.
@@ -596,13 +595,13 @@ impl Interpreter {
         decl: StoreDecl<'_>,
         name: &str,
         items: Vec<Value>,
-    ) -> Vec<Value> {
+    ) -> Result<Vec<Value>, RuntimeError> {
         let Some(constraint) = self.native_int_element_constraint(decl, name) else {
-            return items;
+            return Ok(items);
         };
         items
             .into_iter()
-            .map(|v| Self::wrap_native_int_by_constraint(&constraint, v.clone()).unwrap_or(v))
+            .map(|v| Self::wrap_native_int_by_constraint(&constraint, v))
             .collect()
     }
 }

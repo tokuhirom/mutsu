@@ -1299,11 +1299,14 @@ impl Interpreter {
         // Only the running frame's own `@_` counts: a caller's empty `@_` is
         // another routine's variable (ADR-12529 phase 3).
         let args_key = crate::symbol::wk::positional_slurpy();
+        // A method of a class in a routine has the routine's `@_` in its
+        // capture, a shared cell installed in the frame before this.
         let skip_at_underscore = !owns_args_array
-            || plain_args.is_empty()
-                && self.env.get_sym_in_frame(args_key).is_some_and(
-                |v| matches!(v.view(), ValueView::Array(elems, _) if elems.is_empty()),
-            );
+            || self.env.get_sym_in_frame(args_key).is_some_and(|v| match v.view() {
+                ValueView::Array(elems, _) => plain_args.is_empty() && elems.is_empty(),
+                ValueView::ContainerRef(_) => !params.iter().any(|p| p == "@_"),
+                _ => false,
+            });
         if !skip_at_underscore {
             self.env
                 .insert_sym(args_key, Value::array(plain_args.clone()));

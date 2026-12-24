@@ -467,7 +467,7 @@ impl<'a> TrirCompiler<'a> {
                         return None;
                     }
                     self.check_not_bound(slot, kind, name)?;
-                    let got = self.compile_expr(expr)?;
+                    let got = self.compile_expr_for(expr, kind)?;
                     let tn = self.native_type_name(slot);
                     self.coerce_store(got, kind, tn)?;
                     self.store(slot, kind);
@@ -582,8 +582,7 @@ impl<'a> TrirCompiler<'a> {
         match self.try_compile_with_cond(cond) {
             Some(compiled) => compiled?,
             None => {
-                let ck = self.compile_nqp_operand(cond)?;
-                self.truthy(ck)?;
+                self.compile_truth(cond)?;
             }
         }
         let branch_at = self.ops.len();
@@ -710,6 +709,7 @@ mod sigilless;
 mod sigilless_local;
 mod slots;
 mod topic;
+mod truth;
 mod unary;
 
 /// Compile a routine to TRIR at declaration time, or answer `None`.

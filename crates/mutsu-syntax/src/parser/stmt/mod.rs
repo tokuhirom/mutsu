@@ -54,8 +54,8 @@ use sub::{
 // (`primary`, `expr`) and must keep their original `pub(super)` reach; the
 // others are only used within the `stmt` descendant tree.
 pub use idents::declared_name_colonpairs;
+pub(super) use idents::{ends_word, keyword, parse_raku_ident};
 use idents::{ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar, var_name};
-pub(super) use idents::{keyword, parse_raku_ident};
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
 pub(in crate::parser) use stmtlist::package_body_block;

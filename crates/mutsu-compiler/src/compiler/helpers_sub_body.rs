@@ -352,6 +352,7 @@ impl Compiler {
         // blocks (`RoutineSpans::outer_args`).
         sub_compiler.outer_named_args = outer_args.hash;
         sub_compiler.lexically_in_method = params.iter().any(|p| p == "?CLASS");
+        sub_compiler.is_method_body = sub_compiler.lexically_in_method;
         // Propagate last_source_line so the sub body knows which line
         // the sub was defined at (for backtraces).
         sub_compiler.last_source_line = self.last_source_line;
@@ -1700,6 +1701,7 @@ impl Compiler {
         // so carry the method context down. A nested *named sub* is not a method
         // and gets a fresh compiler via compile_sub_body, so it correctly resets.
         sub_compiler.lexically_in_method = self.lexically_in_method;
+        sub_compiler.is_method_body = is_routine && self.wraps_method_body;
         sub_compiler.capture_enclosing_method_named_args = self.capture_enclosing_method_named_args;
         // Propagate the distribution context so `$?DISTRIBUTION` resolves to the
         // owning module's distribution inside a routine/method body (which is

@@ -327,11 +327,11 @@ impl Interpreter {
                 "and" | "&&" => left.truthy(),
                 "or" | "||" => !left.truthy(),
                 "andthen" => crate::runtime::types::value_is_defined(left),
-                "orelse" | "//" => !crate::runtime::types::value_is_defined(left),
+                "orelse" | "//" | "notandthen" => !crate::runtime::types::value_is_defined(left),
                 _ => false,
             };
             if !needs_rhs {
-                if op != "andthen" {
+                if !matches!(op.as_str(), "andthen" | "notandthen") {
                     out.extend(pairs.map(|_| left.clone()));
                 }
                 continue;
@@ -342,7 +342,7 @@ impl Interpreter {
                     continue;
                 }
                 ran[at] = true;
-                let topic = matches!(op.as_str(), "andthen" | "orelse").then_some(left);
+                let topic = matches!(op.as_str(), "andthen" | "orelse" | "notandthen").then_some(left);
                 let value = self.eval_metaop_thunk(right[at].clone(), topic)?;
                 match value.view() {
                     ValueView::Slip(items) => out.extend(items.iter().cloned()),

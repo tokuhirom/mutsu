@@ -9,12 +9,32 @@
 
 use super::*;
 
+/// `CORE::<&uc>` spelled as the routine variable `&CORE::uc`.
+// Cost: O(l), l = the length of the name.
+fn setting_routine(operand: &Expr) -> Option<Expr> {
+    let Expr::Index { target, index, .. } = operand.peel_parens() else {
+        return None;
+    };
+    let Expr::PseudoStash(stash) = target.as_ref() else {
+        return None;
+    };
+    let Expr::Literal(key) = index.as_ref() else {
+        return None;
+    };
+    let bare = key.as_str()?.strip_prefix('&')?;
+    (stash == "CORE::" && !bare.is_empty()).then(|| Expr::CodeVar(format!("CORE::{bare}")))
+}
+
 impl Compiler {
     /// Push whether `left` and `right` are the same container or object, as
     /// a Bool.
     // Cost: O(1) at compile time per operand shape; the emitted opcode's cost
     // is stated on its dispatch arm.
     pub(super) fn compile_container_identity(&mut self, left: &Expr, right: &Expr) {
+        // `CORE::<&uc>` is the routine `&CORE::uc` is.
+        let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
+        let left = left_routine.as_ref().unwrap_or(left);
+        let right = right_routine.as_ref().unwrap_or(right);
         // A literal `Nil` operand (`$x =:= Nil`, `@list[$i] =:= Nil`):
         // Nil is a singleton, never a container, so this is a pure value
         // identity check — a read that yields literal Nil (e.g. a `.List`

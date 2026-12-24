@@ -2,8 +2,8 @@ use Test;
 
 # An element store through an argument-less accessor on an instance
 # (`$o.x[0] = 5`): an rw attribute holding Any autovivifies an Array/Hash
-# into the attribute, and a location holding a defined non-container value
-# refuses the store with X::Assignment::RO, as rakudo does (#11653).
+# into the attribute (#11653), and an rw location holding a number or a string
+# is itself its element 0, so the store assigns it, as rakudo does (#23496).
 
 plan 11;
 
@@ -37,16 +37,16 @@ class P {
 
 {
     my $r = P.new(h => {a => 3});
-    throws-like { $r.el[0] = 9 }, X::Assignment::RO,
-        'an rw method location holding an Int refuses the element store';
-    is $r.h.raku, '{:a(3)}', '... and leaves the hash alone';
+    $r.el[0] = 9;
+    is $r.h.raku, '{:a(9)}', 'element 0 of an rw method location holding an Int is the location';
+    dies-ok { $r.el[1] = 9 }, '... which has no other element';
 }
 
 {
     my $s = P.new;
-    throws-like { $s.y[0] = 9 }, X::Assignment::RO,
-        'an rw attribute holding an Int refuses the element store';
-    is $s.y, 3, '... and keeps its value';
+    $s.y[0] = 9;
+    is $s.y, 9, 'element 0 of an rw attribute holding an Int is the attribute';
+    dies-ok { $s.y[1] = 9 }, '... which has no other element';
 }
 
 {

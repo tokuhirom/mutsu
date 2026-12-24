@@ -7,6 +7,16 @@
 
 use super::*;
 
+/// Whether a word ends where `rest` starts: no identifier character follows,
+/// nor an apostrophe that joins one (`last'x`, `not'x`).
+// Cost: O(1).
+pub fn ends_word(rest: &str) -> bool {
+    !is_ident_char(rest.as_bytes().first().copied())
+        && !rest
+            .strip_prefix('\'')
+            .is_some_and(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
+}
+
 /// Try to match a keyword at the start of input, ensuring word boundary.
 ///
 /// This is the single place the parser recognizes a Raku keyword by spelling,
@@ -26,7 +36,7 @@ pub fn keyword<'a>(kw: &str, input: &'a str) -> Option<&'a str> {
     {
         return None;
     }
-    if input.starts_with(kw) && !is_ident_char(input.as_bytes().get(kw.len()).copied()) {
+    if input.starts_with(kw) && ends_word(&input[kw.len()..]) {
         Some(&input[kw.len()..])
     } else {
         None

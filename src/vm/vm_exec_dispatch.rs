@@ -1448,7 +1448,12 @@ impl Interpreter {
                         // rather than SetLocal, and had none of its rule.
                         decomposed
                     } else if let Some(refilled) = {
-                        let current = self.env().get(&name).cloned();
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
                             None => None,
@@ -3464,18 +3469,27 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A conditional's arm (`v => (c ?? $x !! 0)`) jumps to the op
+                // that takes what it chose.
+                let mut next = *ip + 1;
+                while let Some(OpCode::Jump(target)) = code.ops.get(next)
+                    && let Ok(target) = usize::try_from(*target)
+                    && target > next
+                {
+                    next = target;
+                }
                 // The value of a named argument `:$x`: the next op turns the
                 // VarRef into the variable's cell, so no binder reads the
                 // declared type it would otherwise carry (#19399).
                 let named_arg = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(OpCode::MakeNamedArg {
                         readonly: false,
                         ..
                     })
                 );
                 let captures_topic = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(
                         OpCode::MakePair
                             | OpCode::MakeNamedArg {
@@ -3491,7 +3505,7 @@ impl Interpreter {
                 // still needs its element cell, even though the mark has not
                 // executed yet (#19738).
                 let scalar_bind_source = matches!(
-                    code.ops.get(*ip + 1..*ip + 4),
+                    code.ops.get(next..next + 3),
                     Some([
                         OpCode::MarkBindContext,
                         OpCode::MarkVarDeclContext,
@@ -5094,12 +5108,19 @@ impl Interpreter {
                     });
                 if !lean {
                     let pre = self.attr_container_op_prologue(code, *target_name_idx, *target_slot);
-                    self.exec_array_push_op(
-                        code,
-                        *target_name_idx,
-                        *target_slot,
-                        *value_source_idx,
-                    )?;
+                    let push = |vm: &mut Self| {
+                        vm.exec_array_push_op(
+                            code,
+                            *target_name_idx,
+                            *target_slot,
+                            *value_source_idx,
+                        )
+                    };
+                    if target_slot.is_some() {
+                        push(self)?;
+                    } else {
+                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                    }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
                 *ip += 1;
@@ -8229,17 +8250,6 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::BindCallerVar {
-                target_idx,
-                source_idx,
-                depth,
-            } => {
-                let target = crate::vm::vm_value_helpers::const_str(code, *target_idx);
-                let source = crate::vm::vm_value_helpers::const_str(code, *source_idx);
-                self.bind_caller_var(target, source, *depth as usize)?;
-                *ip += 1;
-            }
             // Cost: O(1) amortized (baked shadow slot, chunk name index, or captured env; see
             // get_outer_var).
             OpCode::GetOuterVar {
@@ -8294,16 +8304,6 @@ impl Interpreter {
                 visible,
             } => {
                 self.exec_box_outer_ref_op(code, *slot, *key_idx, *rebinds, *visible);
-                *ip += 1;
-            }
-            // Cost: O(s), s = caller frames walked (the same bound as Rakudo's uncached dynamic lookup).
-            OpCode::GetDynamicVar(name_idx) => {
-                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                // An unfound dynamic via the DYNAMIC:: pseudo-package is undefined,
-                // not an error (roast pseudo-6c: `!defined($DYNAMIC::x82)`, and the
-                // "no guts spillage" deep-chain lookup must eval-live).
-                let val = loan_env!(self, get_dynamic_var(name)).unwrap_or(Value::NIL);
-                self.stack.push(val);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

@@ -378,7 +378,9 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         }
         // Only check target, not index: @a[*-1] should NOT make the whole expr a WhateverCode.
         // The [*-1] subscript handles its own WhateverCode wrapping.
-        Expr::Index { target, .. } => contains_whatever(target) || is_wrapped_whatevercode(target),
+        Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } => {
+            contains_whatever(target) || is_wrapped_whatevercode(target)
+        }
         // A zen slice is just the empty-subscript postcircumfix, so it curries
         // its target exactly as `Expr::Index` does: `*.{}` and `*[]` are
         // `WhateverCode`, not a bare `Whatever` (verified against raku).
@@ -458,14 +460,12 @@ pub fn contains_whatever(expr: &Expr) -> bool {
         // own WhateverCode, invoked once by `~~`, `False` compares against
         // `3` uncurried) -- roast/S03-smartmatch/disorganized.t.
         Expr::ChainedCompare { operands, .. } => operands.iter().any(contains_whatever),
-        // R meta-operators with Whatever: `5 R- *` should curry.
-        // X/Z meta-operators with bare * in list contexts mean "extend" rather
-        // than WhateverCode, so only enable for R (reverse) meta-ops.
-        Expr::MetaOp {
-            meta, left, right, ..
-        } if meta == "R" => {
-            contains_whatever(left)
-                || contains_whatever(right)
+        // A metaoperator application primes like the infix under it:
+        // `5 R- *`, `(1, 2) X+ *`, `* Z *`. A `*` that ends a comma list
+        // (`@a Z 1, *`) extends the list; `ArrayLiteral` is opaque here.
+        Expr::MetaOp { left, right, .. } => {
+            (!is_grouped_bare_whatever(left) && contains_whatever(left))
+                || (!is_grouped_bare_whatever(right) && contains_whatever(right))
                 || is_wrapped_whatevercode(left)
                 || is_wrapped_whatevercode(right)
         }

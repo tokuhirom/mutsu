@@ -282,7 +282,7 @@ impl TrirCompiler<'_> {
             {
                 let Binding { slot, kind } = self.binding_of(name)?;
                 self.check_not_bound(slot, kind, name)?;
-                let got = self.compile_expr(expr)?;
+                let got = self.compile_expr_for(expr, kind)?;
                 let tn = self.native_type_name(slot);
                 self.coerce_store(got, kind, tn)?;
                 self.store(slot, kind);
@@ -323,11 +323,16 @@ impl TrirCompiler<'_> {
                     else_expr,
                     ..
                 } => pending.extend([then_expr.peel_parens(), else_expr.peel_parens()]),
+                Expr::Binary {
+                    left, op, right, ..
+                } if op.is_short_circuit_choice() => {
+                    pending.extend([left.peel_parens(), right.peel_parens()]);
+                }
                 Expr::Var(name) => picks |= !self.is_readonly_param(name),
                 _ => {}
             }
         }
-        picks && matches!(arg.peel_parens(), Expr::Ternary { .. })
+        picks && !matches!(arg.peel_parens(), Expr::Var(_))
     }
 
     /// The by-variable argument form for a name this frame owns, or `None`.

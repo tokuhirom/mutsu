@@ -8,17 +8,36 @@
 //! union, read by `CORE::`, `SETTING::` and the suggestion walk, so the three
 //! always agree.
 
-/// The plain-named routines of rakudo's setting that mutsu provides under
-/// that name: rakudo's core sub names (`rakudo_core_sub_names`, generated
-/// from its candidate snapshot), operators left out, filtered through what
-/// the undeclared-routine check knows as a core routine.
+/// Whether `name` is spelled as an operator (`infix:<+>`).
+// Cost: O(|name|).
+pub(crate) fn is_operator_name(name: &str) -> bool {
+    name.contains(":<") || name.contains(":«")
+}
+
+/// The routines of rakudo's setting that mutsu provides under that name:
+/// rakudo's core sub names (`rakudo_core_sub_names`, generated
+/// from its candidate snapshot), filtered through what the undeclared-routine
+/// check knows as a core routine, and rakudo's operators.
 // Cost: O(n) once per process, n = rakudo's core sub names.
 fn provided_setting_routines() -> impl Iterator<Item = &'static str> {
     let names = &crate::builtins::rakudo_core_sub_names::CORE_SUB_NAMES;
     (0..names.len())
         .map(move |i| names.get(i))
-        .filter(|name| !name.contains([':', '«']))
-        .filter(|name| crate::runtime::undeclared_routines::is_core_routine_name(name))
+        .filter(|name| {
+            is_operator_name(name)
+                || crate::runtime::undeclared_routines::is_core_routine_name(name)
+        })
+}
+
+/// Whether [`core_routine_names`] lists `name`, bar the few routines written
+/// in Raku (`setting_subs`).
+// Cost: O(log n), n = rakudo's core sub names.
+pub(crate) fn is_setting_routine(name: &str) -> bool {
+    crate::builtin_functions::is_builtin_function(name)
+        || (is_operator_name(name) || crate::runtime::undeclared_routines::is_core_routine_name(name))
+            && crate::builtins::rakudo_core_sub_names::CORE_SUB_NAMES
+                .binary_search(name)
+                .is_ok()
 }
 
 /// Every routine name the setting holds, without its `&` sigil: mutsu's

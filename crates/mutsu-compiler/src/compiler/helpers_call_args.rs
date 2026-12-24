@@ -36,6 +36,11 @@ impl Compiler {
         }
         let source = self.symbolic_container_source(arg);
         let arg = source.as_ref().unwrap_or(arg);
+        if matches!(arg.peel_parens(), Expr::Binary { .. })
+            && self.compile_container_choice(arg, Self::compile_return_rw_arg)
+        {
+            return;
+        }
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {
@@ -1352,6 +1357,9 @@ impl Compiler {
         if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
             if let Some(source) = self.symbolic_container_source(arg) {
                 self.compile_named_callee_arg(callee, positional, &source, escaping);
+                if let (Some(callee), Some(positional)) = (callee, positional) {
+                    self.mark_arg_as_rw_container_candidate(callee, positional, &source);
+                }
                 return;
             }
             if self.compile_container_choice(arg, |c, arm| {

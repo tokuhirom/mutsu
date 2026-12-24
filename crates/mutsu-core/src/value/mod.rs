@@ -711,7 +711,7 @@ mod param_copy;
 pub mod routine_cell;
 pub mod routine_context_handle;
 pub mod routine_prototype;
-pub use routine_cell::RoutineCell;
+pub use routine_cell::{DeclaredTraits, RoutineCell};
 pub use routine_context_handle::RoutineContextHandle;
 pub use routine_prototype::RoutinePrototype;
 mod quanthash_store;
