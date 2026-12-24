@@ -104,11 +104,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "nl-out",
-        Handler::Interp(|i, t, _, _| Some(i.io.inet_text_setting(&attrs(t)?, |s| &s.nl_out)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_nl_out(&attrs(t)?)))
     ),
     row!(
         "encoding",
-        Handler::Interp(|i, t, _, _| Some(i.io.inet_text_setting(&attrs(t)?, |s| &s.encoding)))
+        Handler::Interp(|i, t, _, _| Some(i.io.inet_encoding(&attrs(t)?)))
     ),
     async_row!(
         "socket-port",

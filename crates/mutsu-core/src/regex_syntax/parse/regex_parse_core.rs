@@ -4227,7 +4227,7 @@ impl RegexParser<'_> {
                                     );
                                         // Check for undeclared variables in the resolved string
                                         if let Some(err) =
-                                            self.rt()?.check_undeclared_vars_in_pattern(&pat_str)
+                                            self.rt()?.check_undeclared_vars_in_pattern(&pat_str, !is_regex_value)
                                         {
                                             PENDING_REGEX_ERROR.with(|e| {
                                                 *e.borrow_mut() = Some(err);

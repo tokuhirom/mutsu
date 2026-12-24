@@ -432,7 +432,9 @@ impl Interpreter {
                     "nl-in" => nl_in = Some(crate::runtime::handle_io::parse_nl_in_value(value)),
                     "nl-out" => nl_out = Some(value.to_string_value()),
                     "out-buffer" => out_buffer = crate::runtime::handle_io::parse_out_buffer_size(value),
-                    "enc" | "encoding" => enc = Some(value.to_string_value()),
+                    "enc" | "encoding" => {
+                        enc = crate::runtime::methods_string_encoding::encoding_option(value)
+                    }
                     "mode" => {
                         // :mode<ro> = read-only, :mode<wo> = write-only, :mode<rw> = read-write
                         let mode_str = value.to_string_value();
@@ -501,9 +503,14 @@ impl Interpreter {
         truncate: bool,
         display_path: Option<&Path>,
     ) -> Result<Value, RuntimeError> {
-        if let Some(enc) = &enc {
-            self.require_encoding(enc)?;
-        }
+        let enc = match enc {
+            Some(enc) => {
+                self.require_encoding(&enc)?;
+                // `.encoding` answers the registered name (`utf8` for `UTF-8`).
+                Some(self.io.find_encoding(&enc).map_or(enc, |entry| entry.name.clone()))
+            }
+            None => None,
+        };
         // The path `-` is the process's standard stream, as in Rakudo: STDOUT to
         // write or append, STDIN to read.
         if display_path.is_some_and(|d| d.as_os_str() == "-") && !(read && write) {

@@ -248,14 +248,28 @@ impl crate::runtime::io_state::IoState {
         if seps.len() == 1 {
             Ok(seps.into_iter().next().unwrap_or(Value::str_from("\n")))
         } else {
-            Ok(Value::real_array(seps).itemize())
+            Ok(Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(seps)),
+                ArrayKind::ItemArray,
+            ))
         }
     
     }
 
-    /// `nl-out`: what `put` adds; `encoding`: how text is sent and received.
+    /// `nl-out`: what `put` adds.
     // Cost: O(n), n = length of the answer.
-    pub(crate) fn inet_text_setting(
+    pub(crate) fn inet_nl_out(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        self.inet_text_setting(attributes, |state| &state.nl_out)
+    }
+
+    /// `encoding`: how text is sent and received.
+    // Cost: O(n), n = length of the answer.
+    pub(crate) fn inet_encoding(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        self.inet_text_setting(attributes, |state| &state.encoding)
+    }
+
+    // Cost: O(n), n = length of the answer.
+    fn inet_text_setting(
         &mut self,
         attributes: &AttrMap,
         setting: fn(&IoHandleState) -> &str,

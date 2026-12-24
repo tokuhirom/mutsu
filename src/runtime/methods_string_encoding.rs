@@ -366,12 +366,20 @@ impl Interpreter {
         for arg in args {
             if let ValueView::Pair(key, name) = arg.view()
                 && key == "enc"
+                && let Some(name) = encoding_option(name)
             {
-                self.require_encoding(&name.to_string_value())?;
+                self.require_encoding(&name)?;
             }
         }
         Ok(())
     }
+}
+
+/// The encoding an `:enc` option names; an undefined one (`:enc(Str)`) names
+/// none, as if it were not given.
+// Cost: O(n), n = bytes of the name.
+pub(crate) fn encoding_option(value: &Value) -> Option<String> {
+    crate::runtime::types::value_is_defined(value).then(|| value.to_string_value())
 }
 
 /// The `X::Encoding::Unknown` of a name no encoding has.

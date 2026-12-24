@@ -2,7 +2,7 @@ use Test;
 
 # A name that names no encoding is refused where the encoding is set (#23623).
 
-plan 18;
+plan 25;
 
 my $file = $*TMPDIR.add("mutsu-unknown-encoding-$*PID.txt");
 $file.spurt("a\n");
@@ -30,3 +30,12 @@ for <latin1 iso-8859-1 ascii utf-8 utf8 utf8-c8 windows-1252> -> $enc {
     my $out = run('printf', 'a\377', :out, :bin).out;
     is $out.encoding('latin1'), 'iso-8859-1', 'a binary pipe is given an encoding';
 }
+
+# An undefined one names none.
+is open($file, :enc(Str)).encoding, 'utf8', 'open with :enc(Str)';
+is $file.open(:enc(Any)).encoding, 'utf8', 'IO::Path.open with :enc(Any)';
+is $file.slurp(:enc(Str)), "a\n", 'IO::Path.slurp with :enc(Str)';
+is slurp($file, :enc(Str)), "a\n", 'slurp with :enc(Str)';
+is $file.lines(:enc(Str)).join, 'a', 'IO::Path.lines with :enc(Str)';
+is run('cat', ~$file, :out, :enc(Str)).out.slurp, "a\n", 'run with :enc(Str)';
+is open($file, :enc<UTF-8>).encoding, 'utf8', '.encoding answers the registered name';
