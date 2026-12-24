@@ -43,7 +43,7 @@ impl Interpreter {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = expand_pipe_multidim_dims(dims);
         let target = self.stack.pop().unwrap_or(Value::NIL);
         // `multi_dim_index_read` walks the elements purely, so a not-yet-run
         // `.map`/`.grep` Seq (`SeqSource::MapGrep`) would present ADR-0034's
@@ -51,10 +51,12 @@ impl Interpreter {
         // (docs/adr/0058 §8.2's read-path family; `t/seq-multidim-flatten.t`).
         self.reify_map_grep_seq(&target)?;
 
+        // It gets the indices as they are written.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
             self.stack.push(result);
             return Ok(());
         }
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
 
         if !is_positional && let Some(result) = self.keyless_multi_dim_read(&target, &dims) {
             self.stack.push(result);
@@ -289,13 +291,15 @@ impl Interpreter {
             self.stack.extend(dims);
             return self.exec_multi_dim_index_op(ndims as u32, is_positional);
         }
-        let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let dims = expand_pipe_multidim_dims(dims);
         // Call arguments compile to this opcode too, so the user operator
         // must be consulted here as on the rvalue path.
+        // It gets the indices as they are written.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
             self.stack.push(result);
             return Ok(());
         }
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
         if !is_positional
             && !dims.iter().any(dim_is_multi)
@@ -1197,9 +1201,17 @@ impl Interpreter {
         dims.reverse();
         let dims = self.multi_dim_subscript(dims, is_positional)?;
         let value = self.stack.pop().unwrap_or(Value::NIL);
-        let value = self.multi_dim_rhs(value, &dims, is_positional)?;
-
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        // `%h{'a';1}` of a shaped hash names one entry (#19283).
+        let shaped_hash_entry = !is_positional
+            && !dims.iter().any(dim_is_multi)
+            && self.env().get(&var_name).is_some_and(|v| {
+                v.with_deref(crate::value::shaped_hash::shaped_hash_dims)
+                    .is_some()
+            });
+        let is_slice_assignment = !shaped_hash_entry && is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
 
         // Resolve WhateverCode indices for the bound-index check and the shaped
         // path. The non-shaped assignment uses the RAW `dims` instead, because
@@ -1251,7 +1263,6 @@ impl Interpreter {
             self.shaped_store_type_check(&target_val, &value, &dims, is_positional)?;
         }
         let assign_value = value.clone();
-        let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
         if !is_shaped {
             let leaf_value = (!is_slice_assignment).then_some(&value);
             self.multi_dim_store_type_check(
@@ -1275,11 +1286,12 @@ impl Interpreter {
                 is_positional,
                 assigned_values_ref,
             )?;
-            self.stack.push(if is_slice_assignment {
-                Value::array(assigned_values)
-            } else {
-                value
-            });
+            self.stack.push(multi_dim_stored(
+                is_slice_assignment,
+                one_element,
+                assigned_values,
+                value,
+            ));
             return Ok(());
         }
         self.mutate_named_container(code, &var_name, !is_shaped, move |slf, container| {
@@ -1315,11 +1327,12 @@ impl Interpreter {
             }
         })?;
 
-        self.stack.push(if is_slice_assignment {
-            Value::array(assigned_values)
-        } else {
-            value
-        });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1442,7 +1455,9 @@ impl Interpreter {
         }
         keys.reverse();
         let value = self.stack.pop().unwrap_or(Value::NIL);
-        let value = self.multi_dim_rhs(value, &dims, is_positional)?;
+        let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
 
         let flags: Vec<bool> = match code
             .constants
@@ -1463,7 +1478,6 @@ impl Interpreter {
         // A chain never targets a shaped array's dimensions directly, so the
         // `$`-root itemization rule always applies (as it does for the
         // un-chained op's non-shaped branch).
-        let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
         let assigned_values_ref = &mut assigned_values;
         self.mutate_named_container(code, &var_name, true, move |slf, container| {
             slf.multi_dim_assign_nested(
@@ -1476,11 +1490,12 @@ impl Interpreter {
             )
         })?;
 
-        self.stack.push(if is_slice_assignment {
-            Value::array(assigned_values)
-        } else {
-            value
-        });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1666,9 +1681,10 @@ impl Interpreter {
         }
         dims.reverse();
         let dims = self.multi_dim_subscript(dims, is_positional)?;
-        let value = self.multi_dim_rhs(value, &dims, is_positional)?;
-        let mut target = self.stack.pop().unwrap_or(Value::NIL);
         let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
+        let mut target = self.stack.pop().unwrap_or(Value::NIL);
         let mut assigned_values = Vec::new();
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
@@ -1681,7 +1697,8 @@ impl Interpreter {
                     &values,
                     &mut assigned_values,
                 )?;
-                self.stack.push(Value::array(assigned_values));
+                self.stack
+                    .push(multi_dim_stored(true, one_element, assigned_values, value));
                 return Ok(());
             }
             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
@@ -1698,11 +1715,12 @@ impl Interpreter {
                 &mut assigned_values,
             )?;
         }
-        self.stack.push(if is_slice_assignment {
-            Value::array(assigned_values)
-        } else {
-            value
-        });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1791,12 +1809,17 @@ impl Interpreter {
     fn multi_dim_rhs(
         &mut self,
         value: Value,
-        dims: &[Value],
-        is_positional: bool,
+        is_slice: bool,
+        one_element: bool,
     ) -> Result<Value, RuntimeError> {
         let value = self.fetch_proxy_for_store(value)?;
-        if !is_multi_dim_slice(dims, is_positional) {
+        if !is_slice {
             return Ok(Self::itemize_value_for_element_store(value));
+        }
+        if one_element {
+            return Ok(Value::array(vec![Self::itemize_value_for_element_store(
+                value,
+            )]));
         }
         let mut values = self.assignment_rhs_values(&value)?;
         for value in &mut values {
@@ -2210,6 +2233,31 @@ fn walks_associative(target: &Value) -> bool {
             | ValueView::Nil
             | ValueView::Package(_)
     )
+}
+
+/// Whether a slice lvalue names one element for the program: 6.e takes a
+/// `*-1` dimension as the index it computes.
+// Cost: O(d), d = dimensions.
+fn slice_of_one_element(dims: &[Value], is_positional: bool) -> bool {
+    !assoc_multislice(is_positional) && !dims.iter().any(dim_is_read_slice)
+}
+
+/// What a multi-dim store answers: the List of the elements a slice assigned,
+/// or the one value (`one_element` is [`slice_of_one_element`]).
+// Cost: O(1).
+fn multi_dim_stored(
+    is_slice: bool,
+    one_element: bool,
+    assigned: Vec<Value>,
+    value: Value,
+) -> Value {
+    if !is_slice {
+        value
+    } else if one_element {
+        assigned.into_iter().next().unwrap_or(Value::NIL)
+    } else {
+        Value::array(assigned)
+    }
 }
 
 /// Whether a multi-dim subscript with these dimensions is a slice lvalue, whose

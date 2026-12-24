@@ -14,5 +14,4 @@ operand answers an empty list of the operand's own kind.
 - `.hyper.grep` and `.race.grep` honour `:k`, `:kv` and `:p`.
 - `my %h{Any} = 2 => 1, 2.0 => 3` keeps both keys.
 - `classify-list` and `categorize-list` refuse a lazy list.
-- `.fmt` of a `Set`, `Bag` or `Mix` formats its pairs, one per line, and
-  `FatRat.Real` is a `FatRat`.
+- `.fmt` of a `Set`, `Bag` or `Mix` formats its pairs, one per line.

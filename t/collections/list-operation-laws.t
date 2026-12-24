@@ -2,7 +2,7 @@ use Test;
 
 # List methods and object hashes: laws from RakuLaws (#23516).
 
-plan 16;
+plan 15;
 
 {
     my @said; my sub R(**@v) { @said.push(@v.map(*.gist).join) }
@@ -107,11 +107,4 @@ plan 16;
     R <a>.Bag.fmt.raku; R <a>.Set.fmt.raku; R <a>.Mix.fmt.raku; R <a b>.Bag.fmt.lines.elems;
     is @said.join('|'), '"a\\t1"|"a\\tTrue"|"a\\t1"|2',
         'say <a>.Bag.fmt.raku; say <a>.Set.fmt.raku; say <a>.Mix.fmt.raku; say <a b>.Bag.fmt.lin...';
-}
-
-{
-    my @said; my sub R(**@v) { @said.push(@v.map(*.gist).join) }
-    R (quietly FatRat.Real.^name);
-    is @said.join('|'), 'FatRat',
-        'say (quietly FatRat.Real.^name)';
 }

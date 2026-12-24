@@ -91,14 +91,14 @@ plan 23;
 {
     my @said; my sub R(**@v) { @said.push(@v.map(*.gist).join) }
     my @a[2;2]; @a[0,1;0,1] = 1..4; R @a;
-    is @said.join('|'), '[[1 2]| [3 4]]',
+    is @said.join('|'), "[[1 2]\n [3 4]]",
         'my @a[2;2]; @a[0,1;0,1] = 1..4; say @a';
 }
 
 {
     my @said; my sub R(**@v) { @said.push(@v.map(*.gist).join) }
     my @a[2;2]; @a[0;*] = 1,2; R @a;
-    is @said.join('|'), '[[1 2]| [(Any) (Any)]]',
+    is @said.join('|'), "[[1 2]\n [(Any) (Any)]]",
         'my @a[2;2]; @a[0;*] = 1,2; say @a';
 }
 
