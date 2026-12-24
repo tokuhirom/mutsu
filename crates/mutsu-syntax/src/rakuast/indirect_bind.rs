@@ -22,8 +22,12 @@ use crate::scope::NameScope;
 /// `TARGET := value` as an [`Expr::IndirectSymbolBind`] when `TARGET` is a
 /// name computed at run time (`$::($p)::A::x`, `::($p)::A`, `::($p)`); any
 /// other target is handed back with the value.
-// Cost: O(1).
+// Cost: O(w), w = nested `Spelled` wrappers.
 pub fn indirect_symbol_bind(target: Expr, value: Expr) -> Result<Expr, Box<(Expr, Expr)>> {
+    // How the name was written does not change what it names.
+    if let Expr::Spelled(spelled) = target {
+        return indirect_symbol_bind(spelled.expr, value);
+    }
     let (sigil, expr) = match target {
         Expr::SymbolicDeref { sigil, expr } => (sigil, expr),
         Expr::IndirectTypeLookup(expr) => (String::new(), expr),
