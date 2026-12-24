@@ -910,7 +910,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     let mut implicit_grammar_parent = false;
     let mut body_parents: Vec<String> = Vec::new();
     let nested_types = nested_type_names(&body);
-    written.extend(written_also_traits(&body));
+    written.extend(written_also_traits(&mut body));
     body.retain(|stmt| {
         if stmt_is_also_is_rw(stmt) {
             class_is_rw = true;
@@ -921,20 +921,19 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         } else if let Some(applied) = stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some((parent_name, args)) = stmt_also_is_parent(stmt) {
+        } else if let Some(mut parent) = stmt_also_parent(stmt) {
             // `also is Inner` names the type this body declares, not an outer
             // type of the same name.
-            let parent_name = if nested_types.contains(&parent_name) {
-                format!("{name}::{parent_name}")
-            } else {
-                parent_name
-            };
+            if nested_types.contains(&parent.name) {
+                parent.name = format!("{name}::{}", parent.name);
+            }
             push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
                 &mut parent_args,
                 &mut implicit_grammar_parent,
-                (parent_name, args),
+                &mut hidden_parents,
+                parent,
             );
             false
         } else {
@@ -1048,13 +1047,36 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     ))
 }
 
-/// Parse `also is <trait>;` statement.
+/// Parse `also <trait>+;` statement.
 ///
 /// This is primarily used inside class bodies (e.g. `also is rw;`) and is
-/// represented as a small infix expression statement for later lowering.
+/// represented as a small infix expression statement for later lowering. One
+/// with several traits (`also is A is B;`) is a group of such statements.
+// Cost: O(n), n = length of the statement.
 pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("also", input).ok_or_else(|| PError::expected("also trait statement"))?;
     let (rest, _) = ws1(rest)?;
+    let (mut rest, first) = also_trait(rest)?;
+    let mut traits = vec![first];
+    while ["is", "does", "hides"]
+        .iter()
+        .any(|word| keyword(word, rest).is_some_and(|r| ws1(r).is_ok()))
+    {
+        let (r, next) = also_trait(rest)?;
+        rest = r;
+        traits.push(next);
+    }
+    let (rest, _) = opt_char(rest, ';');
+    let stmt = match traits.len() {
+        1 => traits.swap_remove(0),
+        _ => Stmt::SyntheticBlock(traits),
+    };
+    Ok((rest, stmt))
+}
+
+/// One trait of an `also` statement, and the space after it.
+// Cost: O(n), n = length of the trait.
+fn also_trait(rest: &str) -> PResult<'_, Stmt> {
     // Handle `also does RoleName;`
     if let Some(r) = keyword("does", rest) {
         let (r, _) = ws1(r)?;
@@ -1063,7 +1085,6 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
         let args = parse_bracket_arg_exprs(bracket_suffix);
         name.push_str(bracket_suffix);
         let (r, _) = ws(r)?;
-        let (r, _) = opt_char(r, ';');
         return Ok((
             r,
             Stmt::DoesDecl {
@@ -1074,7 +1095,10 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
             },
         ));
     }
-    let rest = keyword("is", rest).ok_or_else(|| PError::expected("is or does after also"))?;
+    let (word, rest) = ["is", "hides"]
+        .into_iter()
+        .find_map(|word| keyword(word, rest).map(|rest| (word, rest)))
+        .ok_or_else(|| PError::expected("is, does or hides after also"))?;
     let (rest, _) = ws1(rest)?;
     // The parent may be a qualified name (`also is X::Config::TOML::DuplicateKeys`),
     // so read a full `::`-qualified identifier — a bare `ident` would stop at the
@@ -1103,13 +1127,12 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
         (rest, Vec::new())
     };
     let (rest, _) = ws(rest)?;
-    let (rest, _) = opt_char(rest, ';');
     let mut right = vec![Expr::BareWord(trait_name)];
     right.extend(args);
     Ok((
         rest,
         Stmt::Expr(Expr::InfixFunc {
-            name: "is".to_string(),
+            name: word.to_string(),
             left: Box::new(Expr::BareWord("also".to_string())),
             right,
             modifier: None,

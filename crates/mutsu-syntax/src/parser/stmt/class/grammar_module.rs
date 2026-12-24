@@ -343,7 +343,8 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
-    written.extend(super::written_also_traits(&body));
+    let mut hidden_parents: Vec<String> = Vec::new();
+    written.extend(super::written_also_traits(&mut body));
     body.retain(|stmt| {
         if super::stmt_is_also_is_rw(stmt) {
             is_rw = true;
@@ -354,12 +355,13 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
                 &mut parent_args,
                 &mut implicit_grammar_parent,
+                &mut hidden_parents,
                 parent,
             );
             false
@@ -382,7 +384,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         class_is_rw: is_rw,
         is_hidden,
         is_lexical,
-        hidden_parents: vec![],
+        hidden_parents,
         does_parents,
         repr: None,
         body,

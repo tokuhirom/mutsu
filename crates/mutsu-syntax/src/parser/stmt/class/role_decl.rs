@@ -422,7 +422,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
     // Handle `also is rw;` in the role body
-    written.extend(super::written_also_traits(&body));
+    written.extend(super::written_also_traits(&mut body));
     body.retain(|stmt| {
         if stmt_is_also_is_rw(stmt) {
             role_is_rw = true;
@@ -441,24 +441,14 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         } else if let Some(applied) = super::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some(parent) = stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = stmt_also_parent(stmt) {
             also_parents.push(parent);
             false
         } else {
             true
         }
     });
-    for (parent, args) in also_parents.into_iter().rev() {
-        body.insert(
-            0,
-            Stmt::DoesDecl {
-                name: Symbol::intern(&parent),
-                args,
-                from_is: true,
-                also: false,
-            },
-        );
-    }
+    body.splice(0..0, super::role_parent_clauses(also_parents));
     if is_hidden_role {
         body.insert(
             0,

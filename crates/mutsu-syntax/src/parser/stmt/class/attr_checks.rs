@@ -141,10 +141,16 @@ pub fn stmt_is_also_is_rw(stmt: &Stmt) -> bool {
 /// The name and arguments of an `also is NAME` statement: the arguments are
 /// those of `NAME[...]` or `NAME(...)` / `NAME<...>`.
 fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
+    also_clause(stmt, "is")
+}
+
+/// The name and arguments of an `also KEYWORD NAME` statement (`is`, `hides`).
+// Cost: O(1).
+fn also_clause<'a>(stmt: &'a Stmt, keyword: &str) -> Option<(&'a str, &'a [Expr])> {
     match stmt {
         Stmt::Expr(Expr::InfixFunc {
             name, left, right, ..
-        }) if name == "is" && expr_is_bare_ident(left, "also") => match right.as_slice() {
+        }) if name == keyword && expr_is_bare_ident(left, "also") => match right.as_slice() {
             [Expr::BareWord(name), args @ ..] => Some((name, args)),
             _ => None,
         },
@@ -153,7 +159,7 @@ fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
             op: TokenKind::Ident(op),
             right,
             ..
-        }) if op == "is" && expr_is_bare_ident(left, "also") => match right.as_ref() {
+        }) if op == keyword && expr_is_bare_ident(left, "also") => match right.as_ref() {
             Expr::BareWord(name) => Some((name, &[])),
             _ => None,
         },
@@ -189,12 +195,46 @@ fn also_words(arg: &Expr) -> Option<String> {
     }
 }
 
-/// The `also is TRAIT;` statements of a package body as its written-trait
-/// record keeps them, in source order.
+/// Whether `stmt` is one `also TRAIT`.
+// Cost: O(1).
+fn is_also(stmt: &Stmt) -> bool {
+    also_is(stmt).is_some()
+        || also_clause(stmt, "hides").is_some()
+        || matches!(stmt, Stmt::DoesDecl { also: true, .. })
+}
+
+/// Make a statement of each trait of an `also is A is B;`, which
+/// `also_trait_stmt` reads as one group.
+// Cost: O(s), s = statements of the body.
+fn split_also_groups(body: &mut Vec<Stmt>) {
+    let is_group = |stmt: &Stmt| matches!(stmt, Stmt::SyntheticBlock(group) if !group.is_empty() && group.iter().all(is_also));
+    if !body.iter().any(is_group) {
+        return;
+    }
+    for stmt in std::mem::take(body) {
+        match stmt {
+            Stmt::SyntheticBlock(mut group) if group.iter().all(is_also) => body.append(&mut group),
+            other => body.push(other),
+        }
+    }
+}
+
+/// The `also is TRAIT;` / `also hides TYPE;` statements of a package body as
+/// its written-trait record keeps them, in source order. An `also` with
+/// several traits becomes a statement for each of them.
 // Cost: O(s + a), s = statements of the body, a = size of the arguments.
-pub fn written_also_traits(body: &[Stmt]) -> Vec<RoutineTrait> {
+pub fn written_also_traits(body: &mut Vec<Stmt>) -> Vec<RoutineTrait> {
+    split_also_groups(body);
     body.iter()
         .filter_map(|stmt| {
+            if also_clause(stmt, "hides").is_some() {
+                let AlsoParent { kind, name, args } = stmt_also_parent(stmt)?;
+                return Some(RoutineTrait::Also(Box::new(RoutineTrait::Parent {
+                    kind,
+                    name,
+                    args,
+                })));
+            }
             let (name, args) = also_is(stmt)?;
             let item = match args {
                 [arg] if !name.contains('[') => RoutineTrait::Is {
@@ -209,12 +249,8 @@ pub fn written_also_traits(body: &[Stmt]) -> Vec<RoutineTrait> {
                     argument: None,
                 },
                 _ => {
-                    let (name, args) = stmt_also_is_parent(stmt)?;
-                    RoutineTrait::Parent {
-                        kind: ParentKind::Is,
-                        name,
-                        args,
-                    }
+                    let AlsoParent { kind, name, args } = stmt_also_parent(stmt)?;
+                    RoutineTrait::Parent { kind, name, args }
                 }
             };
             Some(RoutineTrait::Also(Box::new(item)))
@@ -243,19 +279,52 @@ pub fn take_package_also(body: &mut Vec<Stmt>, custom_traits: &mut Vec<(String, 
     routine_trait::append(body, written);
 }
 
-/// The parent an `also is Parent` / `also is Parent[ARGS]` statement names
-/// (not `rw`), as the header's `is Parent[ARGS]` spells it, with its
-/// arguments.
-pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<(String, Option<Vec<Expr>>)> {
-    let (name, args) = also_is(stmt)?;
+/// A parent the body of a type names: `also is Parent`, `also hides Parent`.
+pub struct AlsoParent {
+    pub kind: ParentKind,
+    /// As the header spells it, `Parent[ARGS]` included.
+    pub name: String,
+    pub args: Option<Vec<Expr>>,
+}
+
+/// The parent an `also is Parent` / `also hides Parent` statement names (not
+/// `rw`), with the arguments of a `Parent[ARGS]`.
+// Cost: O(a), a = size of the arguments.
+pub fn stmt_also_parent(stmt: &Stmt) -> Option<AlsoParent> {
+    let (kind, (name, args)) = match also_is(stmt) {
+        Some(is) => (ParentKind::Is, is),
+        None => (ParentKind::Hides, also_clause(stmt, "hides")?),
+    };
     let parametric = name.contains('[');
-    if name == "rw" || (!args.is_empty() && !parametric) {
+    if (name == "rw" && kind == ParentKind::Is) || (!args.is_empty() && !parametric) {
         return None;
     }
-    Some((
-        name.to_string(),
-        (parametric && !args.is_empty()).then(|| args.to_vec()),
-    ))
+    Some(AlsoParent {
+        kind,
+        name: name.to_string(),
+        args: (parametric && !args.is_empty()).then(|| args.to_vec()),
+    })
+}
+
+/// The clauses a role's body keeps for the parents its `also` statements name:
+/// the ones the header's `is Parent` / `hides Parent` leaves there.
+// Cost: O(p), p = parents.
+pub fn role_parent_clauses(parents: Vec<AlsoParent>) -> Vec<Stmt> {
+    let clause = |name: &str, args, from_is| Stmt::DoesDecl {
+        name: Symbol::intern(name),
+        args,
+        from_is,
+        also: false,
+    };
+    let mut clauses = Vec::with_capacity(parents.len());
+    for AlsoParent { kind, name, args } in parents {
+        clauses.push(clause(&name, args, kind == ParentKind::Is));
+        if kind == ParentKind::Hides {
+            let marker = crate::meta_ns::MetaNs::RoleHides.owned_key_for_str(&name);
+            clauses.push(clause(&marker, None, false));
+        }
+    }
+    clauses
 }
 
 /// The trait an `also is NAME(ARG)` / `also is NAME<WORDS>` statement applies,
@@ -288,7 +357,8 @@ pub fn stmt_is_also_is_hidden(stmt: &Stmt) -> bool {
     also_is(stmt).is_some_and(|(name, args)| name == "hidden" && args.is_empty())
 }
 
-/// Record an `also is <Parent>` parent on a package declaration.
+/// Record an `also is <Parent>` / `also hides <Parent>` parent on a package
+/// declaration.
 ///
 /// A `grammar` declarator with no `is` clause carries an implicit `Grammar`
 /// parent. An `also is Parent` in the body **replaces** that implicit parent
@@ -320,8 +390,16 @@ pub fn push_also_is_parent(
     body_parents: &mut Vec<String>,
     parent_args: &mut Vec<(String, Vec<Expr>)>,
     implicit_grammar_parent: &mut bool,
-    (parent_name, args): (String, Option<Vec<Expr>>),
+    hidden_parents: &mut Vec<String>,
+    AlsoParent {
+        kind,
+        name: parent_name,
+        args,
+    }: AlsoParent,
 ) {
+    if kind == ParentKind::Hides {
+        hidden_parents.push(parent_name.clone());
+    }
     if let Some(args) = args {
         parent_args.push((parent_name.clone(), args));
     }

@@ -108,6 +108,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // `DoStmt` so it keeps expression semantics. The wrapper has no RakuAST
         // counterpart, so convert the `Given` it carries instead of rendering a
         // `Statement::Expression` around it.
+        Stmt::Expr(Expr::InfixFunc { .. }) if crate::parser::stmt_also_is(stmt).is_some() => {
+            super::also_statements::standing(names, stmt).transpose()
+        }
         Stmt::Expr(Expr::DoStmt(inner))
             if matches!(
                 inner.as_ref(),
@@ -1224,6 +1227,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 is_lexical: *is_lexical,
                 custom_traits,
                 marks: marks.clone(),
+                is_unit: super::unit_span::unit_body(stmt).is_some(),
             },
         )?))),
         Stmt::HasDecl { .. } => super::attribute_decl::view_node(names, stmt),
