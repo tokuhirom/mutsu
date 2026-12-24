@@ -225,7 +225,8 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 entry.is_proto = *proto;
                 entry.callable_type_override = callable.map(str::to_string);
             }
-            SiteIdent::GrammarRule { name } => {
+            SiteIdent::GrammarRule { name, line } => {
+                entry.line = *line;
                 entry.key = member_key(s, name);
                 entry.wherefore_name = entry.key.clone();
                 entry.kind = DocDeclKind::GrammarRule;

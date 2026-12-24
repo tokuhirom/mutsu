@@ -3,7 +3,7 @@ use Test;
 # Declarations of one name in several scopes each have their own comment
 # (#23631, found by RakuLaws).
 
-plan 27;
+plan 32;
 
 {
     #| first
@@ -100,4 +100,29 @@ plan 27;
     is Box.^candidates[0].WHY, 'plain', 'the plain role';
     is Box.^candidates[1].WHY, 'generic', 'the generic role';
     ok Box.^candidates[1].WHY === Box.^candidates[1].WHY, 'one object each time';
+}
+{
+    #| first
+    my regex R { a }
+    my grammar G {
+        #| rule
+        token R { a }
+    }
+    is &R.WHY, 'first', 'a lexical regex';
+    is G.^lookup('R').WHY, 'rule', 'a same-named token of a grammar';
+}
+{
+    my regex R { a }
+    my grammar G {
+        token R { a }
+        #= other
+    }
+    nok &R.WHY.defined, 'a lexical regex without a comment';
+    is G.^lookup('R').WHY, 'other', 'a token of a same-named grammar in another block';
+}
+{
+    my grammar G {
+        token R { a }
+    }
+    nok G.^lookup('R').WHY.defined, 'and one without a comment';
 }

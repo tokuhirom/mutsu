@@ -52,6 +52,22 @@ pub(crate) fn embedded_container_type_name(target: &Value) -> Option<String> {
     }
 }
 
+/// Whether `target` is one candidate of a multi rather than its dispatcher.
+// Cost: O(1).
+fn is_multi_candidate(target: &Value) -> bool {
+    match target.view() {
+        ValueView::Sub(sub_data) => {
+            sub_data.env.get("__mutsu_multi_index").is_some()
+                || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some()
+        }
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get("__mutsu_lookup_candidate_idx")
+            .is_some(),
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Dispatch .WHAT method
     pub(crate) fn dispatch_what(
@@ -1074,46 +1090,64 @@ impl Interpreter {
         {
             return Ok(pod);
         }
-        // A sub of the running unit, or a parameter of one, is documented by
-        // the comment on its own declaration: a same-named one of a sibling
+        // A routine of the running unit, or a parameter of one, is documented
+        // by the comment on its own declaration: a same-named one of a sibling
         // block files its comment under the same key, so the key alone picks
         // the wrong one (CommandLine::Usage's per-block `multi my-main`).
-        let mut in_running_unit = true;
-        let mut only_proto = false;
-        match target.view() {
+        let (line, is_param) = match target.view() {
             ValueView::Sub(sub_data)
                 if declaring_unit == Some(crate::runtime::main_unit())
                     && !sub_data.name.is_empty() =>
             {
-                let line = sub_data.source_line.map_or(0, |line| line as usize);
-                if line == 0 {
-                    only_proto = self.names_multi_family(sub_data.package, sub_data.name);
-                } else {
-                    let wherefore = format!("&{}", sub_data.name.resolve());
-                    match self.declarator_docs.doc_on_line(DocDeclKind::Sub, line, |c| {
-                        c.wherefore_name == wherefore
-                    }) {
-                        LineDoc::Documented(at) => return Ok(self.listed_doc_why(at, target)),
-                        LineDoc::Undocumented => return Ok(Value::NIL),
-                        LineDoc::Unknown => {}
-                    }
-                }
+                (sub_data.source_line.map(|line| line as usize), false)
             }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") =>
+            {
+                (declarator_docs::line_attribute(target, "line"), false)
+            }
+            // A routine by its name alone: a regex, or the dispatcher of a
+            // multi, which has the line of its first candidate.
             ValueView::Routine { package, name, .. } => {
-                only_proto = self.names_multi_family(package, name);
+                let (line, file) = self.routine_decl_location(package.as_str(), name.as_str());
+                let file = file.map(|file| Symbol::intern(&file));
+                let here = self.io.unit_of_source_sym(file) == crate::runtime::main_unit();
+                (line.filter(|_| here).map(|line| line as usize), false)
             }
-            _ => {
-                if let Some(line) = declarator_docs::owner_line(target) {
-                    match self
-                        .declarator_docs
-                        .doc_on_line(DocDeclKind::Param, line, |c| keys.contains(&c.key))
-                    {
-                        LineDoc::Documented(at) => return Ok(self.listed_doc_why(at, target)),
-                        // It may still be a parameter of a loaded module's sub.
-                        LineDoc::Undocumented => in_running_unit = false,
-                        LineDoc::Unknown => {}
+            _ => (declarator_docs::owner_line(target), true),
+        };
+        let mut in_running_unit = true;
+        // The dispatcher of a multi, which is built with no line of its own,
+        // has no comment but its `proto`'s. (A sub built from a tree has no
+        // line either, and neither has its comment.)
+        let mut only_proto = matches!(target.view(), ValueView::Sub(sub_data)
+            if sub_data.source_line.is_none() && !sub_data.name.is_empty());
+        if let Some(line) = line.filter(|line| *line > 0) {
+            match self.declarator_docs.doc_on_line(line, |c| match c.kind {
+                DocDeclKind::Param => is_param && keys.contains(&c.key),
+                DocDeclKind::Sub | DocDeclKind::GrammarRule => {
+                    !is_param && keys.contains(&c.wherefore_name)
+                }
+                _ => false,
+            }) {
+                LineDoc::Documented(at) => {
+                    // A candidate's comment is not of the dispatcher, which
+                    // reads the same name and line.
+                    let of_candidate =
+                        self.declarator_docs.doc_comment_list[at].key.contains("/multi.");
+                    if of_candidate && !is_multi_candidate(target) {
+                        only_proto = true;
+                    } else {
+                        return Ok(self.listed_doc_why(at, target));
                     }
                 }
+                LineDoc::Undocumented if declaring_unit.is_some() => return Ok(Value::NIL),
+                LineDoc::Undocumented if matches!(target.view(), ValueView::Routine { .. }) => {
+                    only_proto = true;
+                }
+                // It may still be of a loaded module, which names no file here.
+                LineDoc::Undocumented => in_running_unit = false,
+                LineDoc::Unknown => {}
             }
         }
         // Try to find matching doc comment, checking cache first for each key
@@ -1123,7 +1157,7 @@ impl Interpreter {
                     .declarator_docs
                     .doc_comments
                     .get(&key)
-                    .is_none_or(|doc| !doc.is_proto)
+                    .is_none_or(|doc| !doc.is_proto && doc.line != 0)
             {
                 continue;
             }
@@ -1180,15 +1214,6 @@ impl Interpreter {
         let pod = make_pod_declarator(&self.declarator_docs.doc_comment_list[at].doc, target.clone());
         self.declarator_docs.why_cache.insert(cache_key, pod.clone());
         pod
-    }
-
-    /// Whether `name` is a multi: the routine its bare name reads is the
-    /// family's dispatcher, which has no comment but its `proto`'s.
-    // Cost: O(f log f), f = registered functions (see `routine_candidate_defs`).
-    fn names_multi_family(&self, package: Symbol, name: Symbol) -> bool {
-        self.routine_candidate_defs(&package.resolve(), &name.resolve())
-            .iter()
-            .any(|(_, is_multi)| *is_multi)
     }
 
     /// Dispatch .^name method

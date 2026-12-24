@@ -88,6 +88,8 @@ pub(in crate::parser) enum SiteIdent {
     },
     GrammarRule {
         name: String,
+        /// As a routine's.
+        line: usize,
     },
     Attr {
         /// `$!name`, `@!name`, ...
@@ -337,7 +339,7 @@ pub(in crate::parser) fn attach_stmt(start: &str, end: &str, stmt: &Stmt) {
         return;
     }
     if let Some((mut ident, unit)) = stmt_ident(stmt) {
-        if let SiteIdent::Routine { line, .. } = &mut ident {
+        if let SiteIdent::Routine { line, .. } | SiteIdent::GrammarRule { line, .. } = &mut ident {
             *line =
                 usize::try_from(crate::parser::primary::current_line_number(start)).unwrap_or(0);
         }

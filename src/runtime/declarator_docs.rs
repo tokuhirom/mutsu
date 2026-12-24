@@ -70,10 +70,16 @@ pub(crate) fn note_owner_line(signature: &Value, line: u32) {
 /// The line [`note_owner_line`] recorded on a `Parameter`.
 // Cost: O(1).
 pub(crate) fn owner_line(param: &Value) -> Option<usize> {
-    let ValueView::Instance { attributes, .. } = param.view() else {
+    line_attribute(param, OWNER_LINE)
+}
+
+/// The line number the attribute `name` of an object holds.
+// Cost: O(1).
+pub(crate) fn line_attribute(object: &Value, name: &str) -> Option<usize> {
+    let ValueView::Instance { attributes, .. } = object.view() else {
         return None;
     };
-    match attributes.as_map().get(OWNER_LINE)?.view() {
+    match attributes.as_map().get(name)?.view() {
         ValueView::Int(line) => usize::try_from(line).ok(),
         _ => None,
     }
@@ -93,18 +99,17 @@ pub(crate) fn declared_key(key: &str) -> Option<String> {
 }
 
 impl DeclaratorDocs {
-    /// The comment of the declaration of `kind` on `line` that `named`
-    /// recognizes by name.
+    /// The comment of the declaration on `line` that `named` recognizes by
+    /// kind and name.
     // Cost: O(c), c = declarator comments of the unit.
     pub(crate) fn doc_on_line(
         &self,
-        kind: crate::decl_doc::DocDeclKind,
         line: usize,
         named: impl Fn(&DocComment) -> bool,
     ) -> LineDoc {
         let mut found = LineDoc::Unknown;
         for (at, comment) in self.doc_comment_list.iter().enumerate() {
-            if comment.kind != kind || comment.is_anonymous || !named(comment) {
+            if comment.is_anonymous || !named(comment) {
                 continue;
             }
             if comment.line == 0 {
