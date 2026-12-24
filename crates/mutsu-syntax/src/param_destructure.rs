@@ -518,23 +518,29 @@ pub fn rw_sub_params(
     params.into()
 }
 
-/// Append a read-only mark for each plain scalar that `sub_params` binds: a parameter is assignable only as `is copy`, `is rw`,
-/// `is raw` or sigilless, and an `@`, `%` or `&` parameter holds its own
-/// container.
+/// Append a read-only mark for each plain scalar that `sub_params` binds: a
+/// parameter is assignable only as `is copy`, `is rw`, `is raw` or sigilless,
+/// and an `@`, `%` or `&` parameter holds its own container. The trait of a
+/// named parameter with an alias (`:key($k) is copy`) is the alias's.
 // Cost: O(p), p = sub-parameters, nested ones included.
 pub fn mark_readonly_targets(sub_params: &[crate::ast::ParamDef], stmts: &mut Vec<Stmt>) {
-    let mut pending: Vec<&crate::ast::ParamDef> = sub_params.iter().collect();
-    while let Some(sub) = pending.pop() {
+    let writable = |sub: &crate::ast::ParamDef| {
+        sub.traits
+            .iter()
+            .any(|t| t == "rw" || t == "raw" || t == "copy")
+    };
+    let mut pending: Vec<(&crate::ast::ParamDef, bool)> =
+        sub_params.iter().map(|sub| (sub, false)).collect();
+    while let Some((sub, inherited)) = pending.pop() {
         if let Some(nested) = &sub.sub_signature {
-            pending.extend(nested);
+            let inherited = sub.named && (inherited || writable(sub));
+            pending.extend(nested.iter().map(|sub| (sub, inherited)));
         } else if !sub.name.is_empty()
             && !sub.name.starts_with(['@', '%', '&', '\\', '*'])
             && !sub.sigilless
             && !sub.is_variadic()
-            && !sub
-                .traits
-                .iter()
-                .any(|t| t == "rw" || t == "raw" || t == "copy")
+            && !inherited
+            && !writable(sub)
         {
             stmts.push(Stmt::MarkReadonly(
                 sub.name.clone(),
