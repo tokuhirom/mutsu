@@ -890,29 +890,16 @@ pub(super) fn take_complete_lines_from_buffer(
     chomp: bool,
     flush: bool,
 ) -> Vec<String> {
-    let bytes = buffer.as_bytes();
     let mut out = Vec::new();
     let mut start = 0usize;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let sep_len = if bytes[i] == b'\n' {
-            1
-        } else if bytes[i] == b'\r' {
-            if i + 1 < bytes.len() {
-                if bytes[i + 1] == b'\n' { 2 } else { 1 }
-            } else if flush {
-                1
-            } else {
-                break;
-            }
-        } else {
-            i += 1;
-            continue;
-        };
-        let end = if chomp { i } else { i + sep_len };
+    while let Some((at, len)) = crate::value::split_lines::next_line_break(buffer, start) {
+        // A `\r` at the end may be the first half of a `\r\n` still to come.
+        if !flush && at + len == buffer.len() && buffer.ends_with('\r') {
+            break;
+        }
+        let end = if chomp { at } else { at + len };
         out.push(buffer[start..end].to_string());
-        i += sep_len;
-        start = i;
+        start = at + len;
     }
     let remaining = buffer[start..].to_string();
     *buffer = remaining;

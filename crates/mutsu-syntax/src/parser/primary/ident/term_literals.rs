@@ -5,14 +5,8 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::misc::parse_block_body;
+use crate::parser::primary::number::is_superscript_digit;
 use crate::symbol::Symbol;
-
-fn is_superscript_digit(c: char) -> bool {
-    matches!(
-        c,
-        '\u{2070}' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}' | '\u{2074}'..='\u{2079}'
-    )
-}
 
 /// Whether an identifier ending at `rest` is the key of a fat-arrow pair:
 /// Raku's `<?before \h* '=>'>` lookahead, which makes `ident => v` a Pair

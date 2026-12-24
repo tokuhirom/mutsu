@@ -156,7 +156,10 @@ impl Interpreter {
         let pun_source = crate::runtime::role_plain_pun::plain_role_pun_source(name);
         let resolve_header_parent = |p: &String| {
             let p = strip_colons(p);
-            if pun_source == Some(p.as_str()) {
+            // So does a class that composes the core role it is named after.
+            if pun_source == Some(p.as_str())
+                || self.is_self_named_builtin_role_parent(name, &p, does_parents)
+            {
                 p
             } else {
                 self.resolved_type_capture_name(&p)

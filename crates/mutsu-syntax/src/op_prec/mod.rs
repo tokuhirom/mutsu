@@ -48,6 +48,28 @@ const DEFAULT_POSTFIX: PrecEntries = &[
 ];
 const DEFAULT_POSTCIRCUMFIX: PrecEntries = &[("dba", "default-postcircumfix"), ("prec", "y=")];
 
+/// The operator category a routine named `name` belongs to, `""` for a name
+/// that is no operator's: what makes a sub an `Operator` in Rakudo, and what
+/// its `.category` answers. As there, the name is cut at every `:` and has to
+/// have exactly two parts.
+// Cost: O(n), n = name length.
+pub fn routine_category(name: &str) -> &'static str {
+    let Some((category, symbol)) = name.split_once(':') else {
+        return "";
+    };
+    if symbol.contains(':') {
+        return "";
+    }
+    match category {
+        "infix" => "infix",
+        "prefix" => "prefix",
+        "postfix" => "postfix",
+        "circumfix" => "circumfix",
+        "postcircumfix" => "postcircumfix",
+        _ => "",
+    }
+}
+
 /// Split an operator's routine name into its category and symbol:
 /// `infix:<+>` and `infix:«<=»` give `("infix", "+")` and `("infix", "<=")`.
 // Cost: O(n), n = name length.
@@ -201,13 +223,6 @@ impl OpPrec {
         }
         base.set("assoc", "left".to_string());
         base
-    }
-
-    /// The hash without `key`.
-    // Cost: O(k), k = entry count.
-    pub fn without(mut self, key: &str) -> OpPrec {
-        self.0.retain(|(k, _)| k != key);
-        self
     }
 
     /// Apply an `is assoc<...>` trait.

@@ -188,6 +188,14 @@ impl Interpreter {
         // An `our constant` of the package: a package symbol (#17720).
         self.toplevel_package_symbol(real)
             .or_else(|| self.get_our_var(real))
+            // A value of an enum the package declares (`my class C { enum K
+            // <a b> }; C::a`).
+            .or_else(|| {
+                self.env()
+                    .get(real)
+                    .filter(|value| matches!(value.view(), ValueView::Enum { .. }))
+                    .cloned()
+            })
     }
     /// A bare name whose type is not visible here (a module's not merged here,
     /// ADR-11136; the main program's, from a REPL session unit, #17642). The
@@ -1196,7 +1204,11 @@ impl Interpreter {
             let (pkg, sym) = (pkg_sym.as_str(), last_sym.as_str());
             let (pkg_prefix, last_seg) = (pkg, sym);
             // Check if this is an access to a non-existent enum variant
-            if self.types.has_enum_type(pkg) && !self.types.has_enum_variant(pkg, sym) {
+            // (a lexical class named like an enum is not that enum).
+            if self.types.has_enum_type(pkg)
+                && !self.types.has_enum_variant(pkg, sym)
+                && self.resolve_package_alias_prefix(name).is_none()
+            {
                 return Err(RuntimeError::new(format!(
                     "Could not find symbol '&{}' in '{}'",
                     sym, pkg,

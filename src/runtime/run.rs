@@ -686,6 +686,8 @@ impl Interpreter {
         // comment or a Pod block must not switch a prelude on (GH #7611).
         let code = crate::runtime::source_code_text::CodeText::from_source(&preprocessed);
         crate::runtime::run_prelude::inject_unit_preludes(&code, &mut stmts);
+        // Every pass below asks whether a type is lexical (#23539).
+        crate::compiler::make_core_named_types_lexical(&mut stmts);
         // Install EVERY END phaser this compunit declares — top-level, inside
         // a block, inside a sub or a method — before the VM runs a single
         // statement, in source order. That is what rakudo does (it installs at

@@ -462,13 +462,10 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                 }),
         ),
 
-        // Mix ~~ Set: all mix elements must have unit weights and exist in set
-        (ValueView::Mix(mix, _), ValueView::Set(set, _)) => Some(
-            mix.len() == set.len()
-                && mix
-                    .iter()
-                    .all(|(key, weight)| weight.is_finite() && *weight == 1.0 && set.contains(key)),
-        ),
+        // Mix ~~ Set: the Mix's keys, whatever their weights
+        (ValueView::Mix(mix, _), ValueView::Set(set, _)) => {
+            Some(mix.len() == set.len() && mix.iter().all(|(key, _)| set.contains(key)))
+        }
 
         // Array ~~ Hash: check if any element exists as a key
         (ValueView::Array(items, ..), ValueView::Hash(map)) => Some(items.iter().any(|item| {

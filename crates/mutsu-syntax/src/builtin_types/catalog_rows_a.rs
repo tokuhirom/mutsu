@@ -212,6 +212,13 @@ static CATALOG_A: &[BuiltinTypeInfo] = &[
         roles: ["Callable"],
         owner: "Code",
     ),
+    // A sub whose name is an operator's (Rakudo 2026.12).
+    row!(
+        "Operator",
+        mro: ["Operator", "Sub", "Routine", "Block", "Code", "Any", "Mu"],
+        roles: ["Callable"],
+        owner: "Code",
+    ),
     row!(
         "Method",
         mro: ["Method", "Routine", "Block", "Code", "Any", "Mu"],

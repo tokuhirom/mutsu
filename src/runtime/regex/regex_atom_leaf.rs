@@ -249,6 +249,14 @@ impl Interpreter {
             }
             end += 1;
         }
+        // The value's characters are whole ones of the subject: `$q` holding
+        // `q` is not the base of a marked `q`.
+        if end > pos
+            && !(super::regex_helpers::is_grapheme_boundary(chars, pos)
+                && super::regex_helpers::is_grapheme_boundary(chars, end))
+        {
+            return VarInterpTarget::End(None);
+        }
         VarInterpTarget::End(Some(end))
     }
 

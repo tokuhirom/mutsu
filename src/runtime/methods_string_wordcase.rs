@@ -45,7 +45,7 @@ impl Interpreter {
                 Some(f) => self
                     .call_sub_value(f.clone(), vec![word])?
                     .to_string_value(),
-                None => crate::value::tclc_str(&segment),
+                None => crate::builtins::unicode::tclc_str(&segment),
             };
             result.push_str(&transformed);
         }

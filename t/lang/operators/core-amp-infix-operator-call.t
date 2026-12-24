@@ -13,6 +13,6 @@ is &CORE::infix:<~>("a", "b"), "ab", '&CORE::infix:<~>';
 my &mul = &CORE::infix:<*>;
 is mul(3, 4), 12, 'bound to a lexical routine variable';
 is &CORE::prefix:<->(5), -5, '&CORE::prefix:<->';
-is &CORE::postfix:<++>.^name, 'Sub', '&CORE::postfix:<++> is a routine';
+is &CORE::postfix:<++>.^name, 'Operator', '&CORE::postfix:<++> is a routine';
 is-deeply (1, 2, 3).map(&CORE::infix:<*>.assuming(2)).List, (2, 4, 6), 'usable as an argument';
 is CORE::<&infix:<+>>(1, 2), 3, 'the CORE:: subscript form still works';

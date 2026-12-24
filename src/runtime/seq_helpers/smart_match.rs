@@ -730,77 +730,6 @@ impl Interpreter {
                 }
                 },
             },
-            // Smartmatch against a flip-flop matcher object produced by ff/fff
-            // in SmartMatchExpr RHS context.
-            (_, ValueView::Hash(map))
-                if map.get("__mutsu_ff_matcher").and_then(Value::as_bool) == Some(true) =>
-            {
-                let key = map
-                    .get("key")
-                    .map(Value::to_string_value)
-                    .unwrap_or_else(|| "__mutsu_ff_matcher::default".to_string());
-                let key = (crate::symbol::Symbol::intern(&key), None);
-                let lhs_pat = map.get("lhs").cloned().unwrap_or(Value::NIL);
-                let rhs_pat = map.get("rhs").cloned().unwrap_or(Value::NIL);
-                let exclude_start = map.get("exclude_start").and_then(Value::as_bool) == Some(true);
-                let exclude_end = map.get("exclude_end").and_then(Value::as_bool) == Some(true);
-                let is_fff = map.get("is_fff").and_then(Value::as_bool) == Some(true);
-
-                let seq = self
-                    .lexicals.get_state_var(key)
-                    .and_then(|v| match v.view() {
-                        ValueView::Int(i) if i > 0 => Some(i),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
-
-                let (lhs_hit, rhs_hit) = if seq > 0 {
-                    (false, self.smart_match_into(left, &rhs_pat, err))
-                } else {
-                    let lhs_match = self.smart_match_into(left, &lhs_pat, err);
-                    if !lhs_match {
-                        (false, false)
-                    } else if is_fff {
-                        (true, false)
-                    } else {
-                        (true, self.smart_match_into(left, &rhs_pat, err))
-                    }
-                };
-
-                let out = if seq > 0 {
-                    let current = seq;
-                    if rhs_hit {
-                        self.set_state_var(key, Value::int(0));
-                        if exclude_end {
-                            Value::NIL
-                        } else {
-                            Value::int(current)
-                        }
-                    } else {
-                        self.set_state_var(key, Value::int(current + 1));
-                        Value::int(current)
-                    }
-                } else if lhs_hit {
-                    if !is_fff && rhs_hit {
-                        self.set_state_var(key, Value::int(0));
-                        if exclude_start || exclude_end {
-                            Value::NIL
-                        } else {
-                            Value::int(1)
-                        }
-                    } else {
-                        self.set_state_var(key, Value::int(2));
-                        if exclude_start {
-                            Value::NIL
-                        } else {
-                            Value::int(1)
-                        }
-                    }
-                } else {
-                    Value::NIL
-                };
-                out.truthy()
-            }
             // Named regex/token used as smartmatch RHS -- perform regex match
             (
                 _,
@@ -1339,12 +1268,9 @@ impl Interpreter {
                             .is_some_and(|weight| weight.is_finite() && *weight == 1.0)
                     })
             }
-            // Mix ~~ Set: all mix elements must have unit weights and exist in the set.
+            // Mix ~~ Set: the Mix's keys, whatever their weights.
             (ValueView::Mix(mix, _), ValueView::Set(set, _)) => {
-                mix.len() == set.len()
-                    && mix.iter().all(|(key, weight)| {
-                        weight.is_finite() && *weight == 1.0 && set.contains(key)
-                    })
+                mix.len() == set.len() && mix.iter().all(|(key, _)| set.contains(key))
             }
             // X ~~ Set: coerce LHS to a Set (using its elements) and compare
             (_, ValueView::Set(rhs_set, _))
