@@ -19,7 +19,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::runtime::{CodeOp, Interpreter, PrecQuery};
+use crate::runtime::{CodeOp, Interpreter, PrecQuery, TraitQuery};
 use crate::value::{RuntimeError, SubData, Value, ValueView};
 
 type Answer = Option<Result<Value, RuntimeError>>;
@@ -80,6 +80,36 @@ macro_rules! prec_row {
                     named: Named<'_>,
                 ) -> Answer {
                     prec_by_kind(interp, target, args, named, PrecQuery::$query)
+                }
+                handler
+            }),
+            flags: NULLARY,
+            named: &[],
+        }
+    };
+}
+
+/// A row for the method a core `is` trait gives a routine; it declines for a
+/// routine without the trait, which has no such method.
+macro_rules! trait_row {
+    ($name:literal, $query:ident) => {
+        MethodRow {
+            owner: "Routine",
+            name: $name,
+            arity: 0,
+            handler: Handler::Interp({
+                fn handler(
+                    interp: &mut Interpreter,
+                    target: &Value,
+                    args: &[Value],
+                    named: Named<'_>,
+                ) -> Answer {
+                    if !args.is_empty() || !named.pairs().is_empty() {
+                        return None;
+                    }
+                    interp
+                        .declared_trait_answer(target, TraitQuery::$query)
+                        .map(Ok)
                 }
                 handler
             }),
@@ -179,6 +209,10 @@ pub(super) static ROWS: &[MethodRow] = &[
     prec_row!("properties", Properties),
     prec_row!("thunky", Thunky),
     prec_row!("iffy", Iffy),
+    trait_row!("is-pure", Pure),
+    trait_row!("nodal", Nodal),
+    trait_row!("is-hidden-from-backtrace", HiddenFromBacktrace),
+    trait_row!("DEPRECATED", Deprecated),
     MethodRow {
         owner: "Block",
         name: "phasers",

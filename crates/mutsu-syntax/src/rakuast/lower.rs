@@ -2260,6 +2260,10 @@ pub(super) fn routine_return_type(
                         None => false,
                     };
                     if read {
+                        if let Some(flags) = is_traits.as_deref_mut() {
+                            custom
+                                .extend(flags.core_marks.drain(..).map(|m| (m.to_string(), None)));
+                        }
                         continue;
                     }
                     if is_traits.is_some()

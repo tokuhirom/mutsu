@@ -66,6 +66,9 @@ struct Inner {
     /// declared inside `sub EXPORT` and exported through the returned `Map`),
     /// so `.prec` cannot be read back from the registry alone.
     op_prec: std::sync::OnceLock<crate::op_prec::OpPrec>,
+    /// The core traits the declaration wrote that a method of the object
+    /// answers (`.is-pure`). Unset for a routine with none.
+    declared_traits: std::sync::OnceLock<DeclaredTraits>,
     /// The state scope this code object runs in when it is not its own: an
     /// explicit `Mu.clone` makes a distinct code object (its own `SubData::id`)
     /// that shares the original's `state` variables (#15897). Unset for every
@@ -136,6 +139,17 @@ static ANY_REWRAPPED: AtomicBool = AtomicBool::new(false);
 
 /// The wrap-chain handle of a bound `$!do` body (`code_do_attr::DO_BODY_HANDLE`).
 pub const DO_BODY_HANDLE: u64 = 0;
+
+/// The core `is` traits of a routine that rakudo keeps as a role mixed into the
+/// object, which then has a method of that name (#23411).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeclaredTraits {
+    pub pure: bool,
+    pub nodal: bool,
+    pub hidden_from_backtrace: bool,
+    /// The message of `is DEPRECATED`, empty for the bare trait.
+    pub deprecated: Option<String>,
+}
 
 /// See the module docs. Cloning shares the cell: a clone of the handle is the
 /// same routine. A Raku-level `.clone` of a routine takes [`Self::forked`].
@@ -350,6 +364,43 @@ impl RoutineCell {
         let _ = self.0.op_prec.set(prec);
     }
 
+    /// Record the declaration's core traits, read from its `custom_traits`
+    /// entries and the two the parser keeps apart (first write wins).
+    // Cost: O(t), t = custom traits.
+    pub fn note_declared_traits<'a>(
+        &self,
+        custom_traits: impl Iterator<Item = &'a str>,
+        hidden_from_backtrace: bool,
+        deprecated: Option<&String>,
+    ) {
+        use crate::ast::routine_trait::{NODAL_MARK, PURE_MARK};
+        let mut traits = DeclaredTraits {
+            hidden_from_backtrace,
+            deprecated: deprecated.cloned(),
+            ..DeclaredTraits::default()
+        };
+        for name in custom_traits {
+            traits.pure |= name == PURE_MARK;
+            traits.nodal |= name == NODAL_MARK;
+        }
+        if traits != DeclaredTraits::default() {
+            self.adopt_declared_traits(&traits);
+        }
+    }
+
+    /// Record core traits another routine was declared with: a clone's or a
+    /// dispatcher's (first write wins).
+    // Cost: O(1), plus the clone of a deprecation message.
+    pub fn adopt_declared_traits(&self, traits: &DeclaredTraits) {
+        let _ = self.0.declared_traits.set(traits.clone());
+    }
+
+    /// The core traits recorded by [`Self::note_declared_traits`].
+    // Cost: O(1).
+    pub fn declared_traits(&self) -> Option<&DeclaredTraits> {
+        self.0.declared_traits.get()
+    }
+
     /// The name the routine was last renamed to, if it ever was.
     // Cost: O(1); one atomic load for a routine that was never renamed.
     pub fn renamed(&self) -> Option<Symbol> {
@@ -558,6 +609,9 @@ impl RoutineCell {
         }
         if let Some(prec) = self.op_prec() {
             fresh.note_op_prec(prec.clone());
+        }
+        if let Some(traits) = self.declared_traits() {
+            fresh.adopt_declared_traits(traits);
         }
         if let Ok(constraints) = self.0.value_constraints.read()
             && !constraints.is_empty()
