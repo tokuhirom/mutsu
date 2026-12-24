@@ -1840,6 +1840,7 @@ impl Interpreter {
                         default,
                         captured_env,
                         captured_unit,
+                        role_param_bindings,
                         declaring_package,
                         sigil,
                         default_is_seed,
@@ -1891,6 +1892,7 @@ impl Interpreter {
                             captured_env,
                             captured_unit,
                             declaring_package,
+                            role_param_bindings,
                             build_override,
                             seed: seed.clone(),
                             default_is_seed,
@@ -1967,6 +1969,7 @@ impl Interpreter {
                                     env: captured_env.as_ref(),
                                     unit: captured_unit,
                                     package: declaring_package.map(|p| p.as_str()),
+                                    role: role_param_bindings.as_ref(),
                                 },
                             )?;
                             let val = self.list_attr_value(val, sigil)?;
@@ -2155,6 +2158,7 @@ impl Interpreter {
                             default,
                             captured_env,
                             captured_unit,
+                            role_param_bindings,
                             declaring_package,
                             sigil,
                             ..
@@ -2196,6 +2200,8 @@ impl Interpreter {
                             // the attributes settled so far.
                             inv_cell.commit_attrs(attrs.clone());
                             let fixtures_mark = self.begin_scoped_invocant(inv.clone());
+                            let shadowed =
+                                self.install_attribute_role_arguments(role_param_bindings.as_ref());
                             let result = self.eval_decl_trait_arg_with_captured_context(
                                 &arg,
                                 captured_env.as_ref(),
@@ -2211,6 +2217,12 @@ impl Interpreter {
                                         })
                                 }),
                             );
+                            for (key, old) in shadowed.into_iter().rev() {
+                                match old {
+                                    Some(old) => self.env.insert_sym(key, old),
+                                    None => self.env.remove_sym(key),
+                                };
+                            }
                             self.end_scoped_fixtures(fixtures_mark);
                             match result {
                                 Ok(v) => self.attr_initial_value(&declaring_class, &attr_name, sigil, v)?,
