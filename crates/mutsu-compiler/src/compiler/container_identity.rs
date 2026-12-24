@@ -8,6 +8,7 @@
 //! decide it; the opcodes are in `vm/vm_comparison_container_ops.rs`.
 
 use super::*;
+use crate::ast::var_marks::TermMark;
 
 /// `CORE::<&uc>` spelled as the routine variable `&CORE::uc`.
 // Cost: O(l), l = the length of the name.
@@ -26,15 +27,16 @@ fn setting_routine(operand: &Expr) -> Option<Expr> {
 }
 
 /// The scalar that `operand` binds or assigns: `e` for `(my $e := X)`,
-/// `(my $e = X)`, `($e := X)` and `($e = X)`.
+/// `(my $e = X)`, `($e := X)` and `($e = X)`. Not the term `(my \\e := X)`,
+/// which has no container of its own: the value it is bound to is compared.
 // Cost: O(1).
 fn stored_scalar(operand: &Expr) -> Option<&str> {
     let name = match operand.peel_parens() {
         Expr::AssignExpr { name, .. } => name,
         Expr::DoStmt(stmt) => match stmt.as_ref() {
-            Stmt::VarDecl { name, .. } => name,
+            Stmt::VarDecl { name, marks, .. } if marks.term == TermMark::No => name,
             Stmt::BindGroup(group) => match &group[..] {
-                [Stmt::VarDecl { name, .. }] => name,
+                [Stmt::VarDecl { name, marks, .. }] if marks.term == TermMark::No => name,
                 _ => return None,
             },
             _ => return None,
