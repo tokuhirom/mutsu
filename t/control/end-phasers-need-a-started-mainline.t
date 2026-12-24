@@ -1,9 +1,10 @@
 use Test;
 
 # A unit's END phasers count from the start of its mainline: a program that is
-# left in a CHECK, INIT, PRE or ENTER phaser runs none of its own (#23640).
+# left in an INIT, PRE or ENTER phaser runs none of its own (#23640). Roast's
+# S04-phasers/exit-in-check.t covers CHECK.
 
-plan 15;
+plan 14;
 
 sub out(Str $code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
@@ -16,7 +17,6 @@ is out('END say "end"; INIT { say "init"; exit }; say "main"'), 'init', 'exit in
 is out('END say "end"; sub f { say "f"; exit }; INIT f(); say "main"'), 'f', '... and in a sub it calls';
 is out('END say "end"; INIT { say "init"; die "x" }; say "main"'), 'init', 'an exception in an INIT';
 is out('END say "end"; my $x = INIT { say "init"; exit; 3 }; say $x'), 'init', 'an INIT for a value';
-is out('END say "end"; CHECK { say "check"; exit }; say "main"'), 'check', 'exit in a CHECK';
 is out('END say "end"; ENTER { say "enter"; exit }; say "main"'), 'enter', 'exit in an ENTER';
 is out('END say "end"; PRE { say "pre"; False }; say "main"'), 'pre', 'a failed PRE';
 is out('END say "end"; { INIT { say "init"; exit }; END say "inner" }; say "main"'), 'init',

@@ -2697,8 +2697,8 @@ pub enum Stmt {
     RunCheckCode,
     /// Where the unit's mainline starts: after its CHECK, INIT, PRE and ENTER
     /// phasers. Rakudo installs the unit's END phasers here, so a unit that is
-    /// left before this point runs none of them (#23640). Only units with an
-    /// END phaser have it.
+    /// left before this point runs none of them (#23640), except by an `exit`
+    /// in a CHECK. Only units with an END phaser have it.
     MainlineStart,
     Assign {
         name: String,

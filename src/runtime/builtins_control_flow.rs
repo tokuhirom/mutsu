@@ -421,6 +421,11 @@ impl Interpreter {
             self.call_sub_value(hook, vec![Value::int(code)])?;
             return self.builtin_leave(&[]);
         }
+        // Roast has an `exit` in a CHECK phaser run the unit's END phasers
+        // (S04-phasers/exit-in-check.t), as one in the mainline does.
+        if self.control.check_phaser_kinds.last() == Some(&"CHECK") {
+            self.control.mainline_unstarted = false;
+        }
         self.request_process_exit(code);
         Ok(Value::NIL)
     }
