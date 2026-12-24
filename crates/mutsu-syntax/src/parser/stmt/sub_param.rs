@@ -17,12 +17,14 @@
 
 mod helpers;
 mod method_decl;
+mod obsolete_marker;
 mod param_inner;
 mod type_constraint;
 mod where_constraint;
 
 // --- Re-exports preserving original visibilities ---
 
+pub(in crate::parser::stmt) use obsolete_marker::refuse_marked_sigil;
 // make_param is pub(crate): used from crate::parser::primary::misc::lambda
 pub use helpers::{
     array_or_hash_slurpy, fold_parenthesised_pointy_params, in_param_default, literal_param_tail,
