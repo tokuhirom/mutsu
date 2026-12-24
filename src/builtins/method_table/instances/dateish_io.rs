@@ -40,9 +40,7 @@ fn io(
     }
     let path = target.to_string_value();
     if path.contains('\0') {
-        return Some(Err(RuntimeError::new(
-            "X::IO::Null: Found null byte in pathname",
-        )));
+        return Some(Err(crate::runtime::null_in_path()));
     }
     Some(Ok(interp.make_io_path_instance(&path)))
 }

@@ -1,21 +1,8 @@
+use super::io_spec_lexical;
 use super::*;
 use crate::value::AttrMap;
 
 impl Interpreter {
-    /// The pieces `.absolute` and `.relative` read of an `IO::Path`: its path,
-    /// its own `cwd` attribute, the path resolved against the cwd (the
-    /// instance's, `$*CWD`, or the process's, with any chroot applied) and the
-    /// current working directory. Purely lexical, no filesystem access.
-    fn io_path_cwd_frame(&self, attributes: &AttrMap) -> (String, Option<String>, PathBuf, PathBuf) {
-        let p = attributes
-            .get("path")
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
-        let instance_cwd = attributes.get("cwd").map(|v| v.to_string_value());
-        let path_buf = self.resolve_io_path_buf(attributes, &p);
-        (p, instance_cwd, path_buf, self.get_cwd_path())
-    }
-
     /// `IO::Path.absolute`: the path made absolute against `$base` (the
     /// instance's `CWD` by default, which is `$*CWD` unless it was given one),
     /// as the receiver's SPEC writes it. Depends on the cwd, which the
@@ -26,57 +13,25 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (p, instance_cwd, path_buf, cwd_path) = self.io_path_cwd_frame(attributes);
-        let original = Path::new(&p);
-        if Self::is_win32_spec(attributes) {
-            let base = crate::runtime::call_helpers::positional_value(args, 0)
-                .map(|v| v.to_string_value())
-                .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
-            let abs = if crate::runtime::native_io::path_spec::io_path_is_absolute_win32(&p) {
-                p.clone()
-            } else {
-                let sep = '\\';
-                if base.ends_with('\\') || base.ends_with('/') {
-                    format!("{}{}", base, p)
-                } else {
-                    format!("{}{}{}", base, sep, p)
-                }
-            };
-            let cleaned = Self::canonpath_win32(&abs, false);
-            Ok(Value::str(cleaned))
-        } else if Self::is_cygwin_spec(attributes) {
-            let base = crate::runtime::call_helpers::positional_value(args, 0)
-                .map(|v| v.to_string_value())
-                .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
-            let pn = p.replace('\\', "/");
-            let abs = if crate::runtime::native_io::path_spec::io_path_is_absolute_win32(&pn) {
-                pn
-            } else {
-                let bn = base.replace('\\', "/");
-                if bn.ends_with('/') {
-                    format!("{}{}", bn, pn)
-                } else {
-                    format!("{}/{}", bn, pn)
-                }
-            };
-            Ok(Value::str(Self::canonpath_cygwin(&abs, false)))
-        } else {
-            // `IO::Spec::Unix.rel2abs` runs the joined path through `canonpath`:
-            // `.` segments and repeated slashes go, `..` stays (#20476).
-            let base = crate::runtime::call_helpers::positional_value(args, 0).map(|v| v.to_string_value());
-            let absolute = if let Some(base) = base {
-                if original.is_absolute() {
-                    p.clone()
-                } else {
-                    crate::runtime::io_env::stringify_path(&PathBuf::from(&base).join(&p))
-                }
-            } else {
-                crate::runtime::io_env::stringify_path(&path_buf)
-            };
-            Ok(Value::str(Self::canonpath_unix(&absolute, false)))
-        }
+        let base = crate::runtime::call_helpers::positional_value(args, 0);
+        Ok(Value::str(self.io_path_absolute_str(attributes, base)))
+    }
+
+    // Cost: O(p), p = chars of the path.
+    pub(crate) fn io_path_absolute_str(&self, attributes: &AttrMap, base: Option<&Value>) -> String {
+        let kind = Self::io_path_spec_kind(attributes);
+        let p = attributes
+            .get("path")
+            .map(Value::to_string_value)
+            .unwrap_or_default();
+        let cwd = crate::runtime::io_env::stringify_path(&self.get_cwd_path());
+        // An absolute path has no use for `$base`, but on Win32 it may lack the
+        // volume, which is its own `CWD`'s.
+        let base = base
+            .filter(|_| !io_spec_lexical::is_absolute(kind, &p))
+            .or_else(|| attributes.get("cwd"))
+            .map_or_else(|| cwd.clone(), Value::to_string_value);
+        io_spec_lexical::rel2abs(kind, &p, &base, &cwd)
     }
 
     /// `IO::Path.relative`: the path relative to `$base` (`$*CWD` by default),
@@ -88,56 +43,15 @@ impl Interpreter {
         attributes: &AttrMap,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (p, instance_cwd, path_buf, cwd_path) = self.io_path_cwd_frame(attributes);
-        if Self::is_win32_spec(attributes) {
-            let base = crate::runtime::call_helpers::positional_value(args, 0)
-                .map(|v| v.to_string_value())
-                .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
-            let norm_p = p.replace('/', "\\");
-            let norm_base = base.replace('/', "\\");
-            let rel = norm_p
-                .strip_prefix(&norm_base)
-                .and_then(|r| r.strip_prefix('\\'))
-                .unwrap_or(&norm_p);
-            Ok(Value::str(rel.to_string()))
-        } else if Self::is_cygwin_spec(attributes) {
-            let base = crate::runtime::call_helpers::positional_value(args, 0)
-                .map(|v| v.to_string_value())
-                .or_else(|| instance_cwd.clone())
-                .unwrap_or_else(|| crate::runtime::io_env::stringify_path(&cwd_path));
-            let norm_p = p.replace('\\', "/");
-            let norm_base = base.replace('\\', "/");
-            let rel = norm_p
-                .strip_prefix(&norm_base)
-                .and_then(|r| r.strip_prefix('/'))
-                .unwrap_or(&norm_p);
-            Ok(Value::str(rel.to_string()))
-        } else {
-            // Compute a path relative to `base` (default `$*CWD`),
-            // matching raku's `$*SPEC.abs2rel`: make both the receiver
-            // and the base absolute, drop the common leading prefix, and
-            // prepend a `..` for each remaining base component. A plain
-            // `strip_prefix` only works when the base is a literal
-            // ancestor of the path — for a sibling/relative base it must
-            // walk up with `..` (raku returns e.g. `../A/x`), and the old
-            // fall-through to the absolute path corrupted zef's extract
-            // paths (it uses `$archive.relative($tmp)` to build `-C`).
-            // `.relative`'s default base is `$*CWD` (`cwd_path`), NOT the
-            // receiver's own `.CWD` attribute — unlike `.absolute`, which
-            // defaults to `$.CWD`. So `.resolve` (which stamps `:CWD("/")`)
-            // followed by no-arg `.relative` still relativizes against the
-            // process cwd: `"foo/bar".IO.resolve.relative` is `foo/bar`, and
-            // `IO::Path.new("b/c", :CWD("/a")).relative` is `../../..a/b/c`
-            // relative to `$*CWD`, not `b/c`. The receiver's `.CWD` is only
-            // used to make the *target* path absolute (`path_buf`, above).
-            let base_buf = match crate::runtime::call_helpers::positional_value(args, 0).map(|v| v.to_string_value()) {
-                Some(base) => self.resolve_path(&base),
-                None => cwd_path.clone(),
-            };
-            let rel = lexical_abs2rel(&path_buf, &base_buf);
-            Ok(Value::str(rel))
-        }
+        let cwd = crate::runtime::io_env::stringify_path(&self.get_cwd_path());
+        let base = crate::runtime::call_helpers::positional_value(args, 0)
+            .map_or_else(|| cwd.clone(), Value::to_string_value);
+        Ok(Value::str(io_spec_lexical::abs2rel(
+            Self::io_path_spec_kind(attributes),
+            &self.io_path_absolute_str(attributes, None),
+            &base,
+            &cwd,
+        )))
     }
 
     /// `IO::Path.CWD`: the directory the path was made relative to, the
@@ -159,14 +73,6 @@ impl Interpreter {
     /// instance's equality).
     // Cost: O(p + m), p = chars of the path, m = length of the class's MRO.
     pub(crate) fn io_path_raku(&self, class_name: &str, attributes: &AttrMap) -> String {
-        let escape = |s: &str| {
-            s.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('\n', "\\n")
-                .replace('\t', "\\t")
-                .replace('\r', "\\r")
-                .replace('\0', "\\0")
-        };
         let p = attributes
             .get("path")
             .map(|v| v.to_string_value())
@@ -187,11 +93,11 @@ impl Interpreter {
             format!(":SPEC({}), ", io_path_spec_name(attributes))
         };
         format!(
-            "{}.new(\"{}\", {}:CWD(\"{}\"))",
+            "{}.new({}, {}:CWD({}))",
             display,
-            escape(&p),
+            crate::builtins::methods_0arg::raku_repr::escape_raku_str(&p),
             spec,
-            escape(&self.io_path_cwd_of(attributes))
+            crate::builtins::methods_0arg::raku_repr::escape_raku_str(&self.io_path_cwd_of(attributes))
         )
     }
 
@@ -257,47 +163,6 @@ fn io_path_spec_name(attributes: &AttrMap) -> String {
         Some(ValueView::Package(n)) => n.resolve().to_string(),
         Some(ValueView::Instance { class_name, .. }) => class_name.resolve().to_string(),
         _ => "IO::Spec::Unix".to_string(),
-    }
-}
-
-/// Lexically compute the path of `target` relative to `base`, the core of
-/// `IO::Path.relative` (raku's `$*SPEC.abs2rel`). Both are assumed absolute.
-/// Purely lexical and the filesystem is never consulted (matching raku, which
-/// does not resolve symlinks here). `.` segments are dropped but `..` is kept
-/// as a literal component and compared verbatim — exactly what raku's
-/// `abs2rel` does (it splits the two absolute strings and never collapses
-/// `..`). Returns `.` when the two paths are equal.
-pub(crate) fn lexical_abs2rel(target: &Path, base: &Path) -> String {
-    use std::path::Component;
-    // Component-name vector. The leading `/` (RootDir) is kept as a sentinel
-    // "" so two absolute paths always share it as a common prefix element.
-    // `Path::components()` already drops `.`; `..` stays as a `ParentDir`.
-    fn norm(p: &Path) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for c in p.components() {
-            match c {
-                Component::RootDir => out.push(String::new()),
-                Component::CurDir => {}
-                Component::ParentDir => out.push("..".to_string()),
-                Component::Normal(s) => out.push(s.to_string_lossy().to_string()),
-                Component::Prefix(_) => {}
-            }
-        }
-        out
-    }
-    let t = norm(target);
-    let b = norm(base);
-    let mut i = 0;
-    while i < t.len() && i < b.len() && t[i] == b[i] {
-        i += 1;
-    }
-    let mut parts: Vec<String> = Vec::new();
-    parts.extend((i..b.len()).map(|_| "..".to_string()));
-    parts.extend(t[i..].iter().cloned());
-    if parts.is_empty() {
-        ".".to_string()
-    } else {
-        parts.join("/")
     }
 }
 
