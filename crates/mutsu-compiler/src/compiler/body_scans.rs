@@ -11,7 +11,7 @@ use crate::ast::scope_scan::{
     is_code_object, is_scope_declaration, opens_own_scope, walk_control_header, walk_stmt_own_scope,
 };
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
-use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
 use crate::regex_tree::RegexNode;
 
 /// Finds a `let`/`temp` save whose resolution belongs to the scanned block.
@@ -260,6 +260,42 @@ pub(super) fn rebinds_topic(stmts: &[Stmt]) -> bool {
     scan.found
 }
 
+/// Finds a readonly mark (`my $x := 5`, the parameter of `if EXPR -> $x`)
+/// outside nested code objects, inlined branches included.
+#[derive(Default)]
+struct ReadonlyMarkScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for ReadonlyMarkScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::MarkReadonly(..) => self.found = true,
+            Stmt::Phaser { .. } | Stmt::DocPhaser(_) => {}
+            s if is_scope_declaration(s) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !self.found && !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Whether `stmts` marks a name readonly. See [`ReadonlyMarkScan`].
+// Cost: O(n), n = size of `stmts` outside nested code objects.
+pub(super) fn marks_readonly(stmts: &[Stmt]) -> bool {
+    let mut scan = ReadonlyMarkScan::default();
+    walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
 /// Finds a plain lexical `my` declared in the scanned branch's own scope — at
 /// statement level or inside an expression (`foo(my $x = 5)`) — or a lexically
 /// scoped type (`my class`, `my package`, `my role`, `my subset`). `state`, `our` and
@@ -322,6 +358,86 @@ impl<'ast> Visit<'ast> for BlockLocalDeclScan {
 pub(super) fn declares_block_local(stmts: &[Stmt]) -> bool {
     let mut scan = BlockLocalDeclScan::default();
     walk_stmts(&mut scan, stmts);
+    scan.found
+}
+
+/// Collects the names of the variables declared in the scanned body's own
+/// scope, at statement level or inside an expression.
+#[derive(Default)]
+struct OwnDeclNames<'ast>(std::collections::HashSet<&'ast str>);
+
+impl<'ast> Visit<'ast> for OwnDeclNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.0.insert(name);
+        }
+        walk_stmt_own_scope(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !opens_own_scope(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+impl super::Compiler {
+    /// Whether `body` declares, in its own scope, a variable called like one
+    /// that is visible around it.
+    // Cost: O(n), n = size of the body's own scope.
+    pub(super) fn body_hides_enclosing_variable(&self, body: &[Stmt]) -> bool {
+        let mut names = OwnDeclNames::default();
+        walk_stmts(&mut names, body);
+        names.0.iter().any(|name| {
+            self.local_map.contains_key(*name) || self.enclosing_local_names.contains(name)
+        })
+    }
+}
+
+/// Finds a mention of one of the names.
+struct NameMention<'a, 'ast> {
+    names: &'a OwnDeclNames<'ast>,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for NameMention<'_, '_> {
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        let sigil = match kind {
+            NameKind::ArrayVar => "@",
+            NameKind::HashVar => "%",
+            NameKind::CodeVar => "&",
+            _ => "",
+        };
+        // A declaration has the sigil in its name, except a scalar's.
+        self.found |= self.names.0.iter().any(|declared| {
+            declared
+                .strip_prefix(sigil)
+                .is_some_and(|bare| bare == name.trim_start_matches(sigil))
+        });
+    }
+}
+
+/// Whether a loop's `header` (condition and step) names a variable called like
+/// one the `body` declares. The header names the enclosing one, so such a body
+/// runs as a block of its own.
+// Cost: O(b + h * d), b = size of the body's own scope, h = size of the header,
+// d = names the body declares.
+pub(super) fn header_names_body_decl(header: &[Option<&Expr>], body: &[Stmt]) -> bool {
+    let mut names = OwnDeclNames::default();
+    walk_stmts(&mut names, body);
+    if names.0.is_empty() {
+        return false;
+    }
+    let mut scan = NameMention {
+        names: &names,
+        found: false,
+    };
+    for expr in header.iter().copied().flatten() {
+        scan.visit_expr(expr);
+    }
     scan.found
 }
 

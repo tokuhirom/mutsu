@@ -763,6 +763,12 @@ impl Interpreter {
             || (!spec.is_rw
                 && binds_implicit_topic
                 && (spec.source_items_are_bare || (spec.values_mode && source_immutable_map)));
+        // `for $x` over a read-only parameter: the topic is that variable.
+        let readonly_scalar_source = topic_readonly
+            && container_binding.as_deref().is_some_and(|source| {
+                !source.starts_with(['@', '%'])
+                    && self.source_readonly_kind(source) == Some(crate::ast::ReadonlyKind::Alias)
+            });
         // Per item, not per loop: an immutable List's or VM-array object's slot
         // may still hold a container (see `for_source_is_value_sequence`).
         let source_value_buffer = self.for_source_is_value_sequence(
@@ -1327,6 +1333,8 @@ impl Interpreter {
                     // a named `-> $v` alias gets).
                     let kind = if topic_deep_readonly {
                         crate::ast::ReadonlyKind::ImmutableDeep
+                    } else if readonly_scalar_source {
+                        crate::ast::ReadonlyKind::Alias
                     } else {
                         crate::ast::ReadonlyKind::Immutable
                     };

@@ -37,7 +37,10 @@ pub fn routine_block(input: &str) -> PResult<'_, Vec<Stmt>> {
     let mut result = block_inner(input);
     simple::finish_block_anon_states(&mut result);
     simple::pop_scope();
-    result
+    result.map(|(rest, mut body)| {
+        super::sub::hoist_nested_also(&input[..input.len() - rest.len()], &mut body);
+        (rest, body)
+    })
 }
 
 /// Parse a method/submethod body block: like [`routine_block`], additionally
@@ -55,7 +58,10 @@ pub fn method_block(input: &str) -> PResult<'_, Vec<Stmt>> {
     let mut result = block_inner(input);
     simple::finish_block_anon_states(&mut result);
     simple::pop_scope();
-    result
+    result.map(|(rest, mut body)| {
+        super::sub::hoist_nested_also(&input[..input.len() - rest.len()], &mut body);
+        (rest, body)
+    })
 }
 
 /// Parse a class/role/grammar/package body block: like [`block`], additionally
@@ -97,7 +103,10 @@ pub fn package_body_block_with_captures<'a>(
     let mut result = block_inner(input);
     simple::finish_block_anon_states(&mut result);
     simple::pop_scope();
-    result
+    result.map(|(rest, mut body)| {
+        super::sub::hoist_nested_also(&input[..input.len() - rest.len()], &mut body);
+        (rest, body)
+    })
 }
 
 pub fn block_inner(input: &str) -> PResult<'_, Vec<Stmt>> {

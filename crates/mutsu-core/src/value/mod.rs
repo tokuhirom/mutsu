@@ -4336,6 +4336,9 @@ pub enum ForLoopResumeState {
         /// continues: what a `take` or parked `await` in the middle of an
         /// expression leaves under itself (#19830, ADR-19820 §2).
         body_stack: Vec<Value>,
+        /// The names a bare block (`OpCode::BlockScope`) or branch had declared, which
+        /// are its own again when the block resumes. Empty for other regions.
+        declared: Vec<Symbol>,
         inner: Option<Box<ForLoopResumeState>>,
     },
 }

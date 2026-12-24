@@ -1179,6 +1179,7 @@ mod loop_last_state;
 mod phaser_import_scope;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
+mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
 mod method_values;
@@ -1205,6 +1206,7 @@ mod package_traits;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
+mod runtime_key_store;
 mod static_info;
 mod static_outer;
 mod type_alias_resolve;
@@ -1446,6 +1448,10 @@ pub struct Compiler {
     /// past a shadow lands where the slot, the env and every capture see it.
     /// Shared with the nested compilers of the unit.
     outer_write_names: std::sync::Arc<std::collections::HashMap<String, bool>>,
+    /// The names the unit looks up through `CALLERS::` or in a caller's scopes
+    /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
+    /// does not mention itself, as its own frame may be the one that is asked.
+    caller_scope_names: std::sync::Arc<std::collections::BTreeSet<String>>,
     /// The lexical frame a role's parameter list (`role R[&f, $x]`) opens
     /// around its body, set only while that role's method bodies compile.
     /// Method bodies compile on a fresh compiler with no enclosing scopes, so
@@ -2568,6 +2574,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
+            caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
             role_type_param_names: Vec::new(),
@@ -3768,6 +3775,8 @@ impl Compiler {
         sub.in_eval_lineage |= self.in_eval_lineage;
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
+        sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
+        sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
         // Hand down every sigilless binding visible here (this frame's own plus
@@ -4247,6 +4256,12 @@ impl Compiler {
     /// Emit a read of `bare` via `UNIT::` (the compilation unit's outermost
     /// lexical scope): `$UNIT::x`, `UNIT::<$x>`.
     fn emit_unit_var_access(&mut self, bare: String) {
+        if let Some(unit_depth) = self.unit_scope_depth()
+            && self.later_declaring_scope(&bare, unit_depth).is_some()
+            && self.emit_enclosing_frame_capture(&bare, unit_depth)
+        {
+            return;
+        }
         let res = lex_scope::resolve_unit(
             &self.full_scope_chain(),
             &self.local_map,
@@ -4371,7 +4386,8 @@ impl Compiler {
     /// [`Self::pop_local_scope`]; driven by the block-boundary hooks
     /// (`push_dynamic_scope_lexical`/`pop_dynamic_scope_lexical`).
     fn push_local_scope(&mut self) {
-        let frame = self.pending_scope_frame.take().unwrap_or_default();
+        let mut frame = self.pending_scope_frame.take().unwrap_or_default();
+        frame.first_op.get_or_insert(self.code.ops.len() as u32);
         self.local_scopes.push(std::rc::Rc::new(frame));
     }
 
@@ -4387,6 +4403,7 @@ impl Compiler {
         let frame = std::rc::Rc::unwrap_or_clone(frame);
         let depth = self.local_scopes.len();
         self.finish_block_lexical_routines(depth + 1);
+        self.note_block_shadow_ranges(&frame);
         // A nested block of the unit (the popped frame sat above its root).
         if !self.in_lexical_scope && depth > self.unit_root_scope {
             self.unit_block_lexicals.extend(frame.keys().cloned());
@@ -4529,6 +4546,25 @@ impl Compiler {
             && !self.by_name_for_params.iter().any(|p| p == name)
         {
             self.note_forced_outer_scalar_capture(name, writes);
+        }
+    }
+
+    /// A block scope closes: record where each name it declared was visible,
+    /// for the names an enclosing frame declares too. An op outside that range
+    /// that names one names the enclosing frame's variable, though the chunk
+    /// has a local called so (`sub f { { my $x = 3 }; $x++ }`):
+    /// `CompiledCode::force_shadowed_outer_captures`.
+    // Cost: O(n * (d + f)), n = names the scope declares, then as
+    // `EnclosingNames::contains`.
+    fn note_block_shadow_ranges(&mut self, frame: &lex_scope::ScopeFrame) {
+        let start = frame.first_op.unwrap_or(0);
+        let end = self.code.ops.len() as u32;
+        for name in frame.keys() {
+            // The topic has its own capture rules.
+            if name != "_" && self.enclosing_local_names.contains(name) {
+                let sym = crate::symbol::Symbol::intern(name);
+                self.code.block_shadow_ranges.push((sym, start, end));
+            }
         }
     }
 
@@ -6748,6 +6784,16 @@ impl Compiler {
     ) {
         self.next_phaser_scope_hoists = true;
         self.compile_phaser_block_scope(stmts, mode);
+    }
+
+    /// [`Self::compile_unhoisted_phaser_block`] for a branch of an `if`: a
+    /// scope of its own, so past the branch a name it declares is the
+    /// enclosing variable again (`if 1 { my $x = 5; LEAVE ... }; $x`, #23440).
+    // Cost: O(n), n = size of the branch.
+    pub(super) fn compile_phaser_branch(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
+        let saved = self.push_dynamic_scope_lexical();
+        self.compile_unhoisted_phaser_block(stmts, mode);
+        self.pop_dynamic_scope_lexical(saved);
     }
 
     /// [`Self::compile_phaser_block_scope`], optionally compiling the body

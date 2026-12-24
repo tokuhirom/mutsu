@@ -5,7 +5,51 @@
 use super::SubTraits;
 use crate::ast::routine_trait::{RoutineTrait, TraitArgument};
 use crate::ast::{Expr, Stmt};
+use crate::ast_visit::{VisitMut, walk_stmt_mut, walk_stmts_mut};
 use crate::parser::stmt::class::stmt_also_is;
+
+/// Move every `also TRAIT` statement written in a nested block of `body` to
+/// the end of `body` itself: in rakudo the target is the innermost enclosing
+/// routine or type, however deep the statement sits. A nested routine or type
+/// has taken its own statements when its declaration was parsed. `source` is
+/// the text of the body.
+// Cost: O(t), t = length of the text; O(n), n = AST nodes, when it says `also`.
+pub fn hoist_nested_also(source: &str, body: &mut Vec<Stmt>) {
+    if !source.contains("also") {
+        return;
+    }
+    let mut taken = Vec::new();
+    walk_stmts_mut(&mut TakeAlso(&mut taken), body);
+    body.append(&mut taken);
+}
+
+struct TakeAlso<'a>(&'a mut Vec<Stmt>);
+
+impl VisitMut for TakeAlso<'_> {
+    fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+        for stmt in std::mem::take(body) {
+            if stmt_also_is(&stmt).is_some() || matches!(stmt, Stmt::DoesDecl { also: true, .. }) {
+                self.0.push(stmt);
+            } else {
+                body.push(stmt);
+            }
+        }
+        walk_stmts_mut(self, body);
+    }
+
+    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        // `also does` stays a statement of the type it is written in.
+        if !matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::AugmentClass { .. }
+                | Stmt::Package { .. }
+        ) {
+            walk_stmt_mut(self, stmt);
+        }
+    }
+}
 
 impl SubTraits {
     /// Move the `also is TRAIT` statements of `body` into these traits, after

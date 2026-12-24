@@ -237,9 +237,16 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     )? {
         r = r2;
     }
+    let mut is_hidden = false;
     while let Some(r2) = keyword("is", r) {
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
+        if parent_name == "hidden" {
+            is_hidden = true;
+            super::class_decl::note_is(&mut written, &parent_name, None);
+            r = ws(r2)?.0;
+            continue;
+        }
         // A built-in trait (`export`, `rw`, ...) or a name with an argument
         // (`is mytrait(42)`) is a trait, NOT a parent grammar. Any other name
         // may be a parent, as in the class-decl loop: `grammar G is _Parent`
@@ -335,7 +342,10 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
     body.retain(|stmt| {
-        if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
+        if super::stmt_is_also_is_hidden(stmt) {
+            is_hidden = true;
+            false
+        } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
         } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
@@ -364,7 +374,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         name_expr: None,
         parents,
         class_is_rw: false,
-        is_hidden: false,
+        is_hidden,
         is_lexical,
         hidden_parents: vec![],
         does_parents,

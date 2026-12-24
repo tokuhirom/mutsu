@@ -9,7 +9,11 @@
 //! of the scope they are written in.
 
 use super::*;
-use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::ast::{ParamDef, is_blockless_prefix, start_block_body};
+use crate::ast_visit::{
+    NameKind, Visit, walk_expr, walk_param, walk_regex_node, walk_stmt, walk_stmts,
+};
+use crate::regex_tree::RegexNode;
 
 /// The dynamic names of one lexical scope, spelled with their sigil.
 #[derive(Default)]
@@ -20,6 +24,8 @@ struct Scope {
 
 struct Postdeclarations {
     scopes: Vec<Scope>,
+    /// The names the parameters just walked use; the next body takes them.
+    from_params: HashSet<String>,
     line: i64,
     found: Option<(String, i64)>,
 }
@@ -75,7 +81,10 @@ fn spelled(sigil: &str, name: &str) -> String {
 
 impl<'ast> Visit<'ast> for Postdeclarations {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
-        self.scopes.push(Scope::default());
+        self.scopes.push(Scope {
+            used: std::mem::take(&mut self.from_params),
+            declared: HashSet::new(),
+        });
         walk_stmts(self, body);
         self.scopes.pop();
     }
@@ -83,6 +92,9 @@ impl<'ast> Visit<'ast> for Postdeclarations {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
             Stmt::SetLine(line, ..) => self.line = *line,
+            Stmt::Phaser {
+                body, bare: true, ..
+            } => self.walk_in_scope(body),
             crate::ast::sequence!(body) => self.walk_in_scope(body),
             Stmt::If {
                 cond,
@@ -121,12 +133,52 @@ impl<'ast> Visit<'ast> for Postdeclarations {
             }
             _ => walk_stmt(self, stmt),
         }
+        // A signature that no body followed (`:($x = $*t)`).
+        self.from_params.clear();
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if self.found.is_none() {
-            walk_expr(self, expr);
+        if self.found.is_some() {
+            return;
         }
+        match expr {
+            // `try $*t`: without a block the statement is this scope's.
+            Expr::Try { body, .. } | Expr::Gather(body) | Expr::Once { body }
+                if is_blockless_prefix(expr) =>
+            {
+                self.walk_in_scope(body)
+            }
+            Expr::Call { name, args, .. } if *name == crate::sym!("start") => {
+                match args.as_slice() {
+                    [arg] if let Some((body, false)) = start_block_body(arg) => {
+                        self.walk_in_scope(body)
+                    }
+                    _ => walk_expr(self, expr),
+                }
+            }
+            _ => walk_expr(self, expr),
+        }
+    }
+
+    /// A regex matches in the scope it is written in; `{ }` inside one is a
+    /// block of its own.
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        match node {
+            RegexNode::Interpolation { name, .. } => self.note_use("$", name),
+            RegexNode::ArrayInterpolation { name, .. } => self.note_use("@", name),
+            _ => {}
+        }
+        walk_regex_node(self, node);
+    }
+
+    /// A parameter's default belongs to the scope of the body that follows.
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        let earlier = std::mem::take(&mut self.from_params);
+        self.scopes.push(Scope::default());
+        walk_param(self, param);
+        let own = self.scopes.pop().unwrap_or_default();
+        self.from_params = earlier;
+        self.from_params.extend(own.used);
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
@@ -149,6 +201,7 @@ impl<'ast> Visit<'ast> for Postdeclarations {
 pub(crate) fn check_dynamic_postdeclaration(stmts: &[Stmt]) -> Result<(), RuntimeError> {
     let mut scan = Postdeclarations {
         scopes: Vec::new(),
+        from_params: HashSet::new(),
         line: 1,
         found: None,
     };
@@ -165,5 +218,10 @@ pub(crate) fn check_dynamic_postdeclaration(stmts: &[Stmt]) -> Result<(), Runtim
     );
     attrs.insert("symbol".to_string(), Value::str(symbol));
     attrs.insert("line".to_string(), Value::int(line));
-    Err(RuntimeError::typed("X::Dynamic::Postdeclaration", attrs))
+    // A compile-time error: reported under the `===SORRY!===` header.
+    attrs.insert("is-compile-time".to_string(), Value::TRUE);
+    let mut err = RuntimeError::typed("X::Dynamic::Postdeclaration", attrs);
+    err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+    err.set_line(usize::try_from(line).ok());
+    Err(err)
 }

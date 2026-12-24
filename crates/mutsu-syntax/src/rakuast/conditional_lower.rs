@@ -365,10 +365,11 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         });
     }
     let until = l.kind == LoopKind::RepeatUntil;
-    let param = match l.block.params {
-        BlockParams::Topic { name, .. } => name,
-        _ => None,
+    let (param, def) = match l.block.params {
+        BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
+        _ => (None, None),
     };
+    let (param, body) = super::loop_bind::repeat_pointy_body(param, def, l.block.body);
     let (init, step) = super::loop_bind::repeat_param_clause(param);
     let cond = l.condition.map(|cond| {
         if until {
@@ -385,7 +386,7 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         init,
         cond,
         step,
-        body: l.block.body,
+        body,
         repeat: true,
         label: l.label,
         is_until: until,

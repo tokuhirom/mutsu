@@ -13,6 +13,14 @@
 use super::*;
 use crate::value::ForLoopResumeState;
 
+/// What a suspended bare block or branch needs to go on where it stopped.
+pub(super) struct BlockSuspension {
+    /// The operands its body had left on the stack.
+    body_stack: Vec<Value>,
+    /// The values of its own slots, which its exit empties.
+    slots: Vec<(usize, Value)>,
+}
+
 impl Interpreter {
     /// The protected body `[try_ip + 1, body_end)` of the `TryCatch` op at
     /// `try_ip` unwound with the take-limit signal `e`. Park where the body
@@ -66,6 +74,7 @@ impl Interpreter {
             loop_ip: try_ip,
             resume_ip,
             body_stack,
+            declared: Vec::new(),
             inner,
         });
         e
@@ -102,6 +111,104 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// What the body of a block that a lazy-gather pull suspends (`e`) leaves
+    /// for its resumption, taken before the block's exit; `None` when `e` is
+    /// no such suspension.
+    // Cost: O(m) for the message compare; on a suspension O(o + s), o =
+    // `owned_slots`, s = the operands the body left.
+    pub(super) fn block_suspension(
+        &mut self,
+        e: &RuntimeError,
+        code: &CompiledCode,
+        stack_base: usize,
+        owned_slots: &rustc_hash::FxHashSet<usize>,
+    ) -> Option<BlockSuspension> {
+        is_gather_take_limit_signal(e).then(|| BlockSuspension {
+            body_stack: self.suspended_body_stack(e, code, stack_base),
+            slots: owned_slots
+                .iter()
+                .map(|&slot| (slot, self.locals[slot].clone()))
+                .collect(),
+        })
+    }
+
+    /// The bare block or branch at `block_ip` unwound with the suspension `e`
+    /// and has closed its scope: give its slots their values back and park where
+    /// its body, which ends at `body_end`, continues, with the names it had
+    /// declared (`names`).
+    // Cost: O(o + d), o = the block's slots, d = `names`.
+    pub(super) fn suspend_block(
+        &mut self,
+        code: &CompiledCode,
+        block_ip: usize,
+        body_end: usize,
+        e: RuntimeError,
+        suspension: BlockSuspension,
+        names: &crate::runtime::NameSet,
+    ) -> RuntimeError {
+        let BlockSuspension { body_stack, slots } = suspension;
+        for (slot, value) in slots {
+            self.locals[slot] = value;
+        }
+        let e = self.park_try_catch_gather_suspend(code, block_ip, body_end, e, body_stack);
+        // A suspension of another code object is not parked here.
+        if let Some(ForLoopResumeState::TryCatch {
+            code_id,
+            loop_ip,
+            declared,
+            ..
+        }) = &mut self.async_state.gather_for_loop_resume
+            && *code_id == code.ops.as_ptr() as usize
+            && *loop_ip == block_ip
+        {
+            declared.extend(names.iter().copied());
+        }
+        e
+    }
+
+    /// Re-enter a suspended bare block or branch at `resume_ip`: replay the routine
+    /// declarations its body starts with, and give the names it had declared
+    /// (`gather_resume_declared`) back to its scope. Their values are still in
+    /// the block's slots.
+    // Cost: O(d) plus the registrations, d = names and leading declarations.
+    pub(super) fn reenter_suspended_block(
+        &mut self,
+        code: &CompiledCode,
+        body_start: usize,
+        resume_ip: usize,
+        owned_slots: &rustc_hash::FxHashSet<usize>,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        for name in std::mem::take(&mut self.async_state.gather_resume_declared) {
+            let hidden = self.env().get_sym(name).cloned();
+            if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut() {
+                saved.insert(name, hidden);
+            }
+            if let Some(set) = self.topic_state.loop_local_vars.last_mut() {
+                set.insert(name);
+            }
+            for &slot in code.local_slots_of(name) {
+                if owned_slots.contains(&(slot as usize)) {
+                    let value = self.locals[slot as usize].clone();
+                    self.env_mut().insert_sym(name, value);
+                }
+            }
+            if let Some(scope) = self.lexicals.block_declared_vars.last_mut() {
+                scope.insert(name);
+            }
+        }
+        for op_ip in body_start..resume_ip {
+            let OpCode::RegisterDecl(idx) = code.ops[op_ip] else {
+                break;
+            };
+            self.exec_register_decl_op(code, idx, compiled_fns)?;
+        }
+        self.resume_body_stack();
+        Ok(())
+    }
+}
+
 /// Whether `e` is the lazy-gather take-limit suspension signal.
 // Cost: O(m), m = length of the error message (a string compare).
 pub(super) fn is_gather_take_limit_signal(e: &RuntimeError) -> bool {
@@ -130,6 +237,7 @@ impl crate::runtime::async_state::AsyncState {
         let Some(ForLoopResumeState::TryCatch {
             resume_ip,
             body_stack,
+            declared,
             inner,
             ..
         }) = self.gather_for_loop_resume.take()
@@ -138,6 +246,7 @@ impl crate::runtime::async_state::AsyncState {
         };
         self.gather_for_loop_resume = inner.map(|b| *b);
         self.gather_resume_body_stack = body_stack;
+        self.gather_resume_declared = declared;
         Some(resume_ip)
     }
 }

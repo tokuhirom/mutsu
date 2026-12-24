@@ -276,6 +276,13 @@ impl Compiler {
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
+                // The block's own `my` ends with it (#23440). A placeholder
+                // is a parameter of this block, not of a `do` inside it.
+                let scoped_body = (!is_statement_modifier
+                    && !Self::inlined_body_binds_supplied_value(body))
+                .then(|| super::body_scans::scope_dynamic_branch(body, true))
+                .flatten();
+                let body = scoped_body.as_ref().unwrap_or(body);
                 // ADR-19613, as the statement `Given` arm. Only a bare
                 // variable topic is writable; anything else is read-only, and
                 // a bare `$_` argument in the body is passed as a value.

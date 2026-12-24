@@ -364,6 +364,8 @@ impl Compiler {
             // constant (e.g. the imaginary unit `i`) inside the body, as `my \x = ...`
             // does, so a bareword read resolves the parameter, not the constant.
             self.compile_closure_body_with_term_param(&params, &wc_param_defs, body, param)
+        } else if pointy_alias_param {
+            self.compile_pointy_body(param, body)
         } else {
             self.compile_closure_body(&params, &wc_param_defs, body)
         };
@@ -888,6 +890,13 @@ impl Compiler {
             return;
         }
         if let Expr::PseudoStash(stash_name) = target
+            && (self.compile_own_pad_index_store(stash_name, index, value)
+                || self.compile_caller_stash_store(stash_name, index, value)
+                || self.compile_runtime_key_store(stash_name, index, value))
+        {
+            return;
+        }
+        if let Expr::PseudoStash(stash_name) = target
             && matches!(
                 stash_name.as_str(),
                 "MY::" | "PROCESS::" | "CALLER::LEXICAL::" | "DYNAMIC::" | "CALLER::"
@@ -1159,6 +1168,7 @@ impl Compiler {
                 &method_name.resolve(),
                 method_args,
                 index.clone(),
+                outer_positional,
                 value.clone(),
                 writeback_name,
             );

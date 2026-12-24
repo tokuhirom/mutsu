@@ -22,5 +22,5 @@ ok MY::.elems > 0, 'MY::.elems returns positive count';
 my Int:D $typed = 256;
 MY::<$typed> = 111;
 is $typed, 111, 'MY:: assignment updates typed lexical variables';
-throws-like { MY::<$typed> = Int }, X::TypeCheck::Assignment,
+throws-like { my Int:D $typed = 1; MY::<$typed> = Int }, X::TypeCheck::Assignment,
     'MY:: assignment preserves lexical type checks';

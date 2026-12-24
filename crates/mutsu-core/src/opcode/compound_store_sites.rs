@@ -75,7 +75,10 @@ impl CompiledCode {
             // The store through a method's result (`$o.list[0] += 1`).
             return self.constants[*name_idx as usize]
                 .as_str()
-                .is_some_and(|name| name == mutsu_syntax::lvalue_call::INDEX_ASSIGN_METHOD);
+                .is_some_and(|name| {
+                    use mutsu_syntax::lvalue_call::{INDEX_ASSIGN_METHOD, INDEX_ASSIGN_METHOD_POS};
+                    matches!(name, INDEX_ASSIGN_METHOD | INDEX_ASSIGN_METHOD_POS)
+                });
         }
         matches!(
             op,

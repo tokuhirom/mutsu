@@ -480,6 +480,9 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let topic = self.stack.pop().unwrap_or(Value::NIL);
+        // The read-only mark of a pointy block's parameter ends with the block.
+        let _readonly_guard = restore_outer_topic
+            .then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
         let body_start = *ip + 1;
         let end = body_end as usize;
 

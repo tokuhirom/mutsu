@@ -596,6 +596,7 @@ pub fn parse_block_body_routine_with_params<'a>(
         // See `parser::stmt_ending_brace`.
         crate::parser::stmt_ending_brace::mark_stmt_ending_brace(r);
         crate::parser::stmt::simple::prepend_anon_state_decls(&mut stmts);
+        crate::parser::stmt::sub::hoist_nested_also(&input[..input.len() - r.len()], &mut stmts);
         Ok((r, stmts))
     })();
     crate::parser::stmt::simple::pop_scope();

@@ -346,6 +346,20 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "Metamodel::ClassHOW",
+        "hidden",
+        1,
+        true,
+        |interp, _target, args, _named| Some(interp.mop_hidden(args.to_vec()))
+    ),
+    row!(
+        "Metamodel::ClassHOW",
+        "hides",
+        1,
+        true,
+        |interp, _target, args, _named| Some(interp.mop_hides(args.to_vec()))
+    ),
+    row!(
+        "Metamodel::ClassHOW",
         "is_composed",
         1,
         true,

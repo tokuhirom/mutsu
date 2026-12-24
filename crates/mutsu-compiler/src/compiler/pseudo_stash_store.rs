@@ -26,7 +26,7 @@ fn split_sigil(name: &str) -> (&str, &str) {
 /// The key of `STASH::<key>` when it is a literal that spells a sigiled
 /// variable, split into the sigil a compiled name keeps and the bare name.
 // Cost: O(1).
-fn literal_variable_key(index: &Expr) -> Option<(&str, &str)> {
+pub(super) fn literal_variable_key(index: &Expr) -> Option<(&str, &str)> {
     let Expr::Literal(lit) = index else {
         return None;
     };
@@ -45,7 +45,8 @@ fn literal_variable_key(index: &Expr) -> Option<(&str, &str)> {
 pub(super) fn qualified_name(stash: &str, index: &Expr) -> Option<String> {
     let (sigil, bare) = literal_variable_key(index)?;
     let scope = match stash {
-        "LEXICAL::" => return Some(format!("{sigil}{bare}")),
+        // The root stash finds a lexical where the plain name does.
+        "LEXICAL::" | "::" | "MY::" => return Some(format!("{sigil}{bare}")),
         // Only a `*` name is looked up in the dynamic scope, which is what
         // the plain name does.
         "DYNAMIC::" if bare.starts_with('*') => return Some(format!("{sigil}{bare}")),
@@ -98,6 +99,10 @@ fn scalar_subscript_as_variable(expr: &Expr) -> Option<Expr> {
     let Expr::PseudoStash(stash) = target.as_ref() else {
         return None;
     };
+    // `MY::<$x>++` keeps its own path, which looks in this scope alone.
+    if stash == "MY::" {
+        return None;
+    }
     let name = qualified_name(stash, index)?;
     (!name.starts_with(['@', '%'])).then_some(Expr::Var(name))
 }
@@ -153,20 +158,98 @@ impl Compiler {
         let Some(name) = qualified_name(stash, index) else {
             return false;
         };
-        // A lexical no scope known here declares keeps the run-time stash
-        // store.
-        if !name.contains("::") && !name.trim_start_matches(['@', '%']).starts_with('*') {
-            let chain = self.full_scope_chain();
-            if !chain.iter().any(|scope| scope.contains_key(&name)) {
-                return false;
-            }
+        if stash == "MY::" {
+            return self.compile_own_pad_store(&name, value);
         }
+        let Some(name) = self.lexical_name_to_store(name) else {
+            return false;
+        };
         self.compile_expr(&Expr::AssignExpr {
             name,
             expr: Box::new(value.clone()),
             is_bind: false,
         });
         true
+    }
+
+    /// `MY::<$x> = value` as an expression; `true` when it was compiled.
+    // Cost: as `compile_own_pad_store`.
+    pub(super) fn compile_own_pad_index_store(
+        &mut self,
+        stash: &str,
+        index: &Expr,
+        value: &Expr,
+    ) -> bool {
+        if stash != "MY::" {
+            return false;
+        }
+        let Expr::IndexBindValue(bound) = value else {
+            return self.compile_pseudo_stash_store(stash, index, value);
+        };
+        let Some(name) = qualified_name(stash, index) else {
+            return false;
+        };
+        let declared = self
+            .local_scopes
+            .last()
+            .is_some_and(|scope| scope.contains_key(&name));
+        if declared {
+            self.compile_expr(&Expr::AssignExpr {
+                name,
+                expr: bound.clone(),
+                is_bind: true,
+            });
+        }
+        declared
+    }
+
+    /// `MY::<$x> = value`: a store to the innermost scope's own `$x`, or to
+    /// the `Nil` its pad answers when only a scope around it has one. `false`
+    /// for a variable that scope declares further down.
+    // Cost: O(n), n = names the innermost scope declares, plus compiling `value`.
+    fn compile_own_pad_store(&mut self, name: &str, value: &Expr) -> bool {
+        if matches!(name, "_" | "/" | "!") {
+            return false;
+        }
+        let declared = self
+            .local_scopes
+            .last()
+            .is_some_and(|scope| scope.contains_key(name));
+        if !declared && self.innermost_pad_declares(name) {
+            return false;
+        }
+        let name = if declared { name } else { "Nil" };
+        self.compile_expr(&Expr::AssignExpr {
+            name: name.to_string(),
+            expr: Box::new(value.clone()),
+            is_bind: false,
+        });
+        true
+    }
+
+    /// `name` as [`qualified_name`] spells it, as a store can reach it: an
+    /// enclosing scope's `$x` declared further down is `$OUTERS::x`. `None` for
+    /// a lexical no scope known here declares, which keeps the run-time stash
+    /// store.
+    // Cost: O(s), s = scopes in the chain.
+    fn lexical_name_to_store(&self, name: String) -> Option<String> {
+        let (sigil, bare) = split_sigil(&name);
+        if name.contains("::") || bare.starts_with('*') {
+            return Some(name);
+        }
+        if self
+            .full_scope_chain()
+            .iter()
+            .any(|scope| scope.contains_key(&name))
+        {
+            return Some(name);
+        }
+        let declared_later = !self.local_scopes.iter().any(|scope| scope.declares(&name))
+            && self
+                .enclosing_scopes
+                .iter()
+                .any(|scope| scope.declares(&name));
+        declared_later.then(|| format!("{sigil}OUTERS::{bare}"))
     }
 
     /// `X::<$x> .= meth`: the store of `meth`'s result to the variable. `true`
@@ -180,6 +263,8 @@ impl Compiler {
             return false;
         };
         self.compile_pseudo_stash_store(stash, index, rhs)
+            || self.compile_caller_stash_store(stash, index, rhs)
+            || self.compile_runtime_key_store(stash, index, rhs)
     }
 
     /// `$UNIT::x`'s name as the `OUTER::` chain (or the plain name) that
@@ -188,6 +273,14 @@ impl Compiler {
     fn unit_name_as_outer(&self, name: &str) -> Option<String> {
         let (sigil, rest) = split_sigil(name);
         let bare = rest.strip_prefix("UNIT::")?;
+        let depth = self.unit_scope_depth()?;
+        Some(format!("{sigil}{}{bare}", "OUTER::".repeat(depth)))
+    }
+
+    /// How many scopes out the unit's outermost scope sits, when this
+    /// compilation knows it.
+    // Cost: O(1).
+    pub(super) fn unit_scope_depth(&self) -> Option<usize> {
         // A method body is compiled without the scopes around it.
         if self.lexically_in_method {
             return None;
@@ -200,8 +293,7 @@ impl Compiler {
             (true, true) => self.unit_root_scope,
             (true, false) => return None,
         };
-        let depth = chain_len.checked_sub(root + 1)?;
-        Some(format!("{sigil}{}{bare}", "OUTER::".repeat(depth)))
+        chain_len.checked_sub(root + 1)
     }
 
     /// Store `value` to a pseudo-package name, leaving the stored variable's
@@ -216,6 +308,11 @@ impl Compiler {
                 is_bind: false,
             });
             return true;
+        }
+        // `$CALLER::OUTER::x = v` is `CALLER::OUTER::<$x> = v`.
+        if let Some((stash, key)) = super::caller_stash_store::split_scope_variable(name) {
+            let key = Expr::Literal(crate::ast::Literal::str(key));
+            return self.compile_caller_stash_store(&stash, &key, value);
         }
         let Some(target) = CallerTarget::parse(name) else {
             return false;
@@ -293,7 +390,10 @@ impl Compiler {
     /// marks this code as reading its caller's frame.
     // Cost: O(s), s = scopes in the chain.
     pub(super) fn scope_name_step_target(&mut self, expr: &Expr) -> Option<Expr> {
-        let named = scalar_subscript_as_variable(expr);
+        let named = match scalar_subscript_as_variable(expr) {
+            Some(Expr::Var(name)) => Some(Expr::Var(self.lexical_name_to_store(name)?)),
+            _ => None,
+        };
         let variable = named.as_ref().unwrap_or(expr);
         let Expr::Var(name) = variable else {
             return None;

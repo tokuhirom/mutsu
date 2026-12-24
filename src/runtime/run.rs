@@ -719,6 +719,10 @@ impl Interpreter {
         // work ...") is a CHECK-time error too (#18874), judged on the
         // statements as written, whose spans index `input`.
         let static_refuted = self.static_refutations(&stmts, input);
+        // Also judged as written: the steps below take the phasers out of the
+        // scope they stand in (`END $*t; my $*t`).
+        let dynamics_in_order =
+            crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(&stmts);
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -803,11 +807,8 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = self.check_routine_forward_vars(&body_main);
-        // So do the check of the types its declarations name and that of
-        // dynamic variables declared after a use.
-        let undeclared_types =
-            crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(&body_main)
-                .and_then(|()| self.check_mainline_undeclared_types(&body_main));
+        // So does the check of the types its declarations name.
+        let undeclared_types = self.check_mainline_undeclared_types(&body_main);
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
@@ -832,6 +833,7 @@ impl Interpreter {
         let checked = undeclared_types
             .and_then(|()| self.check_undeclared_symbols_with_guards(&body_main))
             .and_then(|guards| {
+                dynamics_in_order?;
                 post_declared?;
                 premature_term?;
                 if let Some(early) = early_routine {

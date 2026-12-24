@@ -764,6 +764,8 @@ impl Interpreter {
                 | "mro"
                 | "mro_unhidden"
                 | "archetypes"
+                | "hidden"
+                | "hides"
                 | "isa"
                 | "can"
                 | "does"

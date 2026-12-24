@@ -1718,11 +1718,8 @@ impl Interpreter {
         // (`my $z := $y`, whose cell the bind decided writable, #11539) --
         // re-deciding it would make `$y` readonly too. The rebind's new
         // binding cell carries the kind itself (see `readonly_binding_kind`).
-        let record_on_own_binding = |this: &Self, bare: &str, kind| {
-            if is_vardecl {
-                this.record_readonly_on_own_binding(code, bare, kind);
-            }
-        };
+        // Its own slot alone: another slot of the name, or the env, may hold
+        // an outer scope's variable.
         let readonly_mark = if bind_marks_immutable || bind_marks_non_scalar_container {
             Some(crate::ast::ReadonlyKind::Immutable)
         } else if bind_marks_type_object {
@@ -1747,7 +1744,9 @@ impl Interpreter {
                 None => Symbol::intern(bare),
             };
             self.lexicals.mark_readonly_sym_with(bare_sym, kind);
-            record_on_own_binding(self, bare, kind);
+            if is_vardecl {
+                self.record_readonly_on_slot(idx, kind);
+            }
         }
         // Code variables retain their sigil in the lexical store. Keep an
         // exact key too, so an unrelated `$f` cannot decide whether `&f` has
@@ -4300,7 +4299,12 @@ impl Interpreter {
         // -- the set is keyed by bare name) does not apply to it. The
         // declaration's own traits re-mark it right after this op. Journaled
         // like any unmark, so leaving the frame restores the outer mark.
-        if !self.lexicals.readonly_vars.borrow().is_empty() {
+        // The scope the declaration is in puts the outer mark back.
+        let marked = !self.lexicals.readonly_vars.borrow().is_empty();
+        if marked || bind_declaration {
+            self.note_prior_mark(name_sym);
+        }
+        if marked {
             self.lexicals.unmark_readonly_sym(name_sym);
         }
         // A scalar declaration whose slot is its variable's only home keeps
@@ -4579,14 +4583,20 @@ impl Interpreter {
         }
         // Track loop-body declarations so a closure created in the body can mark
         // this name as a per-iteration `owned_capture` (see Interpreter::loop_local_vars).
-        // The first declaration also records whether the name was readonly
-        // already, so the scope exit drops only the mark this body adds.
-        let readonly_now = self.lexicals.is_readonly_sym(name_sym);
-        if let Some(set) = self.topic_state.loop_local_vars.last_mut()
-            && set.insert(name_sym)
-            && !readonly_now
-        {
-            set.readonly_free.insert(name_sym);
+        if let Some(set) = self.topic_state.loop_local_vars.last_mut() {
+            set.insert(name_sym);
+            // A trait of the declaration may still mark the name.
+            set.note_prior_mark(name_sym, None);
+        }
+    }
+
+    /// Record the readonly mark `name_sym` carries now, before a declaration of
+    /// the innermost loop body or branch touches it.
+    // Cost: O(m), m = names recorded in that scope.
+    #[inline]
+    pub(super) fn note_prior_mark(&mut self, name_sym: Symbol) {
+        if let Some(scope) = self.topic_state.loop_local_vars.last_mut() {
+            scope.note_prior_mark(name_sym, self.lexicals.readonly_kind_sym(name_sym));
         }
     }
 

@@ -639,7 +639,9 @@ fn sub_decl_body_parsed(
         let mut result = block_inner(r);
         super::super::simple::finish_block_anon_states(&mut result);
         super::super::simple::pop_scope();
-        result?
+        let (rest, mut body) = result?;
+        super::hoist_nested_also(&r[..r.len() - rest.len()], &mut body);
+        (rest, body)
     } else {
         match routine_block(rest) {
             Ok(ok) => ok,
