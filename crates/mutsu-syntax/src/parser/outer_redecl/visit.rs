@@ -67,6 +67,16 @@ impl Ctx {
         });
     }
 
+    /// Visits `my ($a, $b)».=new`: the operand and the expansion repeat the
+    /// target, which declares its names once.
+    fn visit_declaring_compound(&mut self, target: &mut Expr, rhs: &mut Expr, expanded: &mut Expr) {
+        self.visit_expr_mut(target);
+        let outside = std::mem::replace(&mut self.repeats_declaration, true);
+        self.visit_expr_mut(rhs);
+        self.visit_expr_mut(expanded);
+        self.repeats_declaration = outside;
+    }
+
     /// Runs `f` inside the body of a `BEGIN`.
     fn in_begin(&mut self, f: impl FnOnce(&mut Ctx)) {
         let outer = std::mem::replace(&mut self.in_begin, true);
@@ -497,19 +507,13 @@ impl VisitMut for Ctx {
                 self.reference_decl_name(&key);
                 walk_expr_mut(self, expr);
             }
-            // `my ($a, $b)».=new`: the operand and the expansion repeat the
-            // target, which declares its names once.
             Expr::CompoundAssign {
                 target,
                 rhs,
                 expanded,
                 ..
             } if matches!(target.as_ref(), Expr::DoStmt(_)) => {
-                self.visit_expr_mut(target);
-                let outside = std::mem::replace(&mut self.repeats_declaration, true);
-                self.visit_expr_mut(rhs);
-                self.visit_expr_mut(expanded);
-                self.repeats_declaration = outside;
+                self.visit_declaring_compound(target, rhs, expanded);
             }
             // `$x = 4.5` as the parser wrote it down.
             Expr::Ast(node) => {
