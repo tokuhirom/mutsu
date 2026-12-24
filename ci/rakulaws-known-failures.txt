@@ -80,9 +80,6 @@ both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and
 #23523	S02-names/pseudo-packages	a built-in sub can be bound to another one and back, in every spelling
 #23523	S02-names/pseudo-packages	binding $CALLER::x binds the x of the caller
 #23523	S02-names/pseudo-packages	the same for an operator of one's own, with a backslash before < and > where «» would not do
-#23501	S02-names/six-e	DYNAMIC:: and CALLERS:: give a Failure with X::Symbol::NotDynamic for a variable that is not dynamic, and the value of one that is
-#23501	S02-names/six-e	MY:: finds a name in its own block and no name of a block around it
-#23501	S02-names/six-e	a program put through EVAL is of the version of the program that does it
 #23523	S02-packages/package-lookup	a lexical and an our variable of one name are two variables
 #23523	S02-packages/package-lookup	a new variable may be made in a package from outside
 both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
@@ -186,8 +183,6 @@ both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 #23507	S02-types/range-more	min and max with an adverb switched off are min and max
 #23510	S02-types/shaped	a native shaped array starts at zero and wraps like its type
 #23510	S02-types/shaped	assigning a list of rows fills a 2-D array
-#23501	S02-types/six-e	a range is true when it has an element
-#23501	S02-types/six-e	atanh of a number outside -1 .. 1 is the Complex log((1 + x) / (1 - x)) / 2
 both	S02-types/subset	a Capture is both Positional and Associative
 #23529	S02-types/subset	a role with a type parameter checks with the type it was given
 #23529	S02-types/subset	a typed variable takes a value iff the value is of the type
@@ -1268,15 +1263,6 @@ both	S32-num/log	log10 of 10**n is n, however large n
 both	S32-num/rounders	a Num closer to zero than 0.5 rounds to 0
 both	S32-num/rounders	a Num with no fraction rounds to itself
 both	S32-num/rounders	round(x) is within 0.5 of x (Num)
-#23501	S32-num/six-e	e to the log of -x is -x
-#23501	S32-num/six-e	log of -x is log x + πi, as a sub and as a method
-#23501	S32-num/six-e	log of -x to a base is (log x + πi) / log base
-#23501	S32-num/six-e	log(-Inf) and log10(-Inf) as they are written
-#23501	S32-num/six-e	log10 of -x is log10 x + πi / log 10
-#23501	S32-num/six-e	log2 of -x is log2 x + πi / log 2
-#23501	S32-num/six-e	sqrt of -x is i times sqrt x, as a sub and as a method
-#23501	S32-num/six-e	sqrt of a negative square is the root times i
-#23501	S32-num/six-e	the root of -x squared is -x
 #23516	S32-scalar/defined	undefine of what is not a variable dies and leaves it; of one a routine lends, it undefines that
 #15734	S32-str/cool-strings	a substr-rw that is bound: what it is given is in the string and is what it then says, again and again
 both	S32-str/index	rindex up to a position is the last place at or before it

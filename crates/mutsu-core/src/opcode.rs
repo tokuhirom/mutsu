@@ -12803,6 +12803,18 @@ impl CompiledCode {
                     op_reads_caller = true;
                     true
                 }
+                // `DYNAMIC::<$x>` finds an `is dynamic` lexical in any calling
+                // frame, the immediate one first.
+                OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
+                    if matches!(
+                        self.constants.get(*name_idx as usize).map(Value::view),
+                        Some(ValueView::Str(name)) if name.as_str() == "DYNAMIC::"
+                    ) =>
+                {
+                    op_reads_caller = true;
+                    deep_caller_read = true;
+                    true
+                }
                 // `nqp::getlexcaller('$/')` reads a lexical as the calling frames
                 // see it (EEL's exported `&make`, #16888); `nqp::bindlexdyn`
                 // binds the calling frames' dynamic, so a routine running it
