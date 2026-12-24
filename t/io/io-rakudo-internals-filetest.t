@@ -6,7 +6,7 @@ my $dir = $*TMPDIR.add("filetest-{$*PID}-{(^1_000_000).pick}");
 $dir.mkdir;
 LEAVE { try { $dir.add('f.txt').unlink; $dir.add('l.txt').unlink; $dir.rmdir } }
 $dir.add('f.txt').spurt("hi\n");
-symlink 'f.txt', $dir.add('l.txt').Str;
+symlink $dir.add('f.txt').Str, $dir.add('l.txt').Str;
 my ($f, $d, $l, $none) = ($dir.add('f.txt'), $dir, $dir.add('l.txt'), $dir.add('none')).map(*.absolute);
 
 # `Rakudo::Internals.FILETEST-*` answer an Int, and share their queries with IO::Path.

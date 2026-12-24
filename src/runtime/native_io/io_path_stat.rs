@@ -234,6 +234,12 @@ impl Interpreter {
         let instance_cwd = attributes.get("cwd").map(|v| v.to_string_value());
         if Path::new(p).is_absolute() {
             self.resolve_path(p)
+        } else if let Some(cwd) = &instance_cwd
+            && Path::new(cwd).is_relative()
+        {
+            // A relative `CWD` (`"dir/link".IO.readlink`) starts at `$*CWD`.
+            let joined = PathBuf::from(cwd).join(Path::new(p));
+            self.resolve_path(&crate::runtime::io_env::stringify_path(&joined))
         } else if let Some(cwd) = &instance_cwd {
             self.io.apply_chroot(PathBuf::from(cwd).join(Path::new(p)))
         } else {
