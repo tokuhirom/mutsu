@@ -1,374 +1,435 @@
+//! The `Pod::*` objects of a `RakuAST::Doc::Block`: a port of rakudo 2026.11's
+//! `RakuAST::LegacyPodify` (`src/core.c/RakuAST/LegacyPodify.rakumod`), whose
+//! result `$=pod` holds.
+
+use super::io_pod_markup::podify_markup;
 use super::*;
+use crate::rakuast::{Item, ItemView, RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::value::ValueMap;
 
-
-pub(crate) fn make_pod_named_with_config(
-    name: &str,
-    contents: Vec<Value>,
-    config: ValueMap,
-) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("name".to_string(), Value::str(name.to_string()));
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Block::Named"), attrs)
+/// The formatting codes a block reads.
+pub(super) enum Allowed {
+    All,
+    None,
+    Letters(Vec<String>),
 }
 
-pub(crate) fn make_pod_heading_with_config(
-    level: &str,
-    contents: Vec<Value>,
-    config: ValueMap,
-) -> Value {
-    let mut attrs = HashMap::new();
-    // `Pod::Heading.level` is an `Int` in rakudo (`=head2` -> `level => 2`),
-    // which `Pod::To::Text`'s `given $pod.level { when 1 {...} }` and any
-    // arithmetic on it rely on. `parse_heading_level` only ever hands us
-    // ASCII digits, so the fallback is unreachable in practice.
-    let level_value = match level.parse::<i64>() {
-        Ok(n) => Value::int(n),
-        Err(_) => Value::str(level.to_string()),
-    };
-    attrs.insert("level".to_string(), level_value);
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Heading"), attrs)
-}
-
-/// Strip the `# ` / `#` abbreviated-block alias for `:numbered` from the
-/// start of a directive tail. Returns `(is_numbered, remainder)`.
-pub(crate) fn extract_numbered_alias(rest: &str) -> (bool, &str) {
-    let trimmed = rest.trim_start();
-    if let Some(after) = trimmed.strip_prefix('#') {
-        // Must be followed by whitespace or end of line to count as alias.
-        if after.is_empty()
-            || after.starts_with(' ')
-            || after.starts_with('\t')
-            || after.starts_with('\n')
-        {
-            return (true, after.trim_start());
+impl Allowed {
+    // Cost: O(l), l = letters of the list.
+    pub(super) fn has(&self, letter: &str) -> bool {
+        match self {
+            Allowed::All => true,
+            Allowed::None => false,
+            Allowed::Letters(letters) => letters.iter().any(|l| l == letter),
         }
     }
-    (false, rest)
 }
 
-pub(crate) fn make_pod_comment(content: String) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert(
-        "contents".to_string(),
-        Value::real_array(vec![Value::str(content)]),
-    );
-    attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(crate::sym!("Pod::Block::Comment"), attrs)
-}
-
-pub(crate) fn make_pod_para(lines: Vec<String>) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert(
-        "contents".to_string(),
-        Value::real_array(lines.into_iter().map(Value::str).collect::<Vec<_>>()),
-    );
-    attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(crate::sym!("Pod::Block::Para"), attrs)
-}
-
-/// Create a Pod::Block::Para whose contents may include Pod::FormattingCode
-/// nodes when the text contains `C<...>`, `B<...>`, etc.
-pub(crate) fn make_pod_para_with_formatting(text: &str) -> Value {
-    let contents = crate::runtime::io_pod_format::parse_formatting_codes(text);
-    let mut attrs = HashMap::new();
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(ValueMap::default()));
-    Value::make_instance(crate::sym!("Pod::Block::Para"), attrs)
-}
-
-/// An *implicit* (indented) code block: rakudo keeps its body as one
-/// joined string in `contents` (roast S26-documentation/04-code.t pins
-/// `is $r.contents[1].contents, "While this is not\nThis is a code block"`).
-pub(crate) fn make_pod_code(text: String) -> Value {
-    make_pod_code_with_config(text, ValueMap::default())
-}
-
-pub(crate) fn make_pod_code_with_config(text: String, config: ValueMap) -> Value {
-    let mut attrs = HashMap::new();
-    let contents = if config.contains_key("allow") {
-        crate::runtime::io_pod_format::parse_formatting_codes(&text)
-    } else {
-        vec![Value::str(text)]
-    };
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Block::Code"), attrs)
-}
-
-/// An *explicitly*-marked code block (`=begin code` / `=for code` /
-/// `=code`). Unlike the indented form, rakudo keeps one `contents`
-/// element per source line followed by a literal `"\n"` element, so the
-/// block's trailing newline survives `Pod::To::Text`'s
-/// `$pod.contents>>.&pod2text.join`. With `:allow`, each line is parsed
-/// for the permitted formatting codes first.
-pub(crate) fn make_pod_code_block(code_lines: Vec<String>, config: ValueMap) -> Value {
-    let allow = config.contains_key("allow");
-    let mut contents: Vec<Value> = Vec::new();
-    for line in code_lines {
-        if allow {
-            contents.extend(crate::runtime::io_pod_format::parse_formatting_codes(&line));
-        } else if !line.is_empty() {
-            contents.push(Value::str(line));
-        }
-        contents.push(Value::str("\n".to_string()));
-    }
-    let mut attrs = HashMap::new();
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Block::Code"), attrs)
-}
-
-/// Strip the common leading indentation from an explicitly-marked code
-/// block's lines and drop its trailing blank lines.
-pub(crate) fn dedent_pod_code_lines(code_lines: &[&str]) -> Vec<String> {
-    let min_indent = code_lines
+/// The items of the list field `name`.
+// Cost: O(f), f = fields of the node.
+pub(super) fn list<'a>(node: &'a RakuAstNode, name: &str) -> &'a [Item] {
+    node.fields
         .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start().len())
-        .min()
-        .unwrap_or(0);
-    let mut out: Vec<String> = code_lines
-        .iter()
-        .map(|l| {
-            if l.len() >= min_indent {
-                l[min_indent..].to_string()
-            } else {
-                l.trim_start().to_string()
-            }
+        .find_map(|f| match &f.value {
+            RakuAstFieldValue::List(items) if f.name == Some(name) => Some(items.as_slice()),
+            _ => None,
         })
-        .collect();
-    while out.last().is_some_and(|l| l.trim().is_empty()) {
-        out.pop();
+        .unwrap_or_default()
+}
+
+/// The value of the leaf field `name`.
+// Cost: O(f), f = fields of the node.
+pub(super) fn leaf<'a>(node: &'a RakuAstNode, name: &str) -> Option<&'a Item> {
+    node.fields.iter().find_map(|f| match &f.value {
+        RakuAstFieldValue::Node(value) if f.name == Some(name) => Some(value),
+        _ => None,
+    })
+}
+
+// Cost: O(f), f = fields of the node.
+pub(super) fn leaf_str<'a>(node: &'a RakuAstNode, name: &str) -> &'a str {
+    leaf(node, name).and_then(Item::as_str).unwrap_or_default()
+}
+
+/// The atoms of a paragraph.
+// Cost: O(f), f = fields of the node.
+fn atoms_of(paragraph: &RakuAstNode) -> Vec<&Item> {
+    paragraph
+        .fields
+        .iter()
+        .filter_map(|f| match &f.value {
+            RakuAstFieldValue::Node(value) if f.name.is_none() => Some(value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `.Str` of a paragraph, an atom or a cell.
+// Cost: O(n), n = size of the item.
+pub(super) fn text_of(item: &Item) -> String {
+    match item.view() {
+        ItemView::RakuAst(node) => crate::rakuast::doc_node_text(node),
+        _ => item.as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// Rakudo's `sanitize`: each run of blanks one space, except that a
+/// non-breaking one is a character like any other; the newlines at the end go.
+// Cost: O(n), n = length of the text.
+pub(super) fn sanitize(text: &str, add_space: bool) -> String {
+    if text == "\n" {
+        return " ".to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.trim_end_matches('\n').chars() {
+        let breaking = !matches!(c, '\u{a0}' | '\u{202f}' | '\u{2060}' | '\u{feff}')
+            && matches!(
+                crate::builtins::unicode::unicode_general_category(c),
+                "Zs" | "Cf" | "Cc"
+            );
+        if !breaking {
+            out.push(c);
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    if add_space && !out.is_empty() {
+        out.push(' ');
     }
     out
 }
 
-/// Collect the verbatim body of a code *paragraph* (`=for code` / the
-/// abbreviated `=code`): the remainder of the directive line, then every
-/// line up to the next blank line or Pod directive, dedented.
-pub(crate) fn collect_pod_code_paragraph(
-    lines: &[&str],
-    mut idx: usize,
-    inline: &str,
-    end_target: Option<&str>,
-) -> (Vec<String>, usize) {
-    let mut body: Vec<&str> = Vec::new();
-    while idx < lines.len() {
-        if lines[idx].trim().is_empty()
-            || crate::runtime::io_pod_entries::active_pod_directive(lines[idx], end_target).is_some()
-        {
-            break;
-        }
-        body.push(lines[idx]);
-        idx += 1;
-    }
-    let mut out = dedent_pod_code_lines(&body);
-    let inline = inline.trim_end();
-    if !inline.is_empty() {
-        out.insert(0, inline.to_string());
-    }
-    (out, idx)
-}
-
-pub(crate) fn make_pod_config(type_name: &str, config: ValueMap) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("type".to_string(), Value::str(type_name.to_string()));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Config"), attrs)
-}
-
-pub(crate) fn make_pod_item_with_config(
-    level: i64,
-    contents: Vec<Value>,
-    config: ValueMap,
-) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    attrs.insert("level".to_string(), Value::int(level));
-    Value::make_instance(crate::sym!("Pod::Item"), attrs)
-}
-
-/// Build the block a paragraph (`=for <target>`) or delimited
-/// (`=begin <target>`) directive names, for the targets whose class is
-/// decided by the name alone: `headN` is a `Pod::Heading`, `item` /
-/// `itemN` a `Pod::Item`, anything else a `Pod::Block::Named`.
-pub(crate) fn make_pod_block_for_target(
-    target: &str,
-    contents: Vec<Value>,
-    config: ValueMap,
-) -> Value {
-    if let Some(level) = crate::runtime::io_pod_entries::parse_heading_level(target) {
-        make_pod_heading_with_config(level, contents, config)
-    } else if let Some(level) = crate::runtime::io_pod_entries::parse_item_level(target) {
-        make_pod_item_with_config(level, contents, config)
+/// Append `value`, a text joined to a text before it.
+// Cost: O(n), n = length of the text.
+pub(super) fn push_joined(out: &mut Vec<Value>, value: Value) {
+    if let (Some(last), Some(text)) = (out.last_mut(), value.as_str())
+        && let Some(before) = last.as_str()
+    {
+        *last = Value::str(format!("{before}{text}"));
     } else {
-        make_pod_named_with_config(target, contents, config)
+        out.push(value);
     }
 }
 
-/// Collect an abbreviated (`=comment text`) or paragraph
-/// (`=for comment text`) comment block starting at directive line `idx`:
-/// the text after the directive, then the following lines up to a blank
-/// line or directive, each newline-terminated.
-pub(crate) fn collect_pod_comment_paragraph(
-    lines: &[&str],
-    idx: usize,
-    inline: &str,
-) -> (Value, usize) {
-    let mut text = String::new();
-    if !inline.is_empty() {
-        text.push_str(inline);
-        text.push('\n');
-    }
-    let (tail, next_idx) = crate::runtime::io_pod_entries::collect_paragraph(lines, idx + 1);
-    text.push_str(&tail);
-    (make_pod_comment(text), next_idx.max(idx + 1))
+// Cost: O(n), n = size of the attributes.
+pub(super) fn instance(class: &str, attrs: Vec<(&str, Value)>) -> Value {
+    Value::make_instance(
+        crate::symbol::Symbol::intern(class),
+        attrs
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect::<HashMap<String, Value>>(),
+    )
 }
 
-fn make_pod_defn(term: String, contents: Vec<Value>, config: ValueMap) -> Value {
-    let mut attrs = HashMap::new();
-    attrs.insert("term".to_string(), Value::str(term));
-    attrs.insert("contents".to_string(), Value::real_array(contents));
-    attrs.insert("config".to_string(), Value::hash(config));
-    Value::make_instance(crate::sym!("Pod::Defn"), attrs)
+// Cost: O(n), n = size of the contents.
+fn block(class: &str, contents: Vec<Value>, config: ValueMap) -> Value {
+    instance(
+        class,
+        vec![
+            ("contents", Value::real_array(contents)),
+            ("config", Value::hash(config)),
+        ],
+    )
 }
 
-/// Build a Pod::Defn from a single paragraph (used by `=for defn` and abbreviated `=defn`).
-/// `inline` is the text appearing on the directive line after the directive token
-/// (and after stripping config adverbs). For `=defn`, it may begin with `# ` to
-/// request `:numbered`. The first non-blank line of the paragraph is the term;
-/// remaining lines form a single Pod::Block::Para.
-pub(crate) fn build_pod_defn_paragraph(
-    lines: &[&str],
-    start_idx: usize,
-    inline: &str,
-    mut config: ValueMap,
-    end_target: Option<&str>,
-) -> (Value, usize) {
-    // Collect the paragraph lines (until blank line / pod directive).
-    let mut all_lines: Vec<String> = Vec::new();
-    let inline_trimmed = inline.trim();
-    if !inline_trimmed.is_empty() {
-        all_lines.push(inline_trimmed.to_string());
-    }
-    let mut idx = start_idx;
-    while idx < lines.len() {
-        let trimmed = lines[idx].trim_start();
-        if trimmed.is_empty() || crate::runtime::io_pod_entries::active_pod_directive(lines[idx], end_target).is_some() {
-            break;
-        }
-        all_lines.push(lines[idx].trim().to_string());
-        idx += 1;
-    }
-    // First non-empty line is the term; if it begins with `# `, set :numbered.
-    let mut term = String::new();
-    let mut term_idx = None;
-    for (i, line) in all_lines.iter().enumerate() {
-        if !line.is_empty() {
-            term = line.clone();
-            term_idx = Some(i);
-            break;
-        }
-    }
-    if let Some(rest) = term.strip_prefix('#') {
-        let rest = rest.trim_start();
-        term = rest.to_string();
-        config.entry("numbered".to_string()).or_insert(Value::int(1));
-    }
-    let body_lines: Vec<String> = match term_idx {
-        Some(i) => all_lines[i + 1..].to_vec(),
-        None => Vec::new(),
-    };
-    let mut contents: Vec<Value> = Vec::new();
-    if !body_lines.is_empty() {
-        let text = crate::runtime::io_pod_entries::normalize_pod_text(&body_lines);
-        let payload = if text.is_empty() {
-            Vec::new()
-        } else {
-            vec![text]
-        };
-        contents.push(make_pod_para(payload));
-    }
-    (make_pod_defn(term, contents, config), idx)
+// Cost: O(n), n = size of the contents.
+fn para(contents: Vec<Value>) -> Value {
+    block("Pod::Block::Para", contents, ValueMap::default())
 }
 
-/// Build a Pod::Defn from a `=begin defn ... =end defn` block.
-/// First non-blank line of the first paragraph is the term; the remainder of
-/// that paragraph (and each subsequent paragraph separated by blank lines)
-/// becomes a Pod::Block::Para in `contents`.
-pub(crate) fn build_pod_defn_delimited(
-    lines: &[&str],
-    start_idx: usize,
-    config: ValueMap,
-) -> (Value, usize) {
-    let mut idx = start_idx;
-    // Collect paragraphs until `=end defn`.
-    let mut paragraphs: Vec<Vec<String>> = Vec::new();
-    let mut current: Vec<String> = Vec::new();
-    while idx < lines.len() {
-        let line = lines[idx];
-        if let Some((directive, rest)) = crate::runtime::io_pod_entries::active_pod_directive(line, Some("defn")) {
-            if directive == "end"
-                && rest.split_whitespace().next().unwrap_or_default() == "defn"
-            {
-                idx += 1;
-                break;
-            }
-            // Other directives inside a defn block: stop collecting (paragraph break).
-            if !current.is_empty() {
-                paragraphs.push(std::mem::take(&mut current));
-            }
-            idx += 1;
-            continue;
-        }
-        if line.trim().is_empty() {
-            if !current.is_empty() {
-                paragraphs.push(std::mem::take(&mut current));
-            }
-            idx += 1;
-            continue;
-        }
-        current.push(line.trim().to_string());
-        idx += 1;
+/// The `Pod::*` object of a `RakuAST::Doc::Block`.
+// Cost: O(n), n = size of the block.
+pub(super) fn podify(interp: &mut Interpreter, item: &Item) -> Value {
+    match item.view() {
+        ItemView::RakuAst(node) => podify_block(interp, node),
+        _ => Value::NIL,
     }
-    if !current.is_empty() {
-        paragraphs.push(current);
-    }
-    let mut term = String::new();
-    let mut contents: Vec<Value> = Vec::new();
-    let mut first = true;
-    for para in paragraphs {
-        if first {
-            first = false;
-            if para.is_empty() {
-                continue;
-            }
-            term = para[0].clone();
-            let rest = &para[1..];
-            if !rest.is_empty() {
-                let text = crate::runtime::io_pod_entries::normalize_pod_text(rest);
-                let payload = if text.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![text]
-                };
-                contents.push(make_pod_para(payload));
-            }
-        } else {
-            let text = crate::runtime::io_pod_entries::normalize_pod_text(&para);
-            let payload = if text.is_empty() {
-                Vec::new()
-            } else {
-                vec![text]
+}
+
+/// The resolved configuration: empty as a whole when a value is not known at
+/// compile time.
+// Cost: O(n), n = size of the configuration.
+fn resolved_config(interp: &mut Interpreter, node: &RakuAstNode) -> ValueMap {
+    list(node, "config")
+        .iter()
+        .map(|pair| {
+            let ItemView::Pair(key, value) = pair.view() else {
+                return None;
             };
-            contents.push(make_pod_para(payload));
+            let value = match value.as_str() {
+                Some(text) => super::io_pod_config::config_pair_value(interp, text)?,
+                // `header-row => 0`, which the table reader adds.
+                None => Value::int(0),
+            };
+            Some((key.to_string_value(), value))
+        })
+        .collect::<Option<ValueMap>>()
+        .unwrap_or_default()
+}
+
+/// `Doc::Block.allowed-markup`.
+// Cost: O(p), p = paragraphs of the block.
+fn allowed_markup(node: &RakuAstNode, kind: &str, config: &ValueMap) -> Allowed {
+    if let Some(allow) = config.get("allow").filter(|allow| allow.truthy()) {
+        let letters = match allow.as_list_items() {
+            Some(items) => items.iter().map(Value::to_string_value).collect(),
+            None => vec![allow.to_string_value()],
+        };
+        return Allowed::Letters(letters);
+    }
+    let visual_table = matches!(kind, "table" | "numtable")
+        && list(node, "paragraphs")
+            .iter()
+            .any(|p| class_of(p) == Some(RakuAstClass::DocLegacyRow));
+    if visual_table || matches!(kind, "code" | "implicit-code" | "defn") {
+        Allowed::None
+    } else {
+        Allowed::All
+    }
+}
+
+// Cost: O(1).
+fn class_of(item: &Item) -> Option<RakuAstClass> {
+    match item.view() {
+        ItemView::RakuAst(node) => Some(node.class),
+        _ => None,
+    }
+}
+
+// Cost: O(n), n = size of the block.
+fn podify_block(interp: &mut Interpreter, node: &RakuAstNode) -> Value {
+    let kind = leaf_str(node, "type");
+    let mut config = resolved_config(interp, node);
+    let allowed = allowed_markup(node, kind, &config);
+    let paragraphs = list(node, "paragraphs");
+    match kind {
+        "table" | "numtable" => return podify_table(paragraphs, config),
+        "code" => return podify_verbatim("Pod::Block::Code", paragraphs, config, &allowed),
+        "input" => return podify_verbatim("Pod::Block::Input", paragraphs, config, &allowed),
+        "output" => return podify_verbatim("Pod::Block::Output", paragraphs, config, &allowed),
+        "implicit-code" => {
+            let text = paragraphs.first().map(text_of).unwrap_or_default();
+            let contents = vec![Value::str(text.trim().to_string())];
+            return block("Pod::Block::Code", contents, config);
+        }
+        "defn" | "numdefn" => return podify_defn(kind, paragraphs, config),
+        "comment" => {
+            let contents = paragraphs
+                .iter()
+                .take(1)
+                .map(|p| Value::str(format!("{}\n", text_of(p).trim_end())))
+                .collect();
+            return block("Pod::Block::Comment", contents, config);
+        }
+        "config" if leaf(node, "directive").is_some() => {
+            let kind = paragraphs.first().map(text_of).unwrap_or_default();
+            return instance(
+                "Pod::Config",
+                vec![("type", Value::str(kind)), ("config", Value::hash(config))],
+            );
+        }
+        _ => {}
+    }
+    let paragraphs = match paragraphs {
+        [rest @ .., last] if last.as_str() == Some("\n") => rest,
+        all => all,
+    };
+    let contents: Vec<Value> = paragraphs
+        .iter()
+        .filter_map(|paragraph| match paragraph.view() {
+            ItemView::RakuAst(node) if node.class == RakuAstClass::DocBlock => {
+                Some(podify_block(interp, node))
+            }
+            ItemView::RakuAst(node) => Some(podify_paragraph(node, &allowed)),
+            _ => {
+                let text = sanitize(text_of(paragraph).trim_start(), false);
+                (!text.is_empty()).then(|| para(vec![Value::str(text)]))
+            }
+        })
+        .collect();
+    let level = leaf(node, "level").and_then(Item::as_int);
+    if matches!(kind, "numitem" | "numhead") {
+        config.insert("numbered".to_string(), Value::TRUE);
+    }
+    let class = match kind {
+        "item" | "numitem" => "Pod::Item",
+        "head" | "numhead" => "Pod::Heading",
+        _ => {
+            let name = level.map_or(kind.to_string(), |level| format!("{kind}{level}"));
+            return instance(
+                "Pod::Block::Named",
+                vec![
+                    ("name", Value::str(name)),
+                    ("contents", Value::real_array(contents)),
+                    ("config", Value::hash(config)),
+                ],
+            );
+        }
+    };
+    instance(
+        class,
+        vec![
+            ("level", Value::int(level.unwrap_or(1))),
+            ("contents", Value::real_array(contents)),
+            ("config", Value::hash(config)),
+        ],
+    )
+}
+
+// Cost: O(n), n = size of the paragraph.
+fn podify_paragraph(node: &RakuAstNode, allowed: &Allowed) -> Value {
+    let mut atoms = atoms_of(node);
+    atoms.pop_if(|last| last.as_str() == Some("\n"));
+    let count = atoms.len();
+    let mut contents = Vec::with_capacity(count);
+    for (i, atom) in atoms.into_iter().enumerate() {
+        match atom.view() {
+            ItemView::RakuAst(markup) => push_joined(&mut contents, podify_markup(markup, allowed)),
+            _ => {
+                let text = atom.as_str().unwrap_or_default();
+                let text = sanitize(text, i + 1 < count && text.ends_with('\n'));
+                if !text.is_empty() {
+                    push_joined(&mut contents, Value::str(text));
+                }
+            }
         }
     }
-    (make_pod_defn(term, contents, config), idx)
+    para(contents)
+}
+
+/// `code`, `input` and `output`: a text per line and a `"\n"` after each,
+/// exactly one of those at the end.
+// Cost: O(n), n = size of the block.
+fn podify_verbatim(
+    class: &str,
+    paragraphs: &[Item],
+    config: ValueMap,
+    allowed: &Allowed,
+) -> Value {
+    let mut contents = Vec::new();
+    let add = |atom: &Item, contents: &mut Vec<Value>| match atom.view() {
+        ItemView::RakuAst(markup) => {
+            let value = podify_markup(markup, allowed);
+            match value.as_list_items() {
+                Some(items) => contents.extend(items.iter().cloned()),
+                None => contents.push(value),
+            }
+        }
+        _ => {
+            for line in atom.as_str().unwrap_or_default().split_inclusive('\n') {
+                let text = line.trim_end_matches('\n');
+                if !text.is_empty() {
+                    contents.push(Value::str(text.to_string()));
+                }
+                if text.len() < line.len() {
+                    contents.push(Value::str("\n".to_string()));
+                }
+            }
+        }
+    };
+    for paragraph in paragraphs {
+        match paragraph.view() {
+            ItemView::RakuAst(node) => {
+                for atom in atoms_of(node) {
+                    add(atom, &mut contents);
+                }
+            }
+            _ => add(paragraph, &mut contents),
+        }
+    }
+    while contents.pop_if(|last| last.as_str().is_some_and(|s| *s == *"\n")).is_some() {}
+    contents.push(Value::str("\n".to_string()));
+    block(class, contents, config)
+}
+
+/// A `defn`: its term, then a paragraph per paragraph, formatting codes as
+/// written.
+// Cost: O(n), n = size of the block.
+fn podify_defn(kind: &str, paragraphs: &[Item], mut config: ValueMap) -> Value {
+    let mut texts = paragraphs.iter().map(|p| sanitize(&text_of(p), false));
+    let term = texts.next().unwrap_or_default();
+    let contents = texts.map(|text| para(vec![Value::str(text)])).collect();
+    if kind.starts_with("num") {
+        config.insert("numbered".to_string(), Value::TRUE);
+    }
+    instance(
+        "Pod::Defn",
+        vec![
+            ("term", Value::str(term)),
+            ("contents", Value::real_array(contents)),
+            ("config", Value::hash(config)),
+        ],
+    )
+}
+
+/// The text of a table cell: no formatting codes, `Z<>` left out, `\+` and
+/// `\|` unescaped.
+// Cost: O(n), n = size of the cell.
+fn cell_text(cell: &Item) -> String {
+    let text = match cell.view() {
+        ItemView::RakuAst(paragraph) => atoms_of(paragraph)
+            .into_iter()
+            .filter(|atom| {
+                !matches!(atom.view(), ItemView::RakuAst(code) if leaf_str(code, "letter") == "Z")
+            })
+            .map(text_of)
+            .collect(),
+        _ => text_of(cell),
+    };
+    sanitize(&text, false)
+        .trim()
+        .replace("\\+", "+")
+        .replace("\\|", "|")
+}
+
+/// A `table`. A table rakudo dies on (no data, two separators in a row) never
+/// gets here: the parser reports it.
+// Cost: O(n), n = size of the table.
+fn podify_table(paragraphs: &[Item], config: ValueMap) -> Value {
+    let mut rows: Vec<Vec<Value>> = paragraphs
+        .iter()
+        .filter_map(|p| match p.view() {
+            ItemView::RakuAst(row) if row.class == RakuAstClass::DocLegacyRow => Some(row),
+            _ => None,
+        })
+        .map(|row| {
+            list(row, "cells")
+                .iter()
+                .map(|cell| Value::str(cell_text(cell)))
+                .collect()
+        })
+        .collect();
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    for row in &mut rows {
+        row.resize_with(columns, || Value::str(String::new()));
+    }
+    let headers = config
+        .get("header-row")
+        .and_then(Value::as_int)
+        .and_then(|at| usize::try_from(at).ok())
+        .filter(|at| *at < rows.len())
+        .map(|at| rows.remove(at))
+        .unwrap_or_default();
+    // A legacy caption is a string: `:caption<a b>` joins its words, and a
+    // bare `:caption` gives none.
+    let caption = config
+        .get("caption")
+        .filter(|caption| !matches!(caption.view(), ValueView::Bool(_)))
+        .map(Value::to_string_value)
+        .unwrap_or_default();
+    instance(
+        "Pod::Block::Table",
+        vec![
+            ("caption", Value::str(caption)),
+            ("headers", Value::real_array(headers)),
+            (
+                "contents",
+                crate::runtime::utils::itemize_real_array_elements(Value::real_array(
+                    rows.into_iter().map(Value::real_array).collect(),
+                )),
+            ),
+            ("config", Value::hash(config)),
+        ],
+    )
 }
