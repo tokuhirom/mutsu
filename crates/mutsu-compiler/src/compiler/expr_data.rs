@@ -863,6 +863,10 @@ impl Compiler {
             && let Some(scope) = Self::parse_outer_stash(stash)
             && let Expr::Literal(lit) = index
             && let crate::ast::LitView::Str(key) = lit.view()
+            // A routine is no variable of the scope chain: the pad lists it.
+            && (matches!(scope, OuterStash::Any)
+                || !key.starts_with('&')
+                || self.full_scope_chain().iter().any(|frame| frame.contains_key(key)))
         {
             // Only `$` is stripped: a scalar lives in `locals`/`env` under its bare
             // name, while `@a`/`%h`/`&f` keep their sigil in the key.
@@ -940,6 +944,18 @@ impl Compiler {
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
         }
+
+        // `OUTER::<&f>` for a routine: the entry of the pad `OUTER::MY::` is.
+        let routine_pad = match (target, index) {
+            (Expr::PseudoStash(stash), Expr::Literal(lit))
+                if matches!(Self::parse_outer_stash(stash), Some(OuterStash::At(_)))
+                    && lit.as_str().is_some_and(|key| key.starts_with('&')) =>
+            {
+                Some(Expr::PseudoStash(format!("{stash}MY::")))
+            }
+            _ => None,
+        };
+        let target = routine_pad.as_ref().unwrap_or(target);
 
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame

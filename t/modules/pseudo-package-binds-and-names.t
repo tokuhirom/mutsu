@@ -4,7 +4,7 @@ use Test;
 # of the setting, a dynamic variable by its computed name, and the outermost
 # scope of the unit (#23523).
 
-plan 37;
+plan 41;
 
 # ---- CALLER:: ----
 {
@@ -107,3 +107,15 @@ plan 37;
     throws-like { &::("").Str }, X::NoSuchSymbol, symbol => '', '&::("") finds nothing';
     throws-like { @::("").Str }, X::NoSuchSymbol, symbol => '', '@::("") finds nothing';
 }
+
+# A routine is reached through OUTER:: and UNIT:: as a variable is.
+sub at-the-unit() { 42 }
+{
+    is OUTER::<&at-the-unit>(), 42, 'OUTER:: of a block finds a routine of the unit';
+    my sub in-the-block() { 1 }
+    { is OUTER::<&in-the-block>(), 1, 'OUTER:: finds a routine of the enclosing block' }
+}
+sub calls-through-unit() { UNIT::<&at-the-unit>() }
+is calls-through-unit(), 42, 'UNIT:: in a routine finds a routine of the unit';
+sub calls-through-outer() { OUTER::<&at-the-unit>() }
+is calls-through-outer(), 42, 'OUTER:: in a routine finds a routine of the unit';
