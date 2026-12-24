@@ -61,7 +61,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed("X::Assignment::RO", attrs));
             }
         }
-        let text = target.to_string_value();
+        let text = self.subst_subject(&target)?;
 
         let translated = crate::builtins::transliterate::transliterate(
             &text, from, to, delete, squash, complement,
@@ -568,7 +568,7 @@ impl Interpreter {
             // `0`-padded `(1,)`). The fixed-length mismatch above already covers
             // the case where the empty side must raise X::HyperOp::NonDWIM.
             if left_len == 0 || right_len == 0 {
-                return Ok(Value::array(Vec::new()));
+                return Ok(self.hyper_list_result(left, right, Vec::new()));
             }
             let result_len = if left_fixed {
                 left_len

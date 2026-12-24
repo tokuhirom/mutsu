@@ -434,6 +434,10 @@ impl Interpreter {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
             {
+                let value = match self.assign_from_shaped(Some(result), &value)? {
+                    Some(copied) => copied,
+                    None => value,
+                };
                 let coerced = crate::runtime::utils::coerce_to_array(value);
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
@@ -446,7 +450,21 @@ impl Interpreter {
                 if let Some(err) = crate::builtins::map_hash_coerce::hash_coercion_odd_error(&value) {
                     return Err(err);
                 }
-                let coerced = self.coerce_object_to_hash(value);
+                // An object hash (`%h{Any}`) keeps the assigned key objects.
+                let key_type = match result.view() {
+                    ValueView::Hash(map) => map.key_type.clone(),
+                    _ => None,
+                };
+                let coerced = match key_type {
+                    Some(key_type) => {
+                        let built = self.coerce_object_to_hash(value.clone());
+                        let tagged = crate::runtime::object_hash_assign::retag_assigned_object_hash(
+                            built, &value, &key_type,
+                        );
+                        self.checked_attr_hash_keys(None, "", &key_type, tagged)?
+                    }
+                    None => self.coerce_object_to_hash(value),
+                };
                 if let ValueView::Hash(map) = coerced.view() {
                     let values: Vec<Value> = map.values().cloned().collect();
                     self.check_aggregate_element_types(result, &values)?;
@@ -1111,8 +1129,12 @@ impl Interpreter {
             .and_then(|info| info.param_defs)
             .ok_or_else(|| RuntimeError::new("__mutsu_sig_bind expects a Signature"))?;
         let names: Vec<String> = defs.iter().map(|p| p.name.clone()).collect();
-        let (positional, named) = Self::signature_capture_like(rhs)
-            .unwrap_or_else(|| (vec![rhs.clone()], Default::default()));
+        let capture = match rhs.unwrap_varref().view() {
+            ValueView::Capture { .. } => rhs.clone(),
+            _ => self.call_method_with_values(rhs.clone(), "Capture", Vec::new())?,
+        };
+        let (positional, named) = Self::signature_capture_like(&capture)
+            .unwrap_or_else(|| (vec![capture.clone()], Default::default()));
         let mut call_args = positional;
         call_args.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
         // The binder declares into the current env: bind in a scratch copy

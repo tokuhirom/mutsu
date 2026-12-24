@@ -352,6 +352,7 @@ impl Compiler {
         // blocks (`RoutineSpans::outer_args`).
         sub_compiler.outer_named_args = outer_args.hash;
         sub_compiler.lexically_in_method = params.iter().any(|p| p == "?CLASS");
+        sub_compiler.is_method_body = sub_compiler.lexically_in_method;
         // Propagate last_source_line so the sub body knows which line
         // the sub was defined at (for backtraces).
         sub_compiler.last_source_line = self.last_source_line;
@@ -1153,6 +1154,30 @@ impl Compiler {
         }
     }
 
+    /// Read back the assignment target `name`, which has no slot in this frame.
+    // Cost: O(s), s = scopes in the chain for an `OUTER::` name, else O(1).
+    pub(super) fn emit_assigned_by_name(&mut self, name: &str) {
+        let bare = name.trim_start_matches(['@', '%']);
+        if ["OUTER::", "OUTERS::", "UNIT::", "CALLER::", "CALLERS::"]
+            .iter()
+            .any(|stash| bare.starts_with(stash))
+        {
+            // The scope is a compile-time question; no variable is stored
+            // under the written name.
+            let bare = bare.to_string();
+            self.compile_expr(&match name.as_bytes()[0] {
+                b'@' => Expr::ArrayVar(bare),
+                b'%' => Expr::HashVar(bare),
+                _ => Expr::Var(bare),
+            });
+            return;
+        }
+        let idx = self
+            .code
+            .add_constant(Value::str(self.qualify_variable_name(name)));
+        self.code.emit(OpCode::GetGlobal(idx));
+    }
+
     /// Leave the value of a tail `my $x = ...` / `$x = ...` statement on the
     /// stack as the routine's implicit return. `global_fallback` reads a
     /// non-local assignment target by name; a non-local declaration is `Nil`.
@@ -1198,10 +1223,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::GetLocal(slot));
         } else if global_fallback {
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(idx));
+            self.emit_assigned_by_name(name);
         } else {
             self.emit_nil_value();
             return;
@@ -1700,6 +1722,7 @@ impl Compiler {
         // so carry the method context down. A nested *named sub* is not a method
         // and gets a fresh compiler via compile_sub_body, so it correctly resets.
         sub_compiler.lexically_in_method = self.lexically_in_method;
+        sub_compiler.is_method_body = is_routine && self.wraps_method_body;
         sub_compiler.capture_enclosing_method_named_args = self.capture_enclosing_method_named_args;
         // Propagate the distribution context so `$?DISTRIBUTION` resolves to the
         // owning module's distribution inside a routine/method body (which is
@@ -1827,6 +1850,12 @@ impl Compiler {
         }
         Self::mark_sigilless_subsig_params(&mut sub_compiler, param_defs);
         sub_compiler.emit_first_phasers(body, true);
+        // A block without a statement (`{;}`) answers Nil.
+        if !is_routine
+            && crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers).is_none()
+        {
+            sub_compiler.emit_nil_value();
+        }
         // If body contains CATCH/CONTROL, wrap in implicit try. compile_try
         // leaves the body's final-expression value on the stack, which is the
         // closure's implicit return value, so keep it (do not Pop).

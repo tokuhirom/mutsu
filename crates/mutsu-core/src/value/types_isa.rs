@@ -141,12 +141,14 @@ impl Value {
                 Some(ValueView::Str(kind)) if kind.as_str() == "Method" => "Method",
                 Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => "Submethod",
                 Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
-                _ => "Sub",
+                _ => crate::value::type_name::routine_type_name(data.name),
             },
-            ValueView::WeakSub(_) => "Sub",
+            ValueView::WeakSub(_) => crate::value::type_name::value_type_name(self),
             ValueView::Routine {
-                is_regex: false, ..
-            } => "Sub",
+                is_regex: false,
+                name,
+                ..
+            } => crate::value::type_name::routine_type_name(name),
             ValueView::Regex(_)
             | ValueView::RegexWithAdverbs { .. }
             | ValueView::Routine { is_regex: true, .. } => "Regex",
@@ -190,10 +192,7 @@ impl Value {
                 // mixed-in value's type: raku composes an anonymous role there,
                 // so `1 but "hi" ~~ Str` and `1 but True ~~ Bool` are both
                 // `False` while the genuine allomorph `<42> ~~ Str` is `True`.
-                if mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER) {
-                    return false;
-                }
-                return mixins.contains_key(type_name);
+                return crate::value::types::mixin_key_is_type(inner, mixins, type_name);
             }
             ValueView::Proxy { .. } => "Proxy",
             ValueView::ParametricRole { base_name, .. } => {
@@ -243,17 +242,6 @@ impl Value {
             } else {
                 crate::rakuast::type_object_isa(&actual, type_name)
             };
-        }
-        // Perl6::Metamodel:: and Metamodel:: are equivalent namespaces
-        if let Some(short) = my_type.strip_prefix("Perl6::")
-            && short == type_name
-        {
-            return true;
-        }
-        if let Some(short) = type_name.strip_prefix("Perl6::")
-            && short == my_type
-        {
-            return true;
         }
         // A builtin value's ancestors and roles come from the builtin type
         // catalog, the one ancestry oracle (ADR-0051 P2). A parameterized
@@ -431,7 +419,7 @@ impl Value {
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)
-                        if matches!(name.as_str(), "Sub" | "Routine" | "Method" | "Block" | "Code")
+                        if matches!(name.as_str(), "Sub" | "Operator" | "Routine" | "Method" | "Block" | "Code")
                 )
             }
             "Positional" => {

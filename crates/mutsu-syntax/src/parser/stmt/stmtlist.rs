@@ -479,7 +479,7 @@ fn stmt_list_inner(
                     class_is_rw,
                     is_hidden,
                     implicit_grammar_parent,
-                    marks,
+                    hidden_parents,
                     custom_traits,
                     parent_args,
                     ..
@@ -498,10 +498,10 @@ fn stmt_list_inner(
                     // so this also holds for `unit grammar G does R;` (whose
                     // `parents` already carries the role) and does NOT fire for an
                     // explicit `unit grammar G is Grammar;`.
+                    let also = class::written_also_traits(&mut tail_stmts);
                     tail_stmts.retain(|stmt| {
                         if class::stmt_is_also_is_rw(stmt) {
                             *class_is_rw = true;
-                            marks.rw_also = true;
                             false
                         } else if class::stmt_is_also_is_hidden(stmt) {
                             *is_hidden = true;
@@ -509,12 +509,13 @@ fn stmt_list_inner(
                         } else if let Some(applied) = class::stmt_also_is_trait(stmt) {
                             custom_traits.push(applied);
                             false
-                        } else if let Some(parent) = class::stmt_also_is_parent(stmt) {
+                        } else if let Some(parent) = class::stmt_also_parent(stmt) {
                             class::push_also_is_parent(
                                 parents,
                                 body_parents,
                                 parent_args,
                                 implicit_grammar_parent,
+                                hidden_parents,
                                 parent,
                             );
                             false
@@ -540,6 +541,7 @@ fn stmt_list_inner(
                     // it kept one, still leads the body.
                     tail_stmts.splice(0..0, std::mem::take(body));
                     *body = tail_stmts;
+                    crate::ast::routine_trait::append(body, also);
                 }
                 Stmt::RoleDecl {
                     body,
@@ -552,6 +554,10 @@ fn stmt_list_inner(
                     // as for the block form; left in, they run as a runtime
                     // "two terms in a row".
                     let mut also_parents = Vec::new();
+                    crate::ast::routine_trait::append(
+                        body,
+                        class::written_also_traits(&mut tail_stmts),
+                    );
                     tail_stmts.retain(|stmt| {
                         if class::stmt_is_also_is_rw(stmt) {
                             *is_rw = true;
@@ -559,24 +565,14 @@ fn stmt_list_inner(
                         } else if let Some(applied) = class::stmt_also_is_trait(stmt) {
                             custom_traits.push(applied);
                             false
-                        } else if let Some(parent) = class::stmt_also_is_parent(stmt) {
+                        } else if let Some(parent) = class::stmt_also_parent(stmt) {
                             also_parents.push(parent);
                             false
                         } else {
                             true
                         }
                     });
-                    for (parent, args) in also_parents.into_iter().rev() {
-                        tail_stmts.insert(
-                            0,
-                            Stmt::DoesDecl {
-                                name: crate::symbol::Symbol::intern(&parent),
-                                args,
-                                from_is: true,
-                                also: false,
-                            },
-                        );
-                    }
+                    tail_stmts.splice(0..0, class::role_parent_clauses(also_parents));
                     // Same as the `unit class` case above: `use` is compile-time
                     // in Raku, so `unit role R; use Base; also does Base;` must
                     // load Base before R's composition resolves. A unit-role body
@@ -649,7 +645,14 @@ fn stmt_list_inner(
                 // The replay of a class compose that ran the bodies of the
                 // roles it does (#20911), which follows the declaration.
                 let mut compose_replay: Vec<Stmt> = Vec::new();
-                if let Some(decl) = crate::ast::package_header::declaration(&stmt)
+                // `class Range { }` leaves the core `Range` alone: it composes as
+                // the lexical type the unit compiles it as (#23539).
+                let core_named = crate::ast::package_header::declaration(&stmt)
+                    .filter(|_| super::simple::statement_package().is_none())
+                    .and_then(crate::ast::core_named_type::lexical_copy);
+                if let Some(decl) = core_named
+                    .as_ref()
+                    .or_else(|| crate::ast::package_header::declaration(&stmt))
                     && !super::simple::in_package_body()
                     && let Stmt::ClassDecl { name, .. }
                     | Stmt::RoleDecl { name, .. }

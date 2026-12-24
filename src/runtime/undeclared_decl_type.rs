@@ -62,9 +62,93 @@ pub(super) fn written_key_type(tc: &str) -> Option<&str> {
     Some(key)
 }
 
+/// Types of Rakudo's setting that mutsu does not have, or declares only for a
+/// program whose source names them. A declaration may name them, so they are
+/// not undeclared.
+const RAKUDO_ONLY_TYPES: &[&str] = &[
+    "CX",
+    "ContainerDescriptor",
+    "Exceptions",
+    "HardRoutine",
+    "JSONException",
+    "MethodDispatcher",
+    "MultiDispatcher",
+    "NumericStringyEnumeration",
+    "Pod",
+    "REPL",
+    "Rakudo",
+    "SignedBlob",
+    "SocketType",
+    "SoftRoutine",
+    "Tappable",
+    "UnsignedBlob",
+    "WrapDispatcher",
+    "X",
+];
+
+/// The same for the types in a package of the setting (the metaobject roles
+/// are declared for a program whose source says `Metamodel::`).
+const RAKUDO_ONLY_PACKAGED_TYPES: &str = "
+    Awaitable::Handle CompUnit::PrecompilationDependency
+    CompUnit::PrecompilationDependency::File CompUnit::PrecompilationId
+    CompUnit::PrecompilationRepository::Default CompUnit::PrecompilationStore
+    CompUnit::PrecompilationStore::File CompUnit::PrecompilationStore::FileSystem
+    CompUnit::Repository::Spec Distribution::Resources
+    Encoding::Encoder::TranslateNewlineWrapper IO::Path::Parts IO::Path::Spec
+    IO::Socket::Async::Port-Number Metamodel::Archetypes Metamodel::ArrayType
+    Metamodel::AttributeContainer Metamodel::BUILDALL Metamodel::BUILDPLAN
+    Metamodel::BaseType Metamodel::BoolificationProtocol Metamodel::C3MRO
+    Metamodel::CoercionHOW Metamodel::Composing Metamodel::Concretization
+    Metamodel::ConcretizationCache Metamodel::Configuration
+    Metamodel::ContainerSpecProtocol Metamodel::DefaultParent Metamodel::DefiniteHOW
+    Metamodel::Documenting Metamodel::Explaining Metamodel::Finalization
+    Metamodel::GenericHOW Metamodel::LanguageRevision Metamodel::MROBasedMethodDispatch
+    Metamodel::MROBasedTypeChecking Metamodel::MetaMethodContainer
+    Metamodel::MethodContainer Metamodel::MethodDelegation Metamodel::Mixins
+    Metamodel::MultiMethodContainer Metamodel::MultipleInheritance Metamodel::Naming
+    Metamodel::NativeHOW Metamodel::NativeRefHOW Metamodel::Nominalizable
+    Metamodel::PrivateMethodContainer Metamodel::REPRComposeProtocol
+    Metamodel::RoleContainer Metamodel::RolePunning Metamodel::Stashing
+    Metamodel::Trusting Metamodel::TypePretense Metamodel::Versioning Rakudo::Deprecations
+    Rakudo::Internals::CompilerServices Rakudo::Internals::EvalIdSource
+    Rakudo::Internals::HyperBatcher Rakudo::Internals::HyperIteratorBatcher
+    Rakudo::Internals::HyperJoiner Rakudo::Internals::HyperPipeline
+    Rakudo::Internals::HyperProcessor Rakudo::Internals::HyperRaceSharedImpl
+    Rakudo::Internals::HyperRebatcher Rakudo::Internals::HyperToIterator
+    Rakudo::Internals::HyperWorkBatch Rakudo::Internals::HyperWorkStage
+    Rakudo::Internals::ImplementationDetail Rakudo::Internals::IterationSet
+    Rakudo::Internals::LoweredAwayLexical Rakudo::Internals::RaceToIterator
+    Rakudo::Internals::ReactAwaitHandle Rakudo::Internals::ReactAwaitable
+    Rakudo::Internals::ReactOneWheneverAwaitHandle
+    Rakudo::Internals::RegexBoolification6cMarker Rakudo::Internals::ShapedArrayCommon
+    Rakudo::Internals::SprintfHandler Rakudo::Internals::SupplySequencer
+    Rakudo::IterateMoreWithPhasers Rakudo::IterateMoreWithoutPhasers
+    Rakudo::IterateOneWithPhasers Rakudo::IterateOneWithoutPhasers
+    Rakudo::IterateTwoWithoutPhasers Rakudo::Iterator Rakudo::Iterator::Blobby
+    Rakudo::Iterator::Mappy Rakudo::Iterator::Mappy-kv-from-pairs
+    Rakudo::Iterator::ShapeBranch Rakudo::Iterator::ShapeLeaf Rakudo::Metaops
+    Rakudo::QuantHash Rakudo::QuantHash::Pairs Rakudo::QuantHash::Quanty-kv
+    Rakudo::SlippyIterator Rakudo::Sorting Rakudo::Supply Rakudo::Supply::BlockState
+    Rakudo::Supply::BlockTappable Rakudo::Supply::OneEmitTappable
+    Rakudo::Supply::OneWheneverState Rakudo::Supply::OneWheneverTappable Rakudo::Unicodey
+    X::Syntax::Heredoc X::Syntax::Regex::SolitaryModifier
+    X::Syntax::Regex::UnrecognizedBoundary X::Whatever
+";
+
+/// Whether `name` is a type of the setting that no registry or catalog has: a
+/// role mutsu checks by name, or one mutsu lacks.
+// Cost: O(k), k = the length of the lists; asked only of a name nothing declares.
+pub(super) fn is_setting_only_type(name: &str) -> bool {
+    crate::compile_shared::is_builtin_role_name(name)
+        || RAKUDO_ONLY_TYPES.contains(&name)
+        || RAKUDO_ONLY_PACKAGED_TYPES
+            .split_ascii_whitespace()
+            .any(|known| known == name)
+}
+
 /// `message` followed by rakudo's suggestions, `. Did you mean 'Num'?`.
 // Cost: O(s), s = the length of the suggestions.
-fn with_suggestions(message: String, suggestions: &[String]) -> String {
+pub(super) fn with_suggestions(message: String, suggestions: &[String]) -> String {
     match suggestions {
         [] => message,
         [one] => format!("{message}. Did you mean '{one}'?"),
@@ -153,6 +237,13 @@ impl crate::runtime::type_state::TypeState {
         attrs.insert("suggestions".to_string(), suggestion_list(&suggestions));
         attrs.insert("message".to_string(), Value::str(message));
         RuntimeError::typed(class, attrs)
+    }
+
+    /// rakudo's refusal of `does NAME` (and `hides NAME`) where no type has
+    /// the name.
+    // Cost: the cost of `suggest_type_names`.
+    pub(crate) fn unknown_role_error(&self, name: &str) -> RuntimeError {
+        self.invalid_typename("X::InvalidType", name, "", &[])
     }
 
     /// The compile-time error for what the type scan found, at its line.

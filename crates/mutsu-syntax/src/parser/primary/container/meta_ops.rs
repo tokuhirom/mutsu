@@ -2,7 +2,6 @@ use crate::ast::{Expr, Stmt};
 use crate::parser::expr::{contains_whatever, expression, expression_no_sequence};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
-use crate::parser::stmt::keyword;
 use crate::token_kind::TokenKind;
 
 /// Try to parse a sequence operator (...) inside a paren expression.
@@ -32,6 +31,7 @@ pub fn try_parse_sequence_in_paren<'a>(
         } else {
             expression_no_sequence(rest)?
         };
+        let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
         // There may be more comma items after the endpoint
         let (rest, _) = ws(rest)?;
         let mut extra_items = Vec::new();
@@ -51,6 +51,10 @@ pub fn try_parse_sequence_in_paren<'a>(
             r = r2;
         }
         let (r, _) = parse_char(r, ')')?;
+        if !waypoints.is_empty() {
+            let chain = waypoint_chain(seeds.to_vec(), endpoint, waypoints, extra_items);
+            return Ok((r, chain));
+        }
 
         let op = if is_excl {
             crate::token_kind::TokenKind::DotDotDotCaret
@@ -144,7 +148,35 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
     if starts_with_sequence_op(input) {
         return None;
     }
-    let (mut rest, first) = expression_no_sequence(input).ok()?;
+    let (rest, first) = expression_no_sequence(input).ok()?;
+    // `f(@a = 1, 2 ... 9)`: a list assignment takes the whole sequence.
+    if crate::parser::stmt::assign::list_assign_source(&first).is_some() {
+        return crate::parser::stmt::assign::with_assigned_sequence(rest, first);
+    }
+    let (built, chained) = sequence_from_first_seed(first, rest)?;
+    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
+    // parser's waypoint chain (#22962).
+    if chained {
+        return Some(
+            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
+                (
+                    rest,
+                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
+                )
+            }),
+        );
+    }
+    Some(built)
+}
+
+/// The sequence whose seed list opens with `first`, `rest` being the input
+/// after it, and whether another sequence operator follows a one-item seed
+/// list. `None` when the comma list holds no top-level sequence operator.
+// Cost: O(n), n = length of the comma list.
+pub(in crate::parser) fn sequence_from_first_seed(
+    first: Expr,
+    mut rest: &str,
+) -> Option<(PResult<'_, Expr>, bool)> {
     let mut seeds = vec![first];
     let op_input = loop {
         let (rws, _) = ws(rest).ok()?;
@@ -167,10 +199,15 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
             return None;
         }
         let (r2, item) = expression_no_sequence(after).ok()?;
+        // `f(0, @a = 1, 2 ... 9)`: the sequence belongs to that argument.
+        if crate::parser::stmt::assign::list_assign_source(&item).is_some() {
+            return None;
+        }
         seeds.push(item);
         rest = r2;
     };
-    let built = build_sequence_from_seeds(op_input, seeds.clone()).map(|(rest, sequence)| {
+    let single_seed = seeds.len() == 1;
+    let built = build_sequence_from_seeds(op_input, seeds).map(|(rest, sequence)| {
         // `f(1 ... 5,)`: a trailing comma ends the list.
         let after_comma = rest.trim_start().strip_prefix(',').map(str::trim_start);
         match after_comma {
@@ -178,22 +215,11 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
             _ => (rest, sequence),
         }
     });
-    // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
-    // parser's waypoint chain (#22962).
-    if seeds.len() == 1
-        && let Ok((rest, _)) = &built
-        && ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r))
-    {
-        return Some(
-            crate::parser::expr::precedence::sequence_only_expr(input).map(|(rest, chain)| {
-                (
-                    rest,
-                    crate::rakuast::list_infix::normalize_sequence_waypoints(chain),
-                )
-            }),
-        );
-    }
-    Some(built)
+    let chained = single_seed
+        && built
+            .as_ref()
+            .is_ok_and(|(rest, _)| ws(rest).is_ok_and(|(r, _)| starts_with_sequence_op(r)));
+    Some((built, chained))
 }
 
 /// Build a sequence `Expr` from already-parsed `seeds`, with `input` positioned at
@@ -226,6 +252,8 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
     } else {
         expression_no_sequence(rest)?
     };
+    let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
+    rest = after;
     // Extra endpoint items after the first (`a ... limit, extra1, extra2`) are
     // absorbed into the sequence, since the operator owns the whole comma level.
     // Parse each with the FULL expression parser (like `try_parse_sequence_in_paren`)
@@ -253,6 +281,12 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
         rest = r2;
+    }
+    if !waypoints.is_empty() {
+        return Ok((
+            rest,
+            waypoint_chain(seeds, endpoint, waypoints, extra_items),
+        ));
     }
     let op = if is_excl {
         TokenKind::DotDotDotCaret
@@ -294,6 +328,58 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         seq
     };
     Ok((rest, seq))
+}
+
+/// The operands of the `...` operators that follow a sequence's first end
+/// (`1, 2 ... 5 ... 9`), each up to its first comma. Only `...` chains with
+/// itself, so there are none after an operator that `excludes` an end.
+// Cost: O(n), n = length of the operands.
+fn sequence_waypoints(mut input: &str, excludes: bool) -> PResult<'_, Vec<Expr>> {
+    let mut waypoints = Vec::new();
+    while !excludes
+        && let (r, _) = ws(input)?
+        && let Some((false, false, after, _)) = sequence_prefix(r)
+    {
+        let (after, _) = ws(after)?;
+        let star_end = after.strip_prefix('*').filter(|r| {
+            r.trim_start().is_empty() || r.trim_start().starts_with([')', ',', ';', '}'])
+        });
+        let (r, operand) = match star_end {
+            Some(r) => (r, Expr::Whatever),
+            None => expression_no_sequence(after)?,
+        };
+        waypoints.push(operand);
+        input = r;
+    }
+    Ok((input, waypoints))
+}
+
+/// `seeds ... endpoint ... w1 ... w2, extra`: the list-associative call over
+/// the operand lists.
+// Cost: O(n), n = operands.
+fn waypoint_chain(
+    mut seeds: Vec<Expr>,
+    endpoint: Expr,
+    waypoints: Vec<Expr>,
+    extra_items: Vec<Expr>,
+) -> Expr {
+    let head = maybe_wrap_whatever(
+        seeds
+            .pop()
+            .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
+    );
+    let chain = std::iter::once(endpoint)
+        .chain(waypoints)
+        .fold(head, |left, right| Expr::Binary {
+            left: Box::new(left),
+            op: TokenKind::DotDotDot,
+            right: Box::new(maybe_wrap_whatever(right)),
+            form: Default::default(),
+        });
+    let seeds = seeds.into_iter().map(maybe_wrap_whatever).collect();
+    let mut items = vec![chain.clone()];
+    items.extend(extra_items.into_iter().map(maybe_wrap_whatever));
+    crate::rakuast::list_infix::sequence_chain_call(seeds, items).unwrap_or(chain)
 }
 
 /// The body of a bare `{ ... }` block literal, or `None` for anything else
@@ -339,20 +425,14 @@ pub fn try_inline_modifier(
     if !is_stmt_modifier_after_trailing_comma(input) {
         return None;
     }
-    // A bare `{ ... }` block under `for` / `while` / `until` is the statement
-    // the modifier repeats: `({ $_ + 1 } for 1,2,3)` is `(2 3 4)`, and the
-    // block runs on each pass of a `while`. Parenthesised content is parsed as
-    // an expression, so the block arrives as a closure term; hand it to the
-    // loop as the `Stmt::Block` statement position would have produced.
-    //
-    // Under `if` / `unless` / `given` / `with` / `without` / `when` rakudo
-    // leaves a block in expression position uncalled -- `({ 42 } if 1)` is the
-    // Block itself -- so it stays a term there.
+    // A bare `{ ... }` block is the statement the modifier runs, on each pass
+    // of a loop: `({ $_ + 1 } for 1,2,3)` is `(2 3 4)` and `({ 42 } if 1)` is
+    // 42. Parenthesised content is parsed as an expression, so the block
+    // arrives as a closure term; hand it over as the `Stmt::Block` statement
+    // position would have produced. (Rakudo before 2026.11 answered the Block
+    // itself under a modifier that is no loop.)
     let expr = statement();
-    let runs_block = keyword("for", input).is_some()
-        || keyword("while", input).is_some()
-        || keyword("until", input).is_some();
-    let stmt = match bare_block_body(&expr).filter(|_| runs_block) {
+    let stmt = match bare_block_body(&expr) {
         Some(body) => Stmt::Block(body),
         None => Stmt::Expr(expr),
     };

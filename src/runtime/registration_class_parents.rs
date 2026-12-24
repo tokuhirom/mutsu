@@ -238,10 +238,7 @@ impl Interpreter {
                 // Use X::InvalidType for `does`/`hides` parents,
                 // X::Inheritance::UnknownParent for `is` parents.
                 if does_parents.contains(parent) || hidden_parents.contains(parent) {
-                    return Err(RuntimeError::new(format!(
-                        "X::InvalidType: Invalid typename '{}'",
-                        resolved_parent_name
-                    )));
+                    return Err(self.types.unknown_role_error(&resolved_parent_name));
                 }
                 // A plain `is` parent may also name a core type mutsu models
                 // natively instead of registering a `ClassDef` for it
@@ -366,7 +363,7 @@ impl Interpreter {
             {
                 let msg = format!(
                     "{} is not composable, so {} cannot compose it",
-                    resolved_parent, name
+                    crate::value::user_facing_type_name(resolved_parent), name
                 );
                 let mut attrs = HashMap::new();
                 attrs.insert("target-name".to_string(), Value::str(name.to_string()));

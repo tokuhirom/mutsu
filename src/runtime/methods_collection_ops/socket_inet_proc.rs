@@ -1,6 +1,12 @@
 use super::*;
 use crate::value::ValueView;
 
+/// The line ends an `IO::Socket` takes when it is given none.
+// Cost: O(1).
+pub(crate) fn socket_line_separators() -> Vec<Vec<u8>> {
+    vec![b"\n".to_vec(), b"\r\n".to_vec()]
+}
+
 impl Interpreter {
     /// IO::Socket::INET.new — handles both :listen (server) and client modes.
     /// The real bind/connect writes only VM-owned `io_handles` state (via
@@ -17,6 +23,9 @@ impl Interpreter {
         let mut localport: u16 = 0;
         let mut listen = false;
         let mut family: Option<i64> = None;
+        let mut encoding = "utf8".to_string();
+        let mut nl_out = "\n".to_string();
+        let mut line_separators = socket_line_separators();
 
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
@@ -52,6 +61,11 @@ impl Interpreter {
                         localport = raw as u16;
                     }
                     "listen" => listen = value.truthy(),
+                    "encoding" => encoding = value.to_string_value(),
+                    "nl-out" => nl_out = value.to_string_value(),
+                    "nl-in" => {
+                        line_separators = crate::runtime::handle_io::parse_nl_in_value(value);
+                    }
                     "family" => {
                         family = Some(match value.view() {
                             ValueView::Int(i) => i,
@@ -119,9 +133,9 @@ impl Interpreter {
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: Some(path.clone()),
-                    line_separators: self.io.default_line_separators(),
+                    line_separators: line_separators.clone(),
                     line_chomp: true,
-                    encoding: "utf-8".to_string(),
+                    encoding: encoding.clone(),
                     file: None,
                     socket: None,
                     listener: Some(SocketListener::Unix(listener)),
@@ -129,7 +143,7 @@ impl Interpreter {
                     out_buffer_capacity: None,
                     out_buffer_pending: Vec::new(),
                     bin: false,
-                    nl_out: "\n".to_string(),
+                    nl_out: nl_out.clone(),
                     bytes_written: 0,
                     read_attempted: false,
                     stream_hit_eof: false,
@@ -138,6 +152,7 @@ impl Interpreter {
                     pending_words: std::collections::VecDeque::new(),
                     close_on_exhaust: false,
                     seq_reader: None,
+                    read_ahead: Vec::new(),
                 };
                 let id = self.io.insert_handle_state(state);
                 let mut attrs = HashMap::new();
@@ -165,9 +180,9 @@ impl Interpreter {
                 target: IoHandleTarget::Socket,
                 mode: IoHandleMode::ReadWrite,
                 path: None,
-                line_separators: self.io.default_line_separators(),
+                line_separators: line_separators.clone(),
                 line_chomp: true,
-                encoding: "utf-8".to_string(),
+                encoding: encoding.clone(),
                 file: None,
                 socket: None,
                 listener: Some(SocketListener::Tcp(listener)),
@@ -175,7 +190,7 @@ impl Interpreter {
                 out_buffer_capacity: None,
                 out_buffer_pending: Vec::new(),
                 bin: false,
-                nl_out: "\n".to_string(),
+                nl_out: nl_out.clone(),
                 bytes_written: 0,
                 read_attempted: false,
                 stream_hit_eof: false,
@@ -184,6 +199,7 @@ impl Interpreter {
                 pending_words: std::collections::VecDeque::new(),
                 close_on_exhaust: false,
                 seq_reader: None,
+                read_ahead: Vec::new(),
             };
             let id = self.io.insert_handle_state(state);
             let mut attrs = HashMap::new();
@@ -221,9 +237,9 @@ impl Interpreter {
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: None,
-                    line_separators: self.io.default_line_separators(),
+                    line_separators: line_separators.clone(),
                     line_chomp: true,
-                    encoding: "utf-8".to_string(),
+                    encoding: encoding.clone(),
                     file: None,
                     socket: Some(SocketStream::Unix(stream)),
                     listener: None,
@@ -231,7 +247,7 @@ impl Interpreter {
                     out_buffer_capacity: None,
                     out_buffer_pending: Vec::new(),
                     bin: false,
-                    nl_out: "\n".to_string(),
+                    nl_out: nl_out.clone(),
                     bytes_written: 0,
                     read_attempted: false,
                     stream_hit_eof: false,
@@ -240,6 +256,7 @@ impl Interpreter {
                     pending_words: std::collections::VecDeque::new(),
                     close_on_exhaust: false,
                     seq_reader: None,
+                    read_ahead: Vec::new(),
                 };
                 let id = self.io.insert_handle_state(state);
                 let mut attrs = HashMap::new();
@@ -254,7 +271,16 @@ impl Interpreter {
             if host.is_empty() {
                 host = "127.0.0.1".to_string();
             }
-            self.io.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
+            let socket = self
+                .io
+                .dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])?;
+            self.with_handle_mut(&socket, |state| {
+                state.encoding = encoding;
+                state.nl_out = nl_out;
+                state.line_separators = line_separators;
+                Ok(())
+            })?;
+            Ok(socket)
         }
     }
 

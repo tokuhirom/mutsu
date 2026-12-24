@@ -108,24 +108,6 @@ fn is_assigned_value(v: &Value) -> bool {
     }
 }
 
-/// Check that multi-dimensional indices are within bounds for a shaped array.
-pub(crate) fn check_shaped_bounds(shape: &[usize], indices: &[Value]) -> Result<(), RuntimeError> {
-    for (dim_idx, idx) in indices.iter().enumerate() {
-        let Some(i) = pos_index(idx) else {
-            continue;
-        };
-        if dim_idx < shape.len() && i >= shape[dim_idx] {
-            return Err(RuntimeError::new(format!(
-                "Index {} for dimension {} out of range 0..{}",
-                i,
-                dim_idx + 1,
-                shape[dim_idx]
-            )));
-        }
-    }
-    Ok(())
-}
-
 /// Create a X::NotEnoughDimensions error.
 pub(crate) fn make_not_enough_dimensions_error(
     operation: &str,

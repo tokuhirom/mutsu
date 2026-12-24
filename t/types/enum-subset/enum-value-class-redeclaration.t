@@ -9,8 +9,8 @@ throws-like 'enum Error ( Metadata => -20); class Metadata { }', X::Redeclaratio
     'class redeclaring an enum value is X::Redeclaration';
 throws-like 'enum E <Foo Bar>; class Foo { }', X::Redeclaration,
     'class redeclaring a word-list enum value';
-throws-like 'enum A (X => 1); enum B (X => 2)', X::Redeclaration,
-    'two enums sharing a value name';
+throws-like 'enum A (X => 1); enum B (X => 2); my $v = X; $v.Str', X::PoisonedAlias,
+    'two enums may share a value name, which cannot be used alone';
 
 # An unrelated class after an enum is fine.
 lives-ok { EVAL 'enum Color (Red => 1, Green => 2); class Shape { }' },

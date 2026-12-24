@@ -229,6 +229,9 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_string_method(&target, method) {
             return result;
         }
+        if let Some(err) = self.inherited_temporal_refusal(&target, method, args.len()) {
+            return Err(err);
+        }
         if let Some(result) = self.undefined_numeric_method(&target, method, &args) {
             return result;
         }
@@ -689,9 +692,20 @@ impl Interpreter {
         if let Some(result) = self.try_proto_method_body(&target, method, &args) {
             return result;
         }
+        // `Seq.rotate(0)` is the `Seq` itself, lazy or not, still unconsumed.
+        if crate::builtins::method_table::collection_rotate::is_seq_rotate_by_zero(
+            &target, method, &args,
+        ) {
+            return Ok(target);
+        }
         // Operations that need the full (finite) list cannot run on a lazy or
         // infinite source: throw X::Cannot::Lazy instead of hanging while
         // materializing it, matching raku.
+        if let Some(sorted) =
+            crate::builtins::method_table::sorted_range(method, &target, &args)
+        {
+            return Ok(sorted);
+        }
         if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method, &target) {
             return Err(err);
         }
@@ -1034,6 +1048,17 @@ impl Interpreter {
             return result;
             // If mixin dispatch didn't handle it, check for mixin __mutsu_attr__ and
             // delegate to inner value at the end (handled later in this function)
+        }
+        if !method.starts_with('^')
+            && let Some(plain) = crate::value::types::allomorph_under_mixin(&target)
+        {
+            // `Any`'s list methods read the value itself, their one element.
+            let plain = if crate::value::ANY_LIST_FOR_CLOSED_SHAPES.contains(&method) {
+                Value::array(vec![target.clone()])
+            } else {
+                plain
+            };
+            return self.call_method_with_values_unviewed(plain, method, args);
         }
 
         // Role type-object method punning; the names rakudo keeps on `Mu`

@@ -12,7 +12,7 @@ use super::*;
 impl Interpreter {
     /// Run the guarded body `[ip+1..body_end)`. On a `next` aimed at this loop
     /// run the NEXT queue `[body_end..exit_start)`; on any `next`/`last`/`redo`/
-    /// `return` or ordinary exception leaving the iteration run the UNDO+LEAVE
+    /// `return`/`fail` or ordinary exception leaving the iteration run the UNDO+LEAVE
     /// queue `[exit_start..end)`; then re-raise the signal for the loop runner
     /// (or the handler that catches the exception). An exception unwinds only
     /// once the CATCH handlers have declined to `.resume` it (#10580).
@@ -88,12 +88,18 @@ impl Interpreter {
             }
         };
         let queue_start =
-            if err.is_next() && crate::vm::vm_helpers_lazy::label_matches(&err.label, label) {
+            // A `when` that matched ends the iteration, not the loop.
+            if err.is_succeed()
+                || err.is_next()
+                    && crate::vm::vm_helpers_lazy::label_matches(&err.label, label)
+            {
                 body_end
             } else if err.is_next()
                 || err.is_last()
                 || err.is_redo()
                 || err.is_return()
+                || err.is_fail()
+                || err.is_succeed_call()
                 || (Self::is_inline_catchable(&err) && !self.control.is_halted())
             {
                 exit_start as usize

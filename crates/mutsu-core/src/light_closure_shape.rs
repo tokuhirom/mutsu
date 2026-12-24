@@ -249,6 +249,12 @@ impl LightClosureShape {
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
                     _ => return None,
                 },
+                // `f(|$a)`: the same question, for the elements it slips.
+                OpCode::SlipArgCells(slip) => match &slip.mark.callee {
+                    RwArgCallee::Code => {}
+                    RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    _ => return None,
+                },
                 OpCode::CallMethodMut {
                     name_idx,
                     arity: 0,
@@ -363,6 +369,7 @@ impl LightClosureShape {
                 // Value constructors over stack operands.
                 | OpCode::MakeRange
                 | OpCode::MakeSlip
+                | OpCode::MakeListSlip(0)
                 | OpCode::MakeArray(_)
                 | OpCode::MakeArrayOfRefs(_)
                 | OpCode::ContainerizePair

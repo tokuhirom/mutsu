@@ -1,3 +1,4 @@
+use super::ctor_phase_plan::PhaseResult;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -45,7 +46,7 @@ impl Interpreter {
     /// `IO::ArgFiles.new(@files)`: a cat handle over an explicit file list,
     /// `$*ARGFILES`'s class (#17754).
     // Cost: O(f), f = files named, plus the first file's open.
-    pub(crate) fn argfiles_new_late(&mut self, args: &[Value]) -> Value {
+    pub(crate) fn argfiles_new_late(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         self.build_io_cathandle(crate::sym!("IO::ArgFiles"), args)
     }
 
@@ -80,14 +81,19 @@ impl Interpreter {
         let type_name = match target.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => crate::value::type_name::value_type_name(target).to_string(),
+            _ => crate::value::quanthash_render::quanthash_type_name(target)
+                .unwrap_or_else(|| crate::value::type_name::value_type_name(target).into())
+                .to_string(),
+        };
+        let (base, type_args) = match Self::parse_parametric_type_name(&type_name) {
+            Some((base, args)) => (base, Some(args)),
+            None => (type_name.clone(), None),
         };
         // A user `is BagHash`/`is MixHash`/... subclass builds its base's
         // QuantHash from the pairs and carries it as its storage (#21579).
-        if !matches!(
-            type_name.as_str(),
-            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
-        ) && self.quanthash_base_kind(&type_name).is_some()
+        let builtin = crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(&base);
+        if !builtin
+            && self.quanthash_base_kind(&type_name).is_some()
             && let Some(built) = self.quanthash_subclass_new_from_pairs(&type_name, args.clone())
         {
             return built;
@@ -112,161 +118,27 @@ impl Interpreter {
         } else {
             args
         };
-        match type_name.as_str() {
-            "Mix" | "MixHash" => {
-                // Fold weights as exact `Value`s so repeated keys accumulate with
-                // exact rational arithmetic (`0.1 + 0.02` → `0.12`, not the lossy
-                // f64 `0.12000000000000001`); lower to f64 only at the boundary.
-                use crate::builtins::quanthash_coerce::mix_pair_weight_value;
-                let mut weights: ValueMap = ValueMap::default();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    let (key, weight) = match item.view() {
-                        ValueView::Pair(k, v) => (
-                            crate::runtime::utils::str_elem_key(k),
-                            mix_pair_weight_value(v)?,
-                        ),
-                        ValueView::ValuePair(k, v) => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(k);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, mix_pair_weight_value(v)?)
-                        }
-                        _ => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(item);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, Value::int(1))
-                        }
-                    };
-                    match weights.entry(key) {
-                        std::collections::hash_map::Entry::Occupied(mut e) => {
-                            let sum = crate::builtins::arith::arith_add(e.get().clone(), weight)?;
-                            *e.get_mut() = sum;
-                        }
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            e.insert(weight);
-                        }
-                    }
-                }
-                let weights: HashMap<String, f64> =
-                    weights.into_iter().map(|(k, v)| (k, v.to_f64())).collect();
-                Ok(if type_name == "MixHash" {
-                    Value::mix_hash_with_original_keys(weights, originals)
-                } else {
-                    Value::mix_with_original_keys(weights, originals)
-                })
-            }
-            "Bag" | "BagHash" => {
-                let mut counts: HashMap<String, i64> = HashMap::new();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    let (key, count) = match item.view() {
-                        ValueView::Pair(k, v) => {
-                            let c = match v.view() {
-                                ValueView::Int(i) => i,
-                                ValueView::Num(n) => n as i64,
-                                _ => 1,
-                            };
-                            (crate::runtime::utils::str_elem_key(k), c)
-                        }
-                        ValueView::ValuePair(k, v) => {
-                            let c = match v.view() {
-                                ValueView::Int(i) => i,
-                                ValueView::Num(n) => n as i64,
-                                _ => 1,
-                            };
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(k);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, c)
-                        }
-                        _ => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(item);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, 1)
-                        }
-                    };
-                    *counts.entry(key).or_insert(0) += count;
-                }
-                // Remove zero-count entries
-                counts.retain(|_, v| *v > 0);
-                Ok(if type_name == "BagHash" {
-                    Value::bag_hash_typed(counts, originals)
-                } else {
-                    Value::bag_typed(counts, originals)
-                })
-            }
-            "Set" | "SetHash" => {
-                let mut elems = std::collections::HashSet::new();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    match item.view() {
-                        ValueView::Pair(k, v) => {
-                            if v.truthy() {
-                                elems.insert(crate::runtime::utils::str_elem_key(k));
-                            }
-                        }
-                        ValueView::ValuePair(k, v) => {
-                            if v.truthy() {
-                                crate::runtime::utils::quanthash_insert_set(
-                                    &mut elems,
-                                    &mut originals,
-                                    k,
-                                );
-                            }
-                        }
-                        ValueView::Hash(h) => {
-                            for (k, v) in h.iter() {
-                                if v.truthy() {
-                                    if h.has_typed_keys() {
-                                        crate::runtime::utils::quanthash_insert_set(
-                                            &mut elems,
-                                            &mut originals,
-                                            &h.typed_key(k),
-                                        );
-                                    } else {
-                                        elems.insert(crate::runtime::utils::str_elem_key(k));
-                                    }
-                                }
-                            }
-                        }
-                        _ => {
-                            crate::runtime::utils::quanthash_insert_set(
-                                &mut elems,
-                                &mut originals,
-                                item,
-                            );
-                        }
-                    }
-                }
-                Ok(if type_name == "SetHash" {
-                    Value::set_hash_typed(elems, originals)
-                } else {
-                    Value::set_typed(elems, originals)
-                })
-            }
-            _ => match self.quanthash_subclass_new_from_pairs(&type_name, items) {
-                Some(result) => result,
-                None => Err(RuntimeError::new(format!(
-                    "new-from-pairs not supported on {}",
-                    type_name
-                ))),
-            },
+        if !builtin {
+            return self
+                .quanthash_subclass_new_from_pairs(&type_name, items)
+                .unwrap_or_else(|| {
+                    Err(RuntimeError::new(format!(
+                        "new-from-pairs not supported on {type_name}"
+                    )))
+                });
         }
+        self.warm_which_identity_all(&items);
+        // The weights are read as the `.Set` / `.Bag` / `.Mix` coercions read
+        // them; an Array hands over each of its elements whole.
+        let pairs = Value::array(self.pairs_with_element_type(&type_args, items)?);
+        use crate::builtins::quanthash_coerce::{to_bag, to_mix, to_set};
+        let coerced = match base.as_str() {
+            "Set" | "SetHash" => to_set(pairs, &base)?,
+            "Bag" | "BagHash" => to_bag(pairs, &base)?,
+            _ => to_mix(pairs, &base)?,
+        };
+        let built = crate::runtime::utils::with_set_mutability(coerced, base.ends_with("Hash"));
+        Ok(self.tag_quanthash_type(built, &type_name, &base, &type_args))
     }
 
     /// Compose the roles a mixin type object (`Base but R`, a `Mixin(Package,
@@ -619,7 +491,7 @@ impl Interpreter {
                 .then(|| self.types.attribute_build_override(cn_resolved, attr_name))
                 .flatten();
             let built_by_override = build_override.is_some();
-            let is_deferred = plan.has_build && (default.is_some() || built_by_override);
+            let is_deferred = plan.defers_initializers() && (default.is_some() || built_by_override);
             let val = if !is_deferred && let Some(build) = build_override.clone() {
                 // Rakudo calls the closure as `(object, type)`: the instance
                 // built so far and the attribute's type object.
@@ -1006,11 +878,12 @@ impl Interpreter {
                 attributes.insert("__mutsu_hash_storage", storage);
             }
         }
-        let positional_args: Vec<Value> = args
+        let mut positional_args: Vec<Value> = args
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
             .cloned()
             .collect();
+        self.int_payload_argument(&class_mro, &mut positional_args)?;
         super::seed_native_subclass_payloads(&mut attributes, &class_mro, &args, &positional_args);
         self.seed_iteration_buffer_storage(cn_resolved, &mut attributes, &class_mro);
         self.seed_concurrency_payload(&mut attributes, &class_mro, &args);
@@ -1078,13 +951,16 @@ impl Interpreter {
         // Run BUILD/TWEAK submethods in MRO order (base-first). The whole BUILD
         // walk (per-MRO-class registry probes + role-submethod ordering) is
         // skipped when the plan says no class or composed role declares one.
-        if plan.has_build {
+        if plan.defers_initializers() {
             crate::alloc_scope!("bless:build-phase");
             self.push_build_write_frame(&inv);
             self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
             let build_writes = self.types.pop_build_write_frame();
-            build_result?;
+            // `fail` inside an ancestor's TWEAK: the Failure is the result.
+            if let Err(failure) = build_result? {
+                return Ok(failure);
+            }
             // Now that BUILD has had its say, apply the initializers it left
             // untouched (raku's order; see runtime/attr_build_defaults.rs).
             if !deferred_defaults.is_empty() {
@@ -1273,26 +1149,18 @@ impl Interpreter {
 
     /// The BUILD phase of `bless`: invoke every BUILD submethod (own and
     /// role-composed) across the MRO in base-first order against `inv`'s shared
-    /// attribute cell (every step sees — and mutates — the same live object).
-    /// Extracted from `dispatch_bless` so the `plan.has_build` gate can skip it
-    /// wholesale. (Unlike `run_build_phase`, a `fail` inside BUILD propagates as
-    /// an error here — the historical `bless` behavior.)
+    /// attribute cell (every step sees and mutates the same live object), with
+    /// the early TWEAK steps in between (`ctor_early_tweaks`). Unlike
+    /// `run_build_phase`, a `fail` inside BUILD propagates as an error here; a
+    /// `fail` inside an early TWEAK is `Ok(Err(failure))`.
     fn run_bless_build_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
-    ) -> Result<(), RuntimeError> {
-        // Both fail modes Propagate -> the runner never returns `Ok(Err(..))`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::Propagate,
-        )
-        .map(|_| ())
+    ) -> PhaseResult {
+        let phase = super::ctor_phase_plan::ConstructionPhase::BlessBuild;
+        self.run_build_and_early_tweaks(class_name, inv, args, phase)
     }
 
     /// Run the TWEAK phase of construction: invoke every TWEAK submethod (own and
@@ -1305,22 +1173,22 @@ impl Interpreter {
     /// ordering/dispatch instead of duplicating it (Track A ③ ctor: a class whose
     /// only non-simple feature is TWEAK is native-default constructible, then
     /// runs TWEAK here).
-    #[allow(clippy::type_complexity)]
     pub(crate) fn run_tweak_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         tweak_args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         // `fail` inside TWEAK yields a Failure `.new` returns, not an error
         // (Raku: the Failure only throws when the object is used).
+        // The TWEAK steps that ran inside the BUILD phase are over.
+        let plan = self.native_ctor_plan(class_name);
         self.run_construction_phase_steps(
             class_name,
             inv,
             tweak_args,
-            "TWEAK",
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
+            super::ctor_phase_plan::ConstructionPhase::Tweak,
+            plan.early_tweaks.len()..plan.tweak_steps.len(),
         )
     }
 
@@ -1333,23 +1201,16 @@ impl Interpreter {
     /// success, `Ok(Err(failure))` when a BUILD failed (the caller returns that
     /// `Failure` value), or `Err(e)` for a real error. Extracted so the native
     /// default constructor can reuse it (Track A ③ ctor).
-    #[allow(clippy::type_complexity)]
     pub(crate) fn run_build_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         build_args: &[Value],
-    ) -> Result<Result<(), Value>, RuntimeError> {
+    ) -> PhaseResult {
         // Historical asymmetry preserved: a role-submethod `fail` propagates as
         // an error, a class-step `fail` becomes the returned `Failure`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            build_args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::BuildFailure,
-        )
+        let phase = super::ctor_phase_plan::ConstructionPhase::Build;
+        self.run_build_and_early_tweaks(class_name, inv, build_args, phase)
     }
 
 
@@ -1524,16 +1385,8 @@ impl Interpreter {
                 }
             }
         }
-        let secs = crate::value::current_time_secs_f64() + timezone as f64;
-        let total_i = secs.floor() as i64;
-        let frac = secs - total_i as f64;
-        let day_secs = total_i.rem_euclid(86400);
-        let epoch_days = (total_i - day_secs) / 86400;
-        let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-        let h = day_secs / 3600;
-        let mi = (day_secs % 3600) / 60;
-        let s = (day_secs % 60) as f64 + frac;
-        let dt = temporal::make_datetime(y, m, d, h, mi, s, timezone);
+        let now = Value::num(crate::value::current_time_secs_f64());
+        let dt = temporal::make_datetime(temporal::posix_to_datetime(now, timezone));
         let formatter_arg = formatter.clone();
         let dt = temporal::with_formatter(dt, formatter);
         if class_name.as_str() != "DateTime" {

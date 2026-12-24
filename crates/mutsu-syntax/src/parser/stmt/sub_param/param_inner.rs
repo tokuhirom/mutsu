@@ -1,4 +1,3 @@
-use crate::ast::LitView;
 use crate::ast::ParamDef;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
@@ -217,6 +216,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Capture-all: (|), (|$c), (|c), or capture sub-signature forms like | ($x)
     if let Some(stripped) = rest.strip_prefix('|') {
+        super::refuse_marked_sigil(rest)?;
         let (r, _) = ws(stripped)?;
         if r.starts_with('(') {
             let (r, _) = parse_char(r, '(')?;
@@ -660,7 +660,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             return Err(super::super::sub::invalid_param_smiley_error(smiley));
         }
         // Validate type smiley before proceeding
-        super::type_constraint::check_invalid_type_smiley(&Some(tc.clone()))?;
+        super::type_constraint::check_invalid_type_smiley(&tc, rest)?;
         let (r2, _) = ws(r)?;
         // `Int *@x`, `Int **@x`, `Int +@x` and their `%` forms.
         if let Some(kind) = super::helpers::array_or_hash_slurpy(r2) {
@@ -820,6 +820,19 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 p.slurpy = slurpy;
                 return Ok((r2, p));
             }
+            // `sub f(Inf)`, `sub f(K)` with `constant K = 5`: the constant's
+            // value is the literal.
+            if !named
+                && !slurpy
+                && let Some(value) = super::helpers::constant_literal(&tc)
+                && let Some(ty) = super::helpers::literal_param_type(&value)
+            {
+                let mut p = super::helpers::make_param(crate::ast::LITERAL_PARAM.to_string());
+                p.type_constraint = Some(ty.to_string());
+                p.literal_value = Some(value);
+                let rest = super::helpers::literal_param_tail(r2, &mut p)?;
+                return Ok((rest, p));
+            }
             // Bare identifier as type-only parameter (e.g., enum values in multi dispatch)
             // multi infix:<->(e1, e2) { ... }
             return super::helpers::type_only_param(r2, tc, named, slurpy);
@@ -922,20 +935,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         }
         let mut p = super::helpers::make_param(crate::ast::LITERAL_PARAM.to_string());
         // If no explicit type constraint, infer from the literal value type
-        p.type_constraint = type_constraint.or_else(|| {
-            Some(
-                match v.view() {
-                    LitView::Int(_) | LitView::BigInt(_) => "Int",
-                    LitView::Num(_) => "Num",
-                    LitView::Rat(..) | LitView::FatRat | LitView::BigRat => "Rat",
-                    LitView::Str(_) => "Str",
-                    LitView::Bool(_) => "Bool",
-                    LitView::Complex(..) => "Complex",
-                    _ => return None,
-                }
-                .to_string(),
-            )
-        });
+        p.type_constraint =
+            type_constraint.or_else(|| super::helpers::literal_param_type(&v).map(str::to_string));
         p.literal_value = Some(v);
         let rest = super::helpers::literal_param_tail(after_lit, &mut p)?;
         return Ok((rest, p));
@@ -943,22 +944,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Sigilless parameter: \name or anonymous \
     if let Some(r) = rest.strip_prefix('\\') {
-        // Perl 6 pre-GLR `\@args` / `\$x` is gone: rakudo reports
-        // "Obsolete use of | or \ with sigil on param @args".
-        if let Some(sigil) = r
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '$' | '@' | '%' | '&'))
-            && let Ok((_, pname)) = super::super::ident(&r[sigil.len_utf8()..])
-        {
-            return Err(PError::fatal_at(
-                format!(
-                    "Obsolete use of | or \\ with sigil on param {}{}",
-                    sigil, pname
-                ),
-                rest,
-            ));
-        }
+        super::refuse_marked_sigil(rest)?;
         let (r, name) = match super::super::ident(r) {
             Ok((r, name)) => (r, name),
             Err(_) => (r, String::new()),

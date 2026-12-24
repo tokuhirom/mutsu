@@ -1,3 +1,4 @@
+use super::methods_string_index::Search;
 use super::*;
 
 impl Interpreter {
@@ -11,11 +12,10 @@ impl Interpreter {
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         // A type-object needle binds no candidate.
-        if let Some(ValueView::Package(type_name)) = args.first().map(Value::view) {
-            return Err(RuntimeError::new(format!(
-                "Cannot resolve caller contains({}:U)",
-                type_name
-            )));
+        if matches!(args.first().map(Value::view), Some(ValueView::Package(_))) {
+            return Err(super::methods_signature_errors::builtin_method_no_match(
+                &target, "contains", args,
+            ));
         }
         let mut positional: Vec<Value> = Vec::new();
         let mut ignore_case = false;
@@ -35,36 +35,26 @@ impl Interpreter {
             .first()
             .cloned()
             .unwrap_or(Value::str(String::new()));
-        let start = if let Some(pos) = positional.get(1) {
-            match pos.view() {
-                ValueView::Int(i) => i,
-                ValueView::Num(f) => f as i64,
-                ValueView::Str(s) => s.parse::<i64>().unwrap_or(0),
-                ValueView::BigInt(b) => {
-                    if b.as_ref() > &num_bigint::BigInt::from(i64::MAX) {
-                        return Ok(RuntimeError::out_of_range_failure(
-                            "start",
-                            Value::bigint_arc(b.clone()),
-                            "0..Inf",
-                        ));
-                    }
-                    b.to_string().parse::<i64>().unwrap_or(0)
-                }
-                _ => 0,
-            }
-        } else {
-            0
-        };
         // `start` is a grapheme index, resolved through the cached index (#9140).
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
-        let len = idx.len() as i64;
-        if start < 0 || start > len {
-            return Ok(RuntimeError::out_of_range_failure(
-                "start",
-                Value::int(start),
-                &format!("0..{}", len),
-            ));
-        }
+        let start = match positional.get(1) {
+            None => 0,
+            // Only `substr` and its kin count from the end.
+            Some(pos) if matches!(pos.view(), ValueView::Sub(_)) => {
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    &target,
+                    "contains",
+                    &positional,
+                ));
+            }
+            Some(pos) => {
+                match self.bind_search_position(Search::Contains, pos, idx.len())? {
+                    Ok(start) if start > idx.len() => return Ok(Value::FALSE),
+                    Ok(start) => start,
+                    Err(failure) => return Ok(failure),
+                }
+            }
+        };
         // Cost (Regex needle): O(1) setup for a `Str` invocant matched recently
         // (its MatchTarget is cached per payload), O(n) the first time, n =
         // chars of the invocant; plus O(start) to map `$pos`, plus the search.
@@ -73,8 +63,8 @@ impl Interpreter {
         // It matches against the WHOLE subject from `$pos` (`:c($pos)`), not a
         // copied suffix, so a lookbehind or `<<` sees what precedes `$pos` and
         // `^` stays anchored at the start of the string.
-        if let ValueView::Regex(..) = needle.view() {
-            let from = idx.byte_at(&text, start as usize);
+        if let ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) = needle.view() {
+            let from = idx.byte_at(&text, start);
             let target = crate::runtime::MatchTarget::of_subject(&text);
             let min_pos = text[..from].chars().count();
             let found = self
@@ -85,7 +75,7 @@ impl Interpreter {
         Ok(crate::builtins::str_prim::contains(
             &text,
             &idx,
-            start as usize,
+            start,
             &needle,
             crate::builtins::str_prim::Fold::new(ignore_case, ignore_mark),
         ))

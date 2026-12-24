@@ -155,6 +155,7 @@ fn parse_anon_enum_body(input: &str) -> PResult<'_, Stmt> {
             roles: Vec::new(),
             complaint: None,
             language_version: super::super::simple::current_language_version(),
+            decl_id: crate::ast::next_class_decl_id(),
         },
     ))
 }
@@ -235,8 +236,11 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 variants.push((key.to_string(), Some(expr)));
                 r = after_parens;
             } else {
-                // :key with no value — treat as boolean true (no explicit value)
-                variants.push((key.to_string(), None));
+                // `:key` with no value is `key => True`.
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::TRUE)),
+                ));
                 r = after_key;
             }
         } else {
@@ -294,13 +298,7 @@ fn enum_variant_from_expr(expr: Expr) -> Option<(String, Option<Expr>)> {
         } => match *left {
             Expr::Literal(lit) if lit.as_str().is_some() => {
                 let name = lit.as_str().unwrap().to_string();
-                let value_expr = match *right {
-                    Expr::Literal(rl) if matches!(rl.view(), crate::ast::LitView::Bool(true)) => {
-                        None
-                    }
-                    other => Some(other),
-                };
-                Some((name, value_expr))
+                Some((name, Some(*right)))
             }
             _ => None,
         },
@@ -477,6 +475,7 @@ pub(super) fn parse_enum_decl_body_with_type(
                         roles,
                         complaint,
                         language_version: super::super::simple::current_language_version(),
+                        decl_id: crate::ast::next_class_decl_id(),
                     },
                 ));
             }
@@ -508,6 +507,7 @@ pub(super) fn parse_enum_decl_body_with_type(
             roles,
             complaint,
             language_version: super::super::simple::current_language_version(),
+            decl_id: crate::ast::next_class_decl_id(),
         },
     ))
 }

@@ -99,6 +99,15 @@ pub(crate) struct StagedAncestorDefaults {
     entries: Vec<(usize, DeferredAttrDefault)>,
 }
 
+/// Which classes' staged initializers are due.
+#[derive(Clone, Copy)]
+pub(crate) enum StagedUpTo {
+    /// Those of the classes before this one, base first.
+    Before(Symbol),
+    /// Those of this class too.
+    Through(Symbol),
+}
+
 impl DeferredAttrDefault {
     /// Defer `attr`'s own initializer, its slot seeded with `seed`.
     pub(crate) fn of(
@@ -201,14 +210,14 @@ impl Interpreter {
     }
 
 
-    /// Before the BUILD step of MRO class `owner`, apply the staged
-    /// initializers of every class before it (see
-    /// [`Self::stage_ancestor_attr_defaults`]).
+    /// Apply the staged initializers of the classes `up_to` covers (see
+    /// [`Self::stage_ancestor_attr_defaults`]): those before a class whose
+    /// BUILD step comes next, or also that class's own when its TWEAK does.
     pub(crate) fn apply_staged_ancestor_attr_defaults(
         &mut self,
         inv: &Value,
         cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        owner: Symbol,
+        up_to: StagedUpTo,
     ) -> Result<(), RuntimeError> {
         let addr = crate::gc::Gc::as_ptr(cell) as usize;
         let (class_key, class_name, due, written) = {
@@ -219,11 +228,16 @@ impl Interpreter {
             let Some(staged) = frame.staged.as_mut() else {
                 return Ok(());
             };
+            let (StagedUpTo::Before(owner) | StagedUpTo::Through(owner)) = up_to;
             let Some(rank) = staged.mro.iter().position(|c| *c == owner) else {
                 return Ok(());
             };
+            let end = match up_to {
+                StagedUpTo::Before(_) => rank,
+                StagedUpTo::Through(_) => rank + 1,
+            };
             let (due, rest): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut staged.entries).into_iter().partition(|(r, _)| *r < rank);
+                std::mem::take(&mut staged.entries).into_iter().partition(|(r, _)| *r < end);
             staged.entries = rest;
             if due.is_empty() {
                 return Ok(());
@@ -585,6 +599,48 @@ impl Interpreter {
         }
     }
 
+    /// What `::?CLASS` names in the default of an attribute that `declarer`
+    /// wrote, while `built` is constructed: the declaring class itself, or for
+    /// a role the class that composed it (`has $.Version = ::?CLASS.^ver`),
+    /// not the subclass being built.
+    // Cost: O(1) when `built` declares it, else O(m), m = its MRO length.
+    fn attr_default_own_class(&self, built: Symbol, declarer: &str) -> Symbol {
+        if built.as_str() == declarer {
+            return built;
+        }
+        let registry = self.types.registry();
+        let Some(class) = registry.classes.get(built.as_str()) else {
+            return built;
+        };
+        if !registry.roles.contains_key(declarer) {
+            let declarer = Symbol::intern(declarer);
+            return if class.mro.contains(&declarer) {
+                declarer
+            } else {
+                built
+            };
+        }
+        // The MRO lists a composed role beside its class.
+        let composes = |class: &Symbol| {
+            !registry.roles.contains_key(class.as_str())
+                && registry
+                    .class_composed_roles
+                    .get(class.as_str())
+                    .is_some_and(|roles| {
+                        roles
+                            .iter()
+                            .any(|role| role.split('[').next() == Some(declarer))
+                    })
+        };
+        class
+            .mro
+            .iter()
+            .rev()
+            .copied()
+            .find(composes)
+            .unwrap_or(built)
+    }
+
     /// Evaluate one `has $.x = <expr>` initializer with `self_val` bound as
     /// `self` and every already-initialized attribute reachable as `$!a` / `$.a`
     /// (so `has $.c = $!a + $!b` and `has $.total = self.a + self.b` work), in
@@ -688,13 +744,13 @@ impl Interpreter {
             decl_file,
         );
         // The default sees the object under construction as `self` (and, as a
-        // method body's chunk carries it, `__ANON_STATE#`), and the class
-        // being built as `::?CLASS` (`has $.Version = ::?CLASS.^ver` composed
-        // from a role).
+        // method body's chunk carries it, `__ANON_STATE#`), and the class the
+        // declaration belongs to as `::?CLASS`.
+        let own_class = self.attr_default_own_class(class_name, decl_package);
         self.routine_stack
             .attach_fixtures_to_top(crate::value::frame_fixtures::FrameFixtures {
                 invocant: Some(self_val.clone()),
-                class: Some(Value::package(Symbol::intern(&class_name.to_string()))),
+                class: Some(Value::package(own_class)),
                 role: None,
             });
         let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);
@@ -869,7 +925,7 @@ fn captured_lexical_cells(
         .code
         .free_var_syms
         .iter()
-        .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+        .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
         .filter_map(|sym| {
             captured
                 .get(sym)
@@ -923,7 +979,7 @@ impl Interpreter {
         };
         let mut cells = crate::env_tier::SymMap::default();
         for sym in chunk.code.free_var_syms.iter() {
-            if !sym.with_str(crate::env::is_plain_user_lexical) {
+            if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
             if let Some(value) = self.env.get_sym(*sym)

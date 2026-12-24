@@ -201,6 +201,9 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = unopened_setting(target_val, "nl-in", args.first()) {
+            return Ok(result.unwrap_or_else(default_nl_in));
+        }
         if let Some(arg) = args.first() {
             let _ = self.with_handle_mut_opt(target_val, |state| {
                 match arg.view() {
@@ -220,8 +223,11 @@ impl Interpreter {
             })?;
             return Ok(arg.clone());
         }
+        let default = self.io.default_line_separators();
         let got = self.with_handle_mut_opt(target_val, |state| {
-            if state.line_separators.len() == 1 {
+            if state.line_separators == default && default.len() == 2 {
+                Ok(default_nl_in())
+            } else if state.line_separators.len() == 1 {
                 Ok(Value::str(
                     String::from_utf8_lossy(&state.line_separators[0]).to_string(),
                 ))
@@ -261,12 +267,8 @@ impl Interpreter {
         // As `nl-out`: a subclass with no handle of its own (`class
         // Text::IO::String is IO::Handle`) answers its `chomp` attribute, or
         // the default, `True`.
-        if args.is_empty() && crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
-            let attr = match target_val.view() {
-                ValueView::Instance { attributes, .. } => attributes.as_map().get(crate::sym!("chomp")).cloned(),
-                _ => None,
-            };
-            return Ok(attr.unwrap_or(Value::TRUE));
+        if let Some(result) = unopened_setting(target_val, "chomp", args.first()) {
+            return Ok(result.unwrap_or(Value::TRUE));
         }
         let set = args.first().map(|a| a.truthy());
         let chomp =
@@ -417,6 +419,12 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.set_pipe_encoding(target_val, args) {
+            return result;
+        }
+        if crate::runtime::handle_io::handle_id_from_value(target_val).is_none() {
+            return Ok(self.unopened_handle_encoding(target_val, args.first()));
+        }
         if let Some(arg) = args.first() {
             // Nil means switch to binary mode (no encoding)
             if arg.is_nil() {
@@ -428,6 +436,7 @@ impl Interpreter {
                 self.set_handle_encoding(target_val, Some("bin".to_string()))?;
                 return Ok(Value::NIL);
             }
+            self.require_encoding(&encoding)?;
             self.set_handle_encoding(target_val, Some(encoding.clone()))?;
             return Ok(Value::str(encoding));
         }
@@ -436,6 +445,40 @@ impl Interpreter {
             return Ok(Value::NIL);
         }
         Ok(Value::str(current))
+    }
+
+    /// `.encoding` of a handle that is not open yet: what `.open` will use.
+    // Cost: O(e), e = registered encodings.
+    fn unopened_handle_encoding(&self, target: &Value, set: Option<&Value>) -> Value {
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return Value::NIL;
+        };
+        match set {
+            Some(enc) if enc.is_nil() || enc.to_string_value() == "bin" => {
+                attributes.insert("bin".to_string(), Value::TRUE);
+                Value::NIL
+            }
+            Some(enc) => {
+                let enc = enc.to_string_value();
+                let name = match self.io.find_encoding(&enc) {
+                    Some(entry) => entry.name.clone(),
+                    None => enc,
+                };
+                attributes.insert("bin".to_string(), Value::FALSE);
+                attributes.insert("encoding".to_string(), Value::str(name.clone()));
+                Value::str(name)
+            }
+            None => {
+                let map = attributes.as_map();
+                if map.get("bin").is_some_and(|v| v.truthy()) {
+                    return Value::NIL;
+                }
+                map.get("encoding")
+                    .filter(|v| !v.is_nil())
+                    .cloned()
+                    .unwrap_or_else(|| Value::str_from("utf8"))
+            }
+        }
     }
 
     // Cost: TODO
@@ -462,4 +505,30 @@ impl Interpreter {
         Ok(Value::int(fd))
     }
 
+}
+
+/// The setting `name` of a handle that owns no OS handle (`IO::Handle.new`, a
+/// subclass): its attribute, stored first when a value is `set`. `None` for an
+/// open handle, whose settings live in the handle table; `Some(None)` when
+/// nothing was set.
+// Cost: O(1).
+fn unopened_setting(target: &Value, name: &str, set: Option<&Value>) -> Option<Option<Value>> {
+    if crate::runtime::handle_io::handle_id_from_value(target).is_some() {
+        return None;
+    }
+    let ValueView::Instance { attributes, .. } = target.view() else {
+        return None;
+    };
+    if let Some(value) = set {
+        attributes.insert(name.to_string(), value.clone());
+        return Some(Some(value.clone()));
+    }
+    let value = attributes.as_map().get(name).cloned();
+    Some(value)
+}
+
+/// The line separators of a handle that names none, in rakudo's order.
+// Cost: O(1).
+fn default_nl_in() -> Value {
+    Value::array(vec![Value::str_from("\n"), Value::str_from("\r\n")])
 }

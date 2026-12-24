@@ -12,6 +12,9 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
     // Eager list operations (combinations/permutations/...) cannot run on a
     // lazy/infinite source: throw X::Cannot::Lazy instead of hanging while
     // generating an unbounded result. Shared with the method-dispatch paths.
+    if let Some(sorted) = crate::builtins::method_table::sorted_range(name, arg, &[]) {
+        return Some(Ok(sorted));
+    }
     if let Some(err) = crate::builtins::method_table::lazy_refusal_error(name, arg) {
         return Some(Err(err));
     }
@@ -234,10 +237,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         "tc" => Some(Ok(Value::str(crate::builtins::unicode::titlecase_string(
             &arg.to_string_value(),
         )))),
-        "tclc" => Some(Ok(Value::str(crate::value::tclc_str(
+        "tclc" => Some(Ok(Value::str(crate::builtins::unicode::tclc_str(
             &arg.to_string_value(),
         )))),
-        "wordcase" => Some(Ok(Value::str(crate::value::wordcase_str(
+        "wordcase" => Some(Ok(Value::str(crate::builtins::unicode::wordcase_str(
             &arg.to_string_value(),
         )))),
         // Cost: O(1) when nothing is chomped (see chomp_value); O(n) otherwise, n =
@@ -252,9 +255,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     type_name,
                 ))));
             }
-            let mut s = arg.to_string_value();
-            s.pop();
-            Some(Ok(Value::str(s)))
+            Some(crate::builtins::method_table::scalars::str::chop(arg, &[]))
         }
         "trim" => Some(Ok(Value::str(arg.to_string_value().trim().to_string()))),
         "trim-leading" => Some(Ok(Value::str(
@@ -360,9 +361,14 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         }
         // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d =
         // numerator and denominator limb count.
-        "sqrt" => Some(Ok(
-            crate::builtins::arith::sqrt_numeric(arg).unwrap_or_else(|| Value::num(f64::NAN))
-        )),
+        "sqrt" => {
+            if matches!(arg.view(), ValueView::Instance { .. }) {
+                return None;
+            }
+            Some(Ok(
+                crate::builtins::arith::sqrt_numeric(arg).unwrap_or_else(|| Value::num(f64::NAN))
+            ))
+        }
         "floor" => {
             if matches!(arg.view(), ValueView::Instance { .. }) {
                 return None;
@@ -474,7 +480,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(x.ln())))
+                Some(Ok(crate::builtins::math_prim::log(x)))
             }
         },
         "log2" => match arg.view() {
@@ -487,7 +493,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(crate::builtins::math_prim::log2(x))))
+                Some(Ok(crate::builtins::math_prim::log2(x)))
             }
         },
         "log10" => match arg.view() {
@@ -500,7 +506,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(crate::builtins::math_prim::log10(x))))
+                Some(Ok(crate::builtins::math_prim::log10(x)))
             }
         },
         "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sec" | "cosec" | "cotan" | "asec"
@@ -558,7 +564,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         (x + (x * x - 1.0).sqrt()).ln()
                     }
                 }
-                "atanh" => crate::builtins::math_prim::atanh(x),
+                "atanh" => return Some(Ok(crate::builtins::math_prim::atanh(x))),
                 "asech" | "acosech" | "acotanh" => {
                     return Some(Ok(
                         crate::builtins::math_prim::inverse_hyperbolic_reciprocal(name, x),
@@ -756,7 +762,13 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
                     Value::seq(sorted)
                 }
-                _ => Value::NIL,
+                ValueView::Hash(_) if !arg.hash_is_itemized() => {
+                    let mut sorted = crate::runtime::utils::value_to_list(arg);
+                    sorted.sort_by(|a, b| crate::runtime::compare_values(a, b).cmp(&0));
+                    Value::seq(sorted)
+                }
+                // Anything else is the interpreter's: a list of itself.
+                _ => return None,
             }))
         }
         "rotate" => {

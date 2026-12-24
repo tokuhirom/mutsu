@@ -588,6 +588,13 @@ impl RegexParser<'_> {
                         let rest = std::mem::take(&mut negative_items);
                         united = Some(match united.take() {
                             Some(prefix) => Self::union_alternation(prefix, added, rest),
+                            None if !lead_negative_items.is_empty() => {
+                                Self::union_with_negated_lead(
+                                    std::mem::take(&mut lead_negative_items),
+                                    added,
+                                    rest,
+                                )
+                            }
                             None => Self::union_alternation(
                                 RegexAtom::CharClass(CharClass {
                                     items: added,
@@ -600,7 +607,7 @@ impl RegexParser<'_> {
                         positive_items.extend(class.items);
                     } else if effective_adding {
                         positive_items.extend(class.items);
-                    } else if lead_negative && positive_items.is_empty() {
+                    } else if lead_negative && positive_items.is_empty() && united.is_none() {
                         lead_negative_items.extend(class.items);
                     } else {
                         negative_items.extend(class.items);
@@ -764,7 +771,7 @@ impl RegexParser<'_> {
 
     /// One `\c[...]` entry inside a character class: a decimal codepoint
     /// (`\c[93]`), a radix-prefixed one (`\c[0x5D]`) or a character name.
-    fn class_c_name_char(name: &str) -> Option<char> {
+    pub(super) fn class_c_name_char(name: &str) -> Option<char> {
         if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
             return name.parse::<u32>().ok().and_then(char::from_u32);
         }
@@ -1088,7 +1095,7 @@ impl RegexParser<'_> {
         // later subtraction would then filter.
         let mut united: Option<RegexAtom> = None;
         while !remaining.is_empty() {
-            if lead_negative && positive_items.is_empty() {
+            if lead_negative && positive_items.is_empty() && united.is_none() {
                 lead_negative_items.append(&mut negative_items);
             }
             let adding;
@@ -1105,7 +1112,6 @@ impl RegexParser<'_> {
                 break;
             }
             if adding
-                && !lead_negative
                 && !negative_items.is_empty()
                 && (!positive_items.is_empty() || united.is_some())
                 && subrule_branches.is_empty()
@@ -1116,6 +1122,11 @@ impl RegexParser<'_> {
                 let rest = std::mem::take(&mut negative_items);
                 united = Some(match united.take() {
                     Some(prefix) => Self::union_alternation(prefix, added, rest),
+                    None if !lead_negative_items.is_empty() => Self::union_with_negated_lead(
+                        std::mem::take(&mut lead_negative_items),
+                        added,
+                        rest,
+                    ),
                     None => Self::union_alternation(
                         RegexAtom::CompositeClass {
                             positive: added,
@@ -1162,7 +1173,10 @@ impl RegexParser<'_> {
                     }
                 } else {
                     // Check if this is a known built-in character class name
-                    let is_known_builtin = Self::is_builtin_char_class_name(class_name);
+                    // `<+ws>` calls the rule, which is no single character.
+                    let is_whole_rule = matches!(class_name, "ws" | "ident" | "wb" | "ww");
+                    let is_known_builtin =
+                        is_whole_rule || Self::is_builtin_char_class_name(class_name);
                     // Check if the name resolves as a grammar token in the current package
                     let is_grammar_token =
                         !is_known_builtin && self.grammar_defines_token_or_proto(class_name);
@@ -1212,7 +1226,7 @@ impl RegexParser<'_> {
                             inline_branches.extend(patterns);
                         }
                         _ => {
-                            if adding && is_grammar_token {
+                            if adding && (is_grammar_token || is_whole_rule) {
                                 subrule_branches.push(class_name.to_string());
                             } else {
                                 let item = ClassItem::NamedBuiltin(class_name.to_string());
@@ -1230,7 +1244,7 @@ impl RegexParser<'_> {
                 }
             }
         }
-        if lead_negative && positive_items.is_empty() {
+        if lead_negative && positive_items.is_empty() && united.is_none() {
             lead_negative_items.append(&mut negative_items);
         }
         if let Some(prefix) = united {

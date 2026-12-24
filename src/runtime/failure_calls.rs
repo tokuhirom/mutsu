@@ -13,6 +13,7 @@ use super::*;
 /// methods, which are rows of their own (`exception_control.rs`).
 const ANSWERED_UNHANDLED: &[&str] = &[
     "defined",
+    "item",
     "so",
     "not",
     "WHICH",

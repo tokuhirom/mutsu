@@ -48,7 +48,7 @@ fn int_value(n: NumBigInt) -> Value {
 }
 
 /// MoarVM's "This type cannot unbox to a native `kind`" error.
-fn cannot_unbox(kind: &str, v: &Value) -> RuntimeError {
+pub(crate) fn cannot_unbox(kind: &str, v: &Value) -> RuntimeError {
     RuntimeError::new(format!(
         "This type cannot unbox to a native {kind}: P6opaque, {}",
         crate::value::type_name::unbox_debug_name(v)
@@ -105,6 +105,7 @@ fn is_invokable(v: &Value) -> bool {
                 | "Block"
                 | "Routine"
                 | "Sub"
+                | "Operator"
                 | "Method"
                 | "Submethod"
                 | "Macro"

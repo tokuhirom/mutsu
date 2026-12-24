@@ -367,7 +367,7 @@ impl Interpreter {
             .map_or_else(|| name.clone(), str::to_string);
         let store_sym = crate::symbol::Symbol::intern(&store_name);
         self.check_bareword_store(&store_name, store_sym, &name, false)?;
-        self.check_readonly_for_modify(&name)?;
+        self.check_whole_store_readonly(&name, code.const_sym(name_idx))?;
         let rhs = if dot_twigil_rmw {
             None
         } else {
@@ -393,6 +393,18 @@ impl Interpreter {
         {
             self.reify_map_grep_seq(&top)?;
             self.reify_gather_seq(&top)?;
+        }
+        // A name bound to a List, a Range or a Blob is stored into, as
+        // `SetGlobal` decides (`vm_bound_list_store`).
+        if let Some(holder) = self.bound_positional_store_holder(&name, code.const_sym(name_idx)) {
+            let raw_val = self.stack.pop().unwrap_or(Value::NIL);
+            let val = match raw_val.view() {
+                ValueView::VarRef { value, .. } => value.clone(),
+                _ => raw_val,
+            };
+            self.store_into_bound_positional(&holder, &val)?;
+            self.stack.push(holder);
+            return Ok(());
         }
         // ADR-0042 slice 1: read the target hash's own embedded metadata via
         // `element_constraint_for` instead of the scope-blind name-keyed map.
@@ -584,6 +596,9 @@ impl Interpreter {
             let current_shape = current_val
                 .as_ref()
                 .and_then(|v| v.with_deref(crate::runtime::utils::shaped_array_shape));
+            if let Some(copied) = self.assign_from_shaped(current_val.as_ref(), &assigned)? {
+                assigned = copied;
+            }
             // Only preserve the old shape if the new value is NOT already shaped
             let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
                 .is_some()
@@ -714,10 +729,23 @@ impl Interpreter {
         // A Proxy's STORE gets an assigned `Nil` as written (see the Proxy arm
         // below); the Nil resets that follow are for containers.
         let assigned_nil = val.is_nil();
+        // A routine's store to its package block's own `my` is checked against
+        // that variable's cell: `env` may hold the type of a caller's same-named
+        // parameter (#23543).
+        let declared_constraint = if name.starts_with(['@', '%']) {
+            None
+        } else if bind_source.is_none()
+            && !self.vardecl_context().get()
+            && self.package_scope_lexical_in(code, &name).is_some()
+        {
+            self.by_name_store_scalar_constraint(&name, code.const_sym(name_idx), true)
+                .0
+        } else {
+            loan_env!(self, var_type_constraint(&name))
+        };
         let mut val = if !name.starts_with('@')
             && !name.starts_with('%')
-            && let Some(constraint) =
-                loan_env!(self, var_type_constraint(&name)).or(attr_constraint)
+            && let Some(constraint) = declared_constraint.or(attr_constraint)
         {
             let checked = if val.is_nil() {
                 if constraint == "Mu" {
@@ -1134,7 +1162,7 @@ impl Interpreter {
         if self.for_topic_slot_is_readonly_value(code, slot) {
             return;
         }
-        // Likewise a multi-parameter `for` loop's readonly parameter, bound
+        // Likewise a `for` loop's readonly parameter, bound
         // to its hidden slot: the value is what a callee or a Pair receives.
         // Capturing a cell for it would put the hidden name in the env while
         // the loop body keeps reading the slot (ADR-0097 §15).
@@ -1465,8 +1493,8 @@ impl Interpreter {
 /// `named_arg`: the VarRef is the value of a named argument, which the
 /// next op (`MakeNamedArg`) captures as the variable's cell, so the
 /// declared type no binder will read is left unresolved.
-/// Whether `slot` is a readonly multi-parameter `for` loop parameter's
-/// hidden slot (`__mutsu_for_mparam_N`) holding a plain value.
+/// Whether `slot` is a readonly `for` loop parameter's hidden slot holding a
+/// plain value.
 // Cost: O(1).
 fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value]) -> bool {
     code.binding_descs
@@ -1475,7 +1503,7 @@ fn readonly_for_param_slot_value(code: &CompiledCode, slot: u32, locals: &[Value
         && code
             .locals
             .get(slot as usize)
-            .is_some_and(|n| n.starts_with("__mutsu_for_mparam_"))
+            .is_some_and(|n| crate::binding_desc::is_hidden_for_param(n))
         && locals
             .get(slot as usize)
             .is_some_and(|v| !v.is_container_ref() && !v.is_proxy_value() && !v.is_varref())

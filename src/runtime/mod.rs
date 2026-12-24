@@ -99,6 +99,7 @@ pub(crate) mod minted_meta_objects;
 mod parse_composed_adoption;
 mod tolerance;
 mod unmerged_package_vars;
+mod unpack_check;
 /// A per-package table of per-name entries: `package -> name -> V`, carrying
 /// the name filter that lets a failed package-chain walk cost one hash probe
 /// instead of one per tier per candidate. See the module.
@@ -271,8 +272,12 @@ pub(crate) fn seed_native_subclass_payloads(
         .any(|name| *name == crate::symbol::wk::int_type())
         && !attrs.contains_key(INT_PAYLOAD)
     {
-        let payload = positional_args.first().map_or(0, crate::runtime::to_int);
-        attrs.insert(INT_PAYLOAD, Value::int(payload));
+        // The constructors made the argument an Int (`int_payload_argument`).
+        let payload = match positional_args.first() {
+            Some(int) if matches!(int.view(), ValueView::BigInt(_)) => int.clone(),
+            first => Value::int(first.map_or(0, crate::runtime::to_int)),
+        };
+        attrs.insert(INT_PAYLOAD, payload);
     } else if class_mro
         .iter()
         .any(|name| *name == crate::symbol::wk::num_type())
@@ -1236,6 +1241,9 @@ pub(crate) struct NativeCtorPlan {
     /// `has_tweak` is false.
     pub(crate) build_steps: Arc<Vec<ConstructionPhaseStep>>,
     pub(crate) tweak_steps: Arc<Vec<ConstructionPhaseStep>>,
+    /// The leading `tweak_steps` that run inside the BUILD phase
+    /// (`runtime/ctor_early_tweaks.rs`); usually none.
+    pub(crate) early_tweaks: Vec<ctor_early_tweaks::EarlyTweak>,
     /// Attribute-name skeleton (declared attr names -> Nil) usable as the
     /// phase-dispatch probe map when the live cell carries no sigilless-alias
     /// metadata: every consumer on that path reads only the key set (see
@@ -1527,6 +1535,9 @@ pub(crate) struct IoHandleState {
     /// `IO::Path.lines` / `.words` open); `file` is `None` then. File reads go
     /// through it instead of one syscall per byte (see `handle_seq_reader`).
     seq_reader: Option<handle_seq_reader::SeqFileReader>,
+    /// Bytes read from a socket that no call has handed out yet: the rest of a
+    /// chunk after the characters or the line that was asked for.
+    read_ahead: Vec<u8>,
 }
 
 /// Entry in the callframe stack, tracking state for each call frame.
@@ -2425,6 +2436,10 @@ pub(crate) struct EncodingEntry {
     pub alternative_names: Vec<String>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
+    /// The one object `Encoding::Registry.find` answers for a built-in
+    /// encoding, whichever of its names was asked for. Every copy of the
+    /// table shares it.
+    pub object: std::sync::Arc<std::sync::OnceLock<Value>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

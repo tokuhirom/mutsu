@@ -112,13 +112,10 @@ impl Interpreter {
         if limit.is_some() {
             // Bounded: read eagerly, return Seq
             let mut lines = Vec::new();
-            while let Some(line) = self.read_line_from_handle_value(target_val)? {
+            while limit.is_none_or(|n| lines.len() < n)
+                && let Some(line) = self.read_line_from_handle_value(target_val)?
+            {
                 lines.push(Value::str(line));
-                if let Some(n) = limit
-                    && lines.len() >= n
-                {
-                    break;
-                }
             }
             if close_after {
                 self.close_handle_value(target_val)?;
@@ -178,13 +175,10 @@ impl Interpreter {
             return Ok(Value::lazy_io_lines(target_val.clone(), false, true));
         }
         let mut words = Vec::new();
-        'outer: while let Some(word) = self.read_word_from_handle_value(target_val)? {
+        while limit.is_none_or(|n| words.len() < n)
+            && let Some(word) = self.read_word_from_handle_value(target_val)?
+        {
             words.push(Value::str(word));
-            if let Some(n) = limit
-                && words.len() >= n
-            {
-                break 'outer;
-            }
         }
         if close_after {
             self.close_handle_value(target_val)?;
@@ -277,26 +271,28 @@ impl Interpreter {
             }
             all_bytes.extend(chunk);
         }
+        if crate::runtime::call_helpers::named_bool(args, "close") {
+            self.close_handle_value(target_val)?;
+        }
         if is_bin {
             return Ok(Self::make_buf(all_bytes));
         }
-        // Decode using the handle's encoding if it's not UTF-8
-        let needs_decode = !handle_encoding.is_empty()
-            && handle_encoding != "utf-8"
-            && handle_encoding != "utf8"
-            && handle_encoding != "bin";
-        // Every text-mode decode normalizes CRLF to LF, whatever the
-        // encoding (`translate_nl_in`).
-        let text = if needs_decode {
-            self.decode_with_encoding(&all_bytes, &handle_encoding)?
-        } else {
+        self.decode_handle_text(&all_bytes, &handle_encoding).map(Value::str)
+    }
+
+    /// `bytes` read off a text handle, in its encoding. Every text-mode decode
+    /// normalizes CRLF to LF, whatever the encoding (`translate_nl_in`).
+    // Cost: O(n), n = bytes.
+    fn decode_handle_text(&self, bytes: &[u8], encoding: &str) -> Result<String, RuntimeError> {
+        let text = if matches!(encoding, "" | "utf-8" | "utf8" | "bin") {
             // The one text decoder, matching `IO::Path.slurp` and Rakudo: NFC
             // normalized, and a malformed byte throws rather than silently
-            // becoming U+FFFD. Non-utf8 encodings (incl. the lenient
-            // `utf8-c8`) took the `decode_with_encoding` branch above.
-            crate::builtins::decode_utf8_handle_text(&all_bytes)?
+            // becoming U+FFFD.
+            crate::builtins::decode_utf8_handle_text(bytes)?
+        } else {
+            self.decode_with_encoding(bytes, encoding)?
         };
-        Ok(Value::str(crate::runtime::utils::translate_nl_in(text)))
+        Ok(crate::runtime::utils::translate_nl_in(text))
     }
 
     // Cost: TODO
@@ -305,6 +301,9 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.pipe_text_method(target_val, "split", args) {
+            return result;
+        }
         // Slurp the handle, optionally close it, then delegate to the
         // generic Str.split implementation.
         let close = args.iter().any(
@@ -324,9 +323,8 @@ impl Interpreter {
             }
             all_bytes.extend(chunk);
         }
-        let text = crate::runtime::utils::translate_nl_in(
-            crate::builtins::decode_utf8_handle_text(&all_bytes)?,
-        );
+        let encoding = self.with_handle_mut(target_val, |state| Ok(state.encoding.clone()))?;
+        let text = self.decode_handle_text(&all_bytes, &encoding)?;
         if close {
             let _ = self.close_handle_value(target_val)?;
         }
@@ -339,6 +337,9 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(result) = self.pipe_text_method(target_val, "comb", args) {
+            return result;
+        }
         // Slurp the handle, optionally close it, then delegate to the
         // generic Str.comb implementation.
         let close = args.iter().any(
@@ -358,9 +359,8 @@ impl Interpreter {
             }
             all_bytes.extend(chunk);
         }
-        let text = crate::runtime::utils::translate_nl_in(
-            crate::builtins::decode_utf8_handle_text(&all_bytes)?,
-        );
+        let encoding = self.with_handle_mut(target_val, |state| Ok(state.encoding.clone()))?;
+        let text = self.decode_handle_text(&all_bytes, &encoding)?;
         if close {
             let _ = self.close_handle_value(target_val)?;
         }

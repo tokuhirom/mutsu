@@ -96,6 +96,29 @@ fn concat_exprs(left: Expr, right: Expr) -> Expr {
     }
 }
 
+/// The symbolic variable `$::("name")`, `@::("pkg")::name::($dyn)` whose text
+/// after `::(` is `input`.
+// Cost: O(n), n = length of the name's source.
+pub(super) fn symbolic_variable<'a>(input: &'a str, sigil: &str) -> PResult<'a, Expr> {
+    let (after_expr, first_expr) = crate::parser::expr::expression(ws(input)?.0)?;
+    let (after_expr, _) = ws(after_expr)?;
+    let (rest, _) = parse_char(after_expr, ')')?;
+    let tail = static_tail(rest);
+    let (rest, combined) = parse_symbolic_deref_segments(rest, first_expr)?;
+    let deref = Expr::SymbolicDeref {
+        sigil: sigil.to_string(),
+        expr: Box::new(combined),
+    };
+    Ok((
+        rest,
+        if tail.is_empty() {
+            deref
+        } else {
+            Expr::spelled(deref, || crate::ast::spelled::Spelling::IndirectTail(tail))
+        },
+    ))
+}
+
 /// Consume the `::(expr)` / `::Ident` tail of a symbolic deref, appending each
 /// segment to `combined` as `~ "::" ~ <segment>` so the full name is built at
 /// runtime. Shared with the `&`-sigil parser, which needs the same tail after a
@@ -318,23 +341,7 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: $::("name"), $::("pkg")::name::($dyn)
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, first_expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
-        let (after_expr, _) = ws(after_expr)?;
-        let (rest, _) = parse_char(after_expr, ')')?;
-        let tail = static_tail(rest);
-        let (rest, combined) = parse_symbolic_deref_segments(rest, first_expr)?;
-        let deref = Expr::SymbolicDeref {
-            sigil: "$".to_string(),
-            expr: Box::new(combined),
-        };
-        return Ok((
-            rest,
-            if tail.is_empty() {
-                deref
-            } else {
-                Expr::spelled(deref, || crate::ast::spelled::Spelling::IndirectTail(tail))
-            },
-        ));
+        return symbolic_variable(after_colons, "$");
     }
     if let Some(after_brace) = input.strip_prefix("::{") {
         let (rest, _) = ws(after_brace)?;
@@ -478,6 +485,15 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
         ));
     }
     let rest = super::ident::skip_trailing_package_sep(rest);
+    // `$١` is `$1`: a capture number may be written in any script's digits.
+    let name = match name
+        .chars()
+        .map(crate::ucd::numeric::unicode_decimal_digit_ascii)
+        .collect::<Option<String>>()
+    {
+        Some(ascii) if !name.is_empty() => ascii,
+        _ => name,
+    };
     // A positional capture variable (`$0`) is not a long name, so it takes no
     // name colonpairs: `$0:exists` is `$/[0]:exists`, a subscript adverb.
     let (rest, name) = if name.starts_with(|c: char| c.is_ascii_digit()) {

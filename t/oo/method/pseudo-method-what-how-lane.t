@@ -16,7 +16,7 @@ is $s.WHAT.^name, 'Str',  '.WHAT of a Str';
 is $b.WHAT.^name, 'Bool', '.WHAT of a Bool';
 is $big.WHAT.^name, 'Int', '.WHAT of a big Int';
 ok $i.WHAT === Int, '.WHAT is the Int type object';
-is $i.HOW.^name, 'Perl6::Metamodel::ClassHOW', '.HOW of an Int is its ClassHOW';
+is $i.HOW.^name, 'Metamodel::ClassHOW', '.HOW of an Int is its ClassHOW';
 ok $i.HOW === $s.HOW ?? False !! True, '.HOW differs between Int and Str';
 ok $i.HOW === Int.HOW, '.HOW of a value is the type object\'s HOW';
 
@@ -30,8 +30,8 @@ ok Foo.WHAT === Foo, '.WHAT of a type object is itself';
 is Rl.WHAT.^name, 'Rl', '.WHAT of a role';
 is Color.WHAT.^name, 'Color', '.WHAT of an enum type object';
 is Even.WHAT.^name, 'Even', '.WHAT of a subset';
-is Foo.HOW.^name, 'Perl6::Metamodel::ClassHOW', '.HOW of a class';
-is Rl.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', '.HOW of a role';
+is Foo.HOW.^name, 'Metamodel::ClassHOW', '.HOW of a class';
+is Rl.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', '.HOW of a role';
 is Foo.HOW.name(Foo), 'Foo', 'the HOW answers its own metamethods';
 
 # a quoted call goes the generic way and agrees

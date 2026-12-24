@@ -123,8 +123,7 @@ impl OpCode {
             | OpCode::GetImportedVar { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetOuterVar { .. }
-            | OpCode::GetOuterCapture { .. }
-            | OpCode::GetDynamicVar(..) => FrameOpClass::NameRead,
+            | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
             OpCode::SetLocalDecl { .. }
             | OpCode::DeclareOurScalar { .. }
             | OpCode::MarkConstantContext
@@ -151,7 +150,6 @@ impl OpCode {
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
-            | OpCode::BindCallerVar { .. }
             | OpCode::SymbolicDerefStore(..)
             | OpCode::IndirectTypeLookupStore
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
@@ -163,7 +161,8 @@ impl OpCode {
             | OpCode::MakeLambda(..)
             | OpCode::MakeBlockClosure(..)
             | OpCode::CaptureNestedMethodEnv(..)
-            | OpCode::BoxOuterRef { .. } => FrameOpClass::Closure,
+            | OpCode::BoxOuterRef { .. }
+            | OpCode::ShareLaterDecl { .. } => FrameOpClass::Closure,
             OpCode::SetTopic
             | OpCode::GetGivenPointyTopic
             | OpCode::SaveTopic
@@ -223,6 +222,7 @@ impl OpCode {
             | OpCode::CheckPhaserEnd
             | OpCode::EndBeginPrologue
             | OpCode::RunCheckCode
+            | OpCode::MainlineStart
             | OpCode::LetSave { .. }
             | OpCode::LetSaveElem { .. }
             | OpCode::LetSaveElemVivified { .. }
@@ -249,8 +249,11 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
+            | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
+            | OpCode::UnpackCheck { .. }
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind
@@ -314,7 +317,7 @@ impl OpCode {
             | OpCode::InfixMin
             | OpCode::InfixMax
             | OpCode::StringRepeat
-            | OpCode::ListRepeat
+            | OpCode::ListRepeat { .. }
             | OpCode::FunctionCompose
             | OpCode::ButMixin { .. }
             | OpCode::Isa
@@ -456,6 +459,9 @@ impl OpCode {
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::AssignThroughLocal(..)
+            | OpCode::LocalHoldsContainer(..)
+            | OpCode::StepThroughLocal { .. }
             | OpCode::MarkSigillessBindSource
             | OpCode::MarkSigillessBind { .. }
             | OpCode::SetTermMark { .. }

@@ -205,10 +205,13 @@ impl Interpreter {
     ) -> bool {
         !fn_name.is_empty()
             // A `Proxy` argument is FETCHed by the general binder; the light
-            // binders would type-check the Proxy itself.
-            && !args
-                .iter()
-                .any(|a| super::vm_call_helpers::bound_proxy(a).is_some())
+            // binders would type-check the Proxy itself. A named argument is no
+            // positional: a call site without one can still pass one out of a
+            // slip (`f(|%h)`).
+            && !args.iter().any(|a| {
+                super::vm_call_helpers::bound_proxy(a).is_some()
+                    || (a.is_string_pair_value() && !Self::is_callsite_line_marker(a))
+            })
             && if trust == LightBindTrust::None {
                 *cf.light_signature_cache
                     .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::None))
@@ -322,7 +325,7 @@ impl Interpreter {
         } else {
             return None;
         };
-        if bare == "_" || bare == "self" {
+        if bare == "_" || bare == "self" || crate::ast::is_anonymous_param_name(name) {
             return None;
         }
         bare.as_bytes()
@@ -369,6 +372,7 @@ pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> boo
         // code is closures (or calls on code values) gets a root of its own
         // named after the routine (`name_light_closure_frame`, ADR-20479).
         && (!cf.has_inner_subs || cf.inner_subs_are_closures)
+        && !declares_enum(cf)
 }
 
 /// Whether the fast path may serve `cf`'s declared return type: one that
@@ -380,7 +384,24 @@ pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> boo
 // Cost: O(1).
 #[inline]
 pub(super) fn fast_return_spec_ok(cf: &CompiledFunction) -> bool {
-    cf.return_spec_capture_free && !cf.package.is_empty() && !cf.package_is_routine_scoped()
+    cf.return_spec_capture_free
+        && !cf.package.is_empty()
+        && !cf.package_is_routine_scoped()
+        // A type a block of the unit declares beside the routine's own: the
+        // full path checks in the routine's scope (#23541).
+        && !cf.code.unit_hidden_lexicals.as_ref().is_some_and(|hidden| {
+            cf.return_type.as_deref().is_some_and(|spec| {
+                Symbol::lookup(crate::type_smiley::strip_type_smiley(spec))
+                    .is_some_and(|sym| hidden.contains(&sym))
+            })
+        })
+}
+
+/// Whether the body declares an enum. Its names are bound in the frame's
+/// env, which only the full call path takes away on return (#23541).
+// Cost: O(1).
+fn declares_enum(cf: &CompiledFunction) -> bool {
+    !cf.code.my_declared_enum_sym.is_empty()
 }
 
 /// Check if a compiled function is eligible for the light call path.
@@ -536,6 +557,7 @@ fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
         // of its own (`name_light_closure_frame`, ADR-20479 D1), as on
         // the positional-light path (#17497).
         && (!cf.has_inner_subs || cf.inner_subs_are_closures)
+        && !declares_enum(cf)
         && !cf.param_defs.is_empty()
         && (cf.param_defs.iter().any(|pd| pd.named)
             || super::vm_light_named_slurpy::has_light_named_slurpy(cf))
@@ -847,6 +869,7 @@ fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bo
         // calls a code value, is served in a frame of its own
         // (`name_light_closure_frame`, #17497, ADR-20479).
         && (!cf.has_inner_subs || cf.inner_subs_are_closures)
+        && !declares_enum(cf)
         // A `once` needs the clone-id setup only the full call path performs.
         && !cf.code.has_once
         // callframe / CALLER:: need the frame-pushing path (see fast path).

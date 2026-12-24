@@ -62,7 +62,7 @@ pub(super) fn qualified_name(stash: &str, index: &Expr) -> Option<String> {
     Some(format!("{sigil}{scope}{bare}"))
 }
 
-/// `@CALLER::x` as the `CALLER::<@x>` it stands for. The subscript form reads
+/// `@CALLER::x` as the `CALLER::<@x>` it stands for (`$DYNAMIC::x` alike). The subscript form reads
 /// the frame's own container wherever it is written, so a method call, an
 /// element store or a loop over it reaches the caller's array.
 // Cost: O(l), l = the length of the name.
@@ -73,9 +73,18 @@ pub(super) fn caller_variable_as_subscript(expr: &Expr) -> Option<Expr> {
         Expr::HashVar(name) => ('%', name),
         _ => return None,
     };
-    let (bare, _) =
-        Compiler::parse_caller_prefix(name).or_else(|| Compiler::parse_callers_prefix(name))?;
-    let stash = &name[..name.len() - bare.len()];
+    let (bare, stash) = if name.starts_with("DYNAMIC::") {
+        // A chain (`$DYNAMIC::DYNAMIC::x`) still names the dynamic `x`.
+        (
+            name.trim_start_matches("DYNAMIC::").to_string(),
+            "DYNAMIC::",
+        )
+    } else {
+        let (bare, _) =
+            Compiler::parse_caller_prefix(name).or_else(|| Compiler::parse_callers_prefix(name))?;
+        let stash = &name[..name.len() - bare.len()];
+        (bare, stash)
+    };
     if bare.is_empty() || bare.contains("::") {
         return None;
     }
@@ -152,12 +161,22 @@ impl Compiler {
         index: &Expr,
         value: &Expr,
     ) -> bool {
-        if matches!(value, Expr::IndexBindValue(_)) {
-            return false;
-        }
         let Some(name) = qualified_name(stash, index) else {
             return false;
         };
+        if let Expr::IndexBindValue(bound) = value {
+            // `OUTER::<$nope> := v` is refused as `$OUTER::nope := v` is; a
+            // bind to a variable that exists goes through the pad.
+            let refused = self.outer_write_undeclared(&name);
+            if refused {
+                self.compile_expr(&Expr::AssignExpr {
+                    name,
+                    expr: bound.clone(),
+                    is_bind: true,
+                });
+            }
+            return refused;
+        }
         if stash == "MY::" {
             return self.compile_own_pad_store(&name, value);
         }
@@ -215,10 +234,15 @@ impl Compiler {
             .local_scopes
             .last()
             .is_some_and(|scope| scope.contains_key(name));
-        if !declared && self.innermost_pad_declares(name) {
+        let ahead = self.key_shared_ahead(name, 0);
+        if !declared && ahead.is_none() && self.innermost_pad_declares(name) {
             return false;
         }
-        let name = if declared { name } else { "Nil" };
+        let name = match &ahead {
+            Some(key) => key,
+            None if declared => name,
+            None => "Nil",
+        };
         self.compile_expr(&Expr::AssignExpr {
             name: name.to_string(),
             expr: Box::new(value.clone()),
@@ -256,6 +280,10 @@ impl Compiler {
     /// when it was compiled.
     // Cost: as `compile_pseudo_stash_store`.
     pub(super) fn compile_pseudo_stash_method_assign(&mut self, target: &Expr, rhs: &Expr) -> bool {
+        if matches!(target, Expr::SymbolicDeref { .. }) {
+            self.compile_expr(&super::symbolic_name_store::assign_to(target.clone(), rhs));
+            return true;
+        }
         let Expr::Index { target, index, .. } = target else {
             return false;
         };
@@ -286,14 +314,7 @@ impl Compiler {
             return None;
         }
         let chain_len = self.enclosing_scopes.len() + self.local_scopes.len();
-        // An EVAL'd unit's outermost scope sits behind a wrapper only its own
-        // mainline knows the place of.
-        let root = match (self.in_eval_lineage, self.enclosing_scopes.is_empty()) {
-            (false, _) => 0,
-            (true, true) => self.unit_root_scope,
-            (true, false) => return None,
-        };
-        chain_len.checked_sub(root + 1)
+        chain_len.checked_sub(self.unit_root_index() + 1)
     }
 
     /// Store `value` to a pseudo-package name, leaving the stored variable's

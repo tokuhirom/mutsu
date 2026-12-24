@@ -176,6 +176,18 @@ impl Interpreter {
         } else {
             constraint
         };
+        // A container's recorded element type names the package's type by its
+        // plain spelling (`package_type_spelling` pins it where it is checked),
+        // which is also what `.of` and `Array[T]` show.
+        let constraint = if name.starts_with(['@', '%'])
+            && let Some(own) = constraint.strip_prefix("CORE::")
+            && !own.contains(['[', '{', '('])
+            && self.has_type_direct(crate::runtime::types::strip_type_smiley(own).0)
+        {
+            std::borrow::Cow::Owned(own.to_string())
+        } else {
+            constraint
+        };
         // Clear stale atomic CAS state when an @-variable is
         // (re-)declared with a type constraint like atomicint. Not on the
         // hoist: the state belongs to whatever container is bound right now,

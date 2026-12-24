@@ -73,7 +73,30 @@ impl Interpreter {
                     // example a `gather` result) leaves a bare Seq in an
                     // `@` attribute and later mutators cannot operate on
                     // it.
+                    // An attribute bound to a List (`@!a := (1, 2)`) is stored
+                    // into, as `@!a = ...` is (`vm_bound_list_store`).
+                    if sigil == Some('@')
+                        && let Some(holder) = attributes.as_map().get(method).cloned()
+                        && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&holder)
+                    {
+                        return Some(
+                            self.store_into_bound_positional(&holder, &args[0])
+                                .map(|()| holder.into_deref()),
+                        );
+                    }
+                    // A shaped array on either side decides what is stored.
+                    let held = attributes.as_map().get(method).cloned();
+                    let shaped = match (sigil, &held) {
+                        (Some('@'), Some(held)) => {
+                            match self.refill_shaped_array(held, &args[0].deref_container()) {
+                                Ok(filled) => filled,
+                                Err(e) => return Some(Err(e)),
+                            }
+                        }
+                        _ => None,
+                    };
                     let assigned = match sigil {
+                        _ if let Some(shaped) = shaped => shaped,
                         Some(sigil @ ('@' | '%')) => {
                             let value = match self.own_seq_for_store(args[0].clone(), sigil) {
                                 Ok(value) => value,

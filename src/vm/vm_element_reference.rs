@@ -226,7 +226,12 @@ pub(crate) fn listed_reference(target: &Value, index: &Value) -> Option<Value> {
     let _read_exclusion = crate::value::container_lock::multi_mutator_threads_live()
         .then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, target));
     let item = match target.view() {
-        ValueView::Array(items, _) => items.get(position?).cloned(),
+        ValueView::Array(items, _) => {
+            // Another thread may be moving the items of a shared Array.
+            let _read =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+            items.get(position?).cloned()
+        }
         ValueView::Seq(items) => items.get(position?).cloned(),
         _ => None,
     }?;

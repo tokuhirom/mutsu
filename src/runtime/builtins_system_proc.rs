@@ -103,8 +103,8 @@ pub(super) fn make_proc_instance(
     signal: i64,
     pid: i64,
     command: Value,
-    captured_err: Option<String>,
-    captured_out: Option<String>,
+    captured_err: Option<Vec<u8>>,
+    captured_out: Option<Vec<u8>>,
 ) -> Value {
     make_proc_instance_bin(
         exitcode,
@@ -122,8 +122,8 @@ pub(super) fn make_proc_instance_bin(
     signal: i64,
     pid: i64,
     command: Value,
-    captured_err: Option<String>,
-    captured_out: Option<String>,
+    captured_err: Option<Vec<u8>>,
+    captured_out: Option<Vec<u8>>,
     bin: bool,
 ) -> Value {
     let mut attrs = HashMap::new();
@@ -164,30 +164,16 @@ pub(super) fn make_proc_instance_bin(
     proc_val
 }
 
-/// Create an IO::Pipe instance wrapping captured content.
-pub(super) fn make_io_pipe_bin(content: String, bin: bool) -> Value {
+/// Create an IO::Pipe instance over a child's collected output.
+// Cost: O(1).
+pub(super) fn make_io_pipe_bin(content: Vec<u8>, bin: bool) -> Value {
     use std::sync::atomic::{AtomicI64, Ordering};
-    // A text-mode handle reads the CR-LF grapheme as "\n" (universal
-    // newline), a pipe included: `run(...).out.slurp` of "x\r\ny" is "x\ny".
-    let content = if !bin && content.contains("\r\n") {
-        content.replace("\r\n", "\n")
-    } else {
-        content
-    };
     static NEXT_PIPE_ID: AtomicI64 = AtomicI64::new(1);
     let id = NEXT_PIPE_ID.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut map) = io_pipe_state_map().lock() {
-        map.insert(
-            id,
-            IoPipeState {
-                content: content.clone(),
-                cursor: 0,
-                closed: false,
-            },
-        );
+        map.insert(id, crate::runtime::pipe_buffer::PipeBuffer::new(content));
     }
     let mut attrs = HashMap::new();
-    attrs.insert("content".to_string(), Value::str(content));
     attrs.insert("pipe-id".to_string(), Value::int(id));
     if bin {
         attrs.insert("bin".to_string(), Value::TRUE);
@@ -211,6 +197,7 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
         bin: false,
         nl: None,
         enc: None,
+        chomp: None,
         win_verbatim_args: false,
         out_handle_id: None,
         err_handle_id: None,
@@ -249,7 +236,11 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                         opts.nl = Some(inner.to_string_value());
                     }
                     "enc" => {
-                        opts.enc = Some(inner.to_string_value());
+                        opts.enc =
+                            crate::runtime::methods_string_encoding::encoding_option(inner);
+                    }
+                    "chomp" => {
+                        opts.chomp = Some(inner.truthy());
                     }
                     "win-verbatim-args" => {
                         opts.win_verbatim_args = inner.truthy();
@@ -277,7 +268,8 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                 "bin" => opts.bin = inner.truthy(),
                 "merge" => opts.merge = inner.truthy(),
                 "nl" | "nl-in" => opts.nl = Some(inner.to_string_value()),
-                "enc" => opts.enc = Some(inner.to_string_value()),
+                "enc" => opts.enc = crate::runtime::methods_string_encoding::encoding_option(inner),
+                "chomp" => opts.chomp = Some(inner.truthy()),
                 "win-verbatim-args" => opts.win_verbatim_args = inner.truthy(),
                 _ => {}
             }
@@ -350,21 +342,12 @@ fn extract_in_option(value: &Value, opts: &mut ProcOptions) {
             opts.in_pipe_pid = Some(pid);
             return;
         }
-        let content = if let Some(id) =
-            attributes.as_map().get(crate::sym!("pipe-id")).and_then(|v| v.as_int())
-            && let Ok(mut map) = io_pipe_state_map().lock()
-            && let Some(state) = map.get_mut(&id)
-        {
-            let c = state.content[state.cursor..].to_string();
-            state.cursor = state.content.len();
-            c
-        } else {
-            attributes
-                .as_map()
-                .get(crate::sym!("content"))
-                .map(|v| v.to_string_value())
-                .unwrap_or_default()
-        };
+        let content = attributes
+            .as_map()
+            .get(crate::sym!("pipe-id"))
+            .and_then(|v| v.as_int())
+            .and_then(|id| Some(io_pipe_state_map().lock().ok()?.get_mut(&id)?.take_bytes()))
+            .unwrap_or_default();
         opts.in_pipe_content = Some(content);
         return;
     }

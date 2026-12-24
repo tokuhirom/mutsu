@@ -11,7 +11,7 @@
 //! running code that captured the variable. For the second the compiler scans
 //! the unit once for the variables its routines and closures write.
 
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
@@ -25,6 +25,9 @@ use super::Compiler;
 struct WriteScan {
     written: HashSet<String>,
     declared: HashSet<String>,
+    /// The scalars one of which is bound to the other (`$y := $x`), callables
+    /// included: a write to either changes both.
+    aliased: HashSet<String>,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -37,10 +40,27 @@ impl WriteScan {
         let mut inner = Self::default();
         walk(&mut inner);
         let Self {
-            written, declared, ..
+            written,
+            declared,
+            aliased,
+            ..
         } = inner;
+        self.aliased.extend(aliased);
         self.written
             .extend(written.into_iter().filter(|name| !declared.contains(name)));
+    }
+
+    /// Record `name := source`.
+    // Cost: O(|name|).
+    fn alias(&mut self, name: &str, source: &Expr) {
+        let mut source = source.peel_parens();
+        while let Expr::Index { target, .. } = source {
+            source = target.peel_parens();
+        }
+        if let Some(key) = operand_key(source) {
+            self.aliased.insert(name.to_string());
+            self.aliased.insert(key);
+        }
     }
 
     fn write(&mut self, target: &Expr) {
@@ -84,7 +104,25 @@ impl<'ast> Visit<'ast> for WriteScan {
             Stmt::SubDecl { .. } | Stmt::MethodDecl { .. } => {
                 self.callable(|inner| walk_stmt(inner, stmt));
             }
-            _ => walk_stmt(self, stmt),
+            _ => {
+                match stmt {
+                    Stmt::VarDecl {
+                        name,
+                        expr,
+                        marks,
+                        bind,
+                        ..
+                    } if marks.bound || bind.is_some() => self.alias(name, expr),
+                    Stmt::Assign {
+                        name,
+                        expr,
+                        op: AssignOp::Bind,
+                        ..
+                    } => self.alias(name, expr),
+                    _ => {}
+                }
+                walk_stmt(self, stmt);
+            }
         }
     }
 
@@ -109,6 +147,11 @@ impl<'ast> Visit<'ast> for WriteScan {
                 expr: target,
                 ..
             } => self.write(target),
+            Expr::AssignExpr {
+                name,
+                expr,
+                is_bind: true,
+            } => self.alias(name, expr),
             _ => {}
         }
         walk_expr(self, expr);
@@ -174,7 +217,7 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
 }
 
 /// The variables the routines and closures of `body` write without declaring
-/// them.
+/// them, and those that share a container with another variable.
 // Cost: O(n * d), n = size of the tree, d = nesting depth of its callables.
 pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
     let mut scan = WriteScan {
@@ -184,6 +227,7 @@ pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
     for stmt in body {
         scan.visit_stmt(stmt);
     }
+    scan.written.extend(scan.aliased);
     scan.written
 }
 
@@ -216,22 +260,40 @@ impl Compiler {
 
     /// [`Self::reread_late_written_operands`] for a method's arguments, and
     /// for its invocant when that is on the stack right below them. A deferred
-    /// slip leaves the arguments out of stack order.
+    /// slip leaves the arguments out of stack order. `invocant` comes with the
+    /// name of the method it is compiled for.
     // Cost: as there.
     pub(super) fn reread_late_written_args(
         &mut self,
-        invocant: Option<&Expr>,
+        invocant: Option<(&Expr, &str)>,
         args: &[Expr],
         deferred_slips: &[bool],
     ) {
         if !deferred_slips.is_empty() {
             return;
         }
-        let before = usize::from(invocant.is_some());
-        let operands: Vec<&Expr> = invocant.into_iter().chain(args).collect();
+        // `@a[0, 1].map({ $_ = 6 })`: the stack holds the elements' containers,
+        // which see every later write and must reach the method as they are.
+        let invocant = invocant.filter(|(target, method)| {
+            !(matches!(target.peel_parens(), Expr::Index { .. })
+                && Self::method_iterates_receiver_elements(method))
+        });
+        let operands: Vec<&Expr> = invocant
+            .iter()
+            .map(|(target, _)| *target)
+            .chain(args)
+            .collect();
         self.reread_late_written_operands(&operands, |c, operand, i| {
-            if i < before {
+            if let Some((_, method)) = invocant
+                && i == 0
+            {
                 c.compile_expr(operand);
+                c.mark_trailing_index_as_invocant_ref(
+                    operand,
+                    crate::compile_shared::vivifies_undefined_receiver(method),
+                    false,
+                    crate::compile_shared::writes_receiver_value(method),
+                );
             } else {
                 c.compile_method_arg(operand);
             }
@@ -302,7 +364,8 @@ impl Compiler {
         if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
             return false;
         }
-        let mut variable = operand;
+        // `@a[0] += v` reads the element.
+        let mut variable = Self::peel_assign_identity(operand);
         while let Expr::Index { target, index, .. } = variable {
             // The element is the one the subscripts named when it was reached.
             if !self.subscript_stays(index, later) {
@@ -310,8 +373,27 @@ impl Compiler {
             }
             variable = target.peel_parens();
         }
+        // The container a call returned: any code may write it.
+        if let Expr::Var(name) = Self::peel_assign_identity(variable)
+            && crate::ast::call_result::is_call_result_name(name)
+        {
+            return later.iter().any(|expr| !Self::cannot_write_variables(expr));
+        }
         !self.is_readonly_param_operand(operand)
             && operand_key(variable).is_some_and(|key| self.can_write(&key, later))
+    }
+
+    /// The variable read by the left side of `$x OP= v`.
+    // Cost: O(1).
+    fn peel_assign_identity(expr: &Expr) -> &Expr {
+        match expr {
+            Expr::Unary {
+                op: TokenKind::MetaAssignIdentity(_),
+                expr,
+                ..
+            } => expr.as_ref(),
+            _ => expr,
+        }
     }
 
     /// Whether the subscript `index` can be evaluated again after `later` to
@@ -365,6 +447,13 @@ mod tests {
             captured("class C { has $!v; method m { $!v = 1 } }"),
             ["!v"]
         );
+    }
+
+    #[test]
+    fn a_shared_container_counts() {
+        assert_eq!(captured("my $x; my $y := $x;"), ["x", "y"]);
+        assert_eq!(captured("sub f { my $x; my $y; $y := $x }"), ["x", "y"]);
+        assert!(captured("my $y := 5;").is_empty());
     }
 
     #[test]

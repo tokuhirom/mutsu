@@ -46,13 +46,11 @@ impl Compiler {
     /// does today (every static-name declaration compiles); callers guard
     /// the computed-name case themselves by not calling this at all.
     ///
-    /// `is_hidden` / `apply_auto_positional_slurpy` reproduce the *exact*
-    /// input divergence between the class-body method walker
-    /// (`class_body_method_decl`: auto `@_` detection, `is_hidden`-gated
-    /// implicit `%_`) and the role-body method walker (`role_body_method_decl`:
-    /// no auto `@_` insertion, `is_hidden` always `false`) — callers must
-    /// pass the same values their registration counterpart would use, or the
-    /// parity guarantee (design decision 2) breaks.
+    /// `is_hidden` gates the implicit `%_` as the class-body method walker
+    /// (`class_body_method_decl`) does; the role-body walker
+    /// (`role_body_method_decl`) always passes `false`. Callers must pass the
+    /// value their registration counterpart would use, or the parity guarantee
+    /// (design decision 2) breaks.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_method_body(
         &mut self,
@@ -63,33 +61,13 @@ impl Compiler {
         param_defs: &[crate::ast::ParamDef],
         body: &[Stmt],
         is_hidden: bool,
-        apply_auto_positional_slurpy: bool,
         is_rw: bool,
         return_type: Option<&String>,
         decl_line: Option<i64>,
     ) -> Option<Symbol> {
         self.attach_param_chunks_in_package(param_defs, Some(package_name), method_name);
-        let mut effective_param_defs =
+        let effective_param_defs =
             crate::method_signature_shared::effective_method_param_defs(param_defs, is_hidden);
-        // Raku methods never get an implicit `*@_` (unlike subs) -- a
-        // signature-less method body that reads a bare `@_` directly is
-        // rejected instead, matching the do{}-nested sibling shape
-        // (`Compiler::compile_do_block_expr`). Swap in the synthetic
-        // die-only body rather than the real one when detected; every other
-        // bit of method compilation below (param defs, closure body
-        // compilation, fingerprint/key) proceeds unchanged on that body.
-        let owned_die_body;
-        let body = if crate::method_signature_shared::needs_direct_positional_placeholder_die(
-            apply_auto_positional_slurpy && param_defs.is_empty(),
-            body,
-            &mut effective_param_defs,
-        ) {
-            owned_die_body =
-                crate::method_signature_shared::direct_positional_placeholder_die_body();
-            owned_die_body.as_slice()
-        } else {
-            body
-        };
         let effective_params: Vec<String> = effective_param_defs
             .iter()
             .map(|p| p.name.clone())
@@ -126,6 +104,7 @@ impl Compiler {
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
         method_compiler.lexically_in_method = true;
+        method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
         method_compiler.fatalize_calls =
@@ -542,6 +521,27 @@ impl Compiler {
                 code.free_var_syms.push(sym);
             }
         }
+        // A name a default or `where` writes (`$w = $n++`) needs the shared
+        // cell a write in the body would give it.
+        let mut bound: Vec<String> = Vec::new();
+        Self::collect_signature_bound_names(param_defs, &mut bound);
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            let fold = |from: &[Symbol], to: &mut Vec<Symbol>| {
+                for sym in from {
+                    let plain = sym.with_str(|name| {
+                        crate::env::is_plain_user_lexical(name) && !bound.iter().any(|b| b == name)
+                    });
+                    if plain && !to.contains(sym) {
+                        to.push(*sym);
+                    }
+                }
+            };
+            fold(&chunk.code.free_var_writes, &mut code.free_var_writes);
+            fold(
+                &chunk.code.free_var_container_writes,
+                &mut code.free_var_container_writes,
+            );
+        });
     }
 
     /// [`Self::decl_time_param_free_var_syms`] for one expression.

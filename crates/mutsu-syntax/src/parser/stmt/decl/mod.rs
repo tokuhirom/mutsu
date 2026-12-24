@@ -35,7 +35,7 @@ pub(in crate::parser::stmt) use has_decl::has_decl;
 pub(in crate::parser::stmt) use helpers::parse_array_shape_suffix;
 pub(in crate::parser::stmt) use helpers::register_term_symbol_from_decl_name;
 pub(in crate::parser::stmt) use my_decl::{
-    infix_follows_declarator, is_bare_declaration, my_decl, my_decl_expr,
+    declared_site, infix_follows_declarator, is_bare_declaration, my_decl, my_decl_expr,
 };
 pub(in crate::parser::stmt) use my_decl_dispatch::our_routine;
 pub use use_decl::leading_version_pragma_end;
@@ -178,6 +178,14 @@ fn parse_comma_chained_decls<'a>(
             break;
         }
         let (r, next) = my_decl::my_decl_inner(after_ws, false)?;
+        // `my $a = 1, my $b = 2 and f()`: the word-logical ends the statement.
+        let (r, next) = match crate::ast::decl_tail::head_name(&next) {
+            Some(name) => {
+                let seed = crate::parser::stmt::word_logical_split::seed_read_expr(name);
+                crate::parser::stmt::word_logical_split::wrap_trailing_word_logical(r, next, seed)?
+            }
+            None => (r, next),
+        };
         chained.push(next);
         rest = r;
     }

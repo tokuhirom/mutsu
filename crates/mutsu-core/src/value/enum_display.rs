@@ -55,6 +55,11 @@ pub fn unique_enum_key_for_declared_name(name: &str) -> Option<String> {
         .flatten()
 }
 
+/// What the registry key of the role an enum composes as (`class C does Day`)
+/// has behind the enum's own key. It has the form of a declaration-site id,
+/// and no declaration has the id 0.
+pub const ENUM_ROLE_SITE: &str = "\u{0}0";
+
 fn table() -> &'static RwLock<HashMap<String, String>> {
     static TABLE: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
     TABLE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -73,6 +78,10 @@ pub fn note_enum_display_name(key: &str, declared: &str) {
         }
         if let Ok(mut keys) = keys_by_declared_name().write() {
             match keys.get(declared) {
+                // A site-specific key stands beside another type of the name.
+                _ if key.contains('\u{0}') => {
+                    keys.insert(declared.to_string(), None);
+                }
                 Some(Some(prev)) if prev != key => {
                     keys.insert(declared.to_string(), None);
                 }
@@ -130,4 +139,16 @@ pub fn type_arg_display_name(key: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Owned(key.replace("[CORE::", "["));
     }
     std::borrow::Cow::Borrowed(key)
+}
+
+/// The type's name in the `.WHICH` of one of its values: Rakudo writes the
+/// enum's name, so the values of two same-named `my enum`s share it, and a
+/// key of the declaration's own site (`E\u{0}<id>`) is not shown.
+// Cost: O(n), n = length of the key.
+pub fn enum_which_name(enum_type: super::Symbol) -> String {
+    let key = enum_type.resolve();
+    match key.split_once('\u{0}') {
+        Some((name, _)) => name.to_string(),
+        None => key,
+    }
 }

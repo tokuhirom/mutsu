@@ -21,8 +21,6 @@ use crate::value::container_lock::ContainerStructGuard;
 
 /// What one positional level of a multi-dim read sees.
 pub(super) struct LevelElem {
-    /// The level's length when the element was read.
-    pub(super) len: usize,
     /// The element, cloned under the stripe; `None` past the end.
     pub(super) elem: Option<Value>,
     /// Whether the level is a real `Array` (a miss reads `Any`), not a `List`.
@@ -38,7 +36,6 @@ pub(super) fn multidim_level_elem(target: &Value, i: usize) -> Option<LevelElem>
     };
     let _structure = ContainerStructGuard::acquire_for(None, target);
     Some(LevelElem {
-        len: items.len(),
         elem: items.get(i).cloned(),
         is_real: kind.is_real_array(),
     })
@@ -78,4 +75,21 @@ pub(super) fn multidim_hash_lookup(
 pub(super) fn multidim_hash_values(owner: Option<&Value>, map: &ValueMap) -> Vec<Value> {
     let _structure = owner.and_then(|o| ContainerStructGuard::acquire_for(None, o));
     map.values().cloned().collect()
+}
+
+/// Whether `value` is a defined value of a core type that is no container.
+// Cost: O(1).
+pub(crate) fn is_core_scalar(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Bool(_)
+            | ValueView::Str(_)
+    )
 }

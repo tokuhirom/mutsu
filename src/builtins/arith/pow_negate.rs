@@ -7,13 +7,25 @@ use crate::value::{
 use num_bigint::{BigInt as NumBigInt, Sign};
 use num_traits::{ToPrimitive, Zero};
 
+/// `$a ** $b` of two `Num`s: a power of a non-zero base that rounds to zero is
+/// a soft `X::Numeric::Underflow`, an infinite exponent aside.
+// Cost: O(1).
+fn num_pow(a: f64, b: f64) -> Value {
+    let result = a.powf(b);
+    if result == 0.0 && a != 0.0 && a.is_finite() && b.is_finite() {
+        RuntimeError::numeric_underflow_failure()
+    } else {
+        Value::num(result)
+    }
+}
+
 pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
     let (left, right) = (left.into_deref(), right.into_deref());
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     let to_pow_f64 = crate::runtime::to_float_value;
     let powf_or_zero = |base: &Value, exp: &Value| -> Value {
         match (to_pow_f64(base), to_pow_f64(exp)) {
-            (Some(a), Some(b)) => Value::num(a.powf(b)),
+            (Some(a), Some(b)) => num_pow(a, b),
             _ => Value::int(0),
         }
     };
@@ -104,12 +116,7 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                     // The exact reciprocal is out of integer range; degrade to
                     // float. A result rounding to 0.0 is a numeric underflow
                     // (raku: 2**-1074 is 5e-324, 2**-1075 is a Failure).
-                    let result = (a as f64).powf(b as f64);
-                    if result == 0.0 && a != 0 {
-                        RuntimeError::numeric_underflow_failure()
-                    } else {
-                        Value::num(result)
-                    }
+                    num_pow(a as f64, b as f64)
                 }
             }
             (ValueView::Rat(n, d), ValueView::Int(b)) if b >= 0 => {
@@ -207,12 +214,12 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
             // and a subnormal result stays one (`powi`'s repeated squaring
             // overflows `2e0 ** -1074` to `1 / Inf`). An exponent past `i32`
             // is no longer truncated either.
-            (ValueView::Num(a), ValueView::Int(b)) => Value::num(a.powf(b as f64)),
+            (ValueView::Num(a), ValueView::Int(b)) => num_pow(a, b as f64),
             (ValueView::BigInt(a), ValueView::Int(b)) if b >= 0 => {
                 if let Ok(exp_u) = u32::try_from(b) {
                     Value::bigint((**a).clone().pow(exp_u))
                 } else {
-                    Value::num(a.as_ref().to_f64().unwrap_or(0.0).powf(b as f64))
+                    num_pow(a.as_ref().to_f64().unwrap_or(0.0), b as f64)
                 }
             }
             (ValueView::BigInt(a), ValueView::Int(b)) => {
@@ -225,33 +232,10 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                         Value::int(-1)
                     }
                 } else {
-                    Value::num(a.as_ref().to_f64().unwrap_or(0.0).powf(b as f64))
+                    num_pow(a.as_ref().to_f64().unwrap_or(0.0), b as f64)
                 }
             }
-            (ValueView::Int(a), ValueView::Num(b)) => {
-                if b.is_finite() && b.fract() == 0.0 && b >= i32::MIN as f64 && b <= i32::MAX as f64
-                {
-                    let exp_i = b as i32;
-                    if exp_i >= 0 {
-                        let exp_u = exp_i as u32;
-                        if let Some(result) = a.checked_pow(exp_u) {
-                            Value::int(result)
-                        } else {
-                            use num_bigint::BigInt;
-                            Value::bigint(BigInt::from(a).pow(exp_u))
-                        }
-                    } else {
-                        let pos = (-exp_i) as u32;
-                        if let Some(base) = a.checked_pow(pos) {
-                            make_rat(1, base)
-                        } else {
-                            Value::num((a as f64).powf(-f64::from(pos)))
-                        }
-                    }
-                } else {
-                    Value::num((a as f64).powf(b))
-                }
-            }
+            (ValueView::Int(a), ValueView::Num(b)) => num_pow(a as f64, b),
             (ValueView::Int(a), ValueView::BigInt(b)) => {
                 let is_even = (b.as_ref() % 2u8) == NumBigInt::from(0u8);
                 if b.is_zero() || a == 1 {
@@ -285,17 +269,10 @@ pub(crate) fn arith_pow(left: Value, right: Value) -> Value {
                 } else if a == 0.0 && b.sign() != Sign::Minus {
                     Value::num(0.0)
                 } else {
-                    Value::num(a.powf(b.as_ref().to_f64().unwrap_or(f64::INFINITY)))
+                    num_pow(a, b.as_ref().to_f64().unwrap_or(f64::INFINITY))
                 }
             }
-            (ValueView::Num(a), ValueView::Num(b)) => {
-                let result = a.powf(b);
-                if result == 0.0 && a != 0.0 && b.is_finite() && b < 0.0 {
-                    RuntimeError::numeric_underflow_failure()
-                } else {
-                    Value::num(result)
-                }
-            }
+            (ValueView::Num(a), ValueView::Num(b)) => num_pow(a, b),
             (
                 ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..),
                 ValueView::BigInt(b),
@@ -396,6 +373,9 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
             }
         }
         _ => {
+            if let Some(seconds) = super::temporal::instance_duration_raw_value(&val) {
+                return Ok(super::temporal::make_duration_real(&arith_negate(seconds)?));
+            }
             crate::runtime::require_numeric_candidate(&val)?;
             Ok(Value::int(-crate::runtime::to_int(&val)))
         }

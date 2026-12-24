@@ -58,6 +58,11 @@ impl Interpreter {
         // storage name is.
         let parent = self.resolve_type_name_for_owner(name, op.name.resolve());
         let role_name_str = self.lexical_env_remap_name(&parent);
+        let role_name_str = if op.from_is {
+            role_name_str
+        } else {
+            self.does_name_through_enum(role_name_str)?
+        };
         // While a role is being declared its own name is not yet visible to
         // its traits, so `role Exception is Exception` (or `is ::Exception`)
         // inherits the core `Exception`, not itself (#11072). A role declared
@@ -242,10 +247,11 @@ impl Interpreter {
                         .push(role_name_str.to_string());
                     return Ok(());
                 }
-                return Err(RuntimeError::new(format!(
-                    "Unknown role: {}",
-                    role_name_str
-                )));
+                return Err(if op.from_is {
+                    self.types.unknown_parent_error(name, &role_name_str)
+                } else {
+                    self.types.unknown_role_error(&role_name_str)
+                });
             }
         };
         self.types.registry_mut()

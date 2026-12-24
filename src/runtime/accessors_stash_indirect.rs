@@ -24,15 +24,50 @@ impl Interpreter {
             "IterationEnd" => return Some(Value::iteration_end()),
             _ => {}
         }
-        (Self::is_builtin_type(rest)
+        if let Some(term) = Self::core_numeric_term(rest).or_else(|| Self::builtin_enum_variant_value(rest)) {
+            return Some(term);
+        }
+        (rest == "IO"
+            || Self::is_builtin_type(rest)
             || crate::known_types::is_known_type_constraint(rest)
             || crate::rakuast::is_registered_type_object(rest))
         .then(|| Value::package(Symbol::intern(rest)))
     }
 
+    /// The names `CORE::` lists besides its routines: the unqualified core
+    /// types, the core enums' variants, the truth values and the constants.
+    // Cost: O(n), n = those names (about 500).
+    pub(super) fn core_term_and_type_names() -> impl Iterator<Item = &'static str> {
+        let variants = crate::builtin_enum_consts::ENUMS
+            .iter()
+            .flat_map(|e| e.variants.iter().map(|variant| variant.0));
+        ["IO", "True", "False", "Inf", "NaN", "e", "pi", "tau", "\u{1D452}", "\u{03C0}", "\u{03C4}"]
+            .into_iter()
+            .chain(variants)
+            .chain(crate::builtin_types::catalog::all_builtin_type_names().filter(|name| !name.contains([':', '['])))
+    }
+
+    /// The setting's truth values and numeric constants, by name.
+    // Cost: O(1).
+    fn core_numeric_term(name: &str) -> Option<Value> {
+        Some(match name {
+            "e" | "\u{1D452}" => Value::num(std::f64::consts::E),
+            "pi" | "\u{03C0}" => Value::num(std::f64::consts::PI),
+            "tau" | "\u{03C4}" => Value::num(std::f64::consts::TAU),
+            "True" => Value::truth(true),
+            "False" => Value::truth(false),
+            "Inf" => Value::num(f64::INFINITY),
+            "NaN" => Value::num(f64::NAN),
+            _ => return None,
+        })
+    }
+
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
         if name.is_empty() {
             return Self::no_such_symbol_failure(name);
+        }
+        if let Some(own) = self.package_type_behind_lexical(name) {
+            return Value::package(own);
         }
         // The first component of an indirect name can be a sigilless
         // lexical bound to a package, just as it can for a bare qualified name.
@@ -200,17 +235,9 @@ impl Interpreter {
         {
             return value.clone();
         }
-        // Look up well-known numerical constants
-        match name {
-            "e" | "\u{1D452}" => return Value::num(std::f64::consts::E),
-            "pi" => return Value::num(std::f64::consts::PI),
-            "tau" | "\u{03C4}" => return Value::num(std::f64::consts::TAU),
-            // Core terms that are not constants in the env: `::('True')`.
-            "True" => return Value::truth(true),
-            "False" => return Value::truth(false),
-            "Inf" => return Value::num(f64::INFINITY),
-            "NaN" => return Value::num(f64::NAN),
-            _ => {}
+        // Core terms that are not constants in the env: `::('True')`.
+        if let Some(term) = Self::core_numeric_term(name) {
+            return term;
         }
         if !self.types.method_class_stack.is_empty() && self.module.world.loaded_modules.read().contains(name) {
             return Value::package(Symbol::intern(name));
@@ -246,7 +273,7 @@ impl Interpreter {
                     // `Metamodel::X`, by an indirect name too
                     // (`::("Metamodel::CoercionHOW")`, Getopt::Long), as a
                     // literal `Metamodel::X` already is. rakudo does not
-                    // answer the `Perl6::Metamodel::X` spelling here.
+                    // answer the `Metamodel::X` spelling here.
                     || crate::qualified::split_qualified(name_sym).is_some_and(|(head, tail)| {
                         head.as_str() == "Metamodel"
                             && crate::value::is_core_metamodel_name(tail.as_str())

@@ -785,6 +785,10 @@ impl Compiler {
             self.compile_stmt(&rewritten);
             return;
         }
+        if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
+            self.compile_stmt(&rewritten);
+            return;
+        }
         if self.hoist_nested_decl_stmt(stmt) {
             return;
         }
@@ -846,6 +850,9 @@ impl Compiler {
     }
 
     fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+        if self.compile_typed_scalar_container(stmt, false) {
+            return;
+        }
         // See `Compiler::compile_expr` — the declaration side of a BEGIN-time
         // interpolated extended identifier (`my $a:foo«$c» = 1`).
         if adverb_interp::stmt_needs_interp(stmt) {
@@ -884,6 +891,9 @@ impl Compiler {
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
             }
+            Stmt::MainlineStart => {
+                self.code.emit(OpCode::MainlineStart);
+            }
             Stmt::NestedMethodCapture {
                 index,
                 group,
@@ -898,6 +908,11 @@ impl Compiler {
                         routines: routines.clone(),
                     },
                 )));
+            }
+            Stmt::Expr(Expr::InfixFunc { .. })
+                if self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some() =>
+            {
+                self.compile_unit_package_also(stmt);
             }
             Stmt::Expr(expr)
                 if !Self::require_has_set(expr)
@@ -1104,6 +1119,7 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                self.note_call_result(name, expr);
                 let cells = super::list_item_cells::stored_containers(
                     name,
                     bind.is_some() || marks.bound,
@@ -1402,6 +1418,35 @@ impl Compiler {
                     if already_declared && is_default_init {
                         return;
                     }
+                    // Two `my $x` in one scope are one variable: the second
+                    // initializer is assigned to it, so a closure made in
+                    // between, or a name bound to it, sees the new value. A
+                    // declaration with a type or a trait still makes its own.
+                    // The parameters of an inlined block (`for @a -> ($x, $y)`)
+                    // are declared here too, with a value but no initializer:
+                    // they are variables of that block.
+                    let ordinary = (has_init || is_default_init)
+                        && !declares_term
+                        && !binds_term
+                        && !marks.begin_static
+                        && !*is_dynamic
+                        && !name.starts_with('&');
+                    if ordinary {
+                        let first = self.assigned_my_vars.insert(name.clone());
+                        if !first
+                            && has_init
+                            && type_constraint.is_none()
+                            && custom_traits.is_empty()
+                        {
+                            self.compile_stmt(&Stmt::Assign {
+                                name: name.clone(),
+                                expr: expr.clone(),
+                                op: AssignOp::Assign,
+                                target_is_sigilless: false,
+                            });
+                            return;
+                        }
+                    }
                 }
                 // The BEGIN copy of a block's declaration binds the variable to
                 // its static cell: it is that scope's own `my` all the same, so
@@ -1524,7 +1569,11 @@ impl Compiler {
                 // A declaration without one says so: a store into this slot has
                 // no constraint, whatever a same-named variable elsewhere
                 // recorded (ADR-13757).
-                if type_constraint.is_none() && !*is_our {
+                // An untyped scalar `our $x` says so too, for the slot of its
+                // short name; the package variable's cell checks its own type.
+                if type_constraint.is_none()
+                    && (!*is_our || Self::is_simple_scalar_store_name(name))
+                {
                     if (bind_vardecl || bind.is_some())
                         && (name.starts_with('@') || name.starts_with('%'))
                     {
@@ -2287,7 +2336,18 @@ impl Compiler {
                         // outer constant for sibling scopes, and the writeback merge for
                         // an `our` var declared inside a closure leaks the shadowing
                         // value back to the caller.
-                        if *is_our && !shadows_outer_constant {
+                        if *is_our
+                            && scalar_bind_decont
+                            && self.qualify_our_storage_name(spelled, name) == *name
+                        {
+                            // A file-scope `our $x := EXPR` rebinds the short
+                            // name; the package's own container stays unbound,
+                            // as in rakudo. The two spell the same store key
+                            // here, so a second store would assign through the
+                            // binding just made (#23620).
+                            debug_assert!(our_dup);
+                            self.code.emit(OpCode::Pop);
+                        } else if *is_our && !shadows_outer_constant {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
                             // can sync the local from its global after block exit.
@@ -2573,28 +2633,8 @@ impl Compiler {
                         }
                     }
                 }
-                // Handle $CALLER::varname := expr
-                if matches!(op, AssignOp::Bind)
-                    && let Some((bare_name, depth)) = Self::parse_caller_prefix(name)
-                {
-                    // For := (bind), if the RHS is a variable, set up an alias
-                    if let Expr::Var(rhs_name) = expr {
-                        let target_idx = self.code.add_constant(Value::str(bare_name));
-                        let source_idx = self.code.add_constant(Value::str(rhs_name.clone()));
-                        self.code.emit(OpCode::BindCallerVar {
-                            target_idx,
-                            source_idx,
-                            depth: depth as u32,
-                        });
-                    } else {
-                        self.compile_expr(expr);
-                        let name_idx = self.code.add_constant(Value::str(bare_name));
-                        self.code.emit(OpCode::SetCallerVar {
-                            name_idx,
-                            depth: depth as u32,
-                            callers: false,
-                        });
-                    }
+                if matches!(op, AssignOp::Bind) && self.compile_stash_var_bind(name, expr) {
+                    self.code.emit(OpCode::Pop);
                     return;
                 }
                 // A plain object/scalar invocant is immutable, but an aggregate
@@ -2645,20 +2685,6 @@ impl Compiler {
                 } else {
                     name.as_str()
                 };
-                // Compile-time check: assigning a numeric literal to a typed
-                // numeric variable with a mismatched type (e.g. `my Num $n; $n = 42`)
-                // should produce X::Syntax::Number::LiteralType.
-                if matches!(op, AssignOp::Assign)
-                    && let Some(err) = self.check_literal_type_mismatch(effective_name, expr)
-                {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
                 // A genuine `$*x = ...` assignment to a never-declared dynamic var
                 // throws X::Dynamic::NotFound. Only the plain Assign form (not `:=`)
                 // reaches here; param binding / element auto-viv / `my` decls use
@@ -2757,12 +2783,7 @@ impl Compiler {
                         // A conditional over elements (`$t := $c ?? 1 !! $t<k>`)
                         // binds the selected branch's element the same way.
                         scalar_elem_bind = matches!(expr, Expr::Index { .. })
-                            || matches!(
-                                expr,
-                                Expr::Ternary { then_expr, else_expr, .. }
-                                    if matches!(then_expr.as_ref(), Expr::Index { .. })
-                                        || matches!(else_expr.as_ref(), Expr::Index { .. })
-                            )
+                            || self.is_container_choice(expr)
                             // `$t := do { ...; $s }`: the block's tail names
                             // the container (#23236).
                             || Self::is_bind_container_block(expr);
@@ -2777,7 +2798,11 @@ impl Compiler {
                         self.scalar_bind_autovivify = true;
                         self.bind_terminal = true;
                         self.bind_target_direct = true;
+                        // An element of a `List` that holds a bare value binds
+                        // that value, as in a declaration.
+                        let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                         self.compile_call_arg(expr);
+                        self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
                     } else if let Expr::BareWord(word) = expr
@@ -2860,6 +2885,10 @@ impl Compiler {
                         self.code.emit(mark);
                     }
                 } else {
+                    if self.compile_call_result_store(effective_name, execution_expr) {
+                        self.code.emit(OpCode::Pop);
+                        return;
+                    }
                     // Fuse `$local ~= rhs` into one instruction that reads the
                     // slot AFTER the RHS and appends in place (#8695). It
                     // performs its own store, so nothing is left to emit.
@@ -2931,7 +2960,10 @@ impl Compiler {
                 self.emit_code_var_check(effective_name, execution_expr, store);
                 self.emit_set_named_var(effective_name);
                 if matches!(op, AssignOp::Bind) {
-                    self.fuse_bind_local_scalar(effective_name);
+                    // An arm of a conditional ends in a jump to the store.
+                    if !self.is_container_choice(expr) {
+                        self.fuse_bind_local_scalar(effective_name);
+                    }
                 }
             }
             Stmt::If {
@@ -3266,6 +3298,7 @@ impl Compiler {
                     return;
                 }
 
+                let name = &self.fatal_call_name(*name);
                 let name_str = name.resolve();
 
                 // A `my &f` (or `&f`/`:&f` Callable parameter) binding visible
@@ -3457,6 +3490,11 @@ impl Compiler {
                     list_arg,
                 });
             }
+            Stmt::Fail(expr)
+                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+            {
+                self.compile_stmt(&Stmt::Die(expr.clone()));
+            }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
                 self.with_escape(true, |c| c.compile_expr(expr));
@@ -3579,13 +3617,19 @@ impl Compiler {
                     // unresolved, so the body's write lands in the element.
                     // A short-circuit choice (`given $a // 2`) tags whichever
                     // operand won, at run time (#20102).
-                    let choice_topic =
-                        !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
+                    let symbolic_topic = (!is_copy_topic && !alias_unobservable)
+                        .then(|| self.symbolic_container_source(topic))
+                        .flatten();
+                    let choice_topic = symbolic_topic.is_some()
+                        || !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
                     // `given @a[0; 1]` and `given $o.list[0]` alias the element
                     // the subscript names through its own container (#23213).
                     let element_ref_topic =
                         !is_copy_topic && !alias_unobservable && self.is_element_loop_source(topic);
                     match topic {
+                        _ if let Some(source) = &symbolic_topic => {
+                            self.compile_choice_operand(source, false);
+                        }
                         _ if choice_topic => self.compile_choice_topic(topic),
                         Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
                             match self.local_map.get(name).copied() {
@@ -3945,7 +3989,11 @@ impl Compiler {
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-                self.compile_expr(cond);
+                let topic = Expr::Var("_".to_string());
+                match super::topic_writing_matcher::topic_writing_call(&topic, cond) {
+                    Some(call) => self.compile_expr(&call),
+                    None => self.compile_expr(cond),
+                }
                 let when_idx = self.code.emit(OpCode::When {
                     body_end: 0,
                     statement_modifier: *is_statement_modifier,
@@ -4066,7 +4114,7 @@ impl Compiler {
             // --- No-ops: these statements are handled elsewhere ---
             // CATCH/CONTROL are extracted by compile_try/compile_body_with_implicit_try
             Stmt::Catch(_) | Stmt::Control(_) => {}
-            // A `DOC` phaser runs only under `--doc` (`doc_mode`).
+            // A `DOC` phaser runs only under `--doc` , where `doc_mode` makes it the phaser it holds.
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
@@ -4260,8 +4308,12 @@ impl Compiler {
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
+                // The block's own phasers and handlers run when its body ends,
+                // before the first event (#23463).
+                if Self::has_phasers(body) || Self::has_catch_or_control(body) {
+                    self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                if Self::branch_declares_block_local(body) {
+                } else if Self::branch_declares_block_local(body) {
                     self.compile_block_local_branch(body);
                 } else {
                     for s in body {
@@ -4401,6 +4453,7 @@ impl Compiler {
                     // not mistake them for writes to an enclosing lexical
                     // (#13428).
                     let locals_from = self.code.locals.len();
+                    let saved_our_names = self.enter_eval_package_our_names(body);
                     self.block_decl_tracker
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
@@ -4417,6 +4470,7 @@ impl Compiler {
                         }
                     }
                     self.pop_dynamic_scope_lexical(lexical_scope);
+                    self.package_runtime_our_names = saved_our_names;
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
                     self.set_package_scope_own_slots(
                         pkg_idx,
@@ -5390,6 +5444,11 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    // A unit-level routine called from the block keeps
+                    // resolving the spelling to the unit's type (#23541).
+                    // A closure reads the block's type (#17711).
+                    self.note_block_lexical_type(*name);
+                    self.record_block_lexical_type_decl(*name);
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5408,23 +5467,6 @@ impl Compiler {
                 marks,
                 ..
             } => {
-                // A top-level `class Failure` shadows the built-in the way a
-                // `my class Failure` does: mutsu represents `Failure` natively,
-                // by name, so a package-scoped class of that name would be
-                // taken for the core type (#13141). Recompile it as the
-                // lexical declaration, which stores the class under its
-                // declaration-site name instead.
-                if !*is_lexical
-                    && self.current_package == "GLOBAL"
-                    && matches!(name.resolve().as_str(), "Failure")
-                {
-                    let mut lexical = stmt.clone();
-                    if let Stmt::ClassDecl { is_lexical, .. } = &mut lexical {
-                        *is_lexical = true;
-                    }
-                    self.compile_stmt(&lexical);
-                    return;
-                }
                 // Declaring the same class name twice in one lexical scope is an
                 // X::Redeclaration ("Redeclaration of symbol 'A'"), matching Raku's
                 // compile-time check. A stub (`class A {...}`) followed by its real
@@ -5854,10 +5896,7 @@ impl Compiler {
                 if let Some(&slot) = self.local_map.get(name) {
                     self.code.emit(OpCode::GetLocal(slot));
                 } else {
-                    let idx = self
-                        .code
-                        .add_constant(Value::str(self.qualify_variable_name(name)));
-                    self.code.emit(OpCode::GetGlobal(idx));
+                    self.emit_assigned_by_name(name);
                 }
             }
             _ => {

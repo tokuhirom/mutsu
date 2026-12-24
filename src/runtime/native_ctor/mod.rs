@@ -96,6 +96,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("List", Interpreter::ctor_array, false, false),
     ("Lock", Interpreter::ctor_lock, false, true),
     ("Lock::Async", Interpreter::ctor_lock, false, true),
+    ("Lock::ConditionVariable", Interpreter::ctor_lock_conditionvariable, false, true),
     ("Lock::Soft", Interpreter::ctor_lock, false, true),
     ("Map", Interpreter::ctor_hash, false, false),
     ("Match", Interpreter::ctor_match, false, true),
@@ -141,6 +142,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("buf64", Interpreter::ctor_buf, false, true),
     ("buf8", Interpreter::ctor_buf, false, true),
     ("utf16", Interpreter::ctor_utf8, false, true),
+    ("utf32", Interpreter::ctor_utf8, false, true),
     ("utf8", Interpreter::ctor_utf8, false, true),
 ];
 

@@ -516,10 +516,12 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     }
     // Capture a trailing word-logical tail, seeded by a re-read of the declared
     // variable. It is re-attached below as a scopeless `SyntheticBlock` second
-    // statement: `my $x = 1 and 2` runs `my $x = 1`, then `$x and 2`.
+    // statement: `my $x = 1 and 2` runs `my $x = 1`, then `$x and 2`. A
+    // declaration inside an expression is the left operand itself: the
+    // expression reads the tail (`if (my $x = 0 or 5) { $x }`).
     let (rest, post_andthen) = {
         let (rws, _) = ws(rest)?;
-        if crate::parser::expr::starts_with_loose_word_logical(rws) {
+        if s.apply_modifier && crate::parser::expr::starts_with_loose_word_logical(rws) {
             let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&s.name);
             let (r, tail) = crate::parser::expr::word_logical_tail_pub(rws, seed)?;
             (r, Some(tail))
@@ -986,14 +988,10 @@ fn sunk_list(mut stmts: Vec<Stmt>) -> Stmt {
 /// Handle binding `:=` or `::=`.
 fn handle_binding(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     let (rest, _) = ws(input)?;
-    // `:=` is item-assignment precedence: in statement context a loose
-    // word-logical ends the initializer, and the tail is re-attached below
+    // `:=` is item-assignment precedence: a loose word-logical ends the
+    // initializer. A statement re-attaches the tail below
     // (`my $x := 1 orelse 2` is `(my $x := 1) orelse 2`, #18938).
-    let (mut rest, mut expr) = if s.apply_modifier {
-        parse_assign_expr_or_comma_no_word_logical(rest)?
-    } else {
-        parse_assign_expr_or_comma(rest)?
-    };
+    let (mut rest, mut expr) = parse_assign_expr_or_comma_no_word_logical(rest)?;
     let (tail, _) = ws(rest)?;
     if let Expr::BareWord(name) = &expr
         && !tail.is_empty()

@@ -16,6 +16,10 @@ The tag push fires `release.yml`. tagpr was removed on 2026-07-25, and the `tag-
 workflow on 2026-10-03. There is no release PR bot, no `CHANGELOG.md`, and no `minor`/`major`
 label to apply on ordinary PRs.
 
+This skill covers release day. What comes before and after it (the freeze 24 hours ahead, the
+`post-vX.Y` branch, the sweeps, the upstream survey) is in
+[docs/release-process.md](../../../docs/release-process.md).
+
 **Push a `v*` tag only here, and only when the user asked for a release.** A tag publishes
 binaries, an npm package and a Docker image. Pushing one is never a side effect of other work.
 
@@ -73,7 +77,8 @@ sed -i -E 's/(mutsu-(syntax|core|compiler) = \{ path = "[^"]+", version = )"=[^"
     Cargo.toml crates/mutsu-core/Cargo.toml crates/mutsu-compiler/Cargo.toml
 cargo update -p mutsu -p mutsu-cli -p mutsu-syntax -p mutsu-core -p mutsu-compiler --offline
 scripts/check-package-size.sh              # pins match, archives under 9 MiB
-git diff --stat                            # Cargo.toml, the two crate manifests, Cargo.lock
+# Also move the version in the install examples (docs/release-process.md, step 3).
+git diff --stat                            # Cargo.toml, the two crate manifests, Cargo.lock, examples
 git commit -am "Release v$V"
 git push -u origin "release/v$V"
 gh pr create --title "chore(release): v$V" --body "Bump the version to $V for the v$V release."
@@ -96,6 +101,9 @@ git push origin "v$V"
 
 If other PRs merged right after the bump, tag the bump PR's own merge commit, not whatever
 `main` is now. Any commit on `main` whose `Cargo.toml` says `$V` is valid.
+
+For v2.0 the user chose to push the tag themselves. Then give them these commands with the merge
+commit filled in, and wait.
 
 The push must come from the maintainer's account: a session's `git push`, or the maintainer at
 a terminal. A tag pushed with a workflow's `GITHUB_TOKEN` does not start `release.yml`. The `v*`

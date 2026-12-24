@@ -322,7 +322,7 @@ impl Compiler {
             TokenKind::Ident(name) if name == "but" => Some(OpCode::ButMixin { tuple: false }),
             TokenKind::Ident(name) if name == "isa" => Some(OpCode::Isa),
             TokenKind::Ident(name) if name == "does" => Some(OpCode::Does { tuple: false }),
-            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat),
+            TokenKind::Ident(name) if name == "xx" => Some(OpCode::ListRepeat { fresh: false }),
             TokenKind::Ident(name) if name == "o" => Some(OpCode::FunctionCompose),
             // Pair
             TokenKind::FatArrow => Some(OpCode::MakePair),
@@ -569,6 +569,14 @@ impl Compiler {
     /// expression may skip the thunk and repeat its value — a whitelist of
     /// "known side-effecting calls" is exactly the incomplete static analysis
     /// AGENTS.md warns about (any user sub call has to re-run).
+    /// Whether evaluating an `xx` left side again would build another list: a
+    /// comma list that holds anything but literals (`(@a, 2)`).
+    // Cost: O(n), n = items of the list.
+    pub(super) fn xx_lhs_builds_list(expr: &Expr) -> bool {
+        matches!(expr.peel_parens(), Expr::ArrayLiteral(items)
+            if !items.iter().all(|item| matches!(item.peel_parens(), Expr::Literal(_))))
+    }
+
     pub(super) fn xx_lhs_needs_reeval(expr: &Expr) -> bool {
         !Self::xx_lhs_is_pure_value(expr)
     }
@@ -861,17 +869,13 @@ impl Compiler {
             self.emit_unit_var_access(bare_name.to_string());
             return;
         }
-        // $DYNAMIC:: variable access. Strip every leading DYNAMIC:: layer — a
-        // repeated chain (`$DYNAMIC::DYNAMIC::...::x`) still names the dynamic var
-        // `x`; going too high just yields an undefined value (roast pseudo-6c
-        // "no guts spillage"), never a lookup for the whole chained string.
-        if name.starts_with("DYNAMIC::") {
-            let mut bare_name = name;
-            while let Some(rest) = bare_name.strip_prefix("DYNAMIC::") {
-                bare_name = rest;
-            }
-            let name_idx = self.code.add_constant(Value::str(bare_name.to_string()));
-            self.code.emit(OpCode::GetDynamicVar(name_idx));
+        // `$DYNAMIC::x` is `DYNAMIC::<$x>`.
+        if name.starts_with("DYNAMIC::")
+            && let Some(subscript) = super::pseudo_stash_store::caller_variable_as_subscript(
+                &Expr::Var(name.to_string()),
+            )
+        {
+            self.compile_expr(&subscript);
             return;
         }
         // X::Dynamic::Package: dynamic variables cannot have package-like names
@@ -1118,7 +1122,6 @@ impl Compiler {
             // Setting this to false makes smart_match_op return $/ (Nil) on failure.
             rhs_is_match_regex: false,
             // LHS here is `$_`, a writable container.
-            lhs_is_literal: false,
             rhs_pure_regex,
             // The RHS is the regex constant, not the topic.
             rhs_is_bare_topic: false,
@@ -1165,7 +1168,6 @@ impl Compiler {
                 native_declared: None,
             })),
             rhs_is_match_regex: false,
-            lhs_is_literal: false,
             // Carries a `:pos`/`:continue` adverb, so never a "plain" regex.
             rhs_pure_regex: false,
             rhs_is_bare_topic: false,

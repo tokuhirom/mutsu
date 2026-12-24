@@ -88,6 +88,9 @@ pub fn walk_parsed<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, node: &'ast ParsedS
         if let crate::ast::temporize::Target::Element(element) = &t.target {
             v.visit_expr(element);
         }
+        if let crate::ast::temporize::Target::Method(save) = &t.target {
+            v.visit_stmt(save);
+        }
         if let crate::ast::temporize::Assigned::Plain(e)
         | crate::ast::temporize::Assigned::Compound(e) = &t.assigned
         {
@@ -242,6 +245,9 @@ pub fn walk_parsed_mut<V: VisitMut + ?Sized>(v: &mut V, node: &mut ParsedStmt) {
         ParsedStmt::Temporize(t) => {
             if let crate::ast::temporize::Target::Element(element) = &mut t.target {
                 v.visit_expr_mut(element);
+            }
+            if let crate::ast::temporize::Target::Method(save) = &mut t.target {
+                v.visit_stmt_mut(save);
             }
             if let crate::ast::temporize::Assigned::Plain(e)
             | crate::ast::temporize::Assigned::Compound(e) = &mut t.assigned
@@ -460,6 +466,14 @@ fn walk_signature_decl_mut<V: VisitMut + ?Sized>(v: &mut V, decl: &mut crate::as
     }
     if let Some(expr) = &mut decl.group_default {
         v.visit_expr_mut(expr);
+    }
+    for argument in decl
+        .group_traits
+        .custom
+        .iter_mut()
+        .filter_map(|(_, arg)| arg.as_mut())
+    {
+        v.visit_expr_mut(argument);
     }
     if let Some(init) = &mut decl.init {
         v.visit_expr_mut(&mut init.rhs);

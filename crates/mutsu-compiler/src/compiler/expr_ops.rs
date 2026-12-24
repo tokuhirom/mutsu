@@ -96,6 +96,12 @@ impl Compiler {
                 dwim_left,
                 dwim_right,
             } => {
+                // `@a >>[&infix:<+=>]>> 1` is `@a >>[+=]>> 1`.
+                if let Some(op) = self.derived_assign_operator(func_name) {
+                    let op = format!("{op}=");
+                    self.compile_expr_hyper_op(&op, left, right, *dwim_left, *dwim_right);
+                    return;
+                }
                 self.compile_expr_hyper_func_op(func_name, left, right, *dwim_left, *dwim_right);
             }
             Expr::MetaOp {
@@ -448,7 +454,9 @@ impl Compiler {
         // When the left operand is a simple lvalue (`$a`, `@a`), the hyper
         // function-op binds each element `rw`; a mutating code-ref (`&[+=]`,
         // a `sub (\a,\b) { a = ... }`) must write the result back into the
-        // lvalue. Ask the VM to push the mutated left value, then store it.
+        // lvalue. Ask the VM to push the mutated left value, then store it,
+        // unless nothing was mutated: a store of the same value is refused
+        // where the name is bound to a List, as an `@` parameter can be.
         let writeback_target: Option<String> = match left {
             Expr::Var(name) => Some(name.clone()),
             Expr::ArrayVar(name) => Some(format!("@{}", name)),
@@ -462,7 +470,12 @@ impl Compiler {
             writeback: writeback_target.is_some(),
         });
         if let Some(name) = writeback_target {
+            let unchanged = self.code.emit(OpCode::JumpIfFalse(0));
             self.emit_set_named_var(&name);
+            let end = self.code.emit(OpCode::Jump(0));
+            self.code.patch_jump(unchanged);
+            self.code.emit(OpCode::Pop);
+            self.code.patch_jump(end);
         }
     }
 
@@ -563,9 +576,13 @@ impl Compiler {
                 Expr::Grouped(_) => Self::per_element_thunks(right),
                 _ => None,
             };
-            let short_circuits =
-                matches!(op, "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse");
-            if short_circuits && (thunks.is_some() || op == "andthen") {
+            let short_circuits = matches!(
+                op,
+                "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse" | "notandthen"
+            );
+            // The ones that answer `Empty` for a pair add nothing for it.
+            let drops_pairs = matches!(op, "andthen" | "notandthen");
+            if short_circuits && (thunks.is_some() || drops_pairs) {
                 let thunked = thunks.is_some();
                 let rewritten = Expr::Call {
                     name: Symbol::intern("__mutsu_metaop_shortcircuit"),
@@ -719,6 +736,17 @@ impl Compiler {
             });
             return;
         };
+        // `a RX= b` is `b X= a`: the assignment under the cross, with both its
+        // sides swapped back.
+        if meta == "R" && matches!(op, "X=" | "Z=") {
+            let list = &op[..1];
+            return self.compile_expr(&Expr::MetaOp {
+                meta: list.to_string(),
+                op: "RR=".to_string(),
+                left: Box::new(right.clone()),
+                right: Box::new(left.clone()),
+            });
+        }
         // List-associative chaining for X/Z: `a X b X c` is a single n-ary
         // cross/zip producing flat n-tuples, not left-nested pairs. Collect a
         // chain of identical (meta, op) MetaOps into one flat operand list and
@@ -817,7 +845,7 @@ impl Compiler {
     /// junction operators, the set operators and the list forms of `Z` / `X`.
     // Cost: O(1).
     fn is_reversible_list_op(op: &str) -> bool {
-        matches!(op, "|" | "&" | "^")
+        matches!(op, "|" | "&" | "^" | ",")
             || op.starts_with(['Z', 'X'])
             || matches!(op, "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)")
             || matches!(
@@ -1005,13 +1033,24 @@ impl Compiler {
             && right.len() == 1
             && modifier.is_none()
         {
-            // Stable across processes, so a cached compile names the same
-            // flip-flop state cell a fresh one does (ADR-11756 §2.3).
-            let site_id = crate::ast::stable_hash::stable_hash(&(name, left, &right[0]));
+            // The operator is on or off per clone of the block it is in, as a
+            // `state` variable of that block is.
+            let state_name = format!("__mutsu_flip_flop_{}", self.tmp_counter);
+            self.tmp_counter += 1;
+            let state_slot = self.alloc_local(&state_name);
+            let off = self.code.add_constant(Value::int(0));
+            self.code.emit(OpCode::LoadConst(off));
+            let key = super::compile_session::state_key(
+                &self.current_package,
+                &state_name,
+                self.code.ops.len(),
+            );
+            self.code.state_locals.push((state_slot as usize, key));
+            self.code.emit(OpCode::StateVarInit(state_slot, key));
             let ff_idx = self.code.emit(OpCode::FlipFlopExpr {
                 lhs_end: 0,
                 rhs_end: 0,
-                site_id,
+                state_slot,
                 exclude_start,
                 exclude_end,
                 is_fff,

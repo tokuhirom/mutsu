@@ -6,7 +6,8 @@ use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
 use crate::ast::parsed::ParsedStmt;
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, ParamDef, Stmt};
+use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
 
 mod elements;
 use crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical;
@@ -35,15 +36,41 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     type_constraint: Option<String>,
     statement: bool,
 ) -> PResult<'_, Stmt> {
+    let mut params = None;
     let (rest, (mut vars, group_shape, has_nested_group)) =
         match written_group(input, &type_constraint) {
             Ok(parsed) => parsed,
             // A signature the declarator-list reader does not take
             // (`my (**@a) = 1`, `my (:$a!) = 1`, `my (Pair $p (:$key)) = 1`,
             // #22962): read it with the routine signature parser.
-            Err(err) if !err.is_fatal() => general_group(input).map_err(|_| err)?,
+            Err(err) if !err.is_fatal() => {
+                let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
+                for param in &written {
+                    refuse_optional_rw(param)?;
+                }
+                params = Some(written);
+                (rest, group)
+            }
             Err(err) => return Err(err),
         };
+
+    for var in &vars {
+        if matches!(var.param_trait, Some(crate::ast::ParamTrait::Rw)) {
+            let mut param = ParamDef::plain_positional(&var.name);
+            param.named = var.is_named;
+            param.required = !var.is_named;
+            param.optional_marker = var.is_optional;
+            param.default = var.default.clone();
+            param.traits.push("rw".to_string());
+            refuse_optional_rw(&param)?;
+        }
+    }
+
+    // The flattened variables do not say which group a named element beside a
+    // nested one is in (`my ($a, ($b, $c), :$d) := …`); the parameters do.
+    if has_nested_group && params.is_none() && vars.iter().any(|var| var.is_named) {
+        params = general_group(input).ok().map(|(_, (_, written))| written);
+    }
 
     // Keep the sigilless source spelling available to the parser, but give the
     // sigilless `_` term the same private storage as a standalone declaration.
@@ -112,6 +139,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         } else if let Some(r) = keyword("dynamic", r) {
             group_traits.is_dynamic = true;
             rest = ws(r)?.0;
+        } else if let Some((r, entry)) = group_trait(r)? {
+            group_traits.custom.push(entry);
+            rest = r;
         } else {
             break;
         }
@@ -171,7 +201,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     if rest.starts_with('=') || rest.starts_with("::=") || rest.starts_with(":=") {
         return parse_destructuring_with_rhs(
             rest,
-            vars,
+            (vars, params),
             is_state,
             is_our,
             is_binding,
@@ -247,6 +277,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
     };
     let decl = SignatureDecl {
         vars,
+        params,
         group_shape,
         is_state,
         is_our,
@@ -255,6 +286,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
         has_nested_group,
         init: None,
         group_traits,
+        declared_at: super::declared_site(declared_end, declared_end),
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     // `my ($x, $y) if 1;`: the modifier governs the declared list's value.
@@ -309,6 +341,7 @@ fn parse_destructuring_call_assign(
     };
     let decl = SignatureDecl {
         vars,
+        params: None,
         has_nested_group: group_shape.is_some(),
         group_shape,
         is_state,
@@ -321,6 +354,7 @@ fn parse_destructuring_call_assign(
             call_assign: true,
         }),
         group_traits,
+        declared_at: super::declared_site(input, input),
     };
     let stmt = crate::rakuast::signature_expand::pending(decl).map_err(PError::from_runtime)?;
     Ok((rest, settle(stmt).map_err(PError::from_runtime)?))
@@ -329,7 +363,7 @@ fn parse_destructuring_call_assign(
 /// Parse the RHS of a destructuring declaration with assignment or binding.
 fn parse_destructuring_with_rhs(
     input: &str,
-    vars: Vec<DestructureVar>,
+    (vars, params): (Vec<DestructureVar>, Option<Vec<ParamDef>>),
     is_state: bool,
     is_our: bool,
     is_binding: bool,
@@ -366,6 +400,7 @@ fn parse_destructuring_with_rhs(
 
     let decl = SignatureDecl {
         vars,
+        params,
         has_nested_group: group_shape.is_some(),
         group_shape,
         is_state,
@@ -378,6 +413,7 @@ fn parse_destructuring_with_rhs(
             call_assign: false,
         }),
         group_traits,
+        declared_at: super::declared_site(input, input),
     };
     let (r, _) = ws(rest)?;
     if crate::parser::expr::starts_with_loose_word_logical(r) {
@@ -760,7 +796,7 @@ fn written_group<'a>(
 // TODO: keep the written signature (markers, sub-signatures, return type)
 // for the RakuAST view; it renders the flattened variables (#22962).
 // Cost: O(n), n = size of the signature.
-fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
+fn general_group(input: &str) -> PResult<'_, (WrittenGroup, Vec<ParamDef>)> {
     let (rest, _) = parse_char(input, '(')?;
     let (rest, _) = ws(rest)?;
     let (rest, params) = crate::parser::stmt::parse_param_list_pub(rest)?;
@@ -821,7 +857,7 @@ fn general_group(input: &str) -> PResult<'_, WrittenGroup> {
         });
     }
     let shape = (0..vars.len()).map(SignatureGroup::Var).collect();
-    Ok((rest, (vars, shape, false)))
+    Ok((rest, ((vars, shape, false), params)))
 }
 
 /// The declared name of a signature parameter in a declarator list's
@@ -843,4 +879,40 @@ fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
         return None;
     }
     Some(name.to_string())
+}
+
+/// A trait's name and its argument, with the input after them.
+type ParsedTrait<'a> = (&'a str, (String, Option<Expr>));
+
+/// A trait only a user's `trait_mod:<is>`, a role or a class can claim,
+/// written after a group (`my ($a, $b) is foo(3)`); `input` starts at its
+/// name. `None` for a trait of the language.
+// Cost: O(n), n = length of the trait.
+fn group_trait(input: &str) -> Result<Option<ParsedTrait<'_>>, PError> {
+    let Ok((rest, name)) = crate::parser::stmt::qualified_ident(input) else {
+        return Ok(None);
+    };
+    let is_type = name.starts_with(|c: char| c.is_ascii_uppercase());
+    if !is_type && !crate::var_trait_lift::is_user_trait(&name) {
+        return Ok(None);
+    }
+    let (rest, argument) = if rest.starts_with('<') {
+        let (rest, words) = crate::parser::primary::angle_list(rest)?;
+        (rest, Some(words))
+    } else if rest.starts_with('[') && !is_type {
+        let (rest, items) = crate::parser::primary::container::array_literal(rest)?;
+        (rest, Some(items))
+    } else if let Some(inner) = rest.strip_prefix('(') {
+        let (inner, _) = ws(inner)?;
+        let (inner, argument) = crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+        let (inner, _) = ws(inner)?;
+        let rest = inner
+            .strip_prefix(')')
+            .ok_or_else(|| PError::expected("closing paren of a trait argument"))?;
+        (rest, Some(argument))
+    } else {
+        (rest, None)
+    };
+    let name = crate::ast::escape_user_trait(&name).into_owned();
+    Ok(Some((ws(rest)?.0, (name, argument))))
 }

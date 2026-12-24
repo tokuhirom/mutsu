@@ -221,14 +221,14 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             } else if trait_name == "DEPRECATED" {
                 // Will capture parenthesized arg below
                 custom_traits.push(("DEPRECATED".to_string(), None));
+            } else if let Some(mark) = crate::ast::routine_trait::core_mark(trait_name) {
+                custom_traits.push((mark.to_string(), None));
             } else if trait_name != "assoc"
                 && trait_name != "equiv"
                 && trait_name != "tighter"
                 && trait_name != "looser"
                 && trait_name != "readonly"
                 && trait_name != "hidden-from-backtrace"
-                && trait_name != "nodal"
-                && trait_name != "pure"
             {
                 // Placeholder — will be updated with arg below if present
                 custom_traits.push((trait_name.to_string(), None));
@@ -413,7 +413,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
         }
         if let Some(r) = keyword("returns", r) {
             let (r, _) = ws(r)?;
+            let type_start = r;
             let (r, type_name) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&type_name, type_start)?;
             source_traits.push(RoutineTrait::Returns(type_name.clone()));
             return_type = Some(type_name);
             input = r;
@@ -421,7 +423,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
         }
         if let Some(r) = keyword("of", r) {
             let (r, _) = ws(r)?;
+            let type_start = r;
             let (r, type_name) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&type_name, type_start)?;
             match source_traits.last_mut() {
                 Some(RoutineTrait::Returns(base) | RoutineTrait::Of(base))
                     if !base.contains('[') =>

@@ -1,5 +1,6 @@
 use super::*;
 use crate::value::ValueMap;
+use crate::value::LiteralValueExt;
 
 pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) -> Vec<Value> {
     // A variable passed by reference (e.g. `f(@a)` / `f($items)`) arrives as a
@@ -45,41 +46,9 @@ pub(in crate::runtime) fn positional_values_from_unpack_target(value: &Value) ->
             Some(ValueView::Array(data, _)) => data.items().to_vec(),
             _ => Vec::new(),
         },
-        // A plain scalar has no positional part: its `.Capture` is empty, so
-        // `sub f($x ($a)) {}; f('abc')` fails to bind in Rakudo rather than
-        // unpacking the value as a one-element list.
-        ValueView::Str(..)
-        | ValueView::Int(..)
-        | ValueView::BigInt(..)
-        | ValueView::Num(..)
-        | ValueView::Bool(..)
-        | ValueView::Rat(..)
-        | ValueView::FatRat(..) => Vec::new(),
-        // An object's default `.Capture` (`Mu.Capture`) is its public
-        // attributes as NAMED parts, with no positional part: `-> C (:$a) {}`
-        // takes `C.new` apart by name and leaves nothing positional over.
-        // (A class with its own `.Capture` was already converted by
-        // `coerce_via_user_capture` before this point.)
-        ValueView::Instance { .. } => Vec::new(),
-        _ => crate::runtime::value_to_list(value),
+        // Everything else reaches here as its `.Capture` (`unpack_target_capture`).
+        _ => Vec::new(),
     }
-}
-
-/// Whether a sub-signature destructures a `Pair` purely by its named parts, as
-/// `Pair (:key($k), :value($v))` does.
-///
-/// A `Pair`'s capture is `\(:key(…), :value(…))` — two named parts and no
-/// positional one (`(2 => 'x').Capture.list` is `()` in rakudo) — but
-/// `positional_values_from_unpack_target` reports the pair itself as a
-/// one-element positional list, which the positional-destructure forms rely on.
-/// So such a sub-signature leaves that element unconsumed by construction, and
-/// the leftover-positional check has to sit this one out.
-fn destructures_pair_by_name(value: &Value, sub_params: &[ParamDef]) -> bool {
-    matches!(
-        value.unwrap_varref().deref_container().descalarize().view(),
-        ValueView::Pair(..) | ValueView::ValuePair(..)
-    ) && !sub_params.is_empty()
-        && sub_params.iter().all(|p| p.named)
 }
 
 /// Whether an all-named sub-signature is destructuring a `Hash`/`Map`, as
@@ -166,10 +135,6 @@ pub(crate) fn wrap_native_int_for_binding(
     constraint: &str,
     val: Value,
 ) -> Result<Value, crate::value::RuntimeError> {
-    use crate::runtime::native_types;
-    use num_bigint::BigInt as NumBigInt;
-    use num_traits::ToPrimitive;
-
     let (base, _) = strip_type_smiley(constraint);
     let Some(native_type) = interpreter.types.native_int_binding_type(constraint) else {
         return Ok(val);
@@ -189,36 +154,11 @@ pub(crate) fn wrap_native_int_for_binding(
             base
         )));
     }
-    let big_val = match val.view() {
-        // The common case, machine arithmetic and no allocation. An `Int` is
-        // always in range for the full-width types (the overflow errors below
-        // are about `BigInt`s), and the narrower ones wrap.
-        ValueView::Int(n) => {
-            return Ok(crate::native_values::wrap_native_int_value(native_type, n).unwrap_or(val));
-        }
-        ValueView::BigInt(n) => (**n).clone(),
-        _ => return Ok(val),
-    };
-    if native_types::is_in_native_range(native_type, &big_val) {
-        return Ok(val);
+    // The common case, machine arithmetic and no allocation.
+    if let ValueView::Int(n) = val.view() {
+        return Ok(crate::native_values::wrap_native_int_value(native_type, n).unwrap_or(val));
     }
-    // Full-width signed native types don't wrap — they should throw on overflow.
-    if matches!(native_type, "int" | "int64") {
-        return Err(crate::value::RuntimeError::cannot_unbox_bigint(
-            big_val.bits(),
-        ));
-    }
-    // Full-width unsigned types: positive overflow throws, negative values wrap.
-    if matches!(native_type, "uint" | "uint64") && big_val > NumBigInt::from(0u64) {
-        return Err(crate::value::RuntimeError::cannot_unbox_bigint(
-            big_val.bits(),
-        ));
-    }
-    let wrapped = native_types::wrap_native_int(native_type, &big_val);
-    Ok(wrapped
-        .to_i64()
-        .map(Value::int)
-        .unwrap_or_else(|| Value::bigint(wrapped)))
+    Interpreter::wrap_native_int_by_constraint(native_type, val)
 }
 
 /// Strip the [`Value::varref`] wrapper the caller tagged an lvalue argument
@@ -485,24 +425,6 @@ pub(in crate::runtime) fn named_values_from_unpack_target(value: &Value) -> Valu
     match value.view() {
         ValueView::Capture { named, .. } => (*named).clone(),
         ValueView::Hash(map) => map.map.clone(),
-        ValueView::Pair(key, val) => {
-            let mut out = ValueMap::default();
-            out.insert(key.clone(), val.clone());
-            out.insert("key".to_string(), Value::str(key.clone()));
-            out.insert("value".to_string(), val.clone());
-            out
-        }
-        // A `ValuePair` destructures exactly like a `Pair` — the two differ only
-        // in whether the *call site* meant the pair as a named argument, which is
-        // nothing to do with `Pair.Capture`. A hash entry (`%h.map(-> (:$k) {...})`)
-        // arrives as a ValuePair, so without this arm it bound nothing.
-        ValueView::ValuePair(key, val) => {
-            let mut out = ValueMap::default();
-            out.insert(key.to_string_value(), (*val).clone());
-            out.insert("key".to_string(), (*key).clone());
-            out.insert("value".to_string(), (*val).clone());
-            out
-        }
         // A list of Pairs (e.g. `(a => 1, b => 2)`) destructured by named
         // params `(:$a, :$b)` binds each pair's key to its value.
         ValueView::Array(data, _) => pairs_in_list_to_named(data.items()),
@@ -646,8 +568,10 @@ pub(in crate::runtime) fn bind_sub_signature_names_for_dispatch(
     sub_params: &[ParamDef],
     value: &Value,
 ) {
-    let value = &interpreter.coerce_via_user_capture(&value.deref_container());
-    let positional = drop_pairs_captured_as_named(value, positional_values_from_unpack_target(value));
+    let Ok(value) = &unpack_target_capture(interpreter, value) else {
+        return;
+    };
+    let positional = positional_values_from_unpack_target(value);
     let mut positional_idx = 0usize;
     for pd in sub_params {
         if pd.slurpy {
@@ -682,28 +606,66 @@ fn bind_sub_param_candidate_names(interpreter: &mut Interpreter, pd: &ParamDef, 
     }
 }
 
-/// An object destructured by an all-named sub-signature (`Ge (:$left, |)`) is
-/// unpacked through its `Capture`: the named parts are its PUBLIC attributes,
-/// so one the sub-signature does not name is an unaccounted named argument
-/// (rakudo: "Unexpected named argument 'right' passed in sub-signature"),
-/// unless a `|`/`*%` slurpy takes it. Anything else keeps the value as is.
-// Cost: O(a), a = the class's attributes; only for an Instance and an all-named sub-signature.
-fn object_as_public_capture(
+/// What a sub-signature takes `value` apart as. A list without `Pair`s, a
+/// `Hash`, a `Match` and a `Capture` are read as they are; anything else goes
+/// through its `.Capture`: a `Pair` is `\(:key(…), :value(…))`, a `Pair` in a
+/// list a named part of that list's Capture, an object (a `Range` too) its
+/// public attributes by name, and `Any` or `Nil` nothing at all. A value whose
+/// `.Capture` throws (`5`, `Int`) cannot be unpacked (#18397).
+// Cost: O(e) for a list of e elements, otherwise the cost of `.Capture`.
+fn unpack_target_capture(
     interpreter: &mut Interpreter,
-    sub_params: &[ParamDef],
-    value: Value,
-) -> Value {
-    if sub_params.is_empty() || !sub_params.iter().all(|p| p.named || p.slurpy) {
-        return value;
+    value: &Value,
+) -> Result<Value, RuntimeError> {
+    let value = interpreter
+        .coerce_via_user_capture(&value.deref_container())
+        .into_descalarized();
+    match value.view() {
+        ValueView::Capture { .. } | ValueView::Hash(..) => {}
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Match") => {}
+        ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
+            // ADR-0058: a destructured argument can be a not-yet-run
+            // `gather`, `.map` or `.grep` Seq (`fsort([$p?, *@r])` called as
+            // `fsort(@r.grep({...}))`), whose elements the pure readers below
+            // cannot pull. Tag-probed, so any other list pays one check.
+            interpreter.pulling_for_binding(|vm| vm.pull_argument_seq(&value, true))?;
+            interpreter.reify_unread_lists(&value)?;
+            let items = positional_values_from_unpack_target(&value);
+            let is_pair = |v: &Value| {
+                matches!(
+                    list_item_content(v).view(),
+                    ValueView::Pair(..) | ValueView::ValuePair(..)
+                )
+            };
+            if items.iter().any(is_pair) {
+                let named = pairs_in_list_to_named(&items);
+                let positional = items.into_iter().filter(|v| !is_pair(v)).collect();
+                return Ok(Value::capture(positional, named));
+            }
+        }
+        ValueView::Pair(key, val) => {
+            return Ok(pair_capture(Value::str(key.clone()), val.clone()));
+        }
+        ValueView::ValuePair(key, val) => return Ok(pair_capture(key.clone(), val.clone())),
+        _ => {
+            // An object's public attributes are read through their accessors;
+            // the general call would list its private ones as well.
+            return match interpreter.try_interpreter_capture(&value) {
+                Some(capture) => capture,
+                None => interpreter.call_method_with_values(value, "Capture", Vec::new()),
+            };
+        }
     }
-    let unwrapped = value.unwrap_varref();
-    if !matches!(unwrapped.view(), ValueView::Instance { .. }) {
-        return value;
-    }
-    match interpreter.try_interpreter_capture(unwrapped) {
-        Some(Ok(capture)) if matches!(capture.view(), ValueView::Capture { .. }) => capture,
-        _ => value,
-    }
+    Ok(value)
+}
+
+/// `Pair.Capture`: the key and the value, by name.
+// Cost: O(1).
+fn pair_capture(key: Value, value: Value) -> Value {
+    let mut named = ValueMap::default();
+    named.insert("key".to_string(), key);
+    named.insert("value".to_string(), value);
+    Value::capture(Vec::new(), named)
 }
 
 fn sub_signature_matches_value_unbound(
@@ -711,52 +673,8 @@ fn sub_signature_matches_value_unbound(
     sub_params: &[ParamDef],
     value: &Value,
 ) -> Result<bool, RuntimeError> {
-    let value = interpreter.coerce_via_user_capture(value);
-    interpreter.reify_unread_lists(value.unwrap_varref())?;
-    let value = &object_as_public_capture(interpreter, sub_params, value);
-    let mut positional = positional_values_from_unpack_target(value);
-    // A `Pair` element of a list is a named part of that list's Capture
-    // (`('item', :over-ride)` is `\('item', :over-ride)`), so once the
-    // sub-signature takes named parameters it is not a positional element.
-    // This holds whether or not the sub-signature takes named parameters: the
-    // binder (`drop_pairs_captured_as_named`) never offers a Pair positionally,
-    // so dispatch has to agree or it selects a candidate whose bind then dies
-    // (`*@rhs (%, *@)` over a flattened Hash, CSS::Module's calc `type`).
-    if matches!(
-        value.unwrap_varref().deref_container().descalarize().view(),
-        ValueView::Array(..) | ValueView::Seq(..)
-    ) {
-        // The Pairs set aside are named parts of the Capture: a sub-signature
-        // that neither names one nor slurps named arguments rejects the list
-        // (rakudo: "unexpected named arguments passed (getter,setter) in
-        // sub-signature"), which is what lets a later candidate take it.
-        let has_named_slurpy = sub_params.iter().any(|p| {
-            p.slurpy && (p.named || p.name.starts_with('%') || p.name == "_capture" || p.sigilless)
-        });
-        let mut surplus_named = false;
-        // An element held in an item container is looked through, as the
-        // binder's `drop_pairs_captured_as_named` does (`('?', $pair)`).
-        positional.retain(|v| match v.deref_container().view() {
-            ValueView::Pair(key, _) => {
-                surplus_named |= !sub_params.iter().any(|p| {
-                    p.named && p.name.trim_start_matches(|c: char| "$@%&".contains(c)) == *key
-                });
-                false
-            }
-            ValueView::ValuePair(key, _) => {
-                let key = key.to_string_value();
-                surplus_named |= !sub_params.iter().any(|p| {
-                    p.named
-                        && p.name.trim_start_matches(|c: char| "$@%&".contains(c)) == key.as_str()
-                });
-                false
-            }
-            _ => true,
-        });
-        if surplus_named && !has_named_slurpy {
-            return Ok(false);
-        }
-    }
+    let value = &unpack_target_capture(interpreter, value)?;
+    let positional = positional_values_from_unpack_target(value);
     let mut positional_idx = 0usize;
     for pd in sub_params {
         if pd.slurpy {
@@ -867,13 +785,9 @@ fn sub_signature_matches_value_unbound(
         return Ok(associative_entries_all_named(value, sub_params));
     }
     // If there are unconsumed positional elements and no slurpy param, the match
-    // fails — unless this is an all-named destructure of a Pair, which consumes
-    // no positional element by construction (see `destructures_pair_by_name`).
+    // fails.
     let has_slurpy = sub_params.iter().any(|p| !p.named && p.slurpy);
-    if !has_slurpy
-        && positional_idx < positional.len()
-        && !destructures_pair_by_name(value, sub_params)
-    {
+    if !has_slurpy && positional_idx < positional.len() {
         return Ok(false);
     }
     // Reject unexpected named arguments (for the multi-dispatch case where the
@@ -888,28 +802,6 @@ fn sub_signature_matches_value_unbound(
         });
         if !has_named_slurpy {
             for key in named.keys() {
-                let consumed = sub_params.iter().any(|p| {
-                    p.named && p.name.trim_start_matches(|c: char| "$@%&".contains(c)) == key
-                });
-                if !consumed {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    // Same rule for the Pair unpack: its capture is exactly `\(:key(…),
-    // :value(…))`, so a sub-signature that names only one of the two leaves the
-    // other unconsumed and does not match (rakudo rejects
-    // `Pair (:key($k))` against `2 => 'x'` for that reason).
-    if matches!(
-        value.unwrap_varref().descalarize().view(),
-        ValueView::Pair(..) | ValueView::ValuePair(..)
-    ) {
-        let has_named_slurpy = sub_params
-            .iter()
-            .any(|p| p.slurpy && (p.named || p.name.starts_with('%')));
-        if !has_named_slurpy && sub_params.iter().any(|p| p.named) {
-            for key in ["key", "value"] {
                 let consumed = sub_params.iter().any(|p| {
                     p.named && p.name.trim_start_matches(|c: char| "$@%&".contains(c)) == key
                 });
@@ -1204,70 +1096,13 @@ fn bind_sub_param_name(interpreter: &mut Interpreter, name: &str, value: Value) 
     interpreter.env.insert(name.to_string(), value);
 }
 
-/// Drop the `Pair` elements of a *list* destructure target: binding a
-/// sub-signature against a list goes through that list's `Capture`, and
-/// `List.Capture` files every `Pair` element under the named lane, whatever
-/// flavour it is (rakudo: `(1, x => 2).Capture` is `\(1, :x(2))`, and so is
-/// `(1, $p).Capture` for a variable-held pair). So `sub bar(\p(Int $y, Str $s?,
-/// *%h))` called as `bar((42, life => 40))` binds 42 to `$y`, leaves `$s`
-/// undefined and hands `life` to `*%h` — it does NOT bind the pair to `$s`.
-///
-/// `named_values_from_unpack_target` already surfaces those pairs by name, so
-/// this is only about not *also* offering them positionally. A target that IS
-/// itself a pair keeps its single positional slot: it destructures by its own
-/// key/value parts (`-> (:$key, :$value)`), which is a different rule.
-fn drop_pairs_captured_as_named(value: &Value, positional: Vec<Value>) -> Vec<Value> {
-    let unwrapped = value.unwrap_varref().descalarize();
-    if !matches!(
-        unwrapped.view(),
-        ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..)
-    ) {
-        return positional;
-    }
-    positional
-        .into_iter()
-        .filter(|v| {
-            !matches!(
-                list_item_content(v).view(),
-                ValueView::Pair(..) | ValueView::ValuePair(..)
-            )
-        })
-        .collect()
-}
-
 pub(in crate::runtime) fn bind_sub_signature_from_value(
     interpreter: &mut Interpreter,
     sub_params: &[ParamDef],
     value: &Value,
 ) -> Result<(), RuntimeError> {
-    // ADR-0058: a destructured argument can be a not-yet-run `.map`/`.grep`
-    // Seq (`fsort([$p?, *@r])` called as `fsort(@r.grep({...}))`, the recursive
-    // quicksort in `roast/S06-signature/unpack-array.t`), and
-    // `positional_values_from_unpack_target` reads its elements through pure
-    // code, which cannot pull -- so every recursion level unpacked the empty
-    // seed. Tag-probed, so every other argument shape pays one relaxed check.
-    interpreter.pulling_for_binding(|vm| vm.reify_map_grep_seq(value))?;
-    // An element that sits in an item container (an Array element a `grep`
-    // already visited) is destructured by its content, not by the container.
-    let value = &value.deref_container();
-    // A value whose `.Capture` throws cannot be unpacked: `-> ($x) {}(21)`
-    // dies with X::Cannot::Capture, as on rakudo (#18397).
-    if matches!(
-        value.view(),
-        ValueView::Bool(_)
-            | ValueView::Str(_)
-            | ValueView::Int(_)
-            | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Whatever
-            | ValueView::HyperWhatever
-    ) {
-        return Err(crate::builtins::methods_0arg::coercion::cannot_capture_value(value));
-    }
-    let value = interpreter.coerce_via_user_capture(value);
-    let value = &object_as_public_capture(interpreter, sub_params, value);
-    let positional =
-        drop_pairs_captured_as_named(value, positional_values_from_unpack_target(value));
+    let value = &unpack_target_capture(interpreter, value)?;
+    let positional = positional_values_from_unpack_target(value);
     let mut nested_positional_idx = 0usize;
     // Keys consumed by the non-slurpy named sub-params (outer name plus any
     // `:outer(:$inner)` alias names): a named slurpy (`*%rest`) receives only
@@ -1373,19 +1208,14 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             // A required named leaf (`:at-keyw($type)!`) fails the bind, as at
             // a top-level parameter (#14325).
             if sub_pd.named && sub_pd.required && sub_pd.default.is_none() {
-                return Err(RuntimeError::typed_msg(
-                    "X::AdHoc",
-                    format!(
-                        "Required named argument '{}' not passed in sub-signature",
-                        sub_pd.name
-                    ),
-                ));
+                return Err(RuntimeError::new(format!(
+                    "Required named argument '{}' not passed in sub-signature",
+                    sub_pd.name
+                )));
             }
             // If the param is required (not optional, no default), error
             if !sub_pd.optional_marker && sub_pd.default.is_none() && !sub_pd.named {
-                return Err(RuntimeError::new(
-                    "Too few positional arguments in sub-signature binding".to_string(),
-                ));
+                return Err(sub_signature_arity_error(sub_params, positional.len()));
             }
             // Explicitly bind optional params to their type object (Any/Mu,
             // or the constrained type) so that values from an outer scope
@@ -1407,32 +1237,6 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             }
             continue;
         };
-        let unwrapped_pair_value = if let ValueView::Pair(key, inner) = candidate.view() {
-            let bind_name = sub_pd
-                .name
-                .strip_prefix('$')
-                .or_else(|| sub_pd.name.strip_prefix('@'))
-                .or_else(|| sub_pd.name.strip_prefix('%'))
-                .unwrap_or(sub_pd.name.as_str());
-            // Only unwrap a positional `key => val` pair whose key matches this
-            // positional parameter's name. A NAMED sub-param's candidate already
-            // came from `extract_named_from_unpack_target` (the source pair's
-            // `.value`), so unwrapping it again would wrongly strip a value that
-            // is itself a `Pair` — e.g. `Pair :value((...))` nested
-            // destructuring or `:value($v)` where the value is a Pair (the
-            // `ValuePair` form already skips this unwrap; this aligns the
-            // string-key `Pair` form with it).
-            if !sub_pd.named && bind_name == key {
-                Some(inner.clone())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if let Some(unwrapped) = unwrapped_pair_value {
-            candidate = unwrapped;
-        }
         // A named `@`/`%` part binds the value a Hash's container holds, not
         // the container: once `.pairs` has handed out a Hash's value
         // containers, `%h<props>` reads as one, and `:@props` bound to it
@@ -1466,11 +1270,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 )
                 && !interpreter.type_matches_value("Positional", &candidate)
             {
-                return Err(RuntimeError::typecheck_binding_parameter_value(
-                    &sub_pd.name,
-                    "Positional",
-                    candidate,
-                ));
+                return Err(leaf_type_error(interpreter, sub_pd, "Positional", &candidate));
             }
             // A `@` parameter listifies an Iterable that is not already
             // Positional, so a destructured `Seq` element binds as a `List` —
@@ -1486,12 +1286,14 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                 && !matches!(candidate.view(), ValueView::Hash(..) | ValueView::Nil)
                 && !interpreter.type_matches_value("Associative", &candidate)
             {
-                return Err(RuntimeError::typecheck_binding_parameter_value(
-                    &sub_pd.name,
-                    "Associative",
-                    candidate,
-                ));
+                return Err(leaf_type_error(interpreter, sub_pd, "Associative", &candidate));
             }
+        }
+        if sub_pd.sigil_carrying_name().starts_with('&')
+            && !candidate.is_nil()
+            && !interpreter.type_matches_value("Callable", &candidate)
+        {
+            return Err(leaf_type_error(interpreter, sub_pd, "Callable", &candidate));
         }
         // `sub f(@a (::T $x)) { my T $y }`: the capture is the body's.
         if let Some(captured) = sub_pd.captured_type_name() {
@@ -1505,21 +1307,21 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     && !interpreter.type_matches_value(src, &candidate)
                     && !interpreter.type_matches_value(target, &candidate)
                 {
-                    return Err(RuntimeError::new(format!(
-                        "X::TypeCheck::Argument: Type check failed for {}: expected {}, got {}",
-                        sub_pd.name,
-                        constraint,
-                        crate::runtime::value_type_name(&candidate)
-                    )));
+                    return Err(leaf_type_error(interpreter, sub_pd, constraint, &candidate));
                 }
                 candidate = interpreter.try_coerce_value_for_constraint(constraint, candidate)?;
             } else if !interpreter.type_matches_value(constraint, &candidate) {
-                return Err(RuntimeError::new(format!(
-                    "X::TypeCheck::Argument: Type check failed for {}: expected {}, got {}",
-                    sub_pd.name,
-                    constraint,
-                    crate::runtime::value_type_name(&candidate)
-                )));
+                return Err(leaf_type_error(interpreter, sub_pd, constraint, &candidate));
+            }
+        }
+        // A literal part (`(7, $b)`) takes only that value.
+        if let Some(literal) = &sub_pd.literal_value {
+            let got = candidate.deref_container();
+            if got != *literal {
+                return Err(crate::runtime::utils::typecheck_binding_parameter_literal(
+                    &literal.to_value(),
+                    &got,
+                ));
             }
         }
         // A `where` clause on a destructured leaf (`*@ ($x where { ... })`)
@@ -1633,7 +1435,8 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
                     }
                 }
             } else {
-                bind_sub_signature_from_value(interpreter, nested, &candidate)?;
+                bind_sub_signature_from_value(interpreter, nested, &candidate)
+                    .map_err(|error| in_nested_sub_signature(error, sub_pd))?;
             }
         }
         // `:o(@)! (',', *%term)` nested in a sub-signature: the trailing
@@ -1665,26 +1468,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     });
     if !has_named_slurpy {
         let unwrapped = value.unwrap_varref();
-        let unaccounted: Vec<String> = if matches!(
-            unwrapped.view(),
-            ValueView::Pair(..) | ValueView::ValuePair(..)
-        ) {
-            // Mirrors the matcher's Pair rule: its capture is exactly
-            // `\(:key(…), :value(…))`, so naming only one of the two leaves
-            // the other unconsumed. Only checked once the sub-signature
-            // destructures BY NAME at all -- an all-positional signature
-            // takes the Pair as a single positional value instead (a
-            // different, unrelated shape).
-            if sub_params.iter().any(|p| p.named) {
-                ["key", "value"]
-                    .into_iter()
-                    .filter(|key| !consumed_named_keys.contains(*key))
-                    .map(String::from)
-                    .collect()
-            } else {
-                Vec::new()
-            }
-        } else if let ValueView::Capture { named, .. } = unwrapped.view() {
+        let unaccounted: Vec<String> = if let ValueView::Capture { named, .. } = unwrapped.view() {
             // Mirrors the matcher's Capture rule.
             named
                 .keys()
@@ -1726,33 +1510,124 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     }
     // If there are unconsumed positional elements and no slurpy param, error
     let has_slurpy = sub_params.iter().any(|p| p.slurpy);
-    let has_positional_params = sub_params.iter().any(|p| !p.named && !p.slurpy);
+    // `[]` takes a list of no elements.
+    let has_positional_params =
+        sub_params.is_empty() || sub_params.iter().any(|p| !p.named && !p.slurpy);
     if has_positional_params && !has_slurpy && nested_positional_idx < positional.len() {
-        return Err(RuntimeError::new(
-            "Too many positional arguments in sub-signature binding".to_string(),
-        ));
+        return Err(sub_signature_arity_error(sub_params, positional.len()));
     }
     Ok(())
 }
 
-pub(in crate::runtime) fn sub_signature_target_from_remaining_args(args: &[Value]) -> Value {
-    // A single argument unpacks directly (e.g. `|(Int $x)` matching one value,
-    // or `|(Pair $p (:$key, :$value))` matching one Pair whose `.key`/`.value`
-    // accessors must remain reachable).  Only when multiple arguments remain do
-    // we build a Capture, separating named (Pair) arguments into the named slot
-    // so that subsignature named parameters can find them.
-    if args.len() == 1 {
-        return args[0].clone();
+/// How rakudo ends the message of a value a sub-signature cannot take.
+const LEVEL: &str = " in sub-signature";
+
+/// An error of a sub-signature inside another one names both levels, as
+/// rakudo's does.
+// Cost: O(1).
+fn in_nested_sub_signature(mut error: RuntimeError, part: &ParamDef) -> RuntimeError {
+    if name_unpacked_param(&mut error, part) {
+        error.message.to_mut().push_str(LEVEL);
     }
+    error
+}
+
+/// Add the parameter `error` failed to take apart to its message; `false` when
+/// it is not an error of a sub-signature's shape.
+// Cost: O(|message|).
+fn name_unpacked_param(error: &mut RuntimeError, param: &ParamDef) -> bool {
+    if !error.message.contains(LEVEL) {
+        return false;
+    }
+    let name = super::binding_signature::param_display_name(param);
+    if name != "<anon>" && !matches!(name.as_str(), "$" | "@" | "%" | "&") && !param.is_parens() {
+        let message = error.message.to_mut();
+        message.push_str(" or parameter ");
+        message.push_str(&name);
+    }
+    true
+}
+
+impl Interpreter {
+    /// Bind the parts of the value `param` of the running routine took.
+    // Cost: as `bind_sub_signature_from_value`.
+    pub(super) fn bind_param_parts(
+        &mut self,
+        param: &ParamDef,
+        parts: &[ParamDef],
+        value: &Value,
+    ) -> Result<(), RuntimeError> {
+        bind_sub_signature_from_value(self, parts, value).map_err(|mut error| {
+            if name_unpacked_param(&mut error, param) && error.message.contains(" positionals passed;") {
+                let routine = match self.routine_stack.last() {
+                    Some(frame)
+                        if !frame.name.is_empty()
+                            && frame.name != crate::sym!("<pointy-block>") =>
+                    {
+                        frame.name.resolve()
+                    }
+                    _ => "<anon>".to_string(),
+                };
+                error.message = error
+                    .message
+                    .replacen(" passed;", &format!(" passed to '{routine}';"), 1)
+                    .into();
+            }
+            error
+        })
+    }
+}
+
+/// The error for a part whose value is not of its declared type.
+// Cost: O(1).
+fn leaf_type_error(
+    interpreter: &mut Interpreter,
+    param: &ParamDef,
+    constraint: &str,
+    got: &Value,
+) -> RuntimeError {
+    let name = param.sigil_carrying_name();
+    let shown = if name.is_empty() {
+        "<anon>".to_string()
+    } else if name.starts_with(['$', '@', '%', '&']) || param.sigilless {
+        name.to_string()
+    } else {
+        format!("${name}")
+    };
+    // `(::T $a, T $b)`: the message shows the type `T` stands for.
+    let expected = interpreter.resolved_type_capture_name(constraint);
+    interpreter.typecheck_binding_parameter_failure(&shown, &expected, got)
+}
+
+/// The error for a value of `got` positional parts that `sub_params` cannot
+/// take.
+// Cost: O(p), p = the parameters.
+fn sub_signature_arity_error(sub_params: &[ParamDef], got: usize) -> RuntimeError {
+    use super::arity_message::{too_few_positionals, too_many_positionals};
+    let positionals = || sub_params.iter().filter(|p| !p.named && !p.slurpy);
+    let min = positionals()
+        .filter(|p| !p.optional_marker && p.default.is_none())
+        .count();
+    let slurpy = sub_params.iter().any(|p| p.slurpy && !p.name.starts_with('%'));
+    let max = (!slurpy).then(|| positionals().count());
+    let message = match max {
+        Some(max) if got > max => too_many_positionals(min, max, got),
+        _ => too_few_positionals(min, max, got),
+    };
+    // This arity wording of rakudo has the singular, the plain one has not.
+    let message = message.replace("at least 1 arguments", "at least 1 argument");
+    RuntimeError::new(format!("{message}{LEVEL}"))
+}
+
+pub(in crate::runtime) fn sub_signature_target_from_remaining_args(args: &[Value]) -> Value {
+    // Every argument left makes up one Capture, a named one (`k => 1`) in its
+    // named part; a Pair passed as a value (`(k => 1)`) is positional.
     let mut positional = Vec::new();
     let mut named = ValueMap::default();
     for arg in args {
         match arg.view() {
             ValueView::Pair(key, val) => {
                 named.insert(key.clone(), val.clone());
-            }
-            ValueView::ValuePair(key, val) => {
-                named.insert(key.to_string_value(), val.clone());
             }
             _ => positional.push(arg.clone()),
         }

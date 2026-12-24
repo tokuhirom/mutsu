@@ -33,6 +33,7 @@ impl Interpreter {
             Some(storage) => storage.resolve(),
             None => self.resolve_declared_type_name(&raw_role_name),
         };
+        let role_name_str = self.does_name_through_enum(role_name_str)?;
         let base_role_name = role_name_str
             .split_once('[')
             .map(|(base, _)| base)
@@ -68,7 +69,7 @@ impl Interpreter {
         };
         let resolved = self
             .resolve_role_candidate_with_args(&role_name_str, pre_args.as_deref())?
-            .ok_or_else(|| RuntimeError::new(format!("Unknown role: {}", role_name_str)))?;
+            .ok_or_else(|| self.types.unknown_role_error(&role_name_str))?;
 
         let old_composed = self
             .types.registry()

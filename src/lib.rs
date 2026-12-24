@@ -45,7 +45,7 @@ pub mod crash_report;
 pub(crate) use mutsu_syntax::decl_doc;
 mod builtin_core;
 #[doc(hidden)]
-pub mod doc_mode;
+mod doc_mode;
 pub mod embed;
 pub use embed::{Raku, RakuBuilder, RakuValue};
 pub(crate) use mutsu_core::env;
@@ -64,6 +64,7 @@ use mutsu_core::light_closure_shape;
 pub(crate) use mutsu_syntax::known_compound_types;
 pub(crate) use mutsu_syntax::known_types;
 pub(crate) use mutsu_syntax::lvalue_call;
+pub(crate) use mutsu_syntax::unpack_check;
 pub(crate) mod lvalue_call_values;
 pub(crate) use mutsu_core::map_grep_plan_data;
 pub(crate) use mutsu_core::method_signature_shared;

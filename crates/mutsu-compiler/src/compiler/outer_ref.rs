@@ -32,6 +32,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::symbolic_name_store::{SymbolicName, symbolic_name};
 use super::{Compiler, lex_scope};
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::ast_visit::{Visit, walk_expr, walk_stmt};
@@ -63,6 +64,28 @@ impl OuterWriteScan {
         {
             *self.names.entry(name).or_default() |= rebinds;
         }
+    }
+
+    /// Record the variable `$::(name) = v` stores to.
+    // Cost: O(n), n = size of `name`.
+    fn record_symbolic(&mut self, sigil: &str, name: &Expr) {
+        let written = match symbolic_name(sigil, name) {
+            None => return,
+            Some(SymbolicName::Entry { stash, key }) => {
+                let written = super::pseudo_stash_store::literal_variable_key(&key)
+                    .map(|(sigil, bare)| format!("{sigil}{bare}"));
+                if let Some(name) = &written
+                    && super::runtime_key_store::is_caller_stash(&stash)
+                {
+                    self.caller_names.insert(name.clone());
+                }
+                written
+            }
+            Some(SymbolicName::AnyLexical) => None,
+        };
+        self.names
+            .entry(written.unwrap_or_else(|| ANY_NAME.to_string()))
+            .or_default();
     }
 }
 
@@ -96,6 +119,17 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
             Expr::AssignExpr { name, is_bind, .. } => self.record(name, *is_bind),
+            Expr::SymbolicDerefAssign { sigil, expr, .. } => self.record_symbolic(sigil, expr),
+            Expr::CompoundAssign { target, .. }
+                if let Expr::SymbolicDeref { sigil, expr } = target.as_ref() =>
+            {
+                self.record_symbolic(sigil, expr);
+            }
+            Expr::PostfixOp { expr: operand, .. } | Expr::Unary { expr: operand, .. }
+                if let Expr::SymbolicDeref { sigil, expr } = operand.peel_parens() =>
+            {
+                self.record_symbolic(sigil, expr);
+            }
             // An Array/Hash is mutable through every path that reaches it --
             // a method call, an element store -- so any mention of one through
             // `OUTER::` counts as a write (#10857).
@@ -227,6 +261,7 @@ impl Compiler {
         let Stmt::VarDecl {
             name,
             is_our: false,
+            has_initializer,
             ..
         } = stmt
         else {
@@ -240,16 +275,106 @@ impl Compiler {
             return;
         };
         let scope = self.enclosing_scopes.len() + self.local_scopes.len() - 1;
-        let key_idx = self
-            .code
-            .add_constant(Value::str(Self::outer_cell_key(name, scope)));
+        let key = Self::outer_cell_key(name, scope);
+        let ahead = self
+            .keys_shared_ahead
+            .remove(&key)
+            .then_some(*has_initializer);
+        let key_idx = self.code.add_constant(Value::str(key));
         self.code.note_rebound_slot(rebinds.then_some(slot));
         self.code.emit(OpCode::BoxOuterRef {
             slot,
             key_idx,
             rebinds,
             visible: true,
+            ahead,
         });
+    }
+
+    /// At the entry of the scope with the statements `stmts`: share each
+    /// variable it declares that the unit reaches through `OUTER::`, before the
+    /// declaration runs.
+    // Cost: O(s), s = statements; O(1) when the unit has no `OUTER::`.
+    pub(super) fn share_later_decls(&mut self, stmts: &[Stmt]) {
+        if self.outer_write_names.is_empty() {
+            return;
+        }
+        // A `for` body's frame is parked while its routines are hoisted.
+        let parked = self.pending_scope_frame.as_ref();
+        let scope =
+            self.enclosing_scopes.len() + self.local_scopes.len() - usize::from(parked.is_none());
+        for stmt in stmts {
+            let Stmt::VarDecl {
+                name,
+                is_our: false,
+                is_state: false,
+                bind: None,
+                constant: None,
+                type_constraint,
+                ..
+            } = stmt
+            else {
+                continue;
+            };
+            let names = &self.outer_write_names;
+            if name.starts_with(['&', '\\', '*'])
+                || (name.starts_with(['@', '%']) && type_constraint.is_some())
+                || !(names.contains_key(name) || names.contains_key(ANY_NAME))
+                || self
+                    .pending_scope_frame
+                    .as_ref()
+                    .or(self.local_scopes.last().map(|frame| &**frame))
+                    .is_some_and(|frame| frame.contains_key(name))
+            {
+                continue;
+            }
+            let rebinds = [name.as_str(), ANY_NAME]
+                .iter()
+                .any(|name| names.get(*name).copied().unwrap_or(false));
+            let key = Self::outer_cell_key(name, scope);
+            if self.keys_shared_ahead.insert(key.clone()) {
+                let key_idx = self.code.add_constant(Value::str(key));
+                // A type of the program is not known by its name alone here.
+                let type_name = type_constraint
+                    .as_deref()
+                    .filter(|ty| crate::compile_shared::is_builtin_type(ty))
+                    .unwrap_or("Any");
+                let type_idx = self
+                    .code
+                    .add_constant(Value::package(crate::symbol::Symbol::intern(type_name)));
+                self.code.emit(OpCode::ShareLaterDecl {
+                    key_idx,
+                    type_idx,
+                    rebinds,
+                });
+            }
+        }
+    }
+
+    /// Emit a read of `name`, which the scope `depth` out of this frame
+    /// declares further down, or return `false` when there is none.
+    // Cost: O(1).
+    pub(super) fn emit_later_decl_read(&mut self, name: &str, depth: usize) -> bool {
+        let Some(key) = self.key_shared_ahead(name, depth) else {
+            return false;
+        };
+        let key_idx = self.code.add_constant(Value::str(key));
+        let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code.emit(OpCode::GetOuterCapture {
+            key_idx,
+            name_idx,
+            depth: depth as u32,
+        });
+        true
+    }
+
+    /// The key `name` is shared under when the scope `depth` out of this frame
+    /// declares it further down.
+    // Cost: O(1).
+    pub(super) fn key_shared_ahead(&self, name: &str, depth: usize) -> Option<String> {
+        let scopes = self.enclosing_scopes.len() + self.local_scopes.len();
+        let key = Self::outer_cell_key(name, scopes.checked_sub(depth + 1)?);
+        self.keys_shared_ahead.contains(&key).then_some(key)
     }
 
     /// Split a `[sigil]OUTERS::name` spelling into the name a scope frame
@@ -342,6 +467,18 @@ impl Compiler {
         if !rebinds && self.outer_write_undeclared(name) {
             return Some("Nil".to_string());
         }
+        if rebinds && self.outer_write_undeclared(name) {
+            // There is no binding to replace.
+            self.compile_expr(&Expr::Call {
+                name: crate::symbol::Symbol::intern("die"),
+                listop: false,
+                args: vec![Expr::Literal(crate::ast::Literal::str(format!(
+                    "Lexical with name '${key}' does not exist in this frame"
+                )))],
+            });
+            self.code.emit(OpCode::Pop);
+            return None;
+        }
         if lex_scope::outer_is_visible_binding(&chain, &key, depth) {
             return Some(key);
         }
@@ -362,6 +499,7 @@ impl Compiler {
             key_idx,
             rebinds,
             visible: false,
+            ahead: None,
         });
         Some(cell_key)
     }
@@ -488,6 +626,11 @@ impl Compiler {
                 self.outer_capture_key(&capture.name, capture.scope, capture.rebinds);
                 continue;
             }
+            // Declared further down: the key already holds its container, and
+            // the slot is still a sibling scope's.
+            if self.keys_shared_ahead.contains(&capture.key) {
+                continue;
+            }
             let Some(slot) =
                 lex_scope::slot_at_index(&chain, &self.local_map, &capture.name, capture.scope)
             else {
@@ -501,6 +644,7 @@ impl Compiler {
                 key_idx,
                 rebinds: capture.rebinds,
                 visible,
+                ahead: None,
             });
         }
     }

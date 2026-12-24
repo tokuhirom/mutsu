@@ -30,7 +30,14 @@ impl Interpreter {
         while history.len() < target && !state.finished {
             let budget = (target - history.len()).min(NATIVE_SEQ_CHUNK);
             let before = history.len();
-            let outcome = self.run_seq_gen(g, history, budget)?;
+            let outcome = match self.run_seq_gen(g, history, budget) {
+                Ok(outcome) => outcome,
+                // The terms before the failing step stay readable.
+                Err(e) => {
+                    publish_generated(cache, history, &mut published);
+                    return Err(e);
+                }
+            };
             if outcome.ended || history.len() == before {
                 history.extend(state.post_endpoint.iter().cloned());
                 state.finished = true;

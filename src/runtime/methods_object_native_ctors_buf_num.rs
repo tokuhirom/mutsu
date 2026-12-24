@@ -4,7 +4,7 @@ use crate::value::value_buf::make_buf;
 
 
 pub(crate) fn is_native_buf_constructible(cn: &str) -> bool {
-    cn != "utf8" && cn != "utf16" && crate::runtime::utils::is_buf_or_blob_class(cn)
+    !matches!(cn, "utf8" | "utf16" | "utf32") && crate::runtime::utils::is_buf_or_blob_class(cn)
 }
 
 /// The class a `Buf`/`Blob` name constructs: the short sized names are the
@@ -104,7 +104,10 @@ pub(crate) fn build_native_complex_value(args: &[Value]) -> Value {
 /// Build an `Int` from `.new(value)` as pure data: `to_int`-coerce the
 /// argument (default `0`). A type-object argument is an error, matching the
 /// interpreter's basic-type `.new` arm.
-pub(crate) fn build_native_int_value(args: &[Value]) -> Result<Value, RuntimeError> {
+pub(crate) fn build_native_int_value(
+    interp: &mut crate::runtime::Interpreter,
+    args: &[Value],
+) -> Result<Value, RuntimeError> {
     // Int.new accepts at most one positional (`new()` / `new($value)`); named
     // args are ignored. Two or more positionals resolve to no candidate and
     // must throw X::Multi::NoMatch (roast .../multi-no-match.t) rather than
@@ -126,18 +129,37 @@ pub(crate) fn build_native_int_value(args: &[Value]) -> Result<Value, RuntimeErr
             name.resolve()
         )));
     }
-    // `Int.new(value)` is `value.Int`: a numeric string parses as Raku
-    // reads it (`"0x1F"` is 31), and one that is not a number dies with
-    // the `.Int` Failure's exception rather than answering 0.
-    if let ValueView::Str(_) = arg.view()
-        && let Some(result) = crate::builtins::methods_0arg::native_method_0arg(
-            arg,
-            crate::sym!("Int"),
-        )
-    {
-        return crate::runtime::Interpreter::sink_failure_to_error(result?);
+    interp.int_new_argument(arg)
+}
+
+impl crate::runtime::Interpreter {
+    /// The Int that `Int.new(value)` answers, or boxes into a subclass: it is
+    /// `value.Int`, and a `Failure` of that (`"abc"`, `NaN`) is thrown.
+    // Cost: O(1) for an Int; else as `value.Int`.
+    pub(crate) fn int_new_argument(&mut self, value: &Value) -> Result<Value, RuntimeError> {
+        if matches!(value.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            return Ok(value.clone());
+        }
+        let int = self.call_method_with_values(value.clone(), "Int", vec![])?;
+        Self::sink_failure_to_error(int)
     }
-    Ok(Value::int(crate::runtime::to_int(arg)))
+
+    /// Replace the first of a constructor's positional arguments by the Int it
+    /// gives when the class (`mro`) is one of `Int`'s subclasses.
+    // Cost: O(m), m = MRO entries, plus `int_new_argument`.
+    pub(crate) fn int_payload_argument(
+        &mut self,
+        mro: &[crate::symbol::Symbol],
+        positional: &mut [Value],
+    ) -> Result<(), RuntimeError> {
+        if let Some(first) = positional.first_mut()
+            && !matches!(first.view(), ValueView::Package(_))
+            && mro.contains(&crate::symbol::wk::int_type())
+        {
+            *first = self.int_new_argument(first)?;
+        }
+        Ok(())
+    }
 }
 
 /// Build a `Num` from `.new(value)` as pure data: coerce the argument to

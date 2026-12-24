@@ -20,6 +20,9 @@ use crate::symbol::Symbol;
 /// The builtin a value adverb (`:k` / `:v` / `:kv` / `:p`) lowers to.
 pub const SUBSCRIPT_ADVERB_FN: &str = "__mutsu_subscript_adverb";
 pub const SUBSCRIPT_NAMED_ADVERBS_FN: &str = "__mutsu_subscript_named_adverbs";
+/// The builtin that tells a shaped hash (`my %h{Str;Int}`), whose subscripts
+/// take adverbs a plain hash has no candidate for.
+pub const IS_SHAPED_HASH_FN: &str = "__mutsu_is_shaped_hash";
 
 /// The key of a colonpair expression (`:foo`, `:!foo`, `:foo(1)`, `:$foo`).
 // Cost: O(1).
@@ -134,6 +137,22 @@ pub fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Expr> {
         args,
         listop: false,
     })
+}
+
+/// The list a slipped index (`|@keys`, `||@keys`) hands over: as the whole index
+/// of a subscript it selects what the bare list does.
+// Cost: O(p), p = the `|` prefixes written.
+pub fn unslipped_index(index: &Expr) -> &Expr {
+    let mut index = index;
+    while let Expr::Unary {
+        op: crate::token_kind::TokenKind::Pipe,
+        expr,
+        ..
+    } = index
+    {
+        index = expr;
+    }
+    index
 }
 
 /// The marker preceding a value adverb's runtime condition (`:k($ok)`) in a
@@ -415,14 +434,7 @@ pub fn subscript_adverb_expr_with_cond(
     // `%h{|@keys}:kv`: a slipped index is the flattened key list a plain
     // `%h{@keys}` slice already is. Left as `|EXPR` it would be spread across
     // the call's own arguments, shifting the adverb name out of place.
-    let index = match *index {
-        Expr::Unary {
-            op: crate::token_kind::TokenKind::Pipe,
-            expr,
-            ..
-        } => *expr,
-        other => other,
-    };
+    let index = unslipped_index(&index).clone();
     let mut args = vec![
         *target,
         index,

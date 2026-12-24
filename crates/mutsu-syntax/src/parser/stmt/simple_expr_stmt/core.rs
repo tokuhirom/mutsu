@@ -12,7 +12,8 @@ use crate::parser::term_boundary::{is_pure_value_expr, starts_with_unambiguous_t
 use crate::symbol::Symbol;
 
 use super::predicates::{
-    is_literal_expr, is_pseudo_package, starts_with_postfix_ambiguous_term, starts_with_term_token,
+    is_adverbed_element, is_literal_expr, is_pseudo_package, starts_with_postfix_ambiguous_term,
+    starts_with_term_token,
 };
 use crate::rakuast::{callable_lvalue_assign_expr, indirect_symbol_bind};
 /// Whether an infix looser than a method call continues the expression at
@@ -50,7 +51,8 @@ fn topic_dotty_assign_is_statement(after_op: &str) -> bool {
         return true;
     };
     let Ok((r, _)) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-') else {
-        return true;
+        // `.="$name"()`, `.=&f`: the topic-method term reads these.
+        return false;
     };
     if r.starts_with(['(', ':']) {
         return true;
@@ -490,19 +492,7 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         // Reject binding to a literal (`0 := 1`) or a function call (`f() := 2`)
         // — neither is a bindable container. → X::Bind
         if is_literal_expr(&expr) || matches!(expr, Expr::Call { .. }) {
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                crate::symbol::Symbol::intern("X::Bind"),
-                crate::ast::compile_error::ErrAttrs::from([(
-                    "message".to_string(),
-                    crate::ast::compile_error::ErrAttr::str(
-                        "Cannot use bind operator with this left-hand side".to_string(),
-                    ),
-                )]),
-            );
-            return Err(PError::fatal_with_exception(
-                "Cannot use bind operator with this left-hand side".to_string(),
-                Box::new(ex),
-            ));
+            return Err(PError::no_bind_target(input));
         }
         let r = if let Some(stripped) = rest.strip_prefix("::=") {
             stripped
@@ -532,11 +522,12 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
                 expr: Box::new(rhs),
                 is_bind: true,
             })
+        } else if is_adverbed_element(&expr) {
+            // The element is read and nothing is bound.
+            Stmt::Block(vec![Stmt::Expr(expr), Stmt::Expr(rhs)])
         } else {
-            indirect_symbol_bind(expr, rhs).map_or_else(
-                |pair| Stmt::Block(vec![Stmt::Expr(pair.0), Stmt::Expr(pair.1)]),
-                Stmt::Expr,
-            )
+            // Anything else names no container: `($a, $b)`, `$x + 1`, `$o.m`.
+            Stmt::Expr(indirect_symbol_bind(expr, rhs).map_err(|_| PError::no_bind_target(input))?)
         };
         return parse_statement_modifier(r, stmt);
     }

@@ -69,8 +69,55 @@ pub(crate) fn error(method: &str, target: &Value) -> Option<RuntimeError> {
     let row = REFUSALS.get(*row_ids.get(name_index)? as usize)?;
     Some(match row.onto {
         Some(onto) => RuntimeError::cannot_lazy_with_action(row.name, onto),
-        None => RuntimeError::cannot_lazy(row.name),
+        None => for_method(row.name, target),
     })
+}
+
+/// The `X::Cannot::Lazy` a method that has to reify `target` dies with, in
+/// rakudo's words: a QuantHash coercion names the type it builds, `sort` the
+/// type it reifies onto, any other method only itself.
+// Cost: O(1).
+pub(crate) fn for_method(method: &str, target: &Value) -> RuntimeError {
+    match method {
+        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash" => {
+            RuntimeError::cannot_lazy_what(method)
+        }
+        "sort" if target.is_range() => RuntimeError::cannot_lazy_action(method),
+        "sort" => RuntimeError::cannot_lazy_with_action(".sort", list_type(target)),
+        _ => RuntimeError::cannot_lazy(method),
+    }
+}
+
+/// `.sort` of an endless ascending range is the range's own `Seq`, still lazy:
+/// it is sorted already. `None` for any other receiver, and where a comparator
+/// is given.
+// Cost: O(1).
+pub(crate) fn sorted_range(method: &str, target: &Value, args: &[Value]) -> Option<Value> {
+    if method != "sort" || !target.is_range() || args.iter().any(|arg| arg.as_sub().is_some()) {
+        return None;
+    }
+    let list = crate::runtime::unbounded_range::lazy_list(target)?;
+    Some(Value::lazy_list(crate::gc::Gc::new(list)))
+}
+
+/// The refusal of `rotate`, which `List` spells without the dot.
+// Cost: O(1).
+pub(crate) fn rotate(target: &Value) -> Option<RuntimeError> {
+    if !Interpreter::is_lazy_for_coerce(target) {
+        return None;
+    }
+    let what = reported_type(target);
+    let action = if what == "List" { "rotate" } else { ".rotate" };
+    Some(RuntimeError::cannot_lazy_with_action(action, what))
+}
+
+/// [`reported_type`] for a method that reads a `Seq` through its `.list`.
+// Cost: O(1).
+fn list_type(target: &Value) -> &'static str {
+    match reported_type(target) {
+        "Array" => "Array",
+        _ => "List",
+    }
 }
 
 /// The type a lazy receiver reports (`Seq`, `List` or `Array`), which
@@ -149,10 +196,7 @@ fn sample(target: &Value, list: &LazyList, args: &[Value], method: &str) -> Answ
     if args.len() > 1 || !list.is_lazy_now() {
         return None;
     }
-    let what = match reported_type(target) {
-        "Array" => "Array",
-        _ => "List",
-    };
+    let what = list_type(target);
     let action = format!(".{method} from");
     if method == "roll" && !args.is_empty() {
         return Some(Err(RuntimeError::from_exception_value(

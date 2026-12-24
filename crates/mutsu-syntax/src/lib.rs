@@ -77,6 +77,7 @@ pub mod native_stack;
 #[doc(hidden)]
 pub mod native_types;
 #[doc(hidden)]
+pub mod numeral;
 pub mod numeral_text;
 #[doc(hidden)]
 pub mod op_names;
@@ -157,6 +158,8 @@ pub mod ucd;
 pub mod unit_source_file;
 #[doc(hidden)]
 pub mod unit_source_text;
+#[doc(hidden)]
+pub mod unpack_check;
 #[doc(hidden)]
 pub mod var_trait_lift;
 #[doc(hidden)]

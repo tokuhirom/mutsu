@@ -35,5 +35,5 @@ ok $bar.HOW ~~ R, 'an instance sees the mixin applied to its type object HOW';
 # the role GROUP -- these must not collide in the metaobject cache.
 my role Punned { method m { 42 } }
 my $punned = Punned.new;
-is $punned.HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is $punned.HOW.^name, 'Metamodel::ClassHOW',
     'a punned role instance keeps an ordinary ClassHOW, not the role group HOW';

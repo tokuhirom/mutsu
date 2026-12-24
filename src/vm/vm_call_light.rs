@@ -968,7 +968,17 @@ impl Interpreter {
                     val.name_attribute_container(source.map(|s| s.as_str()));
                     val
                 } else {
-                    let val = crate::runtime::types::unwrap_varref_value(val);
+                    let mut val = crate::runtime::types::unwrap_varref_value(val);
+                    // `f(|@a)` hands every element's container to a routine
+                    // that binds one; the other parameters take the value.
+                    if (cf.has_copy_positional_param
+                        || cf.has_rw_positional_param
+                        || cf.has_sigilless_positional_param)
+                        && val.is_container_ref()
+                        && cf.param_defs[param_idx].binds_scalar_value()
+                    {
+                        val = val.into_deref();
+                    }
                     // Whether this parameter itemizes its bound value depends
                     // only on its declaration, so it was settled at
                     // registration time (`param_itemize_on_bind`). Re-deriving

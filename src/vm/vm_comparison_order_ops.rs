@@ -704,8 +704,14 @@ impl Interpreter {
         // and so is a lazy operand against a non-lazy one: Rakudo's `eqv`
         // compares `.is-lazy` before any element, and an infinite list cannot
         // be forced to compare its elements anyway (#10846).
+        // One and the same lazy list is `eqv` itself without a look inside.
+        if let (ValueView::LazyList(l), ValueView::LazyList(r)) = (left.view(), right.view())
+            && crate::gc::Gc::ptr_eq(&l, &r)
+        {
+            return Ok(Value::TRUE);
+        }
         match (lazy_eqv_type(&left), lazy_eqv_type(&right)) {
-            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy("eqv")),
+            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy_action("eqv")),
             (Some(_), Some(_)) => return Ok(Value::FALSE),
             (Some(_), None) | (None, Some(_)) => return Ok(Value::FALSE),
             (None, None) => {}
@@ -923,21 +929,12 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             && right_attrs.contains_key("second")
             && right_attrs.contains_key("timezone") =>
         {
-            let (ly, lm, ld, lh, lmin, ls, ltz) =
-                crate::builtins::methods_0arg::temporal::datetime_attrs(&(left_attrs).as_map());
-            let (ry, rm, rd, rh, rmin, rs, rtz) =
-                crate::builtins::methods_0arg::temporal::datetime_attrs(&(right_attrs).as_map());
-            let left_instant =
-                crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                    ly, lm, ld, lh, lmin, ls, ltz,
-                );
-            let right_instant =
-                crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                    ry, rm, rd, rh, rmin, rs, rtz,
-                );
-            left_instant
-                .partial_cmp(&right_instant)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            let nanos = |attributes: &crate::gc::Gc<crate::value::InstanceAttrs>| {
+                crate::builtins::methods_0arg::temporal::datetime_to_tai_nanos(
+                    &crate::builtins::methods_0arg::temporal::datetime_attrs(&attributes.as_map()),
+                )
+            };
+            nanos(&left_attrs).cmp(&nanos(&right_attrs))
         }
         (_, _)
             if matches!(

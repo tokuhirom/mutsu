@@ -931,13 +931,12 @@ impl Interpreter {
         // A meta-object (`$type.HOW`) is a `Metamodel::*HOW` type object here;
         // its metamethods are the `ctors_mop` rows owned by that HOW class
         // (`nqp::can($type.HOW, "roles")`, the probe `RakuAST::Utils` makes).
-        if let Some(owner) = class_name.strip_prefix("Perl6::")
-            && owner.starts_with("Metamodel::")
-            && owner.ends_with("HOW")
-            && crate::builtins::method_table::owner_declares(owner, Symbol::intern(method_name))
+        if class_name.starts_with("Metamodel::")
+            && class_name.ends_with("HOW")
+            && crate::builtins::method_table::owner_declares(&class_name, Symbol::intern(method_name))
         {
             return vec![Value::routine_parts(
-                Symbol::intern(owner),
+                Symbol::intern(&class_name),
                 Symbol::intern(method_name),
                 false,
             )];
@@ -949,7 +948,7 @@ impl Interpreter {
         // first (`Str.^can("uc")` is Str's and Cool's). They sit at the tail
         // of any MRO, so they are appended after the user-class candidates
         // and the attribute-accessor probes below.
-        let mut native_declared: Vec<&String> = Vec::new();
+        let mut native_declared: Vec<&str> = Vec::new();
         let mro_strs: Vec<&str> = mro.iter().map(String::as_str).collect();
         for (m, cn) in mro.iter().enumerate() {
             // The candidate list comes from the canonical `Registry::method_
@@ -958,6 +957,11 @@ impl Interpreter {
             // `sync_user_method_entries` keeps the two in lockstep, verified
             // with zero mismatches across a full `t/`+roast sweep by the
             // shadow check this cutover retires (#6402).
+            // An enum's own methods are those of the roles it does.
+            if self.types.enum_declares(cn, method_name) {
+                native_declared.push("Enumeration");
+                continue;
+            }
             let defs = if self.types.registry().classes.contains_key(cn) {
                 self.types.registry().user_method_overloads(cn, method_name)
             } else {

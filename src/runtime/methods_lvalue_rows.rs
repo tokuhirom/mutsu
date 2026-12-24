@@ -84,7 +84,8 @@ impl Interpreter {
         else {
             return None;
         };
-        if class_name == crate::sym!("IO::Handle")
+        if (class_name == crate::sym!("IO::Socket::INET")
+            || class_name == crate::sym!("IO::Handle"))
             && let Some(ValueView::Int(handle_id)) =
                 attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {
@@ -141,7 +142,6 @@ impl Interpreter {
         }
         let cn = class_name.resolve();
         if !call.args.is_empty()
-            || class_name == crate::sym!("IO::Handle")
             || self.types.class_has_user_method(&cn, "chomp")
             || !self
                 .types.class_mro(&cn)
@@ -324,7 +324,6 @@ impl crate::runtime::type_state::TypeState {
         };
         let cn = class_name.resolve();
         if attributes.as_map().get(crate::sym!("handle")).is_some()
-            || cn == "IO::Handle"
             || !self
                 .class_mro(&cn)
                 .iter()

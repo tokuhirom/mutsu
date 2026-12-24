@@ -1,6 +1,5 @@
 use super::*;
 
-mod canonpath;
 pub(crate) mod fs_errors;
 pub(crate) mod fs_ops;
 pub(crate) mod fs_syscalls;
@@ -17,7 +16,9 @@ mod io_path_mutate;
 mod io_path_read;
 mod io_path_stat;
 mod io_pipe;
+mod io_pipe_read;
 pub(crate) mod io_spec_kind;
+pub(crate) mod io_spec_lexical;
 mod io_spec_paths;
 mod io_spec_split;
 mod native_io_path;

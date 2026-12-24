@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use super::supply_derive_buffer::{
-    batch_admit, batch_time_period, elems_tick, flat_items, take_complete_words_from_buffer,
+    ElemsTicker, batch_admit, batch_time_period, flat_items, take_complete_words_from_buffer,
 };
 use super::state::{
     supplier_emit_push, supplier_has_preserved_backlog, supplier_mark_preserved_consumed,
@@ -40,10 +40,7 @@ struct ClassifyState {
 
 #[derive(Clone)]
 struct ElemsTraceState {
-    interval_seconds: f64,
-    last_emit_at: Option<crate::thread_compat::Instant>,
-    emitted_count: i64,
-    last_reported_count: i64,
+    ticker: ElemsTicker,
     /// `Supply.elems`'s own derived supplier (issue #8474; see
     /// `UniqueFilterState::downstream_supplier_id`).
     downstream_supplier_id: u64,
@@ -928,10 +925,7 @@ pub(in crate::runtime) fn register_supplier_elems_transform_tap(
                 unique_filter: None,
                 classify_state: None,
                 elems_trace: Some(ElemsTraceState {
-                    interval_seconds: interval_seconds.max(0.0),
-                    last_emit_at: None,
-                    emitted_count: initial_count.max(0),
-                    last_reported_count: initial_count.max(0),
+                    ticker: ElemsTicker::new(initial_count.max(0), interval_seconds),
                     downstream_supplier_id: downstream_sid,
                 }),
                 head_limit: None,
@@ -1231,12 +1225,7 @@ pub(in crate::runtime) fn supplier_emit_callbacks(
                     tap_index: idx,
                 });
             } else if let Some(ref mut elems) = tap.elems_trace {
-                if let Some(count) = elems_tick(
-                    &mut elems.emitted_count,
-                    &mut elems.last_reported_count,
-                    &mut elems.last_emit_at,
-                    elems.interval_seconds,
-                ) {
+                if let Some(count) = elems.ticker.tick() {
                     actions.push(SupplierEmitAction::ForwardEmit {
                         downstream_supplier_id: elems.downstream_supplier_id,
                         value: Value::int(count),

@@ -827,6 +827,19 @@ impl ParamDef {
             || self.is_plain_capture()
     }
 
+    /// A positional `$x` or `$x is copy`, which binds the argument's value and
+    /// never its container.
+    // Cost: O(t), t = traits.
+    pub fn binds_scalar_value(&self) -> bool {
+        !self.binds_caller_container()
+            && !self.is_variadic()
+            && !self.named
+            && !self.is_invocant
+            && !self.is_does_target()
+            && self.sub_signature.is_none()
+            && !self.name.starts_with(['@', '%', '&'])
+    }
+
     /// A bare `|c` capture parameter. It stores the caller's scalar containers
     /// (#11295), so like an `is rw` parameter it needs the call's exit-time
     /// writeback: a method that only forwards `|c` to an `is rw` parameter
@@ -2557,7 +2570,8 @@ pub struct NestedTypeShell {
     /// outermost first, as written (a `GLOBAL::` prefix makes one absolute).
     /// Empty = the package the top-level statement itself is in.
     pub packages: Vec<String>,
-    /// The class or role declaration, as written.
+    /// The class or role declaration, as written, or a `Stmt::Package` holding
+    /// the `our` routines of such a class.
     pub decl: Stmt,
 }
 
@@ -2695,6 +2709,11 @@ pub enum Stmt {
     /// Runs the closures `$*CU.add-check-code` queued on the main unit, after
     /// its CHECK phasers and before INIT.
     RunCheckCode,
+    /// Where the unit's mainline starts: after its CHECK, INIT, PRE and ENTER
+    /// phasers. Rakudo installs the unit's END phasers here, so a unit that is
+    /// left before this point runs none of them (#23640), except by an `exit`
+    /// in a CHECK. Only units with an END phaser have it.
+    MainlineStart,
     Assign {
         name: String,
         expr: Expr,
@@ -3208,6 +3227,11 @@ pub enum Stmt {
         complaint: Option<Box<Expr>>,
         /// Language version active when this enum was declared (e.g., "6.c", "6.d", "6.e")
         language_version: String,
+        /// Stable per-declaration-site id, exactly as `ClassDecl::decl_id`: a
+        /// `my enum` whose name is another type's already is stored under
+        /// `Name\u{0}<decl_id>`, so it does not replace that type.
+        #[serde(with = "crate::ast::decl_id_serde")]
+        decl_id: u64,
         /// Where the name was written (ADR-10723 Stage 2); `None` for a
         /// declaration nobody wrote.
         #[serde(default)]
@@ -3700,6 +3724,10 @@ pub enum Stmt {
         /// names the object whose attribute is saved and restored (#16165).
         #[serde(default)]
         invocant_expr: Option<Box<Expr>>,
+        /// The name of a call whose quoted name interpolates
+        /// (`temp $obj."$m"() = v`): `method_name` is then empty.
+        #[serde(default)]
+        method_expr: Option<Box<Expr>>,
     },
     /// A construct the parser built in its RakuAST shape, kept only by a parse
     /// whose tree the RakuAST conversion reads (ADR-10723 Stage 2,
@@ -4080,17 +4108,20 @@ pub mod attribute_modifier;
 pub mod begin_expr_decls;
 pub mod bind_decl;
 mod body_local_names;
+pub mod call_result;
 mod chains;
 pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
 pub use param_default_ref::default_reads_earlier_param;
+pub mod core_named_type;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
 pub mod does_target;
 pub mod dotty_assign;
 pub mod first_tail;
+pub mod flip_flop;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;
@@ -4125,6 +4156,7 @@ pub use signature_decl::{
     GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
     scope_statements,
 };
+pub mod attr_twigils;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;
@@ -4793,10 +4825,6 @@ pub struct PackageMarks {
     /// when the name is a trait instead (`is foo`) it is dispatched as written
     /// (#11349).
     pub parent_spellings: Vec<(String, String)>,
-    /// `is rw` was written in the body as `also is rw;` (a `Statement::Also`
-    /// in RakuAST), not on the declaration.
-    #[serde(default)]
-    pub rw_also: bool,
 }
 
 #[cfg(test)]

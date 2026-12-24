@@ -167,7 +167,8 @@ impl Interpreter {
             _ => "()".to_string(),
         };
         let bare = crate::qualified::unqualified_part(Symbol::intern(name));
-        Some(format!("proto sub {} {} {{*}}", bare.as_str(), gist))
+        let (declarator, _) = super::methods_code_render::declarator_and_class(bare);
+        Some(format!("proto {declarator} {} {gist} {{*}}", bare.as_str()))
     }
 }
 

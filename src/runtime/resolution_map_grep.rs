@@ -591,6 +591,15 @@ impl Interpreter {
         // containers, #16919), as `rw_tail` compiles it for an `is rw` routine.
         compiler.compile_tail_subscript_as_container();
         compiler.compile_tail_local_var_as_container(&normalized_body);
+        // A block without a statement (`{;}`) answers Nil, not its argument.
+        let mut normalized_body = normalized_body;
+        if crate::ast::last_value_stmt_index(&normalized_body, crate::ast::TailSkip::Markers)
+            .is_none()
+        {
+            normalized_body.push(crate::ast::Stmt::Expr(crate::ast::Expr::Literal(
+                crate::ast::Literal::NIL,
+            )));
+        }
         let (mut code, mut fns) = compiler.compile(&normalized_body);
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
@@ -1753,6 +1762,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {
             compiler.seed_fatalize_calls(origin.fatalize_calls);
+            compiler.seed_amp_shadowed_calls_from(origin);
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_enclosing_variables_from(origin);

@@ -364,6 +364,7 @@ impl Interpreter {
         is_positional: bool,
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
+        self.seq_subscript_on_top()?;
         // A Slip's elements are bound as a List's are (#23277).
         if terminal && raw_list_elem {
             self.slip_target_as_list(1);
@@ -1791,7 +1792,7 @@ impl Interpreter {
             } else {
                 None
             };
-        let index = if let Some(target_type) = quant_key_coerce_type {
+        let mut index = if let Some(target_type) = quant_key_coerce_type {
             let coerced =
                 self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
             Self::sink_failure_to_error(coerced)?
@@ -1876,6 +1877,12 @@ impl Interpreter {
         }
         if is_positional && matches!(target.view(), ValueView::Array(..)) {
             crate::vm::vm_var_multidim_helpers::reject_pair_positional_index(&index)?;
+            if !matches!(index.view(), ValueView::Whatever | ValueView::HyperWhatever)
+                && let Some(mut within) =
+                    self.shaped_subscript(&target, std::slice::from_ref(&index))?
+            {
+                index = within.pop().unwrap_or(index);
+            }
         }
         if !is_positional && let Some(result) = self.pair_key_slice(&target, &index) {
             self.stack.push(result);
@@ -1983,7 +1990,7 @@ impl Interpreter {
             (ValueView::Array(items, _is_arr), ValueView::HyperWhatever) => {
                 let mut leaves = Vec::new();
                 hyperwhatever_hammer_collect(items.items(), &mut leaves);
-                Value::array(leaves)
+                Value::seq(leaves)
             }
             (ValueView::Array(items, is_arr), ValueView::Int(i)) => {
                 if i < 0 {
@@ -2303,7 +2310,7 @@ impl Interpreter {
                         // (not the Any type object of an ordinary hash miss),
                         // and as an `X::NoSuchSymbol` Failure from a 6.e stash.
                         if items.pseudo_stash_6e && !items.contains_key(key.as_str()) {
-                            Self::no_such_symbol_failure(&format!("<{}>", key.as_str()))
+                            Self::no_such_symbol_failure(&format!("MY::<{}>", key.as_str()))
                         } else {
                             Value::NIL
                         }
@@ -3472,13 +3479,7 @@ impl Interpreter {
                     if i < 0 {
                         Value::NIL
                     } else {
-                        let actual_end = if excl_end { end - 1 } else { end };
-                        let val = start + i;
-                        if start > actual_end || val > actual_end {
-                            Value::NIL
-                        } else {
-                            Value::int(val)
-                        }
+                        int_range_element(range, start, int_range_last(range, end, excl_end), i)
                     }
                 } else {
                     let items = crate::runtime::utils::value_to_list(range);
@@ -3521,13 +3522,12 @@ impl Interpreter {
                     match i {
                         Some(i) if i >= 0 => {
                             if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                                let actual_end = if excl_end { end - 1 } else { end };
-                                let val = start + i;
-                                if val > actual_end {
-                                    Value::NIL
-                                } else {
-                                    Value::int(val)
-                                }
+                                int_range_element(
+                                    range,
+                                    start,
+                                    int_range_last(range, end, excl_end),
+                                    i,
+                                )
                             } else {
                                 let items = crate::runtime::utils::value_to_list(range);
                                 items.get(i as usize).cloned().unwrap_or(Value::NIL)
@@ -3541,27 +3541,12 @@ impl Interpreter {
             (_, ValueView::RangeExcl(a, b)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
-                    let mut result = Vec::new();
-                    for i in a..b {
-                        if i < 0 {
-                            result.push(Value::NIL);
-                            continue;
-                        }
-                        let val = match start.checked_add(i) {
-                            Some(v) => v,
-                            None => {
-                                result.push(Value::NIL);
-                                continue;
-                            }
-                        };
-                        if start > actual_end || val > actual_end {
-                            result.push(Value::NIL);
-                        } else {
-                            result.push(Value::int(val));
-                        }
-                    }
-                    Value::array(result)
+                    let last = int_range_last(range, end, excl_end);
+                    Value::array(
+                        (a..b)
+                            .map(|i| int_range_element(range, start, last, i))
+                            .collect(),
+                    )
                 } else {
                     // value_to_list fallback (string/degenerate ranges). An
                     // out-of-bounds index yields Nil, matching raku:
@@ -3582,17 +3567,18 @@ impl Interpreter {
             (_, ValueView::Range(a, b)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
-                    let len = usize::try_from((actual_end - start).saturating_add(1).max(0))
-                        .unwrap_or(usize::MAX);
+                    let last = int_range_last(range, end, excl_end);
+                    let len = last.map_or(usize::MAX, |last| {
+                        usize::try_from((last - i128::from(start) + 1).max(0)).unwrap_or(usize::MAX)
+                    });
                     let mut result = Vec::new();
                     if let Some((first, end_excl)) = inclusive_range_window(a, b, len)? {
                         for i in first..end_excl {
-                            let val = start + i as i64;
-                            if val > actual_end {
+                            let val = int_range_element(range, start, last, i as i64);
+                            if val.is_nil() {
                                 break;
                             }
-                            result.push(Value::int(val));
+                            result.push(val);
                         }
                     }
                     Value::array(result)
@@ -3609,25 +3595,12 @@ impl Interpreter {
             (_, ValueView::Array(indices, ..)) if target.is_range() => {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let actual_end = if excl_end { end - 1 } else { end };
+                    let last = int_range_last(range, end, excl_end);
                     let mut result: Vec<Value> = Vec::with_capacity(indices.len());
                     for idx in indices.iter() {
                         match idx.view() {
                             ValueView::Int(i) if i >= 0 => {
-                                // `start + i` overflows `i64` for a Range whose
-                                // bound is near `i64::MAX` (reachable from a
-                                // 128-bit-address computation such as
-                                // Net::Netmask's IPv6 `nth`, `($!start..$!end)
-                                // [@n]` with a huge `$!start`) — an
-                                // out-of-range index either way, so it is
-                                // Nil rather than a panic, matching the
-                                // existing bounds check just below.
-                                match start.checked_add(i) {
-                                    Some(val) if start <= actual_end && val <= actual_end => {
-                                        result.push(Value::int(val));
-                                    }
-                                    _ => result.push(Value::NIL),
-                                }
+                                result.push(int_range_element(range, start, last, i));
                             }
                             ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
                                 // Nested list index: recurse
@@ -3807,8 +3780,12 @@ impl Interpreter {
                         _ => generic_range_endpoint_as_f64(val),
                     }
                 };
-                let s = generic_range_bound(resolve_endpoint(start), true, excl_start);
-                let e = generic_range_bound(resolve_endpoint(end), false, excl_end);
+                let (s, e) = generic_range_window(
+                    resolve_endpoint(start),
+                    resolve_endpoint(end),
+                    excl_start,
+                    excl_end,
+                );
                 let actual_start = s.max(0) as usize;
                 let actual_end = e.max(0) as usize;
                 let actual_end = actual_end.min(items.len());
@@ -3833,6 +3810,12 @@ impl Interpreter {
                 let len = chars.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+                // `$uni[*-2..*]` is the slice the code's value names.
+                if idx.is_range() || idx.as_list_items().is_some() {
+                    self.stack.push(target.clone());
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -3847,8 +3830,16 @@ impl Interpreter {
             }
             (ValueView::Uni(u), ValueView::Array(indices, ..)) => {
                 let chars: Vec<char> = u.text().chars().collect();
+                let len = chars.len() as i64;
+                let mut positions = Vec::with_capacity(indices.len());
+                for idx in indices.iter() {
+                    positions.push(
+                        self.eval_whatever_code_index(idx, len)
+                            .unwrap_or_else(|| idx.clone()),
+                    );
+                }
                 Value::array(
-                    indices
+                    positions
                         .iter()
                         .map(|idx| {
                             if let ValueView::Int(i) = idx.view() {
@@ -3918,8 +3909,12 @@ impl Interpreter {
                         _ => generic_range_endpoint_as_f64(val),
                     }
                 };
-                let s = generic_range_bound(resolve_endpoint(start), true, excl_start);
-                let e = generic_range_bound(resolve_endpoint(end), false, excl_end);
+                let (s, e) = generic_range_window(
+                    resolve_endpoint(start),
+                    resolve_endpoint(end),
+                    excl_start,
+                    excl_end,
+                );
                 let actual_start = s.max(0) as usize;
                 let actual_end = (e.max(0) as usize).min(chars.len());
                 let slice: Vec<Value> = if actual_start >= actual_end {
@@ -4440,8 +4435,7 @@ pub(super) fn seq_subscript_needed_count(index: &Value) -> Option<usize> {
             .checked_div(d)
             .filter(|i| *i >= 0)
             .map(|i| (i as usize).saturating_add(1)),
-        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        _ if index.is_range() => crate::vm::vm_helpers_lazy::index_list_needed(index),
         ValueView::Array(items, _) => {
             let mut max = 0usize;
             for item in items.iter() {
@@ -4484,6 +4478,7 @@ fn endpoint_as_exact_i64(v: &Value) -> Option<i64> {
         }
         ValueView::Rat(n, 1) => Some(n),
         ValueView::FatRat(n, 1) => Some(n),
+        ValueView::Enum { value, .. } => value.as_index_i64(),
         _ => None,
     }
 }
@@ -4500,56 +4495,66 @@ fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
         ValueView::Int(i) => i as f64,
         ValueView::Num(f) => f,
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => crate::value::rat_to_f64(n, d),
+        ValueView::Enum { .. } => val.range_endpoint().to_f64(),
         _ => 0.0,
     }
 }
 
-/// Resolve one already-evaluated `GenericRange` endpoint to the correct
-/// integer subscript boundary. `is_start` selects the START-side rule
-/// (rounds UP to the next value actually in range) vs. the END-side rule
-/// (rounds to the correct EXCLUSIVE bound of a half-open slice);
-/// `exclusive` is that side's own `^` marker.
+/// The half-open `[first, last)` index window an already-evaluated numeric
+/// `GenericRange` subscript addresses. The range steps by one from its start
+/// (from `start + 1` when that is excluded) while it stays in bounds, and each
+/// step is truncated to an index, as rakudo does: `@a[1.5..3]` reads 1.5 and
+/// 2.5, so indices 1 and 2, and `@a[^2.5]` reads 0, 1 and 2. A whole `Rat`
+/// (`2/2`) behaves like the equal `Int`.
 ///
-/// A `Rat`/`FatRat` endpoint that happens to be whole (`2/2` is `Rat` `1.0`,
-/// not `Int` `1` — Raku's `/` never returns `Int`) must behave exactly like
-/// the equivalent `Int` endpoint; a genuinely fractional one (`5/2`, `2.5`)
-/// must behave like Raku's own `Range` iteration would: `@a[^2.5]` includes
-/// indices 0, 1 AND 2 (everything `< 2.5`), not just 0 and 1 from naively
-/// flooring the endpoint first.
-///
-/// `f` may be non-finite (`@a[0..^Inf]`/`@a[0..*]` reach here with an
-/// unbounded end, since `Whatever`/WhateverCode are resolved to a length
-/// BEFORE this runs, but a literal `Inf` endpoint is a plain `Num` that
-/// arrives as `f64::INFINITY` unchanged). `f.floor() as i64` already
-/// saturates to `i64::MAX`/`i64::MIN` for a non-finite `f` (a Rust cast
-/// guarantee), so the one thing every arithmetic step here must do is use
-/// `saturating_add` rather than plain `+` — a bare `i64::MAX + 1` silently
-/// wraps to `i64::MIN` in a release build, turning an unbounded end into an
-/// empty slice instead of one that later clamps to the container's length.
-fn generic_range_bound(f: f64, is_start: bool, exclusive: bool) -> i64 {
-    let floor = f.floor() as i64;
-    let whole = f.fract() == 0.0;
-    if is_start {
-        // Inclusive + whole: the endpoint itself is the first index in range
-        // (`@a[2..]` starts at 2). Every other combination needs the next
-        // integer strictly past `f` — `floor + 1` covers both "exclusive, any
-        // fraction" (one past whichever integer `f` already is or floors to)
-        // and "inclusive, fractional" (`ceil`, which equals `floor + 1` for
-        // any non-whole value).
-        if !exclusive && whole {
-            floor
-        } else {
-            floor.saturating_add(1)
-        }
-    } else if exclusive && whole {
-        // Exclusive + whole: the endpoint itself is already the correct
-        // exclusive bound (`@a[^2]` stops before index 2).
-        floor
-    } else {
-        // Inclusive (any fraction) or exclusive-fractional both want the
-        // half-open bound one past the last whole index actually included.
-        floor.saturating_add(1)
+/// An infinite `end` saturates to `i64::MAX`; the caller clamps it to the
+/// container's length.
+// Cost: O(1).
+fn generic_range_window(start: f64, end: f64, excl_start: bool, excl_end: bool) -> (i64, i64) {
+    let start = if excl_start { start + 1.0 } else { start };
+    let first = start.trunc() as i64;
+    let span = end - start;
+    if span < 0.0 || span.is_nan() {
+        return (first, first);
     }
+    let steps = span.floor() as i64;
+    let steps = if excl_end && span.fract() == 0.0 {
+        steps
+    } else {
+        steps.saturating_add(1)
+    };
+    (first, first.saturating_add(steps))
+}
+
+/// The last element an integer `range` ending at `end` may reach, `None` for
+/// an open end: its elements go on past `i64` as big integers.
+// Cost: O(1).
+fn int_range_last(range: &Value, end: i64, excl_end: bool) -> Option<i128> {
+    let open = end == i64::MAX && crate::builtins::is_infinite_range(range);
+    (!open).then(|| i128::from(end) - i128::from(excl_end))
+}
+
+/// Element `i` of `range`, whose whole-number elements go from `start` to
+/// `last` ([`int_range_last`]), `Nil` when it has none. The elements have the
+/// type of the range's start: `(1e0..3e0)[0]` is a Num.
+// Cost: O(1).
+fn int_range_element(range: &Value, start: i64, last: Option<i128>, i: i64) -> Value {
+    let val = i128::from(start) + i128::from(i);
+    if i < 0 || last.is_some_and(|last| val > last) {
+        return Value::NIL;
+    }
+    let Ok(small) = i64::try_from(val) else {
+        return Value::from_bigint(num_bigint::BigInt::from(val));
+    };
+    if let ValueView::GenericRange { start, .. } = range.view() {
+        match start.view() {
+            ValueView::Num(_) => return Value::num(small as f64),
+            ValueView::Rat(..) => return Value::rat_raw(small, 1),
+            ValueView::FatRat(..) => return Value::fat_rat_raw(small, 1),
+            _ => {}
+        }
+    }
+    Value::int(small)
 }
 
 /// Extract (start, end, excl_start, excl_end) from a Range value.

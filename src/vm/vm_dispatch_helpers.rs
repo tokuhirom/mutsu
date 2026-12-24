@@ -333,6 +333,11 @@ impl Interpreter {
                     if let Some(callable) = self.env().get(&format!("&{}", infix_name)).cloned() {
                         return self.vm_call_on_value(callable, args, None);
                     }
+                    // An operator a `use` imported is bound in the unit's
+                    // import set, not in the env.
+                    if let Some(callable) = self.active_lexical_import_value(&infix_name) {
+                        return self.vm_call_on_value(callable, args, None);
+                    }
                     if let Some(callable) = self.env().get(&format!("&{}", normalized_op)).cloned()
                     {
                         return self.vm_call_on_value(callable, args, None);
@@ -1354,6 +1359,16 @@ impl Interpreter {
                 if self.has_function(fq.as_str()) {
                     return self.call_function_compiled_first(fq.as_str(), args, fns);
                 }
+            }
+            // A method an enum has of its own (`Mon.can('key')[0]`), as in
+            // `call_sub_value`.
+            if !args.is_empty() && package == crate::sym!("Enumeration") {
+                let invocant = args[0].clone();
+                return self.try_compiled_method_or_interpret(
+                    invocant,
+                    &name_str,
+                    args[1..].to_vec(),
+                );
             }
             // A native method object of a core type (`$m.^can('pos')[0]($m)`):
             // it has no registry class and a core routine of the same name is

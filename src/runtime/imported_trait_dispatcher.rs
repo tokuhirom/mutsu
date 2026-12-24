@@ -150,10 +150,12 @@ impl Interpreter {
     /// Whether `name` has a handler in the registry or in an open block's
     /// lexical import set (no `sub EXPORT` hook's env binding; see
     /// [`Self::try_lexical_trait_mod`]).
+    /// A lone `sub trait_mod:<is>` is a handler as a `multi` is.
     // Cost: as `has_multi_candidates`, plus O(s) for the open sets.
     pub(crate) fn has_registry_or_lexical_trait_mod(&mut self, name: &str) -> bool {
         self.has_proto(name)
             || self.has_multi_candidates(name)
+            || self.has_function(name)
             || Symbol::lookup(name).is_some_and(|sym| self.lexical_trait_dispatcher(sym).is_some())
     }
 

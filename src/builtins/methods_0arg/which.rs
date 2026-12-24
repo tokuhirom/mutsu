@@ -30,34 +30,45 @@ pub(crate) fn has_value_identity(v: &Value) -> bool {
         // `([1] => 1).WHICH` is a `ValueObjAt` too.
         ValueView::Pair(_, val) => has_value_identity(val),
         ValueView::ValuePair(_, val) => has_value_identity(val),
-        _ => matches!(
-            v.view(),
-            ValueView::Int(_)
-                | ValueView::BigInt(_)
-                | ValueView::Num(_)
-                | ValueView::Str(_)
-                | ValueView::Bool(_)
-                | ValueView::Rat(_, _)
-                | ValueView::BigRat(_, _)
-                | ValueView::FatRat(_, _)
-                | ValueView::Complex(_, _)
-                | ValueView::Set(_, false)
-                | ValueView::Bag(_, false)
-                | ValueView::Mix(_, false)
-                | ValueView::Junction { .. }
-                | ValueView::Capture { .. }
-                | ValueView::Nil
-                | ValueView::Enum { .. }
-                | ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-                | ValueView::Version { .. }
-                | ValueView::Package(_)
-                | ValueView::CustomType(_)
-        ),
+        _ => {
+            matches!(
+                v.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+                    | ValueView::Rat(_, _)
+                    | ValueView::BigRat(_, _)
+                    | ValueView::FatRat(_, _)
+                    | ValueView::Complex(_, _)
+                    | ValueView::Set(_, false)
+                    | ValueView::Bag(_, false)
+                    | ValueView::Mix(_, false)
+                    | ValueView::Junction { .. }
+                    | ValueView::Capture { .. }
+                    | ValueView::Nil
+                    | ValueView::Enum { .. }
+                    | ValueView::Range(..)
+                    | ValueView::RangeExcl(..)
+                    | ValueView::RangeExclStart(..)
+                    | ValueView::RangeExclBoth(..)
+                    | ValueView::GenericRange { .. }
+                    | ValueView::Version { .. }
+                    | ValueView::Package(_)
+                    | ValueView::CustomType(_)
+            ) || is_blob(v)
+        }
     }
+}
+
+/// Whether `v` is a `Blob`, which is identified by its content (a `Buf` is an
+/// object).
+// Cost: O(1).
+fn is_blob(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Instance { class_name, attributes, .. }
+        if crate::value::buf_class_names::is_blob_like_class(class_name.as_str())
+            && crate::value::value_buf::buf_len(&attributes).is_some())
 }
 
 /// The identity of `target`: `ValueObjAt` for a value type (content-keyed),
@@ -183,7 +194,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // that broke `Bob.WHICH eqv Bob.WHICH`.
         ValueView::Enum {
             enum_type, index, ..
-        } => format!("{}|{}", enum_type.resolve(), index),
+        } => format!("{}|{}", crate::value::enum_which_name(enum_type), index),
         ValueView::Nil => format!(
             "Nil|U{}",
             crate::value::which_id::shown(crate::sym!("Nil").id() as u64)
@@ -204,7 +215,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
             for k in &keys {
                 k.hash(&mut hasher);
             }
-            format!("Set|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         ValueView::Bag(bag, _) => {
             let mut pairs: Vec<(&String, &num_bigint::BigInt)> = bag.iter().collect();
@@ -215,7 +226,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 k.hash(&mut hasher);
                 v.hash(&mut hasher);
             }
-            format!("Bag|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         ValueView::Mix(mix, _) => {
             let mut pairs: Vec<(&String, &crate::value::MixWeight)> = mix.iter().collect();
@@ -226,7 +237,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
                 k.hash(&mut hasher);
                 v.to_f64().to_bits().hash(&mut hasher);
             }
-            format!("Mix|{:016X}", hasher.finish())
+            format!("{}|{:016X}", quanthash_type(target), hasher.finish())
         }
         // A Capture is a value type whose identity is its parts': the positionals
         // as `(WHICH)` concatenated, then the named arguments sorted by key as
@@ -269,6 +280,7 @@ pub(crate) fn which_of(target: &Value) -> Value {
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
             runtime::utils::value_which_key(target)
         }
+        ValueView::Instance { .. } if is_blob(target) => runtime::utils::value_which_key(target),
         ValueView::Instance { class_name, id, .. } => {
             // Anonymous classes display as `<anon|N>` (the instance id
             // keeps the identity unique).
@@ -296,7 +308,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
         }
         // Never-reused id, like the Array/Hash arms below.
         ValueView::Seq(items) => {
-            format!("Seq|{}", crate::value::which_id::shown(items.which_id()))
+            // The List `.cache` answers is an object beside the Seq it caches.
+            let kind = match items.view() {
+                crate::value::SeqView::List | crate::value::SeqView::ItemList => "List",
+                crate::value::SeqView::Seq | crate::value::SeqView::ItemSeq => "Seq",
+            };
+            format!("{kind}|{}", crate::value::which_id::shown(items.which_id()))
         }
         // A lazy Seq is a reference type: its identity is the one list object,
         // stable across reads while it is alive (#12972).
@@ -505,4 +522,10 @@ fn package_which_text(name: Symbol) -> Value {
     ));
     PACKAGE_WHICH_TEXT.with(|memo| memo.borrow_mut().insert(name, text.clone()));
     text
+}
+
+/// The type name in a QuantHash's identity, `Set[Int]` for a parameterized one.
+// Cost: O(n), n = chars of the name.
+fn quanthash_type(target: &Value) -> std::borrow::Cow<'static, str> {
+    crate::value::quanthash_render::quanthash_type_name(target).unwrap_or_default()
 }

@@ -56,6 +56,9 @@ impl Compiler {
         // When `is_bind` is true, this is a `:=` rebind in expression context
         // (e.g., `if $_ := $c { }`). We compile it like `Stmt::Assign { op: Bind }`
         // so the old alias is broken and a new one is set up.
+        if is_bind && self.compile_stash_var_bind(name, expr) {
+            return;
+        }
         if is_bind {
             let scalar_target = !name.starts_with(['@', '%', '&']);
             // As in the statement form: parentheses change nothing, and a
@@ -85,7 +88,9 @@ impl Compiler {
                 self.scalar_bind_autovivify = true;
                 self.bind_terminal = true;
                 self.bind_target_direct = true;
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                 self.compile_call_arg(expr);
+                self.raw_list_elem_terminal = saved_raw;
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
             } else {
@@ -175,6 +180,9 @@ impl Compiler {
         // expression context) throws X::Dynamic::NotFound. The `:=` bind form
         // returns above; param binding / element auto-viv use other paths.
         self.maybe_emit_dynamic_var_check(name);
+        if self.compile_call_result_store(name, expr) {
+            return;
+        }
         // Fuse `$x OP= rhs` (parsed as `$x = $x OP rhs`) into an atomic RMW for
         // plain env-named scalars; the fused op leaves the new value on the
         // stack, exactly what expression context wants.
@@ -194,20 +202,15 @@ impl Compiler {
         // back to a plain-value snapshot that a same-named parameter in
         // whatever frame later happens to call the closure could shadow
         // (#8663).
-        // A sigilless term bound to a plain value is readonly through its
-        // binding's marker, which only `CheckReadOnly` consults. The
-        // statement form emits it before every assignment; the expression
-        // form -- a compound `h += 1` and a parenthesized `(h = 1)` -- needs
-        // it too, or the store replaced the term's value (#17677).
         if name.starts_with('\\') {
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
-            self.code.emit(OpCode::CheckReadOnly(name_idx));
+            self.compile_sigilless_assign_expr(name, expr);
+            return;
         }
         self.with_escape(true, |c| c.compile_expr(expr));
         // A read-modify-write of a plain scalar checks its target after the
         // right-hand side, as the statement form does, so a name bound to an
         // immutable value is refused naming that value (#18986).
-        if modifies && !is_bind && !name.starts_with(['@', '%', '&', '\\']) {
+        if modifies && !is_bind && !name.starts_with(['@', '%', '&']) {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(Self::read_only_check_op(name_idx, true));
         }
@@ -237,6 +240,38 @@ impl Compiler {
         // (e.g. collected postfix `for` results).
         let source_slot = self.local_map.get(name).copied();
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code
+            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+    }
+
+    /// `(t = EXPR)` for a sigilless `t`: the store the statement form makes,
+    /// into whatever `t` is bound to (a variable, an array, the elements of a
+    /// slice), then `t` as the value.
+    // Cost: O(n), n = AST nodes of `expr`.
+    fn compile_sigilless_assign_expr(&mut self, name: &str, expr: &Expr) {
+        self.with_escape(true, |c| c.compile_expr(expr));
+        let source_slot = self.local_map.get(name).copied();
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.qualify_variable_name(name)));
+        // A term bound to a plain value is readonly through its binding's
+        // marker, which only `CheckReadOnly` consults (#17677).
+        self.code.emit(OpCode::CheckReadOnly(name_idx));
+        self.code.emit(OpCode::SigillessAggregateStore {
+            name_idx,
+            slot: source_slot.unwrap_or(u32::MAX),
+        });
+        if crate::term_names::term_spelling(name).is_some_and(|n| self.sigilless_locals.contains(n))
+        {
+            self.code.emit(OpCode::MarkParamRawBindContext);
+        }
+        self.emit_code_var_check(name, expr, CodeVarStore::Assign);
+        self.emit_set_named_var(name);
+        match source_slot {
+            Some(slot) => self.code.emit(OpCode::GetLocal(slot)),
+            None => self.code.emit(OpCode::GetGlobal(name_idx)),
+        };
+        // Its container is that of `t`, for a consumer that writes to it.
         self.code
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
     }
@@ -377,6 +412,11 @@ impl Compiler {
             flags |= 4;
         }
         flags |= adverb_bits << 4;
+        if delete {
+            flags |= crate::opcode::EXISTS_THEN_DELETE;
+        }
+        // The delete half reads the index the `:exists` half evaluated.
+        let mut index_slot = None;
         // Record which bracket the subscript was written with, so the VM can
         // read `$c[0]` positionally and `$c{0}` as a key lookup on the same
         // Associative target instead of guessing from the index's type.
@@ -393,7 +433,14 @@ impl Compiler {
                 target: t, index, ..
             } => {
                 self.compile_expr(t);
-                self.compile_expr(index);
+                self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
+                if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
+                    let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
+                    let slot = self.alloc_fresh_local(&name);
+                    self.code.emit(OpCode::Dup);
+                    self.code.emit(OpCode::SetLocal(slot));
+                    index_slot = Some(slot);
+                }
             }
             _ => {
                 self.compile_expr(target);
@@ -455,7 +502,12 @@ impl Compiler {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);
                 }
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 let slot = self.local_map.get(&var_name).copied();
                 let name_idx = self.code.add_constant(Value::str(var_name));
                 self.emit_lex_import_subscript(delete_positional);
@@ -463,7 +515,12 @@ impl Compiler {
                     .emit(OpCode::DeleteIndexNamed(name_idx, slot, delete_kind));
             } else {
                 self.compile_expr(delete_target);
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 self.emit_lex_import_subscript(delete_positional);
                 self.code.emit(OpCode::DeleteIndexExpr(delete_kind));
             }
@@ -607,7 +664,7 @@ impl Compiler {
                             s.compile_expr(item)
                         });
                     }
-                    s.emit_deferred_slips(&deferred_slips);
+                    s.emit_deferred_list_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
                 } else {
                     s.compile_expr(&elems[0]);
@@ -640,7 +697,7 @@ impl Compiler {
                     let operands: Vec<&Expr> = elems.iter().collect();
                     s.reread_late_written_operands(&operands, |s, elem, _| s.compile_expr(elem));
                 }
-                s.emit_deferred_slips(&deferred_slips);
+                s.emit_deferred_list_slips(&deferred_slips);
                 if single_with_trailing_comma {
                     s.code
                         .emit(OpCode::MakeRealArrayNoFlatten(elems.len() as u32));
@@ -860,6 +917,10 @@ impl Compiler {
             && let Some(scope) = Self::parse_outer_stash(stash)
             && let Expr::Literal(lit) = index
             && let crate::ast::LitView::Str(key) = lit.view()
+            // A routine is no variable of the scope chain: the pad lists it.
+            && (matches!(scope, OuterStash::Any)
+                || !key.starts_with('&')
+                || self.full_scope_chain().iter().any(|frame| frame.contains_key(key)))
         {
             // Only `$` is stripped: a scalar lives in `locals`/`env` under its bare
             // name, while `@a`/`%h`/`&f` keep their sigil in the key.
@@ -891,6 +952,7 @@ impl Compiler {
                     self.emit_core_routine_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
+                OuterStash::Unit => self.emit_unit_var_access(bare),
             }
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
@@ -932,6 +994,28 @@ impl Compiler {
                 is_positional: false,
             });
             self.emit_core_routine_fallback(key);
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
+        // `OUTER::<&f>` for a routine: the entry of the pad `OUTER::MY::` is.
+        let routine_pad = match (target, index) {
+            (Expr::PseudoStash(stash), Expr::Literal(lit))
+                if matches!(Self::parse_outer_stash(stash), Some(OuterStash::At(_)))
+                    && lit.as_str().is_some_and(|key| key.starts_with('&')) =>
+            {
+                Some(Expr::PseudoStash(format!("{stash}MY::")))
+            }
+            _ => None,
+        };
+        let target = routine_pad.as_ref().unwrap_or(target);
+
+        // `MY::<$x>` before the scope's own `my $x`.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && self.emit_later_decl_read(&name, 0)
+        {
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;

@@ -268,27 +268,25 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                     .iter()
                     .map(|package| lower_stmt_inner(names, package))
                     .collect::<Result<Vec<_>, _>>()?;
-                let declaration = lower_modified(names, node, &declaration, false)?;
+                let declaration = lower_modified(names, node, &declaration)?;
                 return Ok(crate::ast::type_arg_decl::declare_ahead(
                     packages,
                     declaration,
                 ));
             }
-            lower_modified(names, node, expression, false)
+            lower_modified(names, node, expression)
         }
         _ => lower_stmt_inner(names, node),
     }
 }
 
-/// A statement with modifiers. In expression position (`block_as_term`) a bare
-/// block under `if` / `unless` / `given` / `with` / `without` / `when` is the
-/// uncalled Block value, as in rakudo; at statement level it is run.
+/// A statement with modifiers. A bare block under one is run, in expression
+/// position (`({ 42 } if 1)`) as at statement level.
 // Cost: O(n), n = size of the statement and its modifiers.
 fn lower_modified(
     names: &NameScope,
     node: &RakuAstNode,
     expression: &RakuAstNode,
-    block_as_term: bool,
 ) -> Result<Stmt, ParseFailure> {
     let modifier = |name: &str| -> Result<Option<StatementModifier>, ParseFailure> {
         let Some(field) = node.fields.iter().find(|f| f.name == Some(name)) else {
@@ -310,15 +308,7 @@ fn lower_modified(
     // A bare block under a modifier is the statement the modifier
     // runs (or, for `while` / `until`, evaluates).
     let stmt = if expression.class == RakuAstClass::Block {
-        let sole = match (&condition, &loop_) {
-            (Some(m), None) | (None, Some(m)) => Some(m.kind),
-            _ => None,
-        };
-        if block_as_term && sole.is_some_and(keeps_block_as_term) {
-            Stmt::Expr(lower_expr(names, expression)?)
-        } else {
-            Stmt::Block(lower_block(names, expression)?)
-        }
+        Stmt::Block(lower_block(names, expression)?)
     } else {
         // A signature declaration stays as written for the modifier
         // that may split it.
@@ -340,15 +330,6 @@ fn lower_modified(
         loop_,
         body: crate::ast::SrcSpan::NONE,
     })
-}
-
-// Cost: O(1).
-fn keeps_block_as_term(kind: crate::ast::parsed::ModifierKind) -> bool {
-    use crate::ast::parsed::ModifierKind as K;
-    matches!(
-        kind,
-        K::If | K::Unless | K::Given | K::With | K::Without | K::When
-    )
 }
 
 fn lower_take_logical_tail(
@@ -1074,7 +1055,7 @@ struct ClassTraits {
 /// The expression of a class trait's argument: a words quote (`is ctype<long>`)
 /// or the parenthesised list of `is trait(ARG)`.
 // Cost: O(n), n = size of the argument.
-fn trait_argument(
+pub(super) fn trait_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
@@ -1602,22 +1583,26 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
         mut parent_args,
         is_rw: class_is_rw,
         is_hidden,
-        hidden_parents,
-        custom_traits: written_traits,
+        mut hidden_parents,
+        custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
     let mut body_parents = Vec::new();
-    for parent in super::role::take_also_is_parents(&mut body) {
+    for parent in super::role::take_also_is_parents(&head.name, &mut body) {
         crate::parser::push_also_is_parent(
             &mut parents,
             &mut body_parents,
             &mut parent_args,
             &mut false,
+            &mut hidden_parents,
             parent,
         );
     }
-    let class_is_rw = super::also_rw::take(&mut body) || class_is_rw;
+    let also = super::also_statements::take(&mut body);
+    let class_is_rw = also.is_rw || class_is_rw;
+    let is_hidden = also.is_hidden || is_hidden;
+    written_traits.extend(also.custom_traits);
     let repr = match node.fields.iter().find(|f| f.name == Some("repr")) {
         Some(_) => Some(leaf_str(node, "repr")?),
         None => None,
@@ -1816,14 +1801,14 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         mut parent_args,
         is_rw,
         is_hidden,
-        hidden_parents,
-        custom_traits: written_traits,
+        mut hidden_parents,
+        custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
-    if is_rw || is_hidden || !hidden_parents.is_empty() {
-        return Err(unsupported(node));
-    }
+    let also = super::also_statements::take(&mut body);
+    let is_hidden = also.is_hidden || is_hidden;
+    written_traits.extend(also.custom_traits);
     // With no written parent a grammar inherits `Grammar`, which the parser
     // puts first in `parents`, before any composed role.
     let mut implicit_grammar_parent = parents.iter().all(|p| does_parents.contains(p));
@@ -1833,12 +1818,13 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     // `also is Base;` leaves the body for the parents, as the parser does it,
     // so the body-positioned parent is resolved after the body's `use` ran.
     let mut body_parents = Vec::new();
-    for parent in super::role::take_also_is_parents(&mut body) {
+    for parent in super::role::take_also_is_parents(&head.name, &mut body) {
         crate::parser::push_also_is_parent(
             &mut parents,
             &mut body_parents,
             &mut parent_args,
             &mut implicit_grammar_parent,
+            &mut hidden_parents,
             parent,
         );
     }
@@ -1847,10 +1833,10 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         name: crate::symbol::Symbol::intern(&head.name),
         name_expr: None,
         parents,
-        class_is_rw: false,
-        is_hidden: false,
+        class_is_rw: is_rw || also.is_rw,
+        is_hidden,
         is_lexical: head.is_lexical,
-        hidden_parents: Vec::new(),
+        hidden_parents,
         does_parents,
         repr: None,
         body,
@@ -2018,11 +2004,18 @@ fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     if !matches!(scope.as_str(), "our" | "my" | "unit") {
         return Err(unsupported(node));
     }
+    let mut body = lower_package_body(lower_block(names, named_child(node, "body")?)?);
+    let mut custom_traits = super::package_traits::lower(names, node)?;
+    // The body of a `unit` package is the rest of the unit, where the trait may
+    // name what an earlier statement declares: it stays in its place there.
+    if scope != "unit" {
+        custom_traits.extend(super::also_statements::take_for_package(&mut body));
+    }
     Ok(Stmt::Package {
         name: crate::symbol::Symbol::intern(&call_name_str(node)?),
-        body: lower_package_body(lower_block(names, named_child(node, "body")?)?),
+        body,
         kind,
-        custom_traits: super::package_traits::lower(names, node)?,
+        custom_traits,
         is_unit: scope == "unit",
         is_my: scope == "my",
         decl_id: crate::ast::next_class_decl_id(),
@@ -2057,6 +2050,7 @@ fn lower_enum(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailur
         roles,
         complaint: complaint.map(Box::new),
         language_version: crate::parser::current_language_version(),
+        decl_id: crate::ast::next_class_decl_id(),
     })
 }
 
@@ -2260,6 +2254,10 @@ pub(super) fn routine_return_type(
                         None => false,
                     };
                     if read {
+                        if let Some(flags) = is_traits.as_deref_mut() {
+                            custom
+                                .extend(flags.core_marks.drain(..).map(|m| (m.to_string(), None)));
+                        }
                         continue;
                     }
                     if is_traits.is_some()
@@ -2756,16 +2754,26 @@ fn lower_parameter(
         }
     }
     if def.is_type_only()
-        && def.where_constraint.is_none()
+        && (def.where_constraint.is_none() || owner.class == RakuAstClass::PointyBlock)
         && let Some(value) = match def.type_constraint.as_deref() {
             Some("True") => Some(true),
             Some("False") => Some(false),
             _ => None,
         }
     {
-        let literal = crate::ast::ParamDef::bool_literal(value);
-        def.type_constraint = literal.type_constraint;
-        def.where_constraint = literal.where_constraint;
+        if def.where_constraint.is_some() {
+            // `-> True where 1 { }`: the value beside its constraint.
+            def.name = super::literal_parameter::NAME.to_string();
+            def.target = ParamTarget::Literal;
+            def.type_constraint = None;
+            def.literal_value = Some(crate::ast::Literal::truth(value));
+            def.required = false;
+            def.block_param = true;
+        } else {
+            let literal = crate::ast::ParamDef::bool_literal(value);
+            def.type_constraint = literal.type_constraint;
+            def.where_constraint = literal.where_constraint;
+        }
     }
     match param_names {
         Some(names) => super::named_param::wrap_aliases(def, &names, parameter),
@@ -4874,7 +4882,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let expression = named_child(node, "expression")?;
             if node.fields.iter().all(|f| f.name != Some("labels")) {
                 return Ok(Expr::DoStmt(Box::new(lower_modified(
-                    names, node, expression, true,
+                    names, node, expression,
                 )?)));
             }
             Ok(Expr::DoStmt(Box::new(lower_stmt(names, node)?)))
@@ -4946,20 +4954,13 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::Sub if !node.fields.iter().any(|f| f.name == Some("name")) => {
             let (params, mut param_defs) = signature_positional_params(names, node)?;
             let mut flags = super::routine_traits::IsTraits::default();
-            let (return_type, mut custom_traits) =
-                routine_return_type(names, node, Some(&mut flags))?;
+            let (return_type, custom_traits) = routine_return_type(names, node, Some(&mut flags))?;
             if !flags.export_tags.is_empty() {
                 // Only the `-->` spelling survives an anonymous sub's internal
                 // node (it keeps no `custom_traits`), so a `returns`/`of` trait
                 // would be silently dropped. Refuse instead.
                 return Err(unsupported(node));
             }
-            // `is equiv/tighter/looser` and `is assoc` record the routine's
-            // `.prec`, as the parser's anonymous sub does (#21405).
-            custom_traits.extend(crate::parser::anon_routine_prec_trait(
-                flags.assoc.as_deref(),
-                flags.precedence.as_ref(),
-            ));
             // A Sub's `body` is the Blockoid directly (not a Block wrapping one).
             let mut body = lower_routine_stmts(
                 names,

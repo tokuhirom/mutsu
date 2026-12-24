@@ -17,6 +17,7 @@ mod term_literals;
 mod term_symbols;
 
 pub(super) use circumfix::declared_circumfix_op;
+pub(in crate::parser) use term_literals::starts_with_type_smiley;
 pub(super) fn identifier_or_call(
     input: &str,
 ) -> crate::parser::parse_result::PResult<'_, crate::ast::Expr> {

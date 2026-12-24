@@ -1,4 +1,3 @@
-use super::vm_helpers_lazy_adaptor::is_unbounded_operand;
 use super::*;
 use crate::compiled_operator::MetaKind;
 
@@ -66,6 +65,9 @@ impl Interpreter {
                 if op == "..." || op == "...^" {
                     let exclude_end = op == "...^";
                     loan_env!(self, eval_sequence_values(right, left, exclude_end))?
+                } else if op == "," {
+                    // `a R, b` is the two-element list `b, a`.
+                    Value::array(vec![right, left])
                 } else if op == "~~" {
                     Value::truth(self.vm_try_smart_match(&right, &left)?)
                 } else if matches!(op, ".." | "..^" | "^.." | "^..^") {
@@ -142,7 +144,6 @@ impl Interpreter {
                             self.zip_rows_bounded(&columns)?
                         };
                         self.reify_zipped_tailed_arrays(&tailed, rows.len())?;
-                        let [left, _] = columns;
                         let mut results = Vec::with_capacity(rows.len());
                         if op.is_empty() || op == "," {
                             results.extend(rows.into_iter().map(Value::array));
@@ -160,46 +161,11 @@ impl Interpreter {
                                 results.push(Value::value_pair(k, it.next().unwrap_or(Value::NIL)));
                             }
                         } else {
-                            // Check for 3-way zip reduction case ([Z+] a, b, c)
-                            // where left has exactly 2 elements and the second
-                            // is a list.
-                            let left_list = if is_unbounded_operand(&left) {
-                                Vec::new()
-                            } else {
-                                crate::vm::vm_zip_rows::zip_operand_list(&left)
-                            };
-                            let nested_left = if left_list.len() == 2 {
-                                match left_list[1].view() {
-                                    ValueView::Array(..)
-                                    | ValueView::Seq(_)
-                                    | ValueView::Slip(_) => Some((
-                                        left_list[0].clone(),
-                                        runtime::value_to_list(&left_list[1]),
-                                    )),
-                                    _ => None,
-                                }
-                            } else {
-                                None
-                            };
-                            for (i, row) in rows.into_iter().enumerate() {
+                            for row in rows {
                                 let mut it = row.into_iter();
                                 let l = it.next().unwrap_or(Value::NIL);
                                 let r = it.next().unwrap_or(Value::NIL);
-                                if let Some((ref first, ref extra)) = nested_left {
-                                    let mut v =
-                                        self.eval_infix_shape(op_shape.as_ref(), first, &r)?;
-                                    if let Some(extra_i) = extra.get(i) {
-                                        v =
-                                            self.eval_infix_shape(op_shape.as_ref(), &v, extra_i)?;
-                                    }
-                                    results.push(v);
-                                } else {
-                                    results.push(self.eval_infix_shape(
-                                        op_shape.as_ref(),
-                                        &l,
-                                        &r,
-                                    )?);
-                                }
+                                results.push(self.eval_infix_shape(op_shape.as_ref(), &l, &r)?);
                             }
                         }
                         // `Z` is a Seq (so `.^name` is Seq, `.raku` shows `.Seq`).
@@ -362,6 +328,12 @@ impl Interpreter {
             return Ok(());
         }
         let op_sym = op;
+        // A plain gather or a deferred `.map` / `.grep` operand is read whole,
+        // as `exec_meta_op` reads its two.
+        for operand in &operands {
+            self.reify_gather_seq(operand)?;
+            self.reify_map_grep_seq(operand)?;
+        }
 
         let result = match meta {
             MetaKind::Cross => {
@@ -449,7 +421,7 @@ impl Interpreter {
                     self.stack.extend(operands);
                     return self.exec_meta_op_nary(list_meta, Symbol::intern(&spelled[1..]), count);
                 }
-                self.combine_row(&crate::value::RowCombine::Infix(op_sym), operands)?
+                self.combine_row(&meta_row_combine(op_sym, false), operands)?
             }
             // Only `X`, `Z` and `R` over a list-associative operator chain, so
             // the compiler never emits this opcode for another meta-operator.
@@ -462,6 +434,19 @@ impl Interpreter {
         };
         self.stack.push(result);
         Ok(())
+    }
+
+    /// The list-associative `infix:<X>` / `infix:<Z>` applied to `operands`.
+    // Cost: as `exec_meta_op_nary`.
+    pub(crate) fn list_meta_value(
+        &mut self,
+        meta: MetaKind,
+        operands: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let count = operands.len() as u32;
+        self.stack.extend(operands);
+        self.exec_meta_op_nary(meta, crate::sym!(""), count)?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL))
     }
 }
 

@@ -355,6 +355,78 @@ fn param_def_spelling(pd: &ParamDef) -> String {
     param_display_name(&pd.name)
 }
 
+/// `is rw` on a parameter that may be left out binds no container.
+// Cost: O(|name|).
+pub(in crate::parser) fn refuse_optional_rw(pd: &ParamDef) -> Result<(), PError> {
+    // A NAMED parameter is optional unless it carries `!`, so it needs no
+    // `?` marker and no default to reach this: `sub g(:$y is rw)` is the
+    // same compile-time error as `sub g($y? is rw)`, while `:$y! is rw` is
+    // accepted (both measured against raku). A slurpy is never "optional"
+    // in this sense -- rakudo accepts `*@a is rw`.
+    let is_optional = pd.optional_marker
+        || pd.default.is_some()
+        || (pd.named && !pd.required && !pd.slurpy && !pd.double_slurpy);
+    if pd.traits.iter().any(|t| t == "rw") && is_optional {
+        // rakudo raises `X::Trait::Invalid` here with the trait split into
+        // `.type` ("is") and `.subtype` ("rw"), plus `.declaring` and the
+        // parameter `.name`; its message is composed from exactly those
+        // four (`Cannot use '{type} {subtype}' on {declaring} '{name}'.`),
+        // which `roast/S06-signature/optional.t` matches on
+        // (`:type('is'), :subtype('rw')`). Verified against
+        // `raku -e 'sub foo($x? is rw) {}'`.
+        // `ParamDef::name` keeps the `@`/`%`/`&` sigil but not a leading
+        // `$`, so restore it for the user-facing spelling rakudo uses.
+        let anonymous = matches!(pd.target, crate::ast::ParamTarget::Anonymous(_));
+        let display_name = if anonymous {
+            String::new()
+        } else if pd.name.starts_with(['$', '@', '%', '&']) {
+            pd.name.clone()
+        } else {
+            format!("${}", pd.name)
+        };
+        let declaring = if anonymous {
+            "an anonymous optional parameter"
+        } else {
+            "optional parameter"
+        };
+        let msg = if anonymous {
+            format!("Cannot use 'is rw' on {declaring}.")
+        } else {
+            format!("Cannot use 'is rw' on {declaring} '{display_name}'.")
+        };
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        attrs.insert(
+            "message",
+            crate::ast::compile_error::ErrAttr::str(msg.clone()),
+        );
+        attrs.insert(
+            "name",
+            crate::ast::compile_error::ErrAttr::str(display_name),
+        );
+        attrs.insert(
+            "type",
+            crate::ast::compile_error::ErrAttr::str("is".to_string()),
+        );
+        attrs.insert(
+            "subtype",
+            crate::ast::compile_error::ErrAttr::str("rw".to_string()),
+        );
+        attrs.insert(
+            "declaring",
+            crate::ast::compile_error::ErrAttr::str(declaring.to_string()),
+        );
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Trait::Invalid"),
+            attrs,
+        );
+        return Err(PError::fatal_with_exception(
+            format!("X::Trait::Invalid: {msg}"),
+            Box::new(ex),
+        ));
+    }
+    Ok(())
+}
+
 pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
     // The `:` invocant marker may only appear after the *first* parameter
     // (`method m($self: ...)`). On any later parameter (`sub f($x, $y:)`,
@@ -397,72 +469,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
             );
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
-        // A NAMED parameter is optional unless it carries `!`, so it needs no
-        // `?` marker and no default to reach this: `sub g(:$y is rw)` is the
-        // same compile-time error as `sub g($y? is rw)`, while `:$y! is rw` is
-        // accepted (both measured against raku). A slurpy is never "optional"
-        // in this sense -- rakudo accepts `*@a is rw`.
-        let is_optional = pd.optional_marker
-            || pd.default.is_some()
-            || (pd.named && !pd.required && !pd.slurpy && !pd.double_slurpy);
-        if pd.traits.iter().any(|t| t == "rw") && is_optional {
-            // rakudo raises `X::Trait::Invalid` here with the trait split into
-            // `.type` ("is") and `.subtype` ("rw"), plus `.declaring` and the
-            // parameter `.name`; its message is composed from exactly those
-            // four (`Cannot use '{type} {subtype}' on {declaring} '{name}'.`),
-            // which `roast/S06-signature/optional.t` matches on
-            // (`:type('is'), :subtype('rw')`). Verified against
-            // `raku -e 'sub foo($x? is rw) {}'`.
-            // `ParamDef::name` keeps the `@`/`%`/`&` sigil but not a leading
-            // `$`, so restore it for the user-facing spelling rakudo uses.
-            let anonymous = matches!(pd.target, crate::ast::ParamTarget::Anonymous(_));
-            let display_name = if anonymous {
-                String::new()
-            } else if pd.name.starts_with(['$', '@', '%', '&']) {
-                pd.name.clone()
-            } else {
-                format!("${}", pd.name)
-            };
-            let declaring = if anonymous {
-                "an anonymous optional parameter"
-            } else {
-                "optional parameter"
-            };
-            let msg = if anonymous {
-                format!("Cannot use 'is rw' on {declaring}.")
-            } else {
-                format!("Cannot use 'is rw' on {declaring} '{display_name}'.")
-            };
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(msg.clone()),
-            );
-            attrs.insert(
-                "name",
-                crate::ast::compile_error::ErrAttr::str(display_name),
-            );
-            attrs.insert(
-                "type",
-                crate::ast::compile_error::ErrAttr::str("is".to_string()),
-            );
-            attrs.insert(
-                "subtype",
-                crate::ast::compile_error::ErrAttr::str("rw".to_string()),
-            );
-            attrs.insert(
-                "declaring",
-                crate::ast::compile_error::ErrAttr::str(declaring.to_string()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                crate::symbol::Symbol::intern("X::Trait::Invalid"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(
-                format!("X::Trait::Invalid: {msg}"),
-                Box::new(ex),
-            ));
-        }
+        refuse_optional_rw(pd)?;
         // A sub-signature (`+$x [$ is rw = False]`) is checked as a signature
         // of its own.
         if let Some(inner) = &pd.sub_signature {

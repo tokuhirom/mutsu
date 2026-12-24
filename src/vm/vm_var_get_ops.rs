@@ -188,6 +188,14 @@ impl Interpreter {
         // An `our constant` of the package: a package symbol (#17720).
         self.toplevel_package_symbol(real)
             .or_else(|| self.get_our_var(real))
+            // A value of an enum the package declares (`my class C { enum K
+            // <a b> }; C::a`).
+            .or_else(|| {
+                self.env()
+                    .get(real)
+                    .filter(|value| matches!(value.view(), ValueView::Enum { .. }))
+                    .cloned()
+            })
     }
     /// A bare name whose type is not visible here (a module's not merged here,
     /// ADR-11136; the main program's, from a REPL session unit, #17642). The
@@ -1196,7 +1204,11 @@ impl Interpreter {
             let (pkg, sym) = (pkg_sym.as_str(), last_sym.as_str());
             let (pkg_prefix, last_seg) = (pkg, sym);
             // Check if this is an access to a non-existent enum variant
-            if self.types.has_enum_type(pkg) && !self.types.has_enum_variant(pkg, sym) {
+            // (a lexical class named like an enum is not that enum).
+            if self.types.has_enum_type(pkg)
+                && !self.types.has_enum_variant(pkg, sym)
+                && self.resolve_package_alias_prefix(name).is_none()
+            {
                 return Err(RuntimeError::new(format!(
                     "Could not find symbol '&{}' in '{}'",
                     sym, pkg,
@@ -1351,17 +1363,11 @@ impl Interpreter {
                 }
             }
         } else if name.chars().count() == 1 && !self.types.is_name_suppressed(name) {
-            // Single unicode character — check for vulgar fractions etc. A
-            // suppressed name is excluded so a one-letter out-of-scope lexical
+            // A suppressed name is excluded so a one-letter out-of-scope lexical
             // class (`{ my class B { } }; B.new`) reaches the undeclared-name
             // error below instead of degrading to the bareword string "B".
             // Its `our`-variable case is covered by the shared branch further on.
-            let ch = name.chars().next().unwrap();
-            if let Some((n, d)) = crate::builtins::unicode::unicode_rat_value(ch) {
-                Value::rat_raw(n, d)
-            } else if let Some(val) = crate::builtins::unicode::unicode_numeric_int_value(ch) {
-                Value::int(val)
-            } else if let Some(our_val) = self.get_our_var(name) {
+            if let Some(our_val) = self.get_our_var(name) {
                 // Single-character `our`-scoped constant declared in an inner
                 // block (see the multi-char case below for rationale).
                 our_val

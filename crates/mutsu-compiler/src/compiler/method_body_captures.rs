@@ -119,13 +119,6 @@ impl Compiler {
             else {
                 continue;
             };
-            // A signature-less body reading a bare `@_` is installed as the
-            // die-only placeholder body, which captures nothing.
-            if param_defs.is_empty()
-                && crate::method_signature_shared::reads_own_bare_args(method_body)
-            {
-                continue;
-            }
             let effective_param_defs =
                 crate::method_signature_shared::effective_method_param_defs(param_defs, false);
             let mut method_params: Vec<String> = ["self", "__ANON_STATE#", "?CLASS", "?ROLE"]
@@ -137,6 +130,7 @@ impl Compiler {
             method_compiler.set_current_package(package_name.to_string());
             method_compiler.current_distribution = self.current_distribution.clone();
             method_compiler.lexically_in_method = true;
+            method_compiler.wraps_method_body = true;
             let cc = method_compiler.compile_routine_closure_body(
                 &method_params,
                 &effective_param_defs,

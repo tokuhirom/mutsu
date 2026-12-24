@@ -18,6 +18,26 @@ pub(crate) fn titlecase_string(s: &str) -> String {
     result.nfc().collect()
 }
 
+/// `.tclc`: the first character in titlecase, the others in lowercase.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn tclc_str(s: &str) -> String {
+    use crate::grapheme_break::UnicodeSegmentation;
+
+    let Some(first) = s.graphemes(true).next() else {
+        return String::new();
+    };
+    let mut result = case_convert_grapheme(first, CaseOp::Title);
+    // Letter by letter: Rakudo's `.tclc` knows no final sigma.
+    result.extend(s[first.len()..].chars().flat_map(char::to_lowercase));
+    crate::builtins::nfc(result)
+}
+
+/// `.wordcase`: [`tclc_str`] of each word, the rest unchanged.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn wordcase_str(s: &str) -> String {
+    crate::value::wordcase_with(s, tclc_str)
+}
+
 /// Grapheme-aware uppercase conversion.
 /// When a base character in a grapheme cluster expands during case conversion
 /// (e.g., ligature ff -> FF), combining marks are placed after the first
@@ -522,6 +542,16 @@ pub(crate) enum CaseOp {
     Title,
 }
 
+/// A combining mark after case conversion: the iota subscript of a letter that
+/// carries it becomes a letter of its own in capitals.
+fn uppercase_mark(mark: char, subscript_is_letter: bool) -> char {
+    if subscript_is_letter && mark == '\u{0345}' {
+        '\u{0399}'
+    } else {
+        mark
+    }
+}
+
 /// Convert a single grapheme cluster with proper combining mark placement.
 /// When a character expands during case conversion (e.g., ligature ff -> FF),
 /// any immediately following combining marks are inserted after the first
@@ -538,6 +568,14 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
         return String::new();
     }
 
+    // `"\x[1F80]".uc` is `ἈΙ`: the full mapping of a letter with an iota
+    // subscript. A subscript that composes with nothing is a mark like any
+    // other unless it stands alone, and a titlecase letter keeps its own.
+    let subscript_is_letter = nfd_chars[0] == '\u{0345}'
+        || (matches!(op, CaseOp::Upper)
+            && nfd_chars.contains(&'\u{0345}')
+            && !grapheme.nfc().any(|c| c == '\u{0345}'));
+
     // Track which base character is the "first cased" for Title mode
     let mut seen_cased = false;
     let mut result = String::new();
@@ -545,8 +583,7 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
     while i < nfd_chars.len() {
         let ch = nfd_chars[i];
         if unicode_normalization::char::is_combining_mark(ch) {
-            // Combining mark: keep as-is
-            result.push(ch);
+            result.push(uppercase_mark(ch, subscript_is_letter));
             i += 1;
             continue;
         }
@@ -578,7 +615,7 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
             let mut chars_iter = converted.chars();
             result.push(chars_iter.next().unwrap());
             for &c in &combiners {
-                result.push(c);
+                result.push(uppercase_mark(c, subscript_is_letter));
             }
             for c in chars_iter {
                 result.push(c);
@@ -774,11 +811,16 @@ const DERIVED_NAME_RANGES: &[(u32, u32, &str)] = &[
     (0x3400, 0x4DBF, "CJK UNIFIED IDEOGRAPH"),
     (0x4E00, 0x9FFF, "CJK UNIFIED IDEOGRAPH"),
     (0x17000, 0x187FF, "TANGUT IDEOGRAPH"),
-    (0x18D00, 0x18D1E, "TANGUT IDEOGRAPH"),
+    (0x18D00, 0x18D20, "TANGUT IDEOGRAPH"),
+    (0x18E00, 0x19191, "JURCHEN CHARACTER"),
     (0x20000, 0x2A6DF, "CJK UNIFIED IDEOGRAPH"),
-    (0x2A700, 0x2CEAD, "CJK UNIFIED IDEOGRAPH"),
-    (0x2CEB0, 0x2EE5D, "CJK UNIFIED IDEOGRAPH"),
-    (0x30000, 0x33479, "CJK UNIFIED IDEOGRAPH"),
+    (0x2A700, 0x2B81E, "CJK UNIFIED IDEOGRAPH"),
+    (0x2B820, 0x2CEAD, "CJK UNIFIED IDEOGRAPH"),
+    (0x2CEB0, 0x2EBE0, "CJK UNIFIED IDEOGRAPH"),
+    (0x2EBF0, 0x2EE5D, "CJK UNIFIED IDEOGRAPH"),
+    (0x30000, 0x3134A, "CJK UNIFIED IDEOGRAPH"),
+    (0x31350, 0x33479, "CJK UNIFIED IDEOGRAPH"),
+    (0x3D000, 0x3FC3F, "SMALL SEAL CHARACTER"),
 ];
 
 /// The derived `<prefix>-<hex>` name for `cp`, when it falls in one of
@@ -879,7 +921,13 @@ pub(crate) fn uniname_from_int(codepoint: i64) -> Result<String, crate::value::R
     if cp > 0x10FFFF {
         // Codepoints beyond the Unicode maximum (U+10FFFF) have no name; Rakudo
         // returns "<unassigned>" rather than erroring (mirrors the in-range
-        // unassigned "<reserved-XXXX>" / negative "<illegal>" sentinels).
+        // unassigned "<reserved-XXXX>" / negative "<illegal>" sentinels). The
+        // core of 6.e refuses them.
+        if crate::parser::current_language_version_starts_with("6.e") {
+            return Err(crate::value::RuntimeError::new(format!(
+                "Unassigned codepoint: 0x{cp:X}"
+            )));
+        }
         return Ok("<unassigned>".to_string());
     }
     Ok(unicode_char_name_by_codepoint(cp as u32))

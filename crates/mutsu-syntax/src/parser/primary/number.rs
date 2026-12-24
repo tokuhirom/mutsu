@@ -26,6 +26,13 @@ fn imaginary(text: &str, im: f64) -> Expr {
     })
 }
 
+pub(super) fn is_superscript_digit(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2070}' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}' | '\u{2074}'..='\u{2079}'
+    )
+}
+
 fn strip_imaginary_suffix(rest: &str) -> Option<&str> {
     let after = rest
         .strip_prefix('i')
@@ -37,31 +44,67 @@ fn strip_imaginary_suffix(rest: &str) -> Option<&str> {
     }
 }
 
-/// Build a fatal parse error with X::Str::Numeric exception for invalid radix digits.
+/// Build a fatal parse error with X::Str::Numeric exception for a radix body
+/// whose character `pos` is no digit of `base`.
 fn make_radix_digit_error(base: u32, body: &str, pos: usize) -> PError {
-    let message = format!(
-        "Cannot convert string to number: malformed base-{} number in '{}'",
-        base, body
-    );
+    let indicator = crate::numeral::build_source_indicator(body, pos);
+    let message =
+        format!("Cannot convert string to number: malformed base-{base} number {indicator}");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert("pos", crate::ast::compile_error::ErrAttr::int(pos as i64));
-    attrs.insert(
-        "message",
-        crate::ast::compile_error::ErrAttr::str(message.clone()),
-    );
-    attrs.insert(
-        "source",
-        crate::ast::compile_error::ErrAttr::str(body.to_string()),
-    );
-    attrs.insert(
-        "reason",
-        crate::ast::compile_error::ErrAttr::str(format!("malformed base-{} number", base)),
-    );
+    for (name, text) in [
+        ("message", message.clone()),
+        ("source", body.to_string()),
+        ("reason", format!("malformed base-{base} number")),
+        ("source-indicator", indicator),
+    ] {
+        attrs.insert(name, crate::ast::compile_error::ErrAttr::str(text));
+    }
     let exception = crate::ast::compile_error::CompileError::make_instance(
         crate::symbol::Symbol::intern("X::Str::Numeric"),
         attrs,
     );
     PError::fatal_with_exception(message, Box::new(exception))
+}
+
+/// The `X::Syntax::Malformed` of a `:16<...>` whose body is no radix number at
+/// all: `:16<>`, `:16<1__0>`, `:16<-ff>`.
+fn malformed_radix_number() -> PError {
+    let message = "Malformed radix number".to_string();
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "what",
+        crate::ast::compile_error::ErrAttr::str("radix number".to_string()),
+    );
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    let exception = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Malformed"),
+        attrs,
+    );
+    PError::fatal_with_exception(message, Box::new(exception))
+}
+
+/// Whether `digits` is what the grammar takes between the brackets of a radix
+/// number before it looks at the radix: runs of letters and digits with single
+/// underscores between them, and at most one point.
+// Cost: O(n), n = length of `digits`.
+fn is_radix_body(digits: &str) -> bool {
+    let run = |part: &str| {
+        !part.is_empty()
+            && part.split('_').all(|word| {
+                !word.is_empty()
+                    && word
+                        .chars()
+                        .all(|c| crate::numeral::digit_value(c).is_some())
+            })
+    };
+    match digits.split_once('.') {
+        Some((whole, fraction)) => (whole.is_empty() || run(whole)) && run(fraction),
+        None => run(digits),
+    }
 }
 
 /// Build a fatal parse error with X::Syntax::Confused exception.
@@ -81,6 +124,25 @@ fn make_confused_error(reason: &str) -> PError {
         attrs,
     );
     PError::fatal_with_exception(message, Box::new(exception))
+}
+
+/// rakudo's sorrow for `1__0` and `0x1__0`.
+fn multi_underscore_error() -> PError {
+    const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
+    let sorrow = crate::ast::compile_error::CompileError::make_exception(
+        "X::Comp::AdHoc",
+        &[
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+            ),
+            (
+                "payload",
+                crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+            ),
+        ],
+    );
+    PError::comp_group(sorrow, false, "Confused", COMPLAINT.to_string())
 }
 
 /// `1__0`: a run of two or more underscores *between digits*. A single
@@ -116,30 +178,45 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
         let run_len = i - run_start;
         let followed_by_digit = bytes.get(i).is_some_and(u8::is_ascii_digit);
         if run_len >= 2 && saw_digit && followed_by_digit {
-            const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
-            let sorrow = crate::ast::compile_error::CompileError::make_exception(
-                "X::Comp::AdHoc",
-                &[
-                    (
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
-                    ),
-                    (
-                        "payload",
-                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
-                    ),
-                ],
-            );
-            return Err(PError::comp_group(
-                sorrow,
-                false,
-                "Confused",
-                COMPLAINT.to_string(),
-            ));
+            return Err(multi_underscore_error());
         }
         if !followed_by_digit {
             break;
         }
+    }
+    Ok(())
+}
+
+/// Refuse a word operator or statement modifier glued to the end of a number
+/// (`1x 4`, `0x⒋`, `1if $c`): a number ends where no word goes on, so rakudo
+/// reads neither (`Confused`). A postfix the program declared (`5min`) is fine,
+/// and so is a word after a literal that ends in no digit (`½x 4`,
+/// `:16<FF>x 2`). `literal` is the number as written.
+// Cost: O(w), w = length of the word after the number.
+pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError> {
+    if !rest.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !literal.ends_with(|c: char| c.is_ascii_alphabetic() || decimal_digit_value(c).is_some())
+    {
+        return Ok(());
+    }
+    let end = rest
+        .find(|c: char| !(c.is_alphabetic() || c.is_ascii_digit() || c == '_'))
+        .unwrap_or(rest.len());
+    let word = &rest[..end];
+    let modifier = matches!(
+        word,
+        "if" | "unless" | "with" | "without" | "for" | "while" | "until" | "given" | "when"
+    );
+    let infix =
+        |op: &str| crate::core_infix_names::rakudo_declares_infix(op) || matches!(op, "ff" | "fff");
+    // `3R- 4`, `3Rx 4`: a reversed operator is one word with its `R`.
+    let reversed = rest.strip_prefix('R').is_some_and(|op| {
+        infix(&word[1..]) || crate::core_infix_names::longest_core_symbolic_infix(op).is_some()
+    });
+    if (modifier || reversed || infix(word))
+        && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
+    {
+        return Err(make_confused_error("a word glued to a number"));
     }
     Ok(())
 }
@@ -150,16 +227,6 @@ fn hex_alpha_value(c: char) -> Option<u32> {
         'A'..='F' => Some(10 + (c as u32 - 'A' as u32)),
         'ａ'..='ｆ' => Some(10 + (c as u32 - 'ａ' as u32)),
         'Ａ'..='Ｆ' => Some(10 + (c as u32 - 'Ａ' as u32)),
-        _ => None,
-    }
-}
-
-fn radix_alpha_value(c: char) -> Option<u32> {
-    match c {
-        'a'..='z' => Some(10 + (c as u32 - 'a' as u32)),
-        'A'..='Z' => Some(10 + (c as u32 - 'A' as u32)),
-        'ａ'..='ｚ' => Some(10 + (c as u32 - 'ａ' as u32)),
-        'Ａ'..='Ｚ' => Some(10 + (c as u32 - 'Ａ' as u32)),
         _ => None,
     }
 }
@@ -232,9 +299,21 @@ fn parse_prefixed_radix<'a>(
     let mut end = 0;
     let mut clean = String::new();
     for c in rest.chars() {
+        // One underscore may stand after the prefix and between two digits.
         if c == '_' {
-            end += c.len_utf8();
-            continue;
+            let is_digit = |text: &str| {
+                let first = text.chars().next();
+                first.and_then(&digit_value).is_some_and(|v| v < radix)
+            };
+            let after = &rest[end + 1..];
+            if is_digit(after) {
+                end += 1;
+                continue;
+            }
+            if !clean.is_empty() && is_digit(after.trim_start_matches('_')) {
+                return Some(Err(multi_underscore_error()));
+            }
+            break;
         }
         if let Some(v) = digit_value(c) {
             if v < radix {
@@ -252,11 +331,14 @@ fn parse_prefixed_radix<'a>(
     if clean.is_empty() {
         return None;
     }
-    // Reject if the next character is a Unicode numeric that wasn't a valid digit for this radix
+    // A vulgar fraction (`0xF½`) and a superscript power (`0xF²`) are postfixes
+    // of the number; any other Unicode numeral is no digit of this radix.
     let remaining = &rest[end..];
     if let Some(next_ch) = remaining.chars().next()
         && next_ch.is_numeric()
         && !next_ch.is_ascii_digit()
+        && !is_superscript_digit(next_ch)
+        && crate::ucd::numeric::unicode_rat_value(next_ch).is_none()
     {
         return Some(Err(PError::expected(
             "confused by Unicode numeric character after radix literal",
@@ -652,10 +734,6 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("closing '>' for generic radix literal"));
     };
     let body = &r[..close_pos];
-    let body: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    if body.is_empty() {
-        return Err(PError::expected("generic radix digits"));
-    }
     // Parse exponent notation: digits*<base>**<exp>
     // The base can be any decimal number (e.g., *10**, *16**, *2**)
     let (digits_body, exponent_base, exponent_scale) = if let Some(star_pos) = body.find('*') {
@@ -664,9 +742,9 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
         // Parse the exponent base number
         if let Some((after_base, exp_base_clean)) = scan_decimal_digits(after_star) {
             if let Some(after_double_star) = after_base.strip_prefix("**") {
-                let exp_part = after_double_star.trim();
+                let exp_part = after_double_star;
                 if exp_part.is_empty() {
-                    return Err(PError::expected("generic radix exponent"));
+                    return Err(malformed_radix_number());
                 }
                 let (sign, after_sign) = if let Some(rest) = exp_part.strip_prefix('+') {
                     (1_i64, rest)
@@ -676,79 +754,45 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
                     (1_i64, exp_part)
                 };
                 let Some((exp_rest, exp_clean)) = scan_decimal_digits(after_sign) else {
-                    return Err(PError::expected("generic radix exponent"));
+                    return Err(malformed_radix_number());
                 };
                 if !exp_rest.is_empty() {
-                    return Err(PError::expected("generic radix exponent"));
+                    return Err(malformed_radix_number());
                 }
                 let exp_base: u32 = exp_base_clean
                     .parse()
-                    .map_err(|_| PError::expected("generic radix exponent base"))?;
-                let exp_abs: i64 = exp_clean
-                    .parse()
-                    .map_err(|_| PError::expected("generic radix exponent"))?;
-                (digits.trim(), exp_base, sign * exp_abs)
+                    .map_err(|_| malformed_radix_number())?;
+                let exp_abs: i64 = exp_clean.parse().map_err(|_| malformed_radix_number())?;
+                (digits, exp_base, sign * exp_abs)
             } else {
                 // No ** after base number — not exponent notation
-                (body.trim(), 10_u32, 0_i64)
+                (body, 10_u32, 0_i64)
             }
         } else {
             // No digits after * — not exponent notation
-            (body.trim(), 10_u32, 0_i64)
+            (body, 10_u32, 0_i64)
         }
     } else {
-        (body.trim(), 10_u32, 0_i64)
+        (body, 10_u32, 0_i64)
     };
-    if digits_body.is_empty() {
-        return Err(PError::expected("generic radix digits"));
+    if !is_radix_body(digits_body) {
+        return Err(malformed_radix_number());
     }
 
     let mut int_clean = String::new();
     let mut frac_clean = String::new();
     let mut saw_dot = false;
-    let mut saw_digit = false;
-    for c in digits_body.chars() {
+    for (pos, c) in digits_body.chars().enumerate() {
         if c == '_' {
             continue;
         }
         if c == '.' {
-            if saw_dot {
-                return Err(PError::expected("generic radix digits"));
-            }
             saw_dot = true;
             continue;
         }
-        let Some(value) = decimal_digit_value(c).or_else(|| radix_alpha_value(c)) else {
-            // Character is not a recognized radix digit at all → X::Syntax::Malformed
-            let msg = format!(
-                "Cannot convert string to number: malformed base-{} number",
-                base
-            );
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "what",
-                crate::ast::compile_error::ErrAttr::str("radix number".to_string()),
-            );
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(msg.clone()),
-            );
-            let exception = crate::ast::compile_error::CompileError::make_instance(
-                crate::symbol::Symbol::intern("X::Syntax::Malformed"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(msg, Box::new(exception)));
+        let Some(value) = crate::numeral::digit_value(c).filter(|value| *value < base) else {
+            return Err(make_radix_digit_error(base, digits_body, pos));
         };
-        if value >= base {
-            // Character is a valid digit but for a higher base → X::Str::Numeric with pos
-            let digit_pos = if saw_dot {
-                int_clean.len() + 1 + frac_clean.len()
-            } else {
-                int_clean.len()
-            };
-            return Err(make_radix_digit_error(base, digits_body, digit_pos));
-        }
-        saw_digit = true;
         let digit = char::from_digit(value, 36).unwrap();
         if saw_dot {
             frac_clean.push(digit);
@@ -756,10 +800,6 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
             int_clean.push(digit);
         }
     }
-    if !saw_digit {
-        return Err(PError::expected("generic radix digits"));
-    }
-
     // Fast path for plain integer generic radix literals.
     if !saw_dot && exponent_scale == 0 {
         return Ok((&r[close_pos + 1..], parse_int_radix(&int_clean, base)));
@@ -815,28 +855,17 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
 
 /// Parse a single Unicode numeric literal (vulgar fractions and superscript digits).
 pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
-    fn is_superscript_digit(c: char) -> bool {
-        matches!(
-            c,
-            '\u{2070}'
-                | '\u{00B9}'
-                | '\u{00B2}'
-                | '\u{00B3}'
-                | '\u{2074}'
-                | '\u{2075}'
-                | '\u{2076}'
-                | '\u{2077}'
-                | '\u{2078}'
-                | '\u{2079}'
-        )
-    }
-
     let first = input
         .chars()
         .next()
         .ok_or_else(|| PError::expected("unicode numeric literal"))?;
+    // Only a character of a number category is a literal: `一` has a numeric
+    // value too, but it is a letter, so it is an identifier.
+    if !first.is_numeric() {
+        return Err(PError::expected("unicode numeric literal"));
+    }
     let rest = &input[first.len_utf8()..];
-    // A numeral that is a letter too (`一`) may start an identifier; any other
+    // A numeral that is a letter too (`Ⅷ`) may start an identifier; any other
     // is a term of its own, whatever follows it (`㉜X+㉎`).
     if first.is_alphabetic()
         && let Some(next) = rest.chars().next()

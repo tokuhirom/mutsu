@@ -134,6 +134,7 @@ mod tests {
     #[test]
     fn signature_materialization_reports_oversized_parameters_before_expansion() {
         let declaration = crate::ast::SignatureDecl {
+            params: None,
             vars: vec![crate::ast::SignatureVar::plain("$value"); MAX_NODES + 1],
             group_shape: None,
             is_state: false,
@@ -147,6 +148,7 @@ mod tests {
                 call_assign: false,
             }),
             group_traits: Default::default(),
+            declared_at: Default::default(),
         };
         let error = crate::rakuast::signature_expand::signature_decl(declaration)
             .expect_err("signature allocation has a catchable budget error");

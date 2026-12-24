@@ -5,14 +5,8 @@ use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char, parse_tag};
 use crate::parser::primary::current_line_number;
 use crate::parser::primary::misc::parse_block_body;
+use crate::parser::primary::number::is_superscript_digit;
 use crate::symbol::Symbol;
-
-fn is_superscript_digit(c: char) -> bool {
-    matches!(
-        c,
-        '\u{2070}' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}' | '\u{2074}'..='\u{2079}'
-    )
-}
 
 /// Whether an identifier ending at `rest` is the key of a fat-arrow pair:
 /// Raku's `<?before \h* '=>'>` lookahead, which makes `ident => v` a Pair
@@ -303,7 +297,7 @@ pub fn whatever(input: &str) -> PResult<'_, Expr> {
 /// Does `rest` begin with a type smiley (`:D`, `:U`, `:_`) that terminates
 /// there — i.e. is the immediately-preceding identifier a definiteness-
 /// constrained type name rather than a bare term followed by an adverb?
-pub(super) fn starts_with_type_smiley(rest: &str) -> bool {
+pub(in crate::parser) fn starts_with_type_smiley(rest: &str) -> bool {
     let Some(after_colon) = rest.strip_prefix(':') else {
         return false;
     };
@@ -311,10 +305,29 @@ pub(super) fn starts_with_type_smiley(rest: &str) -> bool {
     if !matches!(chars.next(), Some('D' | 'U' | '_')) {
         return false;
     }
-    // A smiley is exactly one character: `:Do` is an adverb named `Do`.
-    !chars
-        .next()
-        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    // A smiley is exactly one character: `:Do` is an adverb named `Do`, and
+    // `:D-x` one named `D-x`; the arrow of `Int:D--> Bool` is no part of it.
+    match chars.next() {
+        Some('-') => !chars.next().is_some_and(char::is_alphabetic),
+        next => !next.is_some_and(|c| c.is_alphanumeric() || c == '_'),
+    }
+}
+
+/// The adverb glued to the core type name `name` that is no definiteness
+/// smiley (`Zz` for `Int:Zz`), with `rest` the text after the name. An adverb
+/// with a value (`Foo:auth<x>`) is part of a long name, not a smiley.
+// Cost: O(n), n = length of the adverb.
+pub(super) fn invalid_smiley<'a>(name: &str, rest: &'a str) -> Option<&'a str> {
+    let word = rest.strip_prefix(':')?;
+    if !word.starts_with(|c: char| c.is_ascii_alphabetic()) || starts_with_type_smiley(rest) {
+        return None;
+    }
+    let end = word
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .unwrap_or(word.len());
+    (!word[end..].starts_with(['<', '(', '[', '{', '\u{ab}', ':'])
+        && crate::known_types::is_known_type_constraint(name))
+    .then_some(&word[..end])
 }
 
 /// The same name gate used by identifier parsing for `Type:D` and native

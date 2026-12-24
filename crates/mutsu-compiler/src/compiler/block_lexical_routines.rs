@@ -38,7 +38,7 @@ use super::frame_lexical_ast_scan::{AstScan, stmt_names};
 use super::frame_lexical_routines::{closure_pool_slots, scan_chunk, scan_ops, visit_code};
 use super::*;
 use crate::ast_visit::Visit;
-use crate::opcode::{CompiledCode, FrameLexicalRef};
+use crate::opcode::{CompiledCode, FrameLexicalRef, RwArgCallee};
 use crate::param_code::ParamCode;
 use std::collections::{HashMap, HashSet};
 
@@ -62,6 +62,10 @@ fn bare_call_name(op: &mut OpCode) -> Option<&mut u32> {
             Some(name_idx)
         }
         OpCode::MarkRwArgRefContext { callee_idx, .. } => Some(callee_idx),
+        OpCode::SlipArgCells(slip) => match &mut slip.mark.callee {
+            RwArgCallee::Named { name_idx } => Some(name_idx),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -226,13 +230,8 @@ impl Compiler {
                 continue;
             };
             let mut stateful = cf.is_cached;
-            // A flip-flop keeps per-clone state too.
             visit_code(&cf.code, &mut |c| {
-                stateful |= !c.state_locals.is_empty()
-                    || c.has_once
-                    || c.ops
-                        .iter()
-                        .any(|op| matches!(op, OpCode::FlipFlopExpr { .. }));
+                stateful |= !c.state_locals.is_empty() || c.has_once;
             });
             if stateful {
                 names.remove(&name);

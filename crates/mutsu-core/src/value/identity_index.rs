@@ -157,10 +157,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
             // The classes `values_identical` decides by content or through
             // another rule than the instance id keep no bucket.
             let name = class_name.as_str();
-            if is_stash_class_name(name)
-                || crate::value::supply_class::is_supply_class(class_name)
-                || matches!(name, "IO::Special" | "IO::Handle")
-            {
+            if is_stash_class_name(name) || matches!(name, "IO::Special" | "IO::Handle") {
                 return None;
             }
             let memo = value.user_which_memo();
@@ -173,12 +170,18 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                     (29u8, name, attributes.as_map().objat_which()).hash(&mut hasher);
                     return Some(hasher.finish());
                 }
-                if name.starts_with("Perl6::Metamodel::") && name.ends_with("HOW") {
+                if name.starts_with("Metamodel::") && name.ends_with("HOW") {
                     let introspected = attributes
                         .as_map()
                         .get(crate::sym!("name"))
                         .map(|v| v.to_string_value());
                     (30u8, name, introspected).hash(&mut hasher);
+                    return Some(hasher.finish());
+                }
+                if crate::value::buf_class_names::is_blob_like_class(name)
+                    && let Some(bytes) = crate::value::value_buf::buf_raw_bytes(&attributes)
+                {
+                    (32u8, name, bytes).hash(&mut hasher);
                     return Some(hasher.finish());
                 }
                 if attributes.contains_key("__mutsu_version_value") {
@@ -283,7 +286,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                 return identity_bucket(&Value::NIL);
             }
             23u8.hash(&mut hasher);
-            canonical_meta_name(&name).hash(&mut hasher);
+            name.hash(&mut hasher);
         }
         // A mixin (an allomorph `<1>`, `$x but R`) is `===` only to another
         // mixin with a `===` base and the same composition. A mixed type
@@ -320,16 +323,6 @@ fn identity_bucket(value: &Value) -> Option<u64> {
 // Cost: O(k), k = keys.
 fn key_set_hash<'a>(keys: impl Iterator<Item = &'a String>) -> u64 {
     keys.fold(0u64, |sum, key| sum.wrapping_add(str_bucket(key)))
-}
-
-/// The public `Metamodel::*HOW` spelling of an internal
-/// `Perl6::Metamodel::*HOW` name: `values_identical` treats both as one type.
-// Cost: O(|name|).
-fn canonical_meta_name(name: &str) -> &str {
-    match name.strip_prefix("Perl6::") {
-        Some(rest) if rest.starts_with("Metamodel::") && rest.ends_with("HOW") => rest,
-        _ => name,
-    }
 }
 
 /// The values `unique` / `repeated` have already seen, with a hash index over

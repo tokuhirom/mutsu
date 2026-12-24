@@ -1064,13 +1064,15 @@ mod declaration_plan_tests {
 }
 mod adverb_interp;
 mod amp_scope;
+mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod code_var_direct_call;
 mod deferred_slip;
-mod expr_incdec_method;
+mod expr_call_result;
 mod fatalize;
 mod for_param_where;
+mod handler_visible_decls;
 mod lazy_named_arg;
 mod method_named_args;
 mod mop_macro_call;
@@ -1081,7 +1083,9 @@ mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
 mod topic_choice;
+mod topic_writing_matcher;
 mod topicless_with;
+mod typed_scalar_container;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
@@ -1093,9 +1097,10 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
-mod body_scans;
+pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
+mod container_choice;
 pub use mutsu_syntax::compile_session;
 mod assign_targets;
 #[doc(hidden)]
@@ -1108,6 +1113,7 @@ mod control_for;
 mod control_for_tail;
 mod control_if;
 mod control_repeat;
+mod core_named_types;
 mod dd_call;
 mod decl_plan;
 mod decl_reset;
@@ -1155,11 +1161,13 @@ mod inner_routine_escape;
 mod junction_arg;
 mod list_item_cells;
 mod literal_index_assign;
+mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
 mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
+mod scalar_source_callback;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1186,6 +1194,7 @@ mod lexsub_aliases;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
+mod module_variable;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -1210,12 +1219,15 @@ mod require_stubs;
 mod runtime_key_store;
 mod static_info;
 mod static_outer;
+mod symbolic_name_store;
 mod type_alias_resolve;
 mod type_decl_names;
 mod type_decl_value;
 mod type_redeclaration;
 mod will_complain;
+pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::nested_type_decls;
+pub use module_variable::resolve_module_variable;
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
 mod param_chunks;
@@ -1449,6 +1461,10 @@ pub struct Compiler {
     /// past a shadow lands where the slot, the env and every capture see it.
     /// Shared with the nested compilers of the unit.
     outer_write_names: std::sync::Arc<std::collections::HashMap<String, bool>>,
+    /// The `OUTER::` keys of the variables that open scopes of this frame
+    /// declare further down and share from their entry
+    /// ([`OpCode::ShareLaterDecl`]).
+    keys_shared_ahead: std::collections::HashSet<String>,
     /// The names the unit looks up through `CALLERS::` or in a caller's scopes
     /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
     /// does not mention itself, as its own frame may be the one that is asked.
@@ -1476,6 +1492,9 @@ pub struct Compiler {
     /// `OUTER::` from its mainline lands on nothing, which also means its true
     /// mainline is one frame in — so `UNIT::` must stop there, not at the wrapper.
     unit_root_scope: usize,
+    /// For code nested in another frame of the unit: the index, in
+    /// `enclosing_scopes`, of the unit's outermost scope.
+    enclosing_unit_root: usize,
     /// Scopes above `unit_root_scope` that belong to the routine body itself, not
     /// to an immediate block inside it: the implicit `try` region a routine
     /// body containing `CATCH` is wrapped in (`in_immediate_block`).
@@ -1818,6 +1837,12 @@ pub struct Compiler {
     /// plain `sub` has no such implicit slurpy, so `%_` there only works as a
     /// per-block placeholder and may not appear in a nested signature-less block.
     pub lexically_in_method: bool,
+    /// The code being compiled is the body of a method itself, not of a
+    /// routine or block inside one.
+    pub is_method_body: bool,
+    /// The routine body compiled from here is a method's
+    /// ([`Self::is_method_body`] of its own compiler).
+    pub wraps_method_body: bool,
     /// Whether the current closure body is an ordinary nested block that must
     /// read an enclosing method's implicit `%_` instead of its own legacy
     /// placeholder. This is set only while compiling that closure and is
@@ -1846,6 +1871,12 @@ pub struct Compiler {
     /// to a cell. Cleared while compiling the inner `target` so only the outermost
     /// index is terminal.
     bind_terminal: bool,
+    /// The method call each temporary of `$o.m() OP= v` was bound to, for the
+    /// store that assigns through the method (`expr_call_result`).
+    call_result_methods: std::collections::HashMap<String, Expr>,
+    /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
+    /// compiled (`expr_call_result`).
+    subst_invocants: std::collections::HashMap<String, Expr>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -2137,6 +2168,10 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// The part of `my_vars_current_scope` whose own declaration, written with
+    /// no `:=`, has been compiled: a second `my` of the name in this scope is
+    /// an assignment to that same variable.
+    assigned_my_vars: std::collections::HashSet<String>,
     /// Names of fully-defined classes/roles declared in the *current* lexical
     /// block only (reset on block entry). Declaring the same class name twice in
     /// one scope is an X::Redeclaration ("Redeclaration of symbol 'A'"); a stub
@@ -2205,6 +2240,10 @@ pub struct Compiler {
     /// outer binding has no slot in this chunk. Shared with the enclosing
     /// compilers, not copied (`enclosing_names`).
     enclosing_local_names: enclosing_names::EnclosingNames,
+    /// The routine is compiled on its own, away from the scopes it was
+    /// declared in, so `enclosing_local_names` does not tell which names they
+    /// declare. See [`Self::set_detached_from_scopes`].
+    detached_from_scopes: bool,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -2429,6 +2468,10 @@ pub struct Compiler {
     /// copied into an Array or Hash, or its `for` loop cannot write through
     /// them. Read and cleared by that literal.
     slip_elements_copied: bool,
+    /// The next `|EXPR` is an argument of its own: a pair it slips becomes a
+    /// named argument. Anywhere else the pair stays an item with its own key.
+    /// Read and cleared by the `|`.
+    slip_is_argument: bool,
     /// Set by `Stmt::Expr` for exactly one call, when the top-level statement
     /// expression is directly a list-assignment (`($a,$b) = ...;`, no `my`)
     /// whose own rvalue is unconditionally discarded by the `SinkPop` that
@@ -2575,11 +2618,13 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
+            keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
             role_type_param_names: Vec::new(),
             unit_root_scope: 0,
+            enclosing_unit_root: 0,
             routine_body_extra_scopes: 0,
             unit_exports_routine: false,
             in_lexical_scope: false,
@@ -2643,12 +2688,16 @@ impl Compiler {
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
+            is_method_body: false,
+            wraps_method_body: false,
             capture_enclosing_method_named_args: false,
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,
             scalar_bind_autovivify: false,
             imported_var_source: None,
             bind_terminal: false,
+            call_result_methods: Default::default(),
+            subst_invocants: Default::default(),
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,
@@ -2697,6 +2746,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
             lexical_class_names_current_scope: std::collections::HashSet::new(),
@@ -2710,6 +2760,7 @@ impl Compiler {
             type_capture_locals: std::collections::HashSet::new(),
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
+            detached_from_scopes: false,
             implicit_underscore: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
@@ -2748,6 +2799,7 @@ impl Compiler {
             anon_scalar_arg_is_item: false,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
+            slip_is_argument: false,
             sunk_list_assign_result: false,
             expr_depth: 0,
             synthetic_block_body: false,
@@ -3771,6 +3823,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
@@ -3812,6 +3865,7 @@ impl Compiler {
             self.local_map.keys(),
             sub.enclosing_scopes.clone(),
         );
+        sub.detached_from_scopes = self.detached_from_scopes;
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
@@ -4088,16 +4142,16 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
+        let shadows_enclosing_frame = prev.is_none()
+            && (self.enclosing_scope_may_declare(name)
+                || self.by_name_for_params.iter().any(|p| p == name));
         if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             // Only a genuine ancestor shadow needs the outer slot restored on exit.
             frame.insert(
                 name.to_string(),
                 if is_ancestor_shadow {
                     prev
-                } else if prev.is_none()
-                    && (self.enclosing_local_names.contains(name)
-                        || self.by_name_for_params.iter().any(|p| p == name))
-                {
+                } else if shadows_enclosing_frame {
                     // Cross-frame shadow: no outer slot exists in this chunk
                     // (a routine's outer lexical, or an enclosing `for`'s
                     // by-name loop parameter).
@@ -4211,7 +4265,8 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(idx));
             return;
         }
-        if self.try_emit_outer_capture_read(&bare, depth) {
+        if self.try_emit_outer_capture_read(&bare, depth) || self.emit_later_decl_read(&bare, depth)
+        {
             return;
         }
         let res = lex_scope::resolve_outer(&self.full_scope_chain(), &self.local_map, &bare, depth);
@@ -4261,6 +4316,11 @@ impl Compiler {
             && self.later_declaring_scope(&bare, unit_depth).is_some()
             && self.emit_enclosing_frame_capture(&bare, unit_depth)
         {
+            return;
+        }
+        // From a nested scope it is the `OUTER::` that many scopes out.
+        if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
+            self.emit_outer_var_access(bare, depth);
             return;
         }
         let res = lex_scope::resolve_unit(
@@ -4330,8 +4390,6 @@ impl Compiler {
         self.unit_root_scope = self.local_scopes.len() - 1;
     }
 
-    /// The index, in the full (enclosing ++ local) scope chain, of this
-    /// compilation unit's outermost scope — the scope `UNIT::` resolves against.
     /// Whether `OUTER::` at `depth` from the code being compiled names the
     /// setting: the code is a unit's own mainline (not a routine, closure or
     /// `EVAL`, whose outer scopes live outside this compilation) and `depth`
@@ -4345,8 +4403,15 @@ impl Compiler {
             && depth >= self.local_scopes.len()
     }
 
+    /// The index, in the full (enclosing ++ local) scope chain, of this
+    /// compilation unit's outermost scope — the scope `UNIT::` resolves against.
+    // Cost: O(1).
     fn unit_root_index(&self) -> usize {
-        self.enclosing_scopes.len() + self.unit_root_scope
+        if self.enclosing_scopes.is_empty() {
+            self.unit_root_scope
+        } else {
+            self.enclosing_unit_root
+        }
     }
 
     /// True when the site currently being compiled sits inside an *immediate*
@@ -4420,7 +4485,7 @@ impl Compiler {
                     self.unit_block_lexical_types.insert(name.resolve());
                 }
             }
-            // So are the block's `my subset`s.
+            // So are the block's `my subset`s and `my enum`s.
             for &(level, name) in &self.block_lexical_subset_decls {
                 if level == depth + 1 {
                     self.unit_block_lexicals.insert(name.resolve());
@@ -4550,6 +4615,23 @@ impl Compiler {
         }
     }
 
+    /// Compile a routine whose declaring scopes are not in view (the runtime
+    /// compiles a routine it registers ahead of the mainline from the
+    /// definition alone). A name used outside the nested block that declares
+    /// it is then taken for one of theirs: `module G { my $l; sub f { { my $l
+    /// = 5 }; $l = 3 } }` writes the module's `$l` (#23556).
+    // Cost: O(1).
+    pub fn set_detached_from_scopes(&mut self) {
+        self.detached_from_scopes = true;
+    }
+
+    /// Whether a scope around the code being compiled declares `name`, or may
+    /// declare it for all this compile can tell.
+    // Cost: as `EnclosingNames::contains`.
+    fn enclosing_scope_may_declare(&self, name: &str) -> bool {
+        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+    }
+
     /// A block scope closes: record where each name it declared was visible,
     /// for the names an enclosing frame declares too. An op outside that range
     /// that names one names the enclosing frame's variable, though the chunk
@@ -4562,7 +4644,7 @@ impl Compiler {
         let end = self.code.ops.len() as u32;
         for name in frame.keys() {
             // The topic has its own capture rules.
-            if name != "_" && self.enclosing_local_names.contains(name) {
+            if name != "_" && self.enclosing_scope_may_declare(name) {
                 let sym = crate::symbol::Symbol::intern(name);
                 self.code.block_shadow_ranges.push((sym, start, end));
             }
@@ -4711,7 +4793,10 @@ impl Compiler {
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
         let tc_idx = self.type_alias_resolved_constant(tc_idx);
-        let scoped = !is_our
+        // The short name of a scalar `our` ends with its block like a `my`, and
+        // its record must not replace an enclosing same-named variable's; the
+        // package variable's own cell carries the type (#23620).
+        let scoped = (!is_our || Self::is_simple_scalar_store_name(name))
             && (self.is_routine || self.lexically_in_routine || self.lexically_in_block)
             && !name.starts_with('&')
             && !name.starts_with('*')
@@ -4726,7 +4811,9 @@ impl Compiler {
         if !is_our {
             self.note_declared_local(name);
         }
-        if !is_our && Self::is_simple_scalar_store_name(name) {
+        // The facts are kept per name, so an `our Str $x` still has a say: it
+        // keeps a same-named `my Int $x` of the chunk from settling its slot.
+        if Self::is_simple_scalar_store_name(name) {
             let tc = self
                 .code
                 .constants
@@ -4734,7 +4821,8 @@ impl Compiler {
                 .and_then(|c| c.as_str().map(str::to_owned));
             if let Some(tc) = tc {
                 self.code.note_declared_constraint(name, &tc);
-                let plain = crate::known_types::is_known_type_constraint(&tc)
+                let plain = !is_our
+                    && crate::known_types::is_known_type_constraint(&tc)
                     && !tc
                         .bytes()
                         .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));
@@ -4810,6 +4898,7 @@ impl Compiler {
             if matches!(expr, Expr::Binary { op, .. } if *op == TokenKind::FatArrow) {
                 self.mint_named_pair = true;
             }
+            self.note_slip_argument(expr);
             self.compile_expr(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);
@@ -4857,9 +4946,9 @@ impl Compiler {
         }
     }
 
-    /// The name by-name readers find the variable `name` under. A
-    /// multi-parameter `for` loop binds its parameters to fresh hidden
-    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// The name by-name readers find the variable `name` under. A `for` loop
+    /// binds its parameters to fresh hidden slots (`__mutsu_for_param_N`,
+    /// `__mutsu_for_mparam_N`), while a `WrapVarRef` tag or an argument
     /// source named the declared spelling. A reader that resolved that
     /// spelling by name found another slot of the chunk -- a later loop's
     /// `$name`, or a later `my $name` -- and bound its unset value:
@@ -4870,7 +4959,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
-            && hidden.starts_with("__mutsu_for_mparam_")
+            && crate::binding_desc::is_hidden_for_param(hidden)
         {
             return std::borrow::Cow::Owned(hidden.clone());
         }
@@ -4913,6 +5002,11 @@ impl Compiler {
             }
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
+            Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
+                if self.leaves_native_value(expr) =>
+            {
+                None
+            }
             Expr::DoStmt(stmt) => stmt.declared_var_key(),
             // For FatArrow (named args like `:into(%h)`), encode "key=varname"
             // so the VM can write back to the variable after a builtin call.
@@ -5368,8 +5462,10 @@ impl Compiler {
             && let Some(sub_params) = &def.sub_signature
         {
             let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            // A sigilless target (`|c ($a)`) is read as the term it declares.
+            let target = def.sigilless.then(|| def.storage_name().into_owned());
             destructure_binds(
-                param.as_deref().unwrap_or("_"),
+                target.as_deref().or(param.as_deref()).unwrap_or("_"),
                 &sub_params,
                 &mut bind_stmts,
             );
@@ -5687,6 +5783,15 @@ impl Compiler {
                 bind_stmts.push(capture_bind(name, cap));
             }
         }
+        // `-> (::T $a, $b)`: a part's capture, from the variable the unpacking
+        // above declared.
+        for (name, cap) in param_def
+            .iter()
+            .chain(params_def)
+            .flat_map(for_param_where::part_captures)
+        {
+            bind_stmts.push(capture_bind(name, cap));
+        }
         // Sigilless multi-params (`-> \k, \v`) are raw bindings that alias the
         // source element directly; in Raku they are writable and modifications
         // propagate back to the source (`for @a -> \k, \v { v = ... }` mutates
@@ -5872,7 +5977,9 @@ impl Compiler {
             iterable = expr.peel_parens();
         }
         matches!(iterable, Expr::ArrayLiteral(items)
-            if items.iter().any(Self::list_literal_item_is_bare))
+        if items.iter().any(|item| {
+            Self::list_literal_item_is_bare(item) || Self::choice_has_bare_operand(item)
+        }))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container
@@ -5917,20 +6024,33 @@ impl Compiler {
     }
 
     /// Whether `expr` provably evaluates to a value that has no container of
-    /// its own — a literal, or an operator result built only out of such.
+    /// its own — a literal, or the result of an operator or a method that
+    /// always makes a new value.
     ///
     /// Used to decide whether a bare block invoked as `$b(EXPR)` binds its
     /// implicit `$_` to something assignable: raku rejects `{ $_ = 5 }(7)`
     /// ("Cannot assign to an immutable value") but accepts `{ $_ = 9 }($v)`
     /// and `{ $_ = 9 }(@a[0])`, which alias the caller's container. Deliberately
     /// conservative — anything that could denote an lvalue (a variable, a
-    /// subscript, an attribute, a call result) answers `false`, so a missed
+    /// subscript, an attribute, any other call) answers `false`, so a missed
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
+    // Cost: O(d), d = nesting of parentheses and prefix operators.
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
+        const ANSWERS_A_VALUE: &[&str] = &[
+            "abs", "elems", "chars", "uc", "lc", "tc", "fc", "succ", "pred", "Int", "Num", "Rat",
+            "Str", "Bool", "Numeric", "floor", "ceiling", "round", "truncate", "sqrt", "sign",
+            "chr", "ord", "join", "raku", "gist", "defined", "end",
+        ];
         match expr {
             Expr::Grouped(inner) => Self::expr_yields_container_less_value(inner),
+            // `$x.self` hands out the value, not `$x`.
+            Expr::MethodCall { name, args, .. }
+                if args.is_empty() && *name == crate::sym!("self") =>
+            {
+                true
+            }
             // A container-valued literal is excluded: `[1,2]`/`{a=>1}` are
             // containers whose elements stay assignable.
             Expr::Literal(v) => !matches!(
@@ -5942,9 +6062,7 @@ impl Compiler {
                     && Self::expr_yields_container_less_value(expr)
             }
             // An arithmetic/string operator always mints a fresh value.
-            Expr::Binary {
-                left, op, right, ..
-            } => {
+            Expr::Binary { op, .. } => {
                 matches!(
                     op,
                     TokenKind::Plus
@@ -5954,9 +6072,11 @@ impl Compiler {
                         | TokenKind::Percent
                         | TokenKind::StarStar
                         | TokenKind::Tilde
-                ) && Self::expr_yields_container_less_value(left)
-                    && Self::expr_yields_container_less_value(right)
+                )
             }
+            Expr::StringInterpolation(_) => true,
+            // These answer a number, a string or a truth value.
+            Expr::MethodCall { name, .. } => ANSWERS_A_VALUE.contains(&name.as_str()),
             _ => false,
         }
     }
@@ -6029,6 +6149,30 @@ impl Compiler {
                 && *name == crate::sym!("list")
                 && matches!(target.as_ref(), Expr::Var(_))
         )
+    }
+
+    /// What the loop does with a `Failure` its iterable evaluates to.
+    // Cost: O(d), d = parentheses around the iterable.
+    fn for_failed_source(&self, iterable: &Expr) -> crate::opcode::FailedSource {
+        use crate::opcode::FailedSource;
+        use crate::token_kind::TokenKind;
+        match iterable.peel_parens() {
+            // These answer one of their operands, container included.
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                ..
+            } => FailedSource::IsItem,
+            // A sigilless variable may stand for a container.
+            Expr::BareWord(name) if self.names_sigilless_binding(name) => FailedSource::IsItem,
+            Expr::Call { .. }
+            | Expr::BareWord(_)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::CallOn { .. } => FailedSource::Throws,
+            Expr::MethodCall { name, .. } if *name != crate::sym!("item") => FailedSource::Throws,
+            Expr::Index { .. } | Expr::SymbolicDeref { .. } => FailedSource::ThrowsIfMissing,
+            _ => FailedSource::IsItem,
+        }
     }
 
     /// Check if the for-loop iterable involves a `.reverse` call on a container.
@@ -6259,6 +6403,12 @@ impl Compiler {
     /// the second pass.
     pub fn compile(&mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
         let _session = compile_session::enter();
+        let lexical = (self.is_mainline && self.current_package == "GLOBAL")
+            .then(|| core_named_types::as_lexical(stmts))
+            .flatten();
+        let stmts = lexical.as_deref().unwrap_or(stmts);
+        let resolved = module_variable::with_module_variable(stmts);
+        let stmts = resolved.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its
@@ -6318,11 +6468,7 @@ impl Compiler {
             return compiled;
         }
         let mut retry = pristine;
-        retry.fold_ctx = std::sync::Arc::new(if needs_refold {
-            const_fold::FoldCtx::disabled()
-        } else {
-            const_fold::FoldCtx::enabled()
-        });
+        retry.fold_ctx = std::sync::Arc::new(ctx.for_retry(needs_refold));
         retry.unit_use_ctx = std::sync::Arc::new(begin_use::UnitUseCtx::default());
         if !preloads.is_empty() {
             retry.begin_preload_lib_paths = begin_use::literal_lib_paths(stmts);
@@ -6389,10 +6535,13 @@ impl Compiler {
         };
         // A placeholder variable ($^x, @_, ...) directly in the mainline is
         // outside any sub or block -> X::Placeholder::Mainline. Emit the Die
-        // first so it fires before any other statement runs.
+        // first so it fires before any other statement runs. An attribute
+        // (`$!x`) is refused in the program's own unit only: an `END` of a
+        // method and a sub of a role body also compile as a mainline here.
         if self.is_mainline
             && (self.emit_regex_code_block_placeholder_die(stmts)
-                || self.emit_stray_block_placeholder_die(stmts))
+                || self.emit_stray_block_placeholder_die(stmts)
+                || (self.lexical_scope_known && self.emit_mainline_attribute_die(stmts)))
         {
             self.code.compute_needs_env_sync();
             return self.take_compiled();
@@ -6496,7 +6645,10 @@ impl Compiler {
                 };
                 let sunk_tail = self.unit_tail_sinks
                     && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
-                if is_last && !sunk_tail {
+                // `also is TRAIT;` of a unit package applies a trait; it has no value.
+                let declares_trait =
+                    self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some();
+                if is_last && !sunk_tail && !declares_trait {
                     match stmt {
                         Stmt::Expr(expr) => {
                             // Tail expression becomes the body value -> escapes.

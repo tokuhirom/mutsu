@@ -95,6 +95,9 @@ impl Compiler {
         let saved_terminal = std::mem::replace(&mut self.bind_terminal, true);
         let saved_raw_list_elem = std::mem::replace(&mut self.raw_list_elem_terminal, true);
         self.compile_expr(element);
+        if Self::is_outer_entry(element) {
+            self.emit_outer_entry_cell();
+        }
         self.scalar_bind_autovivify = saved_autovivify;
         self.bind_terminal = saved_terminal;
         self.raw_list_elem_terminal = saved_raw_list_elem;
@@ -129,7 +132,7 @@ impl Compiler {
     /// deferred token of a missing element, then let
     /// `OpCode::ForElementSource` make the loop's list of what was read.
     // Cost: O(n), n = nodes of `iterable`.
-    fn compile_element_loop_source(&mut self, iterable: &Expr) {
+    pub(super) fn compile_element_loop_source(&mut self, iterable: &Expr) {
         self.compile_element_reference(iterable);
         let name = self
             .interpolation_part_name(iterable)
@@ -521,6 +524,11 @@ impl Compiler {
                 raw_list_elem: true,
             });
             self.emit_slice_fatalize(None);
+        } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
+            && let Some(source) = self.symbolic_container_source(iterable)
+        {
+            // `for $::($n) { $_ = 5 }`: the variable the name spells.
+            self.compile_choice_operand(&source, true);
         } else if self.is_element_loop_source(&normalized_iterable)
             || (param.is_none() && params.is_empty() || has_rw && !has_copy)
                 && matches!(&normalized_iterable, Expr::Index { index, is_positional: false, .. }
@@ -528,7 +536,9 @@ impl Compiler {
         {
             // `for @a[0] { $_++ }` binds the element's own container.
             self.compile_element_loop_source(&normalized_iterable);
-        } else if param.is_none() && params.is_empty() && Self::is_choice_topic(iterable) {
+        } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
+            && Self::is_choice_topic(iterable)
+        {
             // `for $c // 2 { $_ = 5 }`: the loop's single item is the operand
             // the choice picked, aliased when it is a variable (#20102).
             self.compile_choice_topic_items(iterable);
@@ -1043,9 +1053,11 @@ impl Compiler {
                 source_items_are_bare: self.receiver_provably_yields_bare_items(iterable)
                     || self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
+                    || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: has_raw && !has_rw && !has_copy,
+                failed_source: self.for_failed_source(iterable),
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,
                 ),

@@ -300,13 +300,17 @@ impl Interpreter {
                 .get(1)
                 .map(|v| v.to_string_value())
                 .ok_or_else(|| RuntimeError::new("symlink requires a link name"))?;
-            // The target path is passed to the OS as-is (relative stays relative).
-            // The link path is resolved to handle CWD.
-            Ok(self.symlink_op(
-                &self.resolve_path(&target),
-                std::path::Path::new(&target),
-                &link,
-            ))
+            // The link names the target's absolute path unless `:!absolute` asks
+            // for the path as written.
+            let resolved = self.resolve_path(&target);
+            let absolute = crate::runtime::call_helpers::named_value(args, "absolute")
+                .is_none_or(|v| v.truthy());
+            let contents = if absolute {
+                resolved.clone()
+            } else {
+                std::path::PathBuf::from(&target)
+            };
+            Ok(self.symlink_op(&resolved, &contents, &link))
         }
     }
 
@@ -362,7 +366,7 @@ fn link_failure(
     reason: &str,
 ) -> Value {
     use crate::symbol::Symbol;
-    let absolute = |p: &std::path::Path| crate::runtime::Interpreter::canonpath_unix(&crate::runtime::io_env::stringify_path(p), false);
+    let absolute = |p: &std::path::Path| crate::runtime::native_io::io_spec_lexical::canonpath(crate::runtime::native_io::io_spec_kind::SpecKind::platform(), &crate::runtime::io_env::stringify_path(p), false);
     let target = absolute(target);
     let link = absolute(link);
     let msg = format!("Failed to create {noun} called '{link}' on target '{target}': {reason}");

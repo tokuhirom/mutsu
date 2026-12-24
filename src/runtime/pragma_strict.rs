@@ -9,11 +9,12 @@
 //! so a read after the block that made the write has to reach the package
 //! store instead (#10622).
 //!
-//! `strict_mode` is the run-time switch the undeclared-write check reads,
-//! and it is off unless a `use strict` ran, so it cannot tell an explicit
-//! `no strict` apart. The `no strict` is recorded lexically in the env as
+//! `strict_mode` is the run-time switch the undeclared-write check reads
+//! first: it is off unless a `use strict` ran, so it cannot tell an explicit
+//! `no strict` apart, nor whose scope the `use strict` was in. The `no strict` is recorded lexically in the env as
 //! well (`__mutsu_pragma::strict`, as `MONKEY-SEE-NO-EVAL` is), and only a
-//! scope under that mark falls back to the package store.
+//! scope under that mark falls back to the package store, as only one under
+//! a `use strict` mark refuses.
 
 use super::*;
 use crate::meta_ns::MetaNs;
@@ -76,6 +77,24 @@ impl Interpreter {
             env.get_sym(pragma_key()).map(Value::view),
             Some(ValueView::Bool(false))
         )
+    }
+
+    /// Whether the running code is under an explicit `use strict`. The
+    /// `strict_mode` switch only says that one ran; the mark in the env says
+    /// for which scopes.
+    // Cost: O(1) expected: one env probe, and none before a `use strict` ran.
+    pub(crate) fn under_use_strict(&self) -> bool {
+        self.module.strict_mode
+            && matches!(
+                self.env().get_sym(pragma_key()).map(Value::view),
+                Some(ValueView::Bool(true))
+            )
+    }
+
+    /// Whether `key` is the env key of the `strict` pragma's mark.
+    // Cost: O(1).
+    pub(crate) fn is_strict_pragma_mark(key: Symbol) -> bool {
+        key == pragma_key()
     }
 
     /// Keep a variable a block auto-declared under `no strict` in the package

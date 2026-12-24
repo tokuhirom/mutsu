@@ -27,7 +27,7 @@
 //! The structure is [`super::unicode_gc`]'s, and for the same reasons: a
 //! 128-byte direct-index table for ASCII, a two-stage trie over 64-codepoint
 //! blocks for the rest of the BMP, and a binary search over constant-script
-//! runs above it. It is generated from the pinned Unicode 17 UCD.
+//! runs above it. It is generated from the pinned Unicode 18 UCD.
 
 use super::unicode_script_data as data;
 
@@ -51,13 +51,6 @@ impl Script {
             .copied()
             .unwrap_or("Unknown")
     }
-}
-
-/// Whether `name` is a Script value (`Latin`, `Han`, ...), the spelling
-/// `uniprop` accepts in place of a property name.
-// Cost: O(s), s = the script count (162).
-pub(crate) fn is_script_name(name: &str) -> bool {
-    data::SCRIPT_NAMES.contains(&name)
 }
 
 /// The Script of `ch`.

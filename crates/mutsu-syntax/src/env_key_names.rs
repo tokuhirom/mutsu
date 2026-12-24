@@ -104,6 +104,13 @@ pub fn is_plain_user_lexical(name: &str) -> bool {
     }
 }
 
+/// [`is_plain_user_lexical`], or the `@_` a routine declares: a class in the
+/// routine reads both as variables of the scope around it.
+// Cost: that of `is_plain_user_lexical`.
+pub fn is_declaring_scope_lexical(name: &str) -> bool {
+    name == "@_" || is_plain_user_lexical(name)
+}
+
 /// True for a plain code lexical's env key: `&` followed by an ASCII
 /// identifier (`&c`, `&build-it`, `&Foo`). Excludes everything that carries an
 /// alias in the env besides its own key: a twigil (`&*dyn`, `&!x`, `&.x`,

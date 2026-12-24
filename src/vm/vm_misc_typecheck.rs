@@ -80,7 +80,10 @@ impl Interpreter {
             } else {
                 self.bound_lexical_type_storage(base)
             };
-            let resolved = if let Some(storage) = lexical {
+            let resolved = if let Some(own) = self.package_type_behind_lexical(base) {
+                // Pinned: what follows must not read the short name again.
+                Some(format!("CORE::{own}{}", smiley.unwrap_or("")))
+            } else if let Some(storage) = lexical {
                 Some(format!("{}{}", storage.as_str(), smiley.unwrap_or("")))
             } else if runtime::is_known_type_constraint(base)
                 || is_core_raku_type(base)
@@ -586,10 +589,11 @@ impl Interpreter {
             // is merged (ADR-11136).
             || self.module_name_hidden_here(declared_constraint))
             && !is_core_raku_type(declared_constraint)
-            // `CORE::Int` names the setting's type.
-            && !declared_constraint
-                .strip_prefix("CORE::")
-                .is_some_and(crate::known_types::is_known_type_constraint)
+            // `CORE::Int` names the setting's type, `CORE::Foo` the registered
+            // type a lexical `Foo` hides.
+            && !declared_constraint.strip_prefix("CORE::").is_some_and(|own| {
+                crate::known_types::is_known_type_constraint(own) || self.has_type_direct(own)
+            })
             // A RakuAST node class is a type object, not a registered class
             // (ADR-0011): `my RakuAST::Name $n` is checked like a parameter
             // of that type, by the general match below.
@@ -863,7 +867,11 @@ impl Interpreter {
 
     pub(super) fn exec_indirect_type_lookup_op(&mut self) {
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
-        let name = name_val.to_string_value();
+        let mut name = name_val.to_string_value();
+        // `::('DYNAMIC::$*x')` is `::('$*x')`.
+        if super::vm_misc_codevar::dynamic_variable_name("", &name).is_some() {
+            name.drain(.."DYNAMIC::".len());
+        }
         self.materialize_pending_for_indirect(&name);
         self.stack
             .push(loan_env!(self, resolve_source_indirect_type_name(&name)));
@@ -872,13 +880,14 @@ impl Interpreter {
     /// A qualified constraint written relative to the enclosing package
     /// (`my Globber::Match $m` inside `class IO::Glob`, where the type is
     /// `IO::Glob::Globber::Match`) that does not name a type on its own.
-    /// Unqualified names resolve elsewhere; this only fills the gap for a
-    /// relative qualified one.
+    /// An unqualified name resolves elsewhere, except one a `my` package
+    /// declares ([`Self::type_of_lexical_package`]).
     // Cost: O(d), d = package nesting depth (memoized ancestor walk).
     fn package_relative_type(&self, base: &str) -> Option<String> {
-        if !crate::qualified::is_qualified(crate::symbol::Symbol::intern(base))
-            || self.has_type(base)
-        {
+        if !crate::qualified::is_qualified(crate::symbol::Symbol::intern(base)) {
+            return self.type_of_lexical_package(base);
+        }
+        if self.has_type(base) {
             return None;
         }
         self.resolve_type_in_current_package(base)

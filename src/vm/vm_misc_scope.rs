@@ -7,6 +7,14 @@ pub(super) struct NestedDeclarations {
     own: Vec<Symbol>,
 }
 
+/// Whether an env key holds a part of the last match's result: `$/`, `$¢`,
+/// `$0`, or `$<name>` (stored as `<name>`).
+// Cost: O(n), n = the length of `name`.
+fn is_match_result_name(name: &str) -> bool {
+    crate::runtime::registration_class_body_exit::is_match_state_name(name)
+        || (name.len() > 2 && name.starts_with('<') && name.ends_with('>'))
+}
+
 impl Interpreter {
     /// Eagerly refresh any `our`-linked local slot when its package-qualified
     /// name is written (`$Foo::b = v` / `$::('Foo::b') = v`). An `our $b`
@@ -208,7 +216,17 @@ impl Interpreter {
         // qualified name, so any alias established by an earlier declaration
         // (a closure, another compiled unit) keeps tracking this one instead
         // of going stale.
-        let existing_cell = match self.env().get(&qualified).map(Value::view) {
+        // At file scope the qualified name IS the bare one, under which the env
+        // may hold an enclosing `my $x`'s own cell: the package store, and the
+        // `GLOBAL::` spelling written below, name the package's (#23620).
+        let stored = if qualified == local_name {
+            self.get_our_var(&qualified)
+                .filter(|value| value.is_container_ref())
+                .or_else(|| self.env().get(&format!("GLOBAL::{local_name}")).cloned())
+        } else {
+            self.env().get(&qualified).cloned()
+        };
+        let existing_cell = match stored.as_ref().map(Value::view) {
             Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
             _ => None,
         };
@@ -1157,6 +1175,10 @@ impl Interpreter {
         let no_strict = Self::env_is_no_strict(&restored_env);
         for (k, v) in closed.writes.iter() {
             let (k, v) = (*k, v.clone());
+            // `use strict` / `no strict` hold to the end of the block.
+            if Self::is_strict_pragma_mark(k) {
+                continue;
+            }
             let in_saved = restored_env.contains_key_sym(k);
             if !in_saved {
                 fresh_keys.push(k);
@@ -1182,7 +1204,11 @@ impl Interpreter {
             // to set it (`roast/integration/error-reporting.t`'s "Backtrace does
             // not change on additional .backtrace" was passing on exactly that
             // accident). Propagate it unconditionally instead.
-            if k.with_str(|s| s == "!") {
+            // The match state is the enclosing routine's in the same way: a
+            // match in a block is seen after it, whatever ran before (#23498).
+            if k.with_str(|s| s == "!")
+                || (!in_saved && k.with_str(is_match_result_name) && !block_declared.contains(&k))
+            {
                 restored_env.insert_sym(k, v);
                 continue;
             }
@@ -1438,10 +1464,26 @@ impl Interpreter {
                 continue;
             }
             if let Some(val) = self.get_our_var(qualified) {
+                // A package variable held in a cell needs no refresh: an outer
+                // `our` alias holds that very cell. An outer binding of the
+                // name that holds anything else is another variable, a `my $x`
+                // the block's `our $x` shadowed, and stays itself (#23620).
+                if val.is_container_ref() {
+                    continue;
+                }
                 if *slot < self.locals.len() {
                     self.locals[*slot] = val.clone();
                 }
-                restored_env.insert(local_name.clone(), val);
+                // Around a `my` of the same name (`our $d; { my $d; { } }`)
+                // the name goes on denoting that one: the slots of the blocks
+                // still open hold a value, and a later slot is further in.
+                let shadowed = code.local_slots_of(local_sym).iter().any(|&idx| {
+                    let idx = idx as usize;
+                    idx > *slot && self.locals.get(idx).is_some_and(|held| !held.is_nil())
+                });
+                if !shadowed {
+                    restored_env.insert(local_name.clone(), val);
+                }
             }
         }
         *self.env_mut() = restored_env;

@@ -83,6 +83,17 @@ impl Interpreter {
             }
             Some(crate::builtins::method_table::receiver_step::Step::Itself) | None => {}
         }
+        // The rows below compute with the elements' values and cannot run the
+        // FETCH of a `Proxy` among them (#23277).
+        if target.is_array_view_value()
+            && crate::runtime::proxy_store::computes_with_elements(method_sym.as_str())
+            && let Some(fetched) = self.list_with_proxies_fetched(target)
+        {
+            return match fetched {
+                Ok(list) => self.try_native_method(&list, method_sym, args),
+                Err(e) => Some(Err(e)),
+            };
+        }
         // ADR-0058: a native method reads its ARGUMENTS' elements through pure
         // Rust (the receiver is already handled by
         // `reify_or_consume_seq_target`), so a still-deferred `.map` argument —
@@ -272,6 +283,10 @@ impl Interpreter {
         // Eager list operations cannot run on a lazy/infinite source: throw
         // X::Cannot::Lazy instead of hanging while the native impl materializes
         // it (matches raku).
+        if let Some(sorted) = crate::builtins::method_table::sorted_range(method_name, target, args)
+        {
+            return Some(Ok(sorted));
+        }
         if let Some(err) = crate::builtins::method_table::lazy_refusal_error(method_name, target) {
             return Some(Err(err));
         }

@@ -527,6 +527,16 @@ impl SeqBody {
         Arc::as_ptr(&self.core) as usize
     }
 
+    /// Whether two handles are the same Raku object: one sequence, presented as
+    /// the same type. A `$` that holds the sequence, or a call that hands it
+    /// back bare, retags the handle, which `===` does not see. The `List` that
+    /// `.cache` answers is an object of its own.
+    // Cost: O(1).
+    pub fn is_same_object(&self, other: &Self) -> bool {
+        let is_list = |body: &Self| matches!(body.view, SeqView::List | SeqView::ItemList);
+        Arc::ptr_eq(&self.core, &other.core) && is_list(self) == is_list(other)
+    }
+
     /// A weak handle on the core [`Self::identity`] names. A side table keyed by
     /// `identity()` keeps one next to the entry: while it exists the core's
     /// allocation cannot be handed to a different `Seq`, so a stale entry never

@@ -27,14 +27,7 @@ impl Interpreter {
             err.exception = Some(Box::new(exception));
             return Err(err);
         }
-        let radix = match args[0].view() {
-            ValueView::Int(n) if (2..=36).contains(&n) => n as u32,
-            _ => {
-                return Err(RuntimeError::new(
-                    "UNBASE radix must be an integer in 2..36",
-                ));
-            }
-        };
+        let radix = args[0].to_bigint();
 
         let mut out = Vec::with_capacity(args.len() - 1);
         for arg in args.iter().skip(1) {
@@ -51,45 +44,11 @@ impl Interpreter {
             };
             // :N() requires string arguments; non-string throws X::Numeric::Confused
             let Some(text) = text else {
-                let type_name = match arg.view() {
-                    ValueView::Int(_) => "Int",
-                    ValueView::Num(_) => "Num",
-                    ValueView::Rat(_, _) | ValueView::BigRat(..) => "Rat",
-                    ValueView::Array(..) => "Array",
-                    ValueView::Hash(..) => "Hash",
-                    ValueView::Bool(_) => "Bool",
-                    _ => "value",
-                };
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("num".to_string(), arg.clone());
-                attrs.insert("base".to_string(), Value::int(radix as i64));
-                attrs.insert(
-                    "message".to_string(),
-                    Value::str(format!(
-                        "Cannot convert {} to a radix-{} number: \
-                         please supply a Str value, not a {}",
-                        arg.to_string_value(),
-                        radix,
-                        type_name
-                    )),
-                );
-                let exception = Value::make_instance(crate::sym!("X::Numeric::Confused"), attrs);
-                let mut err = RuntimeError::new(format!(
-                    "Cannot convert {} to a radix-{} number: \
-                     please supply a Str value, not a {}",
-                    arg.to_string_value(),
-                    radix,
-                    type_name
-                ));
-                err.exception = Some(Box::new(exception));
-                return Err(err);
+                return Err(no_unbase_string(&radix, arg));
             };
             // A malformed body is a soft `X::Str::Numeric` Failure, not a throw:
             // `:8($s) // 0` and `:8($s).so` must be usable on bad input.
-            let parsed = match unbase_parse_with_overrides(&text, radix) {
-                Ok(v) => v,
-                Err(_) => unbase_failure(&text, radix),
-            };
+            let parsed = unbase(&text, &radix);
             out.push(parsed);
         }
 
@@ -182,131 +141,58 @@ impl Interpreter {
     }
 }
 
-/// Check if a character (as a letter) represents a digit valid for the given base.
-fn is_valid_digit_for_base(c: char, base: u32) -> bool {
-    if let Some(v) = c.to_digit(36) {
-        v < base
+/// `:16($text)`: the number `text` spells in `radix`.
+///
+/// A text that names its own radix (`:8<17>`, or a `0x1f` whose prefix letter is
+/// no digit of `radix`) keeps it. Anything else is read as the body of
+/// `:16<...>`, and that whole spelling is what an error quotes.
+// Cost: as `parse_numeral`, on `text`.
+fn unbase(text: &str, radix: &num_bigint::BigInt) -> Value {
+    let names_radix = text.starts_with(':')
+        || [("0b", 10), ("0d", 10), ("0o", 24), ("0x", 33)]
+            .iter()
+            .any(|(prefix, highest)| *radix <= num_bigint::BigInt::from(*highest) && text.starts_with(prefix));
+    let source = if names_radix {
+        std::borrow::Cow::Borrowed(text)
     } else {
-        false
-    }
-}
-
-/// Parse a string with a default radix, respecting prefix overrides (0b, 0o, 0x, 0d, :N<...>).
-/// Used by the UNBASE builtin (:N('string') form).
-/// A prefix like `0b` is only treated as a base override if the letter is NOT a valid digit
-/// in the default base (e.g., `:16('0b1110')` treats b as hex digit, but `:10('0b1110')` uses binary).
-fn unbase_parse_with_overrides(text: &str, default_radix: u32) -> Result<Value, RuntimeError> {
-    let trimmed = text.trim();
-
-    // Check for prefix overrides (only if the prefix letter is not a valid digit in default base)
-    if let Some(after_zero) = trimmed.strip_prefix('0')
-        && !after_zero.is_empty()
-    {
-        let prefix_char = after_zero.as_bytes()[0] as char;
-        let lower = prefix_char.to_ascii_lowercase();
-        if !is_valid_digit_for_base(lower, default_radix) {
-            let rest = &after_zero[1..];
-            match lower {
-                'b' => {
-                    if let Some(v) = crate::runtime::parse_radix_number_body(rest, 2) {
-                        return Ok(v);
-                    }
-                }
-                'o' => {
-                    if let Some(v) = crate::runtime::parse_radix_number_body(rest, 8) {
-                        return Ok(v);
-                    }
-                }
-                'x' => {
-                    if let Some(v) = crate::runtime::parse_radix_number_body(rest, 16) {
-                        return Ok(v);
-                    }
-                }
-                'd' => {
-                    if let Some(v) = crate::runtime::parse_radix_number_body(rest, 10) {
-                        return Ok(v);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    // Check for :N<...> override (always takes priority regardless of default base)
-    if let Some(after_colon) = trimmed.strip_prefix(':') {
-        let digit_end = after_colon
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .count();
-        if digit_end > 0 {
-            let base_str = &after_colon[..digit_end];
-            let rest = &after_colon[digit_end..];
-            if let Ok(base) = base_str.parse::<u32>()
-                && (2..=36).contains(&base)
-                && let Some(rest) = rest.strip_prefix('<')
-                && let Some(close) = rest.find('>')
-            {
-                let body = &rest[..close];
-                if let Some(v) = crate::runtime::parse_radix_number_body(body, base) {
-                    return Ok(v);
-                }
-            }
-        }
-    }
-
-    // Default: parse using the given radix
-    if let Some(v) = crate::runtime::parse_radix_number_body(trimmed, default_radix) {
-        return Ok(v);
-    }
-
-    Err(RuntimeError::new(format!(
-        "Cannot parse '{}' as base {}",
-        text, default_radix
-    )))
-}
-
-/// The lazy `X::Str::Numeric` Failure `:N($str)` yields for a body that is
-/// not a radix number (rakudo: `base-8 number must begin with valid digits or
-/// '.'`, or `malformed ':8' style radix number, expecting '>' after the body`
-/// once a valid prefix was read).
-// Cost: O(d), d = chars of `text`.
-fn unbase_failure(text: &str, radix: u32) -> Value {
-    let body = text.trim();
-    let valid = body
-        .chars()
-        .take_while(|c| is_valid_digit_for_base(*c, radix) || *c == '_' || *c == '.')
-        .count();
-    let (reason, pos) = if valid == 0 {
-        (
-            format!("base-{radix} number must begin with valid digits or '.'"),
-            0,
-        )
-    } else {
-        (
-            format!("malformed ':{radix}' style radix number, expecting '>' after the body"),
-            valid,
-        )
+        std::borrow::Cow::Owned(format!(":{radix}<{text}>"))
     };
-    // With no valid prefix rakudo echoes the text untouched (blanks included).
-    let body = if valid == 0 { text } else { body };
-    let split = body
-        .char_indices()
-        .nth(pos)
-        .map_or(body.len(), |(i, _)| i);
-    let message = format!(
-        "Cannot convert string to number: {reason} in ':{radix}<{}<HERE>{}>' (indicated by <HERE>)",
-        &body[..split],
-        &body[split..]
+    crate::value::str_numeric::parse_raku_str_to_numeric(&source)
+        .unwrap_or_else(|| crate::builtins::methods_0arg::str_numeric_failure(&source))
+}
+
+/// The `X::Numeric::Confused` of `:16(12)`: the call reads a string, and a
+/// number probably wanted `12.base(16)`.
+fn no_unbase_string(radix: &num_bigint::BigInt, value: &Value) -> RuntimeError {
+    let shown = crate::value::raku_repr::raku_value(value);
+    let type_name = crate::value::type_name::value_type_name(value);
+    let mut message = format!(
+        "This call only converts base-{radix} strings to numbers; \
+         value {shown} is of type {type_name}, so cannot be converted!"
     );
+    if matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Bool(_)
+    ) {
+        message.push_str(&format!(
+            "\n(If you really wanted to convert {shown} to a base-{radix} string, \
+             use {shown}.base({radix}) instead.)"
+        ));
+    }
     let mut attrs = std::collections::HashMap::new();
-    attrs.insert("source".to_string(), Value::str(text.to_string()));
-    attrs.insert("pos".to_string(), Value::int(pos as i64));
-    attrs.insert("reason".to_string(), Value::str(reason));
-    attrs.insert("target-name".to_string(), Value::str("Numeric".to_string()));
-    attrs.insert("message".to_string(), Value::str(message));
-    let exception = Value::make_instance(crate::sym!("X::Str::Numeric"), attrs);
-    let mut failure_attrs = std::collections::HashMap::new();
-    failure_attrs.insert("exception".to_string(), exception);
-    failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    attrs.insert("num".to_string(), value.clone());
+    attrs.insert("base".to_string(), Value::from_bigint(radix.clone()));
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Numeric::Confused"),
+        attrs,
+    )));
+    err
 }

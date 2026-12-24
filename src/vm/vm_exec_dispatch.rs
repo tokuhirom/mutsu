@@ -626,7 +626,11 @@ impl Interpreter {
                         match name.chars().next() {
                             Some('@') => Value::array(Vec::new()),
                             Some('%') => Value::hash(crate::value::HashData::default()),
-                            Some('&') => Value::NIL,
+                            // `our &f;` is the package's routine, if it has one.
+                            Some('&') => match self.resolve_code_var(&name[1..]) {
+                                code if code.is_nil() => Value::package(crate::sym!("Callable")),
+                                code => code,
+                            },
                             // A scalar's package-qualified storage key drops
                             // its sigil (`Foo::x`), so any other spelling is
                             // a scalar: bare `our $x;` holds the `Any` type
@@ -764,6 +768,9 @@ impl Interpreter {
                     Some(s) => s,
                     None => unreachable!("SetGlobal name must be a string constant"),
                 };
+                if matches!(name_str.as_bytes(), [b'@' | b'%' | b'&', b'!', _, ..]) {
+                    self.refuse_private_attr_of_type_object(name_str)?;
+                }
                 // `&!f = ...`: the private code attribute of `self`, stored in
                 // its own slot so a same-named `$!f` is not overwritten
                 // (#17272).
@@ -1111,7 +1118,7 @@ impl Interpreter {
                 // `unit_scope_lexical`), so an `env`-only test reports a module
                 // writing its own module-level lexical as undeclared. It is
                 // declared; the write below goes to the same store.
-                if self.module.strict_mode
+                if self.under_use_strict()
                     && !self.vardecl_context().get()
                     && !is_attr_twigil
                     && !is_internal_temp
@@ -1181,7 +1188,7 @@ impl Interpreter {
                                 ));
                             }
                             Some(crate::vm::vm_check_read_only::FreeVarBinding::Writable) => {}
-                            None => self.check_readonly_for_modify_sym(&name, name_sym)?,
+                            None => self.check_whole_store_readonly(&name, name_sym)?,
                         }
                     }
                 } else if raw_mode {
@@ -1262,19 +1269,16 @@ impl Interpreter {
                     return Ok(());
                 }
                 // The `@` twin: a closure or routine assigning to a captured
-                // bound slice (`my @s := @a[1, 2]; { @s = 8, 9 }()`) writes
-                // through its cells, as the declaring frame's `SetLocal` does.
-                // The mark is on the bound value (ADR-0097), so it reaches
-                // every frame that sees the variable.
+                // name bound to a List, a Range or a Blob (`my @s := @a[1, 2];
+                // { @s = 8, 9 }()`) stores into the bound value, as the
+                // declaring frame's `SetLocal` does (`vm_bound_list_store`).
                 if !raw_mode
                     && !is_bind_ctx
                     && !is_rebind
                     && !self.vardecl_context().get()
-                    && name.starts_with('@')
-                    && let Some(holder) = self.env().get_sym(name_sym).map(Value::deref_container)
-                    && crate::vm::vm_var_assign_set_local::is_bound_array_slice_holder(&holder)
+                    && let Some(holder) = self.bound_positional_store_holder(&name, name_sym)
                 {
-                    self.store_through_bound_slice(&holder, &raw_val)?;
+                    self.store_into_bound_positional(&holder, &raw_val)?;
                     *ip += 1;
                     return Ok(());
                 }
@@ -1451,7 +1455,12 @@ impl Interpreter {
                         // rather than SetLocal, and had none of its rule.
                         decomposed
                     } else if let Some(refilled) = {
-                        let current = self.env().get(&name).cloned();
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
                             None => None,
@@ -3189,9 +3198,20 @@ impl Interpreter {
                 self.exec_make_slip_at_op(*depth as usize)?;
                 *ip += 1;
             }
+            // Cost: O(e + d), as `MakeSlipAt`.
+            OpCode::MakeListSlip(depth) => {
+                self.exec_make_list_slip_op(*depth as usize)?;
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
             OpCode::ArrayElementCells(depth) => {
                 self.exec_array_element_cells_op(*depth as usize);
+                *ip += 1;
+            }
+            // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
+            // `ArrayElementCells` when the callee binds containers.
+            OpCode::SlipArgCells(slip) => {
+                self.exec_slip_arg_cells_op(code, slip);
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a multi-item returned Slip (copied into an Array).
@@ -3206,6 +3226,14 @@ impl Interpreter {
                     _ => val,
                 };
                 self.stack.push(normalized);
+                *ip += 1;
+            }
+            // Cost: O(e), e = elements of the list taken apart; a bind when a parameter has a condition.
+            OpCode::UnpackCheck { min, max } => {
+                let sig = self.stack.pop().unwrap_or(Value::NIL);
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                self.check_unpack(&value, &sig, *min, *max)?;
+                self.stack.push(Value::NIL);
                 *ip += 1;
             }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
@@ -3274,6 +3302,7 @@ impl Interpreter {
             // Cost: O(1).
             OpCode::IndexBindValue => {
                 let sources = self.stack.pop().unwrap_or(Value::NIL);
+                let sources = self.writable_bind_sources(sources);
                 let value = self.stack.pop().unwrap_or(Value::NIL);
                 // The call-site `VarRef` tag is provenance; the marker carries
                 // the variable's value or cell. A sigilless term (`Mu \v`)
@@ -3467,18 +3496,27 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A conditional's arm (`v => (c ?? $x !! 0)`) jumps to the op
+                // that takes what it chose.
+                let mut next = *ip + 1;
+                while let Some(OpCode::Jump(target)) = code.ops.get(next)
+                    && let Ok(target) = usize::try_from(*target)
+                    && target > next
+                {
+                    next = target;
+                }
                 // The value of a named argument `:$x`: the next op turns the
                 // VarRef into the variable's cell, so no binder reads the
                 // declared type it would otherwise carry (#19399).
                 let named_arg = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(OpCode::MakeNamedArg {
                         readonly: false,
                         ..
                     })
                 );
                 let captures_topic = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(
                         OpCode::MakePair
                             | OpCode::MakeNamedArg {
@@ -3494,7 +3532,7 @@ impl Interpreter {
                 // still needs its element cell, even though the mark has not
                 // executed yet (#19738).
                 let scalar_bind_source = matches!(
-                    code.ops.get(*ip + 1..*ip + 4),
+                    code.ops.get(next..next + 3),
                     Some([
                         OpCode::MarkBindContext,
                         OpCode::MarkVarDeclContext,
@@ -3642,7 +3680,7 @@ impl Interpreter {
                 // The same producer for a callee with no compile-time name: the
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
-                let binds = self.rw_arg_callee_binds_container(code, mark);
+                let binds = self.rw_arg_callee_takes_container(code, mark);
                 if binds {
                     self.accessor_ref().set(true);
                 }
@@ -3947,7 +3985,6 @@ impl Interpreter {
                 negate,
                 lhs,
                 rhs_is_match_regex,
-                lhs_is_literal,
                 rhs_pure_regex,
                 rhs_is_bare_topic,
             } => {
@@ -3975,7 +4012,6 @@ impl Interpreter {
                     *negate,
                     lhs.as_deref(),
                     *rhs_is_match_regex,
-                    *lhs_is_literal,
                     *rhs_pure_regex,
                     *rhs_is_bare_topic,
                     compiled_fns,
@@ -4062,8 +4098,8 @@ impl Interpreter {
             // Cost: O(k * s), k = repeat count up to 10**6, s = Slip width
             // (materialized eagerly); for `xx *` or a larger count, O(1) and a
             // lazy stage (see exec_list_repeat_op).
-            OpCode::ListRepeat => {
-                self.exec_list_repeat_op()?;
+            OpCode::ListRepeat { fresh } => {
+                self.exec_list_repeat_op(*fresh)?;
                 *ip += 1;
             }
             // Cost: O(p), p = parameters of the right callable (its signature is
@@ -4868,7 +4904,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                self.exec_make_array_op(code, *n, true)?;
+                if *n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, *n, true)?;
+                }
                 *ip += 1;
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips.
@@ -4880,7 +4918,7 @@ impl Interpreter {
             OpCode::MakeRealArrayOfVar { name_idx, slot } => {
                 if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
                     self.exec_make_array_op(code, 1, true)?;
-                } else {
+                } else if !self.real_array_of_itemized_slip() {
                     self.exec_make_array_no_flatten_op(1)?;
                 }
                 *ip += 1;
@@ -5094,13 +5132,21 @@ impl Interpreter {
                         self.try_lean_local_array_push(code, slot, *target_name_idx)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*target_name_idx))?;
                     let pre = self.attr_container_op_prologue(code, *target_name_idx, *target_slot);
-                    self.exec_array_push_op(
-                        code,
-                        *target_name_idx,
-                        *target_slot,
-                        *value_source_idx,
-                    )?;
+                    let push = |vm: &mut Self| {
+                        vm.exec_array_push_op(
+                            code,
+                            *target_name_idx,
+                            *target_slot,
+                            *value_source_idx,
+                        )
+                    };
+                    if target_slot.is_some() {
+                        push(self)?;
+                    } else {
+                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                    }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
                 *ip += 1;
@@ -5357,7 +5403,7 @@ impl Interpreter {
             }
             // Cost: O(c), c = registered candidates of the callee's name.
             OpCode::RwArgCalleeBindsContainer(mark) => {
-                let binds = self.rw_arg_callee_binds_container(code, mark);
+                let binds = self.rw_arg_callee_takes_container(code, mark);
                 self.stack.push(Value::truth(binds));
                 *ip += 1;
             }
@@ -5394,6 +5440,7 @@ impl Interpreter {
                     self.try_lean_local_hash_delete(code, slot, *name_idx, *kind)
                 });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
@@ -5427,8 +5474,11 @@ impl Interpreter {
                 if !*is_positional {
                     self.vivify_typed_scalar(code, *name_idx, None, false, None)?;
                 }
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                self.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)?;
+                self.with_proxy_root(code, *name_idx, None, |vm| {
+                    vm.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)
+                })?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -5445,6 +5495,7 @@ impl Interpreter {
                     *prefix_flags_idx,
                 );
                 self.vivify_typed_scalar(code, *name_idx, None, positional, None)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 self.exec_multi_dim_index_assign_nested_op(
                     code,
@@ -5581,7 +5632,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::Succeed => {
-                return Err(RuntimeError::succeed_signal());
+                return Err(self.succeed_error(None));
             }
             // Cost: O(1).
             OpCode::ReactDone => {
@@ -5758,6 +5809,15 @@ impl Interpreter {
             // index.
             OpCode::UndefineAggregate(name_idx) => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                // `undefine @q` assigns `Empty`, which a bound List refuses.
+                if let Some(holder) =
+                    self.bound_positional_store_holder(name, code.const_sym(*name_idx))
+                {
+                    self.store_into_bound_positional(&holder, &Value::slip(Vec::new()))?;
+                    self.stack.push(holder);
+                    *ip += 1;
+                    return Ok(());
+                }
                 if let Some(val) = self.get_env_with_main_alias(name) {
                     match val.view() {
                         ValueView::Array(arc, _) => {
@@ -5845,6 +5905,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, true, false)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -5866,6 +5927,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, false, false)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -5960,13 +6022,15 @@ impl Interpreter {
             } => {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *is_positional)?;
                 let pre = self.attr_elem_op_prologue(code, *name_idx, *target_slot);
-                self.exec_index_elem_autoviv_op(
-                    code,
-                    *name_idx,
-                    *is_positional,
-                    *target_slot,
-                    *viv_hash,
-                )?;
+                self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
+                    vm.exec_index_elem_autoviv_op(
+                        code,
+                        *name_idx,
+                        *is_positional,
+                        *target_slot,
+                        *viv_hash,
+                    )
+                })?;
                 self.attr_elem_op_epilogue(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -5997,6 +6061,7 @@ impl Interpreter {
                 target_slot,
             } => {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6027,6 +6092,7 @@ impl Interpreter {
                     *positional_flags_idx,
                 );
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6120,6 +6186,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, true, true)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -6141,6 +6208,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, false, true)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -7196,7 +7264,7 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.run_take_deferring_op(|vm| {
-                    vm.exec_hyper_func_op(
+                    let mutated = vm.exec_hyper_func_op(
                         code,
                         *name_idx,
                         *dwim_left,
@@ -7204,7 +7272,11 @@ impl Interpreter {
                         *writeback,
                         None,
                         compiled_fns,
-                    )
+                    )?;
+                    if *writeback {
+                        vm.stack.push(Value::truth(mutated));
+                    }
+                    Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
                 *ip += 1;
@@ -7261,11 +7333,11 @@ impl Interpreter {
                 self.exec_infix_func_op(code, *name_idx, *right_arity, modifier_idx, compiled_fns)?;
                 *ip += 1;
             }
-            // Cost: O(1) plus the operands (one state-store probe keyed by a formatted scope key).
+            // Cost: O(1) plus the operands.
             OpCode::FlipFlopExpr {
                 lhs_end,
                 rhs_end,
-                site_id,
+                state_slot,
                 exclude_start,
                 exclude_end,
                 is_fff,
@@ -7275,7 +7347,7 @@ impl Interpreter {
                     ip,
                     *lhs_end,
                     *rhs_end,
-                    *site_id,
+                    *state_slot,
                     *exclude_start,
                     *exclude_end,
                     *is_fff,
@@ -7381,7 +7453,7 @@ impl Interpreter {
                 sigil_idx,
                 scopes_idx,
             } => {
-                self.exec_symbolic_deref_op(code, *sigil_idx, *scopes_idx);
+                self.exec_symbolic_deref_op(code, *sigil_idx, *scopes_idx)?;
                 *ip += 1;
             }
             // Cost: O(n), n = chars of the name (built and hashed); the slot/`our` syncs are
@@ -7757,6 +7829,11 @@ impl Interpreter {
                 );
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::MainlineStart => {
+                self.control.mainline_unstarted = false;
+                *ip += 1;
+            }
             // Cost: O(c) calls plus the closures' own cost, c = closures `add-check-code` queued; O(1) when `$*CU` was never built; O(n * d) to fill a `$*CU` still pending from a parse-time `BEGIN`, d = scope depth. Otherwise O(n) to fingerprint `$*CU`, n = nodes of its tree; a rewritten tree is lowered and run, with O(e log e) to remove the old unit's ENDs, e = registered ENDs.
             OpCode::RunCheckCode => {
                 // A `$*CU` a parse-time `BEGIN` kept holds the unit's
@@ -7812,6 +7889,7 @@ impl Interpreter {
                     // to the tree, which declares them again (a module or
                     // `EVAL` unit runs inside a compunit frame of its own).
                     let main_unit = self.control.compunit_leave_frames.is_empty();
+                    self.control.mainline_unstarted = false;
                     if main_unit {
                         self.control.drop_main_end_phasers();
                     } else {
@@ -8186,7 +8264,7 @@ impl Interpreter {
                 } else {
                     *depth as usize
                 };
-                let val = loan_env!(self, get_caller_var(name, depth))?;
+                let val = loan_env!(self, read_caller_var(name, depth))?;
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.
                 self.stack.push(val.into_deref());
@@ -8219,17 +8297,6 @@ impl Interpreter {
                 } else {
                     loan_env!(self, set_caller_var(name, *depth as usize, val))?;
                 }
-                *ip += 1;
-            }
-            // Cost: O(1).
-            OpCode::BindCallerVar {
-                target_idx,
-                source_idx,
-                depth,
-            } => {
-                let target = crate::vm::vm_value_helpers::const_str(code, *target_idx);
-                let source = crate::vm::vm_value_helpers::const_str(code, *source_idx);
-                self.bind_caller_var(target, source, *depth as usize)?;
                 *ip += 1;
             }
             // Cost: O(1) amortized (baked shadow slot, chunk name index, or captured env; see
@@ -8284,18 +8351,21 @@ impl Interpreter {
                 key_idx,
                 rebinds,
                 visible,
+                ahead,
             } => {
+                if let Some(initialized) = *ahead {
+                    self.adopt_later_decl(code, *slot, *key_idx, initialized);
+                }
                 self.exec_box_outer_ref_op(code, *slot, *key_idx, *rebinds, *visible);
                 *ip += 1;
             }
-            // Cost: O(s), s = caller frames walked (the same bound as Rakudo's uncached dynamic lookup).
-            OpCode::GetDynamicVar(name_idx) => {
-                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                // An unfound dynamic via the DYNAMIC:: pseudo-package is undefined,
-                // not an error (roast pseudo-6c: `!defined($DYNAMIC::x82)`, and the
-                // "no guts spillage" deep-chain lookup must eval-live).
-                let val = loan_env!(self, get_dynamic_var(name)).unwrap_or(Value::NIL);
-                self.stack.push(val);
+            // Cost: O(1).
+            OpCode::ShareLaterDecl {
+                key_idx,
+                type_idx,
+                rebinds,
+            } => {
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).
@@ -8325,6 +8395,25 @@ impl Interpreter {
                 self.exec_sigilless_aggregate_store_op(code, *name_idx, *slot)?;
                 *ip += 1;
             }
+            // Cost: O(c + e), c = binding cells in front of the container (1 in
+            // practice), e = elements stored when it is an Array or a Hash;
+            // plus a Proxy's STORE.
+            OpCode::AssignThroughLocal(slot) => {
+                self.exec_assign_through_local_op(*slot)?;
+                *ip += 1;
+            }
+            // Cost: O(c) plus the step and the store, c = binding cells in
+            // front of the container.
+            OpCode::StepThroughLocal { slot, label_idx } => {
+                self.exec_step_through_local_op(code, *slot, *label_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(c), c = binding cells in front of the container.
+            OpCode::LocalHoldsContainer(slot) => {
+                let holds = self.local_holds_container(*slot);
+                self.stack.push(Value::truth(holds));
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::MarkSigillessBindSource => {
                 // The bind SOURCE, still on the stack: this op is emitted
@@ -8351,6 +8440,14 @@ impl Interpreter {
                 if let Some(raw) = self
                     .stack
                     .last()
+                    // A read-only parameter that shares its cell (`my $a :=
+                    // $n`) still hands on a name that refuses assignments.
+                    .filter(|bound| {
+                        bound.as_varref().is_none_or(|(name, ..)| {
+                            self.lexicals.readonly_kind_sym(name)
+                                != Some(crate::ast::ReadonlyKind::Alias)
+                        })
+                    })
                     .and_then(Value::varref_slot)
                     .filter(|slot| *slot != u32::MAX)
                     .and_then(|slot| self.locals.get(slot as usize))

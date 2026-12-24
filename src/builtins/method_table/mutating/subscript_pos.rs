@@ -102,14 +102,19 @@ pub(super) fn assign_pos(
             }
             Err(e) => return Some(Err(e)),
         }
+        match Interpreter::wrap_native_int_by_constraint(constraint, value.into_owned()) {
+            Ok(stored) => value = std::borrow::Cow::Owned(stored),
+            Err(e) => return Some(Err(e)),
+        }
     }
     if let Some(shape) = &shape
         && !shape.is_empty()
         && index >= shape[0]
     {
         return Some(Err(RuntimeError::new(format!(
-            "Index {} for dimension 1 out of range 0..{}",
-            index, shape[0]
+            "Index {} for dimension 1 out of range (must be 0..{})",
+            index,
+            shape[0] - 1
         ))));
     }
     // An element that IS a `Proxy` (`BIND-POS`-bound) mediates its own store,

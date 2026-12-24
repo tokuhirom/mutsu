@@ -61,6 +61,9 @@ impl Interpreter {
                 End::Regex(pat) => self
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
+                End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
+                    self.object_endpoint_accepts(&elem, ep)?
+                }
                 End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };
             if hit {
@@ -299,6 +302,35 @@ impl Interpreter {
             ),
         };
 
+        // A lone enum member steps through the members of its enum.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let [seed] = seeds.as_slice()
+            && let Some(result) = self.eval_enum_sequence(seed, endpoint_kind.as_ref(), exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // Objects step towards an endpoint of their class (`$date ... $later`).
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let Some(EndpointKind::Value(end)) = endpoint_kind.as_ref()
+            && let Some(result) = self.eval_object_sequence(&seeds, end, exclusive)?
+        {
+            return Ok(result);
+        }
+
+        // The first seed that is the endpoint ends the sequence, whatever the
+        // seeds after it would have made of it (`1, 1 ... 1` is `(1)`).
+        if let Some(EndpointKind::Value(ep)) = endpoint_kind.as_ref()
+            && let Some(i) = seeds.iter().position(|s| Self::seq_values_equal(s, ep))
+        {
+            let mut result = seeds;
+            result.truncate(if exclusive { i } else { i + 1 });
+            result.extend(extra_rhs);
+            return Ok(Value::array(result));
+        }
+
         // Complex seeds with a Complex endpoint (`1+0i, 2+0i ... 18+0i`): the
         // pattern is deduced with Complex arithmetic, as the real-valued modes
         // below cannot represent it (they would read each seed as a Num and run
@@ -362,7 +394,10 @@ impl Interpreter {
             if floats.len() == seeds.len() {
                 // Use the last few elements to determine pattern
                 // First check: are ALL diffs equal? (pure arithmetic)
-                let diffs: Vec<f64> = floats.windows(2).map(|w| w[1] - w[0]).collect();
+                let diffs: Vec<f64> = seeds
+                    .windows(2)
+                    .filter_map(|w| Self::seq_seed_gap(&w[0], &w[1]))
+                    .collect();
                 let all_diffs_equal = diffs.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-12);
 
                 if all_diffs_equal {
@@ -411,7 +446,11 @@ impl Interpreter {
                             false
                         }
                     });
-                    if all_same {
+                    let str_endpoint = match endpoint.as_ref().map(Value::view) {
+                        Some(ValueView::Str(ep)) => Some(ep.clone()),
+                        _ => None,
+                    };
+                    if all_same && str_endpoint.is_none() {
                         SeqMode::Arithmetic(0.0) // constant string sequence
                     } else {
                         // Check direction from last two strings
@@ -420,22 +459,10 @@ impl Interpreter {
                             (last_two[0].view(), last_two[1].view())
                         {
                             let mut step = if *b < *a { -1.0 } else { 1.0 };
-                            // With two string seeds and an explicit string endpoint,
-                            // prefer a direction that can actually reach the endpoint.
-                            if seeds.len() == 2
-                                && let Some(ValueView::Str(ep)) = endpoint.as_ref().map(Value::view)
-                            {
-                                let toward_endpoint = if *b < *ep {
-                                    1.0
-                                } else if *b > *ep {
-                                    -1.0
-                                } else {
-                                    0.0
-                                };
-                                if toward_endpoint != 0.0 && (step > 0.0) != (toward_endpoint > 0.0)
-                                {
-                                    step = toward_endpoint;
-                                }
+                            // A string endpoint gives the direction: from the
+                            // last seed towards it.
+                            if let Some(ep) = str_endpoint {
+                                step = if *b < ep { 1.0 } else { -1.0 };
                             }
                             SeqMode::Arithmetic(step)
                         } else {
@@ -502,14 +529,16 @@ impl Interpreter {
             && seeds.len() >= 2
         {
             let last_f = Self::seq_value_to_f64(seeds.last().unwrap()).unwrap_or(0.0);
-            if (*step > 0.0 && ep_f < last_f) || (*step < 0.0 && ep_f > last_f) {
+            // A step of zero counts as downwards: `1, 1 ... 5` is empty.
+            let down = *step <= 0.0 && seeds.iter().all(|s| Self::seq_value_to_f64(s).is_some());
+            if (*step > 0.0 && ep_f < last_f) || (down && ep_f > last_f) {
                 let mut result = Vec::new();
                 for s in &seeds {
                     if let Some(sv) = Self::seq_value_to_f64(s) {
                         if *step > 0.0 && sv > ep_f {
                             break;
                         }
-                        if *step < 0.0 && sv < ep_f {
+                        if down && sv < ep_f {
                             break;
                         }
                     }
@@ -624,47 +653,6 @@ impl Interpreter {
             }
         }
 
-        // Check if any seed matches the endpoint — for geometric/alternating sequences,
-        // the endpoint may match an earlier seed, not just the last one
-        if !seeds.is_empty()
-            && let Some(ref ep) = endpoint
-            && matches!(endpoint_kind, Some(EndpointKind::Value(_)))
-        {
-            // Check last seed first (most common case)
-            let last_seed = seeds.last().unwrap();
-            if Self::seq_values_equal(last_seed, ep) {
-                if exclusive {
-                    let mut end = seeds.len();
-                    while end > 0 && Self::seq_values_equal(&seeds[end - 1], ep) {
-                        end -= 1;
-                    }
-                    let mut result: Vec<Value> = seeds[..end].to_vec();
-                    result.extend(extra_rhs);
-                    return Ok(Value::array(result));
-                } else {
-                    let mut result = seeds.clone();
-                    result.extend(extra_rhs);
-                    return Ok(Value::array(result));
-                }
-            }
-            // For geometric/alternating: also check if the endpoint matches earlier seeds
-            if matches!(mode, SeqMode::Geometric(_) | SeqMode::GeometricRat(..)) {
-                for (i, s) in seeds.iter().enumerate() {
-                    if Self::seq_values_equal(s, ep) {
-                        if exclusive {
-                            let mut result: Vec<Value> = seeds[..i].to_vec();
-                            result.extend(extra_rhs);
-                            return Ok(Value::array(result));
-                        } else {
-                            let mut result: Vec<Value> = seeds[..=i].to_vec();
-                            result.extend(extra_rhs);
-                            return Ok(Value::array(result));
-                        }
-                    }
-                }
-            }
-        }
-
         // An arithmetic sequence emits only its *first* seed verbatim; every later
         // element — including the remaining seeds — is `previous + step`, so it
         // takes the numeric type of that addition rather than the type the seed
@@ -759,6 +747,12 @@ impl Interpreter {
             result.extend(extra_rhs);
             return Ok(Value::array(result));
         }
+        let is_string_seq =
+            !seeds.is_empty() && matches!(seeds.last().map(Value::view), Some(ValueView::Str(_)));
+        // `1, 3 ... *`: the one arithmetic form `SequenceSpec::Arithmetic` holds.
+        let counts_by_int = matches!(mode, SeqMode::Arithmetic(step) if step == step.floor())
+            && rat_step.is_none()
+            && seeds.iter().all(|v| matches!(v.view(), ValueView::Int(_)));
         let max_gen = match (&mode, &endpoint_kind) {
             // Retain finite closure sequences from the start. We cannot
             // soundly infer a recurrence from generated values: the closure
@@ -768,22 +762,31 @@ impl Interpreter {
             (SeqMode::Closure, None) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
+            // Generated on demand only: a step may be an error (`"a".pred`)
+            // that the elements before it must not see.
+            // An object's `.succ` is asked once, so a type without one is
+            // refused where the sequence is made.
+            (SeqMode::Arithmetic(_), None)
+                if seeds.last().is_some_and(|v| {
+                    matches!(v.view(), ValueView::Package(_) | ValueView::Instance { .. })
+                }) =>
+            {
+                1
+            }
+            (SeqMode::Arithmetic(_), None) if !counts_by_int => 0,
             (_, None) => 32,
         };
-        let is_string_seq =
-            !seeds.is_empty() && matches!(seeds.last().map(Value::view), Some(ValueView::Str(_)));
 
-        // Detect single-char codepoint mode: when all seeds and endpoint are single-char strings,
-        // use codepoint increment/decrement instead of alphabetic .succ/.pred.
+        // One single-character seed and a single-character endpoint walk the
+        // codepoints between them instead of stepping by .succ/.pred.
         let use_codepoint = is_string_seq
-            && seeds
-                .iter()
-                .all(|v| matches!(v.view(), ValueView::Str(s) if s.chars().count() == 1))
-            && match endpoint.as_ref().map(Value::view) {
-                Some(ValueView::Str(s)) => s.chars().count() == 1,
-                None => true,
-                _ => false,
-            };
+            && seeds.len() == 1
+            && matches!(seeds[0].view(), ValueView::Str(s) if s.chars().count() == 1)
+            && matches!(
+                endpoint.as_ref().map(Value::view),
+                Some(ValueView::Str(s)) if s.chars().count() == 1
+            );
+        let string_steps = is_string_seq && (seeds.len() > 1 || endpoint.is_none());
         let digit_string_radix = if is_string_seq
             && let Some(ValueView::Str(ep)) = endpoint.as_ref().map(Value::view)
             && let Some(seed_len) = seeds.iter().find_map(|v| match v.view() {
@@ -848,6 +851,7 @@ impl Interpreter {
             first_seed: seeds.first().cloned(),
             is_string_seq,
             use_codepoint,
+            string_steps,
             digit_string_radix,
             string_product,
             rat_step,
@@ -855,7 +859,13 @@ impl Interpreter {
             generator_shape,
             endpoint_count,
         };
-        let outcome = self.run_seq_gen(&seq_gen, &mut result, max_gen)?;
+        let outcome = match self.run_seq_gen(&seq_gen, &mut result, max_gen) {
+            Ok(outcome) => outcome,
+            // `"a".pred` fails only for a reader that gets that far: the
+            // lazy continuation below meets it again.
+            Err(_) if string_steps => Default::default(),
+            Err(e) => return Err(e),
+        };
         // Tracks whether a closure generator signalled termination (`last`)
         // during initial generation. When it did, the sequence is finite and
         // must NOT be left as a resumable infinite closure sequence.
@@ -876,13 +886,21 @@ impl Interpreter {
         // ended (`1 ... 20000`, `"a" ... "zzz"`): the rest is generated on
         // demand by the same generator, so the sequence keeps every term
         // instead of being cut off at the prefix.
-        if !matches!(mode, SeqMode::Closure) && endpoint_kind.is_some() && !outcome.ended {
+        // An endless sequence of anything but whole `Int` steps is generated
+        // the same way: its next term needs the generator's own arithmetic.
+        if !matches!(mode, SeqMode::Closure)
+            && !outcome.ended
+            && (endpoint_kind.is_some()
+                || (matches!(mode, SeqMode::Arithmetic(_)) && !counts_by_int))
+        {
             let state = crate::value::ClosureSeqState {
                 generator: Value::NIL,
                 generator_shape,
                 // Any endpoint marks the sequence finite for strict consumers;
                 // the native generator does its own endpoint test.
-                endpoint: Some(endpoint.clone().unwrap_or(Value::NIL)),
+                endpoint: endpoint_kind
+                    .is_some()
+                    .then(|| endpoint.clone().unwrap_or(Value::NIL)),
                 exclude_endpoint: exclusive,
                 post_endpoint: extra_rhs,
                 finished: false,
@@ -921,20 +939,9 @@ impl Interpreter {
         if endpoint.is_none() && endpoint_kind.is_none() {
             // Build a SequenceSpec so the lazy list can generate more elements on demand
             let seq_spec = match &mode {
-                SeqMode::Arithmetic(step) => {
-                    let all_int = result.iter().all(|v| matches!(v.view(), ValueView::Int(_)));
-                    if all_int && *step == (*step as i64) as f64 {
-                        Some(crate::value::SequenceSpec::Arithmetic {
-                            step: *step as i64,
-                            all_int: true,
-                        })
-                    } else {
-                        Some(crate::value::SequenceSpec::Arithmetic {
-                            step: *step as i64,
-                            all_int: false,
-                        })
-                    }
-                }
+                SeqMode::Arithmetic(step) => Some(crate::value::SequenceSpec::Arithmetic {
+                    step: *step as i64,
+                }),
                 SeqMode::GeometricRat(num, den) => Some(crate::value::SequenceSpec::GeometricRat {
                     num: *num,
                     den: *den,
@@ -1028,7 +1035,7 @@ fn sequence_empty_endpoint_error() -> RuntimeError {
 /// Endpoint equality for a value-terminated `...`: numeric operands compare
 /// by value, a Str endpoint by the element's string form, everything else
 /// by structural equality.
-fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
+pub(super) fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
     match (
         crate::runtime::Interpreter::seq_value_to_f64(elem),
         crate::runtime::Interpreter::seq_value_to_f64(endpoint),

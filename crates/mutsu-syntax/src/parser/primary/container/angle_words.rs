@@ -8,7 +8,7 @@ use crate::parser::primary::quote_adverbs::QuoteFlags;
 use crate::parser::primary::string::parse_quotewords_quoted_atom;
 use crate::symbol::Symbol;
 
-use super::allomorph::{angle_word_is_numeric_literal, angle_word_literal};
+use super::allomorph::{angle_number_term, angle_word_is_numeric_literal, angle_word_literal};
 
 /// Parse a < > quote-word list.
 pub fn angle_list(input: &str) -> PResult<'_, Expr> {
@@ -82,21 +82,15 @@ fn parse_quote_word_list<'a>(
     let Some(input) = input.strip_prefix(open) else {
         return Err(PError::expected("quote-word list"));
     };
-    // For `<...>`, reject a leading `-` operator form. Allow negative
-    // words/numerics such as <-1/0> and word lists starting with a bare hyphen
-    // like <- a - b ->.
+    // `<->` is the arrow of a block with writable parameters, not the word `-`.
+    // Any other word may start with a hyphen: `<-1/0>`, `<-½>`, `<- a - b ->`.
     //
     // A leading `=` is NOT rejected: this parser only runs in *term* position
     // (the infix `<`/`<=`/`<=>` operators are parsed elsewhere, after a term),
     // where `<=>`, `<==>`, `<=foo>` are ordinary quote-words (`'='`, `'=='`,
     // `'=foo'`) — matching Rakudo. Rejecting `=` broke both the bare word-quote
     // `<=>` and the hash subscript `%h<=>`.
-    if reject_lt_operators
-        && input.starts_with('-')
-        && !input.as_bytes().get(1).copied().is_some_and(|b| {
-            b.is_ascii_alphanumeric() || b == b' ' || matches!(b, b'_' | b'/' | b'.' | b'+' | b'-')
-        })
-    {
+    if reject_lt_operators && input.starts_with("->") {
         return Err(PError::expected("angle list"));
     }
     let end = if quoted_words {
@@ -107,6 +101,14 @@ fn parse_quote_word_list<'a>(
         input.find(close)
     };
     let Some(end) = end else {
+        crate::parser::unclosed::quote(
+            if open == "<" {
+                "quote words"
+            } else {
+                "shell-quote words"
+            },
+            input,
+        );
         return Err(PError::expected("closing quote-word delimiter"));
     };
     let content = &input[..end];
@@ -149,11 +151,11 @@ pub fn angle_words_expr(content: &str) -> Expr {
         // literal — padding whitespace disqualifies it. So build the allomorph
         // first and unwrap it only for a genuine literal term, which is what
         // makes `<42/10>` a Rat but `< 42/10 >` a RatStr.
-        let mut literal = angle_word_literal(words[0]);
-        if angle_word_is_numeric_literal(content) {
-            literal = literal.without_allomorph();
-        }
-        Expr::Literal(literal)
+        Expr::Literal(if angle_word_is_numeric_literal(content) {
+            angle_number_term(content)
+        } else {
+            angle_word_literal(words[0])
+        })
     } else {
         // Multi-element lists are always plain quote-words, so every
         // number-shaped word stays allomorphic.
@@ -224,6 +226,8 @@ pub fn word_list_end(input: &str, open: &str, close: &str) -> Option<usize> {
 
 pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usize> {
     let mut i = 0usize;
+    // The first closer read as a hyper operator.
+    let mut hyper: Option<usize> = None;
     let mut quoted_by: Option<char> = None;
     // A backslash takes the next character out of the text's syntax, inside a
     // quote and outside one (`«\"»`, `«a\»b»`).
@@ -257,6 +261,13 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
                 .strip_prefix(close)
                 .is_some_and(|after| close == ">>" && after.starts_with('>'))
         {
+            // `«@a».abs()»`: a hyper call of the variable before it, when
+            // another closer ends the list.
+            if hyper_call_in_words(&input[..i], &rest[close.len()..]) {
+                hyper.get_or_insert(i);
+                i += close.len();
+                continue;
+            }
             return Some(i);
         }
         if quoted_by.is_none() && rest.starts_with("#`") {
@@ -308,7 +319,25 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
         }
         i += ch_len;
     }
-    None
+    hyper
+}
+
+/// Whether a closer between `before` and `after` is the hyper operator of a
+/// method call on an interpolated variable: `@a».abs(`.
+// Cost: O(k), k = lengths of the variable's and the method's names.
+fn hyper_call_in_words(before: &str, after: &str) -> bool {
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    let before = before.strip_suffix("[]").unwrap_or(before);
+    let variable = before.trim_end_matches(is_name);
+    let name = &before[variable.len()..];
+    let Some(method) = after.strip_prefix('.') else {
+        return false;
+    };
+    let call = method.trim_start_matches(is_name);
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && variable.ends_with(['@', '$', '%'])
+        && call.len() < method.len()
+        && call.starts_with('(')
 }
 
 /// Find the closing `>` for `<...>`, handling nested `<>` pairs
@@ -403,11 +432,11 @@ fn split_quotish_words(
             break;
         }
         if let Some((r, quoted)) = parse_quoted_word(rest)? {
-            words.push(WordItem::Expr(quoted));
+            words.push(WordItem::Expr(crate::rakuast::quoted_word_val(quoted)));
             rest = r;
             continue;
         }
-        let word_len = find_quotish_word_end(rest, delims);
+        let word_len = find_quotish_word_end(rest, delims, &flags);
         if word_len == 0 {
             return Err(unclosed_word_quote(rest));
         }
@@ -423,7 +452,10 @@ fn split_quotish_words(
             rest = r;
             continue;
         }
-        if word.starts_with(':')
+        // `:16<ff>` is a word that is a number, not a term.
+        if word.starts_with(':') && crate::numeral::parse_numeral(word).is_ok() {
+            words.push(WordItem::Expr(Expr::Literal(angle_word_literal(word))));
+        } else if word.starts_with(':')
             && let Ok((remaining, expr)) = expression(word)
             && remaining.is_empty()
         {
@@ -545,7 +577,7 @@ fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
 }
 
 /// Where the colonpair that opens `input` (`:name`, `:<word>`, `:name<word>`,
-/// `:name(...)`) ends, or `None` when `input` does not open with one.
+/// `:name(...)`, `:name[...]`) ends, or `None` when `input` does not open with one.
 // Cost: O(n), n = length of the colonpair.
 fn colonpair_word_len(input: &str) -> Option<usize> {
     let after = input.strip_prefix(':')?;
@@ -569,6 +601,9 @@ fn colonpair_word_len(input: &str) -> Option<usize> {
     let (open, close) = match tail.chars().next() {
         Some('<') => ('<', '>'),
         Some('(') => ('(', ')'),
+        Some('[') => ('[', ']'),
+        Some('{') => ('{', '}'),
+        Some('«') => ('«', '»'),
         _ => return Some(len),
     };
     let mut depth = 0usize;
@@ -586,20 +621,30 @@ fn colonpair_word_len(input: &str) -> Option<usize> {
     (len > 1).then_some(len)
 }
 
-fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>) -> usize {
+fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>, flags: &QuoteFlags) -> usize {
     // A colonpair opening the word is a word of its own (`«a:<b>c»` is `a`, `b`,
     // `c`); one inside a word ends it first.
     if let Some(len) = colonpair_word_len(input) {
         return len;
     }
     let mut escaped = false;
+    // An interpolation belongs to its word, blanks and quotes in it included
+    // (`«$h{ "a" }»`, `«{ 1 + 2 }x»`).
+    let mut interpolated = 0;
     for (idx, c) in input.char_indices() {
+        if idx < interpolated {
+            continue;
+        }
         // `«\"»`, `«a \# b»`: an escaped character is text of the word.
         if std::mem::take(&mut escaped) {
             continue;
         }
         if c == '\\' {
             escaped = !input[idx + 1..].starts_with(|c: char| c.is_whitespace());
+            continue;
+        }
+        if let Some(after) = flags.word_interpolation_end(&input[idx..]) {
+            interpolated = input.len() - after.len();
             continue;
         }
         if idx > 0 && c == ':' && colonpair_word_len(&input[idx..]).is_some() {

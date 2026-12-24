@@ -56,6 +56,14 @@ pub(super) fn is_literal_expr(expr: &Expr) -> bool {
     matches!(expr, Expr::Literal(_) | Expr::LiteralSrc(..))
 }
 
+/// Whether `expr` is an element read with an adverb (`%h<x>:v`,
+/// `@a[0]:exists`, `%h<x>:delete`). Rakudo takes one as the left side of `:=`.
+// Cost: O(1).
+pub(super) fn is_adverbed_element(expr: &Expr) -> bool {
+    matches!(expr.peel_spelled(), Expr::Ast(node)
+        if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::SubscriptAdverbs(_)))
+}
+
 /// True when the LHS of an indexed `:=` bind targets an immutable container:
 /// a literal scalar (`10[0] := 1`, `"Hi"[0] := 1`) or an all-literal list
 /// (`(1,2)[0] := 3`). Binding into such a target is illegal → X::Bind.

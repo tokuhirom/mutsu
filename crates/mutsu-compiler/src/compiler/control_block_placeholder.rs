@@ -126,19 +126,15 @@ impl Compiler {
     }
 
     /// A placeholder no signature can take, directly inside a `do`/`try`/
-    /// `once`/`gather` body or a pointy block anywhere in the unit, a routine
-    /// body included: emit the die rakudo raises at compile time, ahead of
+    /// `once`/`gather` body, a pointy block, a method or an attribute
+    /// initializer anywhere in the unit, a routine body included: emit the die rakudo raises at compile time, ahead of
     /// every statement, and return true (#16303).
     // Cost: that of `find_stray_placeholder`.
     pub(super) fn emit_stray_block_placeholder_die(&mut self, stmts: &[Stmt]) -> bool {
-        use crate::ast::stray_placeholders::StrayPlaceholder;
-        let err = match crate::ast::stray_placeholders::find_stray_placeholder(stmts) {
-            None => return false,
-            Some(StrayPlaceholder::Block(ph)) => {
-                crate::method_signature_shared::placeholder_scope_error("block", &ph)
-            }
-            Some(StrayPlaceholder::Signature(ph)) => signature_placeholder_error(&ph),
+        let Some(stray) = crate::ast::stray_placeholders::find_stray_placeholder(stmts) else {
+            return false;
         };
+        let err = stray_placeholder_error(stray);
         let idx = self.code.add_constant(err);
         self.code.emit(OpCode::LoadConst(idx));
         self.code.emit(OpCode::Die {
@@ -147,6 +143,44 @@ impl Compiler {
         });
         true
     }
+
+    /// An attribute used in the mainline (`$!p = 1` outside a class): emit the
+    /// `X::Syntax::NoSelf` die rakudo raises at compile time, ahead of every
+    /// statement, and return true (#23519).
+    // Cost: that of `mainline_attr_twigil`.
+    pub(super) fn emit_mainline_attribute_die(&mut self, stmts: &[Stmt]) -> bool {
+        let Some(variable) = crate::ast::attr_twigils::mainline_attr_twigil(stmts) else {
+            return false;
+        };
+        let mut attrs = std::collections::HashMap::new();
+        let message = format!("Variable {variable} used where no 'self' is available");
+        attrs.insert("message".to_string(), Value::str(message));
+        attrs.insert("variable".to_string(), Value::str(variable));
+        let err = Value::make_instance(crate::symbol::Symbol::intern("X::Syntax::NoSelf"), attrs);
+        let idx = self.code.add_constant(err);
+        self.code.emit(OpCode::LoadConst(idx));
+        self.code.emit(OpCode::Die {
+            user_throw: false,
+            list_arg: false,
+        });
+        true
+    }
+}
+
+/// The exception a stray placeholder is refused with.
+// Cost: O(1).
+fn stray_placeholder_error(stray: crate::ast::stray_placeholders::StrayPlaceholder) -> Value {
+    let (class, placeholder, message) = stray.into_error();
+    let mut attrs = std::collections::HashMap::new();
+    // `X::AdHoc` holds its message as the payload.
+    let text = if class == "X::AdHoc" {
+        "payload"
+    } else {
+        "message"
+    };
+    attrs.insert(text.to_string(), Value::str(message));
+    attrs.insert("placeholder".to_string(), Value::str(placeholder));
+    Value::make_instance(crate::symbol::Symbol::intern(class), attrs)
 }
 
 /// The `X::Signature::Placeholder` for `placeholder` in code whose signature

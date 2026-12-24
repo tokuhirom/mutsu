@@ -110,9 +110,7 @@ impl Interpreter {
         }
         let s = target.to_string_value();
         if s.contains('\0') {
-            return Some(Err(RuntimeError::new(
-                "X::IO::Null: Found null byte in pathname",
-            )));
+            return Some(Err(crate::runtime::null_in_path()));
         }
         Some(Ok(self.make_io_path_instance(&s)))
     }

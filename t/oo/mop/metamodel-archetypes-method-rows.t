@@ -7,7 +7,7 @@ use Test;
 plan 16;
 
 my $a = Metamodel::Archetypes.new(:nominal, :inheritalizable);
-is $a.^name, 'Perl6::Metamodel::Archetypes', 'the class rakudo reports';
+is $a.^name, 'Metamodel::Archetypes', 'the class rakudo reports';
 is $a.nominal, 1, 'a set flag reads 1';
 is $a.nominal.^name, 'Int', 'as an Int';
 is $a.generic, 0, 'an unset flag reads 0';

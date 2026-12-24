@@ -89,7 +89,7 @@ impl Compiler {
                                 ..
                             } = stmt.as_ref()
                         {
-                            let target = feed_variable(name);
+                            let target = declared_variable(name);
                             self.declarations.push((**stmt).clone());
                             **sink = target;
                         }
@@ -131,7 +131,7 @@ impl Compiler {
                 let Stmt::VarDecl { name, .. } = stmt.as_ref() else {
                     return false;
                 };
-                let target = feed_variable(name);
+                let target = declared_variable(name);
                 self.compile_expr(sink);
                 self.code.emit(OpCode::Pop);
                 target
@@ -166,7 +166,7 @@ impl Compiler {
 }
 
 // Cost: O(n), n = name length.
-fn feed_variable(name: &str) -> Expr {
+pub(super) fn declared_variable(name: &str) -> Expr {
     match name.split_at_checked(1) {
         Some(("@", name)) => Expr::ArrayVar(name.into()),
         Some(("%", name)) => Expr::HashVar(name.into()),

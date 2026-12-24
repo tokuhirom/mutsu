@@ -24,15 +24,23 @@ pub(crate) fn type_value_name(value: &Value) -> String {
         ValueView::ParametricRole {
             base_name,
             type_args,
-        } => format!(
-            "{}[{}]",
-            base_name.resolve(),
-            type_args
-                .iter()
-                .map(type_value_name)
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
+        } => {
+            let registered = format!(
+                "{}[{}]",
+                base_name.as_str(),
+                type_args
+                    .iter()
+                    .map(type_value_name)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            crate::value::value_arg_role_display::note_value_arg_role(
+                &registered,
+                base_name.as_str(),
+                type_args,
+            );
+            registered
+        }
         // A named argument (`:g(B)`): `parametric_role_arg_name`'s spelling,
         // not the Pair's `Str` (`"g\t"` for a type-object value).
         ValueView::Pair(..) | ValueView::ValuePair(..) => {
@@ -969,7 +977,7 @@ impl Interpreter {
         Some(format!("{target}{suffix}"))
     }
 
-    fn is_self_named_builtin_role_parent(
+    pub(crate) fn is_self_named_builtin_role_parent(
         &self,
         child_name: &str,
         parent: &str,

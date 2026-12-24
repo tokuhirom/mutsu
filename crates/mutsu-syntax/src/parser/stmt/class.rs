@@ -6,6 +6,7 @@
 
 mod attr_checks;
 mod class_decl;
+mod duplicate_names;
 mod export_scan;
 mod grammar_module;
 mod package_block;
@@ -22,10 +23,13 @@ pub mod token_heredoc;
 
 // Shared attribute / body validation helpers used across submodules.
 pub use attr_checks::{
-    nested_type_names, null_regex_error, push_also_is_parent, reject_no_self_in_attr_where,
-    reject_no_self_in_subs, reject_no_twigil_attr_at_body_level, stmt_also_is, stmt_also_is_parent,
-    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw,
+    AlsoParent, nested_type_names, null_regex_error, push_also_is_parent,
+    reject_no_self_in_attr_where, reject_no_self_in_subs, reject_no_twigil_attr_at_body_level,
+    role_parent_clauses, stmt_also_is, stmt_also_is_trait, stmt_also_parent,
+    stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also, written_also_traits,
 };
+
+pub use duplicate_names::{BodySource, reject_duplicate_attributes, reject_duplicate_methods};
 
 // Shared token / braced-body helpers used across submodules.
 pub use rule_ws::inject_implicit_rule_ws;

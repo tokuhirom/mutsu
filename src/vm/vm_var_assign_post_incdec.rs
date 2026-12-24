@@ -3,6 +3,16 @@ use crate::opcode::compound_store_sites::CompoundStore;
 use crate::value::ValueMap;
 use crate::vm::vm_arith_ops::seed_meta_assign_identity;
 
+/// Whether a type name is one of the QuantHashes, parameterized or not.
+// Cost: O(length of the name).
+fn is_quanthash_name(name: &str) -> bool {
+    let base = name.split('[').next().unwrap_or(name);
+    matches!(
+        base,
+        "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
+    )
+}
+
 impl Interpreter {
     /// Apply a fused compound-assignment base operator to `left OP right` by
     /// reusing the exact `exec_*_op` the plain `Binary` path runs (so operator
@@ -282,6 +292,7 @@ impl Interpreter {
                     | "MixHash"
                     | "Seq"
             )
+            && !(constraint.contains('[') && is_quanthash_name(constraint))
             && !self.is_container_subclass(constraint)
             && !new_val.is_nil()
             && !self.declared_type_accepts(constraint, new_val)?
@@ -549,6 +560,16 @@ impl Interpreter {
             self.stack.push(stepped);
             return Ok(());
         }
+        // A defined value that is no aggregate: index 0 is the variable.
+        if let Some(raw) = container.as_ref()
+            && let step = CompoundStore::step(!return_new, increment)
+            && let Some(stepped) =
+                self.step_plain_value(code, (name_idx, slot), raw, &idx_val, is_positional, step)
+        {
+            let (old, new_val) = stepped?;
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // A QuantHash `.values` weight cell held in a list: the step is a
         // weight change of its QuantHash (#20890).
         if let Some(cell) = crate::vm::vm_quanthash_weight_source::quanthash_weight_element(
@@ -641,6 +662,11 @@ impl Interpreter {
             (k, Some(e))
         } else if object_hash_key_type.is_some() {
             (self.which_key(&idx_val), None)
+        } else if is_positional {
+            // `@a[1.5]++` steps `@a[1]`, as `@a[1.5] += 1` does.
+            let index =
+                crate::vm::vm_positional_index_key::positional_index_as_int(idx_val.clone());
+            (index.to_string_value(), None)
         } else {
             (idx_val.to_string_value(), None)
         };
@@ -1222,7 +1248,7 @@ impl Interpreter {
                 done
             } else if let Some(res) =
                 container_value.with_array_mut(|arr, _| -> Result<bool, RuntimeError> {
-                    if let Ok(i) = idx_val.to_string_value().parse::<usize>() {
+                    if let Ok(i) = key.parse::<usize>() {
                         // Container identity (§3): no sigil carve-out — a
                         // shared array mutates through the backing node for
                         // every holder, matching index assignment.

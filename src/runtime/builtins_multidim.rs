@@ -287,10 +287,23 @@ pub(super) fn multidim_collect_leaves(
     prefix: &[Value],
     out: &mut Vec<(Vec<Value>, Value, bool)>,
 ) {
-    multidim_collect_leaves_inner(target, indices, prefix, false, out)
+    let is_positional =
+        target.with_deref(|v| matches!(v.descalarize().view(), ValueView::Array(..)));
+    LeafWalk { is_positional }.collect(target, indices, prefix, false, out)
 }
 
-fn multidim_collect_leaves_inner(
+/// The walk of [`multidim_collect_leaves`]. `is_positional` is whether the
+/// container is an array: `*` below a level that does not exist selects one
+/// missing element there, and nothing in a hash.
+struct LeafWalk {
+    is_positional: bool,
+}
+
+
+impl LeafWalk {
+// Cost: O(E * d), E = selected leaves, d = dimensions.
+fn collect(
+    &self,
     target: &Value,
     indices: &[Value],
     prefix: &[Value],
@@ -300,7 +313,7 @@ fn multidim_collect_leaves_inner(
     if let ValueView::ContainerRef(_) | ValueView::Scalar(_) = target.view() {
         return target.with_deref(|inner| {
             let inner = inner.descalarize();
-            multidim_collect_leaves_inner(inner, indices, prefix, is_hole, out)
+            self.collect(inner, indices, prefix, is_hole, out)
         });
     }
     if indices.is_empty() {
@@ -312,20 +325,31 @@ fn multidim_collect_leaves_inner(
 
     if matches!(head.view(), ValueView::Whatever) {
         match target.view() {
-            ValueView::Array(items, ..) => {
+            ValueView::Array(items, ..) if self.is_positional => {
                 for (i, item) in items.iter().enumerate() {
                     let mut p = prefix.to_vec();
                     p.push(Value::int(i as i64));
-                    multidim_collect_leaves_inner(item, rest, &p, items.hole_at(i), out);
+                    self.collect(item, rest, &p, items.hole_at(i), out);
                 }
             }
             // Hash level: `*` walks every entry, recording the (typed) key.
-            ValueView::Hash(map) => {
+            ValueView::Hash(map) if !self.is_positional => {
                 for (k, v) in map.iter() {
                     let mut p = prefix.to_vec();
                     p.push(map.typed_key(k));
-                    multidim_collect_leaves_inner(v, rest, &p, false, out);
+                    self.collect(v, rest, &p, false, out);
                 }
+            }
+            _ if self.is_positional
+                && (is_hole
+                    || target.is_nil()
+                    || matches!(target.view(), ValueView::Hash(..))
+                    || crate::vm::vm_multidim_level_read::is_core_scalar(target)) =>
+            {
+                let mut p = prefix.to_vec();
+                p.push(Value::int(0));
+                let item = if is_hole { &Value::NIL } else { target };
+                self.collect(item, rest, &p, false, out);
             }
             _ => {}
         }
@@ -335,15 +359,16 @@ fn multidim_collect_leaves_inner(
         for idx in idx_items.iter() {
             let mut p = prefix.to_vec();
             p.push(idx.clone());
-            let (child, child_is_hole) = multidim_index_step(target, idx);
-            multidim_collect_leaves_inner(&child, rest, &p, child_is_hole, out);
+            let (child, child_is_hole) = multidim_index_step(target, idx, self.is_positional);
+            self.collect(&child, rest, &p, child_is_hole, out);
         }
         return;
     }
     let mut p = prefix.to_vec();
     p.push(head.clone());
-    let (child, child_is_hole) = multidim_index_step(target, head);
-    multidim_collect_leaves_inner(&child, rest, &p, child_is_hole, out);
+    let (child, child_is_hole) = multidim_index_step(target, head, self.is_positional);
+    self.collect(&child, rest, &p, child_is_hole, out);
+}
 }
 
 /// One level of `multidim_index`'s single-index navigation (the tail of that
@@ -354,7 +379,22 @@ fn multidim_collect_leaves_inner(
 /// exactly: a Hash lookup or an out-of-range/non-numeric Array index is never
 /// itself a "hole" in the `ArrayData::initialized` sense -- a missing Hash
 /// key is already precisely represented by the resulting `Value::NIL` leaf.
-fn multidim_index_step(target: &Value, head: &Value) -> (Value, bool) {
+///
+/// `is_positional` is whether the walk began at an array. A value that is no
+/// array is a list of one below such a walk, a hash included; an associative
+/// walk finds nothing in an array.
+// Cost: O(1).
+fn multidim_index_step(target: &Value, head: &Value, is_positional: bool) -> (Value, bool) {
+    if is_positional
+        && (matches!(target.view(), ValueView::Hash(..))
+            || crate::vm::vm_multidim_level_read::is_core_scalar(target))
+    {
+        let first = crate::vm::vm_var_multidim_helpers::index_to_usize(head) == Some(0);
+        return (if first { target.clone() } else { Value::NIL }, false);
+    }
+    if !is_positional && matches!(target.view(), ValueView::Array(..)) {
+        return (Value::NIL, false);
+    }
     if let ValueView::Hash(map) = target.view() {
         let key = head.to_string_value();
         // An object hash keys its entries by `.WHICH`.
@@ -400,25 +440,23 @@ fn multidim_index_step(target: &Value, head: &Value) -> (Value, bool) {
 /// callers gate on `!has_multi_indices(indices)`, same as `multidim_index`'s
 /// own single-coordinate callers. This is the single-value counterpart of
 /// `multidim_collect_leaves`'s per-leaf `is_hole` (ADR-0049 §1.6/§4 slice 5).
+// Cost: O(d), d = dimensions.
 pub(super) fn multidim_index_with_hole(target: &Value, indices: &[Value]) -> (Value, bool) {
+    let is_positional =
+        target.with_deref(|v| matches!(v.descalarize().view(), ValueView::Array(..)));
+    let mut current = (target.clone(), false);
+    for index in indices {
+        current = current
+            .0
+            .with_deref(|v| multidim_index_step(v.descalarize(), index, is_positional));
+    }
     if matches!(
-        target.view(),
+        current.0.view(),
         ValueView::ContainerRef(_) | ValueView::Scalar(_)
     ) {
-        return target.with_deref(|inner| {
-            let inner = inner.descalarize();
-            multidim_index_with_hole(inner, indices)
-        });
+        current.0 = current.0.with_deref(|v| v.descalarize().clone());
     }
-    if indices.is_empty() {
-        return (target.clone(), false);
-    }
-    let (child, is_hole) = multidim_index_step(target, &indices[0]);
-    if indices.len() == 1 {
-        (child, is_hole)
-    } else {
-        multidim_index_with_hole(&child, &indices[1..])
-    }
+    current
 }
 
 /// Build the key tuple for one collected leaf path: a single-dimension path is
@@ -432,6 +470,58 @@ pub(super) fn leaf_key_tuple(path: Vec<Value>) -> Value {
             ArrayKind::List,
         )
     }
+}
+
+fn is_hash_target(target: &Value) -> bool {
+    target.with_deref(|v| matches!(v.descalarize().view(), ValueView::Hash(..)))
+}
+
+/// The value `:v` / `:kv` hand out for a leaf: without its container, and an
+/// array leaf of an array as a List.
+// Cost: O(1).
+pub(super) fn plain_leaf_value(target: &Value, value: Value) -> Value {
+    match value.view() {
+        ValueView::Hash(..) => value.with_hash_itemized(false),
+        ValueView::Array(items, kind) if is_hash_target(target) => {
+            Value::array_with_kind(items.clone(), kind.decontainerize())
+        }
+        _ => array_to_list(value),
+    }
+}
+
+/// The value of the pair `:p` hands out for a leaf.
+// Cost: O(1).
+pub(super) fn pair_leaf_value(target: &Value, value: Value) -> Value {
+    if is_hash_target(target) && matches!(value.view(), ValueView::Array(..)) {
+        return value.item();
+    }
+    array_to_list(value)
+}
+
+/// What `:!k` / `:!v` / `:!kv` / `:!p` report for one leaf: the value itself,
+/// and for an element that does not exist what a plain read gives.
+// Cost: O(1).
+pub(super) fn negated_adverb_value(target: &Value, value: Value) -> Value {
+    let of_a_list = target.with_deref(|v| {
+        matches!(v.descalarize().view(), ValueView::Array(_, ArrayKind::List))
+    });
+    if value.is_nil() && !of_a_list {
+        return Value::package(crate::symbol::wk::any());
+    }
+    if matches!(value.view(), ValueView::Array(..)) {
+        return value.item();
+    }
+    value
+}
+
+/// [`negated_adverb_value`] for one leaf of a slice: an array leaf of a hash
+/// loses its container there.
+// Cost: O(1).
+pub(super) fn negated_adverb_value_in_slice(target: &Value, value: Value) -> Value {
+    if is_hash_target(target) && matches!(value.view(), ValueView::Array(..)) {
+        return plain_leaf_value(target, value);
+    }
+    negated_adverb_value(target, value)
 }
 
 /// Check if any index in the list is a Whatever or an Array (multi-index).

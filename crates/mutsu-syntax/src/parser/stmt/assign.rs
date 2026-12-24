@@ -1,6 +1,6 @@
 use super::super::expr::{
-    QuotedMethodName, expression, expression_no_sequence, expression_no_word_logical,
-    parse_called_quoted_method_name,
+    QuotedMethodName, expression, expression_no_sequence, expression_no_sequence_or_word_logical,
+    expression_no_word_logical, parse_called_quoted_method_name,
 };
 use super::super::helpers::ws;
 use super::super::parse_result::{
@@ -157,7 +157,9 @@ pub(in crate::parser) use comma::{
     comma_list_ends_here, parse_comma_or_expr, parse_comma_or_expr_item_no_word_logical,
     parse_comma_or_expr_no_word_logical,
 };
-pub(in crate::parser) use try_assign::{paren_assign_rhs_is_complete, try_parse_assign_expr};
+pub(in crate::parser) use try_assign::{
+    assign_expr_before_word_logical, paren_assign_rhs_is_complete, try_parse_assign_expr,
+};
 
 pub use crate::rakuast::compound::expansion::{DOTTY_ASSIGN_OP, is_dotty_assign};
 pub use crate::rakuast::compound::op::{
@@ -170,8 +172,12 @@ pub use op::{
     parse_compound_assign_op, parse_custom_compound_assign_op, parse_meta_compound_assign_op,
 };
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
-pub use reversed_meta::{is_reversed_list_assign, parse_reversed_assign_meta};
+pub use reversed_meta::{
+    is_reversed_list_assign, parse_reversed_assign_meta, reversed_plain_list_assign,
+};
 pub use set_compound::parse_set_compound_assign_op;
 pub(in crate::parser::stmt) use sink::with_block_argument;
+use sink::with_comma_list;
+pub(in crate::parser) use sink::{list_assign_source, with_assigned_list, with_assigned_sequence};
 pub use sink::{parse_assign_expr_or_comma, parse_assign_expr_or_comma_no_word_logical};
 pub use try_assign::{parse_colon_args, parse_colon_args_with};

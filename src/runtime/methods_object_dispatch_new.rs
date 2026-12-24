@@ -983,7 +983,7 @@ impl Interpreter {
                     .iter()
                     .any(|name| *name == crate::sym!("IO::CatHandle"));
             if is_cathandle_like && !self.has_user_method(class_key, "new") {
-                return Ok(self.build_io_cathandle(*class_name, &args));
+                return self.build_io_cathandle(*class_name, &args);
             }
             // A Proc::Async subclass inherits its slurpy command constructor.
             // Carry the native state through the normal subclass constructor
@@ -1000,6 +1000,7 @@ impl Interpreter {
                 && !has_proc_async_state
                 && !self.has_user_method(class_key, "new")
             {
+                self.require_named_encoding(&args)?;
                 let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
                     crate::sym!("Proc::Async"),
                     &args,
@@ -1601,7 +1602,8 @@ impl Interpreter {
                 // The plan's `has_build` counts them, from the class shape
                 // (re-ordering every role's submethods per construction was
                 // most of a `.new`, #12917).
-                let has_build_phase = any_build || (ctor_plan.has_build && !ctor_plan.new_skips_phases);
+                let has_build_phase =
+                    any_build || (ctor_plan.defers_initializers() && !ctor_plan.new_skips_phases);
                 // A custom BUILD takes over named-arg → attribute mapping only
                 // for the attributes of the MRO layer declaring it; other
                 // layers still auto-assign (see `build_owning_attr_names`).
@@ -1721,25 +1723,18 @@ impl Interpreter {
                         attrs.insert(storage_key, flattened);
                     }
                 }
-                // For @-sigiled attributes with shaped array declarations,
-                // convert user-provided values to shaped arrays preserving shape.
+                // A value for an `@` attribute with a declared shape is
+                // assigned into that shape.
                 for attr in &class_attrs_info {
-                    let attr_name = &attr.name;
-                    let storage_key =
-                        super::attribute_storage_key(&class_attrs_info, attr_name, attr.sigil);
                     if attr.sigil == '@'
                         && let Some(dims) = &attr.declared_shape
-                        && let Some(val) = attrs.get(storage_key)
-                        && !matches!(val.view(), ValueView::Array(_, ArrayKind::Shaped))
+                        && let storage_key =
+                            super::attribute_storage_key(&class_attrs_info, &attr.name, attr.sigil)
+                        && let Some(value) = attrs.get(storage_key).cloned()
                     {
-                        let items = match val.view() {
-                            ValueView::Array(items, _) => (**items).clone(),
-                            _ => crate::value::ArrayData::new(vec![val.clone()]),
-                        };
-                        let shaped =
-                            Value::array_with_kind(crate::gc::Gc::new(items), ArrayKind::Shaped);
-                        crate::runtime::utils::mark_shaped_array(&shaped, Some(dims));
-                        attrs.insert(storage_key, shaped);
+                        let stored =
+                            self.shaped_attr_value(class_key, &attr.name, dims, Some(&value))?;
+                        attrs.insert(storage_key, stored);
                     }
                 }
                 self.enforce_attribute_where_constraints(class_key, &class_attrs_info, &attrs)?;
@@ -1769,11 +1764,13 @@ impl Interpreter {
                     let storage = self.positional_subclass_storage(class_key, elems)?;
                     attrs.insert("__mutsu_array_storage".to_string(), storage);
                 }
+                let mut payload_args = positional_ctor_args.clone();
+                self.int_payload_argument(&class_mro, &mut payload_args)?;
                 super::seed_native_subclass_payloads(
                     &mut attrs,
                     &class_mro,
                     &args,
-                    &positional_ctor_args,
+                    &payload_args,
                 );
                 self.seed_iteration_buffer_storage(class_key, &mut attrs, &class_mro);
                 self.seed_concurrency_payload(&mut attrs, &class_mro, &args);
@@ -1877,6 +1874,13 @@ impl Interpreter {
                             sigil,
                             &attr_type_constraints,
                         );
+                        if let Some(dims) = class_attrs_info
+                            .iter()
+                            .find(|attr| attr.sigil == '@' && attr.name == attr_name)
+                            .and_then(|attr| attr.declared_shape.as_deref())
+                        {
+                            seed = self.shaped_attr_value(class_key, &attr_name, dims, None)?;
+                        }
                         if let Some(name) = descriptor_name {
                             seed.stamp_descriptor_name(name);
                         }
@@ -2132,7 +2136,20 @@ impl Interpreter {
                             _ => None,
                         })
                         .collect();
-                    for (declaring_class, attr) in per_class_attrs.iter().cloned() {
+                    // The most-derived declaration's copy *is* the bare entry
+                    // the public accessor reads: a second one would go stale
+                    // when a method writes `$!attr`. A declaration of another
+                    // sigil under the same name keeps its own key, and so does
+                    // a mixin type's, which is looked up level by level.
+                    let bare_is_own = |index: usize, class: &str, name: &str, sigil: char| {
+                        !class.contains("+{")
+                            && per_class_attrs.iter().enumerate().all(|(i, (_, other))| {
+                                other.name != name || (other.sigil == sigil && i >= index)
+                            })
+                    };
+                    for (index, (declaring_class, attr)) in
+                        per_class_attrs.iter().cloned().enumerate()
+                    {
                         let ClassAttributeDef {
                             name: attr_name,
                             default,
@@ -2143,7 +2160,10 @@ impl Interpreter {
                             ..
                         } = attr;
                         let qualified_key = format!("{}\0{}", declaring_class, attr_name);
-                        if attrs.contains_key(&qualified_key) {
+                        if attrs.contains_key(&qualified_key)
+                            || (attrs.contains_key(&attr_name)
+                                && bare_is_own(index, &declaring_class, &attr_name, sigil))
+                        {
                             continue;
                         }
                         // Constructor named arg provided → initialize this class's
@@ -2236,6 +2256,14 @@ impl Interpreter {
                                 match sigil {
                                     '@' => Value::real_array(Vec::new()),
                                     '%' => Value::hash(ValueMap::default()),
+                                    // An untyped attribute starts as `Any`;
+                                    // a typed one takes its type object below.
+                                    _ if self.types.registry().classes.get(&declaring_class).is_some_and(
+                                        |class| !class.attribute_types.contains_key(&attr_name),
+                                    ) =>
+                                    {
+                                        Value::package(crate::sym!("Any"))
+                                    }
                                     _ => Value::NIL,
                                 }
                             }
@@ -2477,10 +2505,21 @@ impl Interpreter {
                     // `Metamodel::ClassHOW.new.new_type: :name(..)`); the
                     // metamethods resolve on it as on the type object.
                     // Cost: O(1).
-                    n if (n.starts_with("Metamodel::") || n.starts_with("Perl6::Metamodel::"))
-                        && n.ends_with("HOW") =>
+                    n if n.starts_with("Metamodel::") && n.ends_with("HOW") =>
                     {
                         Ok(Value::make_instance(name, HashMap::new()))
+                    }
+                    // `CX::Warn.new(message => "x")`, a hand-built control
+                    // exception: its named arguments are its attributes.
+                    n if n.starts_with("CX::") && super::exception_control::is_control_class(n) =>
+                    {
+                        let mut attrs = HashMap::new();
+                        for arg in &args {
+                            if let ValueView::Pair(key, value) = arg.view() {
+                                attrs.insert(key.to_string(), value.clone());
+                            }
+                        }
+                        Ok(Value::make_instance(name, attrs))
                     }
                     _ => {
                         // A qualified type nobody ever declared (`Foo::Bar.new`

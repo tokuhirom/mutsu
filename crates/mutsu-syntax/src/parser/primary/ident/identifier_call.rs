@@ -90,6 +90,15 @@ fn starts_glued_infix(s: &str) -> bool {
     )
 }
 
+/// Whether the `&` that opens `s` is an infix (`&&`, `&=`, a spaced `&`) rather
+/// than the sigil of a code variable: `Int && given($h)`, `Int & 3`.
+// Cost: O(1).
+fn starts_ampersand_infix(s: &str) -> bool {
+    s.strip_prefix('&').is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with(['&', '=']) || rest.starts_with(char::is_whitespace)
+    })
+}
+
 fn starts_hyper_prefix_op(s: &str) -> bool {
     let rest = match s.as_bytes().first() {
         Some(b'+') | Some(b'-') | Some(b'~') | Some(b'?') | Some(b'!') => &s[1..],
@@ -263,6 +272,21 @@ fn split_dist_selectors_from_name(name: &str) -> (&str, String) {
         }
     }
     (name, String::new())
+}
+
+/// Where `delim` starts in `text`, a backslash keeping the character after it
+/// out of the search (`infix:<\>>(1, 2)`).
+// Cost: O(l), l = the length of `text` up to the delimiter.
+fn find_unescaped(text: &str, delim: &str) -> Option<usize> {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if text[at..].starts_with(delim) {
+            return Some(at);
+        }
+    }
+    None
 }
 
 /// Find the `>` that closes a stash subscript whose body may contain a nested
@@ -617,7 +641,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // (`if() {}`, `with() {}`). Raku rejects this with an X::Comp::Group whose
     // first sorrow is X::Syntax::KeywordAsFunction. Without a trailing block
     // (`loop(5)`) Raku instead reports an undeclared routine, so we only flag
-    // the block form here.
+    // the block form here. A sub of that name is called: `if with(1) { ... }`.
     if rest.starts_with('(')
         && matches!(
             name.as_str(),
@@ -632,6 +656,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 | "loop"
         )
         && parens_then_block(rest)
+        && !crate::parser::stmt::simple::is_user_declared_sub(&name)
     {
         return Err(keyword_as_function_error(&name));
     }
@@ -741,8 +766,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     ("<", ">")
                 };
                 let r = &r[delim_start.len()..];
-                if let Some(end_pos) = r.find(delim_end) {
-                    let op_name = &r[..end_pos];
+                if let Some(end_pos) = find_unescaped(r, delim_end) {
+                    let op_name = crate::parser::stmt::sub::unescape_operator_symbol(&r[..end_pos]);
                     let name_rest = &r[end_pos + delim_end.len()..];
                     let full_name = Symbol::intern(&format!("{}:<{}>", name, op_name));
                     // Check if followed by (args)
@@ -1119,19 +1144,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "while" => {
+        "while" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::while_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "until" => {
+        "until" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::until_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "loop" => {
+        "loop" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::loop_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1183,8 +1208,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 Ok((r, stmt)) => {
                     // The declaration reads the space after its name. Give it
                     // back: `my $x < 1` compares, `my $x<1>` subscripts.
-                    let consumed = input[..input.len() - r.len()].trim_end().len();
-                    return Ok((&input[consumed..], Expr::DoStmt(Box::new(stmt))));
+                    // The rest after a heredoc is no part of `input`.
+                    let r = match crate::parser::expr::consumed_span(input, r) {
+                        Some(consumed) => &input[consumed.trim_end().len()..],
+                        None => r,
+                    };
+                    return Ok((r, Expr::DoStmt(Box::new(stmt))));
                 }
                 Err(err) if err.is_fatal() => return Err(err),
                 Err(decl_err) => {
@@ -1522,8 +1551,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // Try parsing as anonymous method. If it fails (e.g. no block
                 // after params), fall through to treat `method` as a regular
                 // function call (for cases like `sub method {}; method();`).
-                if let Ok((r, params_body)) = parse_anon_method_with_params(r, declarator) {
-                    return Ok((r, params_body));
+                // A typed refusal of what was written is final.
+                match parse_anon_method_with_params(r, declarator) {
+                    Ok(parsed) => return Ok(parsed),
+                    Err(e) if e.is_fatal() && e.exception.is_some() => return Err(e),
+                    Err(_) => {}
                 }
             } else if r.starts_with('{') {
                 let (r, body) = parse_block_body_routine(r)?;
@@ -1697,7 +1729,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // The prefix covers the whole comma list (`say quietly 1, 2`);
             // `quietly { ... }` (a block) and `quietly(...)` written without a
             // blank cover only their braces or parentheses.
-            let (r, expr) = if rest.starts_with('(') || r.starts_with('{') {
+            let (r, expr) = if r.starts_with('{') {
+                crate::parser::primary::primary(r)?
+            } else if rest.starts_with('(') {
                 expression(r)?
             } else {
                 let operand_start = r;
@@ -1718,10 +1752,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             // sink expr — evaluate expression and discard result. The prefix
             // covers the whole comma list (`sink $i++, $i++` sinks both).
+            // A block is the whole operand (`sink { ... } // 3`).
             let operand_start = r;
-            let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
-            let (r, expr) =
-                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
+            let (r, expr) = if r.starts_with('{') {
+                crate::parser::primary::primary(r)?
+            } else {
+                let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
+                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?
+            };
             return Ok((
                 r,
                 Expr::Call {
@@ -2062,7 +2100,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // by `:D...` is normally a colonpair adverb (`foo:Debug`). So they are
         // gated on the native-type name set *and* on the smiley not being the
         // prefix of a longer adverb name.
-        if (r.starts_with(":D") || r.starts_with(":U") || r.starts_with(":_"))
+        if super::term_literals::invalid_smiley(&full_name, r).is_none()
+            && (r.starts_with(":D") || r.starts_with(":U") || r.starts_with(":_"))
             && !r[2..].starts_with('<')
             && super::term_literals::can_name_type_smiley(&full_name)
             && (full_name
@@ -2074,6 +2113,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let smiley = &r[..2];
             full_name.push_str(smiley);
             r = &r[2..];
+        } else if let Some(smiley) = super::term_literals::invalid_smiley(&full_name, r) {
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(
+                &format!("{full_name}:{smiley}"),
+                r,
+            )?;
         }
         (r, full_name)
     };
@@ -2123,8 +2167,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let is_invocant_colon =
                 r_ws.starts_with(':') && !r_ws.starts_with("::") && r_ws.len() > 1 && {
                     let after = r_ws.as_bytes()[1];
-                    // Colonpair starts: identifier char, !, $, @, %, &, digit
-                    !(after.is_ascii_alphabetic()
+                    // Colonpair starts: identifier char, !, $, @, %, &, digit.
+                    // `foo(@a[0, 1] := 1, 2)` binds.
+                    !(after == b'='
+                        || after.is_ascii_alphabetic()
                         || after == b'_'
                         || after == b'!'
                         || after == b'$'
@@ -2409,7 +2455,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // `my $a = DOC BEGIN { 1 }`: a DOC phaser in expression position is the
     // phaser statement, whose value is `Nil` without `--doc` (#22962).
     if name == "DOC"
-        && let Ok((r2, stmt)) = crate::parser::stmt::simple::phaser_stmt(input)
+        && let Ok((r2, stmt)) = crate::parser::stmt::simple::phaser_term(input)
         && matches!(stmt, Stmt::DocPhaser(_))
     {
         return Ok((r2, Expr::DoStmt(Box::new(stmt))));
@@ -2870,7 +2916,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             && (next == '$'
             || next == '@'
             || next == '%'
-            || next == '&'
+            || (next == '&' && !starts_ampersand_infix(r))
             || next == ':'
             || next == '\''
             || next == '"'
@@ -3298,7 +3344,9 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         return Ok(Some((r_decl, expr)));
     }
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
-        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
+        let at = r;
+        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+        crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", at)?;
         let (r, mut body) = parse_block_body_routine(r)?;
         crate::ast::routine_trait::attach(&mut body, traits.source_traits);
         let mut expr = Expr::AnonSub {

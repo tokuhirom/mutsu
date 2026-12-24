@@ -221,6 +221,21 @@ impl PError {
         }
     }
 
+    /// The fatal `X::Bind` of a `:=` whose left side, which starts at `input`,
+    /// names no container (`($a, $b) := …`, `$x + 1 := …`).
+    // Cost: O(1).
+    pub fn no_bind_target(input: &str) -> Self {
+        let message = crate::parser::outer_redecl::NO_BIND_TARGET.to_string();
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Bind"),
+            crate::ast::compile_error::ErrAttrs::from([(
+                "message".to_string(),
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            )]),
+        );
+        PError::fatal_with_exception_at(message, Box::new(exception), input)
+    }
+
     /// Build the fatal `X::Syntax::Malformed` rakudo throws when a construct is
     /// recognised but its body cannot be read — `Malformed initializer`,
     /// `Malformed class-qualified postfix call`, ... `what` is both the tail of
@@ -272,20 +287,24 @@ impl PError {
         Self::comp_group_with_panic(
             complaint,
             is_worry,
-            crate::ast::compile_error::CompileError::make_exception(
-                "X::Comp::AdHoc",
-                &[
-                    (
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
-                    ),
-                    (
-                        "payload",
-                        crate::ast::compile_error::ErrAttr::str(panic_message.to_string()),
-                    ),
-                ],
-            ),
+            Self::adhoc_exception(panic_message),
             message,
+        )
+    }
+
+    /// A fatal `X::Comp::AdHoc`: what rakudo throws for a complaint that has no
+    /// class of its own.
+    pub fn comp_adhoc(message: String) -> Self {
+        let exception = Self::adhoc_exception(&message);
+        Self::fatal_with_exception(message, Box::new(exception))
+    }
+
+    fn adhoc_exception(message: &str) -> crate::ast::compile_error::CompileError {
+        use crate::ast::compile_error::{CompileError, ErrAttr};
+        let text = || ErrAttr::str(message.to_string());
+        CompileError::make_exception(
+            "X::Comp::AdHoc",
+            &[("message", text()), ("payload", text())],
         )
     }
 

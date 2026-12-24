@@ -48,10 +48,32 @@ pub fn lower_pending(stmt: Stmt) -> Result<Stmt, ParseFailure> {
     }
 }
 
+/// The list of the variables `vars`, nested as `shape`.
+// Cost: O(n), n = `vars`.
+fn nested_reads(shape: &[crate::ast::SignatureGroup], vars: &[crate::ast::SignatureVar]) -> Expr {
+    Expr::ArrayLiteral(
+        shape
+            .iter()
+            .filter_map(|item| match item {
+                crate::ast::SignatureGroup::Var(at) => vars
+                    .get(*at)
+                    .map(|var| crate::ast::signature_decl::declared_var_read(&var.name)),
+                crate::ast::SignatureGroup::Group(items) => Some(nested_reads(items, vars)),
+            })
+            .collect(),
+    )
+}
+
 /// The whole expansion of `decl`.
 pub fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
     crate::parser::check_signature(&decl)?;
     Ok(match &decl.init {
+        // `my ($x, ($y, $z))` answers `(Any, (Any, Any))`.
+        None if let Some(shape) = &decl.group_shape => {
+            let mut stmts = expand_bare(&decl);
+            stmts.push(Stmt::Expr(nested_reads(shape, &decl.vars)));
+            crate::ast::signature_decl::destructure_group(stmts)
+        }
         None => crate::ast::signature_decl::group_declaration(expand_bare(&decl)),
         // `my ($a, $b) .= new`: rakudo parses it but supports no such
         // initializer yet, and dies with this message.
@@ -80,7 +102,7 @@ pub fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
 /// trailing word-logical into it).
 pub fn expand_with_rhs(decl: &SignatureDecl) -> Result<(Vec<Stmt>, Expr), ParseFailure> {
     crate::parser::check_signature(decl)?;
-    if decl.vars.iter().any(|var| var.is_named)
+    if named::needs_binder(decl)
         && let Some(init) = &decl.init
         && init.is_binding
     {
@@ -137,9 +159,11 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
             traits.push(("default".to_string(), Some(def_expr.clone())));
         }
         traits.extend(complaint_entry(dvar));
+        traits.extend(decl.group_traits.custom.iter().cloned());
         stmts.push(Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 signature_element: true,
+                declared_at: decl.declared_at,
                 ..Default::default()
             },
             anonymous: false,
@@ -210,7 +234,8 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         name: tmp_name,
         expr: rhs,
         type_constraint: None,
-        is_state: false,
+        // The right side of a `state` group runs once, as its targets do.
+        is_state: is_state && !is_binding,
         is_our: false,
         is_dynamic: false,
         is_export: false,
@@ -232,8 +257,8 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     let mut stmts = Vec::new();
     // The plain targets are declared before the RHS runs, which already sees
     // them (`predeclare`); their element step below assigns into them.
-    let predeclared = predeclare::predeclared_names(decl, init);
-    stmts.extend(predeclare::predeclarations(&predeclared));
+    let predeclared = predeclare::predeclared_names(decl);
+    stmts.extend(predeclare::predeclarations(&predeclared, decl.declared_at));
     if is_binding {
         stmts.push(crate::ast::var_marks::bound_decl_group(tmp_decl));
     } else {
@@ -444,10 +469,12 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             custom_traits.push(("default".to_string(), Some(def_expr.clone())));
         }
         custom_traits.extend(complaint_entry(dvar));
+        custom_traits.extend(decl.group_traits.custom.iter().cloned());
         let decl = Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: binds_element && dvar.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 // The same marks `my \a := $x` carries
                 // (`rakuast::sigilless_lower::build_sigilless_bind_stmt`): the compiler learns
                 // before compiling the declaration that this bind's target is
@@ -475,15 +502,17 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             where_constraint: effective_where,
         };
         let decl = if binds_element {
-            crate::ast::var_marks::bound_decl_group(decl)
+            predeclare::bind_predeclared(decl, &predeclared)
         } else {
             predeclare::assign_into_predeclared(decl, &predeclared)
         };
         stmts.push(decl);
-        // `is copy` / `is readonly` fall through to the read-only copy: rakudo
-        // does not give an `is copy` element of a `my (...)` bind a writable
-        // container either (`my ($a is copy) := ($x,); $a = 3` dies).
-        if is_binding && !binds_element && dvar.name.starts_with(|c: char| c != '@' && c != '%') {
+        // `is copy` is a writable copy, every other element a read-only one.
+        if is_binding
+            && !binds_element
+            && !matches!(dvar.param_trait, Some(ParamTrait::Copy))
+            && dvar.name.starts_with(|c: char| c != '@' && c != '%')
+        {
             stmts.push(Stmt::MarkReadonly(
                 dvar.name.clone(),
                 crate::ast::ReadonlyKind::Immutable,
@@ -536,6 +565,7 @@ mod destructure_group_tests {
 
     fn decl(init: Option<SignatureInit>) -> SignatureDecl {
         SignatureDecl {
+            params: None,
             vars: vec![SignatureVar::plain("$a"), SignatureVar::plain("$b")],
             group_shape: None,
             is_state: false,
@@ -545,6 +575,7 @@ mod destructure_group_tests {
             has_nested_group: false,
             init,
             group_traits: Default::default(),
+            declared_at: Default::default(),
         }
     }
 

@@ -16,6 +16,7 @@
 //! The walks below follow one path (a method chain, a block's value position)
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
+use super::deferred_slip::slip_operand;
 use crate::ast::{ContextKind, Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::opcode::HeldCells;
@@ -107,7 +108,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         } => {
             let method = name.as_str();
             let args_fit = match method {
-                "map" => matches!(args.as_slice(), [block] if is_block(block)),
+                "map" | "flatmap" => matches!(args.as_slice(), [block] if is_block(block)),
                 // `.sort(&by)` hands out copies.
                 "sort" => args.is_empty(),
                 _ => true,
@@ -146,7 +147,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map", [block]) => Some(vec![container_block(block)?]),
+                ("map" | "flatmap", [block]) => Some(vec![container_block(block)?]),
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -203,6 +204,16 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
+                // `for slip(@a) { $_++ }`, `for slip(|@a), 3 { $_++ }`.
+                ("slip", [list]) => {
+                    let list = slip_operand(list).unwrap_or(list);
+                    let cells = if is_array_itself(list) {
+                        array_behind(list).clone()
+                    } else {
+                        link_source(list, link.below("slip"))?
+                    };
+                    vec![call_helper(CELL_LIST, cells)]
+                }
                 ("map", [block, list]) if is_block(block) => {
                     check_root(list)?;
                     let new_list = containers_arg(list);
@@ -298,7 +309,7 @@ fn held_source(
     } = &mut call
     {
         **target = held;
-        if let ("map", [block]) = (method, args) {
+        if let ("map" | "flatmap", [block]) = (method, args) {
             // A block that computes its value hands out no container.
             *new_args = vec![container_block(block)?];
         }
@@ -465,6 +476,10 @@ fn check_root(expr: &Expr) -> Option<()> {
         {
             check_root(target)
         }
+        Expr::Call { name, args, .. } if *name == crate::sym!("slip") => match args.as_slice() {
+            [list] => check_root(slip_operand(list).unwrap_or(list)),
+            _ => None,
+        },
         _ => held_list(expr).map(|_| ()),
     }
 }
@@ -475,6 +490,7 @@ fn takes_values(method: &str) -> bool {
     matches!(
         method,
         "map"
+            | "flatmap"
             | "unique"
             | "squish"
             | "rotate"
@@ -702,6 +718,14 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
             ..
         } if args.is_empty() && name.as_str() == "value" => {}
         Expr::Grouped(inner) => return container_value(inner, params, rw_block),
+        // `{ x => $_ }`: the Pair holds the container.
+        Expr::Binary {
+            op: TokenKind::FatArrow,
+            right,
+            ..
+        } if matches!(right.as_ref(), Expr::Var(_)) => {
+            return container_value(right, params, rw_block).map(|_| value.clone());
+        }
         Expr::Ternary {
             cond,
             then_expr,

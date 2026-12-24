@@ -8,7 +8,7 @@ use super::helpers::literal_str;
 /// Q means no interpolation and no escape processing — content is taken verbatim.
 pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     use crate::parser::primary::quote_adverbs::{
-        QuoteFlags, parse_colon_adverbs, parse_fused_adverbs_big_q, process_content_with_flags,
+        QuoteFlags, parse_colon_adverbs, parse_fused_adverbs_big_q,
     };
 
     let rest = input
@@ -33,7 +33,7 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
     let rest = parse_fused_adverbs_big_q(rest, &mut flags);
 
     // Parse colon-separated adverbs (:b, :s, :q, :qq, :to, etc.)
-    let rest = parse_colon_adverbs(rest, &mut flags);
+    let rest = parse_colon_adverbs(rest, &mut flags)?;
 
     // Handle :to (heredoc)
     if flags.heredoc {
@@ -62,61 +62,7 @@ pub fn big_q_string(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected("Q string"));
     }
 
-    if let Some((open, close)) = quote_delimiters(rest) {
-        flags.quote_open = Some(open);
-        flags.quote_close = Some(close);
-    }
-
-    // Handle :q/:qq through existing paths when no other adverbs are set
-    if flags.qq_mode
-        && !flags.backslash
-        && !flags.scalar
-        && !flags.array
-        && !flags.hash
-        && !flags.function
-        && !flags.closure
-        && !flags.execute
-        && !flags.format
-    {
-        return parse_q_quoted_content(rest, true, false);
-    }
-    if flags.q_mode
-        && !flags.backslash
-        && !flags.scalar
-        && !flags.array
-        && !flags.hash
-        && !flags.function
-        && !flags.closure
-        && !flags.execute
-        && !flags.format
-    {
-        return parse_q_quoted_content(rest, false, false);
-    }
-
-    // Read delimited content
-    let escape = flags.q_mode || flags.qq_mode || flags.backslash;
-    let (after, content) =
-        read_delimited_content_interpolating(rest, escape, flags.interpolating())?;
-
-    // The bodies of heredocs that a closure of the quote starts.
-    let (after, content) = match flags
-        .interp_closure()
-        .then(|| crate::parser::stmt::class::token_heredoc::pull_quote_heredocs(content, after))
-        .flatten()
-    {
-        Some((content, after)) => (after, content),
-        None => (after, content),
-    };
-
-    // Process content with flags
-    if flags.quotewords {
-        let items = parse_quotewords_items(content, &flags)?;
-        return Ok((after, word_quote_node(&flags, content, items)));
-    }
-    let expr = process_content_with_flags(content, &flags)?;
-
-    // Apply post-processing (execute, word-split, format)
-    apply_post_processing(after, expr, &flags)
+    quoted_content(rest, flags)
 }
 
 /// The node of a word quote written with `flags` over `text`, holding its
@@ -201,13 +147,16 @@ fn apply_plain_post_processing<'a>(
         return Ok((after, crate::rakuast::words_atom_expr(expr, flags.val)));
     }
 
+    if flags.val {
+        return Ok((after, crate::rakuast::quoted_word_val(expr)));
+    }
     Ok((after, expr))
 }
 
 /// Parse q{...}, q[...], q(...), q<...>, q/.../ quoting forms.
 pub fn q_string(input: &str) -> PResult<'_, Expr> {
     use crate::parser::primary::quote_adverbs::{
-        QuoteFlags, parse_colon_adverbs, parse_fused_adverbs_small_q, process_content_with_flags,
+        QuoteFlags, parse_colon_adverbs, parse_fused_adverbs_small_q,
     };
 
     if !input.starts_with('q') {
@@ -265,7 +214,7 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
     after_q = parse_fused_adverbs_small_q(after_q, &mut flags);
 
     // Parse colon-separated adverbs (:b, :s, :a, :h, :f, :c, :x, :w, :ww, :to, etc.)
-    after_q = parse_colon_adverbs(after_q, &mut flags);
+    after_q = parse_colon_adverbs(after_q, &mut flags)?;
 
     // Handle :to (heredoc)
     // Only qq semantics interpolate everything; a selective adverb such as `:c` must
@@ -306,6 +255,18 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
     if after_q.starts_with("::") {
         return Err(PError::expected("q string"));
     }
+
+    quoted_content(after_q, flags)
+}
+
+/// The quote whose delimiter `after_q` starts with, read with `flags`: what `Q`
+/// and `q` share once their adverbs are read.
+// Cost: O(n), n = length of the quote.
+fn quoted_content(
+    after_q: &str,
+    mut flags: crate::parser::primary::quote_adverbs::QuoteFlags,
+) -> PResult<'_, Expr> {
+    use crate::parser::primary::quote_adverbs::process_content_with_flags;
 
     if let Some((open, close)) = quote_delimiters(after_q) {
         flags.quote_open = Some(open);
@@ -398,98 +359,4 @@ pub fn normalized_quote(adverb: &str, content: &str) -> Option<Expr> {
         &adverb.to_uppercase(),
         &normalized,
     )))
-}
-
-/// Helper to build the final expression from quoted content.
-/// `open`/`close` are the quote delimiters: in `q` mode a backslash only
-/// escapes itself and the delimiters (`q{fo\'o}` keeps the backslash, while
-/// `q{a\}b}` and `q'fo\'o'` drop it) — Rakudo semantics.
-pub fn make_q_content_expr(
-    content: &str,
-    is_qq: bool,
-    q_closure_interp: bool,
-    open: char,
-    close: char,
-) -> Result<Expr, PError> {
-    if is_qq {
-        interpolate_string_content(content)
-    } else if q_closure_interp {
-        interpolate_string_content_with_modes(content, false, true)
-    } else {
-        let mut s = String::with_capacity(content.len());
-        let mut chars = content.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '\\'
-                && let Some(&n) = chars.peek()
-                && (n == '\\' || n == open || n == close)
-            {
-                s.push(n);
-                chars.next();
-            } else {
-                s.push(c);
-            }
-        }
-        Ok(Expr::Literal(literal_str(s)))
-    }
-}
-
-pub fn parse_q_quoted_content(
-    input: &str,
-    is_qq: bool,
-    q_closure_interp: bool,
-) -> PResult<'_, Expr> {
-    // Allow optional whitespace between q/qq and the delimiter
-    let input = input.trim_start_matches(' ');
-
-    // Must be followed by a delimiter
-    let first = input
-        .chars()
-        .next()
-        .ok_or_else(|| PError::expected("q string delimiter"))?;
-
-    // Check for bracket-style delimiter (possibly doubled)
-    let bracket_close = match first {
-        '{' => Some('}'),
-        '[' => Some(']'),
-        '(' => Some(')'),
-        '<' => Some('>'),
-        _ => unicode_bracket_close(first),
-    };
-
-    if let Some(close_ch) = bracket_close {
-        // Count how many times the open bracket is repeated (e.g. {{ = 2, {{{ = 3)
-        let repeat_count = count_repeated_bracket(input, first);
-        if repeat_count > 1 {
-            // Multi-bracket delimiter (e.g. q{{ ... }}, q[[ ... ]])
-            let open_str: String = std::iter::repeat_n(first, repeat_count).collect();
-            let close_str: String = std::iter::repeat_n(close_ch, repeat_count).collect();
-            let (rest, content) = read_multi_bracketed(input, &open_str, &close_str, true, is_qq)?;
-            return Ok((
-                rest,
-                make_q_content_expr(content, is_qq, q_closure_interp, first, close_ch)?,
-            ));
-        }
-        // Single bracket — use read_bracketed for proper nesting
-        let (rest, content) = read_bracketed(input, first, close_ch, true)?;
-        return Ok((
-            rest,
-            make_q_content_expr(content, is_qq, q_closure_interp, first, close_ch)?,
-        ));
-    }
-
-    // Non-bracket delimiter (e.g. q/.../, q|...|)
-    if !first.is_alphanumeric() && !first.is_whitespace() {
-        let rest = &input[first.len_utf8()..];
-        // A backslash escapes the delimiter (`Q :q $a\$b$`, `q !a\!b!`).
-        let end = super::helpers::find_unescaped(rest, first)
-            .ok_or_else(|| PError::expected(format!("closing '{first}'")))?;
-        let content = &rest[..end];
-        let rest = &rest[end + first.len_utf8()..];
-        return Ok((
-            rest,
-            make_q_content_expr(content, is_qq, q_closure_interp, first, first)?,
-        ));
-    }
-
-    Err(PError::expected("q string delimiter"))
 }

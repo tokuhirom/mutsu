@@ -26,6 +26,9 @@ pub enum RoutineTrait {
         name: String,
         args: Option<Vec<Expr>>,
     },
+    /// `also TRAIT;`: a trait written as a statement of a package body. The
+    /// parser applies it as a header trait; it is no part of the header.
+    Also(Box<RoutineTrait>),
     Unsupported(String),
 }
 
@@ -43,6 +46,35 @@ pub enum TraitArgument {
     Words(String),
     ExportTags(Vec<String>),
     Operator(String),
+}
+
+/// The `custom_traits` entries of `is pure` and `is nodal`. Neither changes how
+/// the routine runs; the object answers `.is-pure` / `.nodal` (#23411). Like
+/// every `__` entry they are no trait of the user's.
+pub const PURE_MARK: &str = "__is_pure";
+pub const NODAL_MARK: &str = "__is_nodal";
+
+/// The entry the parser keeps for the core trait `name`, if it keeps one.
+// Cost: O(1).
+pub fn core_mark(name: &str) -> Option<&'static str> {
+    match name {
+        "pure" => Some(PURE_MARK),
+        "nodal" => Some(NODAL_MARK),
+        _ => None,
+    }
+}
+
+/// Whether a `custom_traits` entry is one of [`core_mark`]'s.
+// Cost: O(1).
+pub fn is_core_mark(entry: &str) -> bool {
+    matches!(entry, PURE_MARK | NODAL_MARK)
+}
+
+/// Whether a `custom_traits` entry is an internal mark that no source spelling
+/// stands for, unlike [`core_mark`]'s.
+// Cost: O(1).
+pub fn is_unspelled_mark(entry: &str) -> bool {
+    entry.starts_with("__") && !is_core_mark(entry)
 }
 
 /// What marks a routine's `custom_traits` entry as a `will` trait: the entry of
@@ -83,6 +115,34 @@ pub fn retain(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
     }
 }
 
+/// Add `traits` to the record that opens `body`, which may have none yet.
+// Cost: O(n + t), n = statements in the body, t = traits.
+pub fn append(body: &mut Vec<Stmt>, traits: Vec<RoutineTrait>) {
+    let record = body.iter_mut().find_map(|stmt| match stmt {
+        Stmt::Ast(node) => match node.as_mut() {
+            ParsedStmt::RoutineTraits(record) => Some(record),
+            _ => None,
+        },
+        _ => None,
+    });
+    match record {
+        Some(record) => record.extend(traits),
+        None => attach(body, traits),
+    }
+}
+
+/// The `also TRAIT;` statements of a package body, in source order.
+// Cost: O(n) to find the record, n = statements in the body.
+pub fn also(body: &[Stmt]) -> impl Iterator<Item = &RoutineTrait> {
+    get(body)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|item| match item {
+            RoutineTrait::Also(item) => Some(&**item),
+            _ => None,
+        })
+}
+
 /// Whether a routine's return type was written as a `returns` / `of` trait
 /// rather than a `-->` arrow: an undeclared one is `X::InvalidType`, while an
 /// undeclared `-->` type is `X::Undeclared`.
@@ -104,4 +164,11 @@ pub fn get(body: &[Stmt]) -> Option<&[RoutineTrait]> {
         },
         _ => None,
     })
+}
+
+/// The statement `also is A is B;` until its body splits it into one `also` for
+/// each trait.
+// Cost: O(1).
+pub(crate) fn also_group(traits: Vec<super::Stmt>) -> super::Stmt {
+    super::Stmt::SyntheticBlock(traits)
 }

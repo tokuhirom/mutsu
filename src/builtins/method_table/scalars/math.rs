@@ -179,8 +179,18 @@ fn operand(target: &Value) -> Operand {
 /// `Complex` one.
 // Cost: O(1) once the receiver is numified.
 fn apply(target: &Value, real: RealFn, complex: ComplexFn) -> Result<Value, RuntimeError> {
+    apply_real_value(target, |x| Value::num(real(x)), complex)
+}
+
+/// [`apply`] for a function that may answer a real receiver with a `Complex`.
+// Cost: O(1) once the receiver is numified.
+fn apply_real_value(
+    target: &Value,
+    real: impl Fn(f64) -> Value,
+    complex: ComplexFn,
+) -> Result<Value, RuntimeError> {
     Ok(match operand(target) {
-        Operand::Real(x) => Value::num(real(x)),
+        Operand::Real(x) => real(x),
         Operand::Complex(re, im) => {
             let (re, im) = complex(re, im);
             Value::complex(re, im)
@@ -222,7 +232,13 @@ trig! {
     acotan: "acotan" => |x| (1.0 / x).atan();
     asinh: "asinh" => |x| x.signum() * (x.abs() + (x * x + 1.0).sqrt()).ln();
     acosh: "acosh" => |x| if x < 1.0 { f64::NAN } else { (x + (x * x - 1.0).sqrt()).ln() };
-    atanh: "atanh" => crate::builtins::math_prim::atanh;
+}
+
+// Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
+fn atanh(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    apply_real_value(target, crate::builtins::math_prim::atanh, |re, im| {
+        complex_trig("atanh", re, im)
+    })
 }
 
 // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
@@ -271,12 +287,12 @@ fn exp(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
 fn log(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    apply(target, f64::ln, complex_ln)
+    apply_real_value(target, crate::builtins::math_prim::log, complex_ln)
 }
 
 // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
 fn log2(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    apply(target, crate::builtins::math_prim::log2, |re, im| {
+    apply_real_value(target, crate::builtins::math_prim::log2, |re, im| {
         let (mag, arg) = complex_ln(re, im);
         let ln2 = 2.0f64.ln();
         (mag / ln2, arg / ln2)
@@ -285,7 +301,7 @@ fn log2(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 
 // Cost: O(1) (O(n) for a Str receiver, n = chars of the parse).
 fn log10(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    apply(target, crate::builtins::math_prim::log10, |re, im| {
+    apply_real_value(target, crate::builtins::math_prim::log10, |re, im| {
         let (mag, arg) = complex_ln(re, im);
         let ln10 = 10.0f64.ln();
         (mag / ln10, arg / ln10)
@@ -299,7 +315,7 @@ fn log10(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
 pub(crate) fn sqrt(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     Ok(match numify(target) {
         Ok(number) => crate::builtins::arith::sqrt_numeric(&number)
-            .unwrap_or_else(|| Value::num(number.to_f64().sqrt())),
+            .unwrap_or_else(|| crate::builtins::math_prim::sqrt(number.to_f64())),
         Err(failure) => failure,
     })
 }
@@ -357,19 +373,28 @@ fn parts_of(value: &Value) -> Result<(f64, f64), Value> {
 }
 
 // Cost: O(1) (O(n) for a Str receiver or argument, n = chars of the parse).
-fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ((xr, xi), (br, bi)) = match (parts_of(target), parts_of(&args[0])) {
         (Ok(x), Ok(b)) => (x, b),
         (Err(failure), _) | (_, Err(failure)) => return Some(Ok(failure)),
     };
-    if bi == 0.0 && xi == 0.0 {
+    let is_complex = |v: &Value| matches!(operand(v), Operand::Complex(..));
+    let (complex_x, complex_base) = (is_complex(target), is_complex(&args[0]));
+    if !complex_x && !complex_base {
         return Some(Ok(crate::builtins::math_prim::log_base(xr, br)));
     }
     let (ln_x_mag, ln_x_arg) = complex_ln(xr, xi);
+    if !complex_base {
+        let ln_b = br.ln();
+        if ln_b == 0.0 {
+            return Some(Ok(crate::builtins::math_prim::log_base(xr, br)));
+        }
+        return Some(Ok(Value::complex(ln_x_mag / ln_b, ln_x_arg / ln_b)));
+    }
     let (ln_b_mag, ln_b_arg) = complex_ln(br, bi);
     let denom = ln_b_mag * ln_b_mag + ln_b_arg * ln_b_arg;
     if denom == 0.0 {
-        return Some(Ok(Value::num(f64::NAN)));
+        return Some(Ok(Value::complex(f64::NAN, f64::NAN)));
     }
     Some(Ok(Value::complex(
         (ln_x_mag * ln_b_mag + ln_x_arg * ln_b_arg) / denom,

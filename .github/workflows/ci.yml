@@ -4,6 +4,9 @@ on:
   pull_request:
     branches:
       - main
+      # Bug fixes that wait for the v2.0 release collect on this branch. Its
+      # PRs merge by hand: the ruleset's required checks cover only `main`.
+      - post-v2.0
   # `main` is tested hourly, not on every push (ADR-11581). Each PR already ran this whole
   # workflow before it merged; the run on `main` is the post-merge net for what
   # parallel merges can break between them, and the job that saves the cargo
@@ -123,7 +126,6 @@ jobs:
             /site/e2e.test.mjs
             /site/concurrency.test.mjs
             /docs/adr/
-            /docs/lanes.md
             /Makefile
             /.github/workflows/
             /.github/scripts/
@@ -160,14 +162,6 @@ jobs:
         # the session-start hook is docs-only. `.rakudo-version` is the one
         # rakudo release they all install (scripts/check-rakudo-pin.sh).
         run: make check-rakudo-pin
-
-      - name: Lane table parses
-        # scripts/next-issue reads its lane order from the table in
-        # docs/lanes.md, so a malformed row would silently drop a lane. Here
-        # with the other always-on guards so it fails in seconds; the
-        # classifier denies docs/lanes.md, so a lane-table edit also runs
-        # `test-check` rather than counting as docs-only.
-        run: make check-next-issue
 
       - name: Last commit main was tested at
         # A scheduled or dispatched run on `main` has no "before" of its own.

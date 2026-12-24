@@ -125,8 +125,14 @@ impl Compiler {
                 ..
             } => (*then_expr, *else_expr),
         };
-        (Self::choice_operand_source(a).is_some() || Self::choice_operand_source(b).is_some())
-            .then_some(choice)
+        let aliased = |operand: &Expr| {
+            Self::choice_operand_source(operand).is_some()
+                || matches!(
+                    operand.peel_parens(),
+                    Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
+                )
+        };
+        (aliased(a) || aliased(b)).then_some(choice)
     }
 
     /// Whether `topic` is a choice whose winning operand may be a variable
@@ -136,17 +142,44 @@ impl Compiler {
         Self::topic_choice(topic).is_some()
     }
 
+    /// Whether an operand the `for` source or list item `expr` may answer has
+    /// provably no container (`$k // 3`), so an `is rw` parameter refuses it.
+    // Cost: O(a), a = operands of the choice.
+    pub(super) fn choice_has_bare_operand(expr: &Expr) -> bool {
+        let mut pending = Vec::new();
+        pending.extend(super::container_choice::Choice::of(expr));
+        while let Some(choice) = pending.pop() {
+            for arm in choice.arms() {
+                match super::container_choice::Choice::of(arm) {
+                    Some(nested) => pending.push(nested),
+                    None if matches!(arm.peel_parens(), Expr::Literal(_)) => return true,
+                    None => {}
+                }
+            }
+        }
+        false
+    }
+
     /// Tag (or clear the tag for) the operand a choice branch just left on
     /// the stack.
     // Cost: O(|name|).
     fn emit_choice_branch_tag(&mut self, operand: &Expr, as_item: bool) {
+        let source = Self::choice_operand_source(operand);
         if as_item {
-            // A `for` source: the operand is the loop's one item, as `for $c`
-            // iterates `$c` once whatever it holds.
-            self.code.emit(OpCode::Itemize);
-            self.code.emit(OpCode::MakeArray(1));
+            // A `for` source: a scalar is the loop's one item, as `for $c`
+            // iterates `$c` once whatever it holds; an array, a list or a
+            // call's result is iterated.
+            if source.is_some() || matches!(operand.peel_parens(), Expr::Var(_)) {
+                self.code.emit(OpCode::Itemize);
+                self.code.emit(OpCode::MakeArrayOfRefs(1));
+            } else if let Some(name) = Self::for_iterable_source_name(operand.peel_parens()) {
+                let slot = self.local_map.get(name.as_str()).copied();
+                let name_idx = self.code.add_constant(Value::str(name));
+                self.code.emit(OpCode::TagContainerRef(name_idx, slot));
+                return;
+            }
         }
-        match Self::choice_operand_source(operand) {
+        match source {
             Some(name) => {
                 let slot = self.local_map.get(name).copied();
                 let name_idx = self.code.add_constant(Value::str(name.to_string()));
@@ -173,6 +206,28 @@ impl Compiler {
         self.compile_choice_topic_as(topic, true);
     }
 
+    /// Compile an operand the choice may return, tagged as what the topic
+    /// aliases: a variable, an element, or what a nested choice picks.
+    // Cost: O(n), n = AST nodes of the operand.
+    pub(super) fn compile_choice_operand(&mut self, operand: &Expr, as_item: bool) {
+        if let Some(source) = self.symbolic_container_source(operand) {
+            self.compile_choice_operand(&source, as_item);
+        } else if Self::is_choice_topic(operand) {
+            self.compile_choice_topic_as(operand, as_item);
+        } else if self.is_element_loop_source(operand.peel_parens()) {
+            let element = operand.peel_parens();
+            if as_item {
+                self.compile_element_loop_source(element);
+            } else {
+                self.compile_element_reference(element);
+            }
+            self.code.emit(OpCode::ClearContainerRefTag);
+        } else {
+            self.compile_expr(operand);
+            self.emit_choice_branch_tag(operand, as_item);
+        }
+    }
+
     // Cost: O(n), n = AST nodes of the topic.
     fn compile_choice_topic_as(&mut self, topic: &Expr, as_item: bool) {
         let Some(choice) = Self::topic_choice(topic) else {
@@ -194,8 +249,7 @@ impl Compiler {
                     OpCode::JumpIfTrue(0)
                 });
                 self.code.emit(OpCode::Pop);
-                self.compile_expr(right);
-                self.emit_choice_branch_tag(right, as_item);
+                self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
                 self.emit_choice_branch_tag(left, as_item);
@@ -206,8 +260,7 @@ impl Compiler {
                 self.code.emit(OpCode::Dup);
                 let jump_left = self.code.emit(OpCode::JumpIfFalse(0));
                 self.code.emit(OpCode::Pop);
-                self.compile_expr(right);
-                self.emit_choice_branch_tag(right, as_item);
+                self.compile_choice_operand(right, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_left);
                 self.emit_choice_branch_tag(left, as_item);
@@ -220,12 +273,10 @@ impl Compiler {
             } => {
                 self.compile_expr(cond);
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
-                self.compile_expr(then_expr);
-                self.emit_choice_branch_tag(then_expr, as_item);
+                self.compile_choice_operand(then_expr, as_item);
                 let jump_end = self.code.emit(OpCode::Jump(0));
                 self.code.patch_jump(jump_else);
-                self.compile_expr(else_expr);
-                self.emit_choice_branch_tag(else_expr, as_item);
+                self.compile_choice_operand(else_expr, as_item);
                 self.code.patch_jump(jump_end);
             }
         }

@@ -252,7 +252,7 @@ pub(crate) fn parse_base(target: &Value, args: &[Value]) -> Option<Result<Value,
         }
     };
     Some(with_str(target, |s| {
-        crate::builtins::parse_base::parse_base(s, radix)
+        Ok(crate::builtins::parse_base::parse_base(s, radix))
     }))
 }
 
@@ -303,10 +303,7 @@ pub(crate) fn date_time(target: &Value, _args: &[Value]) -> Option<Result<Value,
     };
     // A date-only string is a DateTime at midnight UTC; one that is not a
     // timestamp at all is refused as a DateTime string, not a Date one.
-    Some(
-        parse_datetime_string(&s)
-            .map(|(y, mo, d, h, mi, se, tz)| make_datetime(y, mo, d, h, mi, se, tz)),
-    )
+    Some(parse_datetime_string(&s).map(make_datetime))
 }
 
 /// `Str.naive-word-wrapper(:$max, :$indent)`.

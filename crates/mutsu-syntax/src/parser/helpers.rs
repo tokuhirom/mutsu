@@ -181,8 +181,9 @@ fn ws_inner_with_bol(input: &str, bol: bool) -> PResult<'_, ()> {
         // Pod blocks only appear at the start of a line
         if at_line_start {
             match pod_block(r, margin) {
-                Ok((r, _)) => {
-                    rest = r;
+                Ok((after, _)) => {
+                    super::pod_delimited::check_block(margin, r, after)?;
+                    rest = after;
                     at_line_start = true;
                     saw_comment = true;
                     continue;
@@ -348,7 +349,7 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             return Err(pod_begin_without_identifier_error(input));
         }
         let body = rest.get(begin_line_end + 1..).unwrap_or_default();
-        super::pod_delimited::skip_body(body, target, margin)
+        super::pod_delimited::skip_body(input, body, target, margin)
     } else {
         // An abbreviated `=formula` holds one line only (the rest of its own
         // line, else the next non-blank line); what follows is code.
@@ -369,10 +370,8 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             return Ok((after, ""));
         }
         // =for, =head1, =item, =comment, etc. — skip to end of paragraph (blank line)
-        let is_table = keyword == "table";
         let end = rest.find('\n').unwrap_or(rest.len());
         let mut rest = &rest[end..];
-        let mut content_lines: Vec<&str> = Vec::new();
         loop {
             if rest.is_empty() {
                 break;
@@ -396,86 +395,11 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             {
                 break;
             }
-            // Collect and skip continuation line
-            if let Some(nl) = rest.find('\n') {
-                content_lines.push(&rest[..nl]);
-                rest = &rest[nl..];
-            } else {
-                content_lines.push(rest);
-                rest = "";
-                break;
-            }
-        }
-        if is_table {
-            validate_pod_table(&content_lines)?;
+            // Skip a continuation line
+            rest = &rest[line.len()..];
         }
         Ok((rest, ""))
     }
-}
-
-/// Check that a Pod table has at least some data lines (not all blank).
-pub(super) fn validate_pod_table_not_empty(lines: &[&str]) -> PResult<'static, ()> {
-    let has_data = lines.iter().any(|l| !l.trim().is_empty());
-    if !has_data {
-        return Err(PError::expected("Pod table has no data"));
-    }
-    Ok(("", ()))
-}
-
-/// Validate Pod table content lines for =table (paragraph form).
-/// Checks for: empty tables, consecutive row separators, mixed column separator types.
-fn validate_pod_table(lines: &[&str]) -> PResult<'static, ()> {
-    // Filter out blank lines
-    let data_lines: Vec<&str> = lines
-        .iter()
-        .copied()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-
-    if data_lines.is_empty() {
-        return Err(PError::expected("Pod table has no data"));
-    }
-
-    // Check for consecutive row separators and mixed column separator types
-    let mut prev_was_separator = false;
-    let mut has_visible_sep = false;
-    let mut has_ws_sep = false;
-
-    for line in &data_lines {
-        let trimmed = line.trim();
-        // A row separator is a line of only `=`, `-`, `_`, `+`, `|`, or whitespace
-        // that contains at least one separator character
-        let is_sep = !trimmed.is_empty()
-            && trimmed
-                .chars()
-                .all(|c| c == '=' || c == '-' || c == '_' || c == '+' || c == ' ');
-
-        if is_sep {
-            if prev_was_separator {
-                return Err(PError::expected(
-                    "Pod table has multiple interior row separator lines",
-                ));
-            }
-            prev_was_separator = true;
-        } else {
-            prev_was_separator = false;
-            // Check column separator type: visible (`|` or `+`) vs whitespace-only
-            if trimmed.contains('|') || trimmed.contains('+') {
-                has_visible_sep = true;
-            } else if trimmed.contains("  ") {
-                // Two or more consecutive spaces indicate whitespace column separator
-                has_ws_sep = true;
-            }
-        }
-    }
-
-    if has_visible_sep && has_ws_sep {
-        return Err(PError::expected(
-            "Pod table has a mixture of visible and invisible column-separator types",
-        ));
-    }
-
-    Ok(("", ()))
 }
 
 pub(super) fn parse_pod_directive_line(line: &str) -> Option<(&str, &str)> {

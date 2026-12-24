@@ -50,6 +50,7 @@ macro_rules! search_rows {
             row!($owner, "index", 2, index_pure, index),
             row!($owner, "rindex", 1, rindex_pure, rindex),
             row!($owner, "rindex", 2, rindex_pure, rindex),
+            row!($owner, "substr", 0, substr_pure, substr),
             row!($owner, "substr", 1, substr_pure, substr),
             row!($owner, "substr", 2, substr_pure, substr),
             row!($owner, "substr-eq", 1, substr_eq_pure, substr_eq),
@@ -81,6 +82,13 @@ fn one_plain_needle(args: &[Value]) -> bool {
     args.len() == 1 && plain_needle(&args[0])
 }
 
+/// Whether the call has one needle that is certainly no list: `index` and
+/// `rindex` search for each element of anything `Positional`.
+// Cost: O(1).
+fn one_scalar_needle(args: &[Value]) -> bool {
+    matches!(args, [needle] if super::str_search::is_scalar_needle(needle))
+}
+
 // The pure halves of the rows (`Handler::InterpPureFirst`): each answers the
 // argument forms its routine's pure candidate binds, and declines the rest to
 // the interpreter half below.
@@ -102,19 +110,19 @@ fn ends_with_pure(t: &Value, args: &[Value]) -> Answer {
 
 // Cost: as `str_search::index`.
 fn index_pure(t: &Value, args: &[Value]) -> Answer {
-    one_plain_needle(args).then(|| super::str_search::index(t, args))
+    one_scalar_needle(args).then(|| super::str_search::index(t, args))
 }
 
 // Cost: as `str_search::rindex`.
 fn rindex_pure(t: &Value, args: &[Value]) -> Answer {
-    one_plain_needle(args).then(|| super::str_search::rindex(t, args))
+    one_scalar_needle(args).then(|| super::str_search::rindex(t, args))
 }
 
 /// The pure slice for in-range `Int` positions; a `Range`, a `WhateverCode`,
 /// a negative or out-of-range position is the interpreter's.
 // Cost: O(k) amortized, k = chars returned.
 fn substr_pure(t: &Value, args: &[Value]) -> Answer {
-    if !args.iter().all(plain_needle) {
+    if args.is_empty() || !args.iter().all(plain_needle) {
         return None;
     }
     super::str_search::substr(t, args)

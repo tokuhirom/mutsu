@@ -174,21 +174,19 @@ impl Compiler {
     /// The real callee whose argument list is the list literal about to be
     /// compiled as argument `i`, for ADR-0067's argument producer.
     ///
-    /// `f($c.v) = 9` and `++f($c.v)` are not compiled as calls to `f` at all:
-    /// the parser rewrites them into `__mutsu_assign_named_sub_lvalue("f",
-    /// [ARGS], value)` / `__mutsu_incdec_named_sub_lvalue("f", [ARGS], label)`,
-    /// which resolve `f` at run time (it may be declared after its use site).
+    /// `f($c.v) = 9` is not compiled as a call to `f` at all: the parser
+    /// rewrites it into `__mutsu_assign_named_sub_lvalue("f", [ARGS], value)`,
+    /// which resolves `f` at run time (it may be declared after its use site).
     /// So the generic argument loop sees the helper's own signature, and the
     /// arguments that must produce containers sit one level down inside a list
-    /// literal. Both helpers put the routine name at argument 0 and the
-    /// argument list at argument 1.
+    /// literal. The helper has the routine name at argument 0 and the argument
+    /// list at argument 1.
     fn relayed_rw_arg_callee(name: Symbol, args: &[Expr], i: usize) -> Option<String> {
         if i != 1 {
             return None;
         }
         let call = match crate::lvalue_call::classify(name.resolve().as_str(), args)? {
-            crate::lvalue_call::LvalueCall::AssignNamedSub(call)
-            | crate::lvalue_call::LvalueCall::IncDecNamedSub(call) => call,
+            crate::lvalue_call::LvalueCall::AssignNamedSub(call) => call,
             _ => return None,
         };
         if !matches!(call.call_args, Expr::ArrayLiteral(_)) {
@@ -202,8 +200,7 @@ impl Compiler {
 
     /// Whether argument `i` of the call `name(args)` is the list literal
     /// carrying the real callee's arguments in a parser-rewritten lvalue call
-    /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`,
-    /// `__mutsu_incdec_named_sub_lvalue`).
+    /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`).
     // Cost: O(1).
     fn is_lvalue_call_arg_list(name: Symbol, args: &[Expr], i: usize) -> bool {
         if !matches!(args.get(i), Some(Expr::ArrayLiteral(_))) {
@@ -211,10 +208,7 @@ impl Compiler {
         }
         let carrier = match crate::lvalue_call::classify(name.resolve().as_str(), args) {
             Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => call.method_args,
-            Some(
-                crate::lvalue_call::LvalueCall::AssignNamedSub(call)
-                | crate::lvalue_call::LvalueCall::IncDecNamedSub(call),
-            ) => call.call_args,
+            Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) => call.call_args,
             _ => return false,
         };
         matches!(carrier, Expr::ArrayLiteral(_)) && std::ptr::eq(carrier, &args[i])
@@ -879,6 +873,22 @@ impl Compiler {
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
+            && let Some(Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            }) = super::container_choice::xor_as_conditional(call.callable)
+        {
+            // `($x ^^ $y) = rhs`: the one true operand is assigned.
+            self.compile_expr(&Expr::Ternary {
+                cond,
+                then_expr: Box::new(Self::ternary_branch_assign(&then_expr, call.value)),
+                else_expr: Box::new(Self::ternary_branch_assign(&else_expr, call.value)),
+            });
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
             && let Expr::Ternary {
                 cond,
                 then_expr,
@@ -911,7 +921,9 @@ impl Compiler {
                 op,
                 crate::token_kind::TokenKind::SlashSlash
                     | crate::token_kind::TokenKind::OrOr
+                    | crate::token_kind::TokenKind::OrWord
                     | crate::token_kind::TokenKind::AndAnd
+                    | crate::token_kind::TokenKind::AndWord
             )
         {
             // `A // B = v` (`//` binds tighter than `=`), `(A || B) = v`,
@@ -942,7 +954,9 @@ impl Compiler {
                     left_assign,
                     right_assign,
                 ),
-                crate::token_kind::TokenKind::OrOr => (tmp_var, left_assign, right_assign),
+                crate::token_kind::TokenKind::OrOr | crate::token_kind::TokenKind::OrWord => {
+                    (tmp_var, left_assign, right_assign)
+                }
                 _ => (tmp_var, right_assign, left_assign),
             };
             let desugared = Expr::desugar_block(vec![
@@ -1743,6 +1757,12 @@ impl Compiler {
                 });
             }
         }
+        // `map BLOCK, $x`: the topic is `$x`'s container (#23413).
+        else if !suppress_listop_rewrite
+            && let Some(call) = Self::scalar_source_callback(name, args)
+        {
+            self.compile_expr(&call);
+        }
         // `map BLOCK, $a, $b` (two or more list arguments) is `($a, $b).map(BLOCK)`:
         // rakudo's `map(&code, +values)` keeps each argument's container, so the
         // callback's topic aliases `$a` and `$b` (`map { h($_) }, $*OUT, $*ERR`
@@ -2223,6 +2243,7 @@ impl Compiler {
                     let arity = args.len() as u32;
                     let arg_sources_idx = self.add_arg_sources_constant(args);
                     for arg in args {
+                        self.note_slip_argument(arg);
                         self.compile_expr(arg);
                     }
                     let operands: Vec<&Expr> = args.iter().collect();
@@ -2399,6 +2420,7 @@ impl Compiler {
                 let arity = args.len() as u32;
                 let arg_sources_idx = self.add_arg_sources_constant(args);
                 for arg in args {
+                    self.note_slip_argument(arg);
                     self.compile_expr(arg);
                 }
                 let operands: Vec<&Expr> = args.iter().collect();
@@ -2461,6 +2483,9 @@ impl Compiler {
                     {
                         self.compile_slip_operand(expr);
                         self.code.emit(OpCode::MakeSlip);
+                        self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Named {
+                            name_idx: c.code.add_constant(Value::str(callee_name.to_string())),
+                        });
                     } else {
                         self.compile_named_callee_arg(
                             Some(&callee_name),
@@ -2476,7 +2501,11 @@ impl Compiler {
                         c.compile_call_arg(arg)
                     });
                 }
-                self.emit_deferred_slips(&deferred_slips);
+                self.emit_deferred_slip_args(&deferred_slips, args, |c| {
+                    crate::opcode::RwArgCallee::Named {
+                        name_idx: c.code.add_constant(Value::str(callee_name.to_string())),
+                    }
+                });
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = self.lexical_import_chain_idx(*name) {
                     self.code.emit(OpCode::LexImportCall { chain_idx });
@@ -2638,6 +2667,7 @@ impl Compiler {
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
                             && (matches!(arg, Expr::Index { .. })
+                                || self.may_choose_container(arg)
                                 || Self::index_assign_arg_element(arg).is_some()))
                         .then(|| name.resolve());
                         self.compile_named_callee_arg(

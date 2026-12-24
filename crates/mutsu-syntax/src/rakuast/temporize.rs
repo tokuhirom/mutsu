@@ -56,6 +56,8 @@ fn operand_node(names: &NameScope, target: &Target) -> Result<RakuAstNode, Parse
             },
         ),
         Target::Element(element) | Target::NoContainer(element) => view_expr(names, element),
+        // Only a compound assignment follows it, whose own target is viewed.
+        Target::Method(_) => Err(super::view::unsupported("temp over a method call")),
     }
 }
 
@@ -95,6 +97,7 @@ pub(super) fn view_method_assign_stmt(
         is_attribute,
         type_invocant,
         invocant_expr,
+        method_expr,
     } = stmt
     else {
         return Err(super::view::unsupported("temp method assignment"));
@@ -111,6 +114,7 @@ pub(super) fn view_method_assign_stmt(
         MethodLvalue {
             invocant,
             method_name,
+            method_expr: method_expr.as_deref(),
             method_args,
             is_attribute: *is_attribute,
             type_invocant: *type_invocant,
@@ -124,6 +128,8 @@ pub(super) fn view_method_assign_stmt(
 struct MethodLvalue<'a> {
     invocant: Expr,
     method_name: &'a str,
+    /// A quoted name that interpolates; `method_name` is then empty.
+    method_expr: Option<&'a Expr>,
     method_args: &'a [Expr],
     is_attribute: bool,
     type_invocant: bool,
@@ -139,6 +145,7 @@ fn view_method_assign(
     let MethodLvalue {
         invocant,
         method_name,
+        method_expr,
         method_args,
         is_attribute,
         type_invocant,
@@ -152,6 +159,17 @@ fn view_method_assign(
                 Item::str(format!("$.{method_name}")),
             )],
         }
+    } else if let Some(name_expr) = method_expr {
+        view_expr(
+            names,
+            &Expr::DynamicMethodCall {
+                target: Box::new(invocant),
+                name_expr: Box::new(name_expr.clone()),
+                args: method_args.to_vec(),
+                modifier: None,
+                quoted: true,
+            },
+        )?
     } else {
         // A meta-method call keeps its `^` as the call's modifier.
         let (method_name, modifier) = match method_name.strip_prefix('^') {
@@ -406,7 +424,9 @@ fn lower_method_assign(
 ) -> Result<Option<Stmt>, ParseFailure> {
     let (prefix, wrapper) = match node.class {
         RakuAstClass::ApplyPrefix => (node, None),
-        RakuAstClass::ApplyInfix => (named_child(node, "left")?, Some(node)),
+        RakuAstClass::ApplyInfix | RakuAstClass::ApplyDottyInfix => {
+            (named_child(node, "left")?, Some(node))
+        }
         _ => return Ok(None),
     };
     let Some(is_temp) = temporizer(prefix) else {
@@ -414,6 +434,7 @@ fn lower_method_assign(
     };
     let operand = named_child(prefix, "operand")?;
     let mut invocant_expr = None;
+    let mut method_expr = None;
     let (var_name, method_name, method_args, is_attribute, type_invocant) = if operand.class
         == RakuAstClass::VarAttributePublic
         && !operand
@@ -433,15 +454,25 @@ fn lower_method_assign(
             false,
         )
     } else {
-        let Expr::MethodCall {
-            target,
-            name,
-            args,
-            modifier,
-            ..
-        } = lower_expr(names, operand)?
-        else {
-            return Ok(None);
+        let (target, name, args, modifier) = match lower_expr(names, operand)? {
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier,
+                ..
+            } => (target, name.resolve(), args, modifier),
+            Expr::DynamicMethodCall {
+                target,
+                name_expr,
+                args,
+                modifier: None,
+                quoted: true,
+            } => {
+                method_expr = Some(name_expr);
+                (target, String::new(), args, None)
+            }
+            _ => return Ok(None),
         };
         let (var_name, type_invocant) = match target.as_ref() {
             Expr::Var(name) if name == "__ANON_STATE#" || name == "self" => {
@@ -461,11 +492,48 @@ fn lower_method_assign(
             _ => return Ok(None),
         };
         let method_name = match modifier {
-            Some('^') if type_invocant => format!("^{}", name.resolve()),
-            _ => name.resolve(),
+            Some('^') if type_invocant => format!("^{name}"),
+            _ => name,
         };
         (var_name, method_name, args, false, type_invocant)
     };
+    let compound = match wrapper {
+        Some(w) if is_attribute => {
+            if w.class == RakuAstClass::ApplyDottyInfix {
+                return Ok(None);
+            }
+            None
+        }
+        Some(w) if w.class == RakuAstClass::ApplyDottyInfix => {
+            Some(lower_dotty_assign(names, &with_left(w, operand), true)?)
+        }
+        Some(w) if infix_is_compound_assignment(w) => {
+            Some(lower_compound_assign_expr(names, &with_left(w, operand))?)
+        }
+        _ => None,
+    };
+    if let Some(assignment) = compound {
+        let save = Stmt::TempMethodAssign {
+            var_name,
+            method_name,
+            method_args,
+            value: None,
+            is_let: !is_temp,
+            is_attribute,
+            type_invocant,
+            invocant_expr,
+            method_expr,
+        };
+        return super::lower_parsed_stmt(
+            names,
+            crate::ast::parsed::ParsedStmt::Temporize(Box::new(Temporized {
+                is_temp,
+                target: Target::Method(Box::new(save)),
+                assigned: Assigned::Compound(assignment),
+            })),
+        )
+        .map(Some);
+    }
     let value = match wrapper {
         // A bare `temp $obj.m;` saves without assigning.
         None => None,
@@ -497,6 +565,7 @@ fn lower_method_assign(
         is_attribute,
         type_invocant,
         invocant_expr,
+        method_expr,
     }))
 }
 

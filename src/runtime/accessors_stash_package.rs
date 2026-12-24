@@ -51,12 +51,16 @@ impl Interpreter {
         self.package_stash_value_with("GLOBAL", true)
     }
 
-    /// The symbols of the `CORE::` stash: every built-in routine that has a
-    /// first-class `&name` value.
-    // Cost: O(b), b = built-in routine names (about 1000), one `&name`
-    // resolution each.
+    /// The symbols of the `CORE::` stash: the core types and terms, and every
+    /// built-in routine that has a first-class `&name` value.
+    // Cost: O(b), b = built-in names (about 1500), one resolution each.
     fn core_stash_symbols(&self) -> ValueMap {
         let mut symbols = ValueMap::default();
+        for name in Self::core_term_and_type_names() {
+            if let Some(value) = self.core_setting_symbol(name) {
+                symbols.insert(name.to_string(), value);
+            }
+        }
         // One list for `CORE::`, `SETTING::` and the suggestion walk (#20079).
         for &name in crate::runtime::setting_routine_names::core_routine_names() {
             // A name the program (or an import) also declares must still be the
@@ -76,7 +80,14 @@ impl Interpreter {
 
     /// [`Self::package_stash_value`]; `module_merges` keeps in a `GLOBAL`
     /// stash the entries only a module merge put there (#13802).
+    // Cost: as `build_package_stash`, plus `without_deleted_members`.
     fn package_stash_value_with(&self, package: &str, module_merges: bool) -> Value {
+        let stash = self.build_package_stash(package, module_merges);
+        self.without_deleted_members(package, stash)
+    }
+
+    /// The stash of `package` with every symbol the program ever put in it.
+    fn build_package_stash(&self, package: &str, module_merges: bool) -> Value {
         let package_name = Self::normalize_stash_package(package);
         // Classified once for the whole build (every member loop below asks).
         let package_sym = Symbol::intern(&package_name);
@@ -86,19 +97,7 @@ impl Interpreter {
         // (`&print`, `&say`, ...); the routine values resolve through the
         // same lazy `CORE::name` lookup `CORE::.<&not>` uses.
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
-            let mut symbols: ValueMap = ValueMap::default();
-            for name in crate::runtime::setting_routine_names::core_routine_names() {
-                if self.user_declares_routine(name) {
-                    continue;
-                }
-                let value = self.resolve_code_var(
-                    crate::qualified::qualified_text(package_name.as_str(), *name).as_str(),
-                );
-                if !value.is_nil() {
-                    symbols.insert(format!("&{name}"), value);
-                }
-            }
-            return Self::make_stash_instance(package, symbols);
+            return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
         // PROCESS:: pseudo-package: exposes process-level dynamic variables
@@ -125,13 +124,6 @@ impl Interpreter {
             symbols.insert("False".to_string(), Value::FALSE);
             symbols.insert("True".to_string(), Value::TRUE);
             return Self::make_stash_instance(package, symbols);
-        }
-
-        // `CORE::` is the setting's stash: it lists the built-in routines as
-        // `&name` (rakudo has ~420). A keyed read (`CORE::<&infix:<eq>>`) never
-        // gets here -- `package_stash_keyed_value` answers it alone.
-        if package_name == "CORE" {
-            return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
         if let Some((module, tag)) = crate::runtime::accessors_stash::package_export_tag_parts(package) {

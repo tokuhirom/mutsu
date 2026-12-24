@@ -18,6 +18,16 @@ pub(crate) enum PrecQuery {
     Associative,
     /// `.is-implementation-detail`.
     ImplementationDetail,
+    /// `.category`: the operator category of the routine's name.
+    Category,
+    /// `.properties`: the hash as an `OperatorProperties`.
+    Properties,
+    /// `.thunky`: the hash's `thunky` entry as a `Str`.
+    Thunky,
+    /// `.iffy`: whether the hash has an `iffy` entry.
+    Iffy,
+    /// `.reducer`: the `METAOP_REDUCE_*` routine `[op]` reduces a list with.
+    Reducer,
 }
 
 impl PrecQuery {
@@ -29,6 +39,11 @@ impl PrecQuery {
             Self::Precedence => "precedence",
             Self::Associative => "associative",
             Self::ImplementationDetail => "is-implementation-detail",
+            Self::Category => "category",
+            Self::Properties => "properties",
+            Self::Thunky => "thunky",
+            Self::Iffy => "iffy",
+            Self::Reducer => "reducer",
         }
     }
 }
@@ -82,6 +97,50 @@ impl Interpreter {
         Value::str(found.unwrap_or_default())
     }
 
+    /// `&infix:<+>.properties`: [`Self::routine_prec`] as an
+    /// `OperatorProperties`; the class itself for a routine that is no
+    /// operator (as in Rakudo).
+    // Cost: O(c + k), c = candidates registered under the name, k = entries.
+    pub(super) fn routine_properties(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        cell: Option<&crate::value::RoutineCell>,
+    ) -> Value {
+        let prec = self.declared_op_prec(package, name, cell).or_else(|| {
+            crate::op_prec::for_name(name.as_str()).map(crate::op_prec::OpPrec::from_entries)
+        });
+        prec.map_or_else(
+            || Value::package(crate::sym!("OperatorProperties")),
+            |prec| crate::rakuast_model::operator_props::of_precedence(&prec),
+        )
+    }
+
+    /// `&infix:<+>.reducer`: the routine that reduces a list with an operator of
+    /// this associativity; a routine that is no operator reduces from the left.
+    /// `run_prelude_reducers` declares the routines in a unit that asks.
+    // Cost: O(c + k), c = candidates registered under the name, k = entries.
+    pub(super) fn routine_reducer(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        cell: Option<&crate::value::RoutineCell>,
+    ) -> Value {
+        let prec = self.declared_op_prec(package, name, cell).or_else(|| {
+            crate::op_prec::for_name(name.as_str()).map(crate::op_prec::OpPrec::from_entries)
+        });
+        let entry = |wanted: &str| {
+            prec.iter()
+                .flat_map(|prec| prec.entries())
+                .find(|(key, _)| *key == wanted)
+                .map_or("", |(_, value)| value)
+        };
+        self.resolve_code_var(crate::rakuast_model::operator_props::reducer_of(
+            entry("assoc"),
+            entry("dba"),
+        ))
+    }
+
     /// The `__prec` trait recorded on `package::name`, or on one of its
     /// `multi` candidates.
     pub(super) fn declared_op_prec(
@@ -90,6 +149,11 @@ impl Interpreter {
         name: Symbol,
         cell: Option<&crate::value::RoutineCell>,
     ) -> Option<crate::op_prec::OpPrec> {
+        // Only an operator's name takes a precedence; the routine
+        // `.assuming` makes of an operator keeps the operator's cell.
+        if crate::op_prec::routine_category(name.as_str()).is_empty() {
+            return None;
+        }
         // The value's own routine cell outlives the registry entry.
         if let Some(prec) = cell.and_then(|cell| cell.op_prec()) {
             return Some(prec.clone());

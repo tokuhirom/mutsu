@@ -93,6 +93,7 @@ impl Compiler {
         // reachable via `OUR::` before their declaring block runs (Raku
         // installs `our sub`s into the package at compile time).
         self.hoist_nested_our_subs(stmts);
+        self.publish_nested_constants(stmts);
         // Hoist `my TYPE $var;` type constraints (see `hoist_typed_var_decls`).
         self.hoist_typed_var_decls(stmts);
         // The remaining hoist passes above want the package, but the prefix

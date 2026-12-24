@@ -125,12 +125,7 @@ impl NativeNilStore {
     // Cost: O(1).
     pub fn into_error(self, op: NativeNilStoreOp) -> RuntimeError {
         let family = self.family();
-        let operation = match op {
-            NativeNilStoreOp::Element(i) => {
-                format!("assignment to {family} array element #{i}")
-            }
-            NativeNilStoreOp::Push => format!("push to {family} array"),
-            NativeNilStoreOp::Unshift => format!("unshift to {family} array"),
+        match op {
             NativeNilStoreOp::Grow | NativeNilStoreOp::List => {
                 // An unbox of the type object: `append` says "to int." where a
                 // list assignment says "to an int."; a num/str says "a" in both.
@@ -140,14 +135,32 @@ impl NativeNilStore {
                     (other, _) => format!("a {other}"),
                 };
                 let got = self.got_name();
-                return RuntimeError::new(format!(
-                    "Cannot unbox a type object ({got}) to {target}."
-                ));
+                RuntimeError::new(format!("Cannot unbox a type object ({got}) to {target}."))
+            }
+            _ => {
+                let got = self.got_name();
+                self.into_type_check(op, &format!("{got} ({got})"))
+            }
+        }
+    }
+
+    /// The `X::TypeCheck` rakudo raises for a store of one element whose type
+    /// is wrong, its message showing the refused value as `shown`.
+    // Cost: O(1).
+    pub fn into_type_check(self, op: NativeNilStoreOp, shown: &str) -> RuntimeError {
+        let family = self.family();
+        let operation = match op {
+            NativeNilStoreOp::Element(i) => {
+                format!("assignment to {family} array element #{i}")
+            }
+            NativeNilStoreOp::Push => format!("push to {family} array"),
+            NativeNilStoreOp::Unshift => format!("unshift to {family} array"),
+            NativeNilStoreOp::Grow | NativeNilStoreOp::List => {
+                format!("assignment to {family} array")
             }
         };
-        let got = self.got_name();
         let message = format!(
-            "Type check failed in {operation}; expected {} but got {got} ({got})",
+            "Type check failed in {operation}; expected {} but got {shown}",
             self.native_type
         );
         let mut attrs = crate::value::ValueMap::default();

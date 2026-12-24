@@ -83,6 +83,10 @@ impl Interpreter {
             })
         };
 
+        // `False` and `True` are found by themselves, not by a number.
+        let is_bool = |v: &EnumValue| {
+            matches!(v, EnumValue::Generic(inner) if matches!(inner.view(), ValueView::Bool(_)))
+        };
         let by_view = match value.view() {
             ValueView::Enum {
                 enum_type, index, ..
@@ -106,8 +110,9 @@ impl Interpreter {
                     .enumerate()
                     .find(|(_, (_, v))| {
                         *v == EnumValue::Int(int_value)
-                            || crate::runtime::to_float_value(&v.to_value())
-                                == Some(int_value as f64)
+                            || !is_bool(v)
+                                && crate::runtime::to_float_value(&v.to_value())
+                                    == Some(int_value as f64)
                     })
                     .and_then(|(idx, _)| by_index(idx)),
             ),
@@ -116,7 +121,8 @@ impl Interpreter {
                     .iter()
                     .enumerate()
                     .find(|(_, (_, v))| {
-                        crate::runtime::to_float_value(&v.to_value()) == Some(num_value)
+                        !is_bool(v)
+                            && crate::runtime::to_float_value(&v.to_value()) == Some(num_value)
                     })
                     .and_then(|(idx, _)| by_index(idx)),
             ),
@@ -136,6 +142,7 @@ impl Interpreter {
             ValueView::Rat(..)
             | ValueView::BigRat(..)
             | ValueView::FatRat(..)
+            | ValueView::Bool(_)
             | ValueView::Complex(..) => Some(
                 variants
                     .iter()
@@ -302,6 +309,7 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
@@ -309,17 +317,17 @@ impl Interpreter {
             "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),
             "__mutsu_temp_method_save" => self.builtin_temp_method_save(&args),
             "__mutsu_push_through_accessor" => self.builtin_push_through_accessor(&args),
-            crate::lvalue_call::INDEX_ASSIGN_METHOD => self.builtin_index_assign_method_lvalue(&args),
+            crate::lvalue_call::INDEX_ASSIGN_METHOD => self.builtin_index_assign_method_lvalue(&args, false),
             crate::lvalue_call::INDEX_ASSIGN_METHOD_POS => self.builtin_index_assign_method_pos_lvalue(args),
             crate::lvalue_call::INDEX_DELETE_METHOD => self.builtin_index_delete_method_lvalue(&args),
             crate::lvalue_call::ASSIGN_NAMED_SUB => self.builtin_assign_named_sub_lvalue(&args),
-            crate::lvalue_call::INCDEC_NAMED_SUB => self.builtin_incdec_named_sub_lvalue(&args),
             crate::lvalue_call::ASSIGN_CALLABLE => self.builtin_assign_callable_lvalue(&args),
             "__mutsu_assignment_ro" => self.builtin_assignment_ro(&args),
             "__mutsu_var_has_container" => self.builtin_var_has_container(&args),
             "__mutsu_custom_store" => self.builtin_custom_store(&args),
             "__mutsu_star_lvalue_rhs" => self.builtin_star_lvalue_rhs(&args),
             "__mutsu_sig_bind" => self.builtin_sig_bind(&args),
+            "__mutsu_slip_positionals" => self.builtin_slip_positionals(&args),
             "__mutsu_list_assign_rhs" => self.builtin_list_assign_rhs(&args),
             "__mutsu_bind_positional_element" => self.builtin_bind_positional_element(&args),
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),
@@ -345,6 +353,10 @@ impl Interpreter {
             "__mutsu_subscript_adverb" => self.builtin_subscript_adverb(&args),
             "__mutsu_subscript_adverb_error" => crate::runtime::builtins_multidim_subscript::builtin_subscript_adverb_error(&args),
             "__mutsu_subscript_named_adverbs" => self.builtin_subscript_named_adverbs(&args),
+            "__mutsu_is_shaped_hash" => Ok(Value::truth(
+                args.first()
+                    .is_some_and(|target| target.with_deref(crate::value::shaped_hash::shaped_hash_dims).is_some()),
+            )),
             "__mutsu_multidim_adverb" => self.builtin_multidim_adverb(&args),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
             "__mutsu_multidim_exists_adverb" => self.builtin_multidim_exists_adverb(&args),
@@ -367,6 +379,7 @@ impl Interpreter {
             "exit" => self.builtin_exit(&args),
             "RUN-MAIN" => self.builtin_run_main(&args),
             "__mutsu_default_args_to_capture" => self.builtin_default_args_to_capture(&args),
+            "__mutsu_default_generate_usage" => self.builtin_default_generate_usage(&args),
             "__PROTO_DISPATCH__" => self.call_proto_dispatch(),
             "__mutsu_dispatcher_redispatch" => {
                 let mut it = args.into_iter();
@@ -413,6 +426,14 @@ impl Interpreter {
             "made" => self.builtin_made(),
             "__mutsu_make_format" => self.builtin_make_format(&args),
             "__mutsu_quotewords_atom" => self.builtin_quotewords_atom(&args),
+            // A colonpair among the words (`« :b<c> »`) is no text.
+            "__mutsu_quotewords_val" if matches!(args[0].view(), ValueView::Pair(..) | ValueView::ValuePair(..)) => {
+                Ok(args[0].clone())
+            }
+            "__mutsu_quotewords_val" => {
+                let text = self.stringify_value(args[0].clone())?;
+                Ok(crate::runtime::builtins_collection::builtin_val(&[Value::str(text)]))
+            }
             "__mutsu_words_atom" => self.builtin_words_atom(&args),
             "undefine" => Ok(Value::package(crate::symbol::wk::any())),
             "from-json" | "to-json" => self.builtin_core_json(name, &args),
@@ -660,6 +681,7 @@ impl Interpreter {
             // spelling, so a user's own `sub list` cannot capture it.
             "list" => self.builtin_list(&args),
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
+            "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
             "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
             "lol" => Ok(Value::array(args.clone())),
@@ -785,6 +807,10 @@ impl Interpreter {
                 let method_args = args[1..].to_vec();
                 self.call_method_with_values(target, "indices", method_args)
             }
+            "rotate" if args.len() == 2 => {
+                let by = args[1].clone();
+                self.call_method_with_values(args[0].clone(), "rotate", vec![by])
+            }
             "rindex" => {
                 if args.is_empty() {
                     return Err(RuntimeError::new("Too few positionals passed to 'rindex'"));
@@ -856,7 +882,7 @@ impl Interpreter {
                     Some(ValueView::Str(s)) => s.parse::<i64>().unwrap_or(10),
                     _ => 10,
                 };
-                crate::builtins::parse_base::parse_base(&s, radix)
+                Ok(crate::builtins::parse_base::parse_base(&s, radix))
             }
             // File I/O
             "slurp" => self.builtin_slurp(&args),

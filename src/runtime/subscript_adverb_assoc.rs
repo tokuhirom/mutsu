@@ -64,7 +64,7 @@ impl Interpreter {
                 self.try_compiled_method_or_interpret(inst.clone(), "AT-KEY", vec![key.clone()])?;
             // The view is read as a row (`("k", value)`), so a gather the
             // AT-KEY returned runs now, as it would as a list element.
-            let value = self.force_finite_lazy_element(&value).unwrap_or(value);
+            let value = self.force_finite_lazy_element(&value)?.unwrap_or(value);
             map.insert(key.to_string_value(), value);
         }
         Ok((Value::hash(map), ordered))

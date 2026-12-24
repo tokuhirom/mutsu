@@ -123,6 +123,8 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
     let mut class_is_rw = clauses_is_rw;
     let mut implicit_grammar_parent = false;
     let mut body_parents: Vec<String> = Vec::new();
+    let mut hidden_parents: Vec<String> = Vec::new();
+    let also = crate::parser::stmt::class::written_also_traits(&mut body);
     body.retain(|stmt| {
         if crate::parser::stmt::class::stmt_is_also_is_rw(stmt) {
             class_is_rw = true;
@@ -130,12 +132,13 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
             clause_traits.push(applied);
             false
-        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
                 &mut parent_args,
                 &mut implicit_grammar_parent,
+                &mut hidden_parents,
                 parent,
             );
             false
@@ -144,6 +147,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
         }
     });
     crate::ast::routine_trait::attach(&mut body, written);
+    crate::ast::routine_trait::append(&mut body, also);
     prepend_does_header(&mut body, &does_roles);
     Ok((
         rest,
@@ -155,7 +159,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
             class_is_rw,
             is_hidden: false,
             is_lexical,
-            hidden_parents: Vec::new(),
+            hidden_parents,
             does_parents: does_roles,
             repr: None,
             body,
@@ -327,7 +331,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
         parents: clause_parents,
         does_roles,
         mut parent_args,
-        is_rw: _,
+        is_rw: mut class_is_rw,
         mut custom_traits,
         written,
     } = clauses;
@@ -348,16 +352,22 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     // Same `also is Base` extraction the statement path does: this is the route a
     // named `grammar G { also is Base }.parse(...)` takes.
     let mut body_parents: Vec<String> = Vec::new();
+    let mut hidden_parents: Vec<String> = Vec::new();
+    let also = crate::parser::stmt::class::written_also_traits(&mut body);
     body.retain(|stmt| {
-        if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
+        if crate::parser::stmt::class::stmt_is_also_is_rw(stmt) {
+            class_is_rw = true;
+            false
+        } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
                 &mut parent_args,
                 &mut implicit_grammar_parent,
+                &mut hidden_parents,
                 parent,
             );
             false
@@ -365,6 +375,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
             true
         }
     });
+    crate::ast::routine_trait::append(&mut body, also);
     Ok((
         rest,
         Expr::DoStmt(Box::new(Stmt::ClassDecl {
@@ -372,10 +383,10 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
             name: Symbol::intern(&name),
             name_expr: None,
             parents,
-            class_is_rw: false,
+            class_is_rw,
             is_hidden: false,
             is_lexical: false,
-            hidden_parents: Vec::new(),
+            hidden_parents,
             does_parents: does_roles,
             repr: None,
             body,

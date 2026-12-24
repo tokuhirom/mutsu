@@ -105,7 +105,7 @@ pub(in crate::parser::stmt) fn package_name_or_anon<'a>(
         .strip_prefix("::")
         .filter(|r| r.starts_with(crate::parser::helpers::is_raku_identifier_start))
         .unwrap_or(rest);
-    let (after, name) = crate::parser::stmt::qualified_ident(rest)?;
+    let (after, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let span = crate::parser::primary::source_span(rest, after);
     check_pseudo_package_in_decl(&name)?;
     Ok((after, (name, span, false)))

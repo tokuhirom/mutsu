@@ -134,6 +134,40 @@ pub(crate) fn hoist_dimensions(dimensions: Vec<Expr>) -> (Vec<Stmt>, Vec<Expr>) 
     (body, hoisted)
 }
 
+/// `$o."$m"() op= rhs`: the accessor named at run time is read, combined and
+/// written back. The name is computed once. `call` is the invocant and the
+/// name expression.
+// Cost: O(n), n = size of the call, plus `combine`.
+fn compound_dynamic_method_assign(
+    call: (Expr, Expr),
+    args: Vec<Expr>,
+    modifier: Option<char>,
+    quoted: bool,
+    combine: impl FnOnce(Expr) -> Expr,
+) -> Expr {
+    let (target, name_expr) = call;
+    let (mut body, mut names) = hoist_dimensions(vec![name_expr]);
+    let name = names.remove(0);
+    let target_var_name = crate::parser::method_lvalue_target_name(&target);
+    let value = combine(Expr::DynamicMethodCall {
+        target: Box::new(target.clone()),
+        name_expr: Box::new(name.clone()),
+        args: args.clone(),
+        modifier,
+        quoted,
+    });
+    let store = crate::rakuast::dynamic_method_lvalue_assign_expr(
+        target,
+        target_var_name,
+        name,
+        modifier,
+        args,
+        value,
+    );
+    body.push(Stmt::Expr(store));
+    Expr::desugar_block(body)
+}
+
 /// [`compound_index_assign_expr`] for a plain compound-assignment operator,
 /// which additionally knows how to SHORT CIRCUIT (see
 /// [`short_circuit_subscript_assign`]).
@@ -264,6 +298,59 @@ pub fn build_compound_assign_expr(
             return Ok(Expr::desugar_block(vec![
                 save,
                 crate::ast::Stmt::Expr(build_compound_assign_expr(lvalue, op, rhs)?),
+            ]));
+        }
+        Err(lhs) => lhs,
+    };
+    // `$(@a[0]) += 1`: the item contextualizer names the same container.
+    let lhs = match lhs {
+        Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            inner,
+        } if !matches!(inner.peel_parens(), Expr::ArrayLiteral(_)) => {
+            return build_compound_assign_expr(*inner, op, rhs);
+        }
+        Expr::MethodCall {
+            target, name, args, ..
+        } if name == crate::sym!("item") && args.is_empty() => {
+            return build_compound_assign_expr(*target, op, rhs);
+        }
+        other => other,
+    };
+    // `l() += 3`, `$o.m() ~= "x"`: run the call once and store into the
+    // container it returned.
+    if crate::ast::call_result::is_container_call(&lhs) {
+        let (mut body, result) = crate::ast::call_result::bind_call(lhs);
+        let Expr::Var(name) = &result else {
+            unreachable!("a call's result is bound to a variable");
+        };
+        let store = match super::op::short_circuit_compound_assign_expr(
+            name,
+            result.clone(),
+            op,
+            rhs.clone(),
+        ) {
+            Some(store) => store,
+            None => build_compound_assign_expr(result, op, rhs)?,
+        };
+        body.push(Stmt::Expr(store));
+        return Ok(Expr::desugar_block(body));
+    }
+    // `(l() += 3) *= 2`: the inner assignment yields that container.
+    if let Expr::CompoundAssign { expanded, .. } = &lhs
+        && let Some(result) = crate::ast::call_result::bound_temporary(expanded)
+    {
+        let outer = build_compound_assign_expr(result, op, rhs)?;
+        return Ok(Expr::desugar_block(vec![
+            Stmt::Expr(lhs),
+            Stmt::Expr(outer),
+        ]));
+    }
+    let lhs = match crate::ast::call_result::hoist_call_root(lhs) {
+        Ok((decl, element)) => {
+            return Ok(Expr::desugar_block(vec![
+                decl,
+                Stmt::Expr(build_compound_assign_expr(element, op, rhs)?),
             ]));
         }
         Err(lhs) => lhs,
@@ -459,41 +546,6 @@ pub fn build_compound_assign_expr(
             body.push(Stmt::Expr(tail));
             Expr::desugar_block(body)
         }
-        Expr::MethodCall {
-            target, name, args, ..
-        } if name == crate::sym!("AT-POS") && args.len() == 1 => {
-            let index = args
-                .into_iter()
-                .next()
-                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
-            return Ok(compound_index_assign_expr(
-                *target,
-                index,
-                true,
-                |lhs_expr| compound_assigned_value_expr(lhs_expr, op, rhs),
-            ));
-        }
-        Expr::MethodCall {
-            target, name, args, ..
-        } => {
-            let target_var_name = crate::parser::method_lvalue_target_name(&target);
-            let current_value = Expr::MethodCall {
-                target: Box::new((*target).clone()),
-                name,
-                args: args.clone(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
-            let assigned_value = compound_assigned_value_expr(current_value, op, rhs);
-            method_lvalue_roundtrip_assign_expr(
-                *target,
-                target_var_name,
-                name.resolve(),
-                args,
-                assigned_value,
-            )
-        }
         // A short-circuiting operator on a bareword that names a type object
         // (`Int andthen= $x++`) stores only when it does not keep the target;
         // storing the kept value back would assign to the type object.
@@ -520,47 +572,6 @@ pub fn build_compound_assign_expr(
             expr: Box::new(compound_assigned_value_expr(Expr::BareWord(name), op, rhs)),
             is_bind: false,
         },
-        // `f() op= rhs` where `f` is an rw routine (`is rw`, or an explicit
-        // `return-rw` tail): the call result is a container, so the compound
-        // assignment writes through it. Without this arm the LHS fell through to
-        // the `other` arm below and compiled to an unconditional
-        // `__mutsu_assignment_ro`, so `f() += 1` died with "Cannot modify an
-        // immutable value" even though the plain `f() = v` form worked.
-        // `__mutsu_assign_named_sub_lvalue` resolves the routine at runtime and
-        // raises "sub is not rw" when it is not rw-capable.
-        Expr::Call {
-            ref name, ref args, ..
-        } if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) => {
-            let read_back = Expr::Call {
-                name: *name,
-                args: args.clone(),
-                listop: false,
-            };
-            let assign_through = |value: Expr| {
-                crate::rakuast::named_sub_lvalue_assign_expr(name.resolve(), args.clone(), value)
-            };
-            // A short-circuit `op=` must not assign at all when it short-circuits
-            // (`$a //= $b` is `$a // ($a = $b)`), so keep the assignment inside
-            // the RHS of the operator rather than always writing the combined
-            // value back. Otherwise `sub f() { 1 }; f() //= 5` — which raku lets
-            // live, because the defined LHS short-circuits before any write —
-            // would die with "sub is not rw".
-            if op.is_short_circuit() {
-                Expr::Binary {
-                    left: Box::new(read_back),
-                    op: op.token_kind(),
-                    right: Box::new(assign_through(rhs)),
-                    form: Default::default(),
-                }
-            } else {
-                assign_through(compound_assigned_value_expr(read_back, op, rhs))
-            }
-        }
-        // `$c() op= rhs`, `(&e)() op= rhs`: a call through an expression
-        // writes through the container its routine returns (#20494).
-        Expr::CallOn { target, args } => {
-            super::callon::compound_callon_assign_expr(*target, args, op, rhs)
-        }
         Expr::BracketArray(items, tc) => Expr::Binary {
             left: Box::new(Expr::BracketArray(items, tc)),
             op: op.token_kind(),
@@ -764,6 +775,28 @@ pub fn build_compound_assign_expr(
                 store(compound_assigned_value_expr(current, op, rhs))
             }
         }
+        // `$::($name) += 1`: read, combined and stored by name.
+        Expr::SymbolicDeref { sigil, expr } if sigil != "&" => {
+            let current = Expr::SymbolicDeref {
+                sigil: sigil.clone(),
+                expr: expr.clone(),
+            };
+            let store = |value: Expr| Expr::SymbolicDerefAssign {
+                sigil,
+                expr,
+                value: Box::new(value),
+            };
+            if op.is_short_circuit() {
+                Expr::Binary {
+                    left: Box::new(current),
+                    op: op.token_kind(),
+                    right: Box::new(store(rhs)),
+                    form: Default::default(),
+                }
+            } else {
+                store(compound_assigned_value_expr(current, op, rhs))
+            }
+        }
         other => {
             // For short-circuit operators (or=, and=, ||=, &&=, //=, orelse=,
             // andthen=), preserve short-circuit semantics so that when the LHS
@@ -908,73 +941,69 @@ pub fn build_custom_compound_assign_expr(
     op_name: String,
     rhs: Expr,
 ) -> Result<Expr, PError> {
-    let lhs = match lhs {
-        Expr::Grouped(inner) => *inner,
-        other => other,
+    assign_combined(lhs, &|current| {
+        let left = match current {
+            list @ Expr::ArrayLiteral(_) => list,
+            current => super::op::autoviv_routine_compound_lhs(current, &op_name),
+        };
+        Expr::InfixFunc {
+            left: Box::new(left),
+            name: op_name.clone(),
+            right: vec![rhs.clone()],
+            modifier: None,
+        }
+    })
+}
+
+/// `lhs = combine(lhs)`, in each arm of a conditional (`($c ?? $a !! $b) [+]= 4`).
+// Cost: O(n), n = size of the target, plus `combine` for each arm.
+fn assign_combined(mut lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    let mut pending = vec![&mut lhs];
+    while let Some(target) = pending.pop() {
+        while let Expr::Grouped(inner) = target {
+            *target = std::mem::replace(inner.as_mut(), Expr::Whatever);
+        }
+        if let Expr::Ternary {
+            then_expr,
+            else_expr,
+            ..
+        } = target
+        {
+            pending.extend([then_expr.as_mut(), else_expr.as_mut()]);
+            continue;
+        }
+        let place = std::mem::replace(target, Expr::Whatever);
+        *target = assign_combined_place(place, combine)?;
+    }
+    Ok(lhs)
+}
+
+/// `lhs = combine(lhs)`: the current value of the target, combined, and stored
+/// back through the target's own form of assignment.
+// Cost: O(n), n = size of the target, plus `combine`.
+fn assign_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Expr, PError> {
+    let assign = |name: String, target: Expr| Expr::AssignExpr {
+        name,
+        expr: Box::new(combine(target)),
+        is_bind: false,
     };
     Ok(match lhs {
-        Expr::Var(name) => Expr::AssignExpr {
-            name: name.clone(),
-            expr: Box::new(Expr::InfixFunc {
-                left: Box::new(super::op::autoviv_routine_compound_lhs(
-                    Expr::Var(name),
-                    &op_name,
-                )),
-                name: op_name,
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
-        Expr::ArrayVar(name) => Expr::AssignExpr {
-            name: format!("@{}", name),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::ArrayVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
-        Expr::HashVar(name) => Expr::AssignExpr {
-            name: format!("%{}", name),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::HashVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
-        },
+        Expr::Var(name) => assign(name.clone(), Expr::Var(name)),
+        Expr::ArrayVar(name) => assign(format!("@{name}"), Expr::ArrayVar(name)),
+        Expr::HashVar(name) => assign(format!("%{name}"), Expr::HashVar(name)),
         // `(&f o= &g)` (#22962).
-        Expr::CodeVar(name) => Expr::AssignExpr {
-            name: format!("&{name}"),
-            expr: Box::new(Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::CodeVar(name)),
-                right: vec![rhs],
-                modifier: None,
-            }),
-            is_bind: false,
+        Expr::CodeVar(name) => assign(format!("&{name}"), Expr::CodeVar(name)),
+        Expr::SymbolicDeref { sigil, expr } => Expr::SymbolicDerefAssign {
+            sigil: sigil.clone(),
+            expr: expr.clone(),
+            value: Box::new(combine(Expr::SymbolicDeref { sigil, expr })),
         },
         Expr::Index {
             target,
             index,
             is_positional,
             ..
-        } => {
-            return Ok(compound_index_assign_expr(
-                *target,
-                *index,
-                is_positional,
-                |lhs_expr| Expr::InfixFunc {
-                    left: Box::new(super::op::autoviv_routine_compound_lhs(lhs_expr, &op_name)),
-                    name: op_name,
-                    right: vec![rhs],
-                    modifier: None,
-                },
-            ));
-        }
+        } => compound_index_assign_expr(*target, *index, is_positional, combine),
         // `$tmp.weekday mod= 7`: an rw accessor read, combined, and written
         // back, as `build_compound_assign_expr` does for the operators that have
         // a `CompoundAssignOp`.
@@ -986,39 +1015,43 @@ pub fn build_custom_compound_assign_expr(
             ..
         } if name != crate::sym!("AT-POS") => {
             let target_var_name = crate::parser::method_lvalue_target_name(&target);
-            let current_value = Expr::MethodCall {
+            let value = combine(Expr::MethodCall {
                 target: target.clone(),
                 name,
                 args: args.clone(),
                 modifier: None,
                 quoted: false,
                 sugar: false,
-            };
-            let assigned_value = Expr::InfixFunc {
-                left: Box::new(super::op::autoviv_routine_compound_lhs(
-                    current_value,
-                    &op_name,
-                )),
-                name: op_name,
-                right: vec![rhs],
-                modifier: None,
-            };
+            });
             method_lvalue_roundtrip_assign_expr(
                 *target,
                 target_var_name,
                 name.resolve(),
                 args,
-                assigned_value,
+                value,
             )
+        }
+        Expr::DynamicMethodCall {
+            target,
+            name_expr,
+            args,
+            modifier,
+            quoted,
+        } => compound_dynamic_method_assign((*target, *name_expr), args, modifier, quoted, combine),
+        // `f() [+]= 4`: written through the container an rw routine returns.
+        Expr::Call { name, args, .. }
+            if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) =>
+        {
+            let value = combine(Expr::Call {
+                name,
+                args: args.clone(),
+                listop: false,
+            });
+            crate::rakuast::named_sub_lvalue_assign_expr(name.resolve(), args, value)
         }
         // `($a, $b) mod= 1` assigns the one result to the list: `$a` takes it.
         Expr::ArrayLiteral(items) => {
-            let value = Expr::InfixFunc {
-                name: op_name,
-                left: Box::new(Expr::ArrayLiteral(items.clone())),
-                right: vec![rhs],
-                modifier: None,
-            };
+            let value = combine(Expr::ArrayLiteral(items.clone()));
             crate::rakuast::callable_lvalue_assign_expr(
                 Expr::ArrayLiteral(items),
                 Vec::new(),
@@ -1107,6 +1140,15 @@ pub fn build_meta_assign_expr(
             left: Box::new(lhs),
             right: Box::new(rhs),
         },
+        // `$a.x [R-]= 4`, `$::($n) [foo]= 4`: the target combined with the source.
+        lhs if op != "=" => {
+            return assign_combined(lhs, &|current| Expr::MetaOp {
+                meta: meta.clone(),
+                op: op.clone(),
+                left: Box::new(current),
+                right: Box::new(rhs.clone()),
+            });
+        }
         _ => return Err(PError::expected("assignment expression")),
     })
 }

@@ -1,6 +1,11 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
+use crate::opcode::FailedSource;
+
+/// How close to `i64::MAX` an endless count may start and still use the machine
+/// counter: no loop runs this many iterations.
+const NEAR_INT_MAX: i64 = 1 << 40;
 
 impl Interpreter {
     // Cost: O(1) per iteration on a Range, lazy source or plain Array; O(e) at
@@ -173,6 +178,11 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        if spec.failed_source != FailedSource::IsItem
+            && let Some(err) = self.failed_loop_source(&iterable, spec.failed_source)
+        {
+            return Err(err);
+        }
         // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle: `$s.item`, a
         // routine handing back its `$s`, an element) is one item, as an
         // itemized `List` is (ADR-21448 D4).
@@ -251,6 +261,10 @@ impl Interpreter {
                 }
                 _ => None,
             };
+            // An endless count that starts next to `i64::MAX` leaves it soon: the
+            // lazy path below goes on with big integers.
+            let int_range = int_range
+                .filter(|&(start, end, _)| end != i64::MAX || start < i64::MAX - NEAR_INT_MAX);
             if let Some((start, end_val, inclusive)) = int_range {
                 let body_start = *ip + 1;
                 let loop_end = spec.body_end as usize;
@@ -702,7 +716,10 @@ impl Interpreter {
             return false;
         };
         let cn = class_name.as_str().to_string();
-        if attributes.contains_key(crate::symbol::wk::array_storage()) || cn == "IO::Path::Parts" {
+        if attributes.contains_key(crate::symbol::wk::array_storage())
+            || attributes.contains_key(crate::symbol::wk::baggy_data())
+            || cn == "IO::Path::Parts"
+        {
             return true;
         }
         if self.class_does_role(&cn, "Iterable")
@@ -765,6 +782,11 @@ impl Interpreter {
             {
                 return self.array_from_iterable_instance(raw).map(Some);
             }
+        }
+        if let Some(pairs) = self.quanthash_payload_pairs(raw) {
+            return Ok(Some(crate::runtime::coerce_to_array(Value::real_array(
+                pairs,
+            ))));
         }
         if let Some(items) = self.try_iterable_instance_items(raw)? {
             return Ok(Some(crate::runtime::coerce_to_array(Value::real_array(
@@ -905,6 +927,9 @@ impl Interpreter {
         if let Some(items) = self.iterable_payload_items(iterable)? {
             return Ok(Some(items));
         }
+        if let Some(pairs) = self.quanthash_payload_pairs(iterable) {
+            return Ok(Some(pairs));
+        }
         let cn = class_name.as_str().to_string();
         if !self.has_user_method(&cn, "iterator") {
             // The inherited `Any.iterator` is `self.list.iterator`, so a class
@@ -919,6 +944,17 @@ impl Interpreter {
             return Ok(None);
         }
         self.drive_user_iterator_items(iterable).map(Some)
+    }
+
+    /// The weights of an instance of a `Set`, `Bag` or `Mix` subclass as pairs,
+    /// which `for` and an array assignment read, unless the class has its own
+    /// `iterator` (#23644).
+    // Cost: O(n), n = the elements; O(1) for any other value.
+    fn quanthash_payload_pairs(&mut self, iterable: &Value) -> Option<Vec<Value>> {
+        let weights = crate::builtins::native_base::quanthash_payload(iterable)?;
+        let own_iterator = matches!(iterable.view(), ValueView::Instance { class_name, .. }
+            if self.has_user_method(&class_name.resolve(), "iterator"));
+        (!own_iterator).then(|| crate::runtime::utils::value_to_list(&weights))
     }
 
     /// The elements of an instance of a `Seq` or `Range` subclass: the value

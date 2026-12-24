@@ -682,6 +682,7 @@ impl Interpreter {
         // The subscript is a value: a `Proxy` key (`%h{$p} = v`) addresses
         // the element its FETCH answers, as the read side already does.
         self.fetch_proxy_on_top()?;
+        self.seq_subscript_on_top()?;
         // A user `postcircumfix` candidate decides which element is addressed.
         self.remap_index_through_user_postcircumfix(code, name_idx, is_positional, target_slot)?;
         // A `Failure` key is coerced with `.Str` by `postcircumfix:<{ }>`,
@@ -1226,10 +1227,16 @@ impl Interpreter {
                 // A `:=`-bound Seq sits in its binding's holder (ADR-0097 §19).
                 .map(|t| {
                     if t.is_bound_decont_holder() {
-                        t.deref_container()
-                    } else {
-                        t
+                        return t.deref_container();
                     }
+                    // So does the sequence of a variable a closure captured.
+                    if matches!(t.view(), ValueView::ContainerRef(_)) {
+                        let held = t.deref_container();
+                        if matches!(held.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
+                            return held;
+                        }
+                    }
+                    t
                 })
         {
             if matches!(target.view(), ValueView::Seq(body)

@@ -73,6 +73,7 @@ pub mod pod_blocks;
 pub mod pod_entities;
 pub mod pod_nested;
 pub mod pod_table;
+pub mod pod_unit;
 pub mod pointy_bind;
 pub mod post_declared;
 mod quote_nesting;
@@ -120,7 +121,7 @@ pub fn declarator_docs_of(node: &RakuAstNode) -> Option<(Option<String>, Option<
     declarator_docs::docs_of(node)
 }
 mod also_origins;
-mod also_rw;
+mod also_statements;
 mod anon_body_origins;
 pub mod arg_invocant;
 pub mod arg_list_queries;
@@ -144,7 +145,7 @@ mod reduce_term;
 mod spelled_nodes;
 mod topic_postfix;
 mod topic_subscript_origins;
-pub use doc_str::legacy_row_text;
+pub use doc_str::{legacy_row_text, text as doc_node_text};
 mod dynamic_method;
 mod enum_implicit_traits;
 mod enum_term;
@@ -167,7 +168,7 @@ mod infix_func;
 mod mixin_value;
 mod sink_propagation;
 mod type_capture_ctor;
-pub use infix_func::add_colonpair;
+pub use infix_func::{add_colonpair, is_reducible_flip_flop};
 mod angle_subscript;
 mod assign_ro;
 mod bracketed_infix;
@@ -2099,7 +2100,9 @@ pub fn str_dot_ast_checked(
 ) -> Result<Item, ParseFailure> {
     // A unit numbered like an `EVAL`'s (`.fileline` is `EVAL_0:1`).
     let unit_name = crate::unit_source_file::next_eval_unit_name();
-    parse_unit_ast(names, source, unit_check, Some(&unit_name))
+    crate::parser::with_inherited_language_version(|| {
+        parse_unit_ast(names, source, unit_check, Some(&unit_name))
+    })
 }
 
 /// [`str_dot_ast_checked`] for a unit named `file` (`None`: the unit being
@@ -4633,13 +4636,15 @@ fn field_to_value(fv: &RakuAstFieldValue) -> Item {
 pub use assign_ro::{assignment_ro_expr, literal_assign_ro_expr};
 pub use assign_target::{assign_to_target_expr, unwrap_grouped_lvalue};
 pub use assign_writeback::{
-    callable_lvalue_assign_expr, method_lvalue_assign_expr, method_lvalue_call,
-    method_lvalue_call_parts, method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
+    callable_lvalue_assign_expr, dynamic_method_lvalue_assign_expr, method_lvalue_assign_expr,
+    method_lvalue_assigned_value, method_lvalue_call, method_lvalue_call_parts,
+    method_lvalue_roundtrip_assign_expr, named_sub_lvalue_assign_expr,
     subscript_adverb_lvalue_assign_expr,
 };
 pub use hash_literal::object_hash_expr;
 pub use hyper_prefix::hyper_prefix_expr;
-pub use word_list::{word_list_expr, words_atom_expr};
+pub use quoted_string::empty_val_quote;
+pub use word_list::{quoted_word_val, word_list_expr, words_atom_expr};
 
 /// Whether a setting term name is `Term::Named` in rakudo (`now`, `time`).
 // Cost: O(1).

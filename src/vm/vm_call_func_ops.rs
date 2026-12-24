@@ -2136,6 +2136,7 @@ impl Interpreter {
             bare: bare_args,
             bare_slurpy,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
+            written_call: true,
         };
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         let rw_callable = self.in_lvalue_assignment
@@ -2166,6 +2167,9 @@ impl Interpreter {
         binding: CodeVarBinding,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('!') {
+            self.refuse_type_object_attribute(code.const_sym(name_idx))?;
+        }
         // A block's `multi` called through the closure's binding while its
         // family is the live by-name one: the `CallFunc` path, with its
         // call-site caches, dispatches exactly that candidate set.
@@ -2413,6 +2417,7 @@ impl Interpreter {
                 bare: bare_args,
                 bare_slurpy,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
+                written_call: true,
             };
             self.dispatch
                 .set_pending_call_arg_sources_shared(arg_sources);
@@ -3275,6 +3280,9 @@ impl Interpreter {
                     native_result
                 } else if !self.is_interpreter_handled_function(name)
                 && !self.has_multi_candidates_cached_sym(name_sym)
+                // A proto whose `where` refused the arguments above (`M::v(1)`)
+                // is not passed by here.
+                && !self.proto_constrains_its_values(name, name_sym)
                 && let Some(def) = loan_env!(self, resolve_function_with_types(name, &args)).ok().flatten()
                 // Only OTF-compile simple functions: no default params, no
                 // code params (&foo), no where constraints, no closures.
@@ -3619,6 +3627,19 @@ impl Interpreter {
             return None;
         }
         Some(def)
+    }
+
+    /// Whether `name` has a proto that constrains the values it takes.
+    // Cost: O(1) expected without a proto; else O(p), p = its parameters.
+    fn proto_constrains_its_values(&mut self, name: &str, name_sym: Symbol) -> bool {
+        self.has_proto_cached_sym(name, name_sym)
+            && self
+                .resolve_proto_function_memoized(name)
+                .is_some_and(|proto| {
+                    crate::runtime::dispatch_proto_rewrite::proto_constrains_a_value(
+                        &proto.param_defs,
+                    )
+                })
     }
 
     /// Run a *non-trivial-body* proto (`proto foo($x) { say "x"; {*} }`) as

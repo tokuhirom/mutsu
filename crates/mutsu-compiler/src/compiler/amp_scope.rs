@@ -152,7 +152,7 @@ impl Compiler {
     /// enclosing scopes: a free variable under a term key (`\c`, a
     /// sigilless binding, ADR-12441) makes the recompiled bare `c` that
     /// binding, as it was in `origin`, instead of a bareword lookup.
-    // Cost: O(f), f = `origin`'s free variables.
+    // Cost: O(f + a), f = `origin`'s free variables, a = its `&name` reads.
     pub fn seed_enclosing_terms_from(&mut self, origin: &crate::opcode::CompiledCode) {
         for sym in &origin.free_var_syms {
             sym.with_str(|key| {
@@ -163,6 +163,14 @@ impl Compiler {
         }
         self.enclosing_imported_terms
             .extend(origin.type_term_names.iter().cloned());
+        // A `&name` of an enclosing scope hides an imported routine of that
+        // name here as it did in `origin` (#23665).
+        self.prebound_amp_params.extend(
+            origin
+                .bound_amp_reads
+                .iter()
+                .map(|name| format!("&{}", name.as_str())),
+        );
     }
 
     /// Record which of the enclosing terms this closure reads name a type (an

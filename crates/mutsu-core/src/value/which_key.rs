@@ -5,6 +5,15 @@
 use crate::value::type_name::value_type_name;
 use crate::value::{Value, ValueView};
 
+/// The identity of a `Blob`, an immutable value: the SHA-1 of its storage read
+/// as Latin-1 text, as in Rakudo. `None` for an instance without storage.
+// Cost: O(n), n = bytes of the blob.
+pub fn blob_digest(attributes: &crate::value::InstanceAttrs) -> Option<String> {
+    let bytes = crate::value::value_buf::buf_raw_bytes(attributes)?;
+    let text: String = bytes.iter().map(|&b| char::from(b)).collect();
+    Some(crate::value::sha1::sha1_hex_uppercase(text.as_bytes()))
+}
+
 /// Compute the `.WHICH` string for a value, used as the internal key
 /// in object hashes (`my %h{Any}`).
 pub fn value_which_key(value: &Value) -> String {
@@ -74,13 +83,10 @@ pub fn value_which_key(value: &Value) -> String {
                     )
                 }
                 "DateTime" => {
-                    let (year, month, day, hour, minute, second, timezone) =
-                        crate::value::temporal_core::datetime_attrs(&attributes.as_map());
+                    let parts = crate::value::temporal_core::datetime_attrs(&attributes.as_map());
                     format!(
                         "DateTime|{}",
-                        crate::value::temporal_core::format_datetime(
-                            year, month, day, hour, minute, second, timezone,
-                        )
+                        crate::value::temporal_core::format_datetime(&parts)
                     )
                 }
                 // An ObjAt is keyed by the identity it carries -- the same
@@ -91,6 +97,11 @@ pub fn value_which_key(value: &Value) -> String {
                     cn,
                     attributes.as_map().objat_which().unwrap_or_default()
                 ),
+                cn if crate::value::buf_class_names::is_blob_like_class(cn)
+                    && let Some(digest) = blob_digest(&attributes) =>
+                {
+                    format!("{}|{digest}", crate::value::user_facing_type_name(cn))
+                }
                 // A user subclass of Version keeps its built Version in
                 // `__mutsu_version_value`; like Version itself (`Version|1.0`)
                 // its identity is the class plus the canonical string.
@@ -160,7 +171,11 @@ pub fn value_which_key(value: &Value) -> String {
         ValueView::Pair(k, v) => format!("Pair|Str|{}|{}", k, value_which_key(v)),
         ValueView::ValuePair(k, v) => format!("Pair|{}|{}", value_which_key(k), value_which_key(v)),
         ValueView::Enum { enum_type, key, .. } => {
-            format!("{}|{}", enum_type.resolve(), key.resolve())
+            format!(
+                "{}|{}",
+                crate::value::enum_which_name(enum_type),
+                key.resolve()
+            )
         }
         // A `but`-mixed value (e.g. `"quux" but $role`) keeps the identity of
         // its base value but is a DISTINCT object per mixed-in role set — raku's
@@ -173,9 +188,9 @@ pub fn value_which_key(value: &Value) -> String {
         // `IntStr|Int|1|Str|1`: `IntStr.new(1, "one")` and `IntStr.new(1, "1")`
         // are distinct identities, which the role-name fold alone would collapse.
         ValueView::Mixin(inner, mixins) => {
-            if let Some(allo_name) = crate::value::types::allomorph_type_name(inner, mixins) {
-                let str_part = mixins
-                    .get("Str")
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() {
+                let allo_name = crate::value::types::what_type_name(value);
+                let str_part = crate::value::types::allomorph_text(mixins)
                     .map(|v| v.to_string_value())
                     .unwrap_or_default();
                 return format!("{}|{}|Str|{}", allo_name, value_which_key(inner), str_part);

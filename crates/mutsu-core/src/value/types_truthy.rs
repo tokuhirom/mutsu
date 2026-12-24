@@ -1,6 +1,50 @@
 use super::*;
 
 impl Value {
+    /// Whether a Range yields anything: its first element, past an excluded
+    /// start, is not beyond the end.
+    // Cost: O(1) for numbers; O(n) for strings, n = their length.
+    fn range_has_element(&self) -> bool {
+        let (start, end, excl_start, excl_end) = match self.view() {
+            ValueView::Range(a, b) => (Value::int(a), Value::int(b), false, false),
+            ValueView::RangeExcl(a, b) => (Value::int(a), Value::int(b), false, true),
+            ValueView::RangeExclStart(a, b) => (Value::int(a), Value::int(b), true, false),
+            ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b), true, true),
+            ValueView::GenericRange {
+                start,
+                end,
+                excl_start,
+                excl_end,
+            } => ((**start).clone(), (**end).clone(), excl_start, excl_end),
+            _ => return true,
+        };
+        let is_nan = |v: &Value| v.as_num().is_some_and(f64::is_nan);
+        if is_nan(&start) || is_nan(&end) {
+            return false;
+        }
+        // An open end has no bound.
+        if matches!(end.view(), ValueView::Whatever) {
+            return true;
+        }
+        let order = super::compare::compare_values(&start, &end);
+        if order >= 0 {
+            return order == 0 && !excl_start && !excl_end;
+        }
+        if !excl_start {
+            return true;
+        }
+        let first = match super::rat_parts::to_big_rat_parts(&start) {
+            Some((n, d)) => crate::value::make_big_rat(n + &d, d),
+            None => match start.view() {
+                ValueView::Num(n) => Value::num(n + 1.0),
+                ValueView::Str(s) => Value::str(super::str_increment::string_succ(&s)),
+                _ => return true,
+            },
+        };
+        let order = super::compare::compare_values(&first, &end);
+        order < 0 || (order == 0 && !excl_end)
+    }
+
     /// Check if this Failure instance is handled.
     /// Returns true if handled, false otherwise.
     /// Panics if called on a non-Failure.
@@ -138,11 +182,15 @@ impl Value {
             ValueView::BigInt(n) => !n.is_zero(),
             ValueView::Num(f) => f != 0.0 || f.is_nan(),
             ValueView::Str(s) => !s.is_empty(),
-            ValueView::Range(_, _) => true,
-            ValueView::RangeExcl(_, _) => true,
-            ValueView::RangeExclStart(_, _) => true,
-            ValueView::RangeExclBoth(_, _) => true,
-            ValueView::GenericRange { .. } => true,
+            // Up to 6.d every Range is true; from 6.e on, one with an element.
+            ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. } => {
+                !mutsu_syntax::parser::current_language_version_starts_with("6.e")
+                    || self.range_has_element()
+            }
             // Emptiness reads the container's live range, which another
             // thread's `push`/`shift` rewrites under the container's stripe;
             // take it too (a leaf read), or the range can be seen torn

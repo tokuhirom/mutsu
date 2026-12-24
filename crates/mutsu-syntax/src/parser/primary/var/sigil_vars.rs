@@ -213,16 +213,7 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: @::("name")
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
-        let (after_expr, _) = ws(after_expr)?;
-        let (rest, _) = parse_char(after_expr, ')')?;
-        return Ok((
-            rest,
-            Expr::SymbolicDeref {
-                sigil: "@".to_string(),
-                expr: Box::new(expr),
-            },
-        ));
+        return super::scalar::symbolic_variable(after_colons, "@");
     }
     // Leading-`::` qualified array: `@::Pkg::bar` (static) / `@::Pkg::('bar')`
     // (symbolic). The leading `::` is optional in Raku, so `@::Pkg::bar` names
@@ -434,16 +425,7 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
     }
     // Symbolic variable dereference: %::("name")
     if let Some(after_colons) = input.strip_prefix("::(") {
-        let (after_expr, expr) = crate::parser::expr::expression(ws(after_colons)?.0)?;
-        let (after_expr, _) = ws(after_expr)?;
-        let (rest, _) = parse_char(after_expr, ')')?;
-        return Ok((
-            rest,
-            Expr::SymbolicDeref {
-                sigil: "%".to_string(),
-                expr: Box::new(expr),
-            },
-        ));
+        return super::scalar::symbolic_variable(after_colons, "%");
     }
     // Leading-`::` qualified hash: `%::Pkg::h` (static) / `%::Pkg::('h')`.
     if input.starts_with("::")
@@ -1106,7 +1088,8 @@ fn parse_operator_code_ref_suffix<'a>(
                 '>' => {
                     depth -= 1;
                     if depth == 0 {
-                        let symbol = &after_open[..i];
+                        let symbol =
+                            crate::parser::stmt::sub::unescape_operator_symbol(&after_open[..i]);
                         let after_close = &after_open[i + 1..];
                         return Some((
                             after_close,

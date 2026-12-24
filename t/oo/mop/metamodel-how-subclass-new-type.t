@@ -59,10 +59,10 @@ is TailRoleHOW.new_type(name => 'MopHowTail').^name, 'MopHowTail',
 is Metamodel::ParametricRoleHOW.new_type(name => 'MopHowNative').^name, 'MopHowNative',
     'the builtin role metaclass still mints types';
 is Metamodel::ParametricRoleHOW.new_type(name => 'MopHowNativeHow').HOW.^name,
-    'Perl6::Metamodel::ParametricRoleHOW',
+    'Metamodel::ParametricRoleHOW',
     'and such a type reports the builtin metaclass';
 is Metamodel::ClassHOW.new_type(name => 'MopHowNativeClass').HOW.^name,
-    'Perl6::Metamodel::ClassHOW',
+    'Metamodel::ClassHOW',
     'the class metaclass likewise';
 
 # A HOW subclass is an ordinary class otherwise.

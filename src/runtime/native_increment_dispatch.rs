@@ -192,10 +192,10 @@ impl Interpreter {
         // loses to the core `Int:D` for an `Int` argument. The core candidate
         // is a plain nominal type, so it carries one typed positional and no
         // refinement of any kind.
-        let (literal, typed, constrained, subsig, _traits) =
+        let (typed, constrained, subsig, _traits) =
             self.candidate_specificity_rank_for_args(def, args);
-        let user_key = (typed, literal, constrained, subsig);
-        let core_key = (1usize, 0usize, 0usize, 0usize);
+        let user_key = (typed, constrained, subsig);
+        let core_key = (1usize, 0usize, 0usize);
         if user_key != core_key {
             return core_key > user_key;
         }

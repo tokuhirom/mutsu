@@ -98,6 +98,7 @@ impl HostObject for Value {
             ValueView::Enum { key, value, .. } => match value {
                 crate::value::EnumValue::Str(s) => Some(s.clone()),
                 crate::value::EnumValue::Int(_) => Some(key.to_string()),
+                value if value.marker_role() == Some("NumericEnumeration") => Some(key.to_string()),
                 crate::value::EnumValue::Generic(_) => None,
             },
             _ => None,
@@ -155,10 +156,15 @@ pub fn install_codec() {
     super::literal_value::install_literal_host();
 }
 
-/// A Scalar container as `cell` describes it.
+/// A Scalar container as `cell` describes it. One of a native type starts at
+/// that type's zero, which is what a `BEGIN` reads (#23445).
 // Cost: O(t), t = length of the constraint's name.
 pub fn make_scalar_cell(cell: &ScalarCell<'_>) -> Value {
-    let container = crate::gc::Gc::new(crate::value::ContainerCell::new(cell.value.to_value()));
+    let start = cell
+        .constraint
+        .and_then(crate::native_values::native_zero_value)
+        .unwrap_or_else(|| cell.value.to_value());
+    let container = crate::gc::Gc::new(crate::value::ContainerCell::new(start));
     if let Some(ty) = cell.constraint {
         crate::value::register_container_constraint_named(&container, ty, cell.shown_name);
     }

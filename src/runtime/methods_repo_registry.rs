@@ -93,8 +93,8 @@ impl Interpreter {
 
     /// `CompUnit::RepositoryRegistry.repository-for-spec($spec)`: an `inst#`
     /// or `file#` spec names an installation or a `FileSystem` repository, a
-    /// `CLASS#PATH` one a repository of a class the program defines. `Nil`
-    /// otherwise.
+    /// `CLASS#PATH` one a repository of a class the program defines, and a bare
+    /// path a `FileSystem` one. `Nil` otherwise.
     // Cost: as the repository's constructor.
     pub(crate) fn repo_registry_for_spec(&mut self, spec: &str) -> Result<Value, RuntimeError> {
         if let Some(prefix) = spec.strip_prefix("inst#") {
@@ -111,6 +111,10 @@ impl Interpreter {
                 .map(|(key, value)| Value::pair(key, Value::str(value)))
                 .collect();
             return self.new_repository(&spec.class, &spec.path, options);
+        }
+        // A spec that names no kind of repository is a directory.
+        if !spec.contains('#') {
+            return self.new_repository("CompUnit::Repository::FileSystem", spec, Vec::new());
         }
         Ok(Value::NIL)
     }

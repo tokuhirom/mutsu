@@ -153,7 +153,9 @@ pub fn with_then_branch(
                 target_is_sigilless: false,
             });
         } else if let Some(ref pdef) = param_def {
-            if let Some(ref sub_params) = pdef.sub_signature {
+            if super::for_capture::is_capture(pdef) {
+                with_body.extend(super::for_capture::capture_binds(pdef, tmp_var.clone()));
+            } else if let Some(ref sub_params) = pdef.sub_signature {
                 // A destructuring parameter unpacks the condition value into the
                 // sub-signature's lexicals. The unpack is the shared lowering
                 // `for` and `given` use; the copy that used to live here called a
@@ -263,7 +265,8 @@ pub fn with_then_branch(
 /// Whether `cond` is a short-circuit choice (`//`, `||`, `&&`, their word
 /// forms, `?? !!`) whose operands are all scalar variables or literals and
 /// which can return a variable, so evaluating it a second time reads the same
-/// operand and has no effect.
+/// operand and has no effect. A symbolic name (`$::($n)`) chooses a variable
+/// too.
 // Cost: O(d), d = the condition's grouping depth.
 fn is_pure_choice(mut cond: &Expr) -> bool {
     use crate::token_kind::TokenKind;
@@ -293,12 +296,27 @@ fn is_pure_choice(mut cond: &Expr) -> bool {
             vec![cond.as_ref(), then_expr.as_ref(), else_expr.as_ref()],
             [then_expr.as_ref(), else_expr.as_ref()],
         ),
-        _ => return false,
+        cond => return is_repeatable_place(cond),
     };
-    results.iter().any(|e| pure_choice_var(e))
+    let place = |e: &Expr| pure_choice_var(e) || is_repeatable_place(e);
+    results.iter().any(|e| place(e))
         && operands
             .into_iter()
-            .all(|e| pure_choice_var(e) || matches!(peel_grouping(e), Expr::Literal(_)))
+            .all(|e| place(e) || matches!(peel_grouping(e), Expr::Literal(_)))
+}
+
+/// Whether `e` is a symbolic name (`$::($n)`), or an element of an `@` or `%`
+/// variable (`@a[0]`, `%h{$k}`), spelled with plain variables and literals.
+// Cost: O(d + |name|), d = the grouping depth.
+fn is_repeatable_place(e: &Expr) -> bool {
+    let plain = |e: &Expr| pure_choice_var(e) || matches!(peel_grouping(e), Expr::Literal(_));
+    match peel_grouping(e) {
+        Expr::SymbolicDeref { sigil, expr } => sigil == "$" && plain(expr),
+        Expr::Index { target, index, .. } => {
+            matches!(target.as_ref(), Expr::ArrayVar(_) | Expr::HashVar(_)) && plain(index)
+        }
+        _ => false,
+    }
 }
 
 /// `e` without its grouping parentheses.

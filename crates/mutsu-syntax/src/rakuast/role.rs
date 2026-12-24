@@ -20,7 +20,9 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::ast::routine_trait::ParentKind;
 use crate::ast::{ParamDef, Stmt};
+use crate::parser::AlsoParent;
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 use crate::symbol::Symbol;
@@ -37,6 +39,46 @@ pub(super) struct RoleDecl<'a> {
     pub is_lexical: bool,
     pub custom_traits: &'a [(String, Option<crate::ast::Expr>)],
     pub marks: crate::ast::PackageMarks,
+    /// Written `unit role R;`: the body is the rest of the unit.
+    pub is_unit: bool,
+}
+
+/// The `RakuAST::Role` node of `stmt`, or `None` when it declares no role.
+// Cost: that of `view_node`.
+pub(super) fn view_declaration(
+    names: &NameScope,
+    stmt: &Stmt,
+) -> Result<Option<RakuAstNode>, ParseFailure> {
+    let Stmt::RoleDecl {
+        name,
+        type_params,
+        type_param_defs,
+        is_export,
+        export_tags,
+        body,
+        is_rw,
+        is_lexical,
+        custom_traits,
+        marks,
+        ..
+    } = stmt
+    else {
+        return Ok(None);
+    };
+    let role = RoleDecl {
+        name: *name,
+        type_params,
+        type_param_defs,
+        is_export: *is_export,
+        export_tags,
+        body,
+        is_rw: *is_rw,
+        is_lexical: *is_lexical,
+        custom_traits,
+        marks: marks.clone(),
+        is_unit: super::unit_span::unit_body(stmt).is_some(),
+    };
+    view_node(names, role).map(Some)
 }
 
 /// The `RakuAST::Role` node for a role declaration.
@@ -98,7 +140,14 @@ pub(super) fn view_node(
     // What follows the written clauses is `also is Parent;` / `also is rw;`
     // lifted out of the body: a parent without a header spelling renders as
     // a trailing `is` trait, which lowers back to the same clause.
-    for stmt in &composed[expected..] {
+    // The record names those a parse read; they are statements of the body.
+    let also = super::also_statements::recorded(names, role.body)?;
+    let unrecorded = if also.is_empty() {
+        &composed[expected..]
+    } else {
+        &[]
+    };
+    for stmt in unrecorded {
         let Stmt::DoesDecl {
             name,
             args,
@@ -119,13 +168,18 @@ pub(super) fn view_node(
             names, &parent,
         )?)));
     }
-    if role.is_rw && !super::view::has_is(written, "rw") {
+    if role.is_rw
+        && !super::view::has_is(written, "rw")
+        && !super::also_statements::says(role.body, "rw")
+    {
         traits.push(Item::rakuast(Box::new(super::routine_traits::trait_is(
             "rw", None,
         ))));
     }
     let scope = if role.marks.anon {
         Some("anon")
+    } else if role.is_unit {
+        Some("unit")
     } else {
         is_lexical.then_some("my")
     };
@@ -144,13 +198,17 @@ pub(super) fn view_node(
             crate::scope::PackageGuard::enter(names, Some(role.name.resolve().to_string()));
         blockoid(names, &body)?
     };
-    fields.push(node_field(
-        Some("body"),
-        super::role_implicit::add(RakuAstNode {
+    let role_body = with_leading_statements(
+        RakuAstNode {
             origin: Default::default(),
             class: RakuAstClass::RoleBody,
             fields: vec![node_field(Some("body"), role_block)],
-        }),
+        },
+        also,
+    );
+    fields.push(node_field(
+        Some("body"),
+        super::role_implicit::add(role_body),
     ));
     if !role.type_param_defs.is_empty() {
         let mut parameterization = signature(names, role.type_param_defs, false, None)?;
@@ -183,6 +241,17 @@ fn parent_clause(
     })
 }
 
+/// The leading clause the parser keeps `is hidden` of a role as.
+// Cost: O(1).
+fn hidden_marker() -> Stmt {
+    Stmt::DoesDecl {
+        name: Symbol::intern("__mutsu_role_hidden__"),
+        args: None,
+        from_is: false,
+        also: false,
+    }
+}
+
 /// `RakuAST::Role` -> `Stmt::RoleDecl`, with the header clauses back at the
 /// front of the body.
 // Cost: O(n), n = size of the node.
@@ -191,9 +260,6 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     let head = package_head(names, node, || {
         retained.unwrap_or_else(crate::parser::next_anon_role_name)
     })?;
-    if head.is_unit {
-        return Err(super::lower::unsupported(node));
-    }
     let mut custom_traits = Vec::new();
     let mut header = Vec::new();
     let mut flags = IsTraits::default();
@@ -222,12 +288,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
                     if let Ok(name) = named_child(t, "name")
                         && matches!(positional_leaf(name)?.view(), ItemView::Str(s) if s == "hidden")
                     {
-                        header.push(Stmt::DoesDecl {
-                            name: Symbol::intern("__mutsu_role_hidden__"),
-                            args: None,
-                            from_is: false,
-                            also: false,
-                        });
+                        header.push(hidden_marker());
                         continue;
                     }
                     if let Some(entry) = super::routine_traits::lower_custom(names, node, t)? {
@@ -266,17 +327,25 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     }
     let stripped = super::role_implicit::shown(role_body);
     let role_body = stripped.as_ref().unwrap_or(role_body);
-    let body = lower_package_body(lower_stmts(
+    let mut body = lower_package_body(lower_stmts(
         names,
         named_child_or_positional(named_child(role_body, "body")?)?,
     )?);
+    // `also is TRAIT;` leaves the body for the header, as the parser does it.
+    header.extend(crate::parser::role_parent_clauses(take_also_is(&mut body)));
+    let also = super::also_statements::take(&mut body);
+    flags.is_rw |= also.is_rw;
+    custom_traits.extend(also.custom_traits);
+    if also.is_hidden {
+        header.insert(0, hidden_marker());
+    }
     header.extend(body);
     let type_param_defs = match named_child(node, "parameterization") {
         Ok(sig) => lower_signature_parameters(names, sig, node)?,
         Err(_) => Vec::new(),
     };
     Ok(head.finish(Stmt::RoleDecl {
-        spans: Default::default(),
+        spans: head.is_unit.then(super::unit_span::unknown_block),
         name: Symbol::intern(&head.name),
         type_params: crate::parser::role_type_param_names(&type_param_defs),
         type_param_defs,
@@ -348,6 +417,14 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                 also: true,
             })
         }
+        ItemView::RakuAst(t) if t.class == RakuAstClass::TraitHides => {
+            let Stmt::DoesDecl { name, args, .. } =
+                parent_clause(names, node, named_child_or_positional(t)?, false)?
+            else {
+                return Err(super::lower::unsupported(node));
+            };
+            Ok(super::also_statements::lower_hides(&name.resolve(), args))
+        }
         // `also is Parent;`: only a class body folds it into its parents
         // (`lower_class` takes these markers out of the body again).
         ItemView::RakuAst(t) if t.class == RakuAstClass::TraitIs => {
@@ -363,8 +440,16 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                     (name, args)
                 }
                 Err(_) => match positional_leaf(named_child(t, "name")?)?.view() {
-                    ItemView::Str("rw") => return Ok(super::also_rw::lower()),
-                    ItemView::Str(s) if !matches!(s, "rw" | "hidden") => (Symbol::intern(s), None),
+                    ItemView::Str(s @ ("rw" | "hidden")) => {
+                        return Ok(super::also_statements::lower(s, None));
+                    }
+                    ItemView::Str(s) => {
+                        if let Ok(argument) = named_child(t, "argument") {
+                            let argument = super::also_statements::argument(names, t, argument)?;
+                            return Ok(super::also_statements::lower(s, Some(argument)));
+                        }
+                        (Symbol::intern(s), None)
+                    }
                     _ => return Err(unsupported_node(node)),
                 },
             };
@@ -380,23 +465,48 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
 }
 
 /// The class parents a lowered body spells as `also is Parent;`, taken out of
-/// `body` in source order, with the arguments of a parameterized one.
+/// `body` in source order, with the arguments of a parameterized one. A name
+/// the body of `owner` declares itself is that nested type, as the parser
+/// reads it, not an outer type of the same name.
+// Cost: O(n * t), n = number of statements in the body, t = its nested types.
+pub(super) fn take_also_is_parents(owner: &str, body: &mut Vec<Stmt>) -> Vec<AlsoParent> {
+    let nested_types = crate::parser::nested_type_names(body);
+    let mut parents = take_also_is(body);
+    for AlsoParent { name, .. } in &mut parents {
+        if nested_types.contains(name) {
+            *name = format!("{owner}::{name}");
+        }
+    }
+    parents
+}
+
+/// The `also is NAME;` and `also hides NAME;` statements of a lowered body,
+/// taken out of `body` in source order.
 // Cost: O(n), n = number of statements in the body.
-pub(super) fn take_also_is_parents(
-    body: &mut Vec<Stmt>,
-) -> Vec<(String, Option<Vec<crate::ast::Expr>>)> {
+pub(super) fn take_also_is(body: &mut Vec<Stmt>) -> Vec<AlsoParent> {
     let mut parents = Vec::new();
-    body.retain_mut(|stmt| match stmt {
-        Stmt::DoesDecl {
+    body.retain_mut(|stmt| {
+        if let Stmt::DoesDecl {
             name,
             args,
             from_is: true,
             also: true,
-        } => {
-            parents.push((name.resolve(), args.take()));
-            false
+        } = stmt
+        {
+            parents.push(AlsoParent {
+                kind: ParentKind::Is,
+                name: name.resolve(),
+                args: args.take(),
+            });
+            return false;
         }
-        _ => true,
+        match crate::parser::stmt_also_parent(stmt) {
+            Some(parent) if parent.kind == ParentKind::Hides => {
+                parents.push(parent);
+                false
+            }
+            _ => true,
+        }
     });
     parents
 }

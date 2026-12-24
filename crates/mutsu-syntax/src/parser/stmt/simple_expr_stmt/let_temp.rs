@@ -8,7 +8,7 @@ use crate::parser::stmt::modifier::parse_statement_modifier;
 use crate::parser::stmt::pub_shims::ident_pub;
 
 mod method_lvalue;
-use method_lvalue::method_lvalue_temporize;
+use method_lvalue::{method_lvalue_temporize, quoted_method_temporize};
 
 /// A `temp` / `let` the parser builds in its RakuAST shape: the prefix over its
 /// lvalue and the assignment that follows (`ParsedStmt::Temporize`), lowered
@@ -174,16 +174,33 @@ fn no_container_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
     )
 }
 
+/// The name of a temporized variable after its sigil and twigil, with its
+/// package: `temp $Foo::Bar::scalar`.
+// Cost: O(n), n = length of the name.
+fn temporized_name(input: &str) -> PResult<'_, String> {
+    let (mut rest, mut name) = ident(input)?;
+    while let Some(after_sep) = rest.strip_prefix("::")
+        && let Ok((after_segment, segment)) = ident_pub(after_sep)
+    {
+        name = format!("{name}::{segment}");
+        rest = after_segment;
+    }
+    Ok((rest, name))
+}
+
 /// Parse `let` statement: `let $var = expr`, `let $var`, `let @arr[idx] = expr`.
 pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("let", input).ok_or_else(|| PError::expected("let statement"))?;
     let (rest, _) = ws1(rest)?;
     // `let $obj.m = v`, `let Type.m = v`, a bare `let $obj.m;` (#18392).
-    if let Ok((expr_rest, expr)) = expression(rest)
-        && let Some(parsed) =
-            method_lvalue_temporize(&crate::parser::lowered_assignment(expr), expr_rest, false)
-    {
-        return parsed;
+    if let Ok((expr_rest, written)) = expression(rest) {
+        if let Some(parsed) = quoted_method_temporize(&written, expr_rest, false) {
+            return parsed;
+        }
+        let expr = crate::parser::lowered_assignment(written.clone());
+        if let Some(parsed) = method_lvalue_temporize(&written, &expr, expr_rest, false) {
+            return parsed;
+        }
     }
     // Parse sigil + var name
     let sigil = rest
@@ -207,7 +224,7 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         Some(t @ ('!' | '*' | '?')) => (&rest_after_sigil[1..], &rest_after_sigil[..t.len_utf8()]),
         _ => (rest_after_sigil, ""),
     };
-    let (rest, var_name) = ident(rest_after_sigil)?;
+    let (rest, var_name) = temporized_name(rest_after_sigil)?;
     // Env key: scalars strip $, arrays/hashes keep sigil; both keep the twigil.
     let full_name = if sigil == '$' {
         format!("{}{}", twigil, var_name)
@@ -321,9 +338,12 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
     if let Some(parsed) = temp_declaration_stmt(rest) {
         return parsed;
     }
-    if let Ok((expr_rest, expr)) = expression(rest) {
+    if let Ok((expr_rest, written)) = expression(rest) {
+        if let Some(parsed) = quoted_method_temporize(&written, expr_rest, true) {
+            return parsed;
+        }
         // The forms below read the assignment's executable shape.
-        let expr = crate::parser::lowered_assignment(expr);
+        let expr = crate::parser::lowered_assignment(written.clone());
         // temp on a *multi-level* indexed lvalue: `temp $s[1]<k>[1] = 23`.
         // `expression` parses the whole `lvalue = value` into a nested
         // `IndexAssign` (its `target` is itself an `Index`). The single-level
@@ -369,7 +389,7 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
                 temporize(true, Target::Element(expr), Assigned::No)?,
             );
         }
-        if let Some(parsed) = method_lvalue_temporize(&expr, expr_rest, true) {
+        if let Some(parsed) = method_lvalue_temporize(&written, &expr, expr_rest, true) {
             return parsed;
         }
     }
@@ -464,17 +484,7 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
     } else {
         (after_sigil, "")
     };
-    let (mut rest, mut var_name) = ident(after_twigil)?;
-    // Support package-qualified names: `temp $Foo::Bar::scalar`. Consume any
-    // additional `::ident` segments and append them to var_name.
-    while let Some(after_sep) = rest.strip_prefix("::") {
-        if let Ok((after_seg, seg)) = ident_pub(after_sep) {
-            var_name = format!("{}::{}", var_name, seg);
-            rest = after_seg;
-        } else {
-            break;
-        }
-    }
+    let (rest, var_name) = temporized_name(after_twigil)?;
     // Build full env key including twigil
     let full_name = if sigil == '$' {
         if twigil.is_empty() {

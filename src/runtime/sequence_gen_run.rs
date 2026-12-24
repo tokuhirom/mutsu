@@ -164,6 +164,22 @@ impl Interpreter {
                             if let ValueView::Str(s) = last.view() {
                                 if let Some(radix) = g.digit_string_radix {
                                     Value::str(Self::digit_string_pred_radix(&s, radix)?)
+                                } else if g.string_steps {
+                                    // Past the endpoint there is no next term to
+                                    // ask for, so `"a".pred` is only reached by a
+                                    // sequence that goes on below it.
+                                    if let Some(EndpointKind::Value(ep)) = &g.endpoint_kind
+                                        && let ValueView::Str(ep) = ep.view()
+                                        && *s < *ep
+                                    {
+                                        break;
+                                    }
+                                    match crate::value::str_increment::string_pred_checked(&s) {
+                                        Some(prev) => Value::str(prev),
+                                        None => {
+                                            return Err(RuntimeError::new("Decrement out of range"));
+                                        }
+                                    }
                                 } else {
                                     Value::str(Self::string_pred(&s)?)
                                 }
@@ -291,9 +307,10 @@ impl Interpreter {
                             }
                             // The end test is `~~`, so an endpoint whose
                             // class overrides `WHICH` matches by value (#22966).
-                            let reached = match self.user_which_identical(&item, ep) {
-                                Some(identical) => identical,
-                                None => Self::seq_values_equal(&item, ep),
+                            let reached = if matches!(ep.view(), ValueView::Instance { .. }) {
+                                self.object_endpoint_accepts(&item, ep)?
+                            } else {
+                                Self::seq_values_equal(&item, ep)
                             };
                             if reached {
                                 if !g.exclusive {
@@ -310,11 +327,21 @@ impl Interpreter {
                                 (item.view(), ep.view())
                                 && let SeqMode::Arithmetic(step) = &g.mode
                             {
-                                if *step > 0.0 && *ns > *es {
+                                // With two or more seeds an ascending sequence
+                                // ends where its strings outgrow the endpoint, and
+                                // a descending one after its first term below it.
+                                if g.string_steps
+                                    && *step > 0.0
+                                    && (*ns > *es || ns.chars().count() > es.chars().count())
+                                {
                                     should_break = true;
                                     continue;
                                 }
-                                if *step < 0.0 && *ns < *es {
+                                if !g.string_steps && *step > 0.0 && *ns > *es {
+                                    should_break = true;
+                                    continue;
+                                }
+                                if !g.string_steps && *step < 0.0 && *ns < *es {
                                     should_break = true;
                                     continue;
                                 }
@@ -347,6 +374,12 @@ impl Interpreter {
                             {
                                 match &g.mode {
                                     SeqMode::Arithmetic(step) => {
+                                        // Neighbouring big integers share a Num.
+                                        let (nf, ef) = if matches!(item.view(), ValueView::BigInt(_)) {
+                                            (f64::from(crate::runtime::compare_values(&item, ep)), 0.0)
+                                        } else {
+                                            (nf, ef)
+                                        };
                                         if *step > 0.0 && nf > ef {
                                             should_break = true;
                                             continue;

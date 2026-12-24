@@ -3,10 +3,10 @@ use Test;
 plan 5;
 
 # A destructive s/// that matches a string literal has no writable container,
-# so it must throw X::Assignment::RO (Raku behavior).
+# so it dies as an assignment to a value does.
 dies-ok { 'abc' ~~ s/b/g/ }, 's/// on a matching string literal dies';
-throws-like { 'abc' ~~ s/b/g/ }, X::Assignment::RO,
-    's/// on a string literal throws X::Assignment::RO';
+throws-like { 'abc' ~~ s/b/g/ }, Exception, message => 'Cannot assign to an immutable value',
+    's/// on a string literal names the reason';
 
 # A non-matching s/// on a literal is a no-op and must NOT throw.
 lives-ok { 'xyz' ~~ s/b/g/ }, 'non-matching s/// on a literal does not throw';

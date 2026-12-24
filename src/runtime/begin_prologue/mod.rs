@@ -66,6 +66,9 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
 /// runs at the end of the module's compilation, when every type it declares
 /// exists (#21909).
 fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
+    crate::compiler::make_core_named_types_lexical(stmts);
+    // The remainder does not hold the `unit module` line of its types.
+    crate::compiler::resolve_module_variable(stmts);
     // A nested routine's user traits run at BEGIN time (#22290).
     trait_begins::add_trait_begins(stmts);
     // A class declared in term position is a BEGIN-time declaration too.
@@ -78,7 +81,7 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         value_tail_begin(stmts);
     }
     let unit_names = unit_lexical_names(stmts);
-    let mut unit = nested::UnitContext { strict_off: false };
+    let mut unit = nested::UnitContext { strict_off: false, is_eval };
     let mut lifted = nested::Lifted::default();
     let mut effects: Vec<Vec<Stmt>> = Vec::with_capacity(stmts.len());
     let mut package_effects: Vec<Vec<Stmt>> = Vec::with_capacity(stmts.len());

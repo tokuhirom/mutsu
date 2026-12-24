@@ -70,6 +70,20 @@ impl Interpreter {
                 value.deref_container(),
             ));
         }
+        // A shaped array gives its elements to an attribute without a shape.
+        if sigil == '@' && is_shaped(&value) {
+            let has_shape = self
+                .class_attributes_shared(class)
+                .iter()
+                .any(|a| a.sigil == sigil && a.name == attr && a.declared_shape.is_some());
+            if has_shape {
+                return Ok(value);
+            }
+            return Ok(match self.assign_from_shaped(None, &value)? {
+                Some(elements) => elements,
+                None => Value::real_array(crate::runtime::value_to_list(&value)),
+            });
+        }
         if !holds_nil(&value, sigil) {
             return Ok(value);
         }
@@ -105,7 +119,7 @@ impl Interpreter {
             return stored;
         }
         if !value.is_nil() && crate::runtime::types::is_coercion_constraint(constraint) {
-            return Ok(self.coerce_value_for_constraint(constraint, value));
+            return self.try_coerce_value_for_constraint(constraint, value);
         }
         Ok(value)
     }
@@ -137,10 +151,10 @@ impl Interpreter {
             return stored;
         }
         if crate::runtime::types::is_coercion_constraint(constraint) {
-            return Ok(match sigil {
-                '$' => self.coerce_value_for_constraint(constraint, value),
-                _ => value,
-            });
+            return match sigil {
+                '$' => self.try_coerce_value_for_constraint(constraint, value),
+                _ => Ok(value),
+            };
         }
         let held = value.deref_container();
         if self.declared_type_accepts(constraint, &held)? || self.is_container_subclass(constraint)
@@ -240,7 +254,7 @@ impl Interpreter {
     /// as an object hash of `key_type`: a coercion type converts a key, and
     /// one that does not fit is refused as `my %h{Int} = ...` refuses it.
     // Cost: O(n), n = entries.
-    fn checked_attr_hash_keys(
+    pub(crate) fn checked_attr_hash_keys(
         &mut self,
         owner: Option<Symbol>,
         attr: &str,
@@ -270,7 +284,10 @@ impl Interpreter {
             };
             pairs.push(Value::value_pair(key, held.clone()));
         }
-        let built = crate::runtime::utils::build_hash_from_items(pairs)?;
+        let built =
+            crate::runtime::utils::build_hash_from_items_with_key_coercion(pairs, None, |key| {
+                Ok((crate::runtime::utils::value_which_key(key), true))
+            })?;
         Ok(crate::runtime::utils::into_object_hash(built, key_type))
     }
 
@@ -287,7 +304,21 @@ impl Interpreter {
         value: Value,
     ) -> Result<Value, RuntimeError> {
         let Some((target, _)) = crate::runtime::types::parse_coercion_type(elem_type) else {
-            return Ok(value);
+            // Native elements are stored in their width.
+            return match value.view() {
+                ValueView::Array(items, kind)
+                    if sigil == '@'
+                        && kind != crate::value::ArrayKind::Shaped
+                        && crate::runtime::native_types::is_native_int_type(elem_type) =>
+                {
+                    let stored = self.coerced_elements(elem_type, items.to_vec())?;
+                    Ok(Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(stored)),
+                        kind,
+                    ))
+                }
+                _ => Ok(value),
+            };
         };
         let mut memo = crate::runtime::elem_type_memo::ElemTypeMemo::default();
         let mut convert = |interp: &mut Self, item: &Value| -> Result<Value, RuntimeError> {
@@ -338,6 +369,7 @@ pub(crate) fn converts_contents(constraint: &str, sigil: char) -> bool {
         _ => (constraint, None),
     };
     crate::runtime::types::is_coercion_constraint(elem_type)
+        || sigil == '@' && crate::runtime::native_types::is_native_int_type(elem_type)
         || key_type.is_some_and(|key| !matches!(key, "Any" | "Mu"))
 }
 
@@ -373,7 +405,20 @@ pub(crate) fn without_key_objects(value: Value) -> Value {
 /// the declared type aside ([`converts_contents`]).
 // Cost: O(e), e = items of `value`.
 pub(super) fn needs_attr_type(value: &Value, sigil: char) -> bool {
-    (sigil == '%' && (is_one_odd_item(value) || is_quanthash(value))) || holds_nil(value, sigil)
+    (sigil == '%' && (is_one_odd_item(value) || is_quanthash(value)))
+        || (sigil == '@' && is_shaped(value))
+        || holds_nil(value, sigil)
+}
+
+/// Whether `value` is a shaped array.
+// Cost: O(1).
+fn is_shaped(value: &Value) -> bool {
+    value.with_deref(|value| {
+        matches!(
+            value.view(),
+            ValueView::Array(_, crate::value::ArrayKind::Shaped)
+        )
+    })
 }
 
 /// Whether `value` is a Set, Bag or Mix, whose pairs a `%` attribute takes.

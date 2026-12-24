@@ -6,7 +6,7 @@ use Test;
 # (t/01-typecheck.t, "roles" subtest).
 plan 14;
 
-my constant PFX = 'Perl6::Metamodel::';
+my constant PFX = 'Metamodel::';
 
 is Blob.HOW.^name, PFX ~ 'ParametricRoleGroupHOW', 'core role group HOW';
 is Blob.^candidates.elems, 1, 'a core role has one candidate';

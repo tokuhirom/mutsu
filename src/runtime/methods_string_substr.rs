@@ -1,3 +1,4 @@
+use super::methods_string_index::Search;
 use super::*;
 
 /// Truncate an already-numeric `Value` towards zero.
@@ -6,7 +7,8 @@ fn numeric_value_to_i64(val: &Value) -> i64 {
         ValueView::Int(i) => i,
         ValueView::Num(f) => f as i64,
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => n / d,
-        ValueView::BigInt(b) => b.to_string().parse::<i64>().unwrap_or(i64::MAX),
+        ValueView::BigInt(b) if num_traits::Signed::is_negative(b.as_ref()) => i64::MIN,
+        ValueView::BigInt(_) => i64::MAX,
         ValueView::Bool(b) => i64::from(b),
         _ => 0,
     }
@@ -83,34 +85,31 @@ impl Interpreter {
         // counted here, so `"q\x[301]a".substr-eq("a", 1)` was False).
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
         let needle = positional[0].to_string_value();
-        let len = idx.len() as i64;
-        let start = if let Some(pos) = positional.get(1) {
-            match self.substr_resolve_position(pos, len as usize) {
-                Ok(v) => v,
-                Err(err) => return Ok(crate::runtime::methods_string_index::runtime_error_to_failure(err)),
+        let start = match positional.get(1) {
+            None => 0,
+            Some(pos) => {
+                // `*-1` is resolved against the length first.
+                let resolved = match pos.view() {
+                    ValueView::Sub(_) => {
+                        self.call_sub_value(pos.clone(), vec![Value::int(idx.len() as i64)])?
+                    }
+                    _ => pos.clone(),
+                };
+                match self.bind_search_position(Search::SubstrEq, &resolved, idx.len())? {
+                    Ok(start) => start,
+                    Err(failure) => return Ok(failure),
+                }
             }
-        } else {
-            0
         };
-        // A position past the end cannot match (Rakudo answers `False`); only a
-        // negative one is out of range.
-        if start > len {
-            return Ok(Value::FALSE);
-        }
-        if start < 0 {
-            return Ok(RuntimeError::out_of_range_failure(
-                "start",
-                Value::int(start),
-                &format!("0..{}", len),
-            ));
-        }
-        let eq = crate::builtins::str_prim::eq_at(
-            &text,
-            &idx,
-            start as usize,
-            &needle,
-            crate::builtins::str_prim::Fold::new(ignore_case, ignore_mark),
-        );
+        // A position past the end cannot match.
+        let eq = start <= idx.len()
+            && crate::builtins::str_prim::eq_at(
+                &text,
+                &idx,
+                start,
+                &needle,
+                crate::builtins::str_prim::Fold::new(ignore_case, ignore_mark),
+            );
         Ok(Value::truth(eq))
     }
 

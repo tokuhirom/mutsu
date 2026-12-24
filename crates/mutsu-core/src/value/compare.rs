@@ -58,6 +58,73 @@ fn rat_parts_to_f64(n: i64, d: i64) -> f64 {
     }
 }
 
+/// The order of two numbers of which one is an allomorph and one a float, or
+/// `None` for any other pair. The rational path orders the other allomorphs.
+// Cost: O(c), c = chars compared to break a tie.
+fn compare_num_allomorph(a: &Value, b: &Value) -> Option<i32> {
+    fn number(v: &Value) -> Option<(Value, bool)> {
+        match v.view() {
+            ValueView::Mixin(inner, mixins) => {
+                crate::value::types::allomorph_type_name(inner, mixins)
+                    .map(|_| ((**inner).clone(), true))
+            }
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..) => Some((v.clone(), false)),
+            _ => None,
+        }
+    }
+    let ((an, a_allomorph), (bn, b_allomorph)) = (number(a)?, number(b)?);
+    let float = |v: &Value| matches!(v.view(), ValueView::Num(_));
+    if !(a_allomorph || b_allomorph) || !(float(&an) || float(&bn)) {
+        return None;
+    }
+    let cmp = compare_values(&an, &bn);
+    Some(if cmp == 0 && a_allomorph && b_allomorph {
+        a.string_value_cow().cmp(&b.string_value_cow()) as i32
+    } else {
+        cmp
+    })
+}
+
+/// The order of two values of which one is an `Instant`, a `Duration` or a
+/// `DateTime` and the other one too or a number; `None` for any other pair.
+// Cost: O(1) for native seconds; O(d) for big rationals, d = digits.
+fn compare_temporal(a: &Value, b: &Value) -> Option<i32> {
+    fn seconds(v: &Value) -> Option<Value> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = v.view()
+        else {
+            return None;
+        };
+        if class_name == crate::sym!("DateTime") {
+            let parts = super::temporal_core::datetime_attrs(&attributes.as_map());
+            let nanos = super::temporal_second::datetime_to_tai_nanos(&parts);
+            return Some(super::temporal_second::seconds_of_nanos(nanos));
+        }
+        if class_name == crate::sym!("Instant") || class_name == crate::sym!("Duration") {
+            return attributes.as_map().get("value").cloned();
+        }
+        None
+    }
+    // An instance is the only value that can be one of them: two tag probes.
+    if a.as_instance().is_none() && b.as_instance().is_none() {
+        return None;
+    }
+    match (seconds(a), seconds(b)) {
+        (Some(a), Some(b)) => Some(compare_values(&a, &b)),
+        (Some(a), None) if b.is_numeric() => Some(compare_values(&a, b)),
+        (None, Some(b)) if a.is_numeric() => Some(compare_values(a, &b)),
+        _ => None,
+    }
+}
+
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
@@ -76,6 +143,10 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
     // Tag probes (ADR-22594): neither test needs the general view.
     if a.is_container_ref() || b.is_container_ref() {
         return compare_values(&a.deref_container(), &b.deref_container());
+    }
+    // Moments and durations are ordered by their seconds, not by their text.
+    if let Some(order) = compare_temporal(a, b) {
+        return order;
     }
     // A Bool numifies (False → 0, True → 1) when compared against a number or
     // another Bool, so `0 cmp False` / `0 <=> False` is Same, matching Rakudo.
@@ -209,6 +280,10 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
             av.as_i64().cmp(&bv.as_i64()) as i32
         }
         _ => {
+            // A `NumStr` orders as its number, then as its string.
+            if let Some(cmp) = compare_num_allomorph(a, b) {
+                return cmp;
+            }
             if let (Some((an, ad)), Some((bn, bd))) = (to_rat_parts(a), to_rat_parts(b)) {
                 let cmp = compare_rat_parts((an, ad), (bn, bd)) as i32;
                 if cmp != 0 {

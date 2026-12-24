@@ -329,6 +329,29 @@ impl Interpreter {
         self.caller_var_lookup(name, depth, true)
     }
 
+    /// [`Self::get_caller_var`] for a read of `$CALLER::x`: under 6.e a
+    /// variable that is not dynamic is a Failure, not an exception (#23501).
+    // Cost: O(t), t = the frame's tiers.
+    pub(crate) fn read_caller_var(&self, name: &str, depth: usize) -> Result<Value, RuntimeError> {
+        let read = self.get_caller_var(name, depth);
+        if let Err(err) = &read
+            && crate::parser::current_language_version_starts_with("6.e")
+            && let Some(ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            }) = err.exception.as_deref().map(Value::view)
+            && class_name == crate::sym!("X::Caller::NotDynamic")
+            && let Some(symbol) = attributes.as_map().get(crate::sym!("symbol"))
+        {
+            return Ok(Self::symbol_not_dynamic_failure(
+                "CALLER",
+                &symbol.to_string_value(),
+            ));
+        }
+        read
+    }
+
     /// [`Self::get_caller_var`]; `caller_topic_strict` says whether the
     /// caller's `$_` is refused as not dynamic (`CALLER::`, #18988) rather
     /// than read (`CALLERS::` reads it).
@@ -863,52 +886,6 @@ impl Interpreter {
         Err(RuntimeError::new(format!(
             "Cannot find dynamic variable '${name}'"
         )))
-    }
-
-    /// Bind a caller variable to a local variable ($CALLER::target := $source).
-    /// This creates an alias so that future reads/writes of target go through source.
-    pub(crate) fn bind_caller_var(
-        &mut self,
-        target_name: &str,
-        source_name: &str,
-        depth: usize,
-    ) -> Result<(), RuntimeError> {
-        let stack_len = self.callframe_stack.len();
-        if depth > stack_len {
-            return Err(RuntimeError::new(format!(
-                "Cannot access caller variable '${target_name}' — not enough caller frames"
-            )));
-        }
-        // The caller's own `$_` is not dynamic, but a bind reaches it
-        // (`$CALLER::_ := $v`), as `CALLER::<$_> := $v` does (#18988).
-        if target_name == "_" && depth == 1 {
-            let source_val = self.env.get(source_name).cloned().unwrap_or(Value::NIL);
-            self.bind_caller_implicit_lexical("_", source_val);
-            return Ok(());
-        }
-        let target_env = match depth {
-            0 => &self.env,
-            _ => &self.callframe_stack[stack_len - depth].env,
-        };
-        if !self.is_var_dynamic_in(target_env, target_name) {
-            return Err(RuntimeError::new(format!(
-                "Cannot access '${target_name}' through CALLER, because it is not declared as dynamic"
-            )));
-        }
-        // Copy the current value to the caller env and set up the binding alias
-        let source_val = self.env.get(source_name).cloned().unwrap_or(Value::NIL);
-        let idx = stack_len - depth;
-        self.callframe_stack[idx].env.insert(target_name.to_string(), source_val.clone());
-        // Set up binding alias so reads of target_name resolve to source_name
-        // (latched process-wide: the Tier B inline GetLocal fast path relies
-        // on a zero counter to skip resolve_binding — see CALLER_VAR_BINDS).
-        crate::vm::vm_jit::note_caller_var_binding();
-        self.lexicals
-            .var_bindings
-            .insert(target_name.to_string(), source_name.to_string());
-        // Also update current env
-        self.env.insert(target_name.to_string(), source_val);
-        Ok(())
     }
 
 

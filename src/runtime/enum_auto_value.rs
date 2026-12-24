@@ -1,83 +1,71 @@
 //! How an enum declaration numbers its values: an explicit value is the
-//! variant's own, and a variant without one takes the next value after the
-//! one before it (an integer counts up from 0, a string increments its last
-//! character). Shared by the run-time registration (`register_enum_decl`)
+//! variant's own, and a variant without one takes the successor of the value
+//! before it (`.succ`: `1`, `2`; `"az"`, `"ba"`; `1.5`, `2.5`), the first
+//! one 0. Shared by the run-time registration (`register_enum_decl`)
 //! and the parse-time one of a `my enum` (`register_parse_lexical_enum`),
 //! so both give an enum the same values (ADR-20414).
 
-use crate::value::{EnumValue, Value, ValueView};
+use crate::value::{EnumValue, RuntimeError, Value, ValueView};
 
 /// The running state of an enum's value numbering.
 #[derive(Default)]
 pub(crate) struct EnumAutoValues {
-    next_int: i64,
-    next_str: Option<String>,
+    /// The value of the variant before, once there is one.
+    last: Option<Value>,
+    /// The type of the first value, which the others have too.
+    first_type: Option<String>,
 }
 
 impl EnumAutoValues {
-    /// The value of a variant that gives no value of its own.
+    /// The value of a variant that gives no value of its own. `Err` with the
+    /// value before it when that is of a type whose `.succ` is a method to
+    /// call (a `Date`), or that has none: the caller calls it and passes the
+    /// answer to [`Self::given`].
     // Cost: O(|s|) after a string value, s = that value; O(1) otherwise.
-    pub(crate) fn auto(&mut self) -> EnumValue {
-        let value = match &self.next_str {
-            Some(s) => {
-                let value = EnumValue::Str(s.clone());
-                self.next_str = Some(string_increment(s));
-                value
-            }
-            None => EnumValue::Int(self.next_int),
+    pub(crate) fn auto(&mut self) -> Result<EnumValue, Value> {
+        let value = match &self.last {
+            None => Value::int(0),
+            Some(last) => crate::builtins::arith::value_succ(last).ok_or_else(|| last.clone())?,
         };
-        self.advance(&value);
-        value
+        Ok(self.given(value))
     }
 
-    /// The value of a variant that gives `value` (evaluated already), when it
-    /// is an integer, a `Bool` or a string; `None` for any other value, which
-    /// the caller keeps as a generic one.
+    /// The value of a variant that gives `value` (evaluated already).
     // Cost: O(|s|) for a string `s`; O(1) otherwise.
-    pub(crate) fn given(&mut self, value: &Value) -> Option<EnumValue> {
-        let value = match value.view() {
-            ValueView::Int(i) => {
-                self.next_str = None;
-                EnumValue::Int(i)
-            }
-            ValueView::Bool(b) => {
-                self.next_str = None;
-                EnumValue::Int(i64::from(b))
-            }
-            ValueView::Str(s) => {
-                self.next_str = Some(string_increment(&s));
-                EnumValue::Str(s.to_string())
-            }
-            _ => {
-                self.next_str = None;
-                return None;
-            }
+    pub(crate) fn given(&mut self, value: Value) -> EnumValue {
+        let stored = match value.view() {
+            ValueView::Int(i) => EnumValue::Int(i),
+            ValueView::Str(s) => EnumValue::Str(s.to_string()),
+            _ => EnumValue::Generic(Box::new(value.clone())),
         };
-        self.advance(&value);
-        Some(value)
+        self.last = Some(value);
+        stored
     }
 
-    // Cost: O(1).
-    fn advance(&mut self, value: &EnumValue) {
-        // Wrap instead of panicking when the running counter passes
-        // i64::MAX (`enum E (A => 2**63-1, ...)`): the auto-increment past
-        // MAX is degenerate, but it must not abort the interpreter.
-        if let EnumValue::Int(i) = value {
-            self.next_int = i.wrapping_add(1);
+    /// Refuse the value given last, that of `variant` of the enum `name`, when
+    /// it is not of the first value's type.
+    // Cost: O(1); a refused value is rendered.
+    pub(crate) fn check_type(&mut self, name: &str, variant: &str) -> Result<(), RuntimeError> {
+        let Some(last) = &self.last else {
+            return Ok(());
+        };
+        let got = crate::value::what_type_name(last);
+        let Some(first) = &self.first_type else {
+            self.first_type = Some(got);
+            return Ok(());
+        };
+        if got == *first {
+            return Ok(());
         }
+        // A `Bool` is an `Int`, but cannot be made one of the enum's values.
+        if first == "Int" && got == "Bool" {
+            return Err(RuntimeError::new(format!(
+                "Incompatible MROs in P6opaque rebless for types Bool and {name}"
+            )));
+        }
+        Err(RuntimeError::new(format!(
+            "Type check failed in enum {name}::{variant} definition; expected {first} but got {got} ({})",
+            crate::value::raku_repr::raku_value(last)
+        )))
     }
-}
-
-/// Increment a string by one character (Raku's string increment for enums).
-/// "x" -> "y", "z" -> "{", etc.
-// Cost: O(|s|).
-fn string_increment(s: &str) -> String {
-    if s.is_empty() {
-        return String::new();
-    }
-    let mut chars: Vec<char> = s.chars().collect();
-    if let Some(last) = chars.last_mut() {
-        *last = char::from_u32(*last as u32 + 1).unwrap_or(*last);
-    }
-    chars.into_iter().collect()
 }

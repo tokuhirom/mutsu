@@ -28,6 +28,7 @@ mod native_backed_class;
 mod nominal_sym;
 mod object_hash_key;
 mod omitted_optional;
+mod package_type_behind_lexical;
 mod param_exprs;
 mod readonly_capture;
 mod role_candidate;
@@ -1251,6 +1252,9 @@ impl Interpreter {
         {
             return own.to_string();
         }
+        if let Some(own) = self.package_type_behind_lexical(base) {
+            return own.resolve();
+        }
         if let Some((target, _source)) = parse_coercion_type(base) {
             return self.nominal_type_object_name_for_constraint(target);
         }
@@ -1619,6 +1623,7 @@ pub(crate) fn subset_inline_predicate(
 ) -> Option<(&[crate::ast::Stmt], &str)> {
     subset_inline_predicate_shape(pred)
         .filter(|(body, _)| crate::ast::collect_placeholders_shallow(body).is_empty())
+        .filter(|(body, _)| !crate::compiler::body_scans::writes_topic(body))
 }
 
 /// [`subset_inline_predicate`] without the placeholder walk, for a type check

@@ -87,6 +87,54 @@ pub fn regex_unparseable_panic_value() -> Value {
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
+/// `a % ','`: a separator goes between the matches of a quantifier.
+// Cost: O(1).
+pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
+    let msg = format!("Missing quantifier on the left argument of {separator}");
+    let attrs = HashMap::from([
+        ("payload".to_string(), Value::str(msg.clone())),
+        ("message".to_string(), Value::str(msg.clone())),
+    ]);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Comp::AdHoc"),
+        attrs,
+    )));
+    err
+}
+
+/// `<sym>` in a regex that is no `:sym<...>` candidate of a proto.
+// Cost: O(1).
+pub fn make_sym_outside_proto_error() -> RuntimeError {
+    let msg = "Can only use <sym> token in a proto regex";
+    let attrs = HashMap::from([
+        ("payload".to_string(), Value::str(msg.to_string())),
+        ("message".to_string(), Value::str(msg.to_string())),
+    ]);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Comp::AdHoc"),
+        attrs,
+    )));
+    err
+}
+
+/// `a ** 9..8`: no count satisfies the range.
+// Cost: O(1).
+pub fn make_empty_quantifier_range_error() -> RuntimeError {
+    let msg = "Cannot use empty Range as quantifier";
+    let attrs = HashMap::from([
+        ("message".to_string(), Value::str(msg.to_string())),
+        ("empty-range".to_string(), Value::TRUE),
+    ]);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Syntax::Regex::QuantifierValue"),
+        attrs,
+    )));
+    err
+}
+
 pub fn make_unrecognized_modifier_error(modifier: &str) -> RuntimeError {
     let msg = format!("Unrecognized regex modifier :{modifier}");
     let mut attrs = HashMap::new();

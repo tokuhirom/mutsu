@@ -163,7 +163,22 @@ pub fn parse_colon_args_with(
 
 /// Try to parse a single assignment expression: $var op= expr or $var = expr.
 /// Returns the expression as Expr::AssignExpr.
+///
+/// The loose word-logicals are looser than any item or list assignment, so
+/// `$x = 0 or 5` is `($x = 0) or 5`: the assignment is their left operand.
+// Cost: O(n), n = length of the expression.
 pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr> {
+    let (rest, assigned) = assign_expr_before_word_logical(input)?;
+    if input.starts_with('(') {
+        return Ok((rest, assigned));
+    }
+    crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(rest, assigned)
+}
+
+/// [`try_parse_assign_expr`] that leaves a following loose word-logical in the
+/// stream, as the right side of another assignment and one listop argument need.
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('(') {
         if !looks_like_parenthesized_assignment(input) {
             return Err(PError::expected("assignment expression"));
@@ -189,7 +204,7 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             return Err(PError::expected("assignment expression"));
         };
         let (rest, _) = ws(after_eq)?;
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(parsed) => parsed,
             Err(_) => expression_no_word_logical(rest)?,
         };
@@ -316,10 +331,12 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             .or_else(|| r_after.strip_prefix(":="))
         {
             let (rest, _) = ws(stripped)?;
-            let (rest, rhs) = match try_parse_assign_expr(rest) {
+            let (rest, rhs) = match assign_expr_before_word_logical(rest) {
                 Ok(r) => r,
-                Err(_) => expression(rest)?,
+                Err(_) => expression_no_word_logical(rest)?,
             };
+            // A bind takes the whole comma list (`(@a[0, 1] := 1, 2)`).
+            let (rest, rhs) = super::with_comma_list(rest, rhs)?;
             let target = match sigil {
                 b'@' => Expr::ArrayVar(var),
                 b'%' => Expr::HashVar(var),
@@ -356,9 +373,9 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             // expression / parenthesized context `(@a[0] = 8 andthen 0)` is
             // `(@a[0] = 8) andthen 0`. Parse the RHS no-word-logical (a chained
             // inner assignment via `try_parse_assign_expr` still handles
-            // `@a[0] = @b[0] := 5`) and re-attach the trailing `... and ...`
-            // seeded by the IndexAssign expression itself.
-            let (rest, rhs) = match try_parse_assign_expr(rest) {
+            // `@a[0] = @b[0] := 5`); the caller re-attaches the trailing
+            // `... and ...` seeded by the IndexAssign expression itself.
+            let (rest, rhs) = match assign_expr_before_word_logical(rest) {
                 Ok(r) => r,
                 Err(_) => expression_no_word_logical(rest)?,
             };
@@ -393,9 +410,7 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
                 },
                 rhs,
             );
-            return crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
-                rest, assigned,
-            );
+            return Ok((rest, assigned));
         }
         return Err(PError::expected("assignment expression"));
     }
@@ -558,11 +573,11 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             // otherwise fall back to the general expression grammar, which
             // reaches the same recognition through `paren_expr` and then
             // correctly continues the infix/postfix chain. See #6953.
-            match try_parse_assign_expr(rest) {
+            match assign_expr_before_word_logical(rest) {
                 Ok((r, expr)) if !rest.starts_with('(') || paren_assign_rhs_is_complete(r) => {
                     (r, expr)
                 }
-                _ => expression_no_sequence(rest)?,
+                _ => expression_no_sequence_or_word_logical(rest)?,
             }
         };
         // Read the current value through the sigil-appropriate lvalue so `%h ,= %g`
@@ -591,9 +606,9 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             // in an initializer (`my @b = @a Z= 1, 2`).
             parse_assign_expr_or_comma(rest)?
         } else {
-            match try_parse_assign_expr(rest) {
+            match assign_expr_before_word_logical(rest) {
                 Ok(r) => r,
-                Err(_) => expression_no_sequence(rest)?,
+                Err(_) => expression_no_sequence_or_word_logical(rest)?,
             }
         };
         let name = format!("{}{}", prefix, var);
@@ -672,9 +687,9 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
     if let Some((stripped, meta, op)) = parse_bracket_meta_assign_op(r2) {
         let depth = r2.chars().take_while(|ch| *ch == '[').count();
         let (rest, _) = ws(stripped)?;
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression_no_sequence(rest)?,
+            Err(_) => expression_no_sequence_or_word_logical(rest)?,
         };
         let name = format!("{}{}", prefix, var);
         let var_expr = match sigil {
@@ -682,6 +697,17 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
             b'%' => Expr::HashVar(var),
             _ => Expr::Var(name),
         };
+        // `($s [&infix:<~>]= "k")`; a plain name (`[&g]`) keeps its own node.
+        if meta == "reduce"
+            && let Some(callable) = super::bracket::infix_callable(&op)
+            && !matches!(&callable, Expr::CodeVar(name) if !name.contains(':'))
+        {
+            let call = Expr::CallOn {
+                target: Box::new(callable),
+                args: vec![var_expr.clone(), rhs],
+            };
+            return Ok((rest, super::written_assignment(var_expr, call)));
+        }
         let kind = crate::ast::parsed::BracketedMeta::from_spelling(&meta)
             .ok_or_else(|| PError::expected("bracketed metaoperator"))?;
         let depth = u8::try_from(depth)
@@ -694,9 +720,9 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
     if let Some((stripped, op_name)) = parse_custom_compound_assign_op(r2) {
         let (rest, _) = ws(stripped)?;
         // RHS: no sequence for custom compound assign
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression_no_sequence(rest)?,
+            Err(_) => expression_no_sequence_or_word_logical(rest)?,
         };
         let var_expr = match sigil {
             b'@' => Expr::ArrayVar(var),
@@ -710,10 +736,11 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
     }
     if let Some(stripped) = r2.strip_prefix("::=").or_else(|| r2.strip_prefix(":=")) {
         let (rest, _) = ws(stripped)?;
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression(rest)?,
+            Err(_) => expression_no_word_logical(rest)?,
         };
+        let (rest, rhs) = super::with_comma_list(rest, rhs)?;
         let name = format!("{}{}", prefix, var);
         return Ok((
             rest,
@@ -726,9 +753,9 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
     }
     if let Some((stripped, negate)) = super::strip_atomic_compound_assign(r2) {
         let (rest, _) = ws(stripped)?;
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression(rest)?,
+            Err(_) => expression_no_word_logical(rest)?,
         };
         let name = format!("{}{}", prefix, var);
         return Ok((
@@ -744,13 +771,13 @@ pub(in crate::parser) fn try_parse_assign_expr(input: &str) -> PResult<'_, Expr>
         let is_atomic = atomic_rest.is_some();
         let r3 = atomic_rest.unwrap_or_else(|| &r2[1..]);
         let (rest, _) = ws(r3)?;
-        let (rest, rhs) = match try_parse_assign_expr(rest) {
+        let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
             Err(_) => {
                 if sigil == b'@' || sigil == b'%' {
-                    expression(rest)?
+                    expression_no_word_logical(rest)?
                 } else {
-                    expression_no_sequence(rest)?
+                    expression_no_sequence_or_word_logical(rest)?
                 }
             }
         };

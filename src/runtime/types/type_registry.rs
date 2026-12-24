@@ -879,20 +879,58 @@ impl Interpreter {
                     return Some(found);
                 }
             }
-        } else if let Some(role_pkg) = self.running_package_candidates()[1]
-            && self.types.registry().roles.contains_key(role_pkg)
-        {
+        } else {
+            let candidates = self.running_package_candidates();
             // A bare name in a ROLE method composed into a GLOBAL class: the
             // role's own enclosing packages (`module M { role R {...}; role
             // Bef {} }`) are its lexical scope, not the composer's.
-            let role_sym = crate::symbol::Symbol::intern(role_pkg);
-            if role_sym != pkg_sym
-                && let Some(found) = self.resolve_type_in_scope_chain(role_sym, name_sym)
+            if let Some(role_pkg) = candidates[1]
+                && self.types.registry().roles.contains_key(role_pkg)
             {
-                return Some(found);
+                let role_sym = crate::symbol::Symbol::intern(role_pkg);
+                if role_sym != pkg_sym
+                    && let Some(found) = self.resolve_type_in_scope_chain(role_sym, name_sym)
+                {
+                    return Some(found);
+                }
+            }
+            // The types of a lexical class (`my class C { class Item { } }`)
+            // are not written with their full names, as the parse does for a
+            // package's: a method names them through the class it is in.
+            for candidate in candidates.into_iter().flatten() {
+                if candidate.contains('\u{0}')
+                    && let candidate_sym = crate::symbol::Symbol::intern(candidate)
+                    && candidate_sym != pkg_sym
+                    && let Some(found) = self.resolve_type_in_scope_chain(candidate_sym, name_sym)
+                {
+                    return Some(found);
+                }
             }
         }
         None
+    }
+
+    /// The type the bare `name` names in a method of a `my` class that declares
+    /// it (`my class Forest { class Frog {}; method f { my Frog $x } }`). The
+    /// parse writes the full name for a type of an `our` package
+    /// (`parser::type_qualify`); a `my` one has a storage name only the run
+    /// time knows (`Forest\0<id>::Frog`).
+    // Cost: O(1) when no running package is lexical, else O(d), d = its
+    // nesting depth.
+    pub(crate) fn type_of_lexical_package(&self, name: &str) -> Option<String> {
+        if name.is_empty() || name.contains(['[', '(', '{', ':']) || self.has_type_direct(name) {
+            return None;
+        }
+        self.running_package_candidates()
+            .into_iter()
+            .flatten()
+            .filter(|package| package.contains('\u{0}'))
+            .find_map(|package| {
+                self.resolve_type_in_scope_chain(
+                    crate::symbol::Symbol::intern(package),
+                    crate::symbol::Symbol::intern(name),
+                )
+            })
     }
 
     /// The declared type `name` names when looked up from `start` and each
@@ -950,6 +988,15 @@ impl Interpreter {
     /// outer type inside its declaring class, so the qualified probe runs
     /// first; an unresolvable name is returned unchanged.
     pub(crate) fn resolve_type_name_for_owner(&self, owner: &str, name: String) -> String {
+        // An object hash (`Str{EF}`) names two types, or more with a shape.
+        if let Some((value_type, keys)) = crate::ast::keyed_hash::split(&name) {
+            let value_type = self.resolve_type_name_for_owner(owner, value_type.to_string());
+            let keys: Vec<String> = keys
+                .split(';')
+                .map(|key| self.resolve_type_name_for_owner(owner, key.trim().to_string()))
+                .collect();
+            return crate::ast::keyed_hash::join(Some(&value_type), &keys.join(";"));
+        }
         let resolved = self.resolve_type_name_for_owner_in_chain(owner, name.clone());
         if resolved != name || self.types.package_type_aliases.is_empty() {
             return resolved;
@@ -1472,6 +1519,11 @@ impl Interpreter {
         // be an alias's key: an alias is declared under a plain name. Skipping
         // them saves the env probe and its intern of the whole spelling (#9733).
         if name.contains(['(', '[', '{']) {
+            return None;
+        }
+        // `GLOBAL::Foo` behind a `my class Foo` is the package's own type; the
+        // walk would read the lexical one (#23445).
+        if self.package_type_behind_lexical(name).is_some() {
             return None;
         }
         let mut current = name.to_string();

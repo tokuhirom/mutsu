@@ -51,6 +51,14 @@ impl Interpreter {
         if is_positional && vivify {
             self.positional_store_index_on_top()?;
         }
+        // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
+        if vivify
+            && let Some(at) = self.stack.len().checked_sub(2)
+            && self.stack[at].with_deref(Value::is_proxy_value)
+        {
+            let proxy = self.stack[at].deref_container();
+            self.stack[at] = self.vivify_proxy(&proxy, is_positional)?;
+        }
         // A Junction key threads the whole load over its values: every addressed
         // element is vivified to an `Array` and the call autothreads over a
         // Junction of the stored shared nodes (`%h{ any 0, 1 }.push: 42`).
@@ -112,6 +120,7 @@ impl Interpreter {
             self.stack.push(cell);
             return Ok(());
         }
+        self.seq_subscript_on_top()?;
         // A slice receiver of a method that hands out its elements is the
         // `List` of the selected elements' own cells (#17401).
         if slice_cells
@@ -202,6 +211,20 @@ impl Interpreter {
         }
     }
 
+    /// Whether the subscript on top of the stack names a symbol its 6.e
+    /// pseudo-package does not hold: reading it is a Failure, and there is no
+    /// element to refer to.
+    // Cost: O(1), one hash lookup.
+    fn missing_symbol_on_top(&self) -> bool {
+        let [.., target, key] = self.stack.as_slice() else {
+            return false;
+        };
+        let (ValueView::Hash(items), ValueView::Str(key)) = (target.view(), key.view()) else {
+            return false;
+        };
+        items.pseudo_stash_6e && !items.contains_key(key.as_str())
+    }
+
     /// `Index` in ARGUMENT position ([`OpCode::IndexArgRef`]). Produces the
     /// element's container when the callee this argument is being compiled for
     /// binds it to the caller's location, and is `Index` otherwise.
@@ -221,6 +244,7 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        self.seq_subscript_on_top()?;
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
         let undefined_root = self.stack.len() >= 2
@@ -237,7 +261,8 @@ impl Interpreter {
                 true,
             );
         }
-        if self.index_arg_callee_binds_container(code, mark)
+        if !self.missing_symbol_on_top()
+            && self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)
                 .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))

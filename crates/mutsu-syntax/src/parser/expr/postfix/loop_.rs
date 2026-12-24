@@ -86,6 +86,21 @@ fn called_with_parens(input: &str, name: &str) -> bool {
     input[name.len()..].starts_with('(')
 }
 
+/// The operand of `not(...)` / `so(...)`, `input` starting at the parenthesis.
+/// What the plain expression cannot read is read as a parenthesized term
+/// (`so(@a[0, 1] := 1, 2)`).
+// Cost: O(n), n = length of the operand.
+fn prefix_call_operand(input: &str) -> PResult<'_, Expr> {
+    let (inner, _) = parse_char(input, '(')?;
+    let (inner, _) = ws(inner)?;
+    let plain = expression(inner).and_then(|(r, expr)| {
+        let (r, _) = ws(r)?;
+        let (r, _) = parse_char(r, ')')?;
+        Ok((r, expr))
+    });
+    plain.or_else(|error| crate::parser::primary::container::paren_expr(input).map_err(|_| error))
+}
+
 /// Parse the operand of a `lazy`/`eager`/`hyper` statement prefix: like
 /// `return`'s `parse_comma_or_expr`, these bind looser than the comma
 /// operator, so `lazy 3,4,5` must wrap the *entire* list `(3,4,5)` rather
@@ -491,12 +506,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     }
     // not(expr) — tight-binding form: not followed by ( without space
     if input.starts_with("not(") && !crate::parser::stmt::simple::is_user_declared_sub("not") {
-        let r = &input[3..];
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, expr) = prefix_call_operand(&input[3..])?;
         return Ok((
             r,
             Expr::spelled(
@@ -511,12 +521,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     }
     // so(expr) — tight-binding form: so followed by ( without space
     if input.starts_with("so(") && !crate::parser::stmt::simple::is_user_declared_sub("so") {
-        let r = &input[2..];
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, expr) = prefix_call_operand(&input[2..])?;
         return Ok((
             r,
             Expr::spelled(
@@ -1216,7 +1221,7 @@ fn postfix_expr_loop_from<'a>(
             expr = Expr::Binary {
                 left: Box::new(expr),
                 op: crate::token_kind::TokenKind::StarStar,
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                right: Box::new(Expr::Literal(exp)),
                 form: Default::default(),
             };
             continue;
@@ -2204,7 +2209,11 @@ fn postfix_expr_loop_from<'a>(
             }
             // Check for || syntax: @a[|| @indices]
             // || takes a list and treats each element as a dimension separator.
-            if r.starts_with("||") && !r.starts_with("|||") {
+            // Before 6.e it is two `|` prefixes: a slip of the list.
+            if r.starts_with("||")
+                && !r.starts_with("|||")
+                && crate::parser::current_language_version_starts_with("6.e")
+            {
                 let r2 = &r[2..];
                 let (r2, _) = ws(r2)?;
                 // Parse comma-separated list of dimension expressions
@@ -2315,6 +2324,7 @@ fn postfix_expr_loop_from<'a>(
                 }
             }
             let Some(end) = balanced_end else {
+                crate::parser::unclosed::quote(crate::parser::unclosed::WORD_SUBSCRIPT, r);
                 return Err(PError::expected_at("closing '>'", r));
             };
             let content = &r[..end];
@@ -2460,33 +2470,46 @@ fn postfix_expr_loop_from<'a>(
             continue;
         }
 
-        // Hash hyperslice: %hash{**}:adverb
+        // Hash hyperslice: %hash{**}:adverb. Before 6.e `**` is a key like
+        // any other value.
         if rest.starts_with("{**}")
+            && crate::parser::current_language_version_starts_with("6.e")
             && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
         {
             let r = &rest[4..];
             let (r_adv, _) = ws(r)?;
-            // Parse required adverb
+            // The candidates ask for the adverb's name alone: `:!k` is `:k`.
+            let negated = r_adv.strip_prefix(":!").map(|name| format!(":{name}"));
+            let negation = usize::from(negated.is_some());
+            let written = r_adv;
+            let r_adv = negated.as_deref().unwrap_or(r_adv);
             let (adverb, r) = if r_adv.starts_with(":deepkv")
                 && !is_ident_char(r_adv.as_bytes().get(7).copied())
             {
-                (HyperSliceAdverb::DeepKv, &r_adv[7..])
+                (HyperSliceAdverb::DeepKv, &written[negation + 7..])
             } else if r_adv.starts_with(":deepk")
                 && !is_ident_char(r_adv.as_bytes().get(6).copied())
             {
-                (HyperSliceAdverb::DeepK, &r_adv[6..])
+                (HyperSliceAdverb::DeepK, &written[negation + 6..])
             } else if r_adv.starts_with(":tree") && !is_ident_char(r_adv.as_bytes().get(5).copied())
             {
-                (HyperSliceAdverb::Tree, &r_adv[5..])
+                (HyperSliceAdverb::Tree, &written[negation + 5..])
             } else if r_adv.starts_with(":kv") && !is_ident_char(r_adv.as_bytes().get(3).copied()) {
-                (HyperSliceAdverb::Kv, &r_adv[3..])
+                (HyperSliceAdverb::Kv, &written[negation + 3..])
             } else if r_adv.starts_with(":k") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
-                (HyperSliceAdverb::K, &r_adv[2..])
+                (HyperSliceAdverb::K, &written[negation + 2..])
             } else if r_adv.starts_with(":v") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
-                (HyperSliceAdverb::V, &r_adv[2..])
+                (HyperSliceAdverb::V, &written[negation + 2..])
+            } else if r_adv.starts_with(":p") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
+                // The core operator takes no `:p`; it answers the values.
+                (HyperSliceAdverb::V, &written[negation + 2..])
+            } else if (r_adv.starts_with(":exists") || r_adv.starts_with(":delete"))
+                && !is_ident_char(r_adv.as_bytes().get(7).copied())
+            {
+                // Nor these two.
+                (HyperSliceAdverb::V, &written[negation + 7..])
             } else {
-                // Default to :kv if no adverb
-                (HyperSliceAdverb::Kv, r)
+                (HyperSliceAdverb::V, r)
             };
             expr = Expr::HyperSlice {
                 target: Box::new(expr),
@@ -2503,6 +2526,7 @@ fn postfix_expr_loop_from<'a>(
         // lvalue rewrite (`MultiDimIndexAssign`) and subscript adverbs then
         // apply unchanged.
         if rest.starts_with("{||")
+            && crate::parser::current_language_version_starts_with("6.e")
             && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
         {
             let r = &rest[3..];
@@ -2702,7 +2726,7 @@ fn postfix_expr_loop_from<'a>(
                     Expr::HyperOp {
                         op: "**".to_string(),
                         left: Box::new(expr),
-                        right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                        right: Box::new(Expr::Literal(exp)),
                         dwim_left: false,
                         dwim_right: true,
                     },
@@ -2821,7 +2845,9 @@ fn postfix_expr_loop_from<'a>(
 
             // Check for ».method / >>.method and modifier forms like ».?method, ».+method, »!Type::meth.
             let had_dot = after_hyper.starts_with('.');
-            let r = after_hyper.strip_prefix('.').unwrap_or(after_hyper);
+            let r = after_hyper
+                .strip_prefix('.')
+                .map_or(after_hyper, consume_unspace);
             // `».^meth` / `>>.^meth` does NOT distribute: `».` hypers ordinary
             // method calls, and rakudo applies the metamethod to the CONTAINER
             // (`my @a = Int, Str; @a>>.^name` is `"Array"`, not
@@ -3470,7 +3496,7 @@ fn postfix_expr_loop_from<'a>(
                 Expr::Binary {
                     left: Box::new(expr),
                     op: crate::token_kind::TokenKind::StarStar,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                    right: Box::new(Expr::Literal(exp)),
                     form: Default::default(),
                 },
                 || crate::ast::spelled::Spelling::SuperscriptPower,
@@ -3500,7 +3526,9 @@ fn dotty_infix_call(expr: Expr) -> Expr {
 }
 
 /// Parse superscript digits as an exponent. Returns (exponent_value, byte_length).
-pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usize)> {
+pub(in crate::parser) fn parse_superscript_exp(
+    input: &str,
+) -> Option<(crate::ast::Literal, usize)> {
     fn superscript_digit(c: char) -> Option<i64> {
         match c {
             '\u{2070}' => Some(0), // ⁰
@@ -3536,7 +3564,7 @@ pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usiz
         }
     }
     let first = chars.next()?;
-    let mut value = superscript_digit(first)?;
+    let mut value = num_bigint::BigInt::from(superscript_digit(first)?);
     len += first.len_utf8();
     for c in chars {
         if let Some(d) = superscript_digit(c) {
@@ -3546,7 +3574,7 @@ pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usiz
             break;
         }
     }
-    Some((sign * value, len))
+    Some((crate::ast::Literal::integer(value * sign), len))
 }
 
 /// rakudo's "Malformed double closure": a call applied straight to a block

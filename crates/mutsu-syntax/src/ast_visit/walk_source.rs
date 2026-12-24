@@ -37,6 +37,9 @@ pub fn walk_routine_traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'as
                             v.visit_expr(arg);
                         }
                     }
+                    RoutineTrait::Also(item) => {
+                        walk_routine_traits(v, std::slice::from_ref(&**item))
+                    }
                     RoutineTrait::Unsupported(source) => v.visit_name(source, NameKind::Source),
                 }
             }
@@ -94,6 +97,7 @@ pub fn walk_method_assign_decl<'ast, V: Visit<'ast> + ?Sized>(
 pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast SignatureDecl) {
     let SignatureDecl {
         vars,
+        params,
         group_shape: _,
         is_state: _,
         is_our: _,
@@ -101,14 +105,25 @@ pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast
         group_default,
         has_nested_group: _,
         init,
-        group_traits: _,
+        group_traits,
+        declared_at: _,
     } = decl;
     for variable in vars {
         v.visit_signature_var(variable);
     }
+    for param in params.iter().flatten() {
+        v.visit_param(param);
+    }
     names(v, type_constraint.iter(), NameKind::Type);
     if let Some(expr) = group_default {
         v.visit_expr(expr);
+    }
+    for argument in group_traits
+        .custom
+        .iter()
+        .filter_map(|(_, arg)| arg.as_ref())
+    {
+        v.visit_expr(argument);
     }
     if let Some(SignatureInit {
         is_binding: _,

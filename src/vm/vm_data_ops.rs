@@ -7,11 +7,14 @@ impl Interpreter {
     /// now and stands as the `Seq` of its values, the way an eager list
     /// literal holds it. `None` for anything else, including an unbounded
     /// `... *` sequence, a lazy pipeline and a `lazy`-marked list, which stay
-    /// lazy (or a list whose body dies, which is left to its reader).
+    /// lazy. What the body dies with is the caller's to raise.
     // Cost: O(e), e = elements the sequence produces.
-    pub(crate) fn force_finite_lazy_element(&mut self, val: &Value) -> Option<Value> {
+    pub(crate) fn force_finite_lazy_element(
+        &mut self,
+        val: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
         let ValueView::LazyList(ll) = val.view() else {
-            return None;
+            return Ok(None);
         };
         let finite = (ll.coroutine.is_some()
             && ll.sequence_spec.is_none()
@@ -25,9 +28,10 @@ impl Interpreter {
             Some(ValueView::Bool(true))
         );
         if !finite || preserved {
-            return None;
+            return Ok(None);
         }
-        self.force_lazy_list_vm(&ll).ok().map(Value::seq)
+        self.force_lazy_list_vm(&ll)
+            .map(|items| Some(Value::seq(items)))
     }
 
     /// ADR-0049 (slices 1-2): a real `Array`/`Hash` element is a `Scalar`
@@ -189,14 +193,9 @@ impl Interpreter {
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
             {
                 let body = std::sync::Arc::clone(&body);
-                match self.reify_seq_body(&body) {
-                    Ok(_) => val.clone(),
-                    Err(_) => continue,
-                }
-            } else if let Some(forced) = is_real_array
-                .then(|| self.force_finite_lazy_element(&val))
-                .flatten()
-            {
+                self.reify_seq_body(&body)?;
+                val.clone()
+            } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {
                 // Array literals (`[...]`) are eager: a finite gather/take or
                 // finite-endpoint closure sequence must run now so its elements
                 // materialize. Unbounded `... *` sequences and lazy pipelines
@@ -357,6 +356,18 @@ impl Interpreter {
         let result = self.fetch_proxy_container_elements(result)?;
         self.stack.push(result);
         Ok(())
+    }
+
+    /// `[$slip]`: when the one operand of `[...]` is a Slip that a Scalar
+    /// holds, it is one element. Whether the array was made.
+    // Cost: O(1).
+    pub(super) fn real_array_of_itemized_slip(&mut self) -> bool {
+        let Some(slip) = self.stack.pop_if(|v| v.slip_is_itemized()) else {
+            return false;
+        };
+        self.stack
+            .push(Value::real_array(vec![slip.with_slip_itemized(false)]));
+        true
     }
 
     /// Like `exec_make_array_op` with `is_real_array=true` but never flattens

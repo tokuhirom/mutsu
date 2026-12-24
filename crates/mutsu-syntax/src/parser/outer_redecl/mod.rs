@@ -4,7 +4,7 @@
 //! Rakudo raises a compile-time `X::Redeclaration::Outer`
 //! ("Lexical symbol '$x' is already bound to an outer symbol...") when, within a
 //! single lexical scope, a name is first *referenced* — resolving to a binding in
-//! an enclosing scope — and then *redeclared* with `my`/`state`. For example:
+//! an enclosing scope — and then *redeclared* with `my`/`our`/`state`. For example:
 //!
 //! ```raku
 //! sub s($i is copy) {
@@ -42,14 +42,19 @@
 //! reference at the declaration's own scope depth counts. Dynamic variables
 //! (`my $*X = $*X`) are exempt: rakudo lets that read the fresh `Any`.
 //!
-//! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`).
+//! And it finds a `:=` to a parameter or a sigilless name (`rebind.rs`), and
+//! a name declared twice in one scope (`redeclared.rs`), and a number of the
+//! wrong type for its variable (`literal_type.rs`).
 
 mod errors;
 mod heredoc;
+mod literal_type;
 mod rebind;
+mod redeclared;
 mod visit;
 
-pub use errors::scope_diagnostic_error;
+pub use errors::{NO_BIND_TARGET, scope_diagnostic_error};
+pub(in crate::parser) use redeclared::RedeclarationWorry;
 
 use crate::ast::{ParamDef, Stmt};
 use crate::ast_visit::VisitMut;
@@ -67,6 +72,15 @@ struct Scope {
     ref_outer: HashSet<String>,
     /// Whether each name this scope declares can be the target of `:=`.
     rebinds: std::collections::HashMap<String, rebind::Rebind>,
+    /// The line of the first `&name := …` seen while nothing declared the
+    /// routine: a declaration that follows in this scope refuses it.
+    code_binds: std::collections::HashMap<String, i64>,
+    /// What this scope declares, by symbol.
+    symbols: std::collections::HashMap<String, redeclared::Declared>,
+    /// The numeric types, with their smileys, of the scalars it declares.
+    numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
+    /// The header of a `loop`: its variables are the enclosing scope's.
+    header: bool,
 }
 
 impl Scope {
@@ -77,12 +91,16 @@ impl Scope {
             decl_lines: std::collections::HashMap::new(),
             ref_outer: HashSet::new(),
             rebinds: std::collections::HashMap::new(),
+            code_binds: std::collections::HashMap::new(),
+            symbols: std::collections::HashMap::new(),
+            numeric_types: std::collections::HashMap::new(),
+            header: false,
         }
     }
 }
 
 /// A compile-time error the walk found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum ScopeDiagnostic {
     /// `X::Redeclaration::Outer` for `(sigil+name, line)`.
     OuterRedeclaration(String, i64),
@@ -90,10 +108,18 @@ pub enum ScopeDiagnostic {
     SelfInitializer(String, i64),
     /// `X::Bind::Rebind` for `(sigil+name, why, line)`.
     Rebind(String, rebind::Rebind, i64),
+    /// `X::Bind` on `line`: the left side of `:=` is no variable.
+    NoBindTarget(i64),
     /// `X::Syntax::Heredoc::HiddenName` for `(sigil+name, line)`.
     HeredocHiddenName(String, i64),
     /// `X::Syntax::Heredoc::AmbiguousName` for `(sigil+name, line)`.
     HeredocAmbiguousName(String, i64),
+    /// `X::Redeclaration` of the variable `(sigil+name, line)`.
+    RedeclaredSymbol(String, i64),
+    /// `X::Redeclaration` of the routine `(name, line)`.
+    RedeclaredRoutine(String, i64),
+    /// `X::Syntax::Number::LiteralType`.
+    LiteralType(Box<literal_type::MistypedLiteral>),
 }
 
 /// A declaration whose initializer is being walked.
@@ -118,6 +144,8 @@ struct Ctx {
     in_begin: bool,
     /// Inside the statements a `:($a, $b) := …` was expanded to.
     in_signature_bind: bool,
+    /// Inside a copy of a declaration that the walk has seen already.
+    repeats_declaration: bool,
     /// The first offense found, if any.
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
@@ -127,6 +155,8 @@ struct Ctx {
     /// Names heredoc bodies used that scopes opened later on their line must
     /// not declare after the body.
     watches: Vec<heredoc::Watch>,
+    /// The variables declared again, in source order.
+    worries: Vec<RedeclarationWorry>,
 }
 
 impl Ctx {
@@ -270,18 +300,22 @@ pub(in crate::parser) struct UnitScan(Ctx);
 impl UnitScan {
     // Cost: O(1).
     pub(in crate::parser) fn new() -> Self {
-        UnitScan(Ctx {
+        let mut ctx = Ctx {
             scopes: vec![Scope::new(0)],
             line: 0,
             initializing: Vec::new(),
             declaring_where: Vec::new(),
             in_begin: false,
             in_signature_bind: false,
+            repeats_declaration: false,
             found: None,
             next_scope_id: 1,
             heredocs: Vec::new(),
             watches: Vec::new(),
-        })
+            worries: Vec::new(),
+        };
+        ctx.imply_unit_names();
+        UnitScan(ctx)
     }
 
     /// The unit ended: settle the heredoc checks still waiting for a body.
@@ -295,6 +329,12 @@ impl UnitScan {
     // Cost: O(s·d), s = size of the statement, d = lexical scope depth.
     pub(in crate::parser) fn scan(&mut self, stmt: &mut Stmt) {
         walk_listed(stmt, &mut self.0);
+    }
+
+    /// The variables declared again so far.
+    // Cost: O(1).
+    pub(in crate::parser) fn take_worries(&mut self) -> Vec<RedeclarationWorry> {
+        std::mem::take(&mut self.0.worries)
     }
 
     /// The first offense found so far.
@@ -350,6 +390,8 @@ fn split_sigil(name: &str) -> (char, &str) {
 /// Walk a declaration; `check_self` arms the self-initializer check.
 fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
     ctx.note_var_decl(stmt);
+    ctx.check_redeclared_variable(stmt);
+    ctx.check_declared_literal(stmt);
     let Stmt::VarDecl {
         anonymous: _,
         name,
@@ -383,9 +425,9 @@ fn walk_var_decl(stmt: &mut Stmt, check_self: bool, ctx: &mut Ctx) {
         }
     }
     if let Some(key) = &key {
-        if *is_our {
-            // `our` is package-scoped and not subject to the outer-binding
-            // rule; still record it so later references resolve locally.
+        if *is_our && !marks.declared_at.is_some() {
+            // A constant, or a declaration the parser made: recorded so later
+            // references resolve locally.
             ctx.seed(key.clone());
         } else {
             ctx.declare(key.clone());

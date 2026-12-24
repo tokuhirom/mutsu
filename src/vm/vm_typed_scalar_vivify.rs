@@ -104,7 +104,7 @@ impl Interpreter {
             return Ok(());
         }
         let Some(type_name) = self.scalar_type_object_name(code, name_idx, target_slot) else {
-            return Ok(());
+            return self.vivify_proxy_root(code, name_idx, target_slot, positional);
         };
         self.vivify_typed_scalar_cold(code, name_idx, target_slot, positional, index, &type_name)
     }
@@ -363,11 +363,12 @@ impl Interpreter {
     }
 
     /// Whether the type object serves the element store itself: a type with
-    /// its own `ASSIGN-POS`, `ASSIGN-KEY` or `BIND-KEY`, or a mutable quant hash.
+    /// its own `ASSIGN-POS`, `ASSIGN-KEY` or `BIND-KEY`, or a mutable quant hash
+    /// indexed by position.
     // Cost: O(1) amortized (a memoized method lookup).
     fn subscript_store_is_its_own(&mut self, type_name: &str, positional: bool) -> bool {
         let base = type_name.split('[').next().unwrap_or(type_name);
-        MUTABLE_QUANT_HASHES.contains(&base)
+        (positional && MUTABLE_QUANT_HASHES.contains(&base))
             || self.has_user_method(type_name, store_protocol(positional))
             || (!positional && self.has_user_method(type_name, "BIND-KEY"))
     }
@@ -394,6 +395,10 @@ impl Interpreter {
                 true,
                 true,
             ));
+        }
+        if MUTABLE_QUANT_HASHES.contains(&type_name) {
+            let made = crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(type_name);
+            return Ok((made, true));
         }
         if self.type_object_vivifies_itself(type_name, base, positional) {
             let class = Value::package(crate::symbol::Symbol::intern(type_name));
@@ -422,6 +427,7 @@ impl Interpreter {
             return false;
         }
         base == wanted
+            || (!positional && MUTABLE_QUANT_HASHES.contains(&base))
             || self
                 .types
                 .class_mro(type_name)

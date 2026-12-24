@@ -130,7 +130,7 @@ impl Interpreter {
         else {
             return Ok(value);
         };
-        if self.check_attribute_where_constraint(&pred, &value, scope) {
+        if self.check_attribute_where_constraint(&pred, &value, scope)? {
             return Ok(value);
         }
         let err = self.type_check_assignment_failure(&scalar_attr_display(attr_sigil, attr), "<anon>", &value);
@@ -186,7 +186,7 @@ impl Interpreter {
         if attr_sigil != '$' {
             return value;
         }
-        // Only an Array, a Hash, a Seq or an iterable object changes: every
+        // Only an Array, a Hash, a Seq, a Slip or an iterable object changes: every
         // other kind passes through from the tag, and an Array takes its arm
         // through the typed peek (ADR-22594).
         let array_bare = value.as_array().map(|(items, kind)| {
@@ -198,6 +198,9 @@ impl Interpreter {
         }
         if value.instance_is_itemized() {
             return value.with_instance_itemized(false);
+        }
+        if value.slip_is_itemized() {
+            return value.with_slip_itemized(false);
         }
         if !value.is_hash_view_value() && !value.is_seq_value() {
             return value;

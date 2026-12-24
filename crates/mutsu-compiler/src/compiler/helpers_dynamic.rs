@@ -10,6 +10,8 @@ pub enum OuterStash {
     At(usize),
     /// `OUTERS::` -- the innermost enclosing scope that declares the name.
     Any,
+    /// `UNIT::` -- the outermost scope of the compilation unit.
+    Unit,
 }
 
 /// Snapshot of the compiler's lexical-scope-sensitive state, saved on block
@@ -48,6 +50,7 @@ pub(super) struct LexicalScopeSnapshot {
     /// its own (#21605).
     type_aliases: std::collections::HashMap<String, String>,
     my_vars_current_scope: std::collections::HashSet<String>,
+    assigned_my_vars: std::collections::HashSet<String>,
     /// The declared types of the enclosing scope's variables
     /// (`Compiler::local_types`), restored on exit so an inner block's
     /// declaration, typed or untyped, stops shadowing them (#21120). `None`
@@ -120,6 +123,7 @@ impl Compiler {
             // The entered block starts with no `my` vars of its own, so a same-named
             // `my` inside it shadows (rather than redeclares) an outer one.
             my_vars_current_scope: std::mem::take(&mut self.my_vars_current_scope),
+            assigned_my_vars: std::mem::take(&mut self.assigned_my_vars),
             local_types: owns_decls.then(|| self.local_types.clone()),
             // Likewise a same-named class inside an inner block shadows rather
             // than redeclares the outer one.
@@ -186,6 +190,7 @@ impl Compiler {
         self.constant_values = saved.constant_values;
         self.type_aliases = saved.type_aliases;
         self.my_vars_current_scope = saved.my_vars_current_scope;
+        self.assigned_my_vars = saved.assigned_my_vars;
         if let Some(local_types) = saved.local_types {
             self.local_types = local_types;
         }
@@ -535,7 +540,8 @@ impl Compiler {
         bare.starts_with(['*', '&'])
     }
 
-    /// Which lexical-scope walk an `OUTER::` / `OUTERS::` pseudo-stash names.
+    /// Which lexical-scope walk an `OUTER::` / `OUTERS::` / `UNIT::` pseudo-stash
+    /// names.
     /// Returns `None` for any other stash (`MY::`, `CORE::`, a real package, ...).
     pub fn parse_outer_stash(stash: &str) -> Option<OuterStash> {
         if let Some((rest, depth)) = Self::parse_outer_prefix(stash)
@@ -545,6 +551,9 @@ impl Compiler {
         }
         if Self::parse_outers_prefix(stash).is_some_and(|rest| rest.is_empty()) {
             return Some(OuterStash::Any);
+        }
+        if stash == "UNIT::" {
+            return Some(OuterStash::Unit);
         }
         None
     }

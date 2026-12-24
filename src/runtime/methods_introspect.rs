@@ -1,5 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
+use super::declarator_docs::LineDoc;
 
 /// The parameterized type an Array or Hash with element-type metadata
 /// answers to `.WHAT` (`Array[Int]`, `Hash[Int,Str]`), from metadata that
@@ -43,11 +44,32 @@ pub(crate) fn embedded_container_type_name(target: &Value) -> Option<String> {
             declared_type: items.declared_type.clone(),
         },
         ValueView::Hash(items) => Interpreter::hashdata_type_info(&items)?,
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            return Some(crate::value::quanthash_render::quanthash_type_name(target)?)
+                .filter(|name| name.contains('['))
+                .map(String::from);
+        }
         _ => return None,
     };
     match info.declared_type.clone() {
         Some(declared) => Some(declared),
         None => parameterized_container_name(target, &info),
+    }
+}
+
+/// Whether `target` is one candidate of a multi rather than its dispatcher.
+// Cost: O(1).
+fn is_multi_candidate(target: &Value) -> bool {
+    match target.view() {
+        ValueView::Sub(sub_data) => {
+            sub_data.env.get("__mutsu_multi_index").is_some()
+                || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some()
+        }
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get("__mutsu_lookup_candidate_idx")
+            .is_some(),
+        _ => false,
     }
 }
 
@@ -151,7 +173,7 @@ impl Interpreter {
             ValueView::Routine { package, .. } if !crate::qualified::is_global_package(package) => {
                 "Method"
             }
-            ValueView::Routine { .. } => "Sub",
+            ValueView::Routine { name, .. } => crate::value::type_name::routine_type_name(name),
             // Keep in sync with `runtime::utils::value_type_name`: a bare/pointy
             // block (`{...}`, `-> {...}`) is a `Block`, not a `Sub`. `.WHAT`/`.^name`
             // previously reported `Sub` for these even though smartmatch already
@@ -162,9 +184,9 @@ impl Interpreter {
                 Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
                 Some(ValueView::Str(kind)) if kind.as_str() == "Block" => "Block",
                 _ if data.is_bare_block => "Block",
-                _ => "Sub",
+                _ => crate::value::type_name::routine_type_name(data.name),
             },
-            ValueView::WeakSub(_) => "Sub",
+            ValueView::WeakSub(_) => crate::value::type_name::value_type_name(target),
             ValueView::Instance { class_name, .. } => {
                 if crate::runtime::attribute_identity::is_bootstrapattr(target) {
                     return Ok(Value::package(crate::sym!("BOOTSTRAPATTR")));
@@ -312,8 +334,7 @@ impl Interpreter {
         // but R`).
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
-            let bare = resolved.strip_prefix("Perl6::").unwrap_or(&resolved);
-            if bare.starts_with("Metamodel::") && bare.ends_with("HOW") {
+            if resolved.starts_with("Metamodel::") && resolved.ends_with("HOW") {
                 return Ok(native_how_instance("NQPClassHOW", &resolved));
             }
         }
@@ -323,7 +344,7 @@ impl Interpreter {
             && name.as_str() == crate::runtime::GENERIC_CLASS_TYPE
         {
             return Ok(native_how_instance(
-                "Perl6::Metamodel::GenericHOW",
+                "Metamodel::GenericHOW",
                 crate::runtime::GENERIC_CLASS_TYPE,
             ));
         }
@@ -340,7 +361,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert("name".to_string(), Value::str(full_name.clone()));
             let how =
-                Value::make_instance(crate::sym!("Perl6::Metamodel::CurriedRoleHOW"), attrs);
+                Value::make_instance(crate::sym!("Metamodel::CurriedRoleHOW"), attrs);
             self.types.registry_mut()
                 .class_how_values
                 .insert(full_name, how.clone());
@@ -353,7 +374,7 @@ impl Interpreter {
             let resolved = name.resolve();
             if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
                 return Ok(native_how_instance(
-                    "Perl6::Metamodel::ParametricRoleHOW",
+                    "Metamodel::ParametricRoleHOW",
                     &resolved,
                 ));
             }
@@ -442,7 +463,7 @@ impl Interpreter {
                 crate::runtime::types::strip_type_smiley(&resolved).1,
                 Some(":D" | ":U")
             ) {
-                let how = native_how_instance("Perl6::Metamodel::DefiniteHOW", &resolved);
+                let how = native_how_instance("Metamodel::DefiniteHOW", &resolved);
                 self.types.registry_mut()
                     .class_how_values
                     .insert(resolved, how.clone());
@@ -483,7 +504,7 @@ impl Interpreter {
         if self.types.is_individual_role_type_object(target) {
             let display = self.role_type_object_display_name(target);
             let mut how =
-                native_how_instance("Perl6::Metamodel::ParametricRoleHOW", &display);
+                native_how_instance("Metamodel::ParametricRoleHOW", &display);
             // A role-declaration trait (`role Nom is description(...) { }`)
             // dispatches `trait_mod:<is>` with the role GROUP's own `Package`
             // as `$c` (mutsu has no other type object to hand it at that
@@ -596,17 +617,17 @@ impl Interpreter {
                 // A bare `package`/`module`/`grammar` reports its own metaclass
                 // rather than the default `ClassHOW`.
                 match kind {
-                    crate::ast::PackageKind::Package => "Perl6::Metamodel::PackageHOW",
-                    crate::ast::PackageKind::Module => "Perl6::Metamodel::ModuleHOW",
-                    crate::ast::PackageKind::Grammar => "Perl6::Metamodel::GrammarHOW",
+                    crate::ast::PackageKind::Package => "Metamodel::PackageHOW",
+                    crate::ast::PackageKind::Module => "Metamodel::ModuleHOW",
+                    crate::ast::PackageKind::Grammar => "Metamodel::GrammarHOW",
                 }
                 .to_string()
             } else if is_type_object && crate::rakuast::type_object_is_role(&type_name) {
                 // A RakuAST role (`RakuAST::Code`, `RakuAST::Sinkable`), as
                 // measured from rakudo (`src/rakuast/hierarchy.tsv`).
-                "Perl6::Metamodel::ParametricRoleHOW".to_string()
+                "Metamodel::ParametricRoleHOW".to_string()
             } else if is_type_object && crate::rakuast::type_object_is_package(&type_name) {
-                "Perl6::Metamodel::PackageHOW".to_string()
+                "Metamodel::PackageHOW".to_string()
             } else if is_type_object
                 && !self.types.registry().classes.contains_key(&type_name)
                 && !self.types.registry().roles.contains_key(&type_name)
@@ -619,7 +640,7 @@ impl Interpreter {
                 // = 1` brings the package `foo` into being with no `package`
                 // statement, so it has no `package_kinds` entry, but it is still a
                 // package and reports `PackageHOW`, not the default `ClassHOW`.
-                "Perl6::Metamodel::PackageHOW".to_string()
+                "Metamodel::PackageHOW".to_string()
             } else if is_type_object
                 && type_name
                     .split_once('[')
@@ -627,7 +648,7 @@ impl Interpreter {
             {
                 // `Blob[uint8]`, `Callable[Int]`: a core role curried with its
                 // arguments reports `CurriedRoleHOW` like a declared one.
-                "Perl6::Metamodel::CurriedRoleHOW".to_string()
+                "Metamodel::CurriedRoleHOW".to_string()
             } else if is_type_object
                 && (self.types.registry().roles.contains_key(&type_name) && !type_name.contains('[')
                 // The core roles mutsu models natively have no `RoleDef`; ask the
@@ -636,25 +657,25 @@ impl Interpreter {
                 // `Sequence`/`QuantHash`/`Scheduler`, so those reported `ClassHOW`).
                 || crate::runtime::types::is_builtin_role_name(&type_name))
             {
-                "Perl6::Metamodel::ParametricRoleGroupHOW".to_string()
+                "Metamodel::ParametricRoleGroupHOW".to_string()
             } else if self.types.registry().enum_types.contains_key(&type_name)
                 // `Bool` is the core enumeration (`Bool.^name` is `Bool`, its HOW
                 // `EnumHOW`), though mutsu keeps it as a builtin class.
                 || (is_type_object && type_name == "Bool")
             {
-                "Perl6::Metamodel::EnumHOW".to_string()
+                "Metamodel::EnumHOW".to_string()
             } else if self.types.registry().subsets.contains_key(&type_name)
                 || matches!(type_name.as_str(), "UInt" | "NativeInt")
             {
-                "Perl6::Metamodel::SubsetHOW".to_string()
+                "Metamodel::SubsetHOW".to_string()
             } else if crate::runtime::types::parse_coercion_type(&type_name).is_some() {
-                "Perl6::Metamodel::CoercionHOW".to_string()
+                "Metamodel::CoercionHOW".to_string()
             } else if self.class_is_grammar(&type_name) {
-                "Perl6::Metamodel::GrammarHOW".to_string()
+                "Metamodel::GrammarHOW".to_string()
             } else if is_type_object && is_native_type_name(&type_name) {
-                "Perl6::Metamodel::NativeHOW".to_string()
+                "Metamodel::NativeHOW".to_string()
             } else {
-                "Perl6::Metamodel::ClassHOW".to_string()
+                "Metamodel::ClassHOW".to_string()
             };
         let anonymous_mixin_layers = match type_name.as_str() {
             "Array" => 2,
@@ -840,16 +861,8 @@ impl Interpreter {
             return Ok(why.clone());
         }
         // Return declarator doc comment attached to this type/package/sub
-        let keys: Vec<String> = match target.view() {
-            // A lexical type's storage name (`TC\0<decl_id>`) is documented
-            // under the name it was declared with.
-            ValueView::Package(name) => {
-                let storage = name.resolve();
-                match storage.split_once('\u{0}') {
-                    Some((declared, _)) => vec![storage.clone(), declared.to_string()],
-                    None => vec![storage],
-                }
-            }
+        let mut keys: Vec<String> = match target.view() {
+            ValueView::Package(name) => vec![name.resolve()],
             ValueView::Instance {
                 class_name,
                 attributes,
@@ -1063,6 +1076,13 @@ impl Interpreter {
             }
             _ => vec![],
         };
+        // A lexical type, and what it declares, is documented under the name
+        // it was declared with.
+        let declared: Vec<String> = keys
+            .iter()
+            .filter_map(|key| declarator_docs::declared_key(key))
+            .collect();
+        keys.extend(declared);
         // A routine declared in a loaded module is documented by that module's
         // table, not by the running unit's: same-named declarations of the
         // two (`&inc`) are different declarations (#12037).
@@ -1075,18 +1095,77 @@ impl Interpreter {
         {
             return Ok(pod);
         }
-        // A sub of the running unit is documented by the comment on its own
-        // declaration: a same-named sub (or multi candidate) of a sibling
+        // A routine of the running unit, or a parameter of one, is documented
+        // by the comment on its own declaration: a same-named one of a sibling
         // block files its comment under the same key, so the key alone picks
         // the wrong one (CommandLine::Usage's per-block `multi my-main`).
-        if let ValueView::Sub(sub_data) = target.view()
-            && declaring_unit == Some(crate::runtime::main_unit())
-            && let Some(pod) = self.declaration_line_why(&sub_data, target)
-        {
-            return Ok(pod);
+        let (line, is_param) = match target.view() {
+            ValueView::Sub(sub_data)
+                if declaring_unit == Some(crate::runtime::main_unit())
+                    && !sub_data.name.is_empty() =>
+            {
+                (sub_data.source_line.map(|line| line as usize), false)
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") =>
+            {
+                (declarator_docs::line_attribute(target, "line"), false)
+            }
+            // A routine by its name alone: a regex, or the dispatcher of a
+            // multi, which has the line of its first candidate.
+            ValueView::Routine { package, name, .. } => {
+                let (line, file) = self.routine_decl_location(package.as_str(), name.as_str());
+                let file = file.map(|file| Symbol::intern(&file));
+                let here = self.io.unit_of_source_sym(file) == crate::runtime::main_unit();
+                (line.filter(|_| here).map(|line| line as usize), false)
+            }
+            _ => (declarator_docs::owner_line(target), true),
+        };
+        let mut in_running_unit = true;
+        // The dispatcher of a multi, which is built with no line of its own,
+        // has no comment but its `proto`'s. (A sub built from a tree has no
+        // line either, and neither has its comment.)
+        let mut only_proto = matches!(target.view(), ValueView::Sub(sub_data)
+            if sub_data.source_line.is_none() && !sub_data.name.is_empty());
+        if let Some(line) = line.filter(|line| *line > 0) {
+            match self.declarator_docs.doc_on_line(line, |c| match c.kind {
+                DocDeclKind::Param => is_param && keys.contains(&c.key),
+                DocDeclKind::Sub | DocDeclKind::GrammarRule => {
+                    !is_param && keys.contains(&c.wherefore_name)
+                }
+                _ => false,
+            }) {
+                LineDoc::Documented(at) => {
+                    // A candidate's comment is not of the dispatcher, which
+                    // reads the same name and line.
+                    let of_candidate =
+                        self.declarator_docs.doc_comment_list[at].key.contains("/multi.");
+                    if of_candidate && !is_multi_candidate(target) {
+                        only_proto = true;
+                    } else {
+                        return Ok(self.listed_doc_why(at, target));
+                    }
+                }
+                LineDoc::Undocumented if declaring_unit.is_some() => return Ok(Value::NIL),
+                LineDoc::Undocumented if matches!(target.view(), ValueView::Routine { .. }) => {
+                    only_proto = true;
+                }
+                // It may still be of a loaded module, which names no file here.
+                LineDoc::Undocumented => in_running_unit = false,
+                LineDoc::Unknown => {}
+            }
         }
         // Try to find matching doc comment, checking cache first for each key
-        for key in keys.iter().cloned() {
+        for key in keys.iter().filter(|_| in_running_unit).cloned() {
+            if only_proto
+                && self
+                    .declarator_docs
+                    .doc_comments
+                    .get(&key)
+                    .is_none_or(|doc| !doc.is_proto && doc.line != 0)
+            {
+                continue;
+            }
             if let Some(cached) = self.declarator_docs.why_cache.get(&key) {
                 return Ok(cached.clone());
             }
@@ -1129,50 +1208,18 @@ impl Interpreter {
         Some(pod)
     }
 
-    /// `.WHY` of a sub of the running unit, from the routine comment whose
-    /// declaration starts on the sub's own line, when more than one comment
-    /// is filed under its name. `None` when the name is documented once (the
-    /// keyed lookup answers that) or no comment starts on that line.
-    // Cost: O(c + |doc|), c = declarator comments of the unit.
-    fn declaration_line_why(
-        &mut self,
-        sub_data: &crate::value::SubData,
-        target: &Value,
-    ) -> Option<Value> {
-        let line = usize::try_from(sub_data.source_line?).ok()?;
-        if line == 0 || sub_data.name.is_empty() {
-            return None;
+    /// The declarator block of the comment at `at` in `doc_comment_list`, the
+    /// same object however often it is asked for.
+    // Cost: O(|doc|).
+    fn listed_doc_why(&mut self, at: usize, target: &Value) -> Value {
+        let cache_key = format!("\u{0}{at}");
+        if let Some(cached) = self.declarator_docs.why_cache.get(&cache_key) {
+            return cached.clone();
         }
-        let wherefore = format!("&{}", sub_data.name.resolve());
-        let mut named = self.declarator_docs.doc_comment_list.iter().filter(|c| {
-            c.kind == crate::decl_doc::DocDeclKind::Sub
-                && !c.is_anonymous
-                && c.wherefore_name == wherefore
-        });
-        let first = named.next()?;
-        let mut others = named.peekable();
-        others.peek()?;
-        let comment = std::iter::once(first)
-            .chain(others)
-            .find(|c| c.line == line)?;
-        // A multi candidate's comment documents the candidate, not the
-        // family's dispatcher, which reads the same name and line.
-        let is_candidate = sub_data.env.get("__mutsu_multi_index").is_some()
-            || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some();
-        if comment.key.contains("/multi.") != is_candidate {
-            return None;
-        }
-        let doc = comment.doc.clone();
-        if let Some(cached) = self.declarator_docs.why_object_cache.get(&sub_data.id) {
-            return Some(cached.clone());
-        }
-        let pod = make_pod_declarator(&doc, target.clone());
-        self.declarator_docs
-            .why_object_cache
-            .insert(sub_data.id, pod.clone());
-        Some(pod)
+        let pod = make_pod_declarator(&self.declarator_docs.doc_comment_list[at].doc, target.clone());
+        self.declarator_docs.why_cache.insert(cache_key, pod.clone());
+        pod
     }
-
 
     /// Dispatch .^name method
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {
@@ -1365,7 +1412,7 @@ impl Interpreter {
 
 }
 
-/// A meta-object for one of the native `Perl6::Metamodel::*HOW` classes,
+/// A meta-object for one of the native `Metamodel::*HOW` classes,
 /// tagged with the type it describes.
 fn native_how_instance(how_name: &str, type_name: &str) -> Value {
     let mut attrs = HashMap::new();

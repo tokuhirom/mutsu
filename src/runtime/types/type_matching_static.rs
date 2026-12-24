@@ -67,28 +67,10 @@ impl Interpreter {
         {
             return true;
         }
-        // Metamodel:: is an alias for Perl6::Metamodel::
-        if constraint.starts_with("Metamodel::") {
-            let full = format!("Perl6::{}", constraint);
-            if full == value_type {
-                return true;
-            }
-        }
-        if value_type.starts_with("Metamodel::") {
-            let full = format!("Perl6::{}", value_type);
-            if full == constraint {
-                return true;
-            }
-        }
         // The one subclass among the built-in metaclasses: `GrammarHOW is
         // ClassHOW` (`Metamodel::GrammarHOW.^mro`), so a grammar's HOW takes
         // a trait's `when Metamodel::ClassHOW` arm (AttrX::Mooish, #14154).
-        fn bare_metaclass(name: &str) -> &str {
-            name.strip_prefix("Perl6::").unwrap_or(name)
-        }
-        if bare_metaclass(constraint) == "Metamodel::ClassHOW"
-            && bare_metaclass(value_type) == "Metamodel::GrammarHOW"
-        {
+        if constraint == "Metamodel::ClassHOW" && value_type == "Metamodel::GrammarHOW" {
             return true;
         }
         // A built-in meta-object does the metaroles Rakudo composes into its
@@ -221,6 +203,7 @@ impl Interpreter {
                     | "Blob"
                     | "utf8"
                     | "utf16"
+                    | "utf32"
                     | "buf8"
                     | "buf16"
                     | "buf32"
@@ -243,12 +226,12 @@ impl Interpreter {
         if matches!(constraint, "Callable" | "Code" | "Block")
             && matches!(
                 value_type,
-                "Sub" | "Routine" | "Method" | "Block" | "Regex"
+                "Sub" | "Operator" | "Routine" | "Method" | "Block" | "Regex"
             )
         {
             return true;
         }
-        if constraint == "Routine" && matches!(value_type, "Sub" | "Method" | "Routine") {
+        if constraint == "Routine" && matches!(value_type, "Sub" | "Operator" | "Method" | "Routine") {
             return true;
         }
         // Exception hierarchy: the X::* types are subtypes of Exception, but
@@ -320,6 +303,7 @@ impl Interpreter {
                 "Buf"
                     | "utf8"
                     | "utf16"
+                    | "utf32"
                     | "buf8"
                     | "buf16"
                     | "buf32"

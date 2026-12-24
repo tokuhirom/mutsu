@@ -129,7 +129,10 @@ pub(in crate::parser) fn reject_loose_infix_after_arg(rest: &str) -> Result<(), 
 /// Semicolons act as list-associative separators: each `;`-delimited group
 /// is collected into an `Array` node, producing one arg per group.
 pub(in crate::parser) fn parse_call_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
-    call_goal(|| parse_arg_list(input, true, true))
+    use crate::parser::unclosed::{ARGUMENT_LIST, inside};
+    inside(ARGUMENT_LIST, input, || {
+        call_goal(|| parse_arg_list(input, true, true))
+    })
 }
 
 /// [`parse_call_arg_list`] for a short, bounded `input` (a regex subrule
@@ -143,7 +146,10 @@ pub(in crate::parser) fn parse_call_arg_list(input: &str) -> PResult<'_, Vec<Exp
 // Cost: O(n), n = length of `input`.
 pub(in crate::parser) fn parse_bounded_call_arg_list(input: &str) -> PResult<'_, Vec<Expr>> {
     let sequences = input.contains("...") || input.contains('\u{2026}');
-    call_goal(|| parse_arg_list(input, true, sequences))
+    use crate::parser::unclosed::{ARGUMENT_LIST, inside};
+    inside(ARGUMENT_LIST, input, || {
+        call_goal(|| parse_arg_list(input, true, sequences))
+    })
 }
 
 /// The contents of a capture literal `\(...)`: an argument list in every
@@ -197,6 +203,13 @@ fn parse_arg_list(input: &str, call: bool, try_sequence: bool) -> PResult<'_, Ve
                 || trimmed.starts_with(')')
                 || trimmed.starts_with(';')
             {
+                // `f(@a = 1, 2)`: a list assignment takes the comma list.
+                // `f((@a = 1), 2)`: the parentheses end it.
+                let (rest, assign_expr) = if input.starts_with('(') {
+                    (rest, assign_expr)
+                } else {
+                    crate::parser::stmt::assign::with_assigned_list(rest, assign_expr)?
+                };
                 (
                     rest,
                     crate::parser::stmt::keep_written_parens(input, assign_expr),

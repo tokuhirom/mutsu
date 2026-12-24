@@ -90,9 +90,9 @@ impl Interpreter {
 }
 
 /// Whether a code object of type `base` composes `Callable[T]` for a
-/// declared return type: a `Sub`, `Method`, `Submethod` or `Block`, not a
+/// declared return type: a `Sub`, `Operator`, `Method`, `Submethod` or `Block`, not a
 /// `WhateverCode` or a `Regex`.
 // Cost: O(1).
 pub(super) fn return_type_composes_callable(base: &str) -> bool {
-    matches!(base, "Sub" | "Method" | "Submethod" | "Block")
+    matches!(base, "Sub" | "Operator" | "Method" | "Submethod" | "Block")
 }

@@ -206,8 +206,8 @@ pub(crate) fn real_of(target: &Value) -> Option<Value> {
         | ValueView::BigInt(_)
         | ValueView::Num(_)
         | ValueView::Rat(..)
-        | ValueView::FatRat(..) => target.clone(),
-        ValueView::BigRat(n, d) => Value::bigrat(n.clone(), d.clone()),
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..) => target.clone(),
         ValueView::Bool(b) => Value::int(i64::from(b)),
         _ => return None,
     })
@@ -312,6 +312,7 @@ pub(crate) fn fat_rat_with_epsilon(
 fn fat_rat_from_rat(rat: Value) -> Value {
     match rat.view() {
         ValueView::Rat(n, d) => Value::fat_rat_raw(n, d),
+        ValueView::BigRat(n, d) => Value::bigfatrat(n.clone(), d.clone()),
         _ => Value::fat_rat_raw(0, 1),
     }
 }

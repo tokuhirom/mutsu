@@ -367,7 +367,6 @@ impl Compiler {
                         let temp_name =
                             format!("__mutsu_xx_target_{}", super::compile_session::mint());
                         self.compile_expr(target);
-                        self.code.emit(OpCode::Dup);
                         self.emit_set_named_var(&temp_name);
                         Expr::MethodCall {
                             target: Box::new(Expr::Var(temp_name)),
@@ -401,7 +400,9 @@ impl Compiler {
             }
             self.compile_expr(right);
             self.reread_late_written_left(left, right);
-            self.code.emit(OpCode::ListRepeat);
+            self.code.emit(OpCode::ListRepeat {
+                fresh: Self::xx_lhs_builds_list(left),
+            });
             return;
         }
         // Detect `funcname |capture` pattern (listop call with capture slip)
@@ -555,14 +556,18 @@ impl Compiler {
                 return;
             }
             TokenKind::SmartMatch | TokenKind::BangTilde => {
+                if self.compile_topic_writing_match(left, right, matches!(op, TokenKind::BangTilde))
+                {
+                    return;
+                }
                 let rhs_is_match_regex = matches!(
                     right,
                     Expr::MatchRegex(_)
                         | Expr::MatchRegexTree { .. }
                         | Expr::MatchRegexDynamicAdverbs { .. }
                 );
-                // Only a *destructive* `s///` / `tr///` against a literal LHS is an
-                // X::Assignment::RO. Non-destructive `S///` / `TR///` return a copy
+                // Only a *destructive* `s///` / `tr///` refuses a left side that is only a value;
+                // non-destructive `S///` / `TR///` return a copy
                 // and never write back, so `1 ~~ TR/\#//` must not throw.
                 let rhs_is_destructive = matches!(right, Expr::Subst { .. })
                     || matches!(
@@ -572,6 +577,12 @@ impl Compiler {
                             ..
                         }
                     );
+                if rhs_is_destructive && self.compile_subst_on_call_result(left, op, right) {
+                    return;
+                }
+                if rhs_is_destructive && self.compile_subst_on_container(left, op, right) {
+                    return;
+                }
                 // `@a[$i] ~~ s///` / `%h<k> ~~ s///`: an element LHS whose
                 // container Raku's substitution writes through. Desugared here
                 // into temp-local reads plus a value-change-gated element
@@ -659,21 +670,25 @@ impl Compiler {
                     },
                     _ => None,
                 };
-                let lhs_is_literal = rhs_is_destructive
-                    && matches!(left, Expr::Literal(_) | Expr::RegexLiteral { .. });
                 let rhs_pure_regex = Self::rhs_is_plain_regex_literal(right);
                 // A BARE `$_` RHS reads the ENCLOSING topic, not the LHS the
                 // op is about to topicalize. See the opcode field's doc: the
                 // test is on the written shape, so `($_)` is deliberately not
                 // matched here — rakudo answers differently for it.
                 let rhs_is_bare_topic = matches!(right, Expr::Var(n) if n == "_");
-                self.compile_expr(left);
+                // `$o.m ~~ s///` has already called the method.
+                let returned = match left {
+                    Expr::MethodCall { target, .. } if rhs_is_destructive => target
+                        .var_key()
+                        .and_then(|invocant| self.subst_invocants.get(&invocant).cloned()),
+                    _ => None,
+                };
+                self.compile_expr(returned.as_ref().unwrap_or(left));
                 let sm_idx = self.code.emit(OpCode::SmartMatchExpr {
                     rhs_end: 0,
                     negate: matches!(op, TokenKind::BangTilde),
                     lhs,
                     rhs_is_match_regex,
-                    lhs_is_literal,
                     rhs_pure_regex,
                     rhs_is_bare_topic,
                 });
@@ -789,6 +804,23 @@ impl Compiler {
             self.anon_scalar_as_cell = true;
             self.compile_expr(right);
             self.anon_scalar_as_cell = false;
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
+        // `key => ($c ?? $a !! $b)`, `key => $a // 3`, `key => $o.attr`: the
+        // container of the operand chosen, or of the attribute.
+        if matches!(op, TokenKind::FatArrow)
+            && !self.suppress_pair_capture
+            && (self.is_container_choice(right)
+                || self.is_symbolic_name(right)
+                || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
+                || Self::is_accessor_shaped_source(right.peel_parens()))
+        {
+            self.compile_expr(left);
+            if !self.compile_kept_container(right) {
+                self.compile_expr(right);
+            }
             self.emit_make_pair(mint_named_pair, false);
             return;
         }
@@ -1019,7 +1051,6 @@ impl Compiler {
                 native_declared: None,
             })),
             rhs_is_match_regex: false,
-            lhs_is_literal: false,
             rhs_pure_regex: false,
             // This desugar only runs for a DESTRUCTIVE RHS (`s///` / `tr///`),
             // which is never a bare `$_`.

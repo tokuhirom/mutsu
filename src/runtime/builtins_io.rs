@@ -2,12 +2,16 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
+/// The `X::IO::Null` of a path with a NUL character in it.
+// Cost: O(1).
+pub(crate) fn null_in_path() -> RuntimeError {
+    RuntimeError::new("X::IO::Null: Cannot use null character (U+0000) as part of the path")
+}
+
 /// Check for NUL bytes in a path and return X::IO::Null error if found.
 pub(super) fn check_null_in_path(path: &str) -> Result<(), RuntimeError> {
     if path.contains('\0') {
-        Err(RuntimeError::new(
-            "X::IO::Null: Found null byte in pathname",
-        ))
+        Err(null_in_path())
     } else {
         Ok(())
     }
@@ -287,7 +291,7 @@ impl Interpreter {
             if let ValueView::Pair(name, value) = arg.view()
                 && name == "enc"
             {
-                return Some(value.to_string_value());
+                return crate::runtime::methods_string_encoding::encoding_option(value);
             }
             None
         });
@@ -327,7 +331,7 @@ impl Interpreter {
                 match key.as_str() {
                     "append" => append = val.truthy(),
                     "createonly" => createonly = val.truthy(),
-                    "enc" => enc = Some(val.to_string_value()),
+                    "enc" => enc = crate::runtime::methods_string_encoding::encoding_option(val),
                     _ => {}
                 }
             }
@@ -384,8 +388,9 @@ impl Interpreter {
             out_buffer_capacity,
             nl_out,
             enc,
-            _create,
-            _exclusive,
+            create,
+            exclusive,
+            truncate,
         ) = self.parse_io_flags_values(&flag_args);
 
         // IO::Special is a sentinel for an already-open standard stream, not
@@ -468,8 +473,6 @@ impl Interpreter {
             None => return Err(RuntimeError::new("open requires a path argument")),
         };
         check_null_in_path(&path)?;
-        let create = _create;
-        let exclusive = _exclusive;
         match self.open_file_handle(
             &path_buf,
             read,
@@ -483,6 +486,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
             // The handle's `.path` is the path as written, as in Rakudo.
             Some(Path::new(&path)),
         ) {

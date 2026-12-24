@@ -86,7 +86,7 @@ fn sample(shape: DispatchShape) -> Value {
         DispatchShape::MixHash => Value::mix_hash([("a".to_string(), 1.5)].into_iter().collect()),
         DispatchShape::Date => crate::builtins::methods_0arg::temporal::make_date(2024, 3, 5),
         DispatchShape::DateTime => {
-            crate::builtins::methods_0arg::temporal::make_datetime(2024, 3, 5, 7, 8, 9.0, 0)
+            crate::builtins::methods_0arg::temporal::make_datetime((2024, 3, 5, 7, 8, 9.into(), 0))
         }
         DispatchShape::Instant => {
             crate::builtins::method_table::instances_sample("Instant", Value::int(1_000_000_010))
@@ -504,6 +504,9 @@ fn rows_are_declared_by_rakudo() {
         // (`S06-advanced/wrap.t`, `S04-statements/goto.t`), which Rakudo does
         // not declare as methods (ADR-11276 §9.234).
         .filter(|row| !(row.owner == "Code" && matches!(row.name, "callwith" | "nextwith")))
+        // Rakudo 2026.12 declares them on `Operator`, the class of an operator
+        // routine; the snapshot is from 2026.11 (#23481).
+        .filter(|row| !(row.owner == "Code" && matches!(row.name, "category" | "properties")))
         // Roast pins `VM.properties` (`S02-magicals/VM.t`), which Rakudo does
         // not declare (RT #124624, ADR-11276 §9.155).
         .filter(|row| !(row.owner == "VM" && row.name == "properties"))
@@ -542,6 +545,17 @@ fn rows_are_declared_by_rakudo() {
         // `is DEPRECATED` mixes a role declaring `DEPRECATED` into the
         // attribute; mutsu answers it on `Attribute` (ADR-11276 §9.161).
         .filter(|row| !(row.owner == "Attribute" && row.name == "DEPRECATED"))
+        // Likewise `is pure`, `is nodal`, `is hidden-from-backtrace` and `is
+        // DEPRECATED` each mix a method into the one routine they are applied
+        // to; mutsu answers it on `Routine` for a routine that has the trait
+        // only (#23411).
+        .filter(|row| {
+            !(row.owner == "Routine"
+                && matches!(
+                    row.name,
+                    "is-pure" | "nodal" | "is-hidden-from-backtrace" | "DEPRECATED"
+                ))
+        })
         // A shaped hash mixes in `Hash::Shaped`, which declares `shape`;
         // mutsu answers it on `Hash` for a shaped hash only (#19283).
         .filter(|row| !(row.owner == "Hash" && row.name == "shape"))

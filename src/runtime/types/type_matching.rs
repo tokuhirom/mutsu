@@ -478,7 +478,11 @@ impl Interpreter {
             if known_direct {
                 return None;
             }
-            return self.type_alias_target(constraint);
+            return self.type_alias_target(constraint).or_else(|| {
+                let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+                self.type_of_lexical_package(base)
+                    .map(|full| format!("{full}{}", smiley.unwrap_or("")))
+            });
         }
         // A compound name relative to the running package: `module Core {
         // role A::Item { method m(A::Item:D $x) } }` registers
@@ -487,6 +491,10 @@ impl Interpreter {
         // package chain, keeping any definiteness smiley.
         if bracket_start.is_none() && !constraint.contains('(') {
             let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+            // Pinned (#23111): what follows must not read the short name again.
+            if let Some(own) = self.package_type_behind_lexical(base) {
+                return Some(format!("CORE::{own}{}", smiley.unwrap_or("")));
+            }
             // A measured RakuAST name nobody declared is not an alias, a
             // relative compound name or a published head: Raku cannot bind a
             // qualified name with `constant`, and a declaration of the same
@@ -1180,6 +1188,16 @@ impl Interpreter {
                 return self.type_matches_value_unviewed_why(plain, value, why);
             }
         }
+        // `GLOBAL::Name` where a `my class Name` hides the package's type
+        // (#23445): the short name is not to be read in this scope again.
+        let (spelled, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+        if let Some(own) = self.package_type_behind_lexical(spelled) {
+            let own = format!("{own}{}", smiley.unwrap_or(""));
+            self.types.core_pin_depth += 1;
+            let matched = self.type_matches_value_unviewed_why(&own, value, why);
+            self.types.core_pin_depth -= 1;
+            return matched;
+        }
         // `CORE::Name` names the type the scope outside every `my` declaration
         // of `Name` sees. The parser writes it for a type position that
         // precedes a later `my class Name` in its scope (rakudo resolves a
@@ -1763,6 +1781,14 @@ impl Interpreter {
             && self
                 .resolve_enum_type_key(constraint)
                 .is_some_and(|key| key.as_str() == package_name.as_str())
+        {
+            return true;
+        }
+        // An enum type is an `Int` or a `Str` subtype, `Cool` included.
+        if let ValueView::Package(package_name) = value.view()
+            && self
+                .enum_base_type_mro(package_name.as_str())
+                .is_some_and(|mro| mro.contains(&constraint))
         {
             return true;
         }
@@ -2695,9 +2721,7 @@ impl Interpreter {
             // `<42>` is `~~ Str`), and likewise for `1 but True ~~ Bool` and
             // `1 but C.new ~~ C`. So the by-key match only applies to maps
             // that are NOT value mixins.
-            if !mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER)
-                && mixins.contains_key(constraint)
-            {
+            if crate::value::types::mixin_key_is_type(inner, mixins, constraint) {
                 return true;
             }
             // A mixed-in role may itself compose other roles
@@ -2893,12 +2917,12 @@ pub(crate) fn split_generic_args(inner: &str) -> Vec<&str> {
 
 /// Record in `why` the exception raised by a subset `where` predicate that
 /// failed by throwing (a `fail "msg"` inside the `where`). Only genuine
-/// failures / user exceptions are kept — a control-flow signal
+/// exceptions are kept, the runtime's own included — a control-flow signal
 /// (`return`/`last`/…) is not a type-check message. See
 /// [`Interpreter::type_matches_value_why`].
 // Cost: O(1).
 pub(super) fn record_subset_where_fail(why: &mut Option<Box<RuntimeError>>, mut e: RuntimeError) {
-    if e.is_fail() || e.exception.is_some() {
+    if e.is_fail() || e.control.is_none() {
         // A `fail` in the predicate has no routine of its own to return a
         // `Failure` from: as in rakudo, it throws its exception, so it must
         // not unwind on to the caller's routine as a `fail` signal.

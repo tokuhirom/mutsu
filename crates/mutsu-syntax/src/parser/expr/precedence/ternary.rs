@@ -354,6 +354,26 @@ pub fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
             };
             return Ok((r2, bind));
         }
+        if let Expr::Index {
+            target,
+            index,
+            is_positional,
+            spelling,
+        } = &expr
+            && let Ok((r2, rhs)) =
+                crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after_ws)
+        {
+            return Ok((
+                r2,
+                crate::parser::index_bind_expr(
+                    target.clone(),
+                    index.clone(),
+                    *is_positional,
+                    *spelling,
+                    rhs,
+                ),
+            ));
+        }
     }
 
     // Handle simple assignment (=) in call-arg context.
@@ -408,7 +428,7 @@ pub fn call_arg_ternary_expr(input: &str) -> PResult<'_, Expr> {
 /// compound assignment (`=`, `+=`, ...). Used for signature `where` constraints,
 /// where a following `=` introduces the parameter default rather than an
 /// assignment to the constraint expression. `ternary_mode` cannot be reused here
-/// because its no-`??` fallback (`or_expr_mode`) includes assignment, which would
+/// because its no-`??` fallback (`list_infix_top`) includes assignment, which would
 /// swallow the default value (e.g. `$x where Int = 9`).
 pub fn ternary_no_assign(input: &str) -> PResult<'_, Expr> {
     ternary_no_assign_mode(input, ExprMode::Full)
@@ -418,12 +438,17 @@ pub fn ternary_no_assign(input: &str) -> PResult<'_, Expr> {
 /// ELSE branch is parsed with, so a trailing assignment stays for
 /// [`ternary_trailing_assignment`] instead of nesting inside that branch.
 pub fn ternary_no_assign_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (rest, cond) = or_expr_no_assign_mode(input, mode)?;
+    super::logic::word_logical_chain(input, mode, conditional_no_assign)
+}
+
+/// One operand of [`ternary_no_assign_mode`]: a conditional, or what is tighter.
+fn conditional_no_assign(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    let (rest, cond) = not_expr_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
     if ternary_question(rest_ws).is_ok() {
         // A conditional constraint: the full ternary parser is safe because a
         // top-level `=` only appears after the complete `?? !!` expression.
-        return ternary_mode(input, mode);
+        return conditional_mode(input, mode);
     }
     Ok((rest, cond))
 }
@@ -458,7 +483,7 @@ pub fn ternary_trailing_assignment<'a>(
     // glued to the else branch.
     if let Some((after_op, op)) = parse_compound_assign_op(r) {
         let (rhs_in, _) = ws(after_op)?;
-        let (r2, rhs) = ternary_mode(rhs_in, mode).map_err(|err| {
+        let (r2, rhs) = conditional_mode(rhs_in, mode).map_err(|err| {
             enrich_expected_error(
                 err,
                 "expected value after compound assignment",
@@ -480,7 +505,7 @@ pub fn ternary_trailing_assignment<'a>(
         && !r.starts_with("=~=")
     {
         let (rhs_in, _) = ws(&r[1..])?;
-        let (r2, rhs) = ternary_mode(rhs_in, mode)
+        let (r2, rhs) = conditional_mode(rhs_in, mode)
             .map_err(|err| enrich_expected_error(err, "expected value after '='", rhs_in.len()))?;
         // The conditional is the target: its chosen branch is written.
         return Ok(Some((
@@ -515,8 +540,14 @@ pub(super) fn is_complete_term_name(name: &str) -> bool {
         || simple::is_imported_value_term(name)
 }
 
+/// Conditionals (`?? !!`) and the loose word-logicals between them.
 pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    let (rest, cond) = or_expr_no_assign_mode(input, mode)?;
+    super::logic::word_logical_chain(input, mode, conditional_mode)
+}
+
+/// One conditional (`?? !!`), or what is tighter, without the word-logicals.
+pub fn conditional_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
+    let (rest, cond) = not_expr_mode(input, mode)?;
     let (rest_ws, _) = ws(rest)?;
     if let Ok((input, _)) = ternary_question(rest_ws) {
         let (input, _) = ws(input)?;
@@ -585,11 +616,11 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             !matches!(mode, ExprMode::NoSequenceNoFeed | ExprMode::ListopArg);
         let else_src = input;
         let (input, else_expr) = if handles_trailing_assign {
-            ternary_no_assign_mode(input, mode).map_err(|err| {
+            conditional_no_assign(input, mode).map_err(|err| {
                 enrich_expected_error(err, "expected else-expression after '!!'", input.len())
             })?
         } else {
-            ternary_mode(input, mode)?
+            conditional_mode(input, mode)?
         };
         // A then-branch assignment is a genuine error (the `=` would sit between
         // `??` and `!!`); raku rejects it too. In non-Full modes the else-branch
@@ -608,54 +639,10 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
                 &spelled_assign_operator(else_src),
             ));
         }
-        let ternary_expr = if let Expr::Binary {
-            left, op, right, ..
-        } = cond
-        {
-            // The loose word-logicals (`and`/`andthen`/`notandthen`/`or`/`orelse`)
-            // are LOOSER than the conditional `?? !!`, so when one was greedily
-            // folded into the condition the ternary must re-associate to bind
-            // tighter (its right operand). The tight `&&`/`||` are TIGHTER than
-            // `?? !!`, so they must NOT re-associate: `$a && $b ?? $c !! $d` is
-            // `($a && $b) ?? $c !! $d`, handled by the fall-through below. The
-            // loose `and` carries its own `AndWord` token precisely so it can be
-            // distinguished here from the tight `&&` (`AndAnd`).
-            if matches!(
-                op,
-                TokenKind::AndWord
-                    | TokenKind::AndThen
-                    | TokenKind::NotAndThen
-                    | TokenKind::OrWord
-                    | TokenKind::OrElse
-            ) {
-                Expr::Binary {
-                    left,
-                    op,
-                    right: Box::new(Expr::Ternary {
-                        cond: right,
-                        then_expr: Box::new(then_expr),
-                        else_expr: Box::new(else_expr),
-                    }),
-                    form: Default::default(),
-                }
-            } else {
-                Expr::Ternary {
-                    cond: Box::new(Expr::Binary {
-                        left,
-                        op,
-                        right,
-                        form: Default::default(),
-                    }),
-                    then_expr: Box::new(then_expr),
-                    else_expr: Box::new(else_expr),
-                }
-            }
-        } else {
-            Expr::Ternary {
-                cond: Box::new(cond),
-                then_expr: Box::new(then_expr),
-                else_expr: Box::new(else_expr),
-            }
+        let ternary_expr = Expr::Ternary {
+            cond: Box::new(cond),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
         };
         // A trailing assignment binds the whole ternary as an lvalue:
         // `cond ?? $a !! $b = rhs` is `(cond ?? $a !! $b) = rhs`, and likewise
@@ -668,18 +655,17 @@ pub fn ternary_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         return Ok((input, ternary_expr));
     }
-    // No ternary operator. When the operand ends the expression, the
-    // OR-level parse below (assignment, list infix, feeds, word logicals)
-    // would read the same text to the same tree a second time (#22586).
-    // Otherwise fall back to it: it includes assignment expressions.
-    if no_looser_operator_at(rest_ws) {
+    // No ternary operator. When the operand ends here, the list-infix level
+    // below (assignment, list infix, feeds) would read the same text to the
+    // same tree a second time (#22586).
+    if no_looser_operator_at(rest_ws) || parse_word_logical_op(rest_ws).is_some() {
         return Ok((rest, cond));
     }
-    or_expr_mode(input, mode)
+    list_infix_top(input, mode)
 }
 
 /// Whether the text after a ternary-free operand ends the expression, so the
-/// OR-level re-parse (assignment, list infix, feeds) can add nothing.
+/// list-infix re-parse (assignment, list infix, feeds) can add nothing.
 // Cost: O(1).
 fn no_looser_operator_at(rest: &str) -> bool {
     matches!(

@@ -17,7 +17,7 @@ role R {
 }
 
 is R.^pun.^name, 'R', '^pun.^name is the bare role name';
-is R.^pun.HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is R.^pun.HOW.^name, 'Metamodel::ClassHOW',
     "^pun reports ClassHOW, not the role group's ParametricRoleGroupHOW";
 ok R.^pun === R.^pun, '^pun is stable across repeated calls';
 ok R.^pun === R.new.WHAT, '^pun is the SAME value R.new.WHAT produces';
@@ -36,7 +36,7 @@ nok C === R.^pun, 'a class that DOES the role is not identical to its pun';
 subtest 'a built-in role with no user-declared RoleDef also puns' => {
     plan 3;
     is Iterable.^pun.^name, 'Iterable', '^pun.^name';
-    is Iterable.^pun.HOW.^name, 'Perl6::Metamodel::ClassHOW', '^pun.HOW is ClassHOW';
+    is Iterable.^pun.HOW.^name, 'Metamodel::ClassHOW', '^pun.HOW is ClassHOW';
     is-deeply Iterable.^pun.flat, (Iterable.^pun,),
         '.flat on a punned type object preserves its own identity (ADR-0060)';
 }

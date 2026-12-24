@@ -120,7 +120,7 @@ pub(crate) fn handle_negated_short_option(
 pub(crate) fn handle_negated_long_option(
     arg: &str,
     dump_ast: &mut bool,
-    doc_mode: &mut bool,
+    doc_renderer: &mut Option<String>,
     repl_flag: &mut bool,
     no_precomp: &mut bool,
 ) -> Option<Result<(), ()>> {
@@ -132,7 +132,7 @@ pub(crate) fn handle_negated_long_option(
             Ok(())
         }
         "doc" => {
-            *doc_mode = false;
+            *doc_renderer = None;
             Ok(())
         }
         "repl" => {

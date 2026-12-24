@@ -489,10 +489,7 @@ impl Interpreter {
         if let ValueView::Package(_) = left.view() {
             // A `class M is Mu` type object is no `Any`: the type check
             // itself consults the MRO (#18804).
-            let own = base_type
-                .ends_with(']')
-                .then(|| self.package_type_spelling(base_type))
-                .flatten();
+            let own = self.package_type_spelling(base_type);
             if !self.type_matches_value_why(own.as_deref().unwrap_or(base_type), left, why) {
                 return false;
             }
@@ -514,10 +511,10 @@ impl Interpreter {
         {
             return false;
         }
-        // The type object `Array[C]` holds the class its argument named where it
-        // was written, not a running scope's `my class C` (#23149).
-        if type_name_resolved.ends_with(']')
-            && let Some(own) = self.package_type_spelling(&type_name_resolved)
+        // The type object `C` is the package's class, and `Array[C]` holds the
+        // class its argument named where it was written: neither is a running
+        // scope's `my class C` (#23149, #23445).
+        if let Some(own) = self.package_type_spelling(&type_name_resolved)
         {
             return self.type_matches_value_why(&own, left, why);
         }
@@ -733,77 +730,6 @@ impl Interpreter {
                 }
                 },
             },
-            // Smartmatch against a flip-flop matcher object produced by ff/fff
-            // in SmartMatchExpr RHS context.
-            (_, ValueView::Hash(map))
-                if map.get("__mutsu_ff_matcher").and_then(Value::as_bool) == Some(true) =>
-            {
-                let key = map
-                    .get("key")
-                    .map(Value::to_string_value)
-                    .unwrap_or_else(|| "__mutsu_ff_matcher::default".to_string());
-                let key = (crate::symbol::Symbol::intern(&key), None);
-                let lhs_pat = map.get("lhs").cloned().unwrap_or(Value::NIL);
-                let rhs_pat = map.get("rhs").cloned().unwrap_or(Value::NIL);
-                let exclude_start = map.get("exclude_start").and_then(Value::as_bool) == Some(true);
-                let exclude_end = map.get("exclude_end").and_then(Value::as_bool) == Some(true);
-                let is_fff = map.get("is_fff").and_then(Value::as_bool) == Some(true);
-
-                let seq = self
-                    .lexicals.get_state_var(key)
-                    .and_then(|v| match v.view() {
-                        ValueView::Int(i) if i > 0 => Some(i),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
-
-                let (lhs_hit, rhs_hit) = if seq > 0 {
-                    (false, self.smart_match_into(left, &rhs_pat, err))
-                } else {
-                    let lhs_match = self.smart_match_into(left, &lhs_pat, err);
-                    if !lhs_match {
-                        (false, false)
-                    } else if is_fff {
-                        (true, false)
-                    } else {
-                        (true, self.smart_match_into(left, &rhs_pat, err))
-                    }
-                };
-
-                let out = if seq > 0 {
-                    let current = seq;
-                    if rhs_hit {
-                        self.set_state_var(key, Value::int(0));
-                        if exclude_end {
-                            Value::NIL
-                        } else {
-                            Value::int(current)
-                        }
-                    } else {
-                        self.set_state_var(key, Value::int(current + 1));
-                        Value::int(current)
-                    }
-                } else if lhs_hit {
-                    if !is_fff && rhs_hit {
-                        self.set_state_var(key, Value::int(0));
-                        if exclude_start || exclude_end {
-                            Value::NIL
-                        } else {
-                            Value::int(1)
-                        }
-                    } else {
-                        self.set_state_var(key, Value::int(2));
-                        if exclude_start {
-                            Value::NIL
-                        } else {
-                            Value::int(1)
-                        }
-                    }
-                } else {
-                    Value::NIL
-                };
-                out.truthy()
-            }
             // Named regex/token used as smartmatch RHS -- perform regex match
             (
                 _,
@@ -921,7 +847,7 @@ impl Interpreter {
                 let nth = a.nth.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_nth(&a.pattern, &nth, &text, start)
+                self.smart_match_nth(a, &nth, &text, start)
             }
             // :c/:continue -- search from $/.to (or 0) onwards (non-anchored)
             (_, ValueView::RegexWithAdverbs(a))
@@ -963,15 +889,15 @@ impl Interpreter {
                 self.clear_match_state();
                 false
             }
-            // :x(N) without :g/:ex/:ov -- require at least N non-overlapping matches,
-            // return first N in $/.
+            // :x(N) -- require at least N matches (non-overlapping ones without
+            // :ov/:ex), return the first N in $/.
             (_, ValueView::RegexWithAdverbs(a))
-                if !a.global && !a.exhaustive && !a.overlap && a.repeat.is_some() =>
+                if a.repeat.is_some() && (!a.global || a.overlap || a.exhaustive) =>
             {
                 let x = a.repeat.clone().unwrap_or(Value::NIL);
                 let text = self.regex_match_text(left);
                 let start = self.multi_match_scan_start(a, &text);
-                self.smart_match_x(&a.pattern, &x, &text, start)
+                self.smart_match_x(a, &x, &text, start)
             }
             // :g (global) -- find all non-overlapping matches
             // Cost: `~~ m:g//`: O(n + r log r) plus per-match engine work, n = chars of
@@ -1013,73 +939,11 @@ impl Interpreter {
                 self.apply_multi_regex_captures(&selected, &text);
                 true
             }
-            // :ov (overlap) -- find longest match at each starting position
-            (_, ValueView::RegexWithAdverbs(a)) if a.overlap => {
-                let pattern = &a.pattern;
+            // :ov (overlap), :ex (exhaustive)
+            (_, ValueView::RegexWithAdverbs(a)) if a.overlap || a.exhaustive => {
                 let text = self.regex_match_text(left);
-                let pattern = pattern.to_string();
                 let start = self.multi_match_scan_start(a, &text);
-                let all = self.regex_match_all_with_captures_from(&pattern, &text, start.from);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                // Keep longest match at each starting position
-                let mut best_by_start: std::collections::BTreeMap<usize, RegexCaptures> =
-                    std::collections::BTreeMap::new();
-                for capture in all {
-                    let key = capture.from;
-                    match best_by_start.get(&key) {
-                        Some(existing) if capture.to <= existing.to => {}
-                        _ => {
-                            best_by_start.insert(key, capture);
-                        }
-                    }
-                }
-                let selected = start.apply(best_by_start.into_values().collect());
-                if selected.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                self.apply_multi_regex_captures(&selected, &text);
-                true
-            }
-            // :ex (exhaustive) -- find ALL possible matches
-            (_, ValueView::RegexWithAdverbs(a)) if a.exhaustive => {
-                let pattern = &a.pattern;
-                let repeat = &a.repeat;
-                let text = self.regex_match_text(left);
-                let pattern = pattern.to_string();
-                let start = self.multi_match_scan_start(a, &text);
-                let mut all = self.regex_match_all_with_captures_from(&pattern, &text, start.from);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                // :exhaustive orders matches by start position ascending and,
-                // at each position, longest first.
-                all.sort_by(|a, b| a.from.cmp(&b.from).then(b.to.cmp(&a.to)));
-                let mut all = start.apply(all);
-                if all.is_empty() {
-                    self.clear_multi_match_state();
-                    return false;
-                }
-                let selected = match repeat.as_ref().map(Self::match_x_bounds) {
-                    Some(bounds) => {
-                        let earliest = all.iter().map(|c| c.from).min().unwrap_or(0);
-                        all.retain(|c| c.from == earliest);
-                        let Some(selected) = bounds.and_then(|(lo, hi)| {
-                            Self::select_matches_by_repeat_bounds(all, lo, hi)
-                        }) else {
-                            self.clear_multi_match_state();
-                            return false;
-                        };
-                        selected
-                    }
-                    None => all,
-                };
-                self.apply_multi_regex_captures(&selected, &text);
-                true
+                self.smart_match_every(a, &text, start)
             }
             // Array/List ~~ Regex: iterate elements, match each individually
             (ValueView::Array(items, ..), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
@@ -1105,6 +969,30 @@ impl Interpreter {
                     if self.smart_match_into(item, right, err) {
                         return true;
                     }
+                }
+                self.clear_match_state();
+                false
+            }
+            // A lazy list is read one element at a time, so an endless one is
+            // searched only as far as the first match.
+            (ValueView::LazyList(list), ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)) => {
+                let mut index = 0usize;
+                loop {
+                    let item = match self.force_lazy_list_vm_n(&list, index + 1) {
+                        Ok(items) => items.get(index).cloned(),
+                        Err(e) => {
+                            *err = Some(e);
+                            return false;
+                        }
+                    };
+                    let Some(item) = item else { break };
+                    if self.smart_match_into(&item, right, err) {
+                        return true;
+                    }
+                    if err.is_some() {
+                        return false;
+                    }
+                    index += 1;
                 }
                 self.clear_match_state();
                 false
@@ -1302,17 +1190,13 @@ impl Interpreter {
                 if lmap.len() != rmap.len() {
                     return false;
                 }
-                for (k, lv) in lmap.iter() {
-                    match rmap.get(k) {
-                        Some(rv) => {
-                            if !self.smart_match_into(lv, rv, err) {
-                                return false;
-                            }
-                        }
-                        None => return false,
+                match self.core_eqv_values(left.clone(), right.clone()) {
+                    Ok(answer) => answer.truthy(),
+                    Err(e) => {
+                        err.get_or_insert(e);
+                        false
                     }
                 }
-                true
             }
             // Set ~~ Mix: all set elements must exist in the Mix with unit weights.
             (ValueView::Set(set, _), ValueView::Mix(mix, _)) => {
@@ -1322,12 +1206,9 @@ impl Interpreter {
                             .is_some_and(|weight| weight.is_finite() && *weight == 1.0)
                     })
             }
-            // Mix ~~ Set: all mix elements must have unit weights and exist in the set.
+            // Mix ~~ Set: the Mix's keys, whatever their weights.
             (ValueView::Mix(mix, _), ValueView::Set(set, _)) => {
-                mix.len() == set.len()
-                    && mix.iter().all(|(key, weight)| {
-                        weight.is_finite() && *weight == 1.0 && set.contains(key)
-                    })
+                mix.len() == set.len() && mix.iter().all(|(key, _)| set.contains(key))
             }
             // X ~~ Set: coerce LHS to a Set (using its elements) and compare
             (_, ValueView::Set(rhs_set, _))
@@ -2012,10 +1893,7 @@ impl Interpreter {
             ) if Self::is_io_path_lexical_class(cn_a.as_str())
                 && Self::is_io_path_lexical_class(cn_b.as_str()) =>
             {
-                let (path_a, cwd_a) = io_path_attrs_for_accepts(&attrs_a);
-                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
-                io_path_cleanup_absolute(&path_a, &cwd_a)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b)
+                Interpreter::io_path_accepts_key(&attrs_a.as_map()) == Interpreter::io_path_accepts_key(&attrs_b.as_map())
             }
             // Cool ~~ IO::Path: convert LHS to string, compare by cleanup.absolute
             (
@@ -2039,12 +1917,7 @@ impl Interpreter {
                 ) =>
             {
                 let lhs_str = left.to_string_value();
-                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
-                let cwd = std::env::current_dir()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| ".".to_string());
-                io_path_cleanup_absolute(&lhs_str, &cwd)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b)
+                Interpreter::io_path_accepts_key_of_str(&lhs_str) == Interpreter::io_path_accepts_key(&attrs_b.as_map())
             }
             // Signature ~~ Signature: s1 ACCEPTS s2
             (
@@ -2059,14 +1932,16 @@ impl Interpreter {
                     ..
                 },
             ) if cn_a == crate::sym!("Signature") && cn_b == crate::sym!("Signature") => {
-                if let (Some(info_a), Some(info_b)) =
+                if id_a == id_b {
+                    true
+                } else if let (Some(info_a), Some(info_b)) =
                     (extract_sig_info(left), extract_sig_info(right))
                 {
                     // A `where` clause on the *matcher* (RHS) signature carries
                     // arbitrary runtime code, so Rakudo cannot statically prove a
                     // candidate signature satisfies it: `Signature ~~ Signature`
                     // is always False when the RHS has any `where` constraint
-                    // (even against an identical LHS).
+                    // (even against an equal LHS, unless it is the same object).
                     if info_b.params.iter().any(|p| p.where_constraint.is_some()) {
                         false
                     } else {
@@ -2075,7 +1950,7 @@ impl Interpreter {
                         })
                     }
                 } else {
-                    id_a == id_b
+                    false
                 }
             }
             // Value ~~ Signature: signature ACCEPTS value
@@ -2266,53 +2141,10 @@ impl Interpreter {
             // Instance ~~ Type or other: identity check (false)
             (ValueView::Instance { .. }, _) | (_, ValueView::Instance { .. }) => false,
             // Range ~~ Range: LHS is subset of RHS.
-            // Uses raw bound values. Exclusivity is compared pairwise:
-            // if RHS excludes a bound, LHS must either also exclude it
-            // or have a strictly interior value.
-            (_, _) if left.is_range() && right.is_range() => {
-                let (l, r) = (left, right);
-                let r_str = Self::range_has_string_endpoints(r);
-                let (_, _, l_es, l_ee) = Self::range_exclusivity(l);
-                let (_, _, r_es, r_ee) = Self::range_exclusivity(r);
-                if r_str {
-                    let (l_min_s, l_max_s) = Self::range_raw_string_bounds(l);
-                    let (r_min_s, r_max_s) = Self::range_raw_string_bounds(r);
-                    let min_ok = if r_es {
-                        l_min_s > r_min_s || (l_min_s == r_min_s && l_es)
-                    } else {
-                        l_min_s >= r_min_s
-                    };
-                    let max_ok = if r_ee {
-                        l_max_s < r_max_s || (l_max_s == r_max_s && l_ee)
-                    } else {
-                        l_max_s <= r_max_s
-                    };
-                    min_ok && max_ok
-                } else {
-                    let (l_min, l_max) = Self::range_raw_bounds_f64(l);
-                    let (r_min, r_max) = Self::range_raw_bounds_f64(r);
-                    let min_ok = if r_es {
-                        l_min > r_min || (l_min == r_min && l_es)
-                    } else {
-                        l_min >= r_min
-                            || (l_min.is_nan() && r_min.is_nan())
-                            || (l_min.is_nan() && r_min.is_infinite() && r_min < 0.0)
-                    };
-                    let max_ok = if r_ee {
-                        l_max < r_max || (l_max == r_max && l_ee)
-                    } else {
-                        l_max <= r_max
-                            || (l_max.is_nan() && r_max.is_nan())
-                            || (l_max.is_nan() && r_max.is_infinite() && r_max > 0.0)
-                    };
-                    min_ok && max_ok
-                }
-            }
-            // Range ~~ Numeric: numify range (element count) and compare with ==
+            (_, _) if left.is_range() && right.is_range() => Self::range_in_range(left, right),
+            // Range ~~ Numeric: the element count compared with ==
             (_, _) if left.is_range() && right.is_numeric() => {
-                let elems = Self::range_elems_f64(left);
-                let rval = right.to_f64();
-                elems == rval
+                Self::range_count_equals(left, right)
             }
             // Value ~~ Range: check if value is contained in the range
             (_, _) if right.is_range() => Self::value_in_range(left, right),
@@ -2433,17 +2265,6 @@ fn io_path_attrs_for_accepts(
     (path, cwd)
 }
 
-/// Normalize an IO path: cleanup + absolute.
-fn io_path_cleanup_absolute(path: &str, cwd: &str) -> String {
-    let cleaned = crate::runtime::Interpreter::cleanup_io_path_lexical(path);
-    if std::path::Path::new(&cleaned).is_absolute() {
-        cleaned
-    } else {
-        let abs = std::path::PathBuf::from(cwd).join(&cleaned);
-        crate::runtime::Interpreter::cleanup_io_path_lexical(abs.to_string_lossy().as_ref())
-    }
-}
-
 /// Check if a value is list-like (Array, Seq, Slip).
 fn is_list_like(v: &Value) -> bool {
     matches!(
@@ -2482,7 +2303,7 @@ fn is_lazy(v: &Value) -> bool {
 fn same_object(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
-        (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
         (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         _ => false,

@@ -24,9 +24,8 @@ use crate::token_kind::TokenKind;
 
 use super::adverbs::{
     MatchAdverbs, adverbs_need_value, apply_inline_match_adverbs, build_regex_with_adverbs,
-    parse_compact_match_adverbs, parse_match_adverbs, regex_adverb_error,
-    reject_subst_only_adverbs, reject_trailing_p5_modifiers, starts_with_adverb,
-    validate_regex_pattern_or_perror,
+    parse_compact_match_adverbs, parse_match_adverbs, reject_trailing_p5_modifiers,
+    starts_with_adverb, validate_regex_pattern_or_perror,
 };
 use super::call_args::{
     has_unescaped_statement_boundary, parse_call_arg_list, parse_colon_method_arg,
@@ -228,20 +227,6 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         }
         let (spec, adverbs) = parse_match_adverbs(rest, "rx")?;
         let pre_ws_len = spec.len();
-        if adverbs.global
-            || adverbs.exhaustive
-            || adverbs.overlap
-            || adverbs.repeat.is_some()
-            || adverbs.nth.is_some()
-            || adverbs.pos
-            || adverbs.continue_
-        {
-            return Err(regex_adverb_error(
-                adverbs.first_match_adverb.as_deref().unwrap_or("g"),
-                Some("rx"),
-                "Match-time adverbs are not allowed on rx// regex literals",
-            ));
-        }
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len;
         // rx allows any non-word character as its delimiter (e.g. `rx|...|`,
@@ -254,7 +239,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         // `:` is never a delimiter — it starts an adverb (`rx :foo:` is an error).
         // `(` is only a delimiter after whitespace (`rx:i(a)` is call-like syntax).
         let is_delim = !open_ch.is_alphanumeric()
-            && open_ch != '_'
+            && (open_ch != '_' || had_ws)
             && open_ch != ':'
             && !open_ch.is_whitespace()
             && (open_ch != '(' || had_ws)
@@ -264,11 +249,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             && (had_ws || !delim_is_identifier_continuation(spec));
         // Don't treat `rx.method` as a regex with a `.` delimiter when the `.`
         // is followed by an identifier (a method call on a bare `rx`).
-        let looks_like_method = !had_ws
-            && open_ch == '.'
-            && spec.len() > 2
-            && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+        let looks_like_method =
+            !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
         if !is_delim || looks_like_method {
             return Err(PError::expected("regex delimiter"));
         }
@@ -423,20 +405,16 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // way `Pkg::sub()` must fall through to identifier/call parsing
             // instead of misparsing as `ss` with `:` delimiters (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
                 && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -526,7 +504,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` above (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
@@ -535,13 +513,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                 && (had_ws || !delim_is_identifier_continuation(spec));
             // Don't treat s.identifier as substitution when the identifier is 2+ chars
             // (likely a method call on bare 's'). Single-char like s.a.b. is still valid regex.
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -677,20 +651,16 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` above (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
                 // (closing bracket: see the first `is_delim` above, #17176)
                 && !matches!(open_ch, ')' | ']' | '}')
                 && (had_ws || !delim_is_identifier_continuation(spec));
-            let looks_like_method = !had_ws
-                && open_ch == '.'
-                && spec.len() > 2
-                && spec[1..].starts_with(|c: char| c.is_alphabetic() || c == '_')
-                && spec[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            let looks_like_method =
+                !had_ws && open_ch == '.' && spec.len() > 2 && starts_method_name(&spec[1..]);
             if is_delim && !looks_like_method {
-                reject_subst_only_adverbs(&adverbs)?;
                 let (close_ch, is_paired) = super::scan::regex_delim_close(open_ch);
                 let r = &spec[open_ch.len_utf8()..];
                 // The substitution *pattern* half: a trailing `$` is the anchor,
@@ -885,8 +855,15 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let (spec, mut adverbs) = parse_match_adverbs(after_m, "m")?;
         // `m:x(2)(a)`: after a `:` adverb, `(` is a delimiter too (#22962).
         // A compact one (`ms(...)`) is not: that is a call.
-        let had_adverb = spec.len() != after_m.len();
-        let spec = parse_compact_match_adverbs(spec, &mut adverbs);
+        let mut had_adverb = spec.len() != after_m.len();
+        let mut spec = parse_compact_match_adverbs(spec, &mut adverbs);
+        // `ms:g/.../`: the compact form takes adverbs of its own.
+        if !had_adverb && adverbs.sigspace && spec.starts_with(':') {
+            let after = spec;
+            (spec, adverbs) = parse_match_adverbs(after, "m")?;
+            adverbs.sigspace = true;
+            had_adverb = spec.len() != after.len();
+        }
         let pre_ws_len = spec.len();
         let (spec, _) = ws(spec)?;
         let had_ws = spec.len() != pre_ws_len || had_adverb;
@@ -901,7 +878,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // `:` is never a delimiter -- see the matching comment on `ss`'s
             // `is_delim` in this file (#8363).
             let is_delim = !open_ch.is_alphanumeric()
-                && open_ch != '_'
+                && (open_ch != '_' || had_ws)
                 && open_ch != ':'
                 && !open_ch.is_whitespace()
                 && (open_ch != '(' || had_ws)
@@ -1004,12 +981,17 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     }
     // A version literal's parts are digits, dots, and short alpha markers
     // (`v6.c`, `v6c`), with `*`/`+` wildcards. `-` and `_` are NOT version
-    // characters — they are identifier joiners, so `v4-split` is the ordinary
+    // separators — `-` is an identifier joiner, so `v4-split` is the ordinary
     // identifier `v4-split`, not the version `v4` minus `split`. (Raku matches
     // the longest identifier first.)
     let (rest, version) = take_while1(rest, |c: char| {
-        c.is_ascii_alphanumeric() || c == '.' || c == '*' || c == '+'
+        c.is_alphanumeric() || matches!(c, '_' | '.' | '*' | '+')
     })?;
+    // A `+` ends the literal: `v1.2+.plus` calls a method.
+    let (version, rest) = match version.find('+') {
+        Some(at) => (&version[..=at], &input[2 + at..]),
+        None => (version, rest),
+    };
     // `v1..v2` is the range `v1 .. v2`: a version's parts are separated by a
     // single dot, so the run ends where `..` begins.
     let (version, rest) = match version.find("..") {
@@ -1020,7 +1002,7 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     // immediately followed by call parentheses, let the identifier parser
     // handle it so declared routines such as `sub v1 {}; v1()` win, and an
     // undeclared `v1()` receives the normal undeclared-routine diagnostic.
-    if version.bytes().all(|b| b.is_ascii_digit()) && rest.starts_with('(') {
+    if !version.contains(['.', '*', '+']) && rest.starts_with('(') {
         return Err(PError::expected("version number"));
     }
     // If the version chars are immediately followed by an identifier joiner
@@ -1094,7 +1076,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             Expr::Binary {
                 left: Box::new(Expr::Var("_".to_string())),
                 op: TokenKind::StarStar,
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                right: Box::new(Expr::Literal(exp)),
                 form: Default::default(),
             },
         ));
@@ -1117,6 +1099,11 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // .=method — mutating topic method call: $_ = $_.method(args)
     if let Some(stripped) = r.strip_prefix('=') {
         let (r, _) = ws(stripped)?;
+        // `.="$name"()`, `.=&f`, `.=[1]`: every call that is no plain method
+        // name is read as it is on a written `$_`.
+        if !r.starts_with(crate::parser::helpers::is_raku_identifier_start) {
+            return crate::parser::expr::parse_dot_assign(r, Expr::Var("_".to_string()));
+        }
         if let Ok((r, method_name)) = crate::parser::parse_result::take_while1(r, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'
         }) {
@@ -1471,8 +1458,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // $_."$method"(). Mirrors the explicit-invocant path; quoted method names
     // require parenthesized arguments.
     //
-    // The `?` / `^` modifier may precede the quote (`.?"$name"()`, Red's
-    // inflator), exactly as it may on an explicit invocant (`$x.?"$name"()`,
+    // A modifier may precede the quote (`.?"$name"()`, Red's inflator), exactly as it may on an explicit invocant (`$x.?"$name"()`,
     // which has always parsed). This branch used to run before the modifier
     // was consumed, so the two spellings could not be combined on the topic and
     // the whole enclosing block failed to parse.
@@ -1480,6 +1466,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         (stripped, Some('^'))
     } else if let Some(stripped) = r.strip_prefix('?') {
         (stripped, Some('?'))
+    } else if let Some(stripped) = r.strip_prefix('+') {
+        (stripped, Some('+'))
+    } else if let Some(stripped) = r.strip_prefix('*') {
+        (stripped, Some('*'))
     } else {
         (r, None)
     };
@@ -1685,4 +1675,16 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
             sugar: true,
         },
     ))
+}
+
+/// Whether a method name of two characters or more starts `input`: after a
+/// `.` it reads as a call on a bare `s`, where one character is a pattern
+/// (`s.a.b.`).
+// Cost: O(1).
+fn starts_method_name(input: &str) -> bool {
+    let mut chars = input.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }

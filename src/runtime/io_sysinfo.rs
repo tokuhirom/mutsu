@@ -125,6 +125,7 @@ impl Interpreter {
             pending_words: std::collections::VecDeque::new(),
             close_on_exhaust: false,
             seq_reader: None,
+            read_ahead: Vec::new(),
         };
         let id = self.io.insert_handle_state(state);
         self.make_handle_instance(id)

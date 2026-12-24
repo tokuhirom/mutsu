@@ -51,10 +51,12 @@ impl Interpreter {
         // (docs/adr/0058 §8.2's read-path family; `t/seq-multidim-flatten.t`).
         self.reify_map_grep_seq(&target)?;
 
+        // It gets the indices as they are written.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
             self.stack.push(result);
             return Ok(());
         }
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
 
         if !is_positional && let Some(result) = self.keyless_multi_dim_read(&target, &dims) {
             self.stack.push(result);
@@ -100,7 +102,7 @@ impl Interpreter {
         // For shaped arrays, check bounds before reading
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
-            self.check_shaped_array_bounds(&target, &dims, 0)?;
+            self.shaped_subscript(&target, &dims)?;
         }
 
         let target = if is_positional {
@@ -277,7 +279,14 @@ impl Interpreter {
         }
         dims.reverse();
         let target = self.stack.pop().unwrap_or(Value::NIL);
-        if !may_hold_slots(&target) {
+        // A 6.e hash slice over `*` (`%h{*;"b"}`) answers the values it found,
+        // not their containers.
+        let values_only = !is_positional
+            && !assoc_multislice(is_positional)
+            && dims
+                .iter()
+                .any(|dim| matches!(normalize_multidim_dim(dim).view(), ValueView::Whatever));
+        if values_only || !may_hold_slots(&target) {
             self.stack.push(target);
             self.stack.extend(dims);
             return self.exec_multi_dim_index_op(ndims as u32, is_positional);
@@ -285,10 +294,12 @@ impl Interpreter {
         let dims = expand_pipe_multidim_dims(dims);
         // Call arguments compile to this opcode too, so the user operator
         // must be consulted here as on the rvalue path.
+        // It gets the indices as they are written.
         if let Some(result) = self.try_user_multidim_subscript(&target, &dims, is_positional)? {
             self.stack.push(result);
             return Ok(());
         }
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
         // A shaped hash (#19283) reads the entry the key list names.
         if !is_positional
             && !dims.iter().any(dim_is_multi)
@@ -297,6 +308,7 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        self.shaped_subscript(&target, &dims)?;
         let assoc_scalar_slice = assoc_multislice(is_positional)
             && dims.len() >= 2
             && walks_associative(&target)
@@ -416,9 +428,16 @@ impl Interpreter {
             // write walk-creates every level, and a bind that is never written
             // leaves the source untouched.
             if array_index_is_hole(&cur, idx) {
-                return deferred_multi_dim_token(&cur, idx, &dims[i + 1..]);
+                return deferred_multi_dim_token(
+                    &cur,
+                    crate::value::EntryStep::Index(idx),
+                    &dims[i + 1..],
+                );
             }
             cur = cur.ensure_array_child(idx)?;
+            if !matches!(cur.view(), ValueView::Array(..)) {
+                return None;
+            }
         }
         None
     }
@@ -470,16 +489,29 @@ impl Interpreter {
             }
             for key in keys {
                 if terminal {
+                    // A missing key yields a `HashEntryRef` vivification token:
+                    // in a cell it reads as the hole and stores as the entry,
+                    // like an array's below.
                     let slot = cur.hash_slot_ref(&key, true)?;
-                    // A missing key yields a `HashEntryRef` vivification token,
-                    // which must not leak into a plain slice READ of the same
-                    // subscript (`is-deeply %h{"a";"b";("c","x")}, (42, Any)`)
-                    // — fall back to the non-aliasing read instead.
-                    if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
-                        return None;
-                    }
-                    out.push(slot);
+                    out.push(if matches!(slot.view(), ValueView::HashEntryRef { .. }) {
+                        slot.into_container_ref()
+                    } else {
+                        slot
+                    });
                 } else {
+                    // As for a missing row of an array below.
+                    if cur.with_deref(|value| match value.view() {
+                        ValueView::Hash(map, ..) => map.get(&key).is_none_or(is_missing_level),
+                        _ => false,
+                    }) {
+                        deferred_multi_dim_leaves(
+                            cur,
+                            crate::value::EntryStep::Key(key),
+                            rest,
+                            out,
+                        )?;
+                        continue;
+                    }
                     let child = match cur.hash_slot_ref(&key, false)? {
                         v if matches!(v.view(), ValueView::ContainerRef(_)) => {
                             v.with_deref(|inner| inner.clone())
@@ -542,6 +574,13 @@ impl Interpreter {
                     slot
                 });
             } else {
+                // A row that is not there stays deferred, as in
+                // `multi_dim_scalar_autoviv_cell`: reading the slice must not
+                // grow the array, and a write through a leaf makes the row.
+                if array_index_is_hole(cur, i) {
+                    deferred_multi_dim_leaves(cur, crate::value::EntryStep::Index(i), rest, out)?;
+                    continue;
+                }
                 let child = cur.ensure_array_child(i)?;
                 self.collect_multi_dim_leaf_cells(&child, rest, out)?;
             }
@@ -579,8 +618,13 @@ impl Interpreter {
             _ => target.clone(),
         };
 
+        let is_positional = matches!(cur.view(), ValueView::Array(..));
         for (i, dim) in dims.iter().enumerate() {
             let terminal = i + 1 == dims.len();
+            // A level of the other kind is no container to descend into.
+            if matches!(cur.view(), ValueView::Array(..)) != is_positional {
+                return Ok(None);
+            }
             let resolved = self
                 .resolve_whatever_code_index(dim, &cur)
                 .unwrap_or_else(|| dim.clone());
@@ -661,85 +705,62 @@ impl Interpreter {
         Ok(None)
     }
 
-    /// Check that all scalar indices are within bounds for a shaped array.
-    /// `dim_offset` tracks the 1-based dimension number for error messages.
-    fn check_shaped_array_bounds(
-        &self,
-        target: &Value,
-        dims: &[Value],
-        dim_offset: usize,
-    ) -> Result<(), RuntimeError> {
-        if dims.is_empty() {
-            return Ok(());
+    /// Read the dimensions `rest` below a hash's value that is no hash: an
+    /// object answers with its own `AT-KEY`, and any other value with a
+    /// Failure. `None` for a value the general walk reads.
+    // Cost: O(k) `AT-KEY` calls, k = keys of the first dimension, plus the
+    // walk below their answers.
+    fn object_level_read(
+        &mut self,
+        value: &Value,
+        rest: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let first = normalize_multidim_dim(rest.first()?);
+        let object = value.deref_container().into_descalarized();
+        let has_keys = match object.view() {
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
+            ValueView::Instance { .. } => self.step_accessor(&object, false).is_some(),
+            _ => false,
+        };
+        if !has_keys && self.object_without_subscripts(&object) {
+            return Some(Ok(not_associative_leaves(&object, rest)));
         }
-        let dim = &dims[0];
-        let rest = &dims[1..];
-
-        match dim.view() {
-            ValueView::Whatever => {
-                // * iterates all elements — no bounds check needed at this level,
-                // but recurse into each element for remaining dimensions
-                if let Some(items) = crate::vm::vm_multidim_level_read::multidim_level_items(target)
-                {
-                    for item in &items {
-                        self.check_shaped_array_bounds(item, rest, dim_offset + 1)?;
-                    }
-                }
-                Ok(())
-            }
-            ValueView::Array(indices, ..) => {
-                // Multiple indices — check each one
-                if !matches!(target.view(), ValueView::Array(..)) {
-                    return Ok(());
-                }
-                for idx in indices.iter() {
-                    if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
-                        self.check_shaped_level(target, i, rest, dim_offset)?;
-                    }
-                }
-                Ok(())
-            }
-            _ => {
-                // Scalar index
-                let resolved = if let ValueView::Rat(n, d) = dim.view() {
-                    Some(Value::int(n / d))
-                } else if let ValueView::Num(f) = dim.view() {
-                    Some(Value::int(f as i64))
-                } else {
-                    None
-                };
-                let idx = resolved.as_ref().unwrap_or(dim);
-                if let Some(i) = crate::vm::vm_var_multidim_helpers::index_to_usize(idx) {
-                    self.check_shaped_level(target, i, rest, dim_offset)?;
-                }
-                Ok(())
-            }
+        if !has_keys || matches!(first.view(), ValueView::Whatever | ValueView::Sub(..)) {
+            return not_associative(value, rest).map(Ok);
         }
+        let keys = match first.view() {
+            ValueView::Array(keys, ..) => keys.to_vec(),
+            _ => vec![first.clone()],
+        };
+        let mut answers = ValueMap::default();
+        for key in keys {
+            let name = Value::hash_key_encode(&key);
+            match self.try_compiled_method_or_interpret(object.clone(), "AT-KEY", vec![key]) {
+                Ok(answer) => answers.insert(name, answer),
+                Err(error) => return Some(Err(error)),
+            };
+        }
+        Some(self.multi_dim_hash_read(None, &answers, &first, &rest[1..]))
     }
 
-    /// One scalar index `i` of [`Self::check_shaped_array_bounds`]: out of
-    /// range is an error, an element in range is checked for `rest`. A
-    /// non-array `target` has nothing to check.
-    // Cost: O(1), plus the check of `rest`.
-    fn check_shaped_level(
-        &self,
-        target: &Value,
-        i: usize,
+    /// Read the dimensions `rest` below an array's element. A hash there is a
+    /// list of one, like any value that is no array: `@a[0;0]` is the hash
+    /// `@a[0]` and `@a[0;1]` is out of range.
+    // Cost: that of `multi_dim_index_read`.
+    fn multi_dim_element_read(
+        &mut self,
+        element: &Value,
         rest: &[Value],
-        dim_offset: usize,
-    ) -> Result<(), RuntimeError> {
-        let Some(level) = crate::vm::vm_multidim_level_read::multidim_level_elem(target, i) else {
-            return Ok(());
-        };
-        match level.elem {
-            Some(elem) => self.check_shaped_array_bounds(&elem, rest, dim_offset + 1),
-            None => Err(RuntimeError::new(format!(
-                "Index {} for dimension {} out of range (must be 0..{})",
-                i,
-                dim_offset + 1,
-                level.len.saturating_sub(1)
-            ))),
+    ) -> Result<Value, RuntimeError> {
+        let is_hash = element.with_deref(|v| matches!(v.descalarize().view(), ValueView::Hash(..)));
+        if rest.is_empty() || !is_hash {
+            return self.multi_dim_index_read(element, rest);
         }
+        if let Some(answer) = scalar_level_read(element, rest) {
+            return Ok(answer);
+        }
+        let single = Value::array(vec![element.clone()]);
+        self.multi_dim_index_read(&single, rest)
     }
 
     /// Read a value from a nested array using multi-dimensional indices.
@@ -869,6 +890,9 @@ impl Interpreter {
         // (raku treats a scalar as a 1-element list under subscript). Without
         // this, deeper dimensions on scalar leaves would all collapse to Nil.
         if !matches!(target.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            if let Some(answer) = scalar_level_read(target, dims) {
+                return Ok(answer);
+            }
             let single = Value::array(vec![target.clone()]);
             return self.multi_dim_index_read(&single, dims);
         }
@@ -911,7 +935,7 @@ impl Interpreter {
                 });
                 let mut out = Vec::with_capacity(items.len());
                 for item in items.iter() {
-                    let result = self.multi_dim_index_read(item, rest)?;
+                    let result = self.multi_dim_element_read(item, rest)?;
                     if has_more_multi {
                         // Flatten intermediate array results from deeper * or list dims
                         if let ValueView::Array(inner, ..) = result.view() {
@@ -948,12 +972,12 @@ impl Interpreter {
                         });
                     let result = if let Some(level) = level {
                         if let Some(elem) = level.elem {
-                            self.multi_dim_index_read(&elem, rest)?
+                            self.multi_dim_element_read(&elem, rest)?
                         } else if level.is_real {
                             // A missing slot of a real Array reads as its
                             // element default, Any (indexing further into the
                             // Any type object stays Any, matching raku).
-                            Value::package(crate::symbol::wk::any())
+                            missing_multi_dim_read(rest, true)
                         } else {
                             self.multi_dim_index_read(&Value::NIL, rest)?
                         }
@@ -1012,11 +1036,11 @@ impl Interpreter {
                             return Ok(Value::NIL);
                         };
                         if let Some(elem) = level.elem {
-                            self.multi_dim_index_read(&elem, rest)?
+                            self.multi_dim_element_read(&elem, rest)?
                         } else if level.is_real {
                             // Out of bounds on a real Array: the element default
                             // (Any), like a single-dim OOB read; a List stays Nil.
-                            Value::package(crate::symbol::wk::any())
+                            missing_multi_dim_read(rest, true)
                         } else {
                             // Out of bounds — return Nil for scalar index
                             Value::NIL
@@ -1031,9 +1055,9 @@ impl Interpreter {
                                 return Ok(Value::NIL);
                             };
                             if let Some(elem) = level.elem {
-                                self.multi_dim_index_read(&elem, rest)?
+                                self.multi_dim_element_read(&elem, rest)?
                             } else if level.is_real {
-                                Value::package(crate::symbol::wk::any())
+                                missing_multi_dim_read(rest, true)
                             } else {
                                 Value::NIL
                             }
@@ -1082,9 +1106,12 @@ impl Interpreter {
                         } else {
                             assoc_walk_level(inner)
                         };
+                        if let Some(answer) = this.object_level_read(&inner, rest) {
+                            return answer;
+                        }
                         this.multi_dim_index_read(&inner, rest)
                     }
-                    None => Ok(Value::package(crate::symbol::wk::any())),
+                    None => Ok(missing_multi_dim_read(rest, false)),
                 }
             };
 
@@ -1112,7 +1139,10 @@ impl Interpreter {
                     } else {
                         assoc_walk_level(inner)
                     };
-                    let result = self.multi_dim_index_read(&inner, rest)?;
+                    let result = match self.object_level_read(&inner, rest) {
+                        Some(answer) => answer?,
+                        None => self.multi_dim_index_read(&inner, rest)?,
+                    };
                     if has_more_multi && let ValueView::Array(items, ..) = result.view() {
                         out.extend(items.iter().cloned());
                     } else {
@@ -1188,14 +1218,19 @@ impl Interpreter {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = expand_pipe_multidim_dims(dims);
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
         let value = self.stack.pop().unwrap_or(Value::NIL);
-        // ADR-0040's store boundary: a multi-dim element is a `Scalar`
-        // container too, so an assigned `Proxy` FETCHes on the way in and an
-        // aggregate is itemized (`@a[0;1] = %h; @a[0;1].raku` is `${...}`).
-        let value = Self::itemize_value_for_element_store(self.fetch_proxy_for_store(value)?);
-
         let var_name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        // `%h{'a';1}` of a shaped hash names one entry (#19283).
+        let shaped_hash_entry = !is_positional
+            && !dims.iter().any(dim_is_multi)
+            && self.env().get(&var_name).is_some_and(|v| {
+                v.with_deref(crate::value::shaped_hash::shaped_hash_dims)
+                    .is_some()
+            });
+        let is_slice_assignment = !shaped_hash_entry && is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
 
         // Resolve WhateverCode indices for the bound-index check and the shaped
         // path. The non-shaped assignment uses the RAW `dims` instead, because
@@ -1243,9 +1278,11 @@ impl Interpreter {
             });
         }
 
+        if is_shaped {
+            self.shaped_subscript(&target_val.deref_container(), &dims)?;
+            self.shaped_store_type_check(&target_val, &value, &dims, is_positional)?;
+        }
         let assign_value = value.clone();
-        let is_slice_assignment =
-            (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi);
         if !is_shaped {
             let leaf_value = (!is_slice_assignment).then_some(&value);
             self.multi_dim_store_type_check(
@@ -1269,16 +1306,24 @@ impl Interpreter {
                 is_positional,
                 assigned_values_ref,
             )?;
-            self.stack
-                .push(if is_slice_assignment && assigned_values.len() > 1 {
-                    Value::array(assigned_values)
-                } else {
-                    value
-                });
+            self.stack.push(multi_dim_stored(
+                is_slice_assignment,
+                one_element,
+                assigned_values,
+                value,
+            ));
             return Ok(());
         }
         self.mutate_named_container(code, &var_name, !is_shaped, move |slf, container| {
-            if is_shaped {
+            if is_shaped && is_slice_assignment {
+                let values = assign_value.as_list_items().unwrap_or_default().to_vec();
+                crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
+                    container,
+                    &resolved_dims,
+                    &values,
+                    assigned_values_ref,
+                )
+            } else if is_shaped {
                 // For shaped arrays, use bounds-checked assignment
                 crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                     container,
@@ -1302,12 +1347,12 @@ impl Interpreter {
             }
         })?;
 
-        self.stack
-            .push(if is_slice_assignment && assigned_values.len() > 1 {
-                Value::array(assigned_values)
-            } else {
-                value
-            });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1421,7 +1466,7 @@ impl Interpreter {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = expand_pipe_multidim_dims(dims);
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
 
         let prefix_depth = prefix_depth as usize;
         let mut keys = Vec::with_capacity(prefix_depth);
@@ -1430,10 +1475,9 @@ impl Interpreter {
         }
         keys.reverse();
         let value = self.stack.pop().unwrap_or(Value::NIL);
-        // ADR-0040's store boundary: a multi-dim element is a `Scalar`
-        // container too, so an assigned `Proxy` FETCHes on the way in and an
-        // aggregate is itemized (`@a[0;1] = %h; @a[0;1].raku` is `${...}`).
-        let value = Self::itemize_value_for_element_store(self.fetch_proxy_for_store(value)?);
+        let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
 
         let flags: Vec<bool> = match code
             .constants
@@ -1454,8 +1498,6 @@ impl Interpreter {
         // A chain never targets a shaped array's dimensions directly, so the
         // `$`-root itemization rule always applies (as it does for the
         // un-chained op's non-shaped branch).
-        let is_slice_assignment =
-            (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi);
         let assigned_values_ref = &mut assigned_values;
         self.mutate_named_container(code, &var_name, true, move |slf, container| {
             slf.multi_dim_assign_nested(
@@ -1468,12 +1510,12 @@ impl Interpreter {
             )
         })?;
 
-        self.stack
-            .push(if is_slice_assignment && assigned_values.len() > 1 {
-                Value::array(assigned_values)
-            } else {
-                value
-            });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1653,23 +1695,32 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let ndims = ndims as usize;
         let value = self.stack.pop().unwrap_or(Value::NIL);
-        // ADR-0040's store boundary: a multi-dim element is a `Scalar`
-        // container too, so an assigned `Proxy` FETCHes on the way in and an
-        // aggregate is itemized (`@a[0;1] = %h; @a[0;1].raku` is `${...}`).
-        let value = Self::itemize_value_for_element_store(self.fetch_proxy_for_store(value)?);
         let mut dims = Vec::with_capacity(ndims);
         for _ in 0..ndims {
             dims.push(self.stack.pop().unwrap_or(Value::NIL));
         }
         dims.reverse();
-        let dims = expand_pipe_multidim_dims(dims);
+        let dims = self.multi_dim_subscript(dims, is_positional)?;
+        let is_slice_assignment = is_multi_dim_slice(&dims, is_positional);
+        let one_element = slice_of_one_element(&dims, is_positional);
+        let value = self.multi_dim_rhs(value, is_slice_assignment, one_element)?;
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
-        let is_slice_assignment =
-            (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi);
         let mut assigned_values = Vec::new();
         let is_shaped = crate::runtime::utils::is_shaped_array(&target);
         if is_shaped {
             let resolved_dims = self.resolve_multidim_indices_for_assign(&target, &dims)?;
+            if is_slice_assignment {
+                let values = value.as_list_items().unwrap_or_default().to_vec();
+                crate::vm::vm_var_multidim_helpers::assign_shaped_slice(
+                    &mut target,
+                    &resolved_dims,
+                    &values,
+                    &mut assigned_values,
+                )?;
+                self.stack
+                    .push(multi_dim_stored(true, one_element, assigned_values, value));
+                return Ok(());
+            }
             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                 &mut target,
                 &resolved_dims,
@@ -1684,12 +1735,12 @@ impl Interpreter {
                 &mut assigned_values,
             )?;
         }
-        self.stack
-            .push(if is_slice_assignment && assigned_values.len() > 1 {
-                Value::array(assigned_values)
-            } else {
-                value
-            });
+        self.stack.push(multi_dim_stored(
+            is_slice_assignment,
+            one_element,
+            assigned_values,
+            value,
+        ));
         Ok(())
     }
 
@@ -1741,6 +1792,62 @@ impl Interpreter {
         }
     }
 
+    /// The dimensions a multi-dim subscript names: a `||` list spread, and an
+    /// itemized list as the one index or key it is (`@a[$list;0]`).
+    // Cost: O(d), d = dimensions.
+    pub(super) fn multi_dim_subscript(
+        &mut self,
+        dims: Vec<Value>,
+        is_positional: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        expand_pipe_multidim_dims(dims)
+            .into_iter()
+            .map(|dim| {
+                let itemized = matches!(
+                    dim.view(),
+                    ValueView::Array(_, kind) if kind.is_itemized()
+                );
+                let dim = self.itemized_as_single_subscript(dim, is_positional)?;
+                // One index, but the subscript is still a slice.
+                Ok(if itemized {
+                    Value::array(vec![dim])
+                } else {
+                    dim
+                })
+            })
+            .collect()
+    }
+
+    /// What a multi-dim store assigns. A slice is a list assignment: its
+    /// right side is the List of the values it spreads (`= 1..6` is six), read
+    /// before the first store, since `@a[*;0] = @a[*;0].reverse` assigns the
+    /// containers it reads from. A single element takes the whole value. Each
+    /// element is a `Scalar` container (ADR-0040), so an assigned `Proxy`
+    /// FETCHes on the way in and an aggregate is itemized
+    /// (`@a[0;1] = %h; @a[0;1].raku` is `${...}`).
+    // Cost: O(n), n = elements of the right side (bounded for an endless one).
+    fn multi_dim_rhs(
+        &mut self,
+        value: Value,
+        is_slice: bool,
+        one_element: bool,
+    ) -> Result<Value, RuntimeError> {
+        let value = self.fetch_proxy_for_store(value)?;
+        if !is_slice {
+            return Ok(Self::itemize_value_for_element_store(value));
+        }
+        if one_element {
+            return Ok(Value::array(vec![Self::itemize_value_for_element_store(
+                value,
+            )]));
+        }
+        let mut values = self.assignment_rhs_values(&value)?;
+        for value in &mut values {
+            *value = Self::itemize_value_for_element_store(value.deref_container());
+        }
+        Ok(Value::array(values))
+    }
+
     /// Recursively assign a value into a nested array/hash at the given
     /// dimension subscripts. Each dimension is resolved against the *actual*
     /// nested container as the descent proceeds, so nested `*`/slice/Range/Seq
@@ -1764,8 +1871,10 @@ impl Interpreter {
         // (with `%o<i>` absent) throw `X::Multi::NoMatch`. The associative
         // spelling does autovivify — `ASSIGN-KEY` is defined on `Any:U`, which
         // is why `my $x; $x{1;2} = 5` builds the nested Hash chain.
+        // A slice stores each element by its own path, which does.
         if is_positional
             && dims.len() >= 2
+            && !is_multi_dim_slice(dims, is_positional)
             && matches!(target.view(), ValueView::Nil | ValueView::Package(..))
         {
             return Err(assign_pos_no_match(target, dims, &value));
@@ -1775,17 +1884,8 @@ impl Interpreter {
         // is a list assignment: `%h{1;2} = [1,2,3]` stores `1` at the single
         // leaf, where the positional `@a[0;1] = [1,2,3]` (and 6.e's
         // single-element associative subscript) stores the whole array.
-        if (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi) {
-            // The values are read before the first store: `@a[*;0] = @a[*;0].reverse`
-            // assigns the containers it reads from.
-            let values: Vec<Value> = if let ValueView::Array(items, ..) = value.view() {
-                items.iter().map(Value::deref_container).collect()
-            } else if matches!(value.view(), ValueView::Seq(_)) {
-                let values = self.assignment_rhs_values(&value)?;
-                values.iter().map(Value::deref_container).collect()
-            } else {
-                vec![value]
-            };
+        if is_multi_dim_slice(dims, is_positional) {
+            let values = value.as_list_items().unwrap_or_default().to_vec();
             let mut vi = 0usize;
             self.multi_dim_assign_slice(
                 target,
@@ -1835,6 +1935,17 @@ impl Interpreter {
         let rest = &dims[1..];
         let assoc = assoc_level(target, is_positional);
         for key in keys {
+            if assign_through_scalar(target, &key, is_positional)? {
+                self.multi_dim_assign_slice(
+                    target,
+                    rest,
+                    values,
+                    vi,
+                    is_positional,
+                    assigned_values,
+                )?;
+                continue;
+            }
             if assoc {
                 ensure_hash(target);
                 target
@@ -1944,6 +2055,9 @@ impl Interpreter {
             .next()
             .unwrap_or(Value::NIL);
         let rest = &dims[1..];
+        if assign_through_scalar(target, &key, is_positional)? {
+            return self.multi_dim_assign_scalar(target, rest, value, is_positional);
+        }
         // An array index that arrives as a non-Int scalar (`"0"`, `0e0`, `0/1`)
         // is coerced to its integer when the target is (or autovivifies to) an
         // array; only a genuine hash target keeps the string as a key.
@@ -2155,6 +2269,38 @@ fn walks_associative(target: &Value) -> bool {
     )
 }
 
+/// Whether a slice lvalue names one element for the program: 6.e takes a
+/// `*-1` dimension as the index it computes.
+// Cost: O(d), d = dimensions.
+fn slice_of_one_element(dims: &[Value], is_positional: bool) -> bool {
+    !assoc_multislice(is_positional) && !dims.iter().any(dim_is_read_slice)
+}
+
+/// What a multi-dim store answers: the List of the elements a slice assigned,
+/// or the one value (`one_element` is [`slice_of_one_element`]).
+// Cost: O(1).
+fn multi_dim_stored(
+    is_slice: bool,
+    one_element: bool,
+    assigned: Vec<Value>,
+    value: Value,
+) -> Value {
+    if !is_slice {
+        value
+    } else if one_element {
+        assigned.into_iter().next().unwrap_or(Value::NIL)
+    } else {
+        Value::array(assigned)
+    }
+}
+
+/// Whether a multi-dim subscript with these dimensions is a slice lvalue, whose
+/// assignment is a list assignment.
+// Cost: O(d), d = dimensions.
+pub(super) fn is_multi_dim_slice(dims: &[Value], is_positional: bool) -> bool {
+    (assoc_multislice(is_positional) && dims.len() >= 2) || dims.iter().any(dim_is_multi)
+}
+
 /// True when `idx` selects nothing real in the array `cur`: past the end, or
 /// an unfilled hole (`Nil` / a type object) that a descent would have to
 /// vivify.
@@ -2164,33 +2310,165 @@ fn array_index_is_hole(cur: &Value, idx: usize) -> bool {
     };
     match arc.get(idx) {
         None => true,
-        Some(v) => match v.view() {
-            ValueView::ContainerRef(cell) => {
-                crate::value::is_container_hole(&cell.lock().unwrap_or_else(|e| e.into_inner()))
-            }
-            other => matches!(other, ValueView::Nil | ValueView::Package(..)),
-        },
+        Some(v) => is_missing_level(v),
+    }
+}
+
+/// Whether the stored element `v` holds nothing a further subscript can enter.
+// Cost: O(1).
+fn is_missing_level(v: &Value) -> bool {
+    match v.view() {
+        ValueView::ContainerRef(cell) => {
+            crate::value::is_container_hole(&cell.lock().unwrap_or_else(|e| e.into_inner()))
+        }
+        other => matches!(other, ValueView::Nil | ValueView::Package(..)),
     }
 }
 
 /// Build the deferred vivification token for a bind whose descent ran into a
-/// hole at `idx`: rooted on `cur`'s storage, with one positional step per
-/// remaining dimension. Returns `None` when a remaining dimension is not a
+/// hole at `first`: rooted on `cur`'s storage, with one step of the same kind
+/// per remaining dimension. Returns `None` when a remaining dimension is not a
 /// plain index (the caller then falls back to a plain read).
-fn deferred_multi_dim_token(cur: &Value, idx: usize, rest: &[Value]) -> Option<Value> {
-    let ValueView::Array(arc, _) = cur.view() else {
-        return None;
+fn deferred_multi_dim_token(
+    cur: &Value,
+    first: crate::value::EntryStep,
+    rest: &[Value],
+) -> Option<Value> {
+    use crate::value::{EntryRoot, EntryStep};
+    let (root, by_key) = match cur.view() {
+        ValueView::Array(arc, _) => (EntryRoot::Array(arc.clone()), false),
+        ValueView::Hash(map) => (EntryRoot::Hash(map.clone()), true),
+        _ => return None,
     };
-    let mut path = vec![crate::value::EntryStep::Index(idx)];
+    let mut path = vec![first];
     for dim in rest {
-        path.push(crate::value::EntryStep::Index(
-            crate::vm::vm_var_multidim_helpers::index_to_usize(dim)?,
-        ));
+        path.push(if by_key {
+            EntryStep::Key(Value::hash_key_encode(dim))
+        } else {
+            EntryStep::Index(crate::vm::vm_var_multidim_helpers::index_to_usize(dim)?)
+        });
     }
-    Some(Value::hash_entry_ref(
-        crate::value::EntryRoot::Array(arc.clone()),
-        path,
-    ))
+    Some(Value::hash_entry_ref(root, path))
+}
+
+/// The leaves a slice selects below the missing level `first` of `cur`: one deferred
+/// token per combination of the remaining indices. `*` reads the missing row as
+/// a one-element list, which leaves nothing to write to.
+/// Returns `None` when a remaining dimension needs the row's length.
+// Cost: O(E * d), E = selected leaves, d = remaining dimensions.
+fn deferred_multi_dim_leaves(
+    cur: &Value,
+    first: crate::value::EntryStep,
+    rest: &[Value],
+    out: &mut Vec<Value>,
+) -> Option<()> {
+    let mut paths: Vec<Vec<Value>> = vec![Vec::with_capacity(rest.len())];
+    for dim in rest {
+        let dim = normalize_multidim_dim(dim);
+        let choices = match dim.view() {
+            ValueView::Whatever => return None,
+            ValueView::Array(items, ..) => items.to_vec(),
+            _ => vec![dim.clone()],
+        };
+        paths = paths
+            .iter()
+            .flat_map(|path| {
+                choices.iter().map(move |choice| {
+                    let mut path = path.clone();
+                    path.push(choice.clone());
+                    path
+                })
+            })
+            .collect();
+    }
+    for path in &paths {
+        out.push(deferred_multi_dim_token(cur, first.clone(), path)?.into_container_ref());
+    }
+    Some(())
+}
+
+/// What the dimensions `rest` read below a level that does not exist: `Any` for
+/// plain indices, and for a slice one `Any` per selected leaf. `*` selects one
+/// element of a missing row (`Any` as a one-element list) and no key of a
+/// missing hash.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn missing_multi_dim_read(rest: &[Value], is_positional: bool) -> Value {
+    let any = || Value::package(crate::symbol::wk::any());
+    let mut leaves: Option<usize> = None;
+    for dim in rest {
+        let selected = match normalize_multidim_dim(dim).view() {
+            ValueView::Whatever => usize::from(is_positional),
+            ValueView::Array(items, ..) => items.len(),
+            _ => continue,
+        };
+        leaves = Some(leaves.unwrap_or(1) * selected);
+    }
+    match leaves {
+        Some(count) => Value::array((0..count).map(|_| any()).collect()),
+        None => any(),
+    }
+}
+
+/// What the dimensions `rest` read below a hash's value that does not do
+/// `Associative`: the Failure of its `AT-KEY`, one per selected leaf. `None`
+/// for a value to walk into.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn not_associative(value: &Value, rest: &[Value]) -> Option<Value> {
+    if rest.is_empty() {
+        return None;
+    }
+    let plain = value.deref_container().into_descalarized();
+    if matches!(plain.view(), ValueView::Nil | ValueView::Package(..)) {
+        return Some(missing_multi_dim_read(rest, false));
+    }
+    if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
+        || plain.is_range()
+        || matches!(plain.view(), ValueView::Array(..)))
+    {
+        return None;
+    }
+    Some(not_associative_leaves(&plain, rest))
+}
+
+/// The Failure of `value`'s `AT-KEY`, one per leaf that `rest` selects.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn not_associative_leaves(value: &Value, rest: &[Value]) -> Value {
+    let failure = || crate::runtime::any_at_key_value(value);
+    match missing_multi_dim_read(rest, true).as_list_items() {
+        Some(leaves) => Value::array(leaves.iter().map(|_| failure()).collect()),
+        None => failure(),
+    }
+}
+
+/// The dimensions `dims` read below a defined scalar, which is a list of one:
+/// index 0 is the value, any other is out of range. `None` for a target or a
+/// dimension the general walk reads.
+// Cost: O(n * d), n = indices of the first dimension, d = dimensions.
+fn scalar_level_read(target: &Value, dims: &[Value]) -> Option<Value> {
+    let plain = target.deref_container().into_descalarized();
+    if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
+        || matches!(plain.view(), ValueView::Hash(..)))
+    {
+        return None;
+    }
+    let index = |dim: &Value| match dim.view() {
+        ValueView::Int(i) => Some(i),
+        _ => None,
+    };
+    let out_of_range = |i: i64| RuntimeError::out_of_range_failure("Index", Value::int(i), "0..0");
+    match (normalize_multidim_dim(&dims[0]).view(), &dims[1..]) {
+        (ValueView::Int(i), _) if i > 0 => Some(out_of_range(i)),
+        (ValueView::Array(items, ..), []) if items.iter().any(|d| index(d) != Some(0)) => items
+            .iter()
+            .map(|d| match index(d)? {
+                0 => Some(target.clone()),
+                i if i > 0 => Some(out_of_range(i)),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(Value::array),
+        _ => None,
+    }
 }
 
 /// Read from a hash using one multi-dim dimension, recursing for the rest.
@@ -2322,6 +2600,42 @@ fn assign_pos_no_match(target: &Value, dims: &[Value], value: &Value) -> Runtime
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
+}
+
+/// Whether the assignment stores in `target` itself: a value that is no array
+/// is a list of one below a positional subscript, so index 0 names it and any
+/// other is out of range. Below an associative subscript a value that does
+/// not do `Associative` dies.
+// Cost: O(1).
+fn assign_through_scalar(
+    target: &Value,
+    key: &Value,
+    is_positional: bool,
+) -> Result<bool, RuntimeError> {
+    let plain = target.deref_container().into_descalarized();
+    let is_scalar = crate::vm::vm_multidim_level_read::is_core_scalar(&plain);
+    if !is_positional {
+        return if is_scalar || matches!(plain.view(), ValueView::Array(..)) {
+            Err(RuntimeError::new(format!(
+                "Type {} does not support associative indexing.",
+                crate::runtime::utils::value_type_name(&plain)
+            )))
+        } else {
+            Ok(false)
+        };
+    }
+    if !is_scalar && !matches!(plain.view(), ValueView::Hash(..)) {
+        return Ok(false);
+    }
+    match crate::vm::vm_var_multidim_helpers::index_to_usize(key) {
+        Some(0) => Ok(true),
+        Some(i) => Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(i as i64),
+            "0..0",
+        )),
+        None => Ok(false),
+    }
 }
 
 /// Whether this descent level must be walked as an Associative: the

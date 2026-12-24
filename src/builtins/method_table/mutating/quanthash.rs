@@ -249,7 +249,13 @@ fn resolve_callable_count(
     args: Vec<Value>,
     call: impl FnOnce(Value, Vec<Value>) -> Result<Value, RuntimeError>,
 ) -> Result<Vec<Value>, RuntimeError> {
-    if !matches!(method, "grab" | "grabpairs") || args.len() != 1 || args[0].as_sub().is_none() {
+    if !matches!(method, "grab" | "grabpairs") || args.len() != 1 {
+        return Ok(args);
+    }
+    if let Some(count) = crate::builtins::sampling::list_count(&args[0]) {
+        return Ok(vec![count]);
+    }
+    if args[0].as_sub().is_none() {
         return Ok(args);
     }
     let input = callable_count_input(receiver, method);
@@ -356,7 +362,7 @@ fn grab_set(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
             "Cannot .grab from a SetHash with NaN elements",
         ));
     }
-    let single = method == "grab" && args.is_empty();
+    let single = args.is_empty();
     let grabbed = node.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         let count = grab_count(args, data.elements.len());
@@ -379,7 +385,11 @@ fn grab_set(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
     });
     let grabbed = grabbed.unwrap_or_default();
     if grabbed.is_empty() && single {
-        return Ok(Value::NIL);
+        return Ok(if method == "grabpairs" {
+            crate::runtime::utils::quanthash_typed_pair(Value::NIL, Value::TRUE)
+        } else {
+            Value::NIL
+        });
     }
     Ok(grab_result(grabbed, single))
 }

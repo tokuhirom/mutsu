@@ -59,6 +59,10 @@ fn method_positional_params(def: &MethodDef) -> impl Iterator<Item = &crate::ast
 /// uses to decide whether to install the shared cell, so the gate and the
 /// consumer cannot disagree about what "binds a container" means.
 pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) -> bool {
+    // The items of a `|slip` spread over several parameters.
+    if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
+        return method_def_binds_container_positionally(def);
+    }
     method_positional_params(def)
         .nth(positional)
         .is_some_and(|p| p.binds_caller_container() || p.is_does_target())

@@ -636,6 +636,7 @@ mod error_construct;
 mod error_typed;
 mod host_value_ext;
 pub mod missing_param;
+pub mod value_arg_role_display;
 pub use host_value_ext::install_codec as install_host_value_codec;
 pub use host_value_ext::{install_host_factory, make_scalar_cell};
 mod ast_host_state;
@@ -710,7 +711,7 @@ mod param_copy;
 pub mod routine_cell;
 pub mod routine_context_handle;
 pub mod routine_prototype;
-pub use routine_cell::RoutineCell;
+pub use routine_cell::{DeclaredTraits, RoutineCell};
 pub use routine_context_handle::RoutineContextHandle;
 pub use routine_prototype::RoutinePrototype;
 mod quanthash_store;
@@ -759,6 +760,7 @@ pub mod str_numeric;
 pub mod supply_class;
 mod sync_cell;
 pub mod temporal_core;
+pub mod temporal_second;
 pub mod to_list;
 mod to_list_range;
 pub mod type_name;
@@ -813,6 +815,7 @@ pub use str_body::StrBody;
 #[cfg(feature = "jit")]
 pub use value_str_append_nfc::append_direct;
 pub use value_str_append_nfc::{StrAppendPlan, has_nfc_boundary_before};
+pub mod sha1;
 mod slip_items;
 mod view;
 pub mod waker;
@@ -881,11 +884,11 @@ pub fn current_time_secs_f64() -> f64 {
 pub use display::is_core_metamodel_name;
 pub use display::user_facing_type_name;
 pub use display::with_quanthash_render_guard;
-pub use display::{format_complex, tclc_str, wordcase_segments, wordcase_str};
+pub use display::{format_complex, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
 pub use enum_display::{
-    enum_display_name, is_package_enum_declared_name, note_enum_display_name,
-    type_arg_display_name, unique_enum_key_for_declared_name,
+    ENUM_ROLE_SITE, enum_display_name, enum_which_name, is_package_enum_declared_name,
+    note_enum_display_name, type_arg_display_name, unique_enum_key_for_declared_name,
 };
 pub use error::LazyBacktraceText;
 pub use error::expected_type_object;
@@ -2572,6 +2575,10 @@ pub fn make_reduced_rat(num: i64, den: i64) -> Value {
 }
 
 pub fn make_rat(num: i64, den: i64) -> Value {
+    // `-(-2**63)` does not fit in 64 bits.
+    if num == i64::MIN || den == i64::MIN {
+        return make_big_rat(NumBigInt::from(num), NumBigInt::from(den));
+    }
     let (n, d) = crate::ast::literal::normalize_rat(num, den);
     Value::Rat(n, d)
 }
@@ -3955,11 +3962,7 @@ pub use crate::token_kind::VersionPart;
 #[derive(Debug, Clone)]
 pub enum SequenceSpec {
     /// Arithmetic progression: next = last + step
-    Arithmetic {
-        step: i64,
-        /// Whether the seed values are all Int (enables Int-typed output)
-        all_int: bool,
-    },
+    Arithmetic { step: i64 },
     /// Geometric progression: next = last * num / den
     GeometricRat { num: i64, den: i64 },
     /// Geometric progression with floating-point ratio
@@ -4085,7 +4088,11 @@ pub enum PipeAdaptor {
     /// `LHS xx COUNT` beyond the eager limit or `xx *`: each step builds one
     /// repetition of the spec's `func` (the LHS). `remaining` is `None` for
     /// an infinite count.
-    Repeat { remaining: Option<u64> },
+    Repeat {
+        remaining: Option<u64>,
+        /// Each repetition is a list of its own (`(@a, 2) xx *`).
+        fresh: bool,
+    },
     /// A list literal with a slipped lazy tail (`(1, |[\*] 1..*)`): the
     /// `parts` are walked in order, each pulled element by element, so a
     /// genuinely lazy part is never reified past what a reader asks for.
@@ -4150,8 +4157,8 @@ pub enum RowCombine {
     /// `Zop` / `Xop`: the infix operator folded over the row.
     Infix(crate::symbol::Symbol),
     /// `zip(..., :with(&f))` / `cross(..., :with(&f))`: the callable, folded
-    /// by its associativity (`zip`) or called with the whole row (`cross`).
-    With { func: Value, fold: bool },
+    /// by its associativity.
+    With { func: Value },
 }
 
 /// Index-based transform applied lazily to a positional source, used by

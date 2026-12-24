@@ -430,7 +430,7 @@ impl Interpreter {
                     Ok(Some(v.to_string_value()))
                 }
             }
-            Err(e) if e.return_value.is_some() => {
+            Err(e) if e.is_value_exit() => {
                 let rv = e.return_value.unwrap();
                 if let ValueView::Regex(pat) = rv.view() {
                     let pat = instantiate_sym(&pat);

@@ -392,6 +392,16 @@ impl Interpreter {
         Value::array(args.iter().flat_map(Self::value_to_list).collect())
     }
 
+    /// [`Self::builtin_word_list`] for a `val` quote: one word is that word.
+    // Cost: O(n), n = words.
+    pub(super) fn builtin_val_word_list(args: &[Value]) -> Value {
+        let mut words: Vec<Value> = args.iter().flat_map(Self::value_to_list).collect();
+        if words.len() == 1 {
+            return words.remove(0);
+        }
+        Value::array(words)
+    }
+
     pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `cache(gather {...})` is the gather's own `.cache`: a List over the
         // cached Seq that pulls the body only as far as it is read, so an
@@ -501,6 +511,27 @@ impl Interpreter {
         let mut result = Vec::new();
         crate::builtins::flat_val(&list, &mut result, true);
         Ok(Value::seq(result))
+    }
+
+    /// `__mutsu_slip_positionals(x)`: what `|x` passes to a routine that
+    /// ignores named arguments. A hash or a pair is nothing but named
+    /// arguments, a capture or a match has both kinds, and any other value
+    /// passes its elements.
+    // Cost: O(p), p = the positionals of a capture or match; else O(1).
+    pub(super) fn builtin_slip_positionals(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let Some(value) = args.first().map(Value::deref_container) else {
+            return Ok(Value::slip(Vec::new()));
+        };
+        Ok(match value.view() {
+            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
+                Value::slip(Vec::new())
+            }
+            ValueView::Capture { positional, .. } => Value::slip(positional.to_vec()),
+            _ if value.is_match_instance() => {
+                return self.call_method_with_values(value.clone(), "list", Vec::new());
+            }
+            _ => value.clone(),
+        })
     }
 
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

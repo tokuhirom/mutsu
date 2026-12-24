@@ -53,6 +53,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
         | Stmt::SetLine(..)
         | Stmt::BeginPrologueEnd
         | Stmt::RunCheckCode
+        | Stmt::MainlineStart
         | Stmt::Trace { .. } => {}
         // A copy of declarations that stay in the tree, where they are walked.
         Stmt::NestedTypeShells(_) | Stmt::UndeclaredRoutine(_) => {}
@@ -319,6 +320,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             roles: _,
             complaint,
             language_version: _,
+            decl_id: _,
         } => {
             if let Some(block) = complaint {
                 v.visit_expr_mut(block);
@@ -427,8 +429,9 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             is_attribute: _,
             type_invocant: _,
             invocant_expr,
+            method_expr,
         } => {
-            if let Some(e) = invocant_expr {
+            for e in [invocant_expr, method_expr].into_iter().flatten() {
                 v.visit_expr_mut(e);
             }
             exprs_mut(v, method_args);

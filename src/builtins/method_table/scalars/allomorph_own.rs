@@ -55,11 +55,12 @@ fn accepts(target: &Value, args: &[Value]) -> Answer {
 /// `Allomorph.WHICH`: the allomorph's type, its number's `WHICH` and its
 /// string (`IntStr|Int|1|Str|1`).
 // Cost: O(n), n = chars of the identity.
-fn which(target: &Value, _args: &[Value]) -> Answer {
+pub(in crate::builtins::method_table) fn which(target: &Value, _args: &[Value]) -> Answer {
     let ValueView::Mixin(inner, mixins) = target.view() else {
         return None;
     };
-    let allo_name = crate::value::types::allomorph_type_name(inner, mixins)?;
+    crate::value::types::allomorph_type_name(inner, mixins)?;
+    let allo_name = crate::value::types::what_type_name(target);
     let inner_which = match inner.as_ref().view() {
         ValueView::Int(n) => format!("Int|{}", n),
         ValueView::BigInt(n) => format!("Int|{}", *n),
@@ -77,8 +78,7 @@ fn which(target: &Value, _args: &[Value]) -> Answer {
         ValueView::Complex(r, i) => format!("Complex|{}+{}i", r, i),
         _ => return None,
     };
-    let str_part = mixins
-        .get("Str")
+    let str_part = crate::value::types::allomorph_text(mixins)
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     let mut attrs = std::collections::HashMap::new();
@@ -91,7 +91,7 @@ fn which(target: &Value, _args: &[Value]) -> Answer {
 
 /// `Allomorph.raku`: `IntStr.new(1, "1")`.
 // Cost: O(n), n = chars of the rendering.
-fn raku(target: &Value, _args: &[Value]) -> Answer {
+pub(in crate::builtins::method_table) fn raku(target: &Value, _args: &[Value]) -> Answer {
     let ValueView::Mixin(inner, mixins) = target.view() else {
         return None;
     };

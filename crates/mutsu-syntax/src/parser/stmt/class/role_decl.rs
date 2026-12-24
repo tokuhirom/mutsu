@@ -32,6 +32,7 @@ pub fn role_type_param_constraint_is_known(type_name: &str) -> bool {
         // as `sub f(ONE)` does (#20626).
         || super::super::simple::is_user_declared_value_term(base)
         || crate::builtin_enum_consts::is_variant(base)
+        || matches!(base, "True" | "False")
 }
 
 pub fn split_role_param_parts(input: &str) -> Vec<&str> {
@@ -346,11 +347,13 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     let (rest, name) = match rest.strip_prefix("::") {
         // `role :: does Callable { }`: the null name.
         Some(after)
-            if as_term && !after.starts_with(crate::parser::helpers::is_raku_identifier_start) =>
+            if as_term
+                && !after.starts_with('(')
+                && !after.starts_with(crate::parser::helpers::is_raku_identifier_start) =>
         {
             (after, crate::parser::next_anon_role_name())
         }
-        _ => qualified_ident(rest)?,
+        _ => crate::parser::stmt::sub::declared_or_known_name(rest)?,
     };
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
@@ -377,7 +380,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             is_export,
             export_tags,
             mut custom_traits,
-            written,
+            mut written,
         },
     ) = header::parse(name_start, rest)?;
     rest = after_header;
@@ -419,7 +422,15 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     drop(role_body);
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    let source = super::BodySource {
+        start: brace,
+        rest,
+        name: name_span,
+    };
+    super::reject_duplicate_methods(&name, &body, true, &source)?;
+    super::reject_duplicate_attributes(&name, &body)?;
     // Handle `also is rw;` in the role body
+    written.extend(super::written_also_traits(&mut body));
     body.retain(|stmt| {
         if stmt_is_also_is_rw(stmt) {
             role_is_rw = true;
@@ -438,24 +449,14 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
         } else if let Some(applied) = super::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some(parent) = stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = stmt_also_parent(stmt) {
             also_parents.push(parent);
             false
         } else {
             true
         }
     });
-    for (parent, args) in also_parents.into_iter().rev() {
-        body.insert(
-            0,
-            Stmt::DoesDecl {
-                name: Symbol::intern(&parent),
-                args,
-                from_is: true,
-                also: false,
-            },
-        );
-    }
+    body.splice(0..0, super::role_parent_clauses(also_parents));
     if is_hidden_role {
         body.insert(
             0,

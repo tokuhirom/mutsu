@@ -67,6 +67,7 @@ impl Interpreter {
             | OpCode::ItemizeVar { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
+            | OpCode::MakeListSlip(..)
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
             | OpCode::Mod
@@ -82,8 +83,10 @@ impl Interpreter {
             | OpCode::SetVarType { .. }
             | OpCode::SetVarTypeHoisted { .. }
             | OpCode::SetVarTypeScoped { .. }
+            | OpCode::SlipArgCells(..)
             | OpCode::StrBitNeg
-            | OpCode::Sub => self.exec_ops_group_03(code, ip, compiled_fns),
+            | OpCode::Sub
+            | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
             OpCode::ApproxEq
             | OpCode::AttrContainerRef(..)
             | OpCode::BoolCoerce
@@ -148,7 +151,7 @@ impl Interpreter {
             | OpCode::JumpIfNotRole(..)
             | OpCode::Lcm
             | OpCode::Leg
-            | OpCode::ListRepeat
+            | OpCode::ListRepeat { .. }
             | OpCode::MakeNamedArg { .. }
             | OpCode::MakePair
             | OpCode::MakeRoleInit
@@ -410,6 +413,7 @@ impl Interpreter {
             | OpCode::IndexAssignGeneric { .. }
             | OpCode::LeaveGuard { .. }
             | OpCode::LoopExitGuard { .. }
+            | OpCode::MainlineStart
             | OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeBlockClosure(..)
@@ -432,7 +436,7 @@ impl Interpreter {
             OpCode::ApplyVarTrait { .. }
             | OpCode::AssignExprLocal(..)
             | OpCode::AssignReadOnly
-            | OpCode::BindCallerVar { .. }
+            | OpCode::AssignThroughLocal(..)
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
@@ -444,13 +448,13 @@ impl Interpreter {
             | OpCode::GetCallerOuterVar { .. }
             | OpCode::GetCallerVar { .. }
             | OpCode::GetCallersVar { .. }
-            | OpCode::GetDynamicVar(..)
             | OpCode::GetLocalDeferred(..)
             | OpCode::GetLocalMetaAssign { .. }
             | OpCode::GetLocalRaw(..)
             | OpCode::GetOuterCapture { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetScalarContainer { .. }
+            | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ReactScope { .. }
@@ -461,8 +465,10 @@ impl Interpreter {
             | OpCode::SetLocalDecl { .. }
             | OpCode::SetLocalRaw(..)
             | OpCode::SetVarDynamic { .. }
+            | OpCode::ShareLaterDecl { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::StepThroughLocal { .. }
             | OpCode::VarTraitCtl { .. }
             | OpCode::WheneverScope { .. }
             | OpCode::WrapPackageVarRef { .. } => self.exec_ops_group_15(code, ip, compiled_fns),

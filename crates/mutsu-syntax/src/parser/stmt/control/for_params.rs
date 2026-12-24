@@ -538,6 +538,7 @@ fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
 }
 
 fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
+    crate::parser::stmt::sub_param::reject_placeholder_or_twigil_param(input)?;
     // A type capture (`-> ::T { ... }`, `-> ::T $x`) is the sub parameter
     // parser's; without this `::T` was read as a type constraint with nothing
     // bound after it (Deps' `for Type.^roles -> ::Type { ... }`).
@@ -556,6 +557,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(rest, r) {
             return Err(super::super::sub::invalid_param_smiley_error(smiley));
         }
+        super::super::sub_param::check_invalid_type_smiley(&tc, rest)?;
         let (r2, _) = ws(r)?;
         // `-> Int *@a`, `-> Int +@a` and their `%` forms.
         if let Some(kind) = super::super::sub_param::array_or_hash_slurpy(r2) {

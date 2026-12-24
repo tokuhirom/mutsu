@@ -2,8 +2,8 @@
 //! candidate routine's name a routine body makes, read off its AST through
 //! the typed visitor (ADR-0137). See `frame_lexical_routines.rs`.
 
-use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{NameKind, Visit, contains_word, walk_expr, walk_stmt};
+use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast_visit::{NameKind, Visit, contains_word, walk_expr, walk_param, walk_stmt};
 use std::collections::{HashMap, HashSet};
 
 /// Names that make the whole body ineligible: they reach a routine by a name
@@ -51,6 +51,8 @@ pub(super) struct AstScan {
     /// (an enum's keys included): a `my sub` whose declaration mentions one
     /// resolves its types per call and is not a frame lexical.
     pub(super) local_types: HashSet<String>,
+    /// How many parameters enclose the node being visited.
+    pub(super) params: usize,
 }
 
 impl AstScan {
@@ -116,6 +118,12 @@ impl<'ast> Visit<'ast> for AstScan {
         walk_expr(self, expr);
     }
 
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        self.params += 1;
+        walk_param(self, param);
+        self.params -= 1;
+    }
+
     fn visit_name(&mut self, s: &str, kind: NameKind) {
         if self.reject_all {
             return;
@@ -144,6 +152,11 @@ impl<'ast> Visit<'ast> for AstScan {
         }
         if self.names.contains(s) {
             match kind {
+                // A default, `where` or shape expression runs from the
+                // binder, which no lexical routine table equips.
+                NameKind::Call | NameKind::CodeVar if self.params > 0 => {
+                    self.rejected.insert(s.to_string());
+                }
                 NameKind::Call => *self.calls.entry(s.to_string()).or_default() += 1,
                 NameKind::SubDecl => *self.decls.entry(s.to_string()).or_default() += 1,
                 NameKind::CodeVar => {

@@ -445,6 +445,18 @@ impl Interpreter {
         // binding" (every later `%*ENV<K> = v` is then read back as Nil).
         // The helper returns at once for a name that is not a dynamic.
         self.publish_process_dynamic_write(&name, &restored);
+        // An `our @a` / `our %h` lives in the package's store, which its reads
+        // ask before `env`: put the saved elements back into that container,
+        // which stays the variable's.
+        let mut restored = restored;
+        if name.starts_with(['@', '%'])
+            && let Some(stored) = self.get_our_var(&name)
+        {
+            let stored = stored.deref_container();
+            if crate::runtime::methods_mut_rw_attr::store_into_attr_container(&stored, &restored) {
+                restored = stored;
+            }
+        }
         // A boxed (shared-cell) binding: write the restored value THROUGH the live
         // cell so the owner's local slot (which holds the same Arc) sees the
         // restoration, rather than replacing the env entry with a detached plain

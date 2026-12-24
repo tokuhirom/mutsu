@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::{CallArg, make_anon_sub};
 use crate::symbol::Symbol;
+use crate::value::{RegexLitValueExt, ValueView};
 
 impl Compiler {
     /// Compile the single operand of `return-rw` so that it yields a *container*
@@ -32,6 +33,13 @@ impl Compiler {
     pub(super) fn compile_return_rw_arg(&mut self, arg: &Expr) {
         if !self.rw_tail_shape_is_container(arg) {
             self.compile_expr(arg);
+            return;
+        }
+        let source = self.symbolic_container_source(arg);
+        let arg = source.as_ref().unwrap_or(arg);
+        if matches!(arg.peel_parens(), Expr::Binary { .. })
+            && self.compile_container_choice(arg, Self::compile_return_rw_arg)
+        {
             return;
         }
         let saved_rw = self.rw_return_operand;
@@ -477,7 +485,29 @@ impl Compiler {
                 // `Lambda`/`AnonSubParams` form yet (that happens when this
                 // argument itself gets compiled).
                 | Expr::WhateverCurry(..)
-        )
+        ) || Self::is_topic_reading_regex(arg)
+    }
+
+    /// Whether `arg` is a regex literal whose pattern may read `$_`
+    /// (`m('xb', /"x{.value}"/)`): the callee matches it, but the `$_` is the
+    /// one of the scope the literal is written in (#23607), so it is captured
+    /// as a closure's would be. A pattern that cannot read `$_` keeps the
+    /// cheaper plain load.
+    // Cost: O(n), n = pattern length.
+    fn is_topic_reading_regex(arg: &Expr) -> bool {
+        let value = match arg {
+            Expr::Literal(v) => v.to_value(),
+            Expr::RegexLiteral { value, .. } => value.to_value(),
+            _ => return false,
+        };
+        let pattern = match value.view() {
+            ValueView::Regex(p) => p.to_string(),
+            ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+            _ => return false,
+        };
+        ["$_", "$(", "@(", "{", "$."]
+            .iter()
+            .any(|s| pattern.contains(s))
     }
 
     /// Strip a fat-arrow named-argument wrapper (`key => value`) down to the
@@ -486,14 +516,21 @@ impl Compiler {
     /// one is. Every call-argument-escaping check must unwrap through this
     /// (not just re-match `Expr::Binary { op: FatArrow, .. }` locally) so the
     /// function-call and method-call compile paths cannot drift apart again.
+    // Cost: O(p), p = the parentheses around the pair.
     pub(super) fn unwrap_named_arg_value(arg: &Expr) -> &Expr {
-        match arg {
+        // `Map.new((a => { $x }))`: a pair handed over as data. Parentheses
+        // around anything else stay: `ok (\$x = 1)` is told by them.
+        let mut inside = arg;
+        while let Expr::Grouped(inner) | Expr::PositionalPair(inner) = inside {
+            inside = inner;
+        }
+        match inside {
             Expr::Binary {
                 op: TokenKind::FatArrow,
                 right,
                 ..
             } => right.as_ref(),
-            other => other,
+            _ => arg,
         }
     }
 
@@ -673,6 +710,7 @@ impl Compiler {
             _ => 0,
         };
         let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
+        self.note_slip_argument(arg);
         self.compile_expr(arg);
         self.anon_scalar_arg = outer;
     }
@@ -766,6 +804,22 @@ impl Compiler {
     /// mutates must be promoted to shared `ContainerRef` cells (escape analysis).
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
+        if let Some(source) = self.symbolic_container_source(arg) {
+            self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
+        // `f(OUTER::<$x>)`, `my $r := $OUTER::x`: the variable, not its value.
+        if Self::is_outer_entry(arg) {
+            let is_bind = std::mem::take(&mut self.bind_target_direct);
+            self.outside_container_position(|c| c.compile_expr(arg));
+            if self.emit_outer_entry_cell() {
+                self.emit_bind_index_tag();
+            } else if !is_bind {
+                self.code.emit(OpCode::ContainerizePair);
+            }
+            return;
+        }
+        self.note_slip_argument(arg);
         // Read-and-clear at entry, like `bind_target_direct` below.
         let is_call_arg = std::mem::take(&mut self.call_arg_direct);
         // `f(++$p)` where `$p` is one of THIS routine's native `is rw`
@@ -853,6 +907,16 @@ impl Compiler {
             if let Some(j) = jump_end {
                 self.code.patch_jump(j);
             }
+            return;
+        }
+        // Any other conditional over containers: the arm it picks is the
+        // argument. A bind's own conditional is compiled below.
+        if !self.bind_target_direct
+            && self.compile_container_choice(arg, |c, arm| {
+                c.call_arg_direct = is_call_arg;
+                c.compile_call_arg_with_escape(arm, escaping);
+            })
+        {
             return;
         }
         // Read-and-clear immediately: this call is the *direct* bind-target
@@ -996,6 +1060,8 @@ impl Compiler {
         // than snapshot its value.
         let source_name = match arg {
             Expr::CodeVar(_) => arg.var_key(),
+            // `f(my int $z = 2)` passes the assignment's native value, not `$z`.
+            _ if !is_bind_target && self.leaves_native_value(arg) => None,
             // A bareword this frame does not know as a variable compiles to a
             // `GetBareWord` term lookup: it has no container to tag, and a tag
             // under its bare spelling would let `WrapVarRef` swap in whatever
@@ -1322,6 +1388,36 @@ impl Compiler {
         escaping: bool,
     ) {
         let arg = Self::peel_assign_parens(arg);
+        if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
+            if let Some(source) = self.symbolic_container_source(arg) {
+                self.compile_named_callee_arg(callee, positional, &source, escaping);
+                if let (Some(callee), Some(positional)) = (callee, positional) {
+                    self.mark_arg_as_rw_container_candidate(callee, positional, &source);
+                }
+                return;
+            }
+            if self.compile_container_choice(arg, |c, arm| {
+                c.compile_named_callee_arg(callee, positional, arm, escaping);
+                if let (Some(callee), Some(positional)) = (callee, positional) {
+                    c.mark_arg_as_rw_container_candidate(callee, positional, arm);
+                }
+            }) {
+                return;
+            }
+        }
+        self.compile_unconditional_callee_arg(callee, positional, arg, escaping);
+    }
+
+    /// [`Self::compile_named_callee_arg`] of an argument that chooses no
+    /// container at run time.
+    // Cost: O(n), n = nodes of `arg`.
+    fn compile_unconditional_callee_arg(
+        &mut self,
+        callee: Option<&str>,
+        positional: Option<u32>,
+        arg: &Expr,
+        escaping: bool,
+    ) {
         // A bare `$_` of a read-only slot-closed topic (ADR-19613) is the
         // slot's content as it stands: the source's own cell when the topic
         // aliases a container (a sigilless source bound to a variable), so the
@@ -1929,6 +2025,52 @@ impl Compiler {
             return Some(Value::make_instance(Symbol::intern("X::Undeclared"), attrs));
         }
         None
+    }
+
+    /// Whether `arg` declares a native scalar and initializes it.
+    // Cost: O(1).
+    pub(super) fn is_initialized_native_decl(&self, arg: &Expr) -> bool {
+        let Expr::DoStmt(stmt) = arg.peel_spelled() else {
+            return false;
+        };
+        matches!(
+            stmt.as_ref(),
+            Stmt::VarDecl {
+                name,
+                type_constraint: Some(tc),
+                has_initializer: true,
+                ..
+            } if !name.starts_with(['@', '%', '&']) && self.is_native_type_constraint(tc)
+        )
+    }
+
+    /// Whether `arg` stores into a native scalar as it is evaluated
+    /// (`my int $x = 1`, `$x = 1`, `$x += 1`): the expression's result is the
+    /// stored value, with no container an `is rw` parameter could bind. A
+    /// native `is rw` parameter is the exception: it holds a reference, which
+    /// its assignment leaves (JSON::Fast's `parse-array($text, $pos = $pos + 1)`).
+    // Cost: O(1).
+    pub(super) fn leaves_native_value(&self, arg: &Expr) -> bool {
+        let target = match Self::peel_assign_parens(arg) {
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } => Some(name.as_str()),
+            Expr::CompoundAssign { target, .. } => match target.as_ref() {
+                Expr::Var(name) => Some(name.as_str()),
+                _ => None,
+            },
+            _ => return self.is_initialized_native_decl(arg),
+        };
+        target.is_some_and(|name| {
+            !name.starts_with(['@', '%', '&'])
+                && !self.native_rw_params.contains(name)
+                && self
+                    .local_types
+                    .get(name)
+                    .is_some_and(|tc| self.is_native_type_constraint(tc))
+        })
     }
 
     /// Whether a parameter's declared type is one of Raku's *native* types —

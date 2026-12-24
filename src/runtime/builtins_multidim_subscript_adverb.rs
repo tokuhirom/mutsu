@@ -8,7 +8,7 @@ use super::*;
 use crate::value::ArrayKind;
 
 use super::builtins_multidim::{
-    array_to_list, has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves,
+    array_to_list, has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, negated_adverb_value, negated_adverb_value_in_slice, pair_leaf_value, plain_leaf_value,
     multidim_delete, multidim_index, multidim_index_with_hole,
 };
 use super::builtins_multidim_ops::{multidim_empty_list, multidim_missing_result};
@@ -101,7 +101,7 @@ impl Interpreter {
             }),
             "kv" => {
                 if exists {
-                    let v = array_to_list(value);
+                    let v = plain_leaf_value(target, value);
                     Ok(Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(vec![key, v])),
                         ArrayKind::List,
@@ -112,7 +112,7 @@ impl Interpreter {
             }
             "p" => {
                 if exists {
-                    let v = array_to_list(value);
+                    let v = pair_leaf_value(target, value);
                     Ok(Value::value_pair(key, v))
                 } else {
                     Ok(multidim_missing_result())
@@ -120,12 +120,12 @@ impl Interpreter {
             }
             "v" => {
                 if exists {
-                    Ok(array_to_list(value))
+                    Ok(plain_leaf_value(target, value))
                 } else {
                     Ok(multidim_missing_result())
                 }
             }
-            "not-k" | "not-kv" | "not-p" | "not-v" => Ok(array_to_list(value)),
+            "not-k" | "not-kv" | "not-p" | "not-v" => Ok(negated_adverb_value(target, value)),
             _ => Ok(value),
         }
     }
@@ -156,17 +156,17 @@ impl Interpreter {
                 "kv" => {
                     if exists {
                         out.push(key);
-                        out.push(array_to_list(value));
+                        out.push(plain_leaf_value(target, value));
                     }
                 }
                 "p" => {
                     if exists {
-                        out.push(Value::value_pair(key, array_to_list(value)));
+                        out.push(Value::value_pair(key, pair_leaf_value(target, value)));
                     }
                 }
                 "v" => {
                     if exists {
-                        out.push(array_to_list(value));
+                        out.push(plain_leaf_value(target, value));
                     }
                 }
                 // Self-consistency with `builtin_multidim_subscript_adverb`'s
@@ -176,7 +176,7 @@ impl Interpreter {
                 // other): a negated adverb keeps every leaf, filled or hole,
                 // reported as the raw value, never the key or a pair.
                 "not-k" | "not-kv" | "not-p" | "not-v" => {
-                    out.push(array_to_list(value));
+                    out.push(negated_adverb_value_in_slice(target, value));
                 }
                 _ => out.push(value),
             }
@@ -255,6 +255,15 @@ impl Interpreter {
         let target = self.env.get(&var_name).cloned().unwrap_or(Value::NIL);
         let indices = self.resolve_multidim_indices(&target, &raw_indices)?;
 
+        // A value deleted from a hash keeps its container.
+        let selected = |value: Value| {
+            if do_delete {
+                pair_leaf_value(&target, value)
+            } else {
+                plain_leaf_value(&target, value)
+            }
+        };
+
         // Multi-result mode for Whatever/list indices
         if has_multi_indices(&indices) {
             // Collect leaves before potentially deleting
@@ -279,24 +288,24 @@ impl Interpreter {
                     "kv" => {
                         if exists {
                             out.push(key);
-                            out.push(array_to_list(value));
+                            out.push(selected(value));
                         }
                     }
                     "p" => {
                         if exists {
-                            out.push(Value::value_pair(key, array_to_list(value)));
+                            out.push(Value::value_pair(key, pair_leaf_value(&target, value)));
                         }
                     }
                     "v" => {
                         if exists {
-                            out.push(array_to_list(value));
+                            out.push(selected(value));
                         }
                     }
                     // Self-consistency with the plain (non-dyn) handlers above:
                     // a negated adverb keeps every leaf, filled or hole,
                     // reported as the raw value.
                     "not-k" | "not-kv" | "not-p" | "not-v" => {
-                        out.push(array_to_list(value));
+                        out.push(negated_adverb_value_in_slice(&target, value));
                     }
                     _ => out.push(value),
                 }
@@ -337,7 +346,7 @@ impl Interpreter {
             }),
             "kv" => {
                 if exists {
-                    let v = array_to_list(value);
+                    let v = selected(value);
                     Ok(Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(vec![key, v])),
                         ArrayKind::List,
@@ -348,7 +357,7 @@ impl Interpreter {
             }
             "p" => {
                 if exists {
-                    let v = array_to_list(value);
+                    let v = pair_leaf_value(&target, value);
                     Ok(Value::value_pair(key, v))
                 } else {
                     Ok(multidim_missing_result())
@@ -356,12 +365,12 @@ impl Interpreter {
             }
             "v" => {
                 if exists {
-                    Ok(array_to_list(value))
+                    Ok(selected(value))
                 } else {
                     Ok(multidim_missing_result())
                 }
             }
-            "not-k" | "not-kv" | "not-p" | "not-v" => Ok(array_to_list(value)),
+            "not-k" | "not-kv" | "not-p" | "not-v" => Ok(negated_adverb_value(&target, value)),
             _ => Ok(value),
         }
     }

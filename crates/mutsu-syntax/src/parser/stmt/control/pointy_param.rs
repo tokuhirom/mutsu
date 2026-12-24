@@ -23,8 +23,9 @@ fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
         }
     }
     // A capture parameter takes a sub-signature that unpacks the captured
-    // arguments: `-> |c ($a, $b)`, `-> | ($, $v)`.
-    if input.starts_with('|') {
+    // arguments: `-> |c ($a, $b)`, `-> | ($, $v)`. A raw one (`-> \x ($a, $b)`)
+    // unpacks its value.
+    if input.starts_with(['|', '\\']) {
         let (after, _) = ws(r)?;
         if after.starts_with('(') {
             let (after, _) = parse_char(after, '(')?;
@@ -45,6 +46,7 @@ fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
 }
 
 fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
+    crate::parser::stmt::sub_param::reject_placeholder_or_twigil_param(input)?;
     // Positional destructuring sub-signature: `-> [$a, $b] { ... }`.
     // A bare `[...]` binds a single Positional argument and unpacks it — an
     // anonymous `@` param carrying the sub-signature (mirrors `sub f([$a,$b])`).
@@ -127,6 +129,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(rest, r) {
             return Err(super::super::sub::invalid_param_smiley_error(smiley));
         }
+        super::super::sub_param::check_invalid_type_smiley(&tc, rest)?;
         let (r2, _) = ws(r)?;
         // `-> Int *@a`, `-> Int +@a` and their `%` forms.
         if let Some(kind) = crate::parser::stmt::sub_param::array_or_hash_slurpy(r2) {
@@ -174,6 +177,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // Sigilless parameter: \name, optionally preceded by a type constraint
     // (`-> Mu \type { ... }` — how JSON::Unmarshal writes its `where` lambdas).
     if let Some(r) = rest.strip_prefix('\\') {
+        crate::parser::stmt::sub_param::refuse_marked_sigil(rest)?;
         let (r, name) = ident(r)?;
         // ...and, like every other parameter shape, it may carry `is` traits and
         // a default: `-> $, \v is raw { ... }` is how Proxee writes its `STORE`
@@ -340,6 +344,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
 
     // Capture-all pointy parameter: -> |, -> |$c, -> |c
     if let Some(stripped) = rest.strip_prefix('|') {
+        crate::parser::stmt::sub_param::refuse_marked_sigil(rest)?;
         let (r, _) = ws(stripped)?;
         // Optional capture variable name with sigil
         if r.starts_with('$') || r.starts_with('@') || r.starts_with('%') || r.starts_with('&') {

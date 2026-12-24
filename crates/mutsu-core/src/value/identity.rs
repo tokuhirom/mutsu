@@ -92,27 +92,8 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         {
             values_identical(left, inner)
         }
-        // The public `Metamodel::*HOW` names and the internal
-        // `Perl6::Metamodel::*HOW` names denote the same singleton type
-        // objects.  The latter is what `.HOW.WHAT` reports, while user code
-        // (including Method::Protected) compares it with the former.
-        (ValueView::Package(a), ValueView::Package(b)) => {
-            // The same name is the same type object; only two different
-            // spellings need their text compared (`a === Node` on a
-            // linked list's sentinel ran two `resolve` allocations per test).
-            if a == b {
-                return true;
-            }
-            fn canonical_meta_name(name: &str) -> &str {
-                match name.strip_prefix("Perl6::") {
-                    Some(rest) if rest.starts_with("Metamodel::") && rest.ends_with("HOW") => rest,
-                    _ => name,
-                }
-            }
-            let a_name = a.resolve();
-            let b_name = b.resolve();
-            canonical_meta_name(&a_name) == canonical_meta_name(&b_name)
-        }
+        // The same name is the same type object.
+        (ValueView::Package(a), ValueView::Package(b)) => a == b,
         // A `but`-mixed type object (`Box.^pun but Marker`) is the composed
         // class its instances' `.WHAT` answers (#17206).
         (ValueView::Mixin(inner, mixins), ValueView::Package(name))
@@ -182,7 +163,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         (ValueView::Array(a, _), ValueView::Array(b, _)) => {
             crate::gc::Gc::ptr_eq(&a, &b) || a.which_id.get() == b.which_id.get()
         }
-        (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => {
             // Empty is a singleton semantic value in Raku even when represented
             // by distinct empty Slip allocations.
@@ -249,6 +230,21 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         // else. The inner is compared by IDENTITY, not `eqv`: the base of
         // `[1, 2] but A` is a reference type, so two of them are not `===`
         // (raku agrees) even though they are `eqv`.
+        // Two allomorphs compare by their halves, whatever is mixed into them
+        // (`(<5> but R) === <5>`).
+        (ValueView::Mixin(a_inner, a_mix), ValueView::Mixin(b_inner, b_mix))
+            if crate::value::types::allomorph_type_name(a_inner, a_mix).is_some()
+                && crate::value::types::allomorph_type_name(b_inner, b_mix).is_some() =>
+        {
+            values_identical(a_inner, b_inner)
+                && match (
+                    crate::value::types::allomorph_text(a_mix),
+                    crate::value::types::allomorph_text(b_mix),
+                ) {
+                    (Some(a), Some(b)) => values_identical(a, b),
+                    _ => false,
+                }
+        }
         (ValueView::Mixin(a_inner, a_mix), ValueView::Mixin(b_inner, b_mix)) => {
             values_identical(a_inner, b_inner)
                 && crate::value::types::mixin_identity_key(a_mix)
@@ -285,11 +281,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
                 // mismatch, which `Option` equality already gives us.
                 return a_which == b_which;
             }
-            if a_name == b_name
-                && (is_stash_class_name(a_name)
-                    || crate::value::supply_class::is_supply_class(a_class)
-                    || a_name == "IO::Special")
-            {
+            if a_name == b_name && (is_stash_class_name(a_name) || a_name == "IO::Special") {
                 left.eqv(right)
             } else if a_name == b_name && (a_name == "ObjAt" || a_name == "ValueObjAt") {
                 // ObjAt/ValueObjAt instances are === when their WHICH content matches
@@ -322,12 +314,21 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
             {
                 // A Version subclass is a value type, like Version itself.
                 value_which_key(left) == value_which_key(right)
+            } else if a_name == b_name
+                && crate::value::buf_class_names::is_blob_like_class(a_name)
+                && let (Some(a_bytes), Some(b_bytes)) = (
+                    crate::value::value_buf::buf_raw_bytes(&a_attrs),
+                    crate::value::value_buf::buf_raw_bytes(&b_attrs),
+                )
+            {
+                // A Blob is a value type, identified by its content.
+                a_id == b_id || a_bytes == b_bytes
             } else if a_name == b_name && matches!(a_name, "Date" | "DateTime") {
                 // Date and DateTime are value types: their native WHICH is
                 // derived from the calendar value, not the allocated instance.
                 value_which_key(left) == value_which_key(right)
             } else if a_name == b_name
-                && a_name.starts_with("Perl6::Metamodel::")
+                && a_name.starts_with("Metamodel::")
                 && a_name.ends_with("HOW")
             {
                 // A metaobject (`.HOW`) is canonical per introspected type in raku:

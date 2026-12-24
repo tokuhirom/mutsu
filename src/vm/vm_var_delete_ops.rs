@@ -12,7 +12,7 @@ impl Interpreter {
             }
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
-                if body.is_map_grep_source() {
+                if body.is_map_grep_source() || body.is_gather_source() {
                     self.reify_seq_body(&body)?;
                 }
                 Ok(Some(Value::array_with_kind(
@@ -30,30 +30,6 @@ impl Interpreter {
                 self.normalize_delete_seq_index(&inner)
             }
             _ => Ok(None),
-        }
-    }
-
-    /// Resolve WhateverCode indices for array deletion.
-    /// Converts `*-N` style closures to concrete integer indices.
-    fn resolve_delete_index_for_array(&mut self, idx: Value, container: &Value) -> Value {
-        let arr_len = match container.view() {
-            ValueView::Array(items, ..) => items.len(),
-            _ => return idx,
-        };
-        match idx.view() {
-            ValueView::Sub(data) => {
-                let len = arr_len as i64;
-                self.call_subscript_code(&data, len)
-            }
-            ValueView::Array(items, ..) => {
-                // Array of indices: resolve each element
-                let resolved: Vec<Value> = items
-                    .iter()
-                    .map(|v| self.resolve_delete_index_for_array(v.clone(), container))
-                    .collect();
-                Value::array(resolved)
-            }
-            _ => idx,
         }
     }
 
@@ -264,6 +240,13 @@ impl Interpreter {
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             self.refuse_keyless_delete(&target)?;
+            if let Some(index) = self.stack.last().cloned()
+                && let Some(answer) = self.delete_from_stash(&target, &index)
+            {
+                self.stack.pop();
+                self.stack.push(answer?);
+                return Ok(());
+            }
         }
         // A whole-container `:=` bound variable (`my %g := %h`) holds a shared
         // `ContainerRef` cell. The delete logic operates on plain Hash/Array
@@ -383,6 +366,11 @@ impl Interpreter {
             return Err(crate::vm::vm_var_ops::type_object_index_error());
         }
         let idx = if target_is_array {
+            let array = self
+                .place_env_get(place, &var_name)
+                .map_or(Value::NIL, Value::deref_container);
+            self.shaped_subscript(&array, std::slice::from_ref(&idx))?;
+            let idx = self.resolved_slice_index(idx, &array)?;
             crate::vm::vm_positional_index_key::positional_store_index(idx)?
         } else {
             idx
@@ -634,7 +622,7 @@ impl Interpreter {
             .or_else(|| self.var_default(&var_name).cloned());
         // Resolve WhateverCode indices (e.g. *-1) for array targets
         let idx = if let Some(container) = self.place_env_get(place, &var_name).cloned() {
-            self.resolve_delete_index_for_array(idx, &container)
+            self.resolved_slice_index(idx, &container)?
         } else {
             idx
         };
@@ -849,6 +837,7 @@ impl Interpreter {
             "v",
             true,
             None,
+            Some(&mut Default::default()),
         ));
         // Remove every leaf index through the shared flat-delete machinery.
         let mut leaves = Vec::new();
@@ -1101,11 +1090,47 @@ impl Interpreter {
         }) {
             return Ok(removed);
         }
+        if names_positions(&idx) && has_unremovable_elements(container) {
+            return Err(RuntimeError::new(format!(
+                "Can not remove elements from a {}",
+                crate::runtime::value_type_name(container)
+            )));
+        }
         Ok(match idx.view() {
             ValueView::Array(keys, ..) => Value::array(vec![Value::NIL; keys.len()]),
             _ => Value::NIL,
         })
     }
+}
+
+/// Whether the subscript `idx` is a position or a list of positions.
+// Cost: O(k), k = indices.
+fn names_positions(idx: &Value) -> bool {
+    match idx.view() {
+        ValueView::Int(_) => true,
+        ValueView::Array(keys, ..) => keys.iter().all(|k| matches!(k.view(), ValueView::Int(_))),
+        _ => false,
+    }
+}
+
+/// Whether `container` is a defined value with elements that `:delete` cannot
+/// take out: a Range, a Seq, a Capture, or a lone Str or number.
+// Cost: O(1).
+fn has_unremovable_elements(container: &Value) -> bool {
+    matches!(
+        container.descalarize().view(),
+        ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+            | ValueView::Seq(_)
+            | ValueView::Capture { .. }
+            | ValueView::Str(_)
+            | ValueView::Int(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+    )
 }
 
 /// Delete element(s) from an array container.

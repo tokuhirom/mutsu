@@ -22,6 +22,20 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
         .map(|(_, written)| written.as_str())
 }
 
+/// The first trait of a class or role declaration that only a
+/// `trait_mod:<is>` candidate of the program can apply. With no candidate,
+/// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
+/// for `hidden`, `rw` and `implementation-detail` accept an argument.
+// Cost: O(t), t = traits on the declaration.
+fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
+    traits.iter().map(|(name, _)| name.as_str()).find(|name| {
+        !name.starts_with("__")
+            && !matches!(*name, "hidden" | "implementation-detail" | "rw")
+            && !crate::runtime::native_decl::is_native_type_trait(name)
+            && !crate::runtime::array_type_trait::is_array_type_trait(name)
+    })
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -108,11 +122,17 @@ impl Interpreter {
             base_type,
             roles,
             language_version,
+            decl_id,
             ..
         } = stmt
         {
             if !*is_my {
                 self.note_main_unit_type(*name);
+            }
+            // A branch or loop body gives an outer same-named type its binding
+            // back on exit; a bare block does so for the names recorded below.
+            if *is_my && !name.as_str().is_empty() {
+                self.save_lexical_type_binding_for_scope_exit(name.as_str());
             }
             let result = loan_env!(
                 self,
@@ -122,7 +142,7 @@ impl Interpreter {
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
                     roles,
-                    *is_my,
+                    is_my.then_some(*decl_id),
                 )
             )?;
             // A `my enum` is lexical: its type name and every variant name die
@@ -146,9 +166,18 @@ impl Interpreter {
             }
             // Store language revision metadata from the version captured at parse time
             if !name.as_str().is_empty() {
-                let key = self.enum_registry_key(name.as_str());
+                let key = self.types.enum_storage_key(
+                    self.enum_registry_key(name.as_str()),
+                    *is_my,
+                    *decl_id,
+                );
                 self.types
                     .store_language_revision_from_version(&key, language_version);
+                // The spelling's type-only key, as for a `my class`: a closure
+                // of the scope reads the type by it.
+                if *is_my {
+                    self.bind_lexical_type_keys(&key, &[name.as_str()]);
+                }
             }
             // Push the enum's Map value. In expression position — `my $e = enum Foo
             // <a b c>` or a bare `enum <a b c>` — this Map is the declaration's value;
@@ -241,6 +270,7 @@ impl Interpreter {
             repr,
             is_native,
             is_grammar,
+            implicit_grammar_parent,
             in_nested_scope: _,
             export_tags,
             declarator,
@@ -466,6 +496,7 @@ impl Interpreter {
                 {
                     self.save_lexical_type_binding_for_scope_exit(bound);
                 }
+                self.bind_lexical_namespace(resolved_name.as_str());
             }
             // If the name was previously suppressed (e.g. by a `my class` in an
             // earlier block), clear the suppression before running the class body
@@ -486,10 +517,31 @@ impl Interpreter {
             // A `does` role is remapped the same way: a `my role` registers
             // under its declaration-site storage name too (#9894), and the
             // remapped `parents` below are matched against this list by name.
-            let does_parents: Vec<String> = does_parents
-                .iter()
-                .map(|p| self.lexical_env_remap_name(p))
-                .collect();
+            //
+            // A class cannot compose itself: `class Iterator does Iterator`
+            // names the core role, although the class's own name is bound to it
+            // already when the class is a lexical one.
+            let remap_role = |this: &Self, p: &str| -> String {
+                let mapped = this.lexical_env_remap_name(p);
+                // (In a block the name is bound to the class of an earlier step
+                // of the declaration, so any class of that name counts.)
+                let own_name = || {
+                    mapped
+                        .strip_prefix(p)
+                        .is_some_and(|rest| rest.starts_with('\u{0}'))
+                        && crate::qualified::unqualified_part(Symbol::intern(&qualified_name))
+                            .as_str()
+                            == p
+                        && !this.types.registry().roles.contains_key(&mapped)
+                };
+                if crate::runtime::types::is_builtin_role_name(p) && own_name() {
+                    return p.to_string();
+                }
+                mapped
+            };
+            let written_roles = does_parents;
+            let does_parents: Vec<String> =
+                does_parents.iter().map(|p| remap_role(self, p)).collect();
             // ... and qualified the way `parents` is below, so a sibling role
             // written `does R` inside `module M` is `M::R` in both lists. The
             // two are matched by name: left unqualified, the composition read
@@ -498,7 +550,17 @@ impl Interpreter {
                 .iter()
                 .map(|p| self.qualify_class_header_parent_name(&qualified_name, p, &does_parents))
                 .collect();
-            let does_parents = &does_parents;
+            // An enum composes as a role of its own (`enum_role.rs`).
+            let mut enum_roles: Vec<(String, String)> = Vec::new();
+            let mut role_parents = Vec::with_capacity(does_parents.len());
+            for p in does_parents {
+                let role = self.does_name_through_enum(p.clone())?;
+                if role != p {
+                    enum_roles.push((p, role.clone()));
+                }
+                role_parents.push(role);
+            }
+            let does_parents = &role_parents;
             // A declarator whose HOW is a grammar metaclass declares a grammar
             // (#9926): without a parent of its own it inherits from `Grammar`.
             let is_grammar = *is_grammar
@@ -516,7 +578,15 @@ impl Interpreter {
                         .iter()
                         .find(|(key, _)| key == p)
                         .map(|(_, args)| args.as_slice());
-                    (self.lexical_env_remap_name(p), pre_args)
+                    let core_default = *implicit_grammar_parent && p == "Grammar";
+                    let mapped = if core_default {
+                        p.clone()
+                    } else if written_roles.contains(p) {
+                        remap_role(self, p)
+                    } else {
+                        self.lexical_env_remap_name(p)
+                    };
+                    (mapped, pre_args)
                 })
                 // Qualify a bare parent that names a sibling class in the current
                 // package but collides with a built-in namespace (`class X::Decode
@@ -527,6 +597,10 @@ impl Interpreter {
                 .map(|(p, pre_args)| {
                     let p =
                         self.qualify_class_header_parent_name(&qualified_name, &p, does_parents);
+                    let p = enum_roles
+                        .iter()
+                        .find(|(spelled, _)| *spelled == p)
+                        .map_or(p, |(_, role)| role.clone());
                     // While a class is declared its own name is not yet
                     // visible to its traits, so a top-level `class Exception
                     // is Exception` (or `is ::Exception`) inherits the core
@@ -1283,6 +1357,13 @@ impl Interpreter {
                 let has_trait_mod = !traits_ran_in_shell
                     && (self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
                         || self.has_any_trait_mod_is());
+                if !has_trait_mod
+                    && !traits_ran_in_shell
+                    && let Some(unknown) = user_type_trait(custom_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
+                }
                 if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
                     let type_obj = Value::package(Symbol::intern(&storage_name));
                     // Dispatch explicitly parsed custom traits (with args)
@@ -1556,12 +1637,7 @@ impl Interpreter {
         self.types
             .class_mro(how_class.as_str())
             .iter()
-            .any(|class| {
-                matches!(
-                    class.as_str(),
-                    "Metamodel::GrammarHOW" | "Perl6::Metamodel::GrammarHOW"
-                )
-            })
+            .any(|class| class.as_str() == "Metamodel::GrammarHOW")
     }
 
     /// Push the role group most recently installed by `RegisterRole`.
@@ -1928,9 +2004,13 @@ impl Interpreter {
             // second `EVAL 'use if'` in a process die with "Slang activation:
             // 'Actions' is not a known role" (the pragma's own test suite does
             // exactly this five times).
+            // A role under a storage name of its own stays, as a `my class` does:
+            // no other name reaches it, and a class, mixin or closure the unit
+            // returned still composes it (#23570).
             if self.env().contains_key("__mutsu_in_eval")
                 && !self.module.module_load_active()
                 && !name_is_qualified
+                && !is_mangled
                 && *is_lexical
             {
                 self.env_mut().insert(
@@ -2124,9 +2204,16 @@ impl Interpreter {
                     .registry()
                     .nested_shell_traits_applied
                     .contains(decl_id);
-            let has_trait_mod = (!pass.hoisted || pass.hoisted_nested)
-                && !traits_already_ran
-                && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
+            let has_trait_mod =
+                traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            if traits_run_here
+                && !has_trait_mod
+                && !self.has_any_trait_mod_is()
+                && let Some(unknown) = user_type_trait(custom_traits)
+            {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
+            }
             if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
                 self.types
                     .registry_mut()

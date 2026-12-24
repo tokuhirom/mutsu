@@ -38,12 +38,29 @@ struct Props {
     fiddly: bool,
 }
 
+/// The name of the routine `[op]` reduces a list with, by the operator's
+/// associativity and `dba`.
+// Cost: O(1).
+pub fn reducer_of(assoc: &str, dba: &str) -> &'static str {
+    match (assoc, dba) {
+        ("right", _) => "METAOP_REDUCE_RIGHT",
+        ("chain", _) => "METAOP_REDUCE_CHAIN",
+        ("list", "list-infix") => "METAOP_REDUCE_LISTINFIX",
+        ("list", _) => "METAOP_REDUCE_LIST",
+        _ => "METAOP_REDUCE_LEFT",
+    }
+}
+
 impl Props {
     fn from_entries(entries: PrecEntries) -> Self {
+        Self::from_pairs(entries.iter().copied())
+    }
+
+    fn from_pairs<'a>(entries: impl Iterator<Item = (&'a str, &'a str)>) -> Self {
         let mut p = Props::default();
         for (key, value) in entries {
             let text = value.to_string();
-            match *key {
+            match key {
                 "prec" => p.prec = text,
                 "sub" => p.sub = text,
                 "assoc" => p.assoc = text,
@@ -68,14 +85,9 @@ impl Props {
     }
 
     /// `&METAOP_REDUCE_...`, by associativity.
-    fn reducer_name(&self) -> &'static str {
-        match (self.assoc.as_str(), self.dba.as_str()) {
-            ("right", _) => "&METAOP_REDUCE_RIGHT",
-            ("chain", _) => "&METAOP_REDUCE_CHAIN",
-            ("list", "list-infix") => "&METAOP_REDUCE_LISTINFIX",
-            ("list", _) => "&METAOP_REDUCE_LIST",
-            _ => "&METAOP_REDUCE_LEFT",
-        }
+    // Cost: O(1).
+    fn reducer_name(&self) -> String {
+        format!("&{}", reducer_of(&self.assoc, &self.dba))
     }
 
     fn into_value(self) -> Item {
@@ -236,6 +248,12 @@ pub fn lookup(category: &str, symbol: &str) -> Option<Item> {
     Some(props.into_value())
 }
 
+/// `Operator.properties`: the properties a routine's precedence hash holds.
+// Cost: O(k), k = entries of the hash.
+pub fn of_precedence(prec: &op_prec::OpPrec) -> Value {
+    Props::from_pairs(prec.entries()).into_value().to_value()
+}
+
 /// The properties of `node`, or `None` when it is not an operator node.
 fn props(node: &RakuAstNode) -> Option<Props> {
     Some(match node.class {
@@ -299,5 +317,5 @@ pub fn reducer_name(node: &RakuAstNode) -> Option<Item> {
     } else {
         props(node)
     };
-    basis.map(|p| Item::str(p.reducer_name().to_string()))
+    basis.map(|p| Item::str(p.reducer_name()))
 }

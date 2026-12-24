@@ -3,7 +3,42 @@ use super::super::*;
 use crate::value::ValueMap;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
+/// `$/` and the capture variables of the running scope, saved by
+/// [`Interpreter::save_match_state`].
+pub(crate) struct SavedMatchState {
+    slash: crate::env::routine_owned::SavedMatchVar,
+    captures: Vec<(Symbol, Value)>,
+}
+
 impl Interpreter {
+    /// Save `$/`, `$0`, `$<name>` and their like as they are now.
+    // Cost: O(c * d), c = capture-shaped names the program ever interned,
+    // d = env tiers.
+    pub(crate) fn save_match_state(&self) -> SavedMatchState {
+        let mut captures = Vec::new();
+        let mut keep = |key: Symbol| {
+            if let Some(value) = self.env.get_sym(key) {
+                captures.push((key, value.clone()));
+            }
+        };
+        crate::symbol::for_each_numeric_capture_symbol(&mut keep);
+        crate::symbol::for_each_angle_capture_symbol(&mut keep);
+        SavedMatchState {
+            slash: self.env.save_match_var(),
+            captures,
+        }
+    }
+
+    /// Put back what [`Self::save_match_state`] saved.
+    // Cost: as `save_match_state`.
+    pub(crate) fn restore_match_state(&mut self, saved: SavedMatchState) {
+        self.env.restore_match_var(saved.slash);
+        self.reset_capture_env_vars();
+        for (key, value) in saved.captures {
+            self.env.insert_sym(key, value);
+        }
+    }
+
     /// Reset capture env vars left over from a previous match: numeric keys
     /// (`0`, `1`, ...) are set to Nil (`$0` is a plain env `Var` read with no
     /// fallback), and named-capture keys (`<name>`) are REMOVED so `$<name>`
@@ -381,17 +416,27 @@ impl Interpreter {
                 self.env.remove_sym(key);
             }
         }
-        self.env.insert("/".to_string(), Value::array(slash_list));
+        // One item, as `assign_match_var` stores a list.
+        self.env.insert(
+            "/".to_string(),
+            Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(slash_list)),
+                crate::value::ArrayKind::ItemList,
+            ),
+        );
     }
 
+    /// Where a bare `:p` / `:c` goes on: `$/.to`, which for the list a `:g`
+    /// match leaves is that of its last match.
+    // Cost: O(1).
     pub(in crate::runtime) fn get_match_to_position(&self) -> usize {
-        self.env
-            .get("/")
-            .map(Value::deref_container)
-            .as_ref()
-            .and_then(Value::match_to)
-            .map(|to| to as usize)
-            .unwrap_or(0)
+        let Some(slash) = self.env.get("/").map(Value::deref_container) else {
+            return 0;
+        };
+        slash
+            .match_to()
+            .or_else(|| slash.as_list_items()?.last()?.deref_container().match_to())
+            .map_or(0, |to| to as usize)
     }
 
     /// Extract the regex value from a named token/regex definition.

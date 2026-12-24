@@ -492,25 +492,14 @@ impl Interpreter {
                         && right_attrs.contains_key("second")
                         && right_attrs.contains_key("timezone") =>
                     {
-                        let (ly, lm, ld, lh, lmin, ls, ltz) =
-                            crate::builtins::methods_0arg::temporal::datetime_attrs(
-                                &(left_attrs).as_map(),
-                            );
-                        let (ry, rm, rd, rh, rmin, rs, rtz) =
-                            crate::builtins::methods_0arg::temporal::datetime_attrs(
-                                &(right_attrs).as_map(),
-                            );
-                        let left_instant =
-                            crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                                ly, lm, ld, lh, lmin, ls, ltz,
-                            );
-                        let right_instant =
-                            crate::builtins::methods_0arg::temporal::datetime_to_instant_leap_aware(
-                                ry, rm, rd, rh, rmin, rs, rtz,
-                            );
-                        left_instant
-                            .partial_cmp(&right_instant)
-                            .unwrap_or(std::cmp::Ordering::Equal)
+                        let nanos = |attributes: &crate::gc::Gc<crate::value::InstanceAttrs>| {
+                            crate::builtins::methods_0arg::temporal::datetime_to_tai_nanos(
+                                &crate::builtins::methods_0arg::temporal::datetime_attrs(
+                                    &attributes.as_map(),
+                                ),
+                            )
+                        };
+                        nanos(&left_attrs).cmp(&nanos(&right_attrs))
                     }
                     (_, _)
                         if matches!(
@@ -692,7 +681,7 @@ impl Interpreter {
                 Some(n) if (n as usize) <= Self::REPEAT_EAGER_LIMIT => Ok(Value::seq(
                     std::iter::repeat_n(left.clone(), n as usize).collect(),
                 )),
-                count => Ok(crate::runtime::builtins_operators_repeat::repeat_lazy_value(left, right, count)),
+                count => Ok(crate::runtime::builtins_operators_repeat::repeat_lazy_value(left, right, count, false)),
             },
             "," => {
                 let mut items = match left.view() {

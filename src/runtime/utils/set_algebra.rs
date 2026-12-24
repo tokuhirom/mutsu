@@ -75,10 +75,14 @@ impl SetOp {
     }
 
     /// The error for an operand that would have to reify an infinite list.
-    fn lazy_error(self, lazy_right: bool) -> RuntimeError {
+    /// `both_lists`: neither operand is a single item or a QuantHash.
+    fn lazy_error(self, lazy_right: bool, both_lists: bool) -> RuntimeError {
         match self {
             Self::Addition | Self::Multiply => {
                 RuntimeError::cannot_lazy_with_action("coerce", "Bag")
+            }
+            Self::Union if both_lists => {
+                RuntimeError::cannot_lazy_with_action("union", "set")
             }
             Self::Diff if lazy_right => {
                 RuntimeError::cannot_lazy_with_action("set difference", "Set")
@@ -201,15 +205,13 @@ fn keep_common<W>(
 pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Value, RuntimeError> {
     let l = set_operand(left);
     let r = set_operand(right);
-    let is_failure = |v: &Value| crate::value::failure_class::is_failure_value(v);
-    if is_failure(&l) || is_failure(&r) {
-        return Err(RuntimeError::new("Exception"));
-    }
-    if is_lazy_set_operand(&l) {
-        return Err(op.lazy_error(false));
-    }
-    if is_lazy_set_operand(&r) {
-        return Err(op.lazy_error(true));
+    crate::runtime::Interpreter::unhandled_failure_error(&l)?;
+    crate::runtime::Interpreter::unhandled_failure_error(&r)?;
+    let lazy_right = !is_lazy_set_operand(&l);
+    if !lazy_right || is_lazy_set_operand(&r) {
+        // Two lists are united element by element; any other pair is coerced.
+        let is_list = |v: &Value| v.is_range() || is_lazy_set_operand(v) || v.as_list_items().is_some();
+        return Err(op.lazy_error(lazy_right, is_list(&l) && is_list(&r)));
     }
     let level = op
         .operand_level(&l)

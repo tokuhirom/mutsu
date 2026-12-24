@@ -345,6 +345,7 @@ impl Registry {
             candidate_wrapped_methods,
             method_wrap_owners,
             enum_types,
+            enum_sites,
             how_enums,
             subsets,
             classes,
@@ -512,6 +513,7 @@ impl Registry {
         copy(frozen_dispatchers, &mut dst.frozen_dispatchers, names);
         copy(method_renames, &mut dst.method_renames, names);
         copy(enum_types, &mut dst.enum_types, names);
+        copy(enum_sites, &mut dst.enum_sites, names);
         copy(how_enums, &mut dst.how_enums, names);
         copy(subsets, &mut dst.subsets, names);
         copy(classes, &mut dst.classes, names);
@@ -643,7 +645,7 @@ mod tests {
         src.classes.insert("Other".into(), Default::default());
         src.composed_classes.insert("M".into());
         src.declared_native_how
-            .insert("M".into(), "Perl6::Metamodel::ClassHOW".into());
+            .insert("M".into(), "Metamodel::ClassHOW".into());
         src.class_attribute_is_types
             .insert(("M".into(), "$!a".into()), "rw".into());
         src.class_attribute_is_types
@@ -653,13 +655,13 @@ mod tests {
 
         let mut dst = Registry::default();
         dst.declared_native_how
-            .insert("M".into(), "Perl6::Metamodel::Kept".into());
+            .insert("M".into(), "Metamodel::Kept".into());
         Registry::copy_type_entries(&src, &mut dst, &TypeNames::new(["M"]));
 
         assert!(dst.classes.contains_key("M"));
         assert!(!dst.classes.contains_key("Other"));
         assert!(dst.composed_classes.contains("M"));
-        assert_eq!(dst.declared_native_how["M"], "Perl6::Metamodel::Kept");
+        assert_eq!(dst.declared_native_how["M"], "Metamodel::Kept");
         assert!(
             dst.class_attribute_is_types
                 .contains_key(&("M".to_string(), "$!a".to_string()))

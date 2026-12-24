@@ -613,8 +613,9 @@ impl Value {
     /// other holder shares — the mutable kinds mutate in place
     /// (`method_table::mutating::quanthash`), so a `SetHash` sharing its node with
     /// a `Set` would change that `Set` too. A node only this value holds (a
-    /// freshly coerced result) is reused rather than copied. Any other value
-    /// is returned unchanged.
+    /// freshly coerced result) is reused rather than copied. The flipped node
+    /// drops the type name it was declared with: a `MixHash.new("a").Mix` is
+    /// a `Mix`. Any other value is returned unchanged.
     // Cost: O(1) when the flag is unchanged or the node is unshared; O(n),
     // n = keys, for the copy of a shared node.
     pub fn quanthash_with_mutability(self, mutable: bool) -> Self {
@@ -626,10 +627,23 @@ impl Value {
                 Gc::new((*gc).clone())
             }
         }
+        // `Set[Int].new(1).SetHash` is a plain `SetHash`.
+        macro_rules! untyped {
+            ($gc:ident) => {{
+                let mut gc = owned($gc);
+                if gc.declared_type.is_some() {
+                    let data = crate::gc::ContainerMakeMut::container_make_mut(&mut gc);
+                    data.value_type = None;
+                    data.key_type = None;
+                    data.declared_type = None;
+                }
+                gc
+            }};
+        }
         match self.into_repr() {
-            ValueRepr::Set(gc, m) if m != mutable => Value::set_parts(owned(gc), mutable),
-            ValueRepr::Bag(gc, m) if m != mutable => Value::bag_parts(owned(gc), mutable),
-            ValueRepr::Mix(gc, m) if m != mutable => Value::mix_parts(owned(gc), mutable),
+            ValueRepr::Set(gc, m) if m != mutable => Value::set_parts(untyped!(gc), mutable),
+            ValueRepr::Bag(gc, m) if m != mutable => Value::bag_parts(untyped!(gc), mutable),
+            ValueRepr::Mix(gc, m) if m != mutable => Value::mix_parts(untyped!(gc), mutable),
             repr => Value::from_repr(repr),
         }
     }

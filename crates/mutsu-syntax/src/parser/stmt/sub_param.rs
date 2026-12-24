@@ -17,12 +17,14 @@
 
 mod helpers;
 mod method_decl;
+mod obsolete_marker;
 mod param_inner;
 mod type_constraint;
 mod where_constraint;
 
 // --- Re-exports preserving original visibilities ---
 
+pub(in crate::parser::stmt) use obsolete_marker::refuse_marked_sigil;
 // make_param is pub(crate): used from crate::parser::primary::misc::lambda
 pub use helpers::{
     array_or_hash_slurpy, fold_parenthesised_pointy_params, in_param_default, literal_param_tail,
@@ -38,12 +40,14 @@ pub(super) use method_decl::{
 };
 pub use param_inner::param_spans;
 pub(super) use param_inner::parse_single_param;
+pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{
-    check_invalid_type_smiley, parse_implicit_invocant_marker, parse_of_type_constraint_chain,
-    parse_type_constraint_expr, strip_type_capture,
+    parse_implicit_invocant_marker, parse_of_type_constraint_chain, parse_type_constraint_expr,
+    strip_type_capture,
 };
 pub(super) use where_constraint::parse_optional_where;
+pub(super) use where_constraint::{reject_placeholder_or_twigil_param, reserved_twigil};
 
 /// This module's per-unit thread-locals, for [`crate::parser::unit_state::suspend`].
 // Cost: O(1).

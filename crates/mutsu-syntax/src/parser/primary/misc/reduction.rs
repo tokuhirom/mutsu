@@ -145,7 +145,7 @@ fn flatten_bracket_op(s: &str) -> String {
         return flatten_bracket_op(inner);
     }
     // Handle meta + bracket: R[op] → R + flatten(op)
-    if (first == b'R' || first == b'Z' || first == b'X')
+    if matches!(first, b'R' | b'Z' | b'X' | b'S')
         && s.len() > 1
         && s.as_bytes()[1] == b'['
         && let Some(end) = find_matching_bracket(&s[1..])
@@ -192,6 +192,10 @@ fn is_valid_reduction_op(op: &str) -> bool {
         || crate::core_infix_names::longest_core_symbolic_infix(s)
             .is_some_and(|core| core.len() == s.len())
     {
+        return true;
+    }
+    // Rakudo reads a reduction with a flip-flop, but has no routine to run it.
+    if crate::rakuast::is_reducible_flip_flop(s) {
         return true;
     }
     // Set operators in parenthesized and unicode form
@@ -302,12 +306,31 @@ pub fn user_short_circuit_infix(op: &str) -> Option<String> {
     crate::parser::stmt::simple::is_user_declared_sub(&name).then_some(name)
 }
 
+/// `op` without its `S` (sequential) metaoperators: a reduction applies its
+/// steps in order anyway, so `[S+]` folds as `[+]` does. `None` when there is
+/// none, or when what is left is no infix (`[Some]`, `[S]`).
+// Cost: O(m), m = bytes of `op`.
+fn without_sequential_meta(op: &str) -> Option<String> {
+    let at = op.find(|c| !matches!(c, '\\' | 'R' | 'X' | 'Z'))?;
+    let rest = op[at..].strip_prefix('S')?;
+    if rest.is_empty() {
+        return None;
+    }
+    let inner = format!("{}{rest}", &op[..at]);
+    let inner = without_sequential_meta(&inner).unwrap_or(inner);
+    is_valid_reduction_op(&inner).then_some(inner)
+}
+
 /// The operator between a reduction's brackets: nested brackets are flattened
 /// (`[+]` is `+`, `R[+]` is `R+`), and a user's own short-circuiting infix is
 /// named as the callable it is (`&infix:<&&>`).
 // Cost: O(m), m = bytes of `inner`.
 fn reduction_op_spelling(inner: &str) -> String {
     let op = flatten_bracket_op(inner);
+    let op = match crate::parser::stmt::simple::match_user_declared_infix_symbol_op(&op) {
+        Some((_, len)) if len == op.len() => op,
+        _ => without_sequential_meta(&op).unwrap_or(op),
+    };
     if op == "∘" {
         return "o".to_string();
     }
@@ -318,6 +341,19 @@ fn reduction_op_spelling(inner: &str) -> String {
     match user_short_circuit_infix(base) {
         Some(name) => format!("{scan}&{name}"),
         None => op,
+    }
+}
+
+/// Why the infix `op` has no reduction, as rakudo words it: a range or mixin
+/// infix is structural (diffy, and not a chain), and a binding is an assignment.
+// Cost: O(1).
+fn irreducible_infix(op: &str) -> Option<&'static str> {
+    match op {
+        ".." | "..^" | "^.." | "^..^" | "but" | "does" => {
+            Some("structural operators are diffy and not chaining")
+        }
+        ":=" => Some("list assignment operators are fiddly"),
+        _ => None,
     }
 }
 
@@ -352,6 +388,12 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         return Err(PError::expected(
             "callable reduction requires double-bracket form [[&op]]",
         ));
+    }
+    if let Some(reason) = irreducible_infix(op.strip_prefix('\\').unwrap_or(op.as_str())) {
+        return Err(PError::fatal(format!(
+            "X::Syntax::CannotMeta: Cannot reduce {} because {reason}",
+            op.trim_start_matches('\\')
+        )));
     }
     // Only accept known operators (after flattening) to avoid confusion with array literals.
     if !is_valid_reduction_op(&op) {

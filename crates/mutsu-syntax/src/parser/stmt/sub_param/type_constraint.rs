@@ -37,17 +37,30 @@ fn smiley_colon_pos(tc: &str) -> Option<usize> {
     found
 }
 
+/// The length of the identifier a type smiley is written as. A `-` belongs to
+/// it only between a word character and a letter, so the arrow of
+/// `Int:D--> Bool` is not part of the smiley.
+// Cost: O(n), n = length of the smiley.
+fn smiley_word_end(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    (0..bytes.len())
+        .find(|&i| match bytes[i] {
+            b'_' => false,
+            b'-' => i == 0 || !bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic),
+            b => !b.is_ascii_alphanumeric(),
+        })
+        .unwrap_or(bytes.len())
+}
+
 /// Check for invalid type smileys (e.g. Int:foo) in a type constraint string.
-/// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley.
-pub fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(), PError> {
-    if let Some(tc) = type_constraint
-        && let Some(colon_pos) = smiley_colon_pos(tc)
-    {
+/// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley,
+/// at the end of the smiley in `source`, which starts at the written type.
+// Cost: O(|tc|), plus the scan of `source` for the smiley when it is refused.
+pub fn check_invalid_type_smiley(tc: &str, source: &str) -> Result<(), PError> {
+    if let Some(colon_pos) = smiley_colon_pos(tc) {
         let after_colon = &tc[colon_pos + 1..];
         // Extract the smiley portion: only alphanumeric and underscore/hyphen chars
-        let smiley_end = after_colon
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .unwrap_or(after_colon.len());
+        let smiley_end = smiley_word_end(after_colon);
         let smiley = &after_colon[..smiley_end];
         if !smiley.is_empty()
             && smiley != "D"
@@ -71,12 +84,16 @@ pub fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(),
                 Symbol::intern("X::InvalidTypeSmiley"),
                 attrs,
             );
-            return Err(PError::fatal_with_exception(
+            let written = format!(":{smiley}");
+            let after = source
+                .find(&written)
+                .map_or(source, |at| &source[at + written.len()..]);
+            return Err(PError::fatal_with_exception_at(
                 format!(
-                    "Invalid type smiley ':{}' used, only ':D', ':U' and ':_' are allowed",
-                    smiley
+                    "Invalid type smiley ':{smiley}' used, only ':D', ':U' and ':_' are allowed"
                 ),
                 Box::new(ex),
+                after,
             ));
         }
     }
@@ -169,7 +186,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
         type_name.push_str(&suffix);
         rest = r2;
     }
-    if rest.starts_with(":D") || rest.starts_with(":U") || rest.starts_with(":_") {
+    if crate::parser::primary::ident::starts_with_type_smiley(rest) {
         let smiley = &rest[..2];
         rest = &rest[2..];
         // A definedness smiley may precede the parametrization (`Array:D[Int]`)
@@ -190,10 +207,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     {
         // Invalid type smiley like :foo — include it in the type name
         // so the caller can detect and report it as X::InvalidTypeSmiley
-        let smiley_rest = &rest[1..];
-        let end = smiley_rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .unwrap_or(smiley_rest.len());
+        let end = smiley_word_end(&rest[1..]);
         type_name.push_str(&rest[..end + 1]);
         rest = &rest[end + 1..];
     }
@@ -294,9 +308,7 @@ pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
     // declare exactly the same anonymous typed invocant as the glued `C:D:`.
     // Only the glued spelling was accepted, so a signature with a gap failed at
     // its closing paren and took the whole enclosing file down with it.
-    let gapless = rest;
     let (rest, _) = ws(rest).ok()?;
-    let had_gap = rest.len() != gapless.len();
     let after_colon = rest.strip_prefix(':')?;
     if after_colon.starts_with(':') {
         return None;
@@ -315,7 +327,9 @@ pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
     // carrying a type (`sub f(Int :$x)`), not an invocant — the invocant marker
     // never binds the thing to its right. Without this the gap allowed above
     // would swallow every typed named parameter in the language.
-    if had_gap && after_colon.starts_with(['$', '@', '%', '&']) {
+    // Glued on both sides it is one too (`sub f(Str:$m)`): rakudo asks for the
+    // space after an invocant's colon.
+    if after_colon.starts_with(['$', '@', '%', '&']) {
         return None;
     }
     let (after_colon, _) = ws(after_colon).ok()?;

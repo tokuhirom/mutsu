@@ -180,13 +180,21 @@ impl Interpreter {
         })
     }
 
-    /// [`Self::coerced_element`] for each of `values`.
-    // Cost: O(1) for a type that is no coercion; else O(v) coercions, v = values.
+    /// [`Self::coerced_element`] for each of `values`, in the width of a native
+    /// element type (`300` is `44` in an `int8` array).
+    // Cost: O(1) for a type that is neither native nor a coercion; else O(v)
+    // conversions, v = values.
     pub(crate) fn coerced_elements(
         &mut self,
         ty: &str,
         values: Vec<Value>,
     ) -> Result<Vec<Value>, RuntimeError> {
+        if ty.starts_with(|c: char| c.is_ascii_lowercase()) {
+            return values
+                .into_iter()
+                .map(|value| Self::wrap_native_int_by_constraint(ty, value))
+                .collect();
+        }
         if !ty.ends_with(')') {
             return Ok(values);
         }
@@ -313,7 +321,7 @@ impl Interpreter {
                 unit: check.unit,
                 package: check.package,
             };
-            if !self.check_attribute_where_constraint(&check.pred, &val, scope) {
+            if !self.check_attribute_where_constraint(&check.pred, &val, scope)? {
                 // The type with a `where` clause is an anonymous subset.
                 return Err(self.typecheck_assignment_failure(
                     "<anon>",

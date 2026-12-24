@@ -167,12 +167,15 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             return parse_statement_modifier(rest, stmt);
         }
         if meta == "reduce"
-            && let Some(routine) = op.strip_prefix('&').filter(|r| !r.is_empty())
-            && matches!(var_expr, Expr::Var(_))
+            && let Some(callable) = super::bracket::infix_callable(&op)
+            && matches!(
+                var_expr,
+                Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+            )
         {
             // `$x [&g]= 2` is `$x = $x [&g] 2`.
             let call = Expr::CallOn {
-                target: Box::new(Expr::CodeVar(routine.to_string())),
+                target: Box::new(callable),
                 args: vec![var_expr.clone(), rhs],
             };
             let assign = super::written_assignment(var_expr, call);

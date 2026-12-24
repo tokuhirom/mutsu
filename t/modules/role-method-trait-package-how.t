@@ -10,6 +10,6 @@ my multi sub trait_mod:<is>(Method:D $m, :$zz!) {
 role A { method b is zz { } }
 class C { method c is zz { } }
 
-is @seen[0], 'Perl6::Metamodel::ParametricRoleHOW', 'role method trait sees a role HOW';
-is @seen[1], 'Perl6::Metamodel::ClassHOW', 'class method trait sees ClassHOW';
-is A.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW', 'registered role HOW unchanged';
+is @seen[0], 'Metamodel::ParametricRoleHOW', 'role method trait sees a role HOW';
+is @seen[1], 'Metamodel::ClassHOW', 'class method trait sees ClassHOW';
+is A.HOW.^name, 'Metamodel::ParametricRoleGroupHOW', 'registered role HOW unchanged';

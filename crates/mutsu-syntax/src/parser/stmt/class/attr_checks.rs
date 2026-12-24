@@ -1,90 +1,18 @@
-use crate::ast::{Expr, RoutineDeclarator, Stmt};
+use crate::ast::attr_twigils::{attr_twigil_in_expr, attr_twigil_in_stmt};
+use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
+use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
-/// Whether `expr` mentions an attribute through its twigil (`$!a`, `$.a`,
-/// `@!a`, ...) somewhere a missing `self` makes that an
-/// `X::Syntax::NoSelf` error.
-// Cost: O(n), n = size of the AST of `expr`.
-pub fn expr_uses_attr_twigil(expr: &Expr) -> bool {
-    let mut scan = AttrTwigilScan::default();
-    scan.visit_expr(expr);
-    scan.found
-}
-
-/// [`expr_uses_attr_twigil`] over a statement.
-// Cost: O(n), n = size of the AST of `stmt`.
-pub fn stmt_uses_attr_twigil(stmt: &Stmt) -> bool {
-    let mut scan = AttrTwigilScan::default();
-    scan.visit_stmt(stmt);
-    scan.found
-}
-
-/// The walk of [`expr_uses_attr_twigil`] (ADR-0137): every position of a
-/// `self`-less body, except the nested declarations that bring a `self` of
-/// their own.
-#[derive(Default)]
-struct AttrTwigilScan {
-    found: bool,
-}
-
-impl<'ast> Visit<'ast> for AttrTwigilScan {
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        match stmt {
-            _ if self.found => {}
-            // A nested method has its own `self` (rakudo accepts
-            // `sub f { my method m { $!a } }`); a nested type declares and
-            // checks its own attributes; a regex body is diagnosed by the regex
-            // compiler ("Attribute '$!a' not available inside of a regex").
-            Stmt::MethodDecl { .. }
-            | Stmt::TokenDecl { .. }
-            | Stmt::RuleDecl { .. }
-            | Stmt::ClassDecl { .. }
-            | Stmt::RoleDecl { .. } => {}
-            Stmt::ProtoDecl {
-                is_method: true, ..
-            } => {}
-            _ => walk_stmt(self, stmt),
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        match expr {
-            _ if self.found => {}
-            // A method literal (`method { $!a }`, `anon method m { }`) has its
-            // own `self` too.
-            Expr::AnonSubParams {
-                declarator: RoutineDeclarator::Method | RoutineDeclarator::Submethod,
-                ..
-            } => {}
-            _ => walk_expr(self, expr),
-        }
-    }
-
-    fn visit_name(&mut self, name: &str, kind: NameKind) {
-        // A `$` variable is spelled without its sigil, an `@`/`%` one too,
-        // and an assignment target with it (`@!a = ...`).
-        let name = match kind {
-            NameKind::Var | NameKind::ArrayVar | NameKind::HashVar => name,
-            NameKind::AssignTarget => name.strip_prefix(['@', '%']).unwrap_or(name),
-            _ => return,
-        };
-        // A bare "!" is `$!` (the error variable, e.g. from a no-argument
-        // `die`/`fail`), not the `$!attr` private-twigil form — same
-        // `name.len() > 1` guard used by every other twigil-detection site.
-        // Without it, a bare `die` inside a plain `sub` nested in a class body
-        // was misdiagnosed as X::Syntax::NoSelf.
-        if name.len() > 1 && name.starts_with(['.', '!']) {
-            self.found = true;
-        }
-    }
-}
-
-pub fn no_self_error() -> PError {
-    let msg = "X::Syntax::NoSelf".to_string();
+pub fn no_self_error(variable: &str) -> PError {
+    let msg = format!("Variable {variable} used where no 'self' is available");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "variable",
+        crate::ast::compile_error::ErrAttr::str(variable.to_string()),
+    );
     attrs.insert(
         "message",
         crate::ast::compile_error::ErrAttr::str(msg.clone()),
@@ -140,10 +68,16 @@ pub fn stmt_is_also_is_rw(stmt: &Stmt) -> bool {
 /// The name and arguments of an `also is NAME` statement: the arguments are
 /// those of `NAME[...]` or `NAME(...)` / `NAME<...>`.
 fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
+    also_clause(stmt, "is")
+}
+
+/// The name and arguments of an `also KEYWORD NAME` statement (`is`, `hides`).
+// Cost: O(1).
+fn also_clause<'a>(stmt: &'a Stmt, keyword: &str) -> Option<(&'a str, &'a [Expr])> {
     match stmt {
         Stmt::Expr(Expr::InfixFunc {
             name, left, right, ..
-        }) if name == "is" && expr_is_bare_ident(left, "also") => match right.as_slice() {
+        }) if name == keyword && expr_is_bare_ident(left, "also") => match right.as_slice() {
             [Expr::BareWord(name), args @ ..] => Some((name, args)),
             _ => None,
         },
@@ -152,7 +86,7 @@ fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
             op: TokenKind::Ident(op),
             right,
             ..
-        }) if op == "is" && expr_is_bare_ident(left, "also") => match right.as_ref() {
+        }) if op == keyword && expr_is_bare_ident(left, "also") => match right.as_ref() {
             Expr::BareWord(name) => Some((name, &[])),
             _ => None,
         },
@@ -160,19 +94,166 @@ fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
     }
 }
 
-/// The parent an `also is Parent` / `also is Parent[ARGS]` statement names
-/// (not `rw`), as the header's `is Parent[ARGS]` spells it, with its
-/// arguments.
-pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<(String, Option<Vec<Expr>>)> {
-    let (name, args) = also_is(stmt)?;
+/// The value of an `also is NAME(ARG)` argument: a parenthesized one is
+/// grouped, which tells `("x")` from `<x>`. A list keeps its group, as in the
+/// header's `is NAME(1, 2)`.
+// Cost: O(size of the argument), for the copy.
+fn also_argument(arg: &Expr) -> Expr {
+    match arg {
+        Expr::Grouped(inner) if !matches!(**inner, Expr::ArrayLiteral(_)) => (**inner).clone(),
+        other => other.clone(),
+    }
+}
+
+/// The words of an argument written `<a b>`.
+// Cost: O(n), n = length of the words.
+fn also_words(arg: &Expr) -> Option<String> {
+    let word = |e: &Expr| match e {
+        Expr::Literal(literal) => literal.as_str().map(str::to_string),
+        _ => None,
+    };
+    match arg {
+        Expr::ArrayLiteral(items) => items
+            .iter()
+            .map(word)
+            .collect::<Option<Vec<_>>>()
+            .map(|words| words.join(" ")),
+        other => word(other),
+    }
+}
+
+/// Whether `stmt` is one `also TRAIT`.
+// Cost: O(1).
+fn is_also(stmt: &Stmt) -> bool {
+    also_is(stmt).is_some()
+        || also_clause(stmt, "hides").is_some()
+        || matches!(stmt, Stmt::DoesDecl { also: true, .. })
+}
+
+/// Make a statement of each trait of an `also is A is B;`, which
+/// `also_trait_stmt` reads as one group.
+// Cost: O(s), s = statements of the body.
+fn split_also_groups(body: &mut Vec<Stmt>) {
+    let is_group = |stmt: &Stmt| matches!(stmt, crate::ast::sequence!(group) if !group.is_empty() && group.iter().all(is_also));
+    if !body.iter().any(is_group) {
+        return;
+    }
+    for stmt in std::mem::take(body) {
+        match stmt {
+            crate::ast::sequence!(mut group) if group.iter().all(is_also) => {
+                body.append(&mut group)
+            }
+            other => body.push(other),
+        }
+    }
+}
+
+/// The `also is TRAIT;` / `also hides TYPE;` statements of a package body as
+/// its written-trait record keeps them, in source order. An `also` with
+/// several traits becomes a statement for each of them.
+// Cost: O(s + a), s = statements of the body, a = size of the arguments.
+pub fn written_also_traits(body: &mut Vec<Stmt>) -> Vec<RoutineTrait> {
+    split_also_groups(body);
+    body.iter()
+        .filter_map(|stmt| {
+            if also_clause(stmt, "hides").is_some() {
+                let AlsoParent { kind, name, args } = stmt_also_parent(stmt)?;
+                return Some(RoutineTrait::Also(Box::new(RoutineTrait::Parent {
+                    kind,
+                    name,
+                    args,
+                })));
+            }
+            let (name, args) = also_is(stmt)?;
+            let item = match args {
+                [arg] if !name.contains('[') => RoutineTrait::Is {
+                    name: name.to_string(),
+                    argument: Some(match also_words(arg) {
+                        Some(words) => TraitArgument::Words(words),
+                        None => TraitArgument::Parentheses(also_argument(arg)),
+                    }),
+                },
+                _ if matches!(name, "rw" | "hidden") => RoutineTrait::Is {
+                    name: name.to_string(),
+                    argument: None,
+                },
+                _ => {
+                    let AlsoParent { kind, name, args } = stmt_also_parent(stmt)?;
+                    RoutineTrait::Parent { kind, name, args }
+                }
+            };
+            Some(RoutineTrait::Also(Box::new(item)))
+        })
+        .collect()
+}
+
+/// Take the `also is TRAIT;` statements of a `module` or `package` body, which
+/// has no parent: every one of them is a trait, as in its header.
+// Cost: O(s + a), s = statements of the body, a = size of the arguments.
+pub fn take_package_also(body: &mut Vec<Stmt>, custom_traits: &mut Vec<(String, Option<Expr>)>) {
+    let written = written_also_traits(body);
+    if written.is_empty() {
+        return;
+    }
+    body.retain(|stmt| match stmt_also_is(stmt) {
+        Some(applied) => {
+            // As `parse_package_is_traits`: neither is a trait to dispatch.
+            if !matches!(applied.0.as_str(), "export" | "DEPRECATED") {
+                custom_traits.push(applied);
+            }
+            false
+        }
+        None => true,
+    });
+    routine_trait::append(body, written);
+}
+
+/// A parent the body of a type names: `also is Parent`, `also hides Parent`.
+pub struct AlsoParent {
+    pub kind: ParentKind,
+    /// As the header spells it, `Parent[ARGS]` included.
+    pub name: String,
+    pub args: Option<Vec<Expr>>,
+}
+
+/// The parent an `also is Parent` / `also hides Parent` statement names (not
+/// `rw`), with the arguments of a `Parent[ARGS]`.
+// Cost: O(a), a = size of the arguments.
+pub fn stmt_also_parent(stmt: &Stmt) -> Option<AlsoParent> {
+    let (kind, (name, args)) = match also_is(stmt) {
+        Some(is) => (ParentKind::Is, is),
+        None => (ParentKind::Hides, also_clause(stmt, "hides")?),
+    };
     let parametric = name.contains('[');
-    if name == "rw" || (!args.is_empty() && !parametric) {
+    if (name == "rw" && kind == ParentKind::Is) || (!args.is_empty() && !parametric) {
         return None;
     }
-    Some((
-        name.to_string(),
-        (parametric && !args.is_empty()).then(|| args.to_vec()),
-    ))
+    Some(AlsoParent {
+        kind,
+        name: name.to_string(),
+        args: (parametric && !args.is_empty()).then(|| args.to_vec()),
+    })
+}
+
+/// The clauses a role's body keeps for the parents its `also` statements name:
+/// the ones the header's `is Parent` / `hides Parent` leaves there.
+// Cost: O(p), p = parents.
+pub fn role_parent_clauses(parents: Vec<AlsoParent>) -> Vec<Stmt> {
+    let clause = |name: &str, args, from_is| Stmt::DoesDecl {
+        name: Symbol::intern(name),
+        args,
+        from_is,
+        also: false,
+    };
+    let mut clauses = Vec::with_capacity(parents.len());
+    for AlsoParent { kind, name, args } in parents {
+        clauses.push(clause(&name, args, kind == ParentKind::Is));
+        if kind == ParentKind::Hides {
+            let marker = crate::meta_ns::MetaNs::RoleHides.owned_key_for_str(&name);
+            clauses.push(clause(&marker, None, false));
+        }
+    }
+    clauses
 }
 
 /// The trait an `also is NAME(ARG)` / `also is NAME<WORDS>` statement applies,
@@ -180,7 +261,7 @@ pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<(String, Option<Vec<Expr>>)> {
 pub fn stmt_also_is_trait(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
     let (name, args) = also_is(stmt)?;
     match args {
-        [arg] if !name.contains('[') => Some((name.to_string(), Some(arg.clone()))),
+        [arg] if !name.contains('[') => Some((name.to_string(), Some(also_argument(arg)))),
         _ => None,
     }
 }
@@ -195,7 +276,7 @@ pub fn stmt_also_is(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
             name.to_string(),
             Some(Expr::BracketArray(args.to_vec(), false)),
         )),
-        (None, [arg]) => Some((name.to_string(), Some(arg.clone()))),
+        (None, [arg]) => Some((name.to_string(), Some(also_argument(arg)))),
         (None, _) => Some((name.to_string(), None)),
     }
 }
@@ -205,7 +286,8 @@ pub fn stmt_is_also_is_hidden(stmt: &Stmt) -> bool {
     also_is(stmt).is_some_and(|(name, args)| name == "hidden" && args.is_empty())
 }
 
-/// Record an `also is <Parent>` parent on a package declaration.
+/// Record an `also is <Parent>` / `also hides <Parent>` parent on a package
+/// declaration.
 ///
 /// A `grammar` declarator with no `is` clause carries an implicit `Grammar`
 /// parent. An `also is Parent` in the body **replaces** that implicit parent
@@ -237,8 +319,16 @@ pub fn push_also_is_parent(
     body_parents: &mut Vec<String>,
     parent_args: &mut Vec<(String, Vec<Expr>)>,
     implicit_grammar_parent: &mut bool,
-    (parent_name, args): (String, Option<Vec<Expr>>),
+    hidden_parents: &mut Vec<String>,
+    AlsoParent {
+        kind,
+        name: parent_name,
+        args,
+    }: AlsoParent,
 ) {
+    if kind == ParentKind::Hides {
+        hidden_parents.push(parent_name.clone());
+    }
     if let Some(args) = args {
         parent_args.push((parent_name.clone(), args));
     }
@@ -254,8 +344,10 @@ pub fn reject_no_self_in_subs(body: &[Stmt]) -> Result<(), PError> {
     for stmt in body {
         // The whole declaration: a parameter default is evaluated without a
         // `self` too (`sub f(:$x = $!a) { }`).
-        if matches!(stmt, Stmt::SubDecl { .. }) && stmt_uses_attr_twigil(stmt) {
-            return Err(no_self_error());
+        if matches!(stmt, Stmt::SubDecl { .. })
+            && let Some(variable) = attr_twigil_in_stmt(stmt)
+        {
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())
@@ -272,9 +364,9 @@ pub fn reject_no_self_in_attr_where(body: &[Stmt]) -> Result<(), PError> {
             where_constraint: Some(wc),
             ..
         } = stmt
-            && expr_uses_attr_twigil(wc)
+            && let Some(variable) = attr_twigil_in_expr(wc)
         {
-            return Err(no_self_error());
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())
@@ -296,12 +388,12 @@ pub fn collect_no_twigil_attr_names(body: &[Stmt]) -> Vec<String> {
     names
 }
 
-/// The walk of [`stmt_uses_var_name_at_body_level`] (ADR-0137): does a
+/// The walk of [`var_name_at_body_level`] (ADR-0137): does a
 /// statement read one of the no-twigil attribute aliases `names` (`has $x`
 /// declares `$!x` with the alias `$x`)?
 struct VarNameScan<'a> {
     names: &'a [String],
-    found: bool,
+    found: Option<String>,
 }
 
 impl<'ast> Visit<'ast> for VarNameScan<'_> {
@@ -312,7 +404,7 @@ impl<'ast> Visit<'ast> for VarNameScan<'_> {
     fn visit_stmt(&mut self, _stmt: &'ast Stmt) {}
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if !self.found {
+        if self.found.is_none() {
             walk_expr(self, expr);
         }
     }
@@ -321,14 +413,14 @@ impl<'ast> Visit<'ast> for VarNameScan<'_> {
         if matches!(kind, NameKind::Var | NameKind::AssignTarget)
             && self.names.iter().any(|n| n == name)
         {
-            self.found = true;
+            self.found = Some(format!("${}", name.trim_start_matches('$')));
         }
     }
 }
 
-/// Check if a statement at class body level uses a no-twigil attribute variable.
+/// The no-twigil attribute variable that a statement at class body level uses.
 // Cost: O(n * k), n = size of the statement's own expressions, k = `names.len()`.
-pub fn stmt_uses_var_name_at_body_level(stmt: &Stmt, names: &[String]) -> bool {
+fn var_name_at_body_level(stmt: &Stmt, names: &[String]) -> Option<String> {
     match stmt {
         // Skip method/sub/token/rule declarations — they have `self`
         Stmt::MethodDecl { .. }
@@ -339,14 +431,14 @@ pub fn stmt_uses_var_name_at_body_level(stmt: &Stmt, names: &[String]) -> bool {
         // A nested type has attributes of its own.
         | Stmt::ClassDecl { .. }
         | Stmt::RoleDecl { .. }
-        | Stmt::Package { .. } => false,
+        | Stmt::Package { .. } => None,
         // Skip HasDecl — declaring the attr is fine, and its default runs with
         // `self`.
-        Stmt::HasDecl { .. } => false,
+        Stmt::HasDecl { .. } => None,
         _ => {
             let mut scan = VarNameScan {
                 names,
-                found: false,
+                found: None,
             };
             walk_stmt(&mut scan, stmt);
             scan.found
@@ -361,8 +453,8 @@ pub fn reject_no_twigil_attr_at_body_level(body: &[Stmt]) -> Result<(), PError> 
         return Ok(());
     }
     for stmt in body {
-        if stmt_uses_var_name_at_body_level(stmt, &names) {
-            return Err(no_self_error());
+        if let Some(variable) = var_name_at_body_level(stmt, &names) {
+            return Err(no_self_error(&variable));
         }
     }
     Ok(())

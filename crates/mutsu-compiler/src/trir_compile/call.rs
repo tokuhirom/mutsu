@@ -101,6 +101,16 @@ impl TrirCompiler<'_> {
                 None => true,
             };
             let want_kind = params.as_deref().and_then(|p| p.get(i).map(|p| p.kind));
+            // `f($c ?? $x !! 3)`: an `is rw` parameter binds the variable the
+            // conditional picks, which a value on this chunk's stack is not.
+            // A core routine binds none.
+            if callee.is_none()
+                && !mutsu_syntax::core_routine_names::is_core_routine(name)
+                && self.may_pick_variable(a)
+            {
+                self.note_decline(|| format!("a conditional over variables passed to {name}"));
+                return None;
+            }
             match self.compile_call_arg(a, wants_ref, want_kind) {
                 Some(arg) => plan.push(arg),
                 None => {
@@ -272,7 +282,7 @@ impl TrirCompiler<'_> {
             {
                 let Binding { slot, kind } = self.binding_of(name)?;
                 self.check_not_bound(slot, kind, name)?;
-                let got = self.compile_expr(expr)?;
+                let got = self.compile_expr_for(expr, kind)?;
                 let tn = self.native_type_name(slot);
                 self.coerce_store(got, kind, tn)?;
                 self.store(slot, kind);
@@ -298,6 +308,31 @@ impl TrirCompiler<'_> {
             }
         };
         Some(TrArg::Value(kind))
+    }
+
+    /// Whether `arg` is a conditional an arm of which is a variable that is no
+    /// readonly parameter.
+    // Cost: O(a * p), a = arms of the conditional, p = parameters.
+    fn may_pick_variable(&self, arg: &Expr) -> bool {
+        let mut picks = false;
+        let mut pending = vec![arg.peel_parens()];
+        while let Some(expr) = pending.pop() {
+            match expr {
+                Expr::Ternary {
+                    then_expr,
+                    else_expr,
+                    ..
+                } => pending.extend([then_expr.peel_parens(), else_expr.peel_parens()]),
+                Expr::Binary {
+                    left, op, right, ..
+                } if op.is_short_circuit_choice() => {
+                    pending.extend([left.peel_parens(), right.peel_parens()]);
+                }
+                Expr::Var(name) => picks |= !self.is_readonly_param(name),
+                _ => {}
+            }
+        }
+        picks && !matches!(arg.peel_parens(), Expr::Var(_))
     }
 
     /// The by-variable argument form for a name this frame owns, or `None`.

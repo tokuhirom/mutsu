@@ -39,14 +39,18 @@ pub fn package_decl_my(input: &str) -> PResult<'_, Stmt> {
 
 pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     let rest = keyword("package", input).ok_or_else(|| PError::expected("package declaration"))?;
-    let (rest, (name, name_span, _)) = super::package_syntax::package_name_or_anon(
+    let (rest, (name, name_span, is_anon)) = super::package_syntax::package_name_or_anon(
         rest,
         crate::anon_names::next_anon_package_name,
     )?;
     let (rest, adverbs) = parse_declarator_traits(rest)?;
     let (rest, _) = ws(rest)?;
-    let (rest, traits) = super::package_traits::parse_package_is_traits(rest)?;
+    let (rest, mut traits) = super::package_traits::parse_package_is_traits(rest)?;
     super::package_syntax::require_block(rest, "package")?;
+    // The body, too, can name the package (`package Q { say (Q, 1) }`).
+    if !is_anon {
+        super::super::simple::register_user_type(&name);
+    }
     let block_start = rest;
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(&name);
@@ -54,6 +58,7 @@ pub fn package_decl_with_scope(input: &str, is_my: bool) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);
     crate::ast::routine_trait::attach(&mut body, traits.source);
+    super::take_package_also(&mut body, &mut traits.custom);
     let declaration = Stmt::Package {
         name: Symbol::intern(&name),
         body,

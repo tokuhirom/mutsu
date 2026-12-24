@@ -314,13 +314,14 @@ impl RuntimeError {
         let msg = format!("Cannot {} a lazy list onto a {}", action, onto);
         let mut attrs = ValueMap::default();
         attrs.insert("action".to_string(), Value::str(action.to_string()));
+        attrs.insert("what".to_string(), Value::str(onto.to_string()));
         attrs.insert("message".to_string(), Value::str(msg));
         Self::typed("X::Cannot::Lazy", attrs)
     }
 
     /// X::Cannot::Lazy with a `what` attribute (e.g., for coercion to Bag/Set/Mix)
     pub fn cannot_lazy_what(what: &str) -> Self {
-        let msg = format!("Cannot coerce a lazy list to a {}", what);
+        let msg = format!("Cannot coerce a lazy list onto a {}", what);
         let mut attrs = ValueMap::default();
         attrs.insert("action".to_string(), Value::str("coerce".to_string()));
         attrs.insert("what".to_string(), Value::str(what.to_string()));
@@ -511,6 +512,38 @@ impl RuntimeError {
         Self::new(format!(
             "Cannot unbox {bits} bit wide bigint into native integer. Did you mix int and Int or literals?"
         ))
+    }
+
+    /// A negative big integer stored into an unsigned native.
+    pub fn cannot_unbox_negative_bigint() -> Self {
+        Self::new("Cannot unbox negative bigint into native unsigned integer".to_string())
+    }
+
+    /// X::Assignment::ArrayShapeMismatch - a shaped array assigned to an array
+    /// of another shape.
+    pub fn array_shape_mismatch(source: &[usize], target: &[usize]) -> Self {
+        let text = |shape: &[usize]| {
+            shape
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let list =
+            |shape: &[usize]| Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
+        let mut attrs = ValueMap::default();
+        attrs.insert("action".to_string(), Value::str("assign".to_string()));
+        attrs.insert("source-shape".to_string(), list(source));
+        attrs.insert("target-shape".to_string(), list(target));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!(
+                "Cannot assign an array of shape {} to an array of shape {}",
+                text(source),
+                text(target)
+            )),
+        );
+        Self::typed("X::Assignment::ArrayShapeMismatch", attrs)
     }
 
     /// X::IllegalDimensionInShape - Illegal dimension in shaped array declaration

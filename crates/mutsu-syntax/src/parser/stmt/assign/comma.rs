@@ -118,7 +118,12 @@ fn parse_comma_or_expr_no_wl_impl(input: &str, item_context: bool) -> PResult<'_
             r = r2;
         }
     }
-    Ok((rest, first))
+    // `my @x = 1 ... 4 ... 1`: one list-associative chain, not a sequence of a
+    // sequence.
+    Ok((
+        rest,
+        crate::rakuast::list_infix::normalize_sequence_waypoints(first),
+    ))
 }
 
 /// If the list has exactly one item, return it directly instead of wrapping
@@ -166,18 +171,17 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
     // first sequence are its seeds and every element after it belongs to its
     // right operand (`0 ... 2, 5` is `0 ... (2, 5)`), and two or more of them
     // form one list-associative chain (`1 ... 3, 10 ... 20`).
-    if let Some(idx) = items.iter().position(is_sequence_binary)
-        && idx + 1 < items.len()
-    {
+    if let Some(idx) = items.iter().position(is_sequence_binary) {
         let seeds = items[..idx].to_vec();
         if let Some(call) =
             crate::rakuast::list_infix::sequence_chain_call(seeds.clone(), items[idx..].to_vec())
         {
             return vec![call];
         }
-        if let Expr::Binary {
-            left, op, right, ..
-        } = &items[idx]
+        if idx + 1 < items.len()
+            && let Expr::Binary {
+                left, op, right, ..
+            } = &items[idx]
         {
             let mut lhs = seeds;
             lhs.push(*left.clone());

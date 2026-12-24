@@ -129,6 +129,10 @@ pub(crate) struct RoutineTables {
     /// The signature of a `proto token`/`proto rule` that declares positional
     /// parameters, keyed like `proto_tokens`.
     pub(crate) proto_token_params: HashMap<String, Arc<Vec<crate::ast::ParamDef>>>,
+    /// The declaration (`RoutineSite`) that registered each `proto sub`, keyed
+    /// like `proto_subs`: the same declaration running again is no
+    /// redeclaration.
+    pub(crate) proto_sub_sites: HashMap<String, u64>,
 }
 
 impl RoutineTables {

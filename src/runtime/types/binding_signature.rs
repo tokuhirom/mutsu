@@ -93,7 +93,7 @@ pub(crate) fn missing_required_named_message(
     }
     format!(
         "Required named parameter '{}' not passed",
-        pd.name.trim_start_matches(['@', '%', '&'])
+        pd.name.trim_start_matches(['@', '%', '&']).trim_start_matches(':')
     )
 }
 
@@ -1299,11 +1299,14 @@ impl Interpreter {
         // Only the running frame's own `@_` counts: a caller's empty `@_` is
         // another routine's variable (ADR-12529 phase 3).
         let args_key = crate::symbol::wk::positional_slurpy();
+        // A method of a class in a routine has the routine's `@_` in its
+        // capture, a shared cell installed in the frame before this.
         let skip_at_underscore = !owns_args_array
-            || plain_args.is_empty()
-                && self.env.get_sym_in_frame(args_key).is_some_and(
-                |v| matches!(v.view(), ValueView::Array(elems, _) if elems.is_empty()),
-            );
+            || self.env.get_sym_in_frame(args_key).is_some_and(|v| match v.view() {
+                ValueView::Array(elems, _) => plain_args.is_empty() && elems.is_empty(),
+                ValueView::ContainerRef(_) => !params.iter().any(|p| p == "@_"),
+                _ => false,
+            });
         if !skip_at_underscore {
             self.env
                 .insert_sym(args_key, Value::array(plain_args.clone()));
@@ -1603,6 +1606,12 @@ impl Interpreter {
                         // Also bind the bare :key for GetArrayVar/GetHashVar fallback
                         self.env.insert(format!(":{}", key), val.clone());
                         consumed_named.insert(key.to_string());
+                    } else {
+                        // A named placeholder is a required parameter.
+                        return Err(RuntimeError::typed_msg(
+                            "X::AdHoc",
+                            format!("Required named parameter '{key}' not passed"),
+                        ));
                     }
                 } else if positional_idx < positional_args.len() {
                     let value = positional_args[positional_idx].clone();
@@ -1744,7 +1753,7 @@ impl Interpreter {
                         ValueView::Pair(key, _) => Some(key),
                         _ => None,
                     })
-                    .find(|key| !key.is_empty() && !consumed_named.contains(*key))
+                    .find(|key| !consumed_named.contains(*key))
             {
                 return Err(RuntimeError::new(format!(
                     "Unexpected named argument '{}' passed",
@@ -1935,7 +1944,7 @@ impl Interpreter {
                     }
                     self.check_where_constraint_against_value(pd, &lazy_value)?;
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &lazy_value)?;
+                        self.bind_param_parts(pd, sub_params, &lazy_value)?;
                     }
                     continue;
                 }
@@ -2164,7 +2173,7 @@ impl Interpreter {
                 // sees the collected list, as for a `*@a` slurpy.
                 self.check_where_constraint_against_value(pd, &slurpy_value)?;
                 if let Some(sub_params) = &pd.sub_signature {
-                    bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                    self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                 }
             } else if pd.slurpy {
                 let is_hash_slurpy = pd.name.starts_with('%');
@@ -2259,7 +2268,7 @@ impl Interpreter {
                         );
                     }
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &capture_value)?;
+                        self.bind_param_parts(pd, sub_params, &capture_value)?;
                     }
                     // Enforce a `where` constraint on the capture parameter
                     // (`sub f(|c where { c.elems == 1 })`). The capture is bound
@@ -2389,7 +2398,7 @@ impl Interpreter {
                                 None,
                             ));
                         }
-                        bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                        self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                     }
                 } else if pd.double_slurpy {
                     // **@ (non-flattening slurpy): keep each argument as-is, skip Pairs
@@ -2545,7 +2554,7 @@ impl Interpreter {
                             );
                         }
                         if let Some(sub_params) = &pd.sub_signature {
-                            bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                            self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                         }
                         positional_idx = args.len();
                         continue;
@@ -2844,7 +2853,7 @@ impl Interpreter {
                     }
                     // Unpack sub-signature from the slurpy array (e.g., *[$a, $b, $c])
                     if let Some(sub_params) = &pd.sub_signature {
-                        bind_sub_signature_from_value(self, sub_params, &slurpy_value)?;
+                        self.bind_param_parts(pd, sub_params, &slurpy_value)?;
                     }
                 }
             } else if pd.named || pd.name.starts_with(':') {
@@ -2858,6 +2867,9 @@ impl Interpreter {
                     .or_else(|| pd.name.strip_prefix("&:"))
                 {
                     rest
+                } else if pd.named && crate::ast::is_anonymous_param_name(&pd.name) {
+                    // `:$` answers to the empty name (`'' => v` out of a hash).
+                    ""
                 } else if pd.named {
                     // Named params like :@l, :%h or :&c have name "@l", "%h" or
                     // "&c"; strip the sigil to match the Pair key "l", "h", "c".
@@ -2879,6 +2891,7 @@ impl Interpreter {
                     &pd.name
                 };
                 let mut found = false;
+                let mut where_checked = false;
                 // Iterate in reverse so that the rightmost named argument wins
                 // when the same key is provided multiple times.
                 for (arg_idx, raw_arg) in args.iter().enumerate().rev() {
@@ -3260,7 +3273,19 @@ impl Interpreter {
                                     pd_name_sym(),
                                     pd.assignment_type_constraint(),
                                 );
-                                bind_sub_signature_from_value(self, sub_params, &bound_value)?;
+                                // The value is taken apart once its own `where`
+                                // accepted it.
+                                if pd.where_constraint.is_some()
+                                    && !(skip_constraint_recheck && !pd.where_is_regex_match())
+                                {
+                                    self.check_named_param_where_constraint(
+                                        pd,
+                                        binding_name,
+                                        false,
+                                    )?;
+                                    where_checked = true;
+                                }
+                                self.bind_param_parts(pd, sub_params, &bound_value)?;
                             } else {
                                 bind_named_rename_sub_signature(self, sub_params, val, &pd.traits)?;
                             }
@@ -3281,7 +3306,7 @@ impl Interpreter {
                         // trailing sub-signature destructures the named
                         // argument's value, beside the alias binding above.
                         if let Some(outer) = &pd.outer_sub_signature {
-                            bind_sub_signature_from_value(self, outer, &bound_value)?;
+                            self.bind_param_parts(pd, outer, &bound_value)?;
                         }
                         found = true;
                         break;
@@ -3478,7 +3503,8 @@ impl Interpreter {
                 // candidate on a supplied argument: `skip_constraint_recheck`,
                 // as in `check_positional_param_where_constraint` (a `/regex/`
                 // clause is re-run for its `$/`).
-                let verified = found && skip_constraint_recheck && !pd.where_is_regex_match();
+                let verified = where_checked
+                    || found && skip_constraint_recheck && !pd.where_is_regex_match();
                 if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
@@ -3491,7 +3517,7 @@ impl Interpreter {
                 // This must happen even when no arguments remain, so that an
                 // empty capture `|()` binds successfully against a 0-arity call.
                 let capture = sub_signature_target_from_remaining_args(&args[positional_idx..]);
-                bind_sub_signature_from_value(self, sub_params, &capture)?;
+                self.bind_param_parts(pd, sub_params, &capture)?;
                 positional_idx = args.len();
                 continue;
             } else if pd.is_parens()
@@ -3536,7 +3562,7 @@ impl Interpreter {
                         false,
                         false,
                     )?;
-                    bind_sub_signature_from_value(self, sub_params, &arg)?;
+                    self.bind_param_parts(pd, sub_params, &arg)?;
                     positional_idx = target_idx + 1;
                 } else if pd.default.is_none() && !pd.optional_marker {
                     return Err(RuntimeError::new(format!(
@@ -4021,7 +4047,15 @@ impl Interpreter {
                     } else if implicit_raw_veto || raw_readonly_source {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     }
-                    let raw_arg = args[positional_idx].clone();
+                    let mut raw_arg = args[positional_idx].clone();
+                    // An element container that came with a slip whose other
+                    // items an `is rw` parameter takes (`f(|@a)`): a parameter
+                    // that binds values gets the value (#23190).
+                    if raw_arg.is_container_ref()
+                        && pd.binds_scalar_value()
+                    {
+                        raw_arg = raw_arg.into_deref();
+                    }
                     let source_name = arg_source_name;
                     // Plain positional `@`/`%` params bind the caller's container
                     // by alias (Raku readonly-container semantics): element
@@ -4601,7 +4635,7 @@ impl Interpreter {
                             if let Some(sub_params) = &pd.sub_signature {
                                 let target =
                                     self.env.get(binding_name).cloned().unwrap_or(Value::NIL);
-                                bind_sub_signature_from_value(self, sub_params, &target)?;
+                                self.bind_param_parts(pd, sub_params, &target)?;
                             }
                             // A fresh Hash built from pairs: not the caller's node.
                             if let Some(source_name) = alias_writeback_source.take() {
@@ -4879,7 +4913,7 @@ impl Interpreter {
                             .get(storage_name.as_ref())
                             .cloned()
                             .unwrap_or_else(|| args[positional_idx].clone());
-                        bind_sub_signature_from_value(self, sub_params, &target)?;
+                        self.bind_param_parts(pd, sub_params, &target)?;
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
@@ -4917,7 +4951,7 @@ impl Interpreter {
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         let target = self.env.get(binding_name).cloned().unwrap_or(Value::NIL);
-                        bind_sub_signature_from_value(self, sub_params, &target)?;
+                        self.bind_param_parts(pd, sub_params, &target)?;
                     }
                 } else if !pd.optional_marker && !pd.name.is_empty() {
                     // Positional parameter with no default and no `?` marker is required.
@@ -5003,11 +5037,6 @@ impl Interpreter {
             for arg in plain_args.iter() {
                 let arg = unwrap_varref_value(arg.clone());
                 if let ValueView::Pair(key, _) = arg.view() {
-                    // Empty-string named args (e.g. from `'' => val` in a hash) are
-                    // silently ignored -- they cannot bind to any named parameter.
-                    if key.is_empty() {
-                        continue;
-                    }
                     // Check if this named arg was consumed by a named param or colon placeholder
                     let consumed = param_defs.iter().any(|pd| {
                         if named_param_consumes_key(pd, key.as_str()) {
@@ -5313,6 +5342,9 @@ fn surplus_positional_error(
 // Cost: O(len(name)).
 fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     let name = pd.name.as_str();
+    if key.is_empty() {
+        return pd.named && crate::ast::is_anonymous_param_name(name);
+    }
     (pd.named && name == key)
         || [":", "@:", "%:", "&:"]
             .iter()

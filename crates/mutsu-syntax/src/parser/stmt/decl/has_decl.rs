@@ -424,6 +424,7 @@ fn attribute<'a>(
                 if crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, r).is_some() {
                     return Err(super::my_decl::malformed_scope("has"));
                 }
+                crate::parser::stmt::sub_param::check_invalid_type_smiley(&tc, rest)?;
                 // Extract smiley suffix and strip it for the type_constraint name
                 let (base, smiley) = if let Some(b) = tc.strip_suffix(":D") {
                     (b.to_string(), Some("D".to_string()))
@@ -1135,14 +1136,16 @@ fn attribute<'a>(
     // Track whether user provided an explicit default (before auto-default)
     let has_explicit_default = default.is_some();
 
-    // A placeholder variable (`$^b`, `@_`, ...) used directly in an attribute
+    // A placeholder variable (`$^b`, `%_`, ...) used directly in an attribute
     // initializer cannot be captured by any signature -> X::Placeholder::Attribute.
+    // `@_` may be one of a routine around the class: `ast::stray_placeholders`
+    // judges it over the whole unit.
     if let Some(def) = default.as_ref()
         && let Some(ph) = crate::ast::collect_unattached_placeholders(std::slice::from_ref(
             &Stmt::Expr(def.clone()),
         ))
         .into_iter()
-        .next()
+        .find(|ph| ph != "@_")
     {
         let message = format!(
             "Cannot use placeholder parameter {} in an attribute initializer",

@@ -283,6 +283,7 @@ pub(crate) fn general_entry_owns(
     // it (#16022): the instance dispatch (`own_iteration_view`) answers.
     if interp.payload_instance_lists_own_iterator(target, method)
         || interp.payload_instance_reads_own_list(target, method)
+        || interp.quanthash_own_list_source(target, method).is_some()
     {
         return true;
     }
@@ -418,7 +419,7 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if method == "wordcase"
         && let Some(str_val) = mixins.get("Str")
     {
-        let wordcased = crate::value::wordcase_str(&str_val.to_string_value());
+        let wordcased = crate::builtins::unicode::wordcase_str(&str_val.to_string_value());
         return Some(MixinStep::Answer(Ok(
             crate::value::types::allomorph_wordcase_result(inner, wordcased),
         )));
@@ -427,6 +428,18 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     // the interpreter's mixin dispatch asks the mixin's `Str` (§9.237).
     if method == "gist" && has_role() && super::gist_str::gist_is_its_str(inner) {
         return Some(MixinStep::Decline);
+    }
+    // An allomorph with something mixed in names the composed type in its
+    // identity and its source form (`IntStr+{R}.new(5, "5")`).
+    if crate::value::types::allomorph_type_name(inner, mixins).is_some() {
+        let own = match method {
+            "WHICH" => super::scalars::allomorph_own::which(target, &[]),
+            "raku" => super::scalars::allomorph_own::raku(target, &[]),
+            _ => None,
+        };
+        if let Some(answer) = own {
+            return Some(MixinStep::Answer(answer));
+        }
     }
     // A role mixed into a type object (`(Int but R).Str`) is still a type
     // object, whose string-context warning names the composed type; only the
@@ -578,5 +591,9 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
             },
         );
     }
-    Some(MixinStep::Delegate(inner.as_ref().clone()))
+    // The string methods of `<0x1F> but R` read its string half.
+    Some(MixinStep::Delegate(
+        crate::value::types::allomorph_under_mixin(target)
+            .unwrap_or_else(|| inner.as_ref().clone()),
+    ))
 }

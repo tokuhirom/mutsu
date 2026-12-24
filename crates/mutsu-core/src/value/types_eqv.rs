@@ -321,13 +321,23 @@ impl Value {
             // Set regardless of operand mutability, so comparing the flag here
             // matches values produced by those operators too.
             (ValueView::Set(a, a_mut), ValueView::Set(b, b_mut)) => {
-                a_mut == b_mut && a.elements == b.elements
+                a_mut == b_mut
+                    && a.elements == b.elements
+                    && same_parameterization(&a.declared_type, &b.declared_type)
             }
             // Bag/Mix: like Set, eqv distinguishes the immutable variant from
             // its mutable QuantHash (Bag vs BagHash, Mix vs MixHash). The data
             // comparison is delegated to PartialEq, which ignores the flag.
-            (ValueView::Bag(a, a_mut), ValueView::Bag(b, b_mut)) => a_mut == b_mut && *a == *b,
-            (ValueView::Mix(a, a_mut), ValueView::Mix(b, b_mut)) => a_mut == b_mut && *a == *b,
+            (ValueView::Bag(a, a_mut), ValueView::Bag(b, b_mut)) => {
+                a_mut == b_mut
+                    && *a == *b
+                    && same_parameterization(&a.declared_type, &b.declared_type)
+            }
+            (ValueView::Mix(a, a_mut), ValueView::Mix(b, b_mut)) => {
+                a_mut == b_mut
+                    && *a == *b
+                    && same_parameterization(&a.declared_type, &b.declared_type)
+            }
             // Two big rationals are eqv only when they share the FatRat flag
             // (a big Rat is never eqv to a big FatRat, even with equal value).
             (ValueView::BigRat(_, _), ValueView::BigRat(_, _)) => {
@@ -453,17 +463,14 @@ impl Value {
                 && b_attrs.contains_key("second")
                 && b_attrs.contains_key("timezone") =>
             {
-                let (ay, am, ad, ah, amin, asec, atz) =
-                    crate::value::temporal_core::datetime_attrs(&(a_attrs).as_map());
-                let (by, bm, bd, bh, bmin, bsec, btz) =
-                    crate::value::temporal_core::datetime_attrs(&(b_attrs).as_map());
-                ay == by
-                    && am == bm
-                    && ad == bd
-                    && ah == bh
-                    && amin == bmin
-                    && atz == btz
-                    && (asec - bsec).abs() < 1e-6
+                // Rakudo's `eqv` of two DateTimes is `==`: the same moment,
+                // whatever the time zones.
+                let moment = |attributes: &crate::value::AttrMap| {
+                    super::temporal_second::datetime_to_tai_nanos(
+                        &super::temporal_core::datetime_attrs(attributes),
+                    )
+                };
+                moment(&a_attrs.as_map()) == moment(&b_attrs.as_map())
             }
             // Date instances: compare only year/month/day (ignore formatter attrs)
             (
@@ -827,4 +834,14 @@ fn is_redundant_qualified_attribute(
     }
     map.get(bare_name)
         .is_some_and(|bare_value| value.eqv_inner(bare_value, seen))
+}
+
+/// Whether two QuantHashes of one kind have the same element type: `Set[Int]`
+/// and `Set` are two types, a declared `SetHash` is a plain one.
+// Cost: O(n), n = chars of the type names.
+fn same_parameterization(a: &Option<String>, b: &Option<String>) -> bool {
+    fn parameter(declared: &Option<String>) -> Option<&str> {
+        declared.as_deref()?.split_once('[').map(|(_, of)| of)
+    }
+    parameter(a) == parameter(b)
 }

@@ -551,17 +551,6 @@ impl Interpreter {
             let coerced = self.try_compiled_method_or_interpret(value, coercer, vec![])?;
             return Ok(self.quanthash_store_preserving_identity(name, coerced, attr_site));
         }
-        if let Some(constraint) = self.decl_type_constraint(decl, name)
-            && constraint.starts_with("SetHash")
-        {
-            let result = runtime::utils::coerce_value_to_quanthash(&value);
-            // SetHash should be mutable
-            if let ValueView::Set(..) = result.view() {
-                let coerced = result.quanthash_with_mutability(true);
-                return Ok(self.quanthash_store_preserving_identity(name, coerced, attr_site));
-            }
-            return Ok(result);
-        }
         // A bare type-object key stringifies to "" with a warning only for a
         // plain (`Str`-keyed) hash. An object hash (`%h{Any}`, `%h{Int}`, ...)
         // keeps its keys distinct (by WHICH / reconstructed type) via
@@ -573,7 +562,11 @@ impl Interpreter {
                 this.build_hash_from_items_warning_or(items, nil_value)
             } else {
                 let items = Self::expand_hash_subclasses(items);
-                runtime::utils::build_hash_from_items_or(items, nil_value)
+                // Filed by `.WHICH` from the start: `2` and `2.0` are two keys
+                // that share one string.
+                runtime::utils::build_hash_from_items_with_key_coercion(items, nil_value, |key| {
+                    Ok((runtime::utils::value_which_key(key), true))
+                })
             }
         };
         // An object hash (`.WHICH`-keyed) assigned to a `%` variable
@@ -583,12 +576,17 @@ impl Interpreter {
         // re-keys by `.WHICH` when `tag_container_metadata` runs below.
         let value = match value.view() {
             ValueView::Hash(h) if h.has_typed_keys() => {
+                let by_which = !self.is_str_keyed_hash_var(decl, name);
                 let mut map = crate::value::user_key_map::with_capacity(h.len());
                 let mut orig = ValueMap::default();
                 for (k, v) in h.iter() {
                     let key_obj = h.typed_key(k);
-                    let str_key = Value::hash_key_encode(&key_obj);
-                    if !matches!(key_obj.view(), ValueView::Str(_)) {
+                    let str_key = if by_which {
+                        runtime::utils::value_which_key(&key_obj)
+                    } else {
+                        Value::hash_key_encode(&key_obj)
+                    };
+                    if by_which || !matches!(key_obj.view(), ValueView::Str(_)) {
                         orig.insert(str_key.clone(), key_obj);
                     }
                     map.insert(str_key, v.clone());
@@ -864,15 +862,7 @@ impl Interpreter {
                 Ok(MixWeight::from_value(value).unwrap_or_else(|| MixWeight::Num(value.to_f64())))
             }
             ValueView::Str(s) => {
-                // Try to parse as numeric; throw X::Str::Numeric on failure
-                if let Ok(n) = s.parse::<f64>() {
-                    Ok(MixWeight::from(n))
-                } else {
-                    Err(RuntimeError::str_numeric(
-                        &s,
-                        "base-10 number must begin with valid digits or '.'",
-                    ))
-                }
+                Self::mix_assignment_weight(&crate::builtins::quanthash_coerce::str_weight(&s)?)
             }
             _ => Ok(MixWeight::Int(i64::from(value.truthy()))),
         }
@@ -892,16 +882,7 @@ impl Interpreter {
             ValueView::Rat(n, d) if d != 0 => Ok(BigInt::from(n / d)),
             ValueView::Bool(flag) => Ok(BigInt::from(i64::from(flag))),
             ValueView::Str(s) => {
-                if let Ok(n) = s.parse::<BigInt>() {
-                    Ok(n)
-                } else if let Ok(n) = s.parse::<f64>() {
-                    Ok(BigInt::from(n as i64))
-                } else {
-                    Err(RuntimeError::str_numeric(
-                        &s,
-                        "base-10 number must begin with valid digits or '.'",
-                    ))
-                }
+                Self::bag_assignment_count(&crate::builtins::quanthash_coerce::str_weight(&s)?)
             }
             _ => {
                 if value.truthy() {

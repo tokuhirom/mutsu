@@ -400,9 +400,23 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::ternary_mode)
+}
+
+/// [`expression_no_sequence`] that also stops before the loose word-logicals:
+/// the right side of an item assignment inside an expression.
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn expression_no_sequence_or_word_logical(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::conditional_mode)
+}
+
+fn expression_no_sequence_from<'a>(
+    input: &'a str,
+    entry: fn(&'a str, operators::ExprMode) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
-    let (rest, expr) = precedence::ternary_mode(input, mode)?;
+    let (rest, expr) = entry(input, mode)?;
     let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
@@ -575,6 +589,18 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
     Ok((rest, wrap_finished_expr_at(expr, input, rest)))
 }
 
+/// A list assignment as an argument takes the comma list and the sequence
+/// after it (`say 0, @a = 1, 2 ... 5`); any other argument comes back as it is.
+// Cost: O(n), n = length of the list.
+fn with_assigned_items(rest: &str, arg: Expr) -> PResult<'_, Expr> {
+    use crate::parser::stmt::assign;
+    if assign::list_assign_source(&arg).is_none() {
+        return Ok((rest, arg));
+    }
+    assign::with_assigned_sequence(rest, arg.clone())
+        .unwrap_or_else(|| assign::with_assigned_list(rest, arg))
+}
+
 /// Parse one colon-method argument (`$obj.meth: HERE, ...`) at listop
 /// precedence, then absorb the list-infix operators that bind tighter than the
 /// comma separating the arguments — the same two-step the bare listop path
@@ -585,6 +611,7 @@ pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
 /// (it made Digest::SHA1 return its initial hash constants unchanged).
 pub(in crate::parser) fn listop_arg_expr_list_infix(input: &str) -> PResult<'_, Expr> {
     let (rest, expr) = listop_arg_expr(input)?;
+    let (rest, expr) = with_assigned_items(rest, expr)?;
     let (rest, mut expr) = extend_listop_arg_list_infix(rest, input, expr)?;
     // `say 1 + 2 :adverb`: a trailing colonpair binds to the operator, not to
     // the listop it is an argument of.
@@ -654,7 +681,8 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
 }
 
 pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, mut expr) = precedence::call_arg_expr(input)?;
+    let (rest, expr) = precedence::call_arg_expr(input)?;
+    let (rest, mut expr) = with_assigned_items(rest, expr)?;
     if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
         return Ok((r, pair));
     }

@@ -22,4 +22,4 @@ ok gone('FastP'), 'still gone after warm nested calls';
 my class FastP2 {}
 sub shadows { my package FastP2 {}; ::('FastP2').HOW.^name }
 shadows() for ^3;
-is FastP2.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'an outer class of the same name is back';
+is FastP2.HOW.^name, 'Metamodel::ClassHOW', 'an outer class of the same name is back';

@@ -601,6 +601,16 @@ impl Compiler {
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
                 c.compile_phaser_branch(then_branch, PhaserBlockResult::Push);
+            } else if is_statement_modifier
+                && let [tail] = then_branch
+                && Self::is_simple_modifier_stmt(tail)
+            {
+                // No block, or the one written, so no scope of its own (#23597).
+                match tail {
+                    Stmt::Expr(expr) if rw_branch => c.compile_return_rw_arg(expr),
+                    Stmt::Expr(expr) => c.with_stmt_root(|c| c.compile_expr(expr)),
+                    _ => c.compile_modifier_stmt_value(tail),
+                }
             } else {
                 c.rw_tail_branch = rw_branch;
                 c.compile_stmts_value(then_branch);
@@ -714,7 +724,7 @@ impl Compiler {
     /// destructuring `my ($a, $b) = ...`, which is NOT a separate scope), but
     /// not inside nested blocks, loop bodies, closures or subs, which
     /// introduce their own scopes (`body_scans::declares_block_local`).
-    /// `state`/`our`/dynamic declarations are excluded: they are not plain
+    /// `state`/dynamic declarations are excluded: they are not plain
     /// lexical shadows and have their own scoping/restore rules.
     ///
     /// A lexically scoped type (`my class`, `my package`, `my role`) and the
@@ -868,7 +878,17 @@ impl Compiler {
             Self::loop_body_let_frame(stmts)
         };
         let Some(needs_value) = frame else {
-            self.in_scope_restored_body(|c| c.compile_body_with_implicit_try(stmts));
+            self.in_scope_restored_body(|c| {
+                // A `for` modifier's body is a block; its frame is parked here,
+                // for the block that is written, if there is one.
+                if is_statement_modifier
+                    && (c.pending_scope_frame.is_none() || Self::is_one_written_block(stmts))
+                {
+                    c.compile_modifier_body(stmts);
+                } else {
+                    c.compile_body_with_implicit_try(stmts);
+                }
+            });
             return;
         };
         let idx = self.code.emit(OpCode::LetBlock {
@@ -1144,6 +1164,58 @@ impl Compiler {
     pub(super) fn compile_body_with_implicit_try(&mut self, stmts: &[Stmt]) {
         self.with_succeed_barrier(stmts, |c| {
             c.compile_body_with_implicit_try_inner(stmts, false)
+        });
+    }
+
+    /// Whether `stmt`, the statement of a modifier (`STMT if COND`), needs no
+    /// scope beyond the enclosing one and, for a block, its own.
+    // Cost: O(1).
+    pub(super) fn is_simple_modifier_stmt(stmt: &Stmt) -> bool {
+        matches!(
+            stmt,
+            Stmt::Expr(_)
+                | Stmt::Assign { .. }
+                | Stmt::Say(_)
+                | Stmt::Put(_)
+                | Stmt::Print(_)
+                | Stmt::Note(_)
+                | Stmt::Block(_)
+        )
+    }
+
+    /// Whether a modifier's body is just a block (`{ ... } if COND`).
+    // Cost: O(1).
+    fn is_one_written_block(stmts: &[Stmt]) -> bool {
+        matches!(
+            stmts,
+            [Stmt::Block(_)] | [Stmt::SetLine(..), Stmt::Block(_)]
+        )
+    }
+
+    /// The body of a statement modifier (`EXPR if COND`, `EXPR while COND`) in
+    /// sink context. A modifier is no block, so a simple statement is compiled
+    /// in the enclosing scope and `OUTER::` from it is the enclosing scope's
+    /// `OUTER::` (#23597), as [`Self::compile_modifier_body_value`] does.
+    // Cost: as compiling the body.
+    pub(super) fn compile_modifier_body(&mut self, stmts: &[Stmt]) {
+        let simple = !Self::has_catch_or_control(stmts)
+            && (Self::is_one_written_block(stmts)
+                || stmts.iter().all(|stmt| {
+                    !matches!(stmt, Stmt::Block(_))
+                        && (matches!(stmt, Stmt::SetLine(..))
+                            || Self::is_simple_modifier_stmt(stmt))
+                }));
+        if !simple {
+            self.compile_body_with_implicit_try(stmts);
+            return;
+        }
+        self.with_succeed_barrier(stmts, |c| {
+            for stmt in stmts {
+                c.compile_stmt(stmt);
+                if Self::stmt_nets_a_stack_value(stmt) {
+                    c.code.emit(OpCode::Pop);
+                }
+            }
         });
     }
 
@@ -1449,6 +1521,11 @@ impl Compiler {
             // So the sink applies only when `phaser_is_last_in_body` is true.
             let discards_tail_value = phaser_is_last_in_body || sink_tail;
             self.hoist_pending_dynamic_decls(&main_stmts);
+            let handlers: Vec<&[Stmt]> = [catch_stmts.as_deref(), control_stmts.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            self.predeclare_handler_visible(&main_stmts, &handlers);
             for (i, stmt) in main_stmts.iter().enumerate() {
                 let is_last = i == main_stmts.len() - 1 && !discards_tail_value;
                 // Keep the final expression's value on the stack so the try
@@ -1718,7 +1795,7 @@ impl Compiler {
         }
         let rewritten_args = Self::rewrite_stmt_call_args(&name.resolve(), args);
         self.compile_expr(&Expr::Call {
-            name,
+            name: self.fatal_call_name(name),
             args: Self::call_args_to_expr_args(&rewritten_args),
             listop: false,
         });

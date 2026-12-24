@@ -35,7 +35,7 @@ mod supply_collector;
 mod supply_derive;
 mod supply_derive_dedup;
 mod supply_derive_eager;
-mod supply_derive_buffer;
+pub(crate) mod supply_derive_buffer;
 mod supply_derive_classify;
 pub(in crate::runtime) mod supply_derive_step;
 mod supply_derive_multi;
@@ -54,13 +54,13 @@ pub(crate) use state::{
     split_supply_chunks_into_lines, supply_channel_is_exclusive, take_supply_channel, whenever_closed_seq,
 };
 pub(crate) use state_lock::{acquire_lock, current_thread_id, lock_runtime_by_id, release_lock};
-pub(crate) use proc::{ProcStream, proc_unsuccessful_sink_error};
+pub(crate) use proc::{ProcStream, finalize_live_proc, proc_unsuccessful_sink_error};
 
 mod descriptor_forward;
 pub(in crate::runtime) use act_loop::ActLoop;
 pub(in crate::runtime) use descriptor_forward::{forward_stream_bytes, request_native_descriptor};
 pub(in crate::runtime) use attr_publish::AttrPublisher;
-pub(in crate::runtime) use native_shim::native_method_shim;
+pub(in crate::runtime) use native_shim::{is_native_method_shim, native_method_shim};
 pub(in crate::runtime) use supply_derive_buffer::batch_stage_params;
 
 // Re-export items accessed from sibling `runtime` modules. A handful are also
@@ -215,11 +215,20 @@ impl Interpreter {
                     self.eval_call_on_value(value.clone(), vec![Value::int(total_len as i64)])?;
                 return self.resolve_supply_tail_count(Some(&computed), total_len);
             }
+            // Anything else counts as its `.Int` says (a list as its length).
             _ => {
-                return Err(RuntimeError::new(format!(
-                    "Cannot use '{}' as a tail count",
-                    value.to_string_value()
-                )));
+                let count = self.call_method_with_values(value.clone(), "Int", Vec::new())?;
+                match count.view() {
+                    ValueView::Int(_) | ValueView::BigInt(_) => {
+                        return self.resolve_supply_tail_count(Some(&count), total_len);
+                    }
+                    _ => {
+                        return Err(RuntimeError::new(format!(
+                            "Cannot use '{}' as a tail count",
+                            value.to_string_value()
+                        )));
+                    }
+                }
             }
         };
         Ok(parsed.clamp(0, total_len as i64) as usize)
@@ -759,7 +768,7 @@ impl crate::runtime::io_state::IoState {
                 crate::runtime::utils::is_buf_or_blob_class(&cn) && cn != "utf16"
             } =>
             {
-                crate::value::value_buf::buf_bytes_or_empty(&attributes)
+                crate::value::value_buf::buf_raw_bytes_or_empty(&attributes)
             }
             ValueView::Instance {
                 class_name,

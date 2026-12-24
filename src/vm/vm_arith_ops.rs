@@ -792,6 +792,10 @@ impl Interpreter {
     pub(super) fn exec_negate_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap().hllize_operand();
         let val = self.fetch_proxy_operand(val)?;
+        if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_negate_op)? {
+            self.stack.push(threaded);
+            return Ok(());
+        }
         // Type objects: `Mu` has no `prefix:<->` candidate (hard error). A class
         // with a user `Numeric` method dispatches even on the bare type object,
         // then negates. Every other type object warns and resumes with its
@@ -862,14 +866,49 @@ impl Interpreter {
         // which must keep treating such an operand as simply unequal — see
         // the note in `coerce_numeric_bridge_pair_strict`).
         crate::runtime::require_numeric_candidate(&val)?;
+        if crate::builtins::arith::is_duration(&val) {
+            self.stack.push(crate::builtins::arith_negate(val)?);
+            return Ok(());
+        }
         let val = self.coerce_numeric_bridge_value(val)?;
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
         self.stack.push(crate::builtins::arith_negate(val)?);
         Ok(())
     }
 
+    /// The junction of `op` applied to each value of the junction `val`, or
+    /// `None` for any other operand.
+    // Cost: O(1) for no junction; else one run of `op` per value.
+    fn thread_prefix_over_junction(
+        &mut self,
+        val: &Value,
+        op: fn(&mut Self) -> Result<(), RuntimeError>,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let held;
+        let val = if val.is_container_ref() {
+            held = val.deref_container();
+            &held
+        } else {
+            val
+        };
+        let ValueView::Junction { kind, values } = val.view() else {
+            return Ok(None);
+        };
+        let mut results = Vec::with_capacity(values.len());
+        for value in values.iter() {
+            self.stack.push(value.clone());
+            op(self)?;
+            results.push(self.stack.pop().unwrap_or(Value::NIL));
+        }
+        Ok(Some(Value::junction(kind, results)))
+    }
+
     pub(super) fn exec_int_bit_neg_op(&mut self) -> Result<(), RuntimeError> {
         let mut val = self.stack.pop().unwrap();
+        if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_int_bit_neg_op)? {
+            self.stack.push(threaded);
+            return Ok(());
+        }
         if is_undefined_operand(&val) {
             if matches!(val.view(), ValueView::Package(name) if name == crate::sym!("Mu")) {
                 return Err(routine_no_match("prefix:<+^>", &[val]));

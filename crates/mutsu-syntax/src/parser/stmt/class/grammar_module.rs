@@ -89,7 +89,9 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     // here (the Regex becomes importable under `&n`) and the rest are accepted
     // and dropped, which is strictly better than the hard parse error a single
     // unimplemented trait used to make of the whole compilation unit.
-    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(rest)?;
+    let at = rest;
+    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+    crate::parser::stmt::sub::refuse_on_non_operator(&traits, "regex", &name, at)?;
     let (is_export, export_tags) = (traits.is_export, traits.export_tags);
 
     let (rest, _) = ws(rest)?;
@@ -104,6 +106,11 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     }
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
+    let has_sym = [":sym<", ":sym«", ":<"]
+        .iter()
+        .any(|sym| name.contains(sym));
+    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym)
+        .map_err(PError::from_runtime)?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {
@@ -210,7 +217,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     let rest = keyword("grammar", input).ok_or_else(|| PError::expected("grammar declaration"))?;
     let (rest, _) = ws1(rest)?;
     let name_start = rest;
-    let (rest, name) = qualified_ident(rest)?;
+    let (rest, name) = crate::parser::stmt::sub::declared_or_known_name(rest)?;
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
     // Consume optional type adverbs (`:ver<...>`, etc.) on the grammar name
@@ -238,11 +245,13 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         r = r2;
     }
     let mut is_hidden = false;
+    let mut is_rw = false;
     while let Some(r2) = keyword("is", r) {
         let (r2, _) = ws1(r2)?;
         let (r2, parent_name) = qualified_ident(r2)?;
-        if parent_name == "hidden" {
-            is_hidden = true;
+        if matches!(parent_name.as_str(), "hidden" | "rw") {
+            is_hidden |= parent_name == "hidden";
+            is_rw |= parent_name == "rw";
             super::class_decl::note_is(&mut written, &parent_name, None);
             r = ws(r2)?.0;
             continue;
@@ -337,23 +346,36 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, r, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    let source = super::BodySource {
+        start: r,
+        rest,
+        name: name_span,
+    };
+    super::reject_duplicate_methods(&name, &body, false, &source)?;
+    super::reject_duplicate_attributes(&name, &body)?;
     // A `grammar G { also is Base; }` body carries its parent the same way a
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".
     let mut body_parents: Vec<String> = Vec::new();
+    let mut hidden_parents: Vec<String> = Vec::new();
+    written.extend(super::written_also_traits(&mut body));
     body.retain(|stmt| {
-        if super::stmt_is_also_is_hidden(stmt) {
+        if super::stmt_is_also_is_rw(stmt) {
+            is_rw = true;
+            false
+        } else if super::stmt_is_also_is_hidden(stmt) {
             is_hidden = true;
             false
         } else if let Some(applied) = crate::parser::stmt::class::stmt_also_is_trait(stmt) {
             custom_traits.push(applied);
             false
-        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_is_parent(stmt) {
+        } else if let Some(parent) = crate::parser::stmt::class::stmt_also_parent(stmt) {
             crate::parser::stmt::class::push_also_is_parent(
                 &mut parents,
                 &mut body_parents,
                 &mut parent_args,
                 &mut implicit_grammar_parent,
+                &mut hidden_parents,
                 parent,
             );
             false
@@ -373,10 +395,10 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
         name: Symbol::intern(&name),
         name_expr: None,
         parents,
-        class_is_rw: false,
+        class_is_rw: is_rw,
         is_hidden,
         is_lexical,
-        hidden_parents: vec![],
+        hidden_parents,
         does_parents,
         repr: None,
         body,
@@ -419,8 +441,14 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     // `module FcName is export { ... }` (FontConfig::Raw) publishes the module
     // to the enclosing compunit's importers, like `class ... is export`.
-    let (rest, package_traits) = super::package_decl::parse_package_is_traits(rest)?;
+    let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
     super::package_syntax::require_block(rest, "module")?;
+    // A module is a type name: a same-named `sub` declared later does not
+    // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
+    // The body can name it too.
+    if !is_anon {
+        super::super::simple::register_user_type(&name);
+    }
     let block_start = rest;
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(&name);
@@ -428,6 +456,7 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     };
     let spans = crate::parser::stmt::sub::package_spans(name_span, block_start, rest, &body);
     crate::ast::routine_trait::attach(&mut body, package_traits.source);
+    super::take_package_also(&mut body, &mut package_traits.custom);
     // Two `is export` declarations of the same symbol in one module clash.
     if let Some(clash) = find_export_name_clash(&body) {
         return Err(export_name_clash_error(&clash));
@@ -441,11 +470,6 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
         .into_iter()
         .filter(|(trait_name, _)| matches!(trait_name.as_str(), "ver" | "auth" | "api"))
         .collect();
-    // A module is a type name: a same-named `sub` declared later does not
-    // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
-    if !is_anon {
-        super::super::simple::register_user_type(&name);
-    }
     let package_stmt = Stmt::Package {
         name: Symbol::intern(&name),
         body,

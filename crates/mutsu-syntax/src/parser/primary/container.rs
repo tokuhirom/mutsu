@@ -31,8 +31,8 @@ pub(super) use angle_words::{
     angle_term, double_angle_list, double_angle_term, find_nested_angle_close_pub,
     french_quote_list, french_quote_term,
 };
-pub use array::fail_goal_error_at;
 pub(super) use array::percent_hash_literal;
+pub use array::{fail_goal_error, fail_goal_error_at};
 // `is foo[1,2,3]` variable-trait argument sugar parses its bracket as an array
 // literal, from `parser::stmt::decl::my_decl`.
 pub(in crate::parser) use array::array_literal;
@@ -54,6 +54,7 @@ pub use sigil_context::{item_statements_expr, item_statements_parts};
 // pub re-exports — visible throughout the crate
 pub use crate::rakuast::list_infix::lift_list_infix_in_arg_list;
 pub use allomorph::{angle_word_is_numeric_literal, angle_word_literal};
+pub(in crate::parser) use meta_ops::sequence_from_first_seed;
 pub use meta_ops::try_parse_sequence_arg_list;
 // A colonpair's parenthesized value takes a statement modifier just as a plain
 // parenthesized group does (`:t( $x.uc given $x )`), so the colonpair parser in

@@ -88,7 +88,7 @@ impl Interpreter {
                 .types.registry()
                 .declared_native_how
                 .get(&class_name)
-                .is_some_and(|how| how == "Perl6::Metamodel::GrammarHOW");
+                .is_some_and(|how| how == "Metamodel::GrammarHOW");
             if is_grammar_how
                 && let Some(class_def) = self.types.registry_mut().classes.get_mut(&class_name)
                 && class_def.parents.is_empty()

@@ -142,22 +142,42 @@ fn array_at_pos_as_index(expr: &Expr) -> Option<Expr> {
 }
 
 /// Whether binding to `expr` aliases an existing container: a variable, an
-/// element, or a conditional choosing between such.
+/// element, a symbolic name (`$::($n)`), or a conditional (`?? !!`, `//`, `||`,
+/// `&&`) with such an arm or one that may read an accessor.
 // Cost: O(b), b = branches of the conditional.
-fn binds_a_container(expr: &Expr) -> bool {
+pub(crate) fn binds_a_container(expr: &Expr) -> bool {
+    // `my $x := (%h<k>)`: the compiler binds through the parentheses itself.
+    if matches!(expr, Expr::Grouped(_)) {
+        return false;
+    }
     let mut pending = vec![expr];
     while let Some(branch) = pending.pop() {
-        match branch {
-            Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. } => {}
+        match branch.peel_parens() {
+            Expr::Var(_) | Expr::Index { .. } | Expr::MultiDimIndex { .. } => return true,
+            Expr::SymbolicDeref { sigil, .. } if sigil == "$" => return true,
+            // `$c ?? $o.attr !! 3`; a lone accessor has its own bind.
+            Expr::MethodCall {
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if args.is_empty() && !std::ptr::eq(branch, expr) => return true,
+            // `$k //= 3` yields the variable it assigned to.
+            Expr::CompoundAssign { target, .. } => pending.push(target),
             Expr::Ternary {
                 then_expr,
                 else_expr,
                 ..
             } => pending.extend([then_expr.as_ref(), else_expr.as_ref()]),
-            _ => return false,
+            Expr::Binary {
+                left, op, right, ..
+            } if op.is_short_circuit_choice() => {
+                pending.extend([left.as_ref(), right.as_ref()]);
+            }
+            _ => {}
         }
     }
-    true
+    false
 }
 
 /// The `VarDecl` inside the lowered form of a binding declaration (see

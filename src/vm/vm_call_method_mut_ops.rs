@@ -128,7 +128,11 @@ impl Interpreter {
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.push(invocant_as_positional(target));
         call_args.extend(args);
-        let result = self.vm_call_on_value(callable, call_args, None)?;
+        let site = super::vm_closure_dispatch::TopicArgSite {
+            written_call: true,
+            ..Default::default()
+        };
+        let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
             _ => self.stack.push(result),
@@ -1018,6 +1022,7 @@ impl Interpreter {
         } else {
             target
         };
+        let target = self.vivified_append_receiver(target, method)?;
         // A Junction argument's autothreading is decided by the receiver's
         // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
         let target = if args.iter().any(Value::is_junction_value)
@@ -1185,7 +1190,9 @@ impl Interpreter {
                 None if (ll.lazy_pipe.is_some() && !ll.pipe_bottoms_out_finite())
                     || ll.is_infinite_spec() =>
                 {
-                    return Err(RuntimeError::cannot_lazy(method));
+                    return Err(crate::builtins::method_table::lazy_refusal::for_method(
+                        method, &target,
+                    ));
                 }
                 None => self.force_lazy_list_vm(&ll)?,
             };

@@ -411,16 +411,13 @@ impl Compiler {
         });
         let method_outer_lexical_slots = self.local_slots_by_name();
         let saved_method_writes = self.type_body_method_writes.replace(Default::default());
-        // Class-body methods auto-detect a bare `@_` read the way
-        // `class_body_method_decl` does (`apply_auto_positional_slurpy:
-        // true`); `is_hidden` gates the implicit `*%_` the same way too.
+        // `is_hidden` gates the implicit `*%_` as `class_body_method_decl` does.
         let method_compiled_keys = self.compile_method_body_keys(
             body,
             package_name.as_deref(),
             lexical_type_name.as_deref(),
             lexical_type_short_name.as_deref(),
             *is_hidden,
-            true,
             is_hoisted_shell,
         );
         let method_writes =
@@ -434,6 +431,7 @@ impl Compiler {
         let body_plan =
             self.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes);
         self.class_body_our_code_vars = saved_our_code_vars;
+        let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let plan_idx = self.code.add_class_decl_plan(
             stmt,
             name_expr.is_none() && self.decl_name_is_prequalified(),
@@ -449,6 +447,7 @@ impl Compiler {
         );
         if let Some(plan) = self.code.class_decl_plans.last_mut() {
             plan.in_nested_scope = self.decl_scope_depth > 0;
+            plan.box_outer_slots(&attr_reads);
         }
         plan_idx
     }
@@ -699,7 +698,6 @@ impl Compiler {
         lexical_type_name: Option<&str>,
         lexical_type_short_name: Option<&str>,
         is_hidden: bool,
-        apply_auto_positional_slurpy: bool,
         is_hoisted_shell: bool,
     ) -> Vec<Option<Symbol>> {
         let flattened = crate::ast::scope_members(body);
@@ -772,7 +770,6 @@ impl Compiler {
                     body,
                     false,
                     false,
-                    false,
                     return_type.as_ref(),
                     decl_line,
                 );
@@ -836,7 +833,6 @@ impl Compiler {
                     param_defs,
                     body,
                     is_hidden,
-                    apply_auto_positional_slurpy,
                     // The rw-tail compile keys off the whole rw-capability
                     // declaration, not the `is rw` trait alone — same rule the
                     // `sub` path states (`compile_sub_body`'s `is_rw || is_raw`).
@@ -1016,7 +1012,7 @@ impl Compiler {
                         .free_var_syms
                         .iter()
                         .copied()
-                        .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+                        .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
                         .collect(),
                     crate::opcode::DeclTraitArg::Ast(expr) => {
                         self.decl_time_expr_free_var_syms(expr)
@@ -1111,7 +1107,6 @@ impl Compiler {
             package_name.as_deref(),
             lexical_type_name.as_deref(),
             lexical_type_short_name.as_deref(),
-            false,
             false,
             is_hoisted_shell,
         );

@@ -82,8 +82,8 @@ fn anon_type_display_name(name: &str) -> Option<String> {
     Some(format!("<anon|{}>", n + 1))
 }
 
-/// The names under `Metamodel::` that Rakudo defines as `Perl6::Metamodel::X`
-/// (every one but `Primitives`, which is a `Metamodel::Primitives` proper).
+/// The names of Rakudo's metamodel classes and metaroles, without their
+/// `Metamodel::` prefix (every one but `Primitives`, which is a Raku class).
 // Cost: O(log n), n = the number of names (binary search over a sorted table).
 pub fn is_core_metamodel_name(name: &str) -> bool {
     static NAMES: &[&str] = &[
@@ -157,6 +157,15 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // The role an enum composes as is named after the enum.
+    if let Some(key) = name.strip_suffix(super::ENUM_ROLE_SITE) {
+        return std::borrow::Cow::Owned(user_facing_type_name(key).into_owned());
+    }
+    // A role parameterized with a value is named after the value's type
+    // (#23445).
+    if let Some(shown) = super::value_arg_role_display::value_arg_role_display_name(name) {
+        return std::borrow::Cow::Owned(shown);
+    }
     // A parameterized type is named without its named arguments (#15504).
     if let std::borrow::Cow::Owned(plain) = super::constraint_without_named_args(name) {
         return std::borrow::Cow::Owned(user_facing_type_name(&plain).into_owned());
@@ -178,14 +187,6 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
         }
     }
     if !name.contains('\u{0}') {
-        // Rakudo's metamodel classes and metaroles are really named
-        // `Perl6::Metamodel::X`; `Metamodel::X` is only the alias they are
-        // reachable under (`Metamodel::ClassHOW.^name`).
-        if let Some(rest) = name.strip_prefix("Metamodel::")
-            && is_core_metamodel_name(rest)
-        {
-            return std::borrow::Cow::Owned(format!("Perl6::{name}"));
-        }
         // Fast path: nothing mangled anywhere, no allocation needed.
         if let Some(display) = anon_type_display_name(name) {
             return std::borrow::Cow::Owned(display);
@@ -229,8 +230,9 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
 /// of a mixin type naming a lexical role (`C+{R\u{0}<id>}` displays as
 /// `C+{R}`, `C+{R\u{0}<id>,S}` as `C+{R,S}`, and `C\u{0}<id>+{R}` as `C+{R}`
 /// for a lexical class), a lexical type closing a parameter list
-/// (`Associative[Dest\u{0}<id>]` displays as `Associative[Dest]`) and a
-/// definiteness smiley (`Foo\u{0}<id>:D` displays as `Foo:D`).
+/// (`Associative[Dest\u{0}<id>]` displays as `Associative[Dest]`), a
+/// definiteness smiley (`Foo\u{0}<id>:D` displays as `Foo:D`) and the source
+/// type of a coercion (`Foo\u{0}<id>(Int)` displays as `Foo(Int)`).
 // Cost: O(n), n = the segment's length.
 fn strip_site_keys(segment: &str) -> String {
     let Some((short, rest)) = segment.split_once('\u{0}') else {
@@ -240,7 +242,10 @@ fn strip_site_keys(segment: &str) -> String {
     // `parameterized_mixin_role_key`) displays without brackets.
     let short = short.strip_suffix("[]").unwrap_or(short);
     let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.starts_with(['[', ']', '}', ',', '+']) {
+    if rest.starts_with(['[', ']', '}', ',', '+', '(', ')'])
+        || rest.starts_with(":D(")
+        || rest.starts_with(":U(")
+    {
         format!("{short}{}", strip_site_keys(rest))
     } else if matches!(rest, ":D" | ":U") {
         format!("{short}{rest}")
@@ -306,32 +311,9 @@ pub fn format_num(f: f64) -> String {
     }
 }
 
-/// Apply tclc (titlecase first char, lowercase rest) to a string.
-pub fn tclc_str(s: &str) -> String {
-    let mut result = String::new();
-    let mut first = true;
-    for ch in s.chars() {
-        if first {
-            result.push_str(&crate::ucd::case::unicode_titlecase_first(ch));
-            first = false;
-        } else {
-            for c in ch.to_lowercase() {
-                result.push(c);
-            }
-        }
-    }
-    result
-}
-
-/// Apply wordcase to a string: find words matching `<ident>+ % <[ - ' ]>`
-/// and apply tclc to each word. Non-word characters pass through unchanged.
-pub fn wordcase_str(s: &str) -> String {
-    wordcase_with(s, tclc_str)
-}
-
 /// Split `s` into (segment, is_word) runs the way Raku's `wordcase` does: a
-/// "word" starts with an alphabetic/underscore character and may join further
-/// identifiers via `-`/`'`. Non-word characters are returned as their own
+/// "word" starts with a letter (`_` is none, so `_foo` has the word `foo`) and
+/// may join further ones via `-`/`'`. Non-word characters are returned as their own
 /// (segment, false) runs so callers can rebuild the string verbatim.
 pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = s.chars().collect();
@@ -340,12 +322,12 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let mut i = 0;
     let mut gap_start = 0;
     while i < len {
-        if chars[i].is_alphabetic() || chars[i] == '_' {
+        if chars[i].is_alphabetic() {
             if gap_start < i {
                 segments.push((chars[gap_start..i].iter().collect(), false));
             }
             let word_start = i;
-            // Consume first ident: [alpha|_] \w*
+            // Consume the first letter and the word characters after it
             i += 1;
             while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
                 i += 1;
@@ -355,7 +337,7 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
                 if i < len
                     && (chars[i] == '-' || chars[i] == '\'')
                     && i + 1 < len
-                    && (chars[i + 1].is_alphabetic() || chars[i + 1] == '_')
+                    && chars[i + 1].is_alphabetic()
                 {
                     i += 1; // consume separator
                     i += 1; // consume first char of next ident
@@ -378,7 +360,7 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     segments
 }
 
-/// `wordcase_str` with a custom per-word transform.
+/// `s` with `transform` applied to each word of [`wordcase_segments`].
 pub fn wordcase_with(s: &str, mut transform: impl FnMut(&str) -> String) -> String {
     let mut result = String::new();
     for (segment, is_word) in wordcase_segments(s) {
@@ -706,7 +688,10 @@ impl Value {
                         })
                 }
             }
-            ValueView::Uni(u) => u.text(),
+            // The string of codepoints in any form is in NFC, as every `Str`.
+            ValueView::Uni(u) => crate::ucd::normalize::nfc(
+                crate::grapheme_break::escape_literal_marker_owned(u.text().to_string()),
+            ),
             ValueView::Hash(items) => {
                 if let Some(rendered) =
                     crate::value::render_guard::render_on_fresh_segment(|| self.to_string_value())
@@ -1045,7 +1030,7 @@ impl Value {
             } if is_stash_class_name(class_name.as_str()) => attributes
                 .as_map()
                 .get(crate::sym!("name"))
-                .map(|v: &Value| v.to_string_value())
+                .map(|v: &Value| user_facing_type_name(&v.to_string_value()).into_owned())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
                 if attributes.contains_key("year")
@@ -1065,9 +1050,8 @@ impl Value {
                     && attributes.contains_key("second")
                     && attributes.contains_key("timezone") =>
             {
-                let (y, mo, d, h, mi, s, tz) =
-                    crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
-                crate::value::temporal_core::format_datetime(y, mo, d, h, mi, s, tz)
+                let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
+                crate::value::temporal_core::format_datetime(&parts)
             }
             ValueView::Instance {
                 class_name,

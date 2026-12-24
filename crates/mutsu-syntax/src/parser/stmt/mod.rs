@@ -54,8 +54,8 @@ use sub::{
 // (`primary`, `expr`) and must keep their original `pub(super)` reach; the
 // others are only used within the `stmt` descendant tree.
 pub use idents::declared_name_colonpairs;
+pub(super) use idents::{ends_word, keyword, parse_raku_ident};
 use idents::{ident, lexical_var_name, qualified_ident, starts_unit_class_role_grammar, var_name};
-pub(super) use idents::{keyword, parse_raku_ident};
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
 pub(in crate::parser) use stmtlist::package_body_block;
@@ -392,7 +392,7 @@ fn statement_inner(input: &str) -> PResult<'_, Stmt> {
         }
     };
     let mut result = result
-        .and_then(|(rest, stmt)| routine_decl_modifier(rest, stmt))
+        .and_then(|(rest, stmt)| routine_decl_modifier(input, rest, stmt))
         .map(|parsed| declaration_as_operand(input, parsed));
     if let Ok((rest, stmt)) = &mut result {
         place_modified_body(input, stmt);
@@ -455,6 +455,12 @@ fn place_modified_body(input: &str, stmt: &mut Stmt) {
 // the statement, when something other than its end follows on the line.
 fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a str, Stmt) {
     let (rest, stmt) = &parsed;
+    // `subset S of Int; .say`: the declaration took its `;`.
+    if crate::parser::primary::source_tail(input, rest)
+        .is_some_and(|tail| tail.before().trim_end().ends_with(';'))
+    {
+        return parsed;
+    }
     let after = rest.trim_start_matches([' ', '\t']);
     let ends = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', ')', ']', '#']);
     if ends
@@ -474,8 +480,12 @@ fn declaration_as_operand<'a>(input: &'a str, parsed: (&'a str, Stmt)) -> (&'a s
 /// modifier only governs evaluating the statement's (sunk) value, so its
 /// condition or topic still runs. Left unparsed, the modifier keyword became a
 /// statement of its own (#10257).
-fn routine_decl_modifier(rest: &str, stmt: Stmt) -> PResult<'_, Stmt> {
-    if !crate::rakuast::is_compile_time_declaration(&stmt) {
+fn routine_decl_modifier<'a>(input: &str, rest: &'a str, stmt: Stmt) -> PResult<'a, Stmt> {
+    // After a `;` the declaration took, a new statement starts.
+    if !crate::rakuast::is_compile_time_declaration(&stmt)
+        || crate::parser::primary::source_tail(input, rest)
+            .is_some_and(|tail| tail.before().trim_end().ends_with(';'))
+    {
         return Ok((rest, stmt));
     }
     same_line_modifier(rest, stmt)
