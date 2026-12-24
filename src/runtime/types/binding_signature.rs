@@ -1,5 +1,5 @@
-use super::*;
 use crate::value::LiteralValueExt;
+use super::*;
 
 /// Does this legacy-path placeholder/signature param list contain a *plain
 /// positional* param — a real signature name like `p` (from a pointy block
@@ -93,9 +93,7 @@ pub(crate) fn missing_required_named_message(
     }
     format!(
         "Required named parameter '{}' not passed",
-        pd.name
-            .trim_start_matches(['@', '%', '&'])
-            .trim_start_matches(':')
+        pd.name.trim_start_matches(['@', '%', '&']).trim_start_matches(':')
     )
 }
 
@@ -243,6 +241,7 @@ struct FunctionBindingOptions<'a> {
     bare_args: crate::opcode::BareArgs,
 }
 
+
 /// Whether a call argument is a `Pair` once a `VarRef` wrapper is stripped. A
 /// tag probe gates the `view()`: the binder asks this of every argument, and
 /// viewing a lazy Match argument (a subst replacement block's `$/`) would
@@ -254,6 +253,7 @@ fn is_pair_arg(arg: &Value) -> bool {
 }
 
 impl Interpreter {
+
     fn check_named_param_where_constraint(
         &mut self,
         pd: &ParamDef,
@@ -296,9 +296,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, &bound_val);
-                let r = self
-                    .eval_param_where_value(pd, true)
-                    .and_then(|v| self.eval_truthy_result(&v));
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -306,8 +304,7 @@ impl Interpreter {
                 r
             }
             Expr::MethodCall { target, .. } if matches!(target.as_ref(), Expr::Var(name) if name == "_") => {
-                self.eval_param_where_value(pd, true)
-                    .and_then(|v| self.eval_truthy_result(&v))
+                self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v))
             }
             _ => self
                 .eval_param_where_value(pd, true)
@@ -350,9 +347,7 @@ impl Interpreter {
         let ok = match where_expr.as_ref() {
             Expr::AnonSub { body, .. } => {
                 let ph_keys = self.bind_where_placeholders(body, value);
-                let r = self
-                    .eval_param_where_value(pd, true)
-                    .and_then(|v| self.eval_truthy_result(&v));
+                let r = self.eval_param_where_value(pd, true).and_then(|v| self.eval_truthy_result(&v));
                 for k in ph_keys {
                     self.lexicals.unmark_readonly(&k);
                     self.env.remove(&k);
@@ -517,6 +512,8 @@ impl Interpreter {
         keys
     }
 
+
+
     /// Coerce a value which composes `PositionalBindFailover` before checking
     /// an `@` parameter. Raku asks the value for an iterator and binds the
     /// resulting cached List; this is deliberately part of signature binding
@@ -534,10 +531,7 @@ impl Interpreter {
     /// one (own or inherited) and fall back to `.cache` otherwise. The real
     /// `Seq`/`HyperSeq`/`RaceSeq` builtins always have a genuine native
     /// `.iterator` and keep using it.
-    pub(crate) fn coerce_positional_bind_failover(
-        &mut self,
-        value: Value,
-    ) -> Result<Value, RuntimeError> {
+    pub(crate) fn coerce_positional_bind_failover(&mut self, value: Value) -> Result<Value, RuntimeError> {
         // A hyper or race sequence binds through `.cache`, as rakudo's binder
         // does: its body is reified from birth, so the cached List is read
         // without claiming the sequence's one-shot iterator, and the same
@@ -548,15 +542,13 @@ impl Interpreter {
         // A lazy sequence (`1, *+1 ... 4`) is cached as its List view, which
         // pulls what the callee reads.
         if let ValueView::LazyList(list) = value.view() {
-            return Ok(Value::lazy_list(crate::gc::Gc::new(
-                list.with_list_context(),
-            )));
+            return Ok(Value::lazy_list(crate::gc::Gc::new(list.with_list_context())));
         }
         let has_own_iterator = match value.view() {
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => true,
-            ValueView::Instance { class_name, .. } => self
-                .types
-                .class_has_user_method(class_name.as_str(), "iterator"),
+            ValueView::Instance { class_name, .. } => {
+                self.types.class_has_user_method(class_name.as_str(), "iterator")
+            }
             _ => false,
         };
         if !has_own_iterator {
@@ -602,6 +594,8 @@ impl Interpreter {
         signature_constraint_for_error(&param_defs)
     }
 
+
+
     /// §1.4/§1.5: record the compiler-baked caller slot for each rw-binding source
     /// into `pending_rw_writeback_slots`, so the rw-arg writeback drain hits the
     /// live inner-shadow slot. ONLY rw sources are recorded — a non-rw arg source
@@ -617,8 +611,7 @@ impl Interpreter {
         for (_, source) in rw_bindings {
             if let Some(&slot) = arg_source_slots.get(&crate::symbol::Symbol::intern(source)) {
                 let owner_depth = self.call_frames.len().saturating_sub(1);
-                self.coherence
-                    .pending_rw_writeback_slots
+                self.coherence.pending_rw_writeback_slots
                     .insert(source.clone(), slot, owner_depth);
             }
         }
@@ -920,8 +913,7 @@ impl Interpreter {
                 let refinee = if base == "UInt" {
                     Some("Int".to_string())
                 } else {
-                    self.types
-                        .registry()
+                    self.types.registry()
                         .subsets
                         .get(base)
                         .map(|def| def.base.clone())
@@ -950,10 +942,13 @@ impl Interpreter {
                 // mismatch on a matching base was reported above), and rakudo
                 // names that type without its smiley: `Str:D $k` given `123`
                 // reads `expected Str but got Int (123)`.
-                let expected_shown =
-                    crate::runtime::types::strip_type_smiley(&resolved_constraint).0;
+                let expected_shown = crate::runtime::types::strip_type_smiley(&resolved_constraint).0;
                 return Err(self
-                    .typecheck_binding_parameter_failure(&param_display, expected_shown, &value)
+                    .typecheck_binding_parameter_failure(
+                        &param_display,
+                        expected_shown,
+                        &value,
+                    )
                     .with_parameter_object(pd, Some(&*self)));
             } else {
                 value = self
@@ -1230,11 +1225,7 @@ impl Interpreter {
         // into the `List`/`Hash` over the same storage (ADR-12666).
         let hllized: Vec<Value>;
         let args = if args.iter().any(Value::needs_hllize_for_binding) {
-            hllized = args
-                .iter()
-                .cloned()
-                .map(Value::hllize_for_binding)
-                .collect();
+            hllized = args.iter().cloned().map(Value::hllize_for_binding).collect();
             hllized.as_slice()
         } else {
             args
@@ -1311,14 +1302,11 @@ impl Interpreter {
         // A method of a class in a routine has the routine's `@_` in its
         // capture, a shared cell installed in the frame before this.
         let skip_at_underscore = !owns_args_array
-            || self
-                .env
-                .get_sym_in_frame(args_key)
-                .is_some_and(|v| match v.view() {
-                    ValueView::Array(elems, _) => plain_args.is_empty() && elems.is_empty(),
-                    ValueView::ContainerRef(_) => !params.iter().any(|p| p == "@_"),
-                    _ => false,
-                });
+            || self.env.get_sym_in_frame(args_key).is_some_and(|v| match v.view() {
+                ValueView::Array(elems, _) => plain_args.is_empty() && elems.is_empty(),
+                ValueView::ContainerRef(_) => !params.iter().any(|p| p == "@_"),
+                _ => false,
+            });
         if !skip_at_underscore {
             self.env
                 .insert_sym(args_key, Value::array(plain_args.clone()));
@@ -1327,7 +1315,12 @@ impl Interpreter {
         // and the function expects multiple positional params, flatten the Seq/List
         // into individual positional args.
         let filtered_args: Vec<Value> = {
-            let positional_count = filtered_args.iter().filter(|a| !is_pair_arg(a)).count();
+            let positional_count = filtered_args
+                .iter()
+                .filter(|a| {
+                    !is_pair_arg(a)
+                })
+                .count();
             let required_positional_count = param_defs
                 .iter()
                 .filter(|pd| {
@@ -1344,10 +1337,14 @@ impl Interpreter {
                 .count();
             if positional_count == 1 && required_positional_count >= 2 {
                 // Check if the single positional arg is a Seq or non-itemized Array/List
-                let single_pos = filtered_args.iter().find(|a| !is_pair_arg(a));
+                let single_pos = filtered_args.iter().find(|a| {
+                    !is_pair_arg(a)
+                });
                 let named_args: Vec<Value> = filtered_args
                     .iter()
-                    .filter(|a| is_pair_arg(a))
+                    .filter(|a| {
+                        is_pair_arg(a)
+                    })
                     .cloned()
                     .collect();
                 if let Some(single) = single_pos {
@@ -1430,9 +1427,11 @@ impl Interpreter {
         // any other routine's probe found the caller's `self` (ADR-12529
         // phase 3). Both are fixed per-call method-entry keys with
         // pre-interned symbols (#7736).
-        let invocant_captures = param_defs
-            .iter()
-            .filter_map(|pd| pd.is_invocant.then(|| pd.captured_type_name()).flatten());
+        let invocant_captures = param_defs.iter().filter_map(|pd| {
+            pd.is_invocant
+                .then(|| pd.captured_type_name())
+                .flatten()
+        });
         let mut invocant_captures = invocant_captures.peekable();
         if invocant_captures.peek().is_some()
             && let Some(invocant_value) = self
@@ -1472,17 +1471,12 @@ impl Interpreter {
                 .iter()
                 // Tag probes first here and below: `view()` would
                 // materialize a lazy Match argument (a subst block's `$/`).
-                .filter(|a| {
-                    !a.is_any_pair_value()
-                        || match a.view() {
-                            ValueView::Pair(..) => false,
-                            ValueView::ValuePair(key, _)
-                                if matches!(key.view(), ValueView::Str(..)) =>
-                            {
-                                promote_valuepair_positional
-                            }
-                            _ => true,
-                        }
+                .filter(|a| !a.is_any_pair_value() || match a.view() {
+                    ValueView::Pair(..) => false,
+                    ValueView::ValuePair(key, _) if matches!(key.view(), ValueView::Str(..)) => {
+                        promote_valuepair_positional
+                    }
+                    _ => true,
                 })
                 .cloned()
                 .collect();
@@ -1799,45 +1793,45 @@ impl Interpreter {
         // a = their nested alias keys.
         let explicit_named_keys = std::cell::LazyCell::new(|| -> rustc_hash::FxHashSet<String> {
             param_defs
-                .iter()
-                .filter(|pd| (pd.named || pd.name.starts_with(':')) && !pd.slurpy)
-                .flat_map(|pd| {
-                    let name = if pd.name.starts_with(':') {
-                        &pd.name[1..]
-                    } else if let Some(rest) = pd
+            .iter()
+            .filter(|pd| (pd.named || pd.name.starts_with(':')) && !pd.slurpy)
+            .flat_map(|pd| {
+                let name = if pd.name.starts_with(':') {
+                    &pd.name[1..]
+                } else if let Some(rest) = pd
+                    .name
+                    .strip_prefix("@:")
+                    .or_else(|| pd.name.strip_prefix("%:"))
+                    .or_else(|| pd.name.strip_prefix("&:"))
+                {
+                    rest
+                } else if pd.named {
+                    let after_sigil = pd
                         .name
-                        .strip_prefix("@:")
-                        .or_else(|| pd.name.strip_prefix("%:"))
-                        .or_else(|| pd.name.strip_prefix("&:"))
-                    {
-                        rest
-                    } else if pd.named {
-                        let after_sigil = pd
-                            .name
-                            .strip_prefix('@')
-                            .or_else(|| pd.name.strip_prefix('%'))
-                            .or_else(|| pd.name.strip_prefix('&'))
-                            .unwrap_or(&pd.name);
-                        after_sigil
-                            .strip_prefix('!')
-                            .or_else(|| after_sigil.strip_prefix('.'))
-                            .or_else(|| after_sigil.strip_prefix('*'))
-                            .unwrap_or(after_sigil)
-                    } else {
-                        &pd.name
-                    };
-                    // A nested alias chain (`:variety(:style(...))`) makes every
-                    // level's name a valid caller key, so exclude them all from the
-                    // slurpy `*%rest` capture too.
-                    let mut keys = vec![name.to_string()];
-                    if pd.named_alias
-                        && let Some(sub_params) = &pd.sub_signature
-                    {
-                        keys.extend(collect_nested_named_alias_keys(sub_params));
-                    }
-                    keys
-                })
-                .collect()
+                        .strip_prefix('@')
+                        .or_else(|| pd.name.strip_prefix('%'))
+                        .or_else(|| pd.name.strip_prefix('&'))
+                        .unwrap_or(&pd.name);
+                    after_sigil
+                        .strip_prefix('!')
+                        .or_else(|| after_sigil.strip_prefix('.'))
+                        .or_else(|| after_sigil.strip_prefix('*'))
+                        .unwrap_or(after_sigil)
+                } else {
+                    &pd.name
+                };
+                // A nested alias chain (`:variety(:style(...))`) makes every
+                // level's name a valid caller key, so exclude them all from the
+                // slurpy `*%rest` capture too.
+                let mut keys = vec![name.to_string()];
+                if pd.named_alias
+                    && let Some(sub_params) = &pd.sub_signature
+                {
+                    keys.extend(collect_nested_named_alias_keys(sub_params));
+                }
+                keys
+            })
+            .collect()
         });
         let mut positional_idx = 0usize;
         for (param_idx, pd) in param_defs.iter().enumerate() {
@@ -1869,7 +1863,9 @@ impl Interpreter {
                 // Otherwise, collect remaining args like *@ (flattening slurpy).
                 let remaining_positional: Vec<_> = args[positional_idx..]
                     .iter()
-                    .filter(|a| !is_pair_arg(a))
+                    .filter(|a| {
+                        !is_pair_arg(a)
+                    })
                     .cloned()
                     .collect();
                 // Type preservation under the single-argument rule for a single
@@ -1928,17 +1924,9 @@ impl Interpreter {
                     if !pd.name.is_empty() {
                         if pd.sigilless {
                             self.lexicals.sigilless_alias_seen = true;
-                            self.env.insert_sym_noting(
-                                crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
-                                    pd_name_sym(),
-                                ),
-                                Value::TRUE,
-                            );
-                            self.env.remove_sym(
-                                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                    pd_name_sym(),
-                                ),
-                            );
+                            self.env
+                                .insert_sym_noting(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()), Value::TRUE);
+                            self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                             self.bind_param_value_sym(
                                 binding_name,
                                 pd_name_sym(),
@@ -1964,9 +1952,8 @@ impl Interpreter {
                 // `*@a is raw` does: each element that names a plain caller
                 // variable (or already is a cell, `$ = 1`) binds as that
                 // variable's shared cell, written back at return.
-                let raw_alias = !pd.sigilless
-                    && !pd.name.is_empty()
-                    && pd.traits.iter().any(|t| t == "raw" || t == "rw");
+                let raw_alias =
+                    !pd.sigilless && !pd.name.is_empty() && pd.traits.iter().any(|t| t == "raw" || t == "rw");
                 let raw_alias_key = if pd.name.starts_with('@') {
                     pd.name.clone()
                 } else {
@@ -2163,17 +2150,9 @@ impl Interpreter {
                     // read-only List under the bare name, with no `@` sigil.
                     if !pd.name.is_empty() {
                         self.lexicals.sigilless_alias_seen = true;
-                        self.env.insert_sym_noting(
-                            crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
-                                pd_name_sym(),
-                            ),
-                            Value::TRUE,
-                        );
-                        self.env.remove_sym(
-                            crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                pd_name_sym(),
-                            ),
-                        );
+                        self.env
+                            .insert_sym_noting(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()), Value::TRUE);
+                        self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                         self.bind_param_value_sym(
                             binding_name,
                             pd_name_sym(),
@@ -2263,8 +2242,7 @@ impl Interpreter {
                         && !handoff_cells.is_empty()
                         && args.len() == call_args.len()
                     {
-                        self.dispatch
-                            .hand_capture_containers(token, call_args, handoff_cells);
+                        self.dispatch.hand_capture_containers(token, call_args, handoff_cells);
                     }
                     // Also collect Pair args that were skipped before positional_idx
                     // (e.g., named args that appeared between positional args)
@@ -2306,9 +2284,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &capture_value);
-                                let r = self
-                                    .eval_param_where_value(pd, false)
-                                    .and_then(|v| self.eval_truthy_result(&v));
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -2363,9 +2339,9 @@ impl Interpreter {
                             // term: a variable that holds no container.
                             let kept = if pd.elems_exposed
                                 && !kept.is_container_ref()
-                                && arg_source
-                                    .is_some_and(|source| self.named_source_is_readonly(source))
-                            {
+                                && arg_source.is_some_and(|source| {
+                                    self.named_source_is_readonly(source)
+                                }) {
                                 Value::bound_element(kept)
                             } else {
                                 kept
@@ -2586,8 +2562,8 @@ impl Interpreter {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
                         self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
                         self.pulling_for_binding(|vm| {
-                            vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
-                        })?;
+ vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
+ })?;
                     }
                     while positional_idx < args.len() {
                         let raw_arg = args[positional_idx].clone();
@@ -2636,15 +2612,16 @@ impl Interpreter {
                             } else if source_index.is_none()
                                 && !source_value.is_container_ref()
                                 && !matches!(source_value.view(), ValueView::Proxy { .. })
-                                && let Some(cell) = self.caller_slot_rw_cell(
-                                    &source_name,
-                                    &raw_arg,
-                                    Self::arg_source_slot(
+                                && let Some(cell) =
+                                    self.caller_slot_rw_cell(
+                                        &source_name,
                                         &raw_arg,
-                                        Some(&source_name),
-                                        &arg_source_slots,
-                                    ),
-                                )
+                                        Self::arg_source_slot(
+                                            &raw_arg,
+                                            Some(&source_name),
+                                            &arg_source_slots,
+                                        ),
+                                    )
                             {
                                 // A caller local the call-frame record names:
                                 // the element is the caller's own slot, promoted
@@ -2660,17 +2637,15 @@ impl Interpreter {
                                 ));
                                 // A `Proxy` mediates its own FETCH/STORE; a cell
                                 // around it would take a plain write instead.
-                                items.push(
-                                    if source_value.is_container_ref()
-                                        || matches!(source_value.view(), ValueView::Proxy { .. })
-                                    {
-                                        source_value
-                                    } else {
-                                        Value::container_ref(crate::gc::Gc::new(
-                                            crate::value::ContainerCell::new(source_value),
-                                        ))
-                                    },
-                                );
+                                items.push(if source_value.is_container_ref()
+                                    || matches!(source_value.view(), ValueView::Proxy { .. })
+                                {
+                                    source_value
+                                } else {
+                                    Value::container_ref(crate::gc::Gc::new(
+                                        crate::value::ContainerCell::new(source_value),
+                                    ))
+                                });
                             }
                             positional_idx += 1;
                             continue;
@@ -2690,9 +2665,9 @@ impl Interpreter {
                         // of a deferred Seq still has to run before the
                         // element is read.
                         if !is_alias_slurpy
-                            && varref.as_ref().is_some_and(|(name, _, _)| {
-                                super::slurpy_lazy::names_a_scalar(name)
-                            })
+                            && varref
+                                .as_ref()
+                                .is_some_and(|(name, _, _)| super::slurpy_lazy::names_a_scalar(name))
                             && matches!(
                                 arg.view(),
                                 ValueView::Seq(..)
@@ -2734,10 +2709,11 @@ impl Interpreter {
                             continue;
                         }
                         if super::slurpy_lazy::collect_lazy_slurpy_arg(
-                            &arg,
-                            &mut items,
-                            &mut lazy_slots,
-                        ) {
+                                &arg,
+                                &mut items,
+                                &mut lazy_slots,
+                            )
+                        {
                             positional_idx += 1;
                             continue;
                         }
@@ -2829,9 +2805,7 @@ impl Interpreter {
                         let ok = match where_expr.as_ref() {
                             Expr::AnonSub { body, .. } => {
                                 let ph_keys = self.bind_where_placeholders(body, &slurpy_value);
-                                let r = self
-                                    .eval_param_where_value(pd, false)
-                                    .and_then(|v| self.eval_truthy_result(&v));
+                                let r = self.eval_param_where_value(pd, false).and_then(|v| self.eval_truthy_result(&v));
                                 for k in ph_keys {
                                     self.lexicals.unmark_readonly(&k);
                                     self.env.remove(&k);
@@ -3183,9 +3157,7 @@ impl Interpreter {
                                     &bound_value,
                                 ));
                             }
-                            if let Some(src) =
-                                source_name.filter(|_| !bound_value.is_container_ref())
-                            {
+                            if let Some(src) = source_name.filter(|_| !bound_value.is_container_ref()) {
                                 rw_bindings.push((storage_name.to_string(), src.clone()));
                                 let descriptor = src.clone();
                                 let existing = self
@@ -3287,10 +3259,8 @@ impl Interpreter {
                             // Named `$` params are item bindings too (raku:
                             // `f(v => [1,2])` binds `$v` as `$[1, 2]`); rw
                             // cells pass through untouched.
-                            let bound_value =
-                                self.itemize_plain_scalar_param(pd, bound_value.clone());
-                            let assigned =
-                                self.attributive_param_value(binding_name, bound_value)?;
+                            let bound_value = self.itemize_plain_scalar_param(pd, bound_value.clone());
+                            let assigned = self.attributive_param_value(binding_name, bound_value)?;
                             self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
@@ -3334,13 +3304,13 @@ impl Interpreter {
                                 // of its names the caller used: `Int :l(:$level)`
                                 // rejects `level => "foo"` as it does `l => "foo"`.
                                 let inner_val = self.check_and_coerce_param_type(
-                                    &named_alias_type_check_param(pd),
-                                    inner_val,
-                                    None,
-                                    None,
-                                    skip_constraint_recheck,
-                                    false,
-                                )?;
+                                        &named_alias_type_check_param(pd),
+                                        inner_val,
+                                        None,
+                                        None,
+                                        skip_constraint_recheck,
+                                        false,
+                                    )?;
                                 // Rename param: bind only the leaf variable, not
                                 // the param's own name (see the primary-match
                                 // branch above).
@@ -3397,8 +3367,7 @@ impl Interpreter {
                     if let Some(captured_name) = pd.captured_type_name() {
                         self.bind_type_capture(captured_name, &value);
                         if !pd.name.is_empty() && !is_rename {
-                            let assigned =
-                                self.attributive_param_value(binding_name, value.clone())?;
+                            let assigned = self.attributive_param_value(binding_name, value.clone())?;
                             self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                             self.bind_param_type_constraint_sym(
                                 binding_name,
@@ -3428,9 +3397,7 @@ impl Interpreter {
                 } else if !found && pd.required {
                     // Rakudo checks the positional arity before it looks for a
                     // required named parameter, so a surplus positional wins.
-                    if let Some(err) =
-                        surplus_positional_error(param_defs, &plain_args, bind_self_lexical)
-                    {
+                    if let Some(err) = surplus_positional_error(param_defs, &plain_args, bind_self_lexical) {
                         return Err(err);
                     }
                     // A missing required named parameter is a runtime X::AdHoc in
@@ -3459,8 +3426,7 @@ impl Interpreter {
                     // A named alias binds only its leaf variable (below); skip
                     // binding the parameter's own name in that form.
                     if !pd.named_alias {
-                        let assigned =
-                            self.attributive_omitted_value(binding_name, value.clone())?;
+                        let assigned = self.attributive_omitted_value(binding_name, value.clone())?;
                         self.bind_pd_value_sym(pd, binding_name, pd_name_sym(), assigned);
                         self.bind_param_type_constraint_sym(
                             binding_name,
@@ -3664,10 +3630,7 @@ impl Interpreter {
                             && !args[positional_idx].is_proxy_value()
                             && arg_source_name.is_none())
                             || arg_is_source_type_object
-                            || pd
-                                .type_constraint
-                                .as_deref()
-                                .is_some_and(is_coercion_constraint));
+                            || pd.type_constraint.as_deref().is_some_and(is_coercion_constraint));
                     // An explicit `is raw` parameter also cannot write through
                     // a sigilless readonly source.  Such a source denotes a
                     // value rather than a caller container; allowing the raw
@@ -3823,8 +3786,7 @@ impl Interpreter {
                                 && !raw_readonly_source
                                 && caller_topic_cell.is_none()
                             {
-                                rw_bindings
-                                    .push((storage_name.to_string(), writeback_source.clone()));
+                                rw_bindings.push((storage_name.to_string(), writeback_source.clone()));
                             }
                             // ...and to the IMMEDIATE source as well, when the
                             // two differ. A method call does not chain envs: its
@@ -3864,8 +3826,7 @@ impl Interpreter {
                             // topic parameter is not an alias.
                             let raw_topic_param =
                                 pd.name == "_" && !pd.traits.iter().any(|t| t == "rw");
-                            let param_is_plain_scalar = (pd.name != "_"
-                                || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+                            let param_is_plain_scalar = (pd.name != "_" || pd.traits.iter().any(|t| t == "rw" || t == "raw"))
                                 && pd
                                     .name
                                     .as_bytes()
@@ -3914,9 +3875,10 @@ impl Interpreter {
                             let bare_topic_value = pd.sigilless
                                 && source_name == "_"
                                 && caller_topic_cell.is_none()
-                                && !self.env.get("_").is_some_and(|v| {
-                                    matches!(v.view(), ValueView::ContainerRef(_))
-                                });
+                                && !self
+                                    .env
+                                    .get("_")
+                                    .is_some_and(|v| matches!(v.view(), ValueView::ContainerRef(_)));
                             // The cell and the sigilless alias are keyed by the
                             // caller's name in this frame's env; another parameter
                             // of this very signature spelled the same (`f(Str $a,
@@ -3966,7 +3928,8 @@ impl Interpreter {
                                             slot,
                                             &args[positional_idx],
                                         )
-                                    } {
+                                    }
+                                {
                                     Some(slot)
                                 } else {
                                     None
@@ -3980,14 +3943,9 @@ impl Interpreter {
                                     rw_caller_slot = Some(slot);
                                     rw_bindings.retain(|(param, _)| param != storage_name.as_ref());
                                     let owner_depth = self.call_frames.len().saturating_sub(1);
-                                    let root =
-                                        self.resolve_sigilless_alias_source_name(&source_name);
-                                    self.coherence
-                                        .pending_rw_writeback_slots
-                                        .remove(&source_name, owner_depth);
-                                    self.coherence
-                                        .pending_rw_writeback_slots
-                                        .remove(&root, owner_depth);
+                                    let root = self.resolve_sigilless_alias_source_name(&source_name);
+                                    self.coherence.pending_rw_writeback_slots.remove(&source_name, owner_depth);
+                                    self.coherence.pending_rw_writeback_slots.remove(&root, owner_depth);
                                 } else if !source_names_other_param && !raw_topic_param {
                                     // A raw `$_` binds only a promoted caller
                                     // slot; otherwise it keeps the by-name
@@ -4005,10 +3963,7 @@ impl Interpreter {
                             // resolve through the `is rw` parameter to the
                             // caller's variable.
                             if !source_names_other_param {
-                                let alias_key =
-                                    crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                        pd_name_sym(),
-                                    );
+                                let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym());
                                 self.env
                                     .insert_sym_noting(alias_key, Value::str(source_name));
                                 self.lexicals.sigilless_alias_seen = true;
@@ -4061,7 +4016,9 @@ impl Interpreter {
                     // An element container that came with a slip whose other
                     // items an `is rw` parameter takes (`f(|@a)`): a parameter
                     // that binds values gets the value (#23190).
-                    if raw_arg.is_container_ref() && pd.binds_scalar_value() {
+                    if raw_arg.is_container_ref()
+                        && pd.binds_scalar_value()
+                    {
                         raw_arg = raw_arg.into_deref();
                     }
                     let source_name = arg_source_name;
@@ -4175,8 +4132,7 @@ impl Interpreter {
                             if source_name.starts_with('@') || source_name.starts_with('%') {
                                 let val = unwrap_varref_value(raw_arg.clone());
                                 return self
-                                    .types
-                                    .container_type_metadata(&val)
+                                    .types.container_type_metadata(&val)
                                     .filter(|info| !info.value_type.is_empty())
                                     .map(|info| match info.key_type {
                                         Some(kt) => format!("{}{{{}}}", info.value_type, kt),
@@ -4291,16 +4247,10 @@ impl Interpreter {
                         // interning removes were a fixed cost on every `is copy`
                         // parameter of every call.
                         if self.lexicals.sigilless_alias_seen {
-                            self.env.remove_sym(
-                                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                    pd_name_sym(),
-                                ),
-                            );
-                            self.env.remove_sym(
-                                crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
-                                    pd_name_sym(),
-                                ),
-                            );
+                            self.env
+                                .remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
+                            self.env
+                                .remove_sym(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()));
                         }
                         // An itemized holder (`$(1,2)` read from a `$`-variable
                         // or an Array element) copies its Positional, not the
@@ -4340,9 +4290,7 @@ impl Interpreter {
                             && !body.is_lazy()
                         {
                             let body = std::sync::Arc::clone(&body);
-                            value = Value::real_array(
-                                self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?,
-                            );
+                            value = Value::real_array(self.pulling_for_binding(|vm| vm.reify_seq_body(&body))?);
                         }
                     }
                     // A sigiled parameter (`$obj`) is a fresh binding of the
@@ -4354,11 +4302,8 @@ impl Interpreter {
                     // `coerce-to($obj is rw, ...)`). `is copy` cleared it
                     // above already.
                     if !pd.sigilless && self.lexicals.sigilless_alias_seen {
-                        self.env.remove_sym(
-                            crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
-                                pd_name_sym(),
-                            ),
-                        );
+                        self.env
+                            .remove_sym(crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym()));
                     }
                     if pd.sigilless {
                         // Every arm below writes at least one of the two
@@ -4366,14 +4311,8 @@ impl Interpreter {
                         // `is copy` binding skip removing them when none can
                         // exist (see there).
                         self.lexicals.sigilless_alias_seen = true;
-                        let alias_key =
-                            crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                pd_name_sym(),
-                            );
-                        let readonly_key =
-                            crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
-                                pd_name_sym(),
-                            );
+                        let alias_key = crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym());
+                        let readonly_key = crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(pd_name_sym());
                         if implicit_raw_veto || raw_readonly_source {
                             // A type object or sigilless-readonly source is a
                             // value, not a writable source for a raw parameter.
@@ -4474,8 +4413,10 @@ impl Interpreter {
                             // parameter binds, with no writeback at all.
                             let topic_writeback = (source_name == "_"
                                 && caller_topic_cell.is_some())
-                                || rw_bindings.iter().any(|(param, _)| *param == storage_name)
-                                    && (source_name == "_"
+                                || rw_bindings
+                                .iter()
+                                .any(|(param, _)| *param == storage_name)
+                                && (source_name == "_"
                                     // An `@`/`%` source is a named variable even when the
                                     // caller's local slot is not in the env yet (the first
                                     // call passing it on); it keeps its alias below so
@@ -4633,7 +4574,10 @@ impl Interpreter {
                             }
                         }
                     });
-                    if !pd.name.is_empty() && !pd.is_type_only() && !pd.is_bare_type_capture() {
+                    if !pd.name.is_empty()
+                        && !pd.is_type_only()
+                        && !pd.is_bare_type_capture()
+                    {
                         if pd.name.starts_with('%')
                             && let ValueView::Array(items, ..) = value.view()
                         {
@@ -4723,11 +4667,7 @@ impl Interpreter {
                             // a later `:=` from it binds that container. An
                             // alias to the caller's name would send it to a
                             // by-name lookup that this frame cannot answer.
-                            self.env.remove_sym(
-                                crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(
-                                    pd_name_sym(),
-                                ),
-                            );
+                            self.env.remove_sym(crate::runtime::runtime_var_meta::sigilless_alias_key_for_sym(pd_name_sym()));
                             // A sigilless parameter bound here is writable:
                             // the arms above may have marked it read-only for
                             // want of an env entry under the caller's name,
@@ -4780,11 +4720,13 @@ impl Interpreter {
                                 // The call-site descriptor names that slot;
                                 // use it before a same-named outer env binding.
                                 let existing = caller_topic_cell.clone().or_else(|| {
-                                    self.env
-                                        .get_sym_in_caller_frame(cell_key_sym)
-                                        .filter(|v| matches!(v.view(), ValueView::ContainerRef(_)))
-                                        .cloned()
-                                });
+                                        self.env
+                                            .get_sym_in_caller_frame(cell_key_sym)
+                                            .filter(|v| {
+                                                matches!(v.view(), ValueView::ContainerRef(_))
+                                            })
+                                            .cloned()
+                                    });
                                 // A free variable of the calling code (the
                                 // compiler proved it is not one of its locals)
                                 // lives only in that captured cell: the
@@ -4813,15 +4755,13 @@ impl Interpreter {
                                     // name -- a later `=:=` on the parameter would
                                     // compare a container Rakudo does not have
                                     // (Monad's `absent(hit)`, racing with threads).
-                                    None if cell_key
-                                        .starts_with(crate::runtime::term_names::TERM_PREFIX)
+                                    None if cell_key.starts_with(crate::runtime::term_names::TERM_PREFIX)
                                         && !value.is_container_ref() =>
                                     {
                                         value
                                     }
                                     None => {
-                                        let fresh =
-                                            !matches!(value.view(), ValueView::ContainerRef(_));
+                                        let fresh = !matches!(value.view(), ValueView::ContainerRef(_));
                                         let cell = if fresh {
                                             Value::container_ref(crate::gc::Gc::new(
                                                 crate::value::ContainerCell::new(value),
@@ -4991,7 +4931,12 @@ impl Interpreter {
                                 && !p.name.starts_with(':')
                         })
                         .count();
-                    let positional_arg_count = args.iter().filter(|a| !is_pair_arg(a)).count();
+                    let positional_arg_count = args
+                        .iter()
+                        .filter(|a| {
+                            !is_pair_arg(a)
+                        })
+                        .count();
                     // A method's count includes its invocant (#14565).
                     let invocant = usize::from(bind_self_lexical);
                     let required = param_defs
@@ -5011,13 +4956,11 @@ impl Interpreter {
                         p.onearg || (p.slurpy && (!p.name.starts_with('%') || p.sigilless))
                     }))
                     .then_some(total_positional + invocant);
-                    return Err(RuntimeError::new(
-                        super::arity_message::too_few_positionals(
-                            required + invocant,
-                            max,
-                            positional_arg_count + invocant,
-                        ),
-                    ));
+                    return Err(RuntimeError::new(super::arity_message::too_few_positionals(
+                        required + invocant,
+                        max,
+                        positional_arg_count + invocant,
+                    )));
                 } else if pd.optional_marker || !pd.name.is_empty() {
                     // Optional parameters use typed empties/type objects when omitted.
                     let value = self.omitted_optional_param_value(pd);
@@ -5137,16 +5080,12 @@ impl Interpreter {
                 if raw_nonlvalue_params.contains(&pd.name)
                     || raw_aggregate_params.contains(&pd.name)
                 {
-                    self.lexicals
-                        .mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
+                    self.lexicals.mark_readonly_sym_with(pd_name_sym, ReadonlyKind::Immutable);
                 } else if !has_mutable_trait {
                     self.lexicals.mark_readonly_sym_with(
                         pd_name_sym,
                         crate::vm::vm_scalar_param_bind::readonly_kind_for_bind(
-                            self.resolve_param_bind(
-                                crate::vm::vm_scalar_param_bind::scalar_param_bind(pd),
-                                pd,
-                            ),
+                            self.resolve_param_bind(crate::vm::vm_scalar_param_bind::scalar_param_bind(pd), pd),
                         ),
                     );
                 } else {
@@ -5250,7 +5189,8 @@ fn parameter_binding_error(
     let mut err = RuntimeError::new(message);
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
-    let exception = Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
+    let exception =
+        Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
     err.exception = Some(Box::new(exception));
     err.with_parameter_object(pd, interp.map(|i| i as _))
 }
@@ -5267,9 +5207,11 @@ fn parameter_where_binding_error(
     omitted: bool,
     interp: Option<&Interpreter>,
 ) -> RuntimeError {
-    let err =
-        crate::runtime::utils::typecheck_binding_parameter_where(&param_display_name(pd), value)
-            .with_parameter_object(pd, interp.map(|i| i as _));
+    let err = crate::runtime::utils::typecheck_binding_parameter_where(
+        &param_display_name(pd),
+        value,
+    )
+    .with_parameter_object(pd, interp.map(|i| i as _));
     if omitted {
         err.with_omitted_optional_note()
     } else {
@@ -5285,10 +5227,7 @@ fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
             pd.target = crate::ast::ParamTarget::Anonymous('$');
         }
     }
-    format!(
-        ":{}",
-        crate::runtime::Interpreter::build_signature_string(&defs)
-    )
+    format!(":{}", crate::runtime::Interpreter::build_signature_string(&defs))
 }
 
 fn normalize_coercion_binding_error(
@@ -5334,7 +5273,10 @@ fn surplus_positional_error(
         .iter()
         .filter(|pd| !pd.named && !pd.slurpy && !pd.onearg)
         .count();
-    let positional_arg_count = plain_args.iter().filter(|a| !is_pair_arg(a)).count();
+    let positional_arg_count = plain_args
+        .iter()
+        .filter(|a| !is_pair_arg(a))
+        .count();
     (positional_arg_count > positional_param_count).then(|| {
         // A method's count includes its invocant (#14565).
         let invocant = usize::from(is_method);
@@ -5342,7 +5284,11 @@ fn surplus_positional_error(
         let required = param_defs
             .iter()
             .filter(|pd| {
-                !pd.named && !pd.slurpy && !pd.onearg && pd.default.is_none() && !pd.optional_marker
+                !pd.named
+                    && !pd.slurpy
+                    && !pd.onearg
+                    && pd.default.is_none()
+                    && !pd.optional_marker
             })
             .count();
         RuntimeError::new(super::arity_message::too_many_positionals(
