@@ -7,8 +7,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.8%** (1366/1369) |
-| file parity | 99.9% (5374/5380) |
+| **dist parity** (published headline) | **100.0%** (1369/1369) |
+| file parity | 100.0% (5380/5380) |
 | assertion parity | 100.0% |
 | accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
@@ -16,10 +16,8 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `green` | 1366 |
+| `green` | 1369 |
 | `no_baseline` | 338 |
-| `partial` | 2 |
-| `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -31,9 +29,7 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `GD` 0.0.5: green → partial (3 files lost parity: `t/010-load.rakutest`, `t/020-synopsis.rakutest`, `t/030-polygon.rakutest`)
-- `PDF` 0.6.17: green → partial (2 files lost parity: `t/cos-type-xref.t`, `t/io-util.t`)
-- `RSV` 0.0.1: green → red (1 file lost parity: `t/simple-cases.rakutest`)
+_None._
 
 ## Distributions
 
@@ -596,7 +592,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Games::BubbleBreaker` | 0.0.1 | no_baseline | — |
 | `Games::TauStation::DateTime` | 1.001006 | green | 8/8 |
 | `Gauge` | 1.0.3 | blocked_load | — |
-| `GD` | 0.0.5 | partial | 1/4 |
+| `GD` | 0.0.5 | green | 4/4 |
 | `GD::Raw` | 0.8 | green | 1/1 |
 | `GDBM` | 0.1.4 | green | 2/2 |
 | `Geo::Basic` | 0.0.5 | green | 5/5 |
@@ -1220,7 +1216,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.17 | partial | 29/31 |
+| `PDF` | 0.6.17 | green | 31/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.0 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
@@ -1382,7 +1378,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `RPi::Device::PiGlow` | 0.0.5 | green | 2/2 |
 | `RPi::Device::SMBus` | 0.0.7 | green | 2/2 |
 | `RPi::Device::ST7036` | 1.0.0 | green | 1/1 |
-| `RSV` | 0.0.1 | red | 0/1 |
+| `RSV` | 0.0.1 | green | 1/1 |
 | `Russian` | 0.0.1 | green | 5/5 |
 | `Ryml` | 0.0.1 | green | 1/1 |
 | `SaaS::TCO::Benchmark` | 1.0.0 | no_baseline | — |

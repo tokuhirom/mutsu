@@ -9,23 +9,22 @@
   "dist": "RSV",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type check failed in initializing element #0 to Blob[uint8]; expected uint8 but got Buf (Buf.new(255,254,255,...)",
         "nok": 0,
-        "ok": 10,
-        "plan": null,
-        "secs": 0.14,
+        "ok": 16,
+        "plan": 16,
+        "secs": 0.07,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/simple-cases.rakutest",
       "raku": {
         "nok": 0,
         "ok": 16,
         "plan": 16,
-        "secs": 0.7,
+        "secs": 0.45,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -40,7 +39,7 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "b1bab1c0",
+    "mutsu_commit": "3b195baf",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -51,13 +50,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/R/SV/RSV/45aceb147531f459de9fc976e87ca1361db99e47.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 16,
     "baseline_files": 1,
-    "mutsu_assertions": 10,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 16,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.0.1"
 }
