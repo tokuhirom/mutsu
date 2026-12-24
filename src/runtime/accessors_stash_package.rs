@@ -86,19 +86,7 @@ impl Interpreter {
         // (`&print`, `&say`, ...); the routine values resolve through the
         // same lazy `CORE::name` lookup `CORE::.<&not>` uses.
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
-            let mut symbols: ValueMap = ValueMap::default();
-            for name in crate::runtime::setting_routine_names::core_routine_names() {
-                if self.user_declares_routine(name) {
-                    continue;
-                }
-                let value = self.resolve_code_var(
-                    crate::qualified::qualified_text(package_name.as_str(), *name).as_str(),
-                );
-                if !value.is_nil() {
-                    symbols.insert(format!("&{name}"), value);
-                }
-            }
-            return Self::make_stash_instance(package, symbols);
+            return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
         // PROCESS:: pseudo-package: exposes process-level dynamic variables
@@ -125,13 +113,6 @@ impl Interpreter {
             symbols.insert("False".to_string(), Value::FALSE);
             symbols.insert("True".to_string(), Value::TRUE);
             return Self::make_stash_instance(package, symbols);
-        }
-
-        // `CORE::` is the setting's stash: it lists the built-in routines as
-        // `&name` (rakudo has ~420). A keyed read (`CORE::<&infix:<eq>>`) never
-        // gets here -- `package_stash_keyed_value` answers it alone.
-        if package_name == "CORE" {
-            return Self::make_stash_instance(package, self.core_stash_symbols());
         }
 
         if let Some((module, tag)) = crate::runtime::accessors_stash::package_export_tag_parts(package) {

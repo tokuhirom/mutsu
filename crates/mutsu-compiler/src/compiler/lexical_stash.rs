@@ -478,7 +478,7 @@ impl Compiler {
     /// of its own `use`s (a body with a `use` runs inside an `ImportScope`).
     fn lexical_stash_routines(&self, target_index: usize) -> crate::opcode::LexicalStashRoutines {
         use crate::opcode::LexicalStashRoutines;
-        let unit_root = self.unit_root_index();
+        let unit_root = self.enclosing_scopes.len() + self.unit_root_scope;
         if target_index < unit_root || (target_index == unit_root && !self.in_lexical_scope) {
             return LexicalStashRoutines::All;
         }

@@ -432,7 +432,6 @@ impl Interpreter {
             OpCode::ApplyVarTrait { .. }
             | OpCode::AssignExprLocal(..)
             | OpCode::AssignReadOnly
-            | OpCode::BindCallerVar { .. }
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
@@ -444,7 +443,6 @@ impl Interpreter {
             | OpCode::GetCallerOuterVar { .. }
             | OpCode::GetCallerVar { .. }
             | OpCode::GetCallersVar { .. }
-            | OpCode::GetDynamicVar(..)
             | OpCode::GetLocalDeferred(..)
             | OpCode::GetLocalMetaAssign { .. }
             | OpCode::GetLocalRaw(..)

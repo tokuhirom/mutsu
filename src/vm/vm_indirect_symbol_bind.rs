@@ -43,7 +43,7 @@ impl Interpreter {
                 "This case of binding is not yet implemented",
             ));
         };
-        if target.sigil == "&" {
+        if target.sigil == "&" && target.package != "CORE" {
             // A routine: aliased in the routine registry and published as
             // the package's symbol, as `Foo::<&f> := &g` does.
             self.register_package_code_alias(target.package.clone(), &target.bare, &value);
@@ -92,7 +92,14 @@ impl Interpreter {
         let (base, path) = match leading.split_first() {
             Some((head, rest)) if *head == crate::sym!("OUR") => (self.current_package(), rest),
             Some((head, rest)) if crate::qualified::is_global_name(*head) => (String::new(), rest),
-            // Lexical (`MY`, `OUTER`, `CALLER`, ...), dynamic and setting
+            Some((head, [])) if *head == crate::sym!("CORE") => {
+                return Some(BindTarget {
+                    package: "CORE".to_string(),
+                    sigil,
+                    bare: bare.to_string(),
+                });
+            }
+            // Lexical (`MY`, `OUTER`, `CALLER`, ...) and dynamic
             // pseudo-packages are not package stashes.
             Some((head, _)) if Self::is_pseudo_package_name(head.as_str()) => return None,
             Some(_) => (String::new(), leading),

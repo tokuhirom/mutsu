@@ -96,7 +96,7 @@ impl CompiledCode {
                 } if *s == Some(slot) || self.const_names(*name_idx, sym) => {
                     return false;
                 }
-                OpCode::BindCallerVar { .. } | OpCode::IndirectSymbolBind(_) => return false,
+                OpCode::IndirectSymbolBind(_) => return false,
                 _ => {
                     if self
                         .op_name_write_const_idx(op)

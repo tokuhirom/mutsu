@@ -5847,14 +5847,6 @@ pub enum OpCode {
         callers: bool,
     },
 
-    /// Bind a variable in the caller's scope to a local variable ($CALLER::target := $source).
-    /// This creates an alias so that changes to source are reflected in target.
-    BindCallerVar {
-        target_idx: u32,
-        source_idx: u32,
-        depth: u32,
-    },
-
     /// Get a variable from an outer lexical scope ($OUTER::varname).
     /// `depth` indicates how many OUTER:: prefixes (1 = $OUTER::x, 2 = $OUTER::OUTER::x).
     /// `slot` is the emit-point local slot of the binding visible `depth` lexical
@@ -5915,9 +5907,6 @@ pub enum OpCode {
         rebinds: bool,
         visible: bool,
     },
-
-    /// Get a variable by searching the dynamic call stack ($DYNAMIC::varname).
-    GetDynamicVar(u32),
 
     /// Indirect type lookup: pop string from stack, resolve to Package value.
     IndirectTypeLookup,
@@ -15368,7 +15357,6 @@ impl CompiledCode {
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
                 | OpCode::SetCallerVar { .. }
-                | OpCode::BindCallerVar { .. }
                 | OpCode::GetCallerOuterVar { .. } => {
                     self.uses_callframe = true;
                 }
@@ -15411,7 +15399,6 @@ impl CompiledCode {
                 OpCode::SymbolicDeref { .. }
                 | OpCode::GetCallerVar { .. }
                 | OpCode::SetCallerVar { .. }
-                | OpCode::BindCallerVar { .. }
                 | OpCode::GetCallerOuterVar { .. }
                 | OpCode::RegisterDecl(..)
                 | OpCode::RegisterSubset { .. } => true,

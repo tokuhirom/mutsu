@@ -308,7 +308,12 @@ pub(crate) fn which_of(target: &Value) -> Value {
         }
         // Never-reused id, like the Array/Hash arms below.
         ValueView::Seq(items) => {
-            format!("Seq|{}", crate::value::which_id::shown(items.which_id()))
+            // The List `.cache` answers is an object beside the Seq it caches.
+            let kind = match items.view() {
+                crate::value::SeqView::List | crate::value::SeqView::ItemList => "List",
+                crate::value::SeqView::Seq | crate::value::SeqView::ItemSeq => "Seq",
+            };
+            format!("{kind}|{}", crate::value::which_id::shown(items.which_id()))
         }
         // A lazy Seq is a reference type: its identity is the one list object,
         // stable across reads while it is alive (#12972).

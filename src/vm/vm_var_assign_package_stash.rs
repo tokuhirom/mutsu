@@ -54,7 +54,11 @@ impl Interpreter {
             return self.exec_index_assign_generic_op(code, false);
         };
         let (val, _) = Self::unwrap_bind_index_value(val);
-        self.register_package_code_alias(package.clone(), bare, &val);
+        // The setting holds a routine bound into it under its own key, which
+        // the calls of the name consult; it declares nothing in the program.
+        if package != "CORE" {
+            self.register_package_code_alias(package.clone(), bare, &val);
+        }
         self.publish_package_stash_symbol(package, "&", bare, &val);
         self.stack.push(val);
         Ok(())
