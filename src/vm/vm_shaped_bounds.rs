@@ -107,4 +107,42 @@ impl Interpreter {
         check_shaped_bounds(&shape, &resolved)?;
         Ok(Some(resolved))
     }
+
+    /// Refuse the `++`/`--` of an element that the shaped array in the named
+    /// variable does not have. The index is on top of the stack.
+    // Cost: O(1) for an array without a shape, else as `shaped_subscript`.
+    pub(super) fn refuse_step_outside_shape(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) -> Result<(), RuntimeError> {
+        let root = match slot {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self
+                .env()
+                .get(super::vm_value_helpers::const_str(code, name_idx)),
+        };
+        let Some(array) = root.map(Value::deref_container) else {
+            return Ok(());
+        };
+        if crate::runtime::utils::is_shaped_array(&array)
+            && let Some(index) = self.stack.last().cloned()
+        {
+            self.shaped_subscript(&array, &[index])?;
+        }
+        Ok(())
+    }
+
+    /// What the variable `var_name` of a multi-index store holds: its entry in
+    /// the env, or the slot of a frame that has it there only (a variable a
+    /// closure captured). `Nil` when there is neither.
+    // Cost: O(1) amortized.
+    pub(super) fn subscripted_variable(&self, code: &CompiledCode, var_name: &str) -> Value {
+        self.env()
+            .get(var_name)
+            .cloned()
+            .or_else(|| self.locals_get_by_name(code, var_name))
+            .unwrap_or(Value::NIL)
+    }
 }
