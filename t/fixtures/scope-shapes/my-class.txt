@@ -66,7 +66,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === nested block
 my @later;
 my class V { method m { 'outer' } }
@@ -103,7 +102,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === if
 my @later;
 my class V { method m { 'outer' } }
@@ -140,7 +138,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === else
 my @later;
 my class V { method m { 'outer' } }
@@ -177,7 +174,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === for
 my @later;
 my class V { method m { 'outer' } }
@@ -225,7 +221,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === while
 my @later;
 my class V { method m { 'outer' } }
@@ -273,7 +268,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === given
 my @later;
 my class V { method m { 'outer' } }
@@ -310,7 +304,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === do
 my @later;
 my class V { method m { 'outer' } }
@@ -347,7 +340,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === try
 my @later;
 my class V { method m { 'outer' } }
@@ -384,7 +376,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === pointy block
 my @later;
 my class V { method m { 'outer' } }
@@ -432,7 +423,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === sub
 my @later;
 my class V { method m { 'outer' } }
@@ -674,7 +664,11 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
+closure
+nested closure
+string in closure
 named sub
+after the scope
 === module body, role in the unit
 my @later;
 my class V { method m { 'outer' } }
@@ -711,7 +705,11 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
+closure
+nested closure
+string in closure
 named sub
+after the scope
 === sub in a module
 my @later;
 my class V { method m { 'outer' } }
@@ -837,7 +835,6 @@ named sub=inner
 outside=outer
 after the scope=inner inner
 --- differs
-after the scope
 === gather
 my @later;
 my class V { method m { 'outer' } }
@@ -874,7 +871,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-after the scope
 === LEAVE phaser
 my @later;
 my class V { method m { 'outer' } }
@@ -911,16 +907,3 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-direct
-closure
-nested closure
-string
-string in closure
-map
-gather
-parameter default
-regex
-EVAL
-named sub
-outside
-after the scope

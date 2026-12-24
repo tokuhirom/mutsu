@@ -524,6 +524,13 @@ impl Compiler {
                 // scope's type rather than resolving the name wherever it
                 // runs, and a same-named scalar keeps the bare key.
                 if self.reads_enclosing_lexical_type(name) {
+                    if let Some(registered) = self.enclosing_declared_type_at_site(name) {
+                        let idx = self
+                            .code
+                            .add_constant(Value::package(Symbol::intern(&registered)));
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
                     let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
                     self.code.emit(OpCode::GetGlobal(name_idx));

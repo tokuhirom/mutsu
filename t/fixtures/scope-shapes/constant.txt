@@ -871,16 +871,3 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-direct
-closure
-nested closure
-string
-string in closure
-map
-gather
-parameter default
-regex
-EVAL
-named sub
-outside
-after the scope
