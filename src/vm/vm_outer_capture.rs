@@ -109,6 +109,7 @@ impl Interpreter {
         code: &CompiledCode,
         key_idx: u32,
         type_idx: u32,
+        rebinds: bool,
     ) {
         let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
         let empty = match key.as_bytes().first() {
@@ -129,6 +130,11 @@ impl Interpreter {
                 &format!("${bare}"),
             );
         }
+        let shared = if rebinds {
+            crate::vm::vm_register_ops::wrap_in_binding_cell(shared)
+        } else {
+            shared
+        };
         let key = key.to_string();
         self.env_mut().insert(key, shared);
     }
@@ -167,15 +173,20 @@ impl Interpreter {
         } else {
             stored
         };
+        let ValueView::ContainerRef(ahead) = shared.view() else {
+            return;
+        };
         if let ValueView::ContainerRef(cell) = cur.view() {
-            // A closure hoisted over the declaration already shares the slot's
-            // own container.
-            cell.store(value);
-        } else if let ValueView::ContainerRef(cell) = shared.view() {
-            cell.store(value);
+            // The slot already has a container that a closure may share: what
+            // took the one published at the entry reaches it through that.
+            Self::value_cell_of(&cell).store(value);
+            ahead.store(cur.clone());
+        } else {
+            let held = Self::value_cell_of(&ahead);
+            held.store(value);
             self.locals[slot as usize] = shared.clone();
             let name = code.locals[slot as usize].as_str();
-            self.register_container_cell_constraint_for_name(&shared, name);
+            self.register_container_cell_constraint_for_name(&Value::container_ref(held), name);
             self.env_mut().insert(name.to_string(), shared.clone());
         }
     }

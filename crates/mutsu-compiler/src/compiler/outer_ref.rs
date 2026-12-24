@@ -328,6 +328,9 @@ impl Compiler {
             {
                 continue;
             }
+            let rebinds = [name.as_str(), ANY_NAME]
+                .iter()
+                .any(|name| names.get(*name).copied().unwrap_or(false));
             let key = Self::outer_cell_key(name, scope);
             if self.keys_shared_ahead.insert(key.clone()) {
                 let key_idx = self.code.add_constant(Value::str(key));
@@ -339,7 +342,11 @@ impl Compiler {
                 let type_idx = self
                     .code
                     .add_constant(Value::package(crate::symbol::Symbol::intern(type_name)));
-                self.code.emit(OpCode::ShareLaterDecl { key_idx, type_idx });
+                self.code.emit(OpCode::ShareLaterDecl {
+                    key_idx,
+                    type_idx,
+                    rebinds,
+                });
             }
         }
     }
@@ -605,6 +612,11 @@ impl Compiler {
         for capture in &nested.outer_captures {
             if capture.scope < base {
                 self.outer_capture_key(&capture.name, capture.scope, capture.rebinds);
+                continue;
+            }
+            // Declared further down: the key already holds its container, and
+            // the slot is still a sibling scope's.
+            if self.keys_shared_ahead.contains(&capture.key) {
                 continue;
             }
             let Some(slot) =

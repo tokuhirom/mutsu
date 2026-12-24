@@ -3,7 +3,7 @@ use Test;
 # `OUTER::` reaches a variable its scope declares further down: the variable is in
 # the pad from the start of the scope (#23567).
 
-plan 29;
+plan 31;
 
 sub row(&code) { (try code().raku) // $!.message }
 
@@ -65,3 +65,17 @@ is row({ my $r; { { if 1 { OUTER::OUTER::<$d> = 5 } }; my $d;  $r = $d }; $r }),
     'my $r; { { if 1 { OUTER::OUTER::<$d> = 5 } }; my $d;  $r = $d }; $r';
 is row({ my $r; { { OUTER::<$d> = $_ for 5,6 }; my $d;  $r = $d }; $r }), 'Cannot modify an immutable Nil value',
     'my $r; { { OUTER::<$d> = $_ for 5,6 }; my $d;  $r = $d }; $r';
+
+# A sibling block's variable of the same name is another one.
+{
+    { my $d = 1; my sub f { OUTER::<$d> = 5 }; f }
+    { my sub f { OUTER::<$d> = 6 }; f; my $d; is $d, 6, 'after a sibling block with the name' }
+}
+{
+    { my $d = 1 }
+    {
+        my sub f { OUTER::<$d> = "x" }
+        my Int $d = 1;
+        throws-like { f }, X::TypeCheck::Assignment, 'the declared type is checked after a sibling block';
+    }
+}
