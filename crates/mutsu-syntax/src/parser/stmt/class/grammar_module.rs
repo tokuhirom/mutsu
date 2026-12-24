@@ -106,6 +106,11 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     }
     let source_pattern = normalize_token_pattern(&pattern);
     reject_attribute_in_regex_decl(&source_pattern)?;
+    let has_sym = [":sym<", ":sym«", ":<"]
+        .iter()
+        .any(|sym| name.contains(sym));
+    crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym)
+        .map_err(PError::from_runtime)?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {

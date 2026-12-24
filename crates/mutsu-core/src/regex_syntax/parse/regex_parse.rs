@@ -430,6 +430,37 @@ pub fn validate_regex_structurally(pattern: &str) -> Result<(), RuntimeError> {
     crate::regex_syntax::check_bare_sym_usage(pattern)?;
     crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
     crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
+    validate_regex_parse(pattern)
+}
+
+/// Validate the body of a `token` / `rule` / `regex` declaration. A
+/// `:sym<...>` candidate (`has_sym`) may use `<sym>`, which stands for its
+/// name; no other declaration may.
+// Cost: O(n), n = pattern length.
+pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), RuntimeError> {
+    // The flat scans read a comment as pattern text, and a declaration is
+    // where comments are written.
+    if !pattern.contains('#') {
+        crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
+        crate::regex_syntax::check_obsolete_dollar_brace(pattern)?;
+    }
+    if !has_sym || !pattern.contains("sym") {
+        return validate_regex_parse(pattern);
+    }
+    // Any other subrule parses as `<sym>` does.
+    let mut named = pattern.to_string();
+    for opening in ["<", "<.", "<?", "<!", "=", "=."] {
+        for closing in [">", "("] {
+            named = named.replace(
+                &format!("{opening}sym{closing}"),
+                &format!("{opening}ws{closing}"),
+            );
+        }
+    }
+    validate_regex_parse(&named)
+}
+
+fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {
     PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = None);
     let _ = take_regex_sorrows();
     // A parse-time validation has no runtime to read (`RegexParser`): the

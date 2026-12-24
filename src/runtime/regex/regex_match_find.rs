@@ -103,8 +103,8 @@ impl Interpreter {
     }
 
     /// Every match of `pattern` in `text` that starts at or after the char
-    /// position `from` -- every end at every start, as `:overlap` /
-    /// `:exhaustive` need (`m:c(from):ov//`, `.match(…, :c(from), :ex)`).
+    /// position `from` -- every end at every start, in the order of
+    /// backtracking, as `:exhaustive` needs (`.match(…, :c(from), :ex)`).
     // Cost: as `regex_match_captures_impl`.
     pub(in crate::runtime) fn regex_match_all_with_captures_from(
         &mut self,
@@ -113,6 +113,18 @@ impl Interpreter {
         from: usize,
     ) -> Vec<RegexCaptures> {
         self.regex_match_captures_impl(pattern, text, false, false, from)
+    }
+
+    /// The first way `pattern` matches at each position of `text` from the
+    /// char position `from` on (`m:ov//`, `.match(…, :ov)`).
+    // Cost: as `regex_match_captures_impl`.
+    pub(in crate::runtime) fn regex_match_overlapping_from(
+        &mut self,
+        pattern: &str,
+        text: &str,
+        from: usize,
+    ) -> Vec<RegexCaptures> {
+        self.regex_match_captures_impl(pattern, text, true, false, from)
     }
 
     /// The non-overlapping matches of `pattern` in `text`, scanning from the
@@ -231,7 +243,6 @@ impl Interpreter {
                     }
                 }
             }
-            out.sort_by_key(|caps| (caps.from, caps.to, caps.positional.len(), caps.named.len()));
             return out;
         }
 
@@ -274,7 +285,6 @@ impl Interpreter {
                 }
             }
         }
-        out.sort_by_key(|caps| (caps.from, caps.to, caps.positional.len(), caps.named.len()));
         out
     }
 
