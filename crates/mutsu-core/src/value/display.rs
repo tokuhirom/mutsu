@@ -157,6 +157,10 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // The role an enum composes as is named after the enum.
+    if let Some(key) = name.strip_suffix(super::ENUM_ROLE_SITE) {
+        return std::borrow::Cow::Owned(user_facing_type_name(key).into_owned());
+    }
     // A role parameterized with a value is named after the value's type
     // (#23445).
     if let Some(shown) = super::value_arg_role_display::value_arg_role_display_name(name) {

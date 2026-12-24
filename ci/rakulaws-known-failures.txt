@@ -96,7 +96,6 @@ both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
 both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X::Item that names it
 #23522	S02-types/blocks	a bare block that wants an argument cannot be run where it stands
 #23522	S02-types/blocks	code that takes nothing refuses an argument, and a block a named one
-#23518	S02-types/bool	Bool is an enum: keys, values, coercion from Int
 #23505	S02-types/bool-more	and, or, && and || called by name: one argument is itself, none the value that changes nothing
 #23516	S02-types/capture	a Capture keeps the containers it was given
 #23527	S02-types/capture-more	a Channel and a Supply give what they hold
@@ -899,20 +898,12 @@ both	S12-construction/one-engine	new takes attributes for a parent as Parent{ ..
 #23517	S12-construction/six-e	BUILD and TWEAK of roles and classes run from the oldest class on, its roles before it, each with the arguments of new
 #23517	S12-construction/six-e	a role that is reached by two ways runs once in each class, after the roles it does
 #23517	S12-construction/six-e	the order is that of .^mro(:roles), turned round
-#23518	S12-enums/cases	enums that go through a module, a coercion, a role or an augment
-#23518	S12-enums/enums	a class can do an enum: the attribute is set by new
-#23518	S12-enums/enums	a name in two enums cannot be used alone, but through its enum
-#23518	S12-enums/enums	a range of members is a range of their values
 both	S12-enums/enums	a value but a member: still the value, and of the enum
 both	S12-enums/enums	an enum declared Cool may hold numbers and strings
 both	S12-enums/enums	does with the enum itself gives an accessor that can be assigned
-#23518	S12-enums/enums	value, key and pair of a member are found by can
-#23518	S12-enums/enums	values count on from a string as .succ does
 both	S12-enums/more	a member cannot be mixed into a class
 both	S12-enums/more	a string, a number or an object with a member mixed in does the enum and matches it and the member
 both	S12-enums/more	given and when find the member that is mixed in
-#23518	S12-enums/more	the enum itself: its gist, raku, WHAT; the stash has the members; ^methods is a list
-#23518	S12-enums/one-engine	does LawsDay, the whole enum, is true and leaves the number what it is
 #23530	S12-introspection/details	WALK by :include and :omit together, and on a type object
 #23530	S12-introspection/details	WALK finds a method or submethod that one class has, once
 #23530	S12-introspection/details	a Proxy put in an attribute by set_value is what the accessor of the class hands out

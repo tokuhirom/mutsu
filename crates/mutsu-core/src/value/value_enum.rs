@@ -81,3 +81,16 @@ impl EnumValue {
         }
     }
 }
+
+impl Value {
+    /// What a range counts from or to at this endpoint: an enum member stands
+    /// for the number or string it is (`(Sun..Mon).list` is `(0 1)`), every
+    /// other endpoint for itself.
+    // Cost: O(1) plus a clone of the value.
+    pub fn range_endpoint(&self) -> Value {
+        match self.view() {
+            ValueView::Enum { value, .. } if value.marker_role().is_some() => value.to_value(),
+            _ => self.clone(),
+        }
+    }
+}

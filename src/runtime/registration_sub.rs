@@ -2990,40 +2990,30 @@ impl Interpreter {
         for (key, value_expr) in variants {
             let val = if let Some(expr) = value_expr {
                 let v = self.eval_block_value(&[Stmt::Expr(expr.clone())])?;
-                match numbering.given(&v) {
-                    Some(val) => val,
-                    None => {
-                        // A value written `(1, 2)` / `[...]` in the pair is the
-                        // list itself (`Map.new((:a((1, 2))))`), not an
-                        // itemized copy.
-                        let listed = match v.view() {
-                            ValueView::Array(items, kind) if kind.is_itemized() => {
-                                Value::array_with_kind(items.clone(), kind.decontainerize())
-                            }
-                            ValueView::Scalar(inner) => (*inner).clone(),
-                            _ => v.clone(),
-                        };
-                        EnumValue::Generic(Box::new(listed))
+                // A value written `(1, 2)` / `[...]` in the pair is the
+                // list itself (`Map.new((:a((1, 2))))`), not an
+                // itemized copy.
+                let listed = match v.view() {
+                    ValueView::Array(items, kind) if kind.is_itemized() => {
+                        Value::array_with_kind(items.clone(), kind.decontainerize())
+                    }
+                    ValueView::Scalar(inner) => (*inner).clone(),
+                    _ => v,
+                };
+                numbering.given(listed)
+            } else {
+                match numbering.auto() {
+                    Ok(val) => val,
+                    Err(last) => {
+                        let next = self.call_method_with_values(last, "succ", vec![])?;
+                        numbering.given(next)
                     }
                 }
-            } else {
-                numbering.auto()
             };
-            enum_variants.push((key.clone(), val));
-        }
-        // Validate that all enum values are of the same type (no mixed Int/Str)
-        if enum_variants.len() > 1 {
-            let has_int = enum_variants
-                .iter()
-                .any(|(_, v)| matches!(v, EnumValue::Int(_)));
-            let has_str = enum_variants
-                .iter()
-                .any(|(_, v)| matches!(v, EnumValue::Str(_)));
-            if has_int && has_str {
-                return Err(RuntimeError::new(
-                    "Incompatible MROs in P6opaque rebless for types Str",
-                ));
+            if base_type.is_none() {
+                numbering.check_type(name, key)?;
             }
+            enum_variants.push((key.clone(), val));
         }
         // Validate base type constraint if specified
         if let Some(bt) = base_type {
@@ -3035,6 +3025,7 @@ impl Interpreter {
                         matches!(v.as_ref().view(), ValueView::Array(..))
                     }
                     ("Cool", _) => true, // Cool covers both Int and Str
+                    ("Bool", EnumValue::Generic(v)) => matches!(v.view(), ValueView::Bool(_)),
                     _ => false,
                 };
                 if !type_ok {
@@ -3068,7 +3059,13 @@ impl Interpreter {
         // on a thread clone that still shared it, and the clone kept the copy
         // (#12981).
         if self.types.registry().enum_types.get(enum_type_name) != Some(&enum_variants) {
-            self.types.registry_mut()
+            let mut registry = self.types.registry_mut();
+            // The role the enum composed as before had the old members.
+            let role_key = format!("{enum_type_name}{}", crate::value::ENUM_ROLE_SITE);
+            if registry.roles.contains_key(&role_key) {
+                registry.roles.remove(&role_key);
+            }
+            registry
                 .enum_types
                 .insert(enum_type_name.to_string(), enum_variants.clone());
         }

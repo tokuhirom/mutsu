@@ -55,6 +55,11 @@ pub fn unique_enum_key_for_declared_name(name: &str) -> Option<String> {
         .flatten()
 }
 
+/// What the registry key of the role an enum composes as (`class C does Day`)
+/// has behind the enum's own key. It has the form of a declaration-site id,
+/// and no declaration has the id 0.
+pub const ENUM_ROLE_SITE: &str = "\u{0}0";
+
 fn table() -> &'static RwLock<HashMap<String, String>> {
     static TABLE: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
     TABLE.get_or_init(|| RwLock::new(HashMap::new()))
