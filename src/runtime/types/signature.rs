@@ -647,7 +647,14 @@ fn unpack_target_capture(
             return Ok(pair_capture(Value::str(key.clone()), val.clone()));
         }
         ValueView::ValuePair(key, val) => return Ok(pair_capture(key.clone(), val.clone())),
-        _ => return interpreter.call_method_with_values(value, "Capture", Vec::new()),
+        _ => {
+            // An object's public attributes are read through their accessors;
+            // the general call would list its private ones as well.
+            return match interpreter.try_interpreter_capture(&value) {
+                Some(capture) => capture,
+                None => interpreter.call_method_with_values(value, "Capture", Vec::new()),
+            };
+        }
     }
     Ok(value)
 }
