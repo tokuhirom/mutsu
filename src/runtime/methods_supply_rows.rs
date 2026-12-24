@@ -259,6 +259,13 @@ impl Interpreter {
         {
             return Some(recipe);
         }
+        // With no other supply there is nothing to combine: the invocant
+        // itself is the answer.
+        if op.multi_source_kind().is_some()
+            && args.iter().all(|arg| matches!(arg.view(), ValueView::Pair(..)))
+        {
+            return Some(Ok(target.clone()));
+        }
         // `$a.merge($b)` / `.zip` / `.zip-latest` over a live source is a
         // per-tap recipe over the invocant and the arguments (ADR-18443).
         if let Some(kind) = op.multi_source_kind() {

@@ -2458,6 +2458,10 @@ impl Interpreter {
                             attribute_facts_from_args(&args).collect();
                         Ok(Value::make_instance(crate::sym!("Attribute"), attrs))
                     }
+                    "Lock::ConditionVariable" => Err(RuntimeError::typed_msg(
+                        "X::Lock::ConditionVariable::New",
+                        "Cannot directly create a ConditionVariable; use the 'condition' method on a lock",
+                    )),
                     "Semaphore" => {
                         let permits = args
                             .first()

@@ -1100,10 +1100,9 @@ impl Interpreter {
             {
                 return None;
             }
-            Some(RuntimeError::new(format!(
-                "X::Comp::Trait::Unknown: Can't use unknown trait 'is' -> '{}' in  variable declaration.",
-                trait_name
-            )))
+            Some(RuntimeError::from_compile_error(
+                crate::ast::compile_error::CompileError::unknown_variable_trait(trait_name),
+            ))
         }
 
         if !self.has_trait_mod_handler("trait_mod:<is>") {

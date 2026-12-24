@@ -665,8 +665,8 @@ fn parse_variable_traits<'a>(
             // Rakudo (`is TraitName <a b>` with a space is a parse error).
             let r2_immediate = r2;
             if trait_name == "readonly" {
-                return Err(PError::fatal(
-                    "X::Comp::Trait::Unknown: Can't use unknown trait 'is' -> 'readonly' in  variable declaration.".to_string(),
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_variable_trait(&trait_name),
                 ));
             }
             if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {

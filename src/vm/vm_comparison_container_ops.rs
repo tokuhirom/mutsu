@@ -390,8 +390,19 @@ impl Interpreter {
             self.stack.push(Value::TRUE);
             return;
         }
+        // Two elements bound to one aggregate (`@o[0] := @i; @o[1] := @i`)
+        // are that aggregate, not a container around it.
+        let bound_to_same = left_elem
+            .as_ref()
+            .and_then(Self::bound_value_of_element)
+            .zip(right_elem.as_ref().and_then(Self::bound_value_of_element))
+            .is_some_and(|(l, r)| match (l.view(), r.view()) {
+                (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
+                (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+                _ => false,
+            });
         // Same encoded source (e.g. @a[1] =:= @a[1])
-        let result = left_source == right_source;
+        let result = bound_to_same || left_source == right_source;
         self.stack.push(Value::truth(result));
     }
 

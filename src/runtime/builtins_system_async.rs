@@ -243,6 +243,23 @@ impl Interpreter {
         Ok(v)
     }
 
+    /// What `await` dies with when it is handed something that is not a
+    /// defined `Awaitable`; `alone` when it was the only thing awaited.
+    // Cost: O(1).
+    fn await_refusal(&mut self, value: &Value, alone: bool) -> RuntimeError {
+        let type_name = crate::value::types::what_type_name(value);
+        let message = if (alone && !crate::runtime::types::value_is_defined(value))
+            || self.type_matches_value("Awaitable", value)
+        {
+            format!("Must specify a defined Awaitable to await (got an undefined {type_name})")
+        } else {
+            format!("Can only specify Awaitable objects to await (got a {type_name})")
+        };
+        let mut attrs = HashMap::new();
+        attrs.insert("message".to_string(), Value::str(message));
+        self.await_died_error(Value::make_instance(crate::sym!("X::AdHoc"), attrs))
+    }
+
     /// Recursively descend through arbitrarily-nested list structure, collecting
     /// each leaf as a normalized await target. `await` must wait on *every*
     /// Promise no matter how deeply it is nested inside list literals — the old
@@ -281,7 +298,7 @@ impl Interpreter {
     pub(super) fn builtin_await(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         if args.is_empty() {
             return Err(RuntimeError::new(
-                "Must specify a Promise or list of Promises to await",
+                "Must specify an Awaitable to await (got an empty list)",
             ));
         }
         // ADR-17790: the `start` body's own `await` parks instead of blocking.
@@ -325,24 +342,6 @@ impl Interpreter {
                     // Sync shared variables after each thread completes
                     self.sync_shared_vars_to_env();
                 }
-                ValueView::Array(elems, ..) => {
-                    for elem in elems.iter() {
-                        match elem.view() {
-                            ValueView::Promise(shared) => {
-                                let (result, output, stderr) = shared.wait();
-                                self.io.emit_output(&output);
-                                self.io.output_sink_mut().stderr_output.push_str(&stderr);
-                                if shared.status() == "Broken" {
-                                    self.sync_shared_vars_to_env();
-                                    return Err(self.await_died_error(result));
-                                }
-                                let result = unwrap_async_status_result(result)?;
-                                results.push(result);
-                            }
-                            _ => results.push(elem.clone()),
-                        }
-                    }
-                }
                 // `await $channel` blocks for the next value (like `.receive`):
                 // returns it, or throws X::Channel::ReceiveOnClosed when the
                 // channel is drained and closed, or the failure cause when failed.
@@ -356,7 +355,7 @@ impl Interpreter {
                         return Err(err);
                     }
                 },
-                _ => results.push(arg.clone()),
+                _ => return Err(self.await_refusal(arg, args.len() == 1 && await_targets.len() == 1)),
             }
         }
         // Sync shared variables back from child threads

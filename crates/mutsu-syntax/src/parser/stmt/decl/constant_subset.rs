@@ -114,10 +114,9 @@ pub(in crate::parser::stmt) fn constant_decl(input: &str) -> PResult<'_, Stmt> {
         let (r2, _) = ws1(after_is)?;
         let (r2, trait_name) = ident(r2)?;
         if trait_name != "export" {
-            return Err(PError::fatal(format!(
-                "X::Comp::Trait::Unknown: Can't use unknown trait 'is' -> '{}' in  variable declaration.",
-                trait_name
-            )));
+            return Err(PError::from_typed(
+                crate::ast::compile_error::CompileError::unknown_variable_trait(&trait_name),
+            ));
         }
         is_export = true;
         let (r3, tags) = parse_export_trait_tags(r2)?;

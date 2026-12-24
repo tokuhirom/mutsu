@@ -140,6 +140,8 @@ pub(super) struct UnitContext {
     /// `strict` is off where the statement sits, by a `no strict` among the
     /// unit's top-level statements ahead of it.
     pub(super) strict_off: bool,
+    /// The unit is the program of an `EVAL`.
+    pub(super) is_eval: bool,
 }
 
 /// Lift every liftable BEGIN nested in `stmt`, a top-level statement of a
@@ -345,8 +347,11 @@ impl Walker<'_> {
 
     /// A `constant` initializer is a BEGIN-time effect. One nested in a scope
     /// is lifted when it reads an inner lexical that a lifted BEGIN gave a
-    /// static cell, since only the cell holds the value it must see. Any other
-    /// nested constant is left to the constant handling of slice 3.
+    /// static cell, since only the cell holds the value it must see. One of an
+    /// `EVAL`ed program is lifted unless its value is written out: no slice 3
+    /// handling computes it ahead, so its initializer would run each time its
+    /// block does. Any other nested constant is left to the constant handling
+    /// of slice 3.
     fn lift_constant_initializer(&mut self, expr: &mut Expr) {
         if self.frames.is_empty() {
             return;
@@ -361,7 +366,7 @@ impl Walker<'_> {
                     )
                 })
         });
-        if !reads_cell {
+        if !reads_cell && (!self.unit.is_eval || matches!(expr, Expr::Literal(_))) {
             return;
         }
         let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
