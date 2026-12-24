@@ -5872,6 +5872,7 @@ impl Compiler {
                 kind: PhaserKind::Pre,
                 body,
                 condition,
+                bare,
                 ..
             } = s
             {
@@ -5883,21 +5884,7 @@ impl Compiler {
                 if compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
-                // Compile the PRE body as a block expression that produces a value
-                for (i, inner) in body.iter().enumerate() {
-                    if i == body.len() - 1 {
-                        // Last statement: compile as expression to leave value on stack
-                        match inner {
-                            Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
-                            _ => {
-                                compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
-                            }
-                        }
-                    } else {
-                        compiler.compile_stmt(inner);
-                    }
-                }
+                compiler.compile_phaser_body_value(body, *bare);
                 let condition_idx = compiler.phaser_condition_idx(condition.as_ref());
                 compiler.code.emit(OpCode::CheckPhaser {
                     is_pre: true,
@@ -5915,6 +5902,7 @@ impl Compiler {
                 kind: PhaserKind::Post,
                 body,
                 condition,
+                bare,
                 ..
             } = s
             {
@@ -5923,19 +5911,7 @@ impl Compiler {
                 if compiler.emit_block_placeholder_die(body) {
                     continue;
                 }
-                for (i, inner) in body.iter().enumerate() {
-                    if i == body.len() - 1 {
-                        match inner {
-                            Stmt::Expr(expr) => compiler.with_stmt_root(|c| c.compile_expr(expr)),
-                            _ => {
-                                compiler.compile_stmt(inner);
-                                compiler.compile_expr(&Expr::Literal(crate::ast::Literal::TRUE));
-                            }
-                        }
-                    } else {
-                        compiler.compile_stmt(inner);
-                    }
-                }
+                compiler.compile_phaser_body_value(body, *bare);
                 let condition_idx = compiler.phaser_condition_idx(condition.as_ref());
                 compiler.code.emit(OpCode::CheckPhaser {
                     is_pre: false,
