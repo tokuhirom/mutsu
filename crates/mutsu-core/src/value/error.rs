@@ -629,6 +629,11 @@ impl RuntimeError {
     }
     /// `succeed` control signal (leave the enclosing `when`/`given`).
     pub fn is_succeed(&self) -> bool {
+        self.is_any_succeed() && self.exception.is_none()
+    }
+    /// [`Self::is_succeed`], or the `X::ControlFlow` a `succeed` with no
+    /// clause to leave raises: what a `CONTROL` block is offered.
+    pub fn is_any_succeed(&self) -> bool {
         self.control == Some(Control::Succeed)
     }
     /// Resumable control signal (resumed `warn`/CONTROL handler).
@@ -902,6 +907,8 @@ impl RuntimeError {
                     // when no drive loop is dynamically active. The `exception.is_some()`
                     // guard above is what tells the two apart here.
                     | Some(Control::ReactDone)
+                    // `succeed` under no `when`/`default` body.
+                    | Some(Control::Succeed)
             )
     }
 

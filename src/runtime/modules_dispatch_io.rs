@@ -100,6 +100,7 @@ pub(crate) mod locals;
 mod lock_async_recursion;
 mod lock_reentry;
 pub(crate) mod loop_handler_depth;
+pub(crate) mod when_clause_depth;
 mod lvalue_container_return;
 mod lvalue_quanthash_store;
 mod quanthash_element_stringify;

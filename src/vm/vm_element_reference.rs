@@ -222,8 +222,16 @@ impl Interpreter {
 // Cost: O(1).
 pub(crate) fn listed_reference(target: &Value, index: &Value) -> Option<Value> {
     let position = index_to_usize(index);
+    // Another thread may be changing the array.
+    let _read_exclusion = crate::value::container_lock::multi_mutator_threads_live()
+        .then(|| crate::value::container_lock::ContainerStructGuard::acquire_for(None, target));
     let item = match target.view() {
-        ValueView::Array(items, _) => items.get(position?).cloned(),
+        ValueView::Array(items, _) => {
+            // Another thread may be moving the items of a shared Array.
+            let _read =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+            items.get(position?).cloned()
+        }
         ValueView::Seq(items) => items.get(position?).cloned(),
         _ => None,
     }?;
@@ -233,6 +241,7 @@ pub(crate) fn listed_reference(target: &Value, index: &Value) -> Option<Value> {
 /// `list` with the references to buffer elements in it read.
 // Cost: O(n), n = the list's items.
 pub(crate) fn list_as_read(list: &Value) -> Value {
+    let list = &crate::value::container_read::read_operand(list.clone());
     match list.view() {
         ValueView::Array(items, kind)
             if items

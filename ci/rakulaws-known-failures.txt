@@ -1,0 +1,1615 @@
+#! Laws of RakuLaws that mutsu breaks, checked by scripts/rakulaws.py check.
+#! suite 0cfde2e81795bcd2576cb6519ad91f4160709798, seed 20261219
+#! Columns (tab-separated): note, law file, law. A note is `both` when Rakudo breaks the law
+#! too, else the issue of the cause (`-` when none is filed yet). A law that gave no result
+#! because its file ended early is listed like a broken one.
+both	S02-lexical-conventions/programs	pod markers may have unspace in them, when the pod stands in an unspace
+#23521	S02-lexical-conventions/programs	the names of unicode.t: declared and not used, used, called with and without parentheses, as parameters and placeholders
+#23521	S02-lexical-conventions/spacing	a sub with the name of a statement: with parentheses it is called, before white space it is the statement
+#23521	S02-lexical-conventions/spacing	an infix ++ is used where there is a space before it, the postfix where there is none
+#23521	S02-lexical-conventions/spacing	but not at a no-break space, nor at a character that only looks like one
+#23521	S02-lexical-conventions/spacing	unspace before (...), [...], {...}, <...> and a method, after a name, a long name or a type
+#23516	S02-lists/tree	.tree(*) of an Array is its .tree
+both	S02-literals/allomorph-use	<n/-d> is a Str: only the numerator takes a sign
+#23528	S02-literals/allomorph-use	<n/d> with both written :N<>
+#23528	S02-literals/allomorph-use	ACCEPTS of an allomorph given an object with a number and a text takes neither for the other
+#23528	S02-literals/allomorph-use	Real of a number or allomorph type is a zero of that type, and a Num for the complex ones
+#23528	S02-literals/allomorph-use	substr-rw of an allomorph changes the text and leaves a plain Str
+#23528	S02-literals/allomorph-use	val of a list is the List of the vals; a Slip stays a Slip
+#23528	S02-literals/allomorphic	radix and underscore forms are IntStr with the text kept
+both	S02-literals/data-block	$=DATA is the same block, read line by line
+both	S02-literals/data-block	$=pod<DATA> is there, and gives its line
+both	S02-literals/data-block	@=DATA has one element for a block, its text with the newline
+both	S02-literals/number-forms	:N«» may hold radix forms itself
+#23528	S02-literals/number-forms	an adverb with a number in front takes no value
+#23528	S02-literals/pairs	a quoted key, a parenthesised pair or a pair in a variable is positional
+#23528	S02-literals/programs	a fraction of two radix literals
+#23528	S02-literals/programs	characters by name and by number
+#23528	S02-literals/quote-adverbs	literals and values glued together inside « » are one flat list of the words of each
+#23528	S02-literals/quote-adverbs	one value inside « » or qqww is a List of its words, or the one word, but not a Slip
+#23528	S02-literals/quote-adverbs	quotes inside « »: single ones do not interpolate, double ones do, and both keep the words together
+#23528	S02-literals/quote-adverbs	rx with an unknown adverb, or one that belongs to m, is an error
+#23528	S02-literals/quote-adverbs	spaces may stand between the q, its adverbs and the delimiter
+#23528	S02-literals/radix	an underscore that is not between two digits is an error
+#23528	S02-literals/refused	programs refused, each with its own kind of error
+both	S02-magicals/compile-time	$?DISTRO, $?KERNEL and $?VM answer as $*DISTRO, $*KERNEL and $*VM do, with a text
+both	S02-magicals/compile-time	and described in words
+both	S02-magicals/compile-time	its name is one of those that the language knows
+both	S02-magicals/compile-time	whatever names the parts of a running program is signed: its signature is a Blob with bytes in it
+#23523	S02-magicals/topic	a block has its own $_: binding it inside leaves the outer one
+both	S02-magicals/variables-in-use	$*RAKU lists the kernels, distros and VMs it knows, the running ones among them
+#23523	S02-magicals/variables-in-use	binding $_ inside the block of any statement leaves the outer $_ alone
+#23523	S02-names-vars/names	names of any characters live in a stash under ::{}
+#23520	S02-names-vars/names-in-use	$OUTER::_ is the topic around the block
+#23520	S02-names-vars/names-in-use	a block that used an outer variable may not declare one of that name, in any form
+#23520	S02-names-vars/names-in-use	a sub sees a variable declared after it: undefined until its declaration runs, then counting on
+both	S02-names-vars/names-in-use	and the metaobject itself when it is run
+both	S02-names-vars/names-in-use	or with a postcircumfix:<[ ]> method
+#23520	S02-names-vars/names-in-use	set in a BEGIN block, its first value is the one from there
+#23520	S02-names-vars/programs	NaN, alone and in a Capture, a regex and a key list come back too
+#23520	S02-names-vars/programs	the names of variables that are refused, each with its error
+#23522	S02-names/default-forms	a default that is not of the type is an error, in every way to write the type
+#23521	S02-names/identifier	a keyword followed by a hyphen or apostrophe starts an ordinary name
+#23521	S02-names/identifier	don't and friends are subs like any other
+#23523	S02-names/lookup	CORE:: and SETTING:: hold the built-ins
+both	S02-names/lookup	MY:: finds the built-ins too: the same routine
+#23523	S02-names/lookup	a class, a sub and a method can be declared under a computed name
+#23523	S02-names/lookup	no strict declares variables at first use
+both	S02-names/more-lookups	$*DYNAMIC::x is $*x, wherever it was declared, and undefined when it was not
+both	S02-names/more-lookups	$::{"bear"} and $::<bear> are $bear, as ::<$bear> is
+both	S02-names/more-lookups	OUR::c() is the sub of the package, whatever c is in the scope
+both	S02-names/more-lookups	a constant with the twigil ? is found as $?MY::q and by its key
+both	S02-names/more-lookups	a dynamic variable can be bound through DYNAMIC::, by name and by a computed package
+both	S02-names/more-lookups	a sub declared in GLOBAL is found by ::("&*name")
+both	S02-names/more-lookups	a variable declared as $::<...> may have any characters in its name
+both	S02-names/more-lookups	and MY::.{q[$*k]} finds and binds the dynamic variable of the caller
+both	S02-names/more-lookups	import PROCESS <%ENV> brings the environment in under its plain name
+both	S02-names/more-lookups	under 6.d MY:: in a block finds the variables and classes around it, by name and by key
+both	S02-names/programs	DYNAMIC:: by its name in a string finds a variable without the star, and the process variables with it
+both	S02-names/programs	DYNAMIC:: in a block in the spelling $DYNAMIC::x looks at the one who calls the block
+#23523	S02-names/programs	DYNAMIC:: in every spelling
+both	S02-names/programs	MY:: in an inner block binds a variable of the block around it
+#23523	S02-names/programs	OUTER:: and OUTERS:: go by the text and not by the caller
+#23523	S02-names/programs	binding through &::("CORE") and $::("CORE")
+both	S02-names/programs	binding through DYNAMIC:: binds in GLOBAL:: if the name is there, else in PROCESS::, and reads them in that order
+#23523	S02-names/programs	caller.t: $CALLER:: in nested subs, from a closure, changed and bound
+#23523	S02-names/programs	identifiers with hyphens and apostrophes, and subs with the names of keywords
+both	S02-names/programs	no strict holds in an EVAL inside it
+#23523	S02-names/programs	use strict inside no strict: the error suggests a class of nearly that name
+#23523	S02-names/pseudo-packages	$CORE::_ can be bound, and read back in every spelling
+#23523	S02-names/pseudo-packages	CORE::.keys lists the built-ins
+both	S02-names/pseudo-packages	DYNAMIC:: in a block looks at its callers and not at the scopes around it
+#23523	S02-names/pseudo-packages	DYNAMIC:: keeps x and $*x apart, and gives nothing for a name that is not there
+both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and PROCESS::, without it not
+#23523	S02-names/pseudo-packages	UNIT:: is the outermost scope of the file, or of the EVAL the code is in
+#23523	S02-names/pseudo-packages	a built-in sub can be bound to another one and back, in every spelling
+#23523	S02-names/pseudo-packages	a name that is empty cannot be looked up
+#23523	S02-names/pseudo-packages	binding $CALLER::x binds the x of the caller
+#23523	S02-names/pseudo-packages	the same for an operator of one's own, with a backslash before < and > where «» would not do
+#23501	S02-names/six-e	DYNAMIC:: and CALLERS:: give a Failure with X::Symbol::NotDynamic for a variable that is not dynamic, and the value of one that is
+#23501	S02-names/six-e	MY:: finds a name in its own block and no name of a block around it
+#23501	S02-names/six-e	a program put through EVAL is of the version of the program that does it
+#23523	S02-packages/package-lookup	a lexical and an our variable of one name are two variables
+#23523	S02-packages/package-lookup	a new variable may be made in a package from outside
+both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
+#23510	S02-types/arrays-more	an array declared with a type, in each spelling, takes only values of it
+both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X::Item that names it
+#23503	S02-types/bag	Bag.Mix and Bag.Set and back
+#23503	S02-types/bag	a Bag is a Set with counts: .Set forgets them
+#23503	S02-types/bag	a Set and a Bag give a Bag; two Sets under (+) give a Bag
+#23503	S02-types/bag	pairs are element => count; a Bag of pairs sums them
+#23522	S02-types/blocks	a bare block that wants an argument cannot be run where it stands
+#23522	S02-types/blocks	code that takes nothing refuses an argument, and a block a named one
+#23518	S02-types/bool	Bool is an enum: keys, values, coercion from Int
+#23505	S02-types/bool-more	and, or, && and || called by name: one argument is itself, none the value that changes nothing
+#23516	S02-types/capture	a Capture keeps the containers it was given
+#23527	S02-types/capture-more	a Channel and a Supply give what they hold
+#23522	S02-types/hash-cases	Capture of a Range: its parts by name
+#23522	S02-types/hash-cases	a capture taken by |args, kept, and passed on
+#23522	S02-types/hash-cases	a pair made in four ways, taken apart in each way
+#23522	S02-types/hash-cases	asking an empty capture for a key
+#23515	S02-types/instant	Instants order as their times do
+#23515	S02-types/instant	a Duration is a Real that does arithmetic
+#23515	S02-types/instant	an Instant is made from POSIX time and gives it back
+#23503	S02-types/iterators	the iterator of a Set, Bag or Mix gives a pair for each element with its weight
+#23527	S02-types/list	a lazy list is lazy, and its prefix is the eager one's
+#23527	S02-types/list	setting elems by a slice and by a whatever
+#23527	S02-types/list	xx repeats the list
+both	S02-types/list-cases	a negative number in a variable as a subscript
+#23527	S02-types/list-cases	a shape with stars: those dimensions grow, the other has its bound
+#23527	S02-types/list-cases	two dimensions: every cell, the bounds, elems
+#23521	S02-types/lists-more	@$x and %$x take an itemized array or hash apart
+#23521	S02-types/lists-more	Hash.new of named arguments is Hash.new of pairs
+#23521	S02-types/lists-more	List.new of one list has one element, of several things all of them
+#23521	S02-types/lists-more	Z, X and X~ ask a lazy list only for what is taken
+#23521	S02-types/lists-more	a % variable is a Hash from the start, and when it is made from anything
+#23521	S02-types/lists-more	a List made of variables holds their values, and cannot be assigned
+#23521	S02-types/lists-more	a clone of a hash is another hash
+#23521	S02-types/lists-more	a hash as a string is a line for each pair, with a tab between key and value
+#23521	S02-types/lists-more	a hash has no places from its end
+#23521	S02-types/lists-more	a hash slice by a slipped list
+#23521	S02-types/lists-more	a hash that holds itself goes on for ever
+#23521	S02-types/lists-more	a list as a string is its elements with spaces between
+#23521	S02-types/lists-more	a list of variables takes values in order, and may name itself on the right
+#23521	S02-types/lists-more	a long slice of an endless array can be moved inside it
+#23521	S02-types/lists-more	a match is a key like its text
+#23521	S02-types/lists-more	a missing element assigned to itself is undefined
+#23521	S02-types/lists-more	a scalar takes a container in place of a value, and a value in place of a container
+#23521	S02-types/lists-more	a slice of a hash can be assigned, in a scalar too
+#23521	S02-types/lists-more	a slice of a list of variables can be assigned, where it has variables
+#23521	S02-types/lists-more	a slipped hash in a method call is named arguments, so that push adds nothing
+#23521	S02-types/lists-more	a value that is an array keeps its elements
+#23521	S02-types/lists-more	a variable with nothing in it can be subscripted, and has nothing there
+#23521	S02-types/lists-more	an array without an end can be spliced and assigned to
+#23521	S02-types/lists-more	an empty list, written out, as a list and as an item
+#23521	S02-types/lists-more	an item in a subscript is one subscript: a number of elements, or a string
+#23521	S02-types/lists-more	empty curlies after a scalar take the hash in it apart
+#23521	S02-types/lists-more	first and grep with a regex on a pair
+#23521	S02-types/lists-more	flat before a list and a sequence without an end takes the array apart
+#23521	S02-types/lists-more	flat of a type object is that type in a list
+#23521	S02-types/lists-more	grep with a regex that has a variable of the block around it
+#23521	S02-types/lists-more	hash(...) makes a Hash of keys and values
+#23521	S02-types/lists-more	item of a hash, written out, is the hash with a dollar
+#23521	S02-types/lists-more	kv, pairs and antipairs of a lazy list are lazy
+#23521	S02-types/lists-more	list and cache of a hash or a Map are its pairs, as a List
+#23521	S02-types/lists-more	map over an itemized hash gets the hash, over a hash its pairs
+#23521	S02-types/lists-more	no method changes a List
+#23521	S02-types/lists-more	nothing can be bound in a List, where it has a variable either
+#23521	S02-types/lists-more	push adds a hash or an array as one thing, append adds what is in it
+#23521	S02-types/lists-more	push and unshift of several things do the same as subs and as methods
+#23521	S02-types/lists-more	rotate by n: element i is element i + n, going round; the list stays as it was
+#23521	S02-types/lists-more	sum adds up whole numbers, broken ones and numbers written as strings
+#23521	S02-types/lists-more	sum of a list with junctions is a junction of all the sums
+#23521	S02-types/lists-more	sum of junctions, case by case
+#23521	S02-types/lists-more	sum of what is not a number throws
+#23521	S02-types/lists-more	the number of elements of a list without an end is a Failure
+#23521	S02-types/lists-more	the of of Hash and of a new Hash is Mu
+#23521	S02-types/lists-more	two lists of the same things are not the same list
+#23503	S02-types/mix	a Mix of plain elements counts them as a Bag does
+#23503	S02-types/mix	a Mix with whole positive weights is that Bag
+both	S02-types/more-types	* takes any value and forgets it
+both	S02-types/more-types	-« Set and Set».method go to each element
+both	S02-types/more-types	Set »+» Int is the Set of the results, so are the other operators
+both	S02-types/more-types	Str «~« Set puts the text before each element
+both	S02-types/more-types	a Buf of source can be evaluated by its method EVAL
+both	S02-types/more-types	a class that is DEPRECATED: the report names its new, once for all calls, and what to use instead
+both	S02-types/more-types	a native num can be given Nil: it is a number all the same
+both	S02-types/more-types	a variable can be declared with any type that the synopses name, and is of that type
+both	S02-types/more-types	and the number types among them take a number
+both	S02-types/more-types	for an optional one it stands for nothing: the type or the default comes in
+#23503	S02-types/more-types	two Sets have no order, so » « between them is refused
+#23503	S02-types/mutable-sets	a hyper step gives the old values and steps the original
+#23503	S02-types/mutable-sets	a negative value: a SetHash keeps the element, a BagHash drops it, a MixHash weighs it
+#23503	S02-types/mutable-sets	a value set through values, pairs or kv is set
+#23503	S02-types/mutable-sets	grab without a number gives one element and takes it out
+#23503	S02-types/mutable-sets	grab(n) gives min(n, total) elements and takes just those out
+#23503	S02-types/mutable-sets	grabpairs without a number gives one pair
+#23503	S02-types/mutable-sets	set to zero and back through the same view, every element stays
+#23503	S02-types/mutable-sets	set to zero through values, pairs or kv, every element goes
+#23503	S02-types/mutable-sets	stepped down through values, pairs or kv, each count is one less, and at none the element goes
+#23503	S02-types/mutable-sets	text that is not a number is refused as a count, however it is put
+#23503	S02-types/mutable-sets	the steps on a missing key of a variable that holds nothing yet
+both	S02-types/native	negation wraps around
+#23510	S02-types/native	the coercion methods take numeric strings
+#23510	S02-types/native-int	a value that needs more than the 64 bits there are cannot be stored
+#23510	S02-types/native-int	the types Roast declares variables of are all there
+#23510	S02-types/native-num	a power too small for a num fails with an underflow
+#23510	S02-types/native-num	no Int in an infinity or NaN: X::Numeric::CannotConvert
+#23520	S02-types/number-cases	a literal that a typed variable refuses: the value and the type are told
+#23503	S02-types/quanthash	a hash of BagHash or of MixHash knows the type of its values
+#23503	S02-types/quanthash	an empty one is of the type it was made from
+#23503	S02-types/quanthash-cases	.hash and .Hash: a Hash with the same keys and weights, each key as it is
+#23503	S02-types/quanthash-cases	a Set takes a weight for what it is as a Bool
+#23503	S02-types/quanthash-cases	a set, a bag or a mix ~~ another one
+#23503	S02-types/quanthash-cases	pairs and hashes by the method: the value is the weight
+#23527	S02-types/quanthash-cases-2	an Int hash does not take the hash of a set with a Str key
+#23527	S02-types/quanthash-cases-2	any of the six to any of the six
+#23527	S02-types/quanthash-cases-2	how many: below zero, fractions, NaN and the empty one
+#23527	S02-types/quanthash-cases-2	hyper operators with a set on one side refuse a list that has an order
+both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
+#23527	S02-types/quanthash-cases-2	setting, ++, -- and :delete, one after the other: what each gives and what is left
+#23527	S02-types/quanthash-cases-2	the listops and .new refuse *..* too
+#23507	S02-types/range	Range.raku round trips
+#23507	S02-types/range	a range of Nums: membership and list
+#23507	S02-types/range	an infinite range: no elems, a prefix is safe
+#23507	S02-types/range	subscripts and slices agree with the list
+#23507	S02-types/range	the four forms exclude what they say
+#23507	S02-types/range-more	a range is written as its two ends and the dots between
+#23507	S02-types/range-more	adding, taking away, scaling and dividing move both ends and keep what is excluded
+#23507	S02-types/range-more	min and max with :k, :kv and :p give the place too
+#23507	S02-types/range-more	min and max with an adverb switched off are min and max
+#23503	S02-types/set	Set.SetHash.Set and Set.Bag.Set and Set.Mix.Set give the Set back
+#23503	S02-types/set-making	a class that does Baggy works like one
+#23503	S02-types/set-making	from any of the six to any other: the same keys
+#23503	S02-types/set-views	a Bag or Mix matches a Set of the same keys, whatever the counts
+#23503	S02-types/set-views	fmt writes each key, or key and value, and joins them
+#23510	S02-types/shaped	a native shaped array starts at zero and wraps like its type
+#23510	S02-types/shaped	assigning a list of rows fills a 2-D array
+#23501	S02-types/six-e	a range is true when it has an element
+#23501	S02-types/six-e	atanh of a number outside -1 .. 1 is the Complex log((1 + x) / (1 - x)) / 2
+both	S02-types/subset	a Capture is both Positional and Associative
+#23529	S02-types/subset	a role with a type parameter checks with the type it was given
+#23529	S02-types/subset	a typed variable takes a value iff the value is of the type
+#23522	S02-types/type-cases	a deprecated sub and method are run, and the report names them
+#23522	S02-types/type-cases	a sub as the right operand is called, once
+#23522	S02-types/type-cases	what a star makes, and what it gives
+both	S02-types/types-more	a Capture does Associative
+both	S02-types/types-more	a Capture does Positional
+#23529	S02-types/types-more	a coercion type inside a coercion type: the value goes through both
+#23529	S02-types/types-more	a subset of a definite coercion type coerces, and refuses a coercion that gives a type object
+#23529	S02-types/types-more	a subset without a name
+#23529	S02-types/types-more	an attribute that is an Array or a Hash of the types a role was given
+#23516	S02-types/undefined-more	the one-argument forms of =:=, eqv and === are True
+#23521	S02-types/version	Version.raku, Str and gist round trip
+#23527	S02-types/whatever	xx with a star repeats for ever, lazily; a star as a count or a bound means no limit
+#23505	S02-types/whatever-more	X and Z with two stars, or a star between two lists
+#23505	S02-types/whatever-more	a starred block inside use fatal throws
+#23516	S02-types/which	a Stash can be given a new symbol at run time
+#23516	S02-types/which	a package's Stash holds what is our, by name with sigil
+#23529	S03-binding/binding	a constant and a value-bound name cannot be assigned or incremented
+both	S03-binding/binding	a list of names is bound to a list of containers: a swap, one container twice, and they stay writable
+#23529	S03-binding/binding	a variable cannot be declared "is readonly"
+#23529	S03-binding/binding	an inner array bound into two places is shared
+#23529	S03-binding/binding	binding a hash value to a value makes it read-only
+#23529	S03-binding/binding	binding an element to a value makes that element read-only
+both	S03-binding/class-attributes	what is bound to our $.x is read by Class.x, also after a change, and assigned to through it
+both	S03-binding/read-only	$x ::= $y takes the value, and $x cannot be assigned to any more
+both	S03-binding/read-only	&bar in a class is its method bar, which ::= gives another name
+both	S03-binding/read-only	a variable of the caller bound with ::= cannot be changed from the sub
+both	S03-binding/read-only	so through MY:: and LEXICAL::, by name and by key
+#23520	S03-binding/ties	nothing can be bound to a literal, at compile time
+both	S03-buf/read-write-bits	a field of 1 to 65 bits: read signed and unsigned, written back, and written into an empty buffer
+both	S03-buf/read-write-bits	a write changes only its own bits
+both	S03-buf/read-write-bits	writing back what was read changes nothing
+both	S03-feeds/basic	a feed back into its source through eager grep
+both	S03-feeds/basic	a feed into an array is lazy at the source
+both	S03-feeds/basic	a source may be fed back into itself when taken eagerly
+both	S03-feeds/basic	a tap between a source and itself
+#23527	S03-feeds/basic	an endless source cannot be fed into an array
+both	S03-feeds/basic	the fed list goes after the arguments already given, into the slurpy
+both	S03-feeds/double	a feed into * is kept for @(*)
+both	S03-feeds/double	and a second feed with ==>> adds to it
+both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
+#23535	S03-junctions/autothreading	operators thread too
+#23535	S03-junctions/boolean-context	[|] [&] [^] make the same junctions
+#23535	S03-junctions/calls	a method called on a junction of objects is called on each, whatever its class
+#23535	S03-junctions/calls	a method called with a junction is called for every value, and the shape stays
+#23535	S03-junctions/calls	a parameter with only a name threads too, and gives a junction
+#23535	S03-junctions/calls	an operator of one's own with Mu parameters gets the junction whole, others get every value
+#23535	S03-junctions/calls	calling a junction of subs calls each, with the arguments
+#23535	S03-junctions/calls	junctions in named arguments: every combination once, of a sub, a multi and a method
+#23535	S03-junctions/calls	of a multi every value finds its own candidate
+#23535	S03-junctions/values	a junction ~~ a type asks every value, but ~~ Junction and ~~ Mu ask the junction
+#23505	S03-metaops/cases	a program that a metaoperator makes wrong is refused, with the exception that says why
+#23505	S03-metaops/cases	assignments inside assignments, and what else a metaoperator may assign to
+#23505	S03-metaops/cross	a chain of three lists takes a map or a grep for any of them, as it takes the list it gives
+#23504	S03-metaops/hyper	a list op a single value is map
+#23504	S03-metaops/hyper	hyper assignment changes the list in place
+#23504	S03-metaops/hyper	hyper takes a function as its operator
+#23504	S03-metaops/hyper	hyper with the sub of an assignment operator assigns
+#23504	S03-metaops/hyper	on lists of one length the four forms agree
+#23504	S03-metaops/hyper	the result is as long as the list, and of its kind
+#23504	S03-metaops/hyper	»op« on lists of one length is the operator on each pair
+#23505	S03-metaops/hyper-calls	a method about a single value goes down to the numbers, in the shape of the list
+#23505	S03-metaops/hyper-calls	a method name that is an expression is worked out once
+#23505	S03-metaops/hyper-calls	a method of one's own is called on each object
+#23505	S03-metaops/hyper-calls	a method that changes the list changes each element, and gives what it gives for one
+#23505	S03-metaops/hyper-calls	a method that is about the list is called on each element whole
+#23505	S03-metaops/hyper-calls	a postfix operator may have dots too
+#23505	S03-metaops/hyper-calls	a postfix operator of one's own, on a list
+#23505	S03-metaops/hyper-calls	a postfix operator of one's own, on the values of a hash
+#23505	S03-metaops/hyper-calls	a sub that is nodal takes each element whole, once; one that is not takes the numbers
+#23505	S03-metaops/hyper-calls	an infix operator of one's own, declared where it is used
+#23505	S03-metaops/hyper-calls	an operator made of four others by >>.()
+#23505	S03-metaops/hyper-calls	prefix and postfix operators go down to the numbers too
+#23505	S03-metaops/hyper-calls	the dotted, the ASCII and the quoted-name spellings are the same call
+#23505	S03-metaops/hyper-calls	the variants of a call by name, as text, by a sub, by a method object and by a qualified name
+#23505	S03-metaops/hyper-calls	».() calls each callable, with the arguments given
+#23505	S03-metaops/hyper-calls	».<key> takes the value out of each hash
+#23505	S03-metaops/hyper-calls	»i makes complex numbers
+#23505	S03-metaops/infix	S inside a reduction
+#23505	S03-metaops/infix	the sub of a string op= assigns too
+#23505	S03-metaops/infix	the sub of op= assigns op(a, b) to a and returns it
+#23505	S03-metaops/infix	x= and ** = as subs
+#23505	S03-metaops/lazy-and-assigning	[Z<] asks of each column whether it rises
+#23505	S03-metaops/reduce-edges	[\X~] and [\Z~] give what the first one, two and three lists come to; one list is joined by itself
+#23505	S03-metaops/reduce-edges	[\minmax] gives the range seen so far
+#23505	S03-metaops/reduce-edges	an operator that has no meaning with three sides is not a reduction operator
+#23505	S03-metaops/thunking	R with a short-circuit operator takes its left side only when the right does not decide
+#23505	S03-metaops/thunking	X and Z with a short-circuit operator take a right side only when the left does not decide
+#23505	S03-metaops/thunking	[Zop] takes from the second list only what the first leaves open
+#23505	S03-metaops/thunking	a reduction with a short-circuit operator takes operands until it knows, and gives what decided
+#23505	S03-metaops/thunking	andthen and orelse under X, Z and R set the topic to the other side
+#23505	S03-metaops/thunking	the running reduction gives the reduction of each beginning, and takes no more operands than the whole
+#23516	S03-operators/assign-forms	a slice takes the values in the order of its subscripts, and nothing else changes
+both	S03-operators/assign-forms	an assignment to ($a, *) gives back every value
+#23516	S03-operators/assign-forms	an element of a state array filled with //= stays
+#23516	S03-operators/assign-forms	x .= method puts the result of the method back in x
+#23516	S03-operators/autoincrement-words	a word of any script steps up as an odometer, each place in its own script
+#23516	S03-operators/buf	a Buf is not === another with the same bytes, a Blob is
+#23527	S03-operators/buf-edges	?| ?& ?^ of one thing are whether it is true
+#23527	S03-operators/buf-edges	a function in brackets between its operands
+#23527	S03-operators/buf-edges	an array may be a buffer, and only a Buf may be assigned to again
+#23527	S03-operators/buf-edges	the count of xx may be a list, and what is repeated anything
+#23527	S03-operators/buf-edges	xx without an end is lazy and gives as many as are taken
+#23527	S03-operators/compare-edges	Seqs are eqv by their elements
+#23527	S03-operators/compare-edges	a range against a list is the list of its elements
+#23516	S03-operators/equality	array elements are containers of their own
+#23506	S03-operators/flip-flop	^ff leaves the starting element out
+#23506	S03-operators/flip-flop	^ff^ leaves both out
+#23506	S03-operators/flip-flop	a ff * never switches off
+#23506	S03-operators/flip-flop	a ff b is true from an a to the next b, both included
+#23506	S03-operators/flip-flop	a true flip-flop counts the elements of its run
+#23506	S03-operators/flip-flop	each closure has its own flip-flop state
+#23506	S03-operators/flip-flop	ff^ leaves the ending element out
+#23506	S03-operators/flip-flop	fff and its forms agree with ff when start and end cannot both hold
+#23506	S03-operators/flip-flop	overlapping conditions: ff tests the end on the starting element, fff does not
+both	S03-operators/flip-flop	the sides are evaluated only when needed
+#23506	S03-operators/flip-flop	with one condition for both, fff runs from one match to the next
+#23507	S03-operators/from-to	of a great range it is found at once
+#23507	S03-operators/from-to	the sum of a range is that of its values
+#23526	S03-operators/grouping	R[...] takes lists, as ... does
+#23526	S03-operators/grouping	^^ gives the one true thing as it is
+#23526	S03-operators/grouping	^^ with arrays, empty ones and the empty list
+#23526	S03-operators/grouping	a $ without a name counts
+#23526	S03-operators/grouping	a chain of notandthen, xor and ^^ stops where it should
+#23526	S03-operators/grouping	a comparison of one thing is true
+#23526	S03-operators/grouping	a hash is made of keys and values in turn
+#23526	S03-operators/grouping	a loop over every key and value of an array or a hash
+#23526	S03-operators/grouping	a pair from a subscript holds the element itself, its value alone does not
+#23526	S03-operators/grouping	a pair in colons is the pair with an arrow
+#23526	S03-operators/grouping	a reduction of nothing is what changes nothing
+#23526	S03-operators/grouping	a reduction with an operator in brackets
+#23526	S03-operators/grouping	a reversed operator keeps its level
+#23526	S03-operators/grouping	a word made into an operator goes in brackets too
+#23526	S03-operators/grouping	adverbs go in any order, within the parentheses or after them
+#23526	S03-operators/grouping	an adverb after a subscript in ?? !! stands in parentheses, and a name may hold one
+#23526	S03-operators/grouping	an adverb after an operator of one's own is its named argument
+#23526	S03-operators/grouping	an assignment on the right is made only when its turn comes
+#23526	S03-operators/grouping	an operator in brackets, turned round, zipped and crossed
+#23526	S03-operators/grouping	an operator is as tight as its declaration says, where it is imported too
+#23526	S03-operators/grouping	and, or, andthen and their kind are looser than an assignment of a list and than ?? !!
+#23526	S03-operators/grouping	andthen and orelse hand on what they have
+#23526	S03-operators/grouping	andthen and orelse in one line go from left to right
+#23526	S03-operators/grouping	item of one thing is the thing, and of several a List
+#23526	S03-operators/grouping	list, @( ) and cache give a List, or the Seq that was there
+both	S03-operators/grouping	so do the string shifts of nothing
+#23526	S03-operators/grouping	so is whether a thing is true, with or without parentheses
+#23526	S03-operators/grouping	sorting by an operator in brackets
+#23526	S03-operators/grouping	the operators of logic work out no more than they need, from left to right
+#23526	S03-operators/grouping	the prefix operators on strings, Bools and Complex numbers
+#23526	S03-operators/grouping	what an assignment takes
+#23526	S03-operators/grouping	where nothing would do, it fails
+#23526	S03-operators/grouping	with & | ^ it is the junction of nothing, with Z nothing at all
+both	S03-operators/more-operators	!%% 0 fails as %% 0 does, with what it was asked
+both	S03-operators/more-operators	=, when it is hyper, is refused, as there is nothing to calculate
+both	S03-operators/more-operators	a flip-flop can be matched against: $a ~~ ("B" fff "B") is whether it is on
+both	S03-operators/more-operators	a text is neither before nor after no text: gt, lt, ge and le refuse it
+both	S03-operators/more-operators	~< 8 moves a text by one character, a zero comes in at its end
+both	S03-operators/more-operators	~<= and ~>= assign that, and bind as tightly as any other assignment to an item
+both	S03-operators/more-operators	~> 8 drops a character at the end
+#23502	S03-operators/number-rules	! makes no operator of one that gives a number
+#23506	S03-operators/part-by-part	a flip-flop on letters is on from the first mark to the second
+#23506	S03-operators/part-by-part	a flip-flop without an end stays on, and keeps its state from call to call but not from clone to clone
+#23521	S03-operators/piece-by-piece	.= on an array fills it with what the method lists
+#23521	S03-operators/piece-by-piece	.= puts back what the method gives, in every way it can be written
+#23521	S03-operators/piece-by-piece	.= with other methods and with arguments
+#23521	S03-operators/piece-by-piece	.=subst changes the string where it is kept
+#23521	S03-operators/piece-by-piece	[o] joins a list of functions, the last one first
+#23521	S03-operators/piece-by-piece	a composed function takes from map and grep as many as its inner one
+#23521	S03-operators/piece-by-piece	a function in brackets stands between its two arguments, and R turns them round
+#23521	S03-operators/piece-by-piece	a list assigned to several variables gives each the value at its place, and an array the rest
+#23521	S03-operators/piece-by-piece	a list xx n is n times the list; flattened, its elements one after the other
+#23521	S03-operators/piece-by-piece	a ~ b is the characters of a and then those of b
+#23521	S03-operators/piece-by-piece	an operator with = may be assigned to again
+#23521	S03-operators/piece-by-piece	and on an array, with a method that works on all of it
+#23521	S03-operators/piece-by-piece	assignment copies, goes from the right, and gives the variable itself
+#23521	S03-operators/piece-by-piece	f o g called is f of what g gives, whatever g takes
+#23521	S03-operators/piece-by-piece	s x n is made by writing s down n times
+#23521	S03-operators/piece-by-piece	the left side of xx is made afresh each time
+#23521	S03-operators/piece-by-piece	v xx * gives as many as are taken
+#23521	S03-operators/piece-by-piece	v xx n is made by putting v into a list n times
+#23521	S03-operators/piece-by-piece	x op= y on a variable with nothing in it starts from what the operator gives over nothing
+#23521	S03-operators/piece-by-piece	x op= y, z leaves x op y in the variable and gives it with z beside it
+#23502	S03-operators/precedence	[op] of one argument is that argument
+both	S03-operators/programs	++ takes its variable before a superscript exponent does
+both	S03-operators/programs	a superscript exponent goes before ** on its right
+#23507	S03-operators/range	a..Inf and a..* never end
+#23507	S03-operators/range	indexing a range is adding to its start
+#23506	S03-operators/range-edges	a flip-flop counts from its start, in all its forms
+#23506	S03-operators/range-edges	a range of signs lists them by their code
+#23506	S03-operators/range-edges	and of others it is the sum of the list
+#23506	S03-operators/range-edges	arithmetic on a range moves its ends and keeps the rest
+#23506	S03-operators/range-edges	the sum of a range of whole numbers is an Int, whatever they are written as
+#23527	S03-operators/repeat	a list xx n repeats the list as n items; flat gives elems * n
+#23527	S03-operators/repeat	v xx * goes on for ever
+#23516	S03-operators/same-or-not	two names are =:= when one is bound to the other, whatever they hold
+#23503	S03-operators/sets	a Bag and a Set together work as Bags
+#23503	S03-operators/sets-refused	a Failure on either side of a set operator is thrown
+#23503	S03-operators/sets-typed	Z with a set operator works on the first of each, then the second
+both	S03-operators/sets-typed	a Bag is properly under another if it is under it, and not equal
+#23503	S03-operators/sets-typed	a key is an element of any kind of operand if it has a weight
+#23503	S03-operators/sets-typed	an element of a range is one of the values it steps through
+both	S03-operators/sets-typed	equal, under and over, of operands of any kinds, by the weight of every key
+#23503	S03-operators/sets-typed	one operand of any kind: itself, as a Set, Bag or Mix
+#23503	S03-operators/sets-typed	the operators written between their operands
+#23503	S03-operators/sets-typed	three operands in any order
+#23503	S03-operators/sets-typed	two operands of any kinds: the weights and the type of the result
+#23505	S03-operators/true-or-false	&&=, ||=, //= and ^^= keep the variable or take the other side
+#23505	S03-operators/true-or-false	the long names of andthen, orelse and notandthen do the same to the sides of a list
+#23507	S03-sequence/basic	...^ leaves the end out when it is reached
+#23507	S03-sequence/basic	^... leaves the start out, ^...^ both
+#23507	S03-sequence/basic	a ... a is one element
+#23507	S03-sequence/basic	a constant sequence: a, a ... * is all a
+both	S03-sequence/basic	a geometric sequence may start below zero
+#23507	S03-sequence/basic	a geometric sequence stops before passing an end it does not hit
+#23507	S03-sequence/basic	a list on the left is the start of the sequence
+#23507	S03-sequence/basic	a sequence ends at the first term equal to the end
+#23507	S03-sequence/basic	a sequence is a Seq; one with * as its end is lazy
+#23507	S03-sequence/basic	a, a*r, a*r*r ... a*r**k is a * r**i for i in 0..k
+#23507	S03-sequence/basic	a, a+d ... a+k*d is a + i*d for i in 0..k
+#23507	S03-sequence/basic	an arithmetic sequence stops before passing an end it does not hit
+#23507	S03-sequence/basic	consecutive terms differ by the step
+#23507	S03-sequence/basic	consecutive terms of a geometric sequence have the ratio
+#23507	S03-sequence/basic	sequences chain: the end of one starts the next
+#23507	S03-sequence/basic	the Unicode forms … and …^
+#23507	S03-sequence/basic	the k-th term of an endless arithmetic sequence is a + k*d
+#23507	S03-sequence/basic	the k-th term of an endless geometric sequence is a * r**k
+#23507	S03-sequence/basic	the sum of a geometric sequence is the closed form
+#23507	S03-sequence/basic	the sum of an arithmetic sequence is the closed form
+#23507	S03-sequence/basic	the terms given are the first terms
+#23507	S03-sequence/basic	three terms give the same arithmetic sequence as two
+#23507	S03-sequence/basic	three terms that are neither arithmetic nor geometric cannot be continued
+#23507	S03-sequence/cases	the same object twice goes on for ever as that object
+#23507	S03-sequence/cases	two equal objects of a class begin a constant sequence, two that differ go on by succ or by pred
+#23527	S03-sequence/ends	1 ... * counts by ones, without end
+#23527	S03-sequence/ends	EVAL of .raku gives the sequence back
+#23527	S03-sequence/ends	a chain may go on with strings
+#23527	S03-sequence/ends	a generator that calls last ends the sequence
+#23527	S03-sequence/ends	a generator that gives a slip adds all its items
+#23527	S03-sequence/ends	a junction as end stops at the first term that matches
+#23527	S03-sequence/ends	a range as end: to its first number and through the others
+#23527	S03-sequence/ends	a regex as end is matched against every term
+#23527	S03-sequence/ends	a sequence can pick from another
+#23527	S03-sequence/ends	a type as end stops at the first term of that type
+#23527	S03-sequence/ends	among terms with no rule, the end is found before the rule is looked for
+#23527	S03-sequence/ends	an empty list as a start or as an end is refused
+#23527	S03-sequence/ends	an end at or before a given term stops the sequence there
+#23527	S03-sequence/ends	an end of two arguments may be met by the given terms
+#23527	S03-sequence/ends	an end that takes all the terms so far
+#23527	S03-sequence/ends	an endless list or range as the start
+#23527	S03-sequence/ends	excluding a geometric end
+#23527	S03-sequence/ends	from a value to itself, excluded, is nothing; to the next one it is that value
+#23527	S03-sequence/ends	given terms that go to and fro: the end stops it when it is a term, or lies between the sizes of two terms
+#23527	S03-sequence/ends	halving until two neighbours are close
+#23527	S03-sequence/ends	objects with succ are counted until the condition holds
+#23527	S03-sequence/ends	of a list as end the first item is the end, the others follow
+#23527	S03-sequence/ends	sequences one after another, as written and as infix:<...>(…; …; …)
+#23527	S03-sequence/ends	the four forms without end: * and Inf do the same
+#23527	S03-sequence/ends	the four forms: with both ends, without the last, without the first, without both
+#23527	S03-sequence/ends	the items may be strings
+#23527	S03-sequence/ends	the last three given terms make the rule, not the first
+#23527	S03-sequence/ends	the same when the given terms double
+#23527	S03-sequence/ends	the terms are of the kind of the given terms
+#23507	S03-sequence/nonnumeric	a sequence of words of one length steps like the Range
+#23507	S03-sequence/nonnumeric	with * as the end letters go on by succ
+both	S03-sequence/own-order	and ...^ leaves the end out
+both	S03-sequence/own-order	and an end inside the round is an end
+both	S03-sequence/own-order	objects that go round: an end that is never reached, above or below, gives the round again and again
+both	S03-sequence/own-order	the sequence goes by succ or by pred until the end, as the order of the class says
+both	S03-sequence/own-order	with a closure it goes on until the end is reached or passed
+both	S03-smartmatch/cases	a signature with a type of its own that two parameters share takes one whose two types are the same
+#23507	S03-smartmatch/matching	a hash with Mu in it matches no other hash, and nothing dies
+#23507	S03-smartmatch/matching	a parameter with a signature of its own matches one that is wider outside and inside
+#23507	S03-smartmatch/matching	a signature matches another one that takes all its calls
+#23507	S03-smartmatch/matching	a signature with a slurpy hash matches a bare |
+#23507	S03-smartmatch/matching	every range lies between -Inf and Inf; letters and NaN lie in no range of numbers
+#23507	S03-smartmatch/range	a range matches Range, and its number of elements
+#23522	S03-smartmatch/signature	a signature matches itself
+#23529	S03-smartmatch/types	a class matches a type iff it is that type or below it
+#23529	S03-smartmatch/types	x ~~ T is T.ACCEPTS(x), and x.isa(T) for a class
+#23516	S03-smartmatch/values	a whole number as a Rat or Num matches the string of the Int
+#23520	S04-blocks-and-statements/pointy	a block knows the line and the file it is written in
+#23520	S04-blocks-and-statements/pointy	a junction kept in an array reaches a pointy block whole
+#23520	S04-blocks-and-statements/pointy	only a setting may say {YOU_ARE_HERE}
+both	S04-blocks-and-statements/temp	temp on a key that was not there removes it again
+both	S04-blocks-and-statements/temp-phaser	temp asks the method TEMP of the object, and calls what it returns at the end of the scope
+both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, and what its TEMP block returns undoes it at the end of the scope
+both	S04-declarations/cases	COMPILING:: finds the constants of the code being compiled
+both	S04-declarations/cases	a constant can be a type: only its value fits
+#23524	S04-declarations/cases	my and our: the value each program gives
+#23524	S04-declarations/cases	state (@foo) = a list is set once, from an array or from a call
+both	S04-declarations/cases	use variables :D leaves a variable without a type alone
+#23529	S04-declarations/constant	a constant is seen in the blocks inside its scope and not outside
+#23529	S04-declarations/constant	a constant is set when the program is compiled, also in code that never runs
+#23529	S04-declarations/constant	a constant with @ made from a list is a List; one made from a Map is that Map; neither can be changed
+#23529	S04-declarations/constant	the value of a constant is computed once, however often its block runs
+both	S04-declarations/constant-forms	a constant made from a variable keeps its value when the variable changes
+#23529	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
+#23529	S04-declarations/declarations	my hides a my and an our from its own block inwards, and the blocks around it read their own
+#23529	S04-declarations/declarations	two my of one name in a scope are one variable
+#23520	S04-declarations/my-scope	a my in the head of if, unless, given, with, while, until, for or loop is seen in the block and after the statement
+#23520	S04-declarations/my-scope	a nested declaration of sigilless variables takes a nested list apart
+#23520	S04-declarations/my-scope	an our variable is known by its short name in its own block only, and by its full name everywhere
+#23529	S04-declarations/smiley	in a block with use variables, a declaration has its own smiley, or else that of the pragma
+both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
+#23524	S04-exception-handlers/catch-and-control	a CONTROL that rethrows a warning hands it to the CONTROL around it; one that resumes does not
+#23524	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
+#23524	S04-exceptions/cases	a typed Failure: the class, the payload, the message of the exception in it
+#23524	S04-exceptions/cases	a typed variable that cannot hold a Failure throws its exception
+#23524	S04-exceptions/cases	all the tests of a Failure under use fatal, and the one use that throws
+#23524	S04-exceptions/fail	an unhandled Failure used as a value throws the very exception it holds
+#23524	S04-exceptions/fail	under use fatal a Failure that is only tested does not throw
+#23524	S04-exceptions/fail	using an unhandled Failure as a value throws its exception
+both	S04-exceptions/pending	at the end of a block those that are left are thrown together
+both	S04-exceptions/pending	whatever is no failure is handled
+#23524	S04-phasers/block-phasers	LEAVE fires once however the block is left
+#23524	S04-phasers/block-phasers	die and fail fire UNDO; the other ways out of a loop body are compared in a table
+both	S04-phasers/cases	$! in a LEAVE is that of the block, not of a try inside it that is over
+both	S04-phasers/cases	POST sees no $! when the block ends well, although a try in it has failed
+both	S04-phasers/cases	and it has not run when the EVAL is done
+both	S04-phasers/loop-phasers	NEXT fires before LEAVE, and LAST after it (in-loop.t)
+both	S04-phasers/loop-phasers	several LAST fire in the reverse order (in-loop.t)
+both	S04-phasers/phasers-in-full	exit in a CHECK: the ENDs fire, no INIT and no ordinary code has run
+both	S04-phasers/phasers-in-full	the topic of KEEP is the value of the block, not the item of the loop
+both	S04-phasers/phasers-in-full	two phasers of each kind in a for with next and last fire in this order, NEXT before LEAVE
+#23520	S04-phasers/phasers-in-full	what a BEGIN has set, is there when the program runs: in a variable, an array, a class, a sub, with a sub called and a try
+#23520	S04-statement-modifiers/modifiers	a bare block before a modifier is called: with the value tested, as $_ or as a placeholder
+#23520	S04-statements/cases	a return at INIT or CHECK time
+#23520	S04-statements/conditions-and-topics	a block with a slurpy parameter after if, elsif or else gets the last condition tested
+#23527	S04-statements/gather	eager gather runs everything at once
+#23527	S04-statements/gather	gather is lazy: it runs as far as the takes asked for
+#23527	S04-statements/gather	gather over an infinite loop gives as many as are asked for
+#23527	S04-statements/gather	next and last inside a gathered loop
+#23527	S04-statements/gather	take outside gather is an error
+#23527	S04-statements/gather	the takes of a recursive sub come in the order of the calls
+#23527	S04-statements/lazy-block	a gather sees the values it has taken so far in the array that it is bound to
+both	S04-statements/lazy-block	a name bound to it cannot be assigned to, and the try does not run it
+both	S04-statements/lazy-block	lazy { ... } runs when its value is asked for the first time, and only then
+both	S04-statements/leave-and-lazy	a variable bound to a lazy block can be bound again, and the block has not run
+both	S04-statements/leave-and-lazy	the value of a lazy block cannot be assigned to
+both	S04-statements/leave-in-full	and so a pointy block that is called, until last dies in it
+both	S04-statements/leave-in-full	next and last end a do block, which then has no value
+both	S04-statements/leave-in-full	redo begins the block again
+both	S04-statements/leave-in-full	so they do by its label
+both	S04-statements/leave-in-full	the LEAVE phasers run
+#23520	S04-statements/loops	for over .sort, .reverse, .map and .grep visits what the method returns
+#23527	S04-statements/loops-in-full	a lazy for runs a body only for the values asked for
+#23527	S04-statements/loops-in-full	the topic of a for over values that cannot change is read-only
+#23527	S04-statements/loops-in-full	the value of while, until and loop is the list of the values of the body, undefined ones too, and UNDO fires for those
+#23520	S04-statements/misc	once runs its block the first time only: min(n, 1) runs in n iterations
+#23520	S04-statements/misc	two once blocks in one loop are apart
+#23521	S04-statements/programs	loops that are refused, with the type of the exception
+#23524	S04-statements/return	return outside a routine is an error
+#23520	S04-statements/takes-and-returns	the neighbours of a cell, gathered with take-rw, are the cells themselves
+both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
+#23498	S05-capture/captures	$0, $1 are $/[0], $/[1]
+both	S05-capture/captures	a block that writes to another name leaves an alias as it is
+both	S05-capture/captures	a reference in a later group is to the capture before the group
+#23498	S05-capture/captures	a subrule keeps its own captures
+both	S05-capture/hash-alias	%x= puts the keys into a variable, declared with our or my
+both	S05-capture/hash-alias	a hash alias in the group of another: the words outside, the gaps under the inner name
+both	S05-capture/hash-alias	two hash aliases share out the repetitions
+both	S05-capture/hash-alias	with :i the keys are as in the text
+both	S05-capture/into-variables	$foo=(...) puts what the group matched into $foo
+both	S05-capture/into-variables	$foo=[<rule>] too, and the rule keeps its own name
+both	S05-capture/into-variables	%<foo>=[<rule>] has no keys, as the brackets capture nothing, and the rule has its own
+#23498	S05-capture/into-variables	<G::rule> is the rule of the grammar G, and .raku of its match makes it again
+both	S05-capture/into-variables	@foo=(...)+ puts one element for every round into @foo, and nothing into $/
+both	S05-capture/into-variables	a block in a pattern can give a capture a name, or another value
+both	S05-capture/into-variables	so it can say which alternative of a rule was taken
+both	S05-capture/into-variables	which can be used further on in the same pattern
+#23500	S05-capture/six-e	.parse leaves $/ as it was, whether it matches or not
+#23500	S05-capture/six-e	.parsefile leaves $/ as it was, whether it matches or not
+#23500	S05-capture/six-e	.subparse leaves $/ as it was, whether it matches or not
+#23498	S05-grammar/calls	a candidate with angle brackets in its name, and its action
+both	S05-grammar/cases	a grammar made from a plain class is a Grammar too
+#23497	S05-grammar/cases	the candidate taken, its text, its capture and its action
+#23497	S05-grammar/cases	the complaint about <sym> in a rule without a name names it
+#23497	S05-grammar/proto	<sym> anywhere else is an error
+both	S05-interpolation/cases	an undefined variable in a pattern warns
+both	S05-mass/classes	<alpha> holds an alphabetic character that is no letter too
+both	S05-mass/classes	\v and \h hold these white space characters, and share none
+both	S05-mass/cut	:: after an adverb at the start only ends the adverb
+both	S05-mass/cut	:: between two pieces that can match in one way only is nothing
+both	S05-mass/cut	::: gives up the rule, and with it the match, wherever it could go on
+both	S05-mass/cut	:s() turns the significant space off
+both	S05-mass/cut	<commit> gives up the match
+both	S05-mass/cut	<name> is a name with its packages, and <.name> matches the same without a capture
+both	S05-mass/cut	but not those of the group around it, nor the next place in the text
+both	S05-mass/cut	for the choice of the longest a token ends at its ::
+both	S05-mass/cut	so it does where the other alternative matches later in the text, and :: does not
+both	S05-mass/cut	when the piece behind :: does not match, the alternatives of the group are gone
+#23498	S05-mass/named-chars	\X[ ], \O[ ], \C[ ] and <-[ ]> match every other one
+#23498	S05-mass/named-chars	\x[ ], \o[ ] and \c[ ] match the character they name
+#23498	S05-mass/properties	<:NumericValue(range)> looks at its number
+#23498	S05-mass/property-members	bc<X> holds the characters of that direction
+#23498	S05-mass/recursive	each level is a capture in the one above
+#23499	S05-mass/rx	:ex finds every way of matching, in the order of backtracking
+#23499	S05-mass/rx	:ov finds the first way of matching at each position
+#23498	S05-mass/rx-modifiers	:i under each of its names, and with a number, matches any case; with 0 or ! it does not
+#23498	S05-mass/rx-modifiers	in a group :i holds to the end of the group, and what held before holds again after it
+#23498	S05-mass/rx-modifiers	switched on and off again in groups inside groups
+#23498	S05-mass/rx-modifiers	the space after :s itself is nothing
+#23498	S05-mass/rx-modifiers	under :s a space between letters is white space between them, and without it nothing, group by group
+#23498	S05-mass/rx-syntax	$<x>=<rule> captures under x what the rule matches
+#23498	S05-mass/rx-syntax	$n=[ ] takes the number n, and the groups after its start go on from n + 1
+#23498	S05-mass/rx-syntax	:ratchet a*! a gives one back
+#23498	S05-mass/rx-syntax	<+ws> matches as <ws> does
+#23498	S05-mass/rx-syntax	<?wb> holds where a word starts or ends, <!wb> everywhere else
+#23498	S05-mass/rx-syntax	<?ww> holds inside a word, <!ww> everywhere else
+#23498	S05-mass/rx-syntax	<before> needs a pattern
+#23498	S05-mass/rx-syntax	\Q is refused by name
+#23498	S05-mass/rx-syntax	\t \r \f \e \x21 \o41 are one character, and \T \R \F \E \X21 \O41 every other
+#23498	S05-mass/rx-syntax	a & before the first term is nothing, also inside an alternative
+#23498	S05-mass/rx-syntax	a : after one atom of an alternative leaves the other alternatives alone
+#23498	S05-mass/rx-syntax	a block in a double-quoted text is run, and its value is the text
+#23498	S05-mass/rx-syntax	a capture in a double-quoted text is what it captured
+#23498	S05-mass/rx-syntax	a class shortcut followed by : gives nothing back
+#23498	S05-mass/rx-syntax	a count may be written with the digits of any script
+#23498	S05-mass/rx-syntax	a group of alternatives followed by : does not try the next one
+#23498	S05-mass/rx-syntax	a quantifier at the start of a group or an alternative has nothing to repeat
+#23498	S05-mass/rx-syntax	a quantifier is greedy with nothing or !, frugal with ?, gives nothing back with :, and : before ! or ? says the same
+#23498	S05-mass/rx-syntax	a text in single or in double quotes is that text, with its quotes and backslashes written after a backslash
+#23498	S05-mass/rx-syntax	a | or || before the first alternative is nothing
+#23498	S05-mass/rx-syntax	an alternative with nothing in it is refused
+both	S05-mass/rx-syntax	and so may the number of a capture
+#23498	S05-mass/rx-syntax	doubled letters, found by a reference to the capture in the same group
+#23498	S05-mass/rx-syntax	not at the start of the string either: the first place where one of these can match
+#23498	S05-mass/rx-syntax	the escapes of Perl that Raku has not are refused
+#23498	S05-match/cases	a match in a block is seen after the block
+#23498	S05-match/cases	a sequence without an end is searched only as far as needed
+#23498	S05-match/cases	after m:g, $/ starts where the first did and ends where the last did
+#23498	S05-match/cases	names and digits outside ASCII
+both	S05-match/cases	using a capture that is not there warns
+#23497	S05-metachars/anchors	a quantifier on an anchor is an error
+both	S05-metasyntax/alternation	a capture around an alternative does not change which one wins
+both	S05-metasyntax/alternation-length	a look ahead inside an alternative does not end what counts
+both	S05-metasyntax/angle-calls	<&foo()> matches what the text that foo gives would match
+both	S05-metasyntax/angle-calls	<*xyz> matches as many characters of xyz as there are
+both	S05-metasyntax/angle-calls	<test(...)> calls the sub test with the arguments
+both	S05-metasyntax/angle-calls	<~~0> is the pattern of the first group again
+both	S05-metasyntax/angle-calls	behind a space the rest is a pattern, and the sub gets it as a Regex
+both	S05-metasyntax/angle-calls	the same with quantifiers: <*ab+c>, and with a quoted piece: <*"ab"+c>
+both	S05-metasyntax/cases	angle-brackets.t: <!!!> dies as <...> does
+#23497	S05-metasyntax/cases	litvar.t: an undeclared array in a text that is a pattern is refused too
+#23497	S05-metasyntax/cases	unknown.t: the complaint about a+ + speaks of the quantifier
+#23498	S05-metasyntax/charset	classes are added with + and taken away with -, from left to right
+#23498	S05-metasyntax/charset	white space and comments in a class are nothing
+both	S05-metasyntax/class-lookahead	a look at a sum, a difference or an empty class holds where the class does, and takes nothing
+#23498	S05-metasyntax/code	a block in a string that is the pattern runs each time the match passes it
+#23498	S05-metasyntax/lookaround	<at(n)> matches at n
+#23497	S05-metasyntax/patterns	a : with nothing before it, is refused
+both	S05-metasyntax/patterns	an anchor in <?after > or <?before > holds where the anchor does
+#23497	S05-metasyntax/quantifiers	a quantifier needs something to repeat
+#23497	S05-metasyntax/quantifiers	an empty range is an error when it is compiled
+#23498	S05-modifier/case	:i in a pattern holds to the end of its group
+#23498	S05-modifier/case	:m matches where the strings without marks match
+both	S05-modifier/cases	:let keeps its value after a match and gives it back after none
+#23498	S05-modifier/cases	:nth with a list, a range and a sequence
+#23498	S05-modifier/cases	:x with a range
+#23498	S05-modifier/cases	a .match in a for loop sets $/ of the block around it
+both	S05-modifier/cases	a group with :!ratchet gives nothing back once it is left
+#23498	S05-modifier/cases	m:ex:i finds every way, with its captures, twice
+#23498	S05-modifier/cases	m:g with :r and a capture inside lives and finds the first
+#23498	S05-modifier/cases	m:i:p after m:i:g:p finds no more
+#23498	S05-modifier/cases	my.t, ratchet.t, sigspace.t: a pattern and what it matches
+#23499	S05-modifier/combined	:x with :nth and :ov takes that many of those, or none
+both	S05-modifier/combined	and gives the old one back when it does not
+#23498	S05-modifier/letters	a bar through a letter is no mark
+#23498	S05-modifier/letters	a code that joins the one before it is passed over too
+both	S05-modifier/letters	and in double quotes
+#23498	S05-modifier/letters	under :i a letter in a class is itself in any case, and no part of what it folds to
+#23498	S05-modifier/letters	under :m a character with any marks is its first code
+both	S05-modifier/our-and-pos	s:global:pos replaces the matches that follow on one another, from the position on
+#23498	S05-substitution/cases	s:nth on ooooo
+#23498	S05-substitution/cases	white space, case and marks are kept where the adverbs say so
+both	S05-syntactic-categories/slang	augment slang Regex adds a backslash sequence, which then matches its pattern
+#23498	S05-transliteration/tr	TR/// gives what .trans does and leaves $_ alone
+#23498	S05-transliteration/tr	tr/// changes $_ as .trans does
+#23498	S05-transliteration/tr	with every adverb tr/// returns the string before and after, and TR/// the string after
+both	S06-advanced/callers	caller.subname is the name of the sub that called
+both	S06-advanced/callers	supersede sub takes the place of the sub that is there
+both	S06-advanced/callers	temp &f.wrap: the wrapper is off again at the end of the scope
+#23522	S06-advanced/cases	.code is the sub that runs, and the one that called it
+#23522	S06-advanced/cases	a stub can be declared and defined later; called, ... and !!! are X::StubCode and ??? lives
+both	S06-advanced/cases	an empty CATCH at the end of a sub is not its value
+#23522	S06-advanced/cases	return in LEAVE does not stop a return that is on its way further out
+both	S06-advanced/chains-and-frames	a multi is a wrapper with all its candidates, which may be wrapped themselves
+#23522	S06-advanced/chains-and-frames	a wrapped accessor reads the default, what new was given and what was assigned, however the wrapper hands it on
+#23522	S06-advanced/chains-and-frames	nextsame and nextwith go through the candidates of a class, then up to its parents
+both	S06-advanced/return	return in a parameter default leaves the sub before its body
+#23522	S06-currying/primed-in-full	a named argument of the wrong type is refused by name and type
+#23522	S06-currying/primed-in-full	a type filled in binds the parameters of that type
+#23522	S06-currying/primed-in-full	what has no parameter is refused
+both	S06-currying/primed-signatures	with the captured type bound, what is left of Array[T] names the type that it is
+both	S06-multi/candidates-in-full	a proto of a reduction is what the reduction calls
+both	S06-multi/candidates-in-full	an inner multi with the signature of an outer one hides it, and only inside
+both	S06-multi/candidates-in-full	candidates that coerce to Complex, Num, Rat and Int take a string by what is written in it
+both	S06-multi/multi-in-full	a proto of a reduction is called by the reduction, with all that follows it
+#23522	S06-multi/named-and-arity	candidates are told apart by positionals and required names
+#23520	S06-multi/proto	a sub cannot take the name of a &variable of the same scope
+both	S06-multi/proto	the signature of the proto is checked too
+#23522	S06-multi/redispatch	redispatch goes from the narrowest candidate to the widest
+#23522	S06-multi/type-based	a literal is narrower than its type
+#23521	S06-operator-overloading/circumfix	a circumfix holds a whole expression, and others
+#23521	S06-operator-overloading/circumfix	a circumfix is its sub
+#23521	S06-operator-overloading/circumfix	a postcircumfix stands after its operand, before every infix
+#23530	S06-operator-overloading/exported	what a module exports as an operator is one where the module is used, and only there
+both	S06-operator-overloading/odd-names	a prefix and a postfix that bind equally tight: assoc<left> takes the prefix first, assoc<right> the postfix
+both	S06-operator-overloading/odd-names	an infix named # is an operator where it is declared, and # is a comment elsewhere
+both	S06-operator-overloading/operators-in-full	and to the left without a trait
+#23522	S06-other/cases-in-full	cando of a WhateverCode and of a pointy block
+#23522	S06-other/hashes-and-captures	a capture matches the signature of a multi when some candidate would take it
+#23522	S06-other/hashes-and-captures	a sub whose parameters are all optional takes the empty capture
+#23522	S06-other/hashes-and-captures	braces with a pair made by R=> are a hash of the turned pair
+#23531	S06-other/main	MAIN gets the positionals and the options of the command line
+#23531	S06-other/main-in-full	what a program with a MAIN prints, where, and how it ends
+both	S06-other/main-options	a multi MAIN: an option given once goes to the scalar, given twice to the array
+both	S06-parameters/smiley	a written smiley is stronger than the pragma
+#23522	S06-parameters/smiley	an unknown smiley is an error in a parameter and in a return type
+both	S06-parameters/smiley	no parameters is an error: the pragma cannot be taken back
+both	S06-parameters/smiley	use parameters is the smiley of every parameter without one
+both	S06-parameters/smiley	use parameters is the smiley of every return type without one
+both	S06-parameters/smiley	use parameters lets through what fits its smiley
+both	S06-parameters/smiley	use parameters wants exactly one known smiley
+both	S06-parameters/smiley-in-full	the exceptions about the pragma say what is wrong
+#23522	S06-routine-modifiers/lvalue	a my sub is seen in its block, an our sub through our &name elsewhere
+#23522	S06-routine-modifiers/lvalue	op= and ++ work on the call, which runs once
+#23522	S06-signature/binding	a call binds as the model says, or does not bind at all
+#23522	S06-signature/binding	a call with n positionals binds exactly for arity <= n <= count
+#23522	S06-signature/binding	a capture matches a signature exactly when the call binds
+#23522	S06-signature/binding	a required positional cannot follow an optional, a slurpy or a named one
+#23522	S06-signature/binding	arity is the number of required positionals, count that of all, a slurpy makes it Inf
+both	S06-signature/block-arguments	@list.first():{ ... } is @list.first({ ... }), so are grep and map, with their adverbs
+both	S06-signature/block-arguments	a block that has both $_ and @_ gets its first argument in $_ and the others in @_
+both	S06-signature/block-arguments	and grep { ... }: @list is the same
+#23527	S06-signature/calls-in-full	a magical variable is no name for a parameter
+#23527	S06-signature/calls-in-full	a one-argument slurpy given an endless range stays lazy, alone or last
+#23527	S06-signature/calls-in-full	a scalar parameter holds the very array that was passed, and .list gives its items
+#23527	S06-signature/calls-in-full	a variable of a captured type has that type as its default, also when a value brought the type
+#23527	S06-signature/calls-in-full	parameters that clash are refused, each with the error of its kind
+#23527	S06-signature/calls-in-full	the empty name is a name: a nameless named parameter or a slurpy hash takes it, others refuse it
+#23522	S06-signature/literals-and-text	NaN as a parameter takes NaN only
+#23522	S06-signature/literals-and-text	a numeric literal as a parameter takes the number it stands for, and no other
+#23522	S06-signature/literals-and-text	a parameter written as a literal has the type of the literal
+both	S06-signature/literals-and-text	a signature of literals matches another when its literals are the same, a type never does: rats
+#23522	S06-signature/literals-and-text	the same for the literals that are no constants of the language
+#23522	S06-signature/named	where clauses of named parameters run in the order of the signature
+#23522	S06-signature/optional	a default may call a sub, a closure or be code itself
+#23522	S06-signature/optional	defaults are worked out from left to right, each time anew
+#23522	S06-signature/placeholders	named placeholders are required named parameters
+#23522	S06-signature/programs-in-full	code called through a variable
+#23522	S06-signature/programs-in-full	what subs do with their positionals
+both	S06-signature/return-variable	--> $result: the sub gives what is in that variable at its end, not its last statement
+both	S06-signature/return-variable	a named array parameter gets all the values given under its name, one or more
+both	S06-signature/return-variable	also when they are given without a value
+both	S06-signature/return-variable	it is a variable of the sub, also where one of that name is outside
+#23522	S06-signature/types	a captured type works in an inner block, a closure and a loop
+#23522	S06-signature/unpack	quicksort by unpacking, as a sub and as a multi
+#23522	S06-signature/unpack-declaration	and goes as deep as the object does
+#23522	S06-signature/unpack-declaration	my (TYPE $object (:$a, :$b)) := ... has the object and its attributes
+#23522	S06-traits/native	a native parameter takes values of its own type only; with is rw only variables of it
+#23521	S06-traits/precedence	tighter binds before the operator named, looser after it
+#23516	S07-hyperrace/basics	elems, sum, reduce and Numeric
+#23516	S07-hyperrace/basics	grep with :k, :kv and :p
+#23525	S07-hyperrace/for	`hyper for` and `race for` over ten thousand elements use other threads
+#23525	S07-hyperrace/for	`hyper for` and `race for` run the body once for each element
+#23516	S07-slip/slip	a Slip in a scalar is one element of [ ], and so is its .raku read back
+both	S09-autovivification/autovivification	and makes everything before it: Roast asks for this, and marks it todo for Rakudo
+#23516	S09-autovivification/autovivification	counting with ++ is a Bag
+#23516	S09-hashes/objecthash	assigning pairs, a flat list, or one by one gives the same hash
+#23510	S09-multidim/assign	a native shaped array can be assigned to one of the same shape only
+#23510	S09-multidim/assign	a shaped array can be assigned to one of the same shape only
+#23510	S09-multidim/assign	a typed shaped array takes its type only
+#23510	S09-multidim/assign	an assignment copies: changing the copy leaves the first alone
+#23510	S09-multidim/assign	native and object arrays of one shape can be assigned to each other
+#23510	S09-multidim/indexing	a bound cell is the variable itself, and a bound value cannot be assigned to
+#23510	S09-multidim/indexing	a native array of two dimensions has every cell from the start and none outside, for each way to ask
+#23510	S09-multidim/indexing	reading, writing, deleting and binding outside all throw
+#23510	S09-multidim/methods	Array: what would change the shape is refused, by name
+#23510	S09-multidim/methods	array[int]: what would change the shape is refused, by name
+#23510	S09-multidim/programs-in-full	BIND-POS on an array of 2 by 2 puts the value itself there; so does := 
+#23510	S09-multidim/programs-in-full	arrays in an array, by two indices and by three: each method
+#23508	S09-subscript/multidim-assignment	a * runs over the rows that are there
+#23508	S09-subscript/multidim-assignment	assigning to @a[is; js] assigns to each [i][j], the last index fastest
+#23508	S09-subscript/multidim-assignment	the same with hashes
+#23508	S09-subscript/multidim-assignment	the same with three dimensions
+#23508	S09-subscript/multidim-assignment	too few values leave the rest undefined, too many are dropped
+#23521	S09-subscript/slice	:!delete answers as the plain slice and deletes nothing
+#23521	S09-subscript/slice	:!v answers for each index, with nothing where there is nothing, for an array and for a list
+#23521	S09-subscript/slice	:delete with every other adverb answers for each index, and deletes it
+#23521	S09-subscript/slice	:delete with the negated adverbs answers for each index, nested or not, and deletes it
+#23521	S09-subscript/slice	[**] gives the leaves
+#23521	S09-subscript/slice	a block index is given the number of elements
+#23521	S09-subscript/slice	a cached endless index list can be used again
+#23521	S09-subscript/slice	a cached lazy index list can be used again, shorter than the array or longer
+#23521	S09-subscript/slice	a finite range inside the array is the part of it
+#23521	S09-subscript/slice	a finite sequence as the index list names its elements
+#23521	S09-subscript/slice	a lazy index list assigns too
+#23521	S09-subscript/slice	a lazy list inside an index list gives a list, up to the end of the array
+#23521	S09-subscript/slice	a range in a list of indices is a list in the slice
+#23521	S09-subscript/slice	a range of one index still gives a list
+#23521	S09-subscript/slice	a range that runs backwards gives nothing
+#23521	S09-subscript/slice	a slice assignment returns the slice; surplus values are dropped
+#23521	S09-subscript/slice	a slice bound to a variable takes what fits, in the places it names
+#23521	S09-subscript/slice	a slice is the list of its elements
+#23521	S09-subscript/slice	a slice of a Buf can be read and assigned
+#23521	S09-subscript/slice	a slice of a hash value that is a list
+#23521	S09-subscript/slice	a slice of a literal is the elements it names
+#23521	S09-subscript/slice	an array variable holds an Array, whatever was assigned
+#23521	S09-subscript/slice	an endless index list stops at the end of the array
+#23521	S09-subscript/slice	an endless sequence picks its elements
+#23521	S09-subscript/slice	an index list in an index list gives a list in the slice
+#23521	S09-subscript/slice	assigning or binding to such a slice gives a value to each place in turn
+#23521	S09-subscript/slice	assigning to a slice assigns to each index, nested or not
+#23521	S09-subscript/slice	binding to a slice does the same, and binds
+#23521	S09-subscript/slice	every adverb on a slice is that adverb on each index
+#23521	S09-subscript/slice	i ..^ @a is the rest of the array
+#23521	S09-subscript/slice	on a nested slice as well
+#23521	S09-subscript/slice	on a nested slice as well, each answer where its index stands
+#23521	S09-subscript/slice	the index list may be an array, a Seq or written with commas
+both	S09-subscript/slice-in-full	a slice by * .. *, an assignment by .= to a slice, and a list that turns lazy in the middle
+both	S09-typed-arrays/arrays	a row written in plain brackets is taken by my Array of Int @x
+#23510	S09-typed-arrays/arrays	each way to fill a typed array gives its elements
+both	S09-typed-arrays/hashes	of a hash declared with {Int} and no type is Mu
+both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that type
+#23510	S09-typed-arrays/native	a value of another type is refused, and what was there stays
+#23510	S09-typed-arrays/native	an assignment gives back what was assigned: a list, nothing, a range, a slice
+#23510	S09-typed-arrays/native-more	a slice by a range has the type of the array
+#23510	S09-typed-arrays/native-more	what a loop or a map does to $_ it does to the element, and the map gives the new values
+#23510	S09-typed-arrays/native-shaped	a range in a scalar is one index, the number of its elements
+#23519	S10-packages/basic	::P for a package that is not there does not stop the program in an odd way
+#23519	S10-packages/basic	a declaration gives the type it declares
+#23519	S10-packages/basic	a sub is called by its short name inside its package
+#23519	S10-packages/basic	a unit declaration inside a block comes too late
+#23519	S10-packages/basic	an object has the WHO of its class, under the long name
+#23519	S10-packages/basic	code that runs while a package is made, and a module used before its text
+#23519	S10-packages/basic	declaring A::B makes A a package too, with a gist and a .raku
+#23519	S10-packages/basic	nor a method in a class, or a token in a grammar
+#23519	S10-packages/basic	package with a semicolon inside a block comes too late, with unit and without
+#23519	S10-packages/basic	subsets and enums take long names too
+#23519	S10-packages/basic	temp on a package variable puts the old value back
+#23519	S10-packages/basic	the name of a package is its long name, its gist the last part
+#23519	S10-packages/basic	the package that a long name makes has no methods of its own, the type in it has
+#23519	S10-packages/basic	use works in a package of any kind, and brings its names only there
+#23530	S10-packages/files	a class from a file is made, read, written and augmented as any other
+#23530	S10-packages/files	a package in a file: its subs by the long name, its exports by the short one, its our packages and not its my ones
+#23530	S10-packages/files	classes in files, each using and extending the next
+#23530	S10-packages/files	what a file exports is seen by the block that uses it and by no other
+#23530	S10-packages/precompiled	every module that does not forbid it is compiled ahead, with all the modules it needs
+#23530	S11-modules/export	a constant that is exported comes, one that is not does not
+#23530	S11-modules/export	an import brings the subs of its tags, the MANDATORY ones, and no others
+#23530	S11-modules/export	constants, our variables, types and operators are exported as well
+#23530	S11-modules/files	sub EXPORT names what is brought, a type too
+#23530	S11-modules/files	what comes in a block goes with it: subs and classes
+both	S11-modules/inline-import	import (module B { ... }) imports what the module exports, and nothing else
+#23530	S11-modules/module	a unit module gives the rest of the file its name
+#23530	S11-modules/module	in a class, $?PACKAGE is the class and $?MODULE the module around it
+#23530	S11-modules/require	a module that a method requires is not seen outside that method
+#23530	S11-modules/require	a name that is not exported cannot be asked of require
+#23530	S11-modules/require	the missing names are in the exception
+#23519	S12-attributes/attributes	parent and child attributes of one name are two attributes
+#23534	S12-attributes/cases	use attributes wants exactly one smiley, and cannot be switched off
+#23534	S12-attributes/clone	an array or hash attribute is shared by the clone
+#23534	S12-attributes/definiteness	an attribute takes the defaults its smiley allows: its own, else that of the pragma
+#23534	S12-attributes/definiteness	an attribute written without a twigil is checked the same way
+#23534	S12-attributes/definiteness	the error of a default that is missing or wrong names the type or the attribute
+#23519	S12-attributes/inside	a class attribute of its own class holds an object of it
+#23519	S12-attributes/inside	a typed array or hash attribute starts empty, and is of its type
+#23519	S12-attributes/inside	a typed attribute that is not set is its type, inside and outside
+both	S12-attributes/inside	an array or hash attribute that is not rw cannot be assigned whole through its accessor
+#23519	S12-attributes/inside	an attribute outside a method has no object to be read from
+#23519	S12-attributes/more	a method made outside the class reaches no private attribute
+#23519	S12-attributes/more	a private attribute of a type object cannot be set or read
+both	S12-attributes/more	an array or hash attribute that is not rw refuses an assignment and keeps its elements
+#23519	S12-attributes/more	an attribute of the class itself, by its name or by ::?CLASS, starts as that class, is set by new, and .= new makes an object of it, for a child too
+#23519	S12-class/cases	anonymous and lexical classes
+#23519	S12-class/cases	classes and roles that stand on themselves, on nothing or on a stub
+#23519	S12-class/inside	a rule of a grammar inside a package is called by its long name
+#23519	S12-class/inside	a smiley or an unknown adverb on the name in a declaration is refused
+#23519	S12-class/inside	a stub of any kind can be defined later
+#23519	S12-class/inside	has $x is has $!x with $x for short
+both	S12-class/inside	the type object of an anonymous class is written as ()
+#23534	S12-class/more	an object is defined and of its class, whatever the class declares and new is given
+#23534	S12-class/more	the .raku of a class is its name, of an object of a class with no attributes name.new
+both	S12-class/more	the error of an unknown class in a package says the whole name
+#23534	S12-class/mro	the core types end in Any and Mu, and match every type of their mro
+both	S12-class/one-engine	a class that is open can be augmented without a pragma
+both	S12-class/one-engine	supersede class puts a class in the place of one: the old methods are gone
+both	S12-class/one-engine	use class :open opens the classes after it, and use class :open<Qux> that one
+both	S12-class/one-engine	use oo :closed :final closes them, even with the pragma for augment
+#23534	S12-class/six-e	.^mro(:concretizations) has the same, each the concrete role of the class before it
+#23534	S12-class/six-e	.^mro(:roles) has after each class the roles it does
+#23534	S12-class/six-e	a class that hides its parent leaves it and its roles out of .^mro_unhidden, not out of .^mro
+#23534	S12-class/six-e	parents on roles, parameters and hiding: the very types, in the order of the table
+#23534	S12-class/six-e	without its roles it is .^mro
+#23529	S12-coercion/coercion	a method named after the target comes before COERCE, new is the last resort
+#23529	S12-coercion/coercion	the method named after the target must return the target, and a defined one for :D
+#23529	S12-coercion/more	a coercive parameter of a sub, a method, a multi method, a block and a name makes its type of a list and of one value
+#23517	S12-construction/construction	BUILD and TWEAK run from the oldest class to the youngest, BUILD before TWEAK in each
+#23517	S12-construction/more	every BUILD and TWEAK of the hierarchy gets the same arguments of new, with their values
+#23534	S12-construction/one-engine	DESTROY runs for what nobody has any more, once for each object, the class before its parent, and not for what is kept
+both	S12-construction/one-engine	a class declared inside class C with the name C::D is C::C::D, and there is no C::D
+both	S12-construction/one-engine	a method BUILD, which should be a submethod, makes the compiler say so
+both	S12-construction/one-engine	multi submethods BUILD of the roles of a class all run
+both	S12-construction/one-engine	new takes attributes for a parent as Parent{ ... }, in any order
+#23517	S12-construction/six-e	BUILD and TWEAK of roles and classes run from the oldest class on, its roles before it, each with the arguments of new
+#23517	S12-construction/six-e	a role that is reached by two ways runs once in each class, after the roles it does
+#23517	S12-construction/six-e	the order is that of .^mro(:roles), turned round
+#23518	S12-enums/cases	enums that go through a module, a coercion, a role or an augment
+#23518	S12-enums/enums	a class can do an enum: the attribute is set by new
+#23518	S12-enums/enums	a name in two enums cannot be used alone, but through its enum
+#23518	S12-enums/enums	a range of members is a range of their values
+both	S12-enums/enums	a value but a member: still the value, and of the enum
+both	S12-enums/enums	an enum declared Cool may hold numbers and strings
+both	S12-enums/enums	does with the enum itself gives an accessor that can be assigned
+#23518	S12-enums/enums	value, key and pair of a member are found by can
+#23518	S12-enums/enums	values count on from a string as .succ does
+both	S12-enums/more	a member cannot be mixed into a class
+both	S12-enums/more	a string, a number or an object with a member mixed in does the enum and matches it and the member
+both	S12-enums/more	given and when find the member that is mixed in
+#23518	S12-enums/more	the enum itself: its gist, raku, WHAT; the stash has the members; ^methods is a list
+#23518	S12-enums/one-engine	does LawsDay, the whole enum, is true and leaves the number what it is
+#23530	S12-introspection/details	WALK by :include and :omit together, and on a type object
+#23530	S12-introspection/details	WALK finds a method or submethod that one class has, once
+#23530	S12-introspection/details	a Proxy put in an attribute by set_value is what the accessor of the class hands out
+#23530	S12-introspection/details	a package has no version and no authority, a module has
+both	S12-introspection/details	the container of a sized array attribute has the shape
+#23534	S12-introspection/introspection	does, ~~ and .^does hold for every role listed, and no other
+#23534	S12-introspection/introspection	the metamethods of a value are those of its type
+#23519	S12-introspection/more	.^parents(:tree) nests the parents of each parent
+#23519	S12-introspection/more	a child of Hash with a value and a key type
+both	S12-introspection/one-engine	.^attributes(:tree): the attributes of the class itself, then an Array for each parent, made the same way
+both	S12-introspection/one-engine	.^methods(:private) has the private methods too, those of the class with :local, those of its parents without
+both	S12-introspection/one-engine	.^methods(:tree) does the same with the methods
+#23519	S12-introspection/walk	WALK in the orders :super, :breadth, :descendant, :ascendant and :preorder
+#23519	S12-introspection/walk	a name nobody has gives an empty list
+#23534	S12-meta/more	a union type with a meta-object of its own takes the values of its types, once composed
+#23534	S12-meta/more	an attribute of a type made at run time may take its type from an accessor
+both	S12-meta/one-engine	a new declarator is known there
+both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
+#23521	S12-methods/calling	$.l is one item, @.l flattens, %.h is a hash
+#23521	S12-methods/calling	.&sub calls the sub with the invocant first
+#23521	S12-methods/calling	.? on a missing method is Nil, on one that is there the call
+#23521	S12-methods/calling	Type:U and Type:D invocants choose the candidate, or refuse
+#23521	S12-methods/calling	WHAT is the type a value was made of: as a term, a sub and a method, also of parameters
+#23521	S12-methods/calling	a call to a name that does not exist throws and names it
+#23521	S12-methods/calling	a call with no arguments: with parentheses, without, by name
+#23521	S12-methods/calling	a chain of calls that return self works on one object
+#23521	S12-methods/calling	a decimal literal has the value and the type of the fraction of its digits
+#23521	S12-methods/calling	a method and a sub of one name do not meet
+#23521	S12-methods/calling	a method in a variable is called even when it has the name of a macro
+#23521	S12-methods/calling	a method nobody has: ».* gives an empty list for each, ».+ throws
+#23521	S12-methods/calling	a method without attributes works on the type object, with them it throws
+#23521	S12-methods/calling	a native attribute as a parameter, by position and by name
+#23521	S12-methods/calling	a native attribute takes a num that is no multiple of the int beside it
+#23521	S12-methods/calling	a qualified accessor can be assigned
+#23521	S12-methods/calling	a slurpy method
+#23521	S12-methods/calling	an anonymous method called with .$
+#23521	S12-methods/calling	an anonymous method called with .$ gives what its body does, text made by other methods too
+#23521	S12-methods/calling	an attribute as a parameter takes the argument
+#23521	S12-methods/calling	an attribute of one name in parent and child is two: each class reads its own, the accessor is that of the child
+#23521	S12-methods/calling	an is rw method returns the container it names
+#23521	S12-methods/calling	an is rw method with and without return-rw: assigned, read again, and temp on it
+#23521	S12-methods/calling	my and our methods are not in the method table
+#23521	S12-methods/calling	on the topic
+#23521	S12-methods/calling	the number of a type object is 0, with a warning
+#23521	S12-methods/calling	the topic in a method: the invocant only when it is named $_
+#23521	S12-methods/calling	the type of a value is its class, and matches the parents and roles of that class
+#23521	S12-methods/calling	the ways to write a call with arguments are one call
+#23521	S12-methods/calling	».! and >>.! call a private method on each object
+#23521	S12-methods/calling	».$(code) and ».&(code) call the code with each element
+#23521	S12-methods/calling	».+m and ».*m give a list for each
+#23521	S12-methods/calling	».=m changes the elements in place
+#23521	S12-methods/calling	».m calls the method on each, in place order
+#23521	S12-methods/cases	$. in a method calls the meta method with $.^
+#23521	S12-methods/cases	.? calls one method, .* and .+ the one of every class, also by a name in a variable
+#23521	S12-methods/cases	.HOW on an optional hash parameter, and of .HOW
+#23521	S12-methods/cases	BUILD of parent and child, each once for each object
+#23521	S12-methods/cases	a CALL-ME that a trait mixes into a proto is what a call runs
+#23521	S12-methods/cases	a block after .map: is the argument, what follows is called on it
+#23521	S12-methods/cases	a block can bind an attribute of the method around it
+#23521	S12-methods/cases	a class made from a role defers to it, also from a child
+#23521	S12-methods/cases	a hyper call in a module loaded from a file
+#23521	S12-methods/cases	a method called on an attribute, at once or through a variable
+#23521	S12-methods/cases	a method in a method, a sub of the same name, a method as a value
+#23521	S12-methods/cases	a method of a class that is an Array sees all its elements
+#23521	S12-methods/cases	a multi method called with too few arguments finds no candidate and names itself and the class
+#23521	S12-methods/cases	a multi method with the name of an attribute takes the place of its accessor
+#23521	S12-methods/cases	a multi submethod is called on its class and not inherited
+#23521	S12-methods/cases	a my method of a role is not a private method of the class
+#23521	S12-methods/cases	a named invocant with a return type: chained calls give the same object
+#23521	S12-methods/cases	a nested pair gives the same containers by any way to them
+#23521	S12-methods/cases	a private method beside an attribute of its name, and with an array attribute for an argument
+#23521	S12-methods/cases	a private method by a name in quotes
+#23521	S12-methods/cases	a private method of a role keeps to its class, however often the other is called
+#23521	S12-methods/cases	a program that must be refused is, with an exception of the right type that says what was wrong
+#23521	S12-methods/cases	a program that must be taken gives its value
+#23521	S12-methods/cases	a qualified call finds the roles and parents of a parent
+#23521	S12-methods/cases	a qualified call that two parameterizations answer is refused, and names the role
+#23521	S12-methods/cases	a role method called by its long name calls the others on self, in any order of declaration
+#23521	S12-methods/cases	a scalar attribute that holds a list, seen as $., @. and %.
+#23521	S12-methods/cases	a typed variable made with .= new
+#23521	S12-methods/cases	an attribute as a parameter: empty before, set after, and the method gives its own value
+#23521	S12-methods/cases	an invocant typed by the class takes the type object and an instance
+#23521	S12-methods/cases	an our method is in the package, not among the methods
+#23521	S12-methods/cases	anonymous methods in a list keep the variables around them
+#23521	S12-methods/cases	callwith and nextwith pass the arguments they are given and the same invocant
+#23521	S12-methods/cases	callwith in the last candidate ends there
+#23521	S12-methods/cases	classes of one name from two EVALs are two classes
+#23521	S12-methods/cases	each way to defer goes to the same place in the parent, and only callsame and callwith come back
+#23521	S12-methods/cases	handles on a method, from the type object and from a role
+#23521	S12-methods/cases	in a wrapper, callsame goes on once, nextcallee as often as it is called
+#23521	S12-methods/cases	is default on the candidate without parameters wins over an empty slurpy
+#23521	S12-methods/cases	lastcall stops what would come next, only from there on
+#23521	S12-methods/cases	named arguments a method does not know are ignored, on the class and on an instance
+#23521	S12-methods/cases	nextcallee and a direct call of the proto reach other candidates
+#23521	S12-methods/cases	nextsame through multi subs with a where, also when called often
+#23521	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list
+#23521	S12-methods/cases	roles added to self at run time are reached by name, the old ones still
+#23521	S12-methods/cases	samewith is right however often it is called
+#23521	S12-methods/cases	submethods of one name in parent and child count apart
+#23521	S12-methods/cases	the attribute of a child is not there in the parent
+#23521	S12-methods/cases	the same for multis, without arguments and with one
+#23521	S12-methods/cases	two methods of a class defer each to its own parent
+#23521	S12-methods/cases	writing to the symbol table does not change the method
+#23521	S12-methods/cases	».chars and ».<key>, and a hyper call inside a module
+#23521	S12-methods/cases	».m and ».?m with arguments, by name too, of a multi method
+#23534	S12-methods/dispatch	is default decides between two equal multi subs
+both	S12-methods/one-engine	$o.@c calls the first of the list, and nextsame and callsame go on to the one after it
+both	S12-methods/one-engine	$o.m(1): 2, 3 is $o.m(1, 2, 3)
+both	S12-methods/one-engine	.*@c and .+@c call every candidate that takes the arguments
+both	S12-methods/one-engine	.?@c calls the first of them
+both	S12-methods/one-engine	when none takes them .? and .* give nothing and .+ dies
+#23524	S12-subset/subtypes	a failed subset check names the subset
+#23524	S12-subset/subtypes	a where in a declaration list
+#23524	S12-subset/subtypes	a where on a capture and on a slurpy
+#23524	S12-subset/subtypes	the junction of types in a where takes :D and :U
+#23524	S12-subset/subtypes	the topic of a where cannot be assigned
+both	S12-subset/where	a hash of a subset with :D is taken by a parameter of that type
+#23519	S12-traits/cases	an attribute with ! outside a class is refused
+#23529	S12-traits/traits	is with the name of a role mixes it into a variable and into a class
+both	S13-overloading/one-engine	and a postfix of two classes is one sub with one counter
+both	S13-overloading/one-engine	there is one body: its state variable counts the calls through all of the signatures
+#23534	S14-roles/arguments	::T $a, T $b takes two arguments of one type, else the wider role is taken
+#23534	S14-roles/arguments	a role matches the roles it does with the arguments it passes on, and no others
+#23534	S14-roles/arguments	an exported role with parameters is used with its arguments after import
+#23534	S14-roles/arguments	does R[T] takes only values of T in its methods
+#23534	S14-roles/cases	a program that must be refused is, and the exception names what was wrong
+both	S14-roles/cases	a role with a bounded type parameter passes it on to the role it does
+#23534	S14-roles/composing	a hash that does a role is the same hash and does that role, also an anonymous one
+#23534	S14-roles/composing	a parent role reached through two parents that are roles gives its method once
+#23534	S14-roles/composing	a role matches the roles it does, not the other way round
+#23534	S14-roles/composition	a lexical of a role is seen by its methods
+#23534	S14-roles/composition	a method comes from the class, else from the role that has it
+#23534	S14-roles/composition	a role of one name in two blocks is two roles
+#23534	S14-roles/composition	a stubbed method can be filled by a method, an accessor, a parent, a role or a delegation
+#23534	S14-roles/composition	a type parameter hides a role of its name that belongs to another block
+#23534	S14-roles/composition	the composed class matches each of its roles, and no role matches the class
+both	S14-roles/one-engine	what stands behind ;; in the parameters of a role is no part of its type
+both	S14-roles/parameterized	a role that names itself with its parameter
+#23534	S14-roles/parameterized	a value given to a role is there in its methods, blocks and defaults
+#23534	S14-roles/parameterized	with two parameters both must match
+#23534	S14-roles/six-e	WALK with :roles calls the submethods of the class and of all its roles, which share one attribute
+#23534	S14-roles/six-e	a call with the name of the role finds it, through every role the class does
+#23534	S14-roles/six-e	a submethod of the class is called on it, and the ones of the roles by their full names still
+#23529	S14-traits/traits	a role mixed into an array or a hash stays there when the contents change
+#23529	S14-traits/traits	a role mixed into the container of an attribute is in every object
+#23529	S14-traits/traits	a trait can mix a role into the metaclass of a class or a role
+#23529	S14-traits/traits	a trait on a parameter gets the parameter
+#23529	S14-traits/traits	a trait that wraps a routine changes every call
+#23529	S14-traits/traits	a trait with no candidate is an error
+#23512	S15-literals/numbers	a string in any digits is that number
+#23512	S15-literals/numbers	a string that is a vulgar fraction is its value, and rounds down to an Int
+#23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
+#23512	S15-literals/numbers	it cannot be used as a digit, not even beside another
+both	S15-nfg/case-change	a letter that becomes several keeps its marks on the first
+#23511	S15-nfg/case-change	a marked letter is not the bare letter to a regex
+#23511	S15-nfg/cases	a letter with marks and joiners is one character, whichever way it is made
+#23511	S15-nfg/concat	a string does not depend on where it was cut and joined again
+#23511	S15-nfg/concat	joining code points one at a time gives the string of them all
+#23511	S15-nfg/graphemes	a long Uni has the characters of its parts
+both	S15-nfg/graphemes	and with a combining mark between the two
+both	S15-nfg/graphemes	emoji, flags, conjuncts, Hangul and prepended marks break as UAX #29 says
+both	S15-nfg/graphemes	every pair of classes breaks, or does not, as UAX #29 says
+both	S15-nfg/graphemes	longer sequences break as UAX #29 says
+#23511	S15-nfg/graphemes	n times a letter with its marks is n characters, and in NFC n times what one of them is
+#23513	S15-nfg/one-engine	a buf16 written to a file and read as utf-16 is the text of its units, characters put together
+#23513	S15-nfg/one-engine	the marks behind a letter are one character with it, read from such a file
+#23511	S15-nfg/roundtrip	chrs undoes ords, and chrs of any code points is their string
+#23511	S15-string-types/cases	the raku of a Uni is upper case hex in a call of new, its gist in angle brackets
+#23511	S15-string-types/uni	a Uni as a string is a Str, whose code points are the NFC ones
+#23512	S15-unicode-information/cases	the name or the label of a code point
+both	S15-unicode-information/cases	the properties that few implementations know
+#23512	S15-unicode-information/cases	uniprop without a property is the General_Category
+#23512	S15-unicode-information/known-values	a binary property: True where the database lists it and False elsewhere, by uniprop and by unimatch
+#23512	S15-unicode-information/known-values	the value of a character that is a number
+both	S15-unicode-information/one-engine	the width of a character in East Asia is told in full
+both	S15-unicode-information/one-engine	uniname(:either) is the name of today, or else that of Unicode 1, or else the label
+both	S15-unicode-information/one-engine	uniname(:one) is the name of Unicode 1, and a label with the kind of the character where that had none
+both	S15-unicode-information/one-engine	with both the name of Unicode 1 is asked first
+#23512	S15-unicode-information/six-e	uniname of a number beyond the last code point throws and names it
+both	S15-unicode-information/unimatch-general	a block matches the code points within it and not those just outside
+#23512	S15-unicode-information/unimatch-general	unimatch with a script is the question whether the Script is that one
+#23512	S15-unicode-information/uniname	\c[...] in a string is the character of that name
+#23512	S15-unicode-information/uniprop	a character matches its own category in a regex, and that category only
+#23512	S15-unicode-information/uniprop	the Changes_When_ properties say whether the case mapping of the NFD changes it
+#23512	S15-unicode-information/uniprop	the case mapping properties are what uc, lc and tc do
+#23512	S15-unicode-information/uniprop	the short name of a binary property is the property
+#23512	S15-unicode-information/uniprop	the short name of a property is the property
+#23512	S15-unicode-information/uniprop	uniprops asks about every code point of a string
+#23512	S15-unicode-information/unival	a value is an Int when it is whole and a Rat when it is not
+both	S16-filehandles/files	a file that may not be read does not open, one that may not be written is not
+both	S16-filehandles/files	also where the mode lets the group or the others do more than the owner
+both	S16-filehandles/files	r, w and x follow the bits of the owner
+#23513	S16-filehandles/files	the times of a file are close to the clock of its making
+#23513	S16-filehandles/io	a number with decimals that is read gives its whole part as an Int
+#23513	S16-filehandles/io	lines(n) reads n lines and leaves the rest to be read
+#23513	S16-filehandles/io	open is a handle that is opened until it is closed
+#23513	S16-filehandles/io	the encoding may be changed between two writes, and between two reads
+both	S16-filehandles/one-engine	a file that is not there has none
+both	S16-filehandles/one-engine	a file that is younger than the program has an age below 0
+both	S16-filehandles/one-engine	one that was there before has the age that its time gives, in days
+#23513	S16-io/dirs	indir runs a block with $*CWD there, gives its value, and comes back
+#23513	S16-io/junctions-and-slices	print, printf and sprintf of a Junction are done once for each of its states, and ask each for its Str once
+#23513	S16-io/lines	a byte order mark at the start of UTF-8 is taken off
+#23513	S16-io/lines	a limit takes that many lines, or all there are
+#23513	S16-io/ways	a junction in a junction: say and note write it whole, print asks each eigenstate for its string
+#23513	S16-io/words-split-comb	a file of pieces joined by a separator: split gives the pieces, comb the separators
+#23513	S16-io/words-split-comb	a limit on words takes that many, or all there are
+both	S16-unfiled/rebindstdhandles	once $*OUT is bound back, a lexical one is seen by what is called, as before
+both	S16-unfiled/rebindstdhandles	what is noted or warned goes where $*ERR is bound
+both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and to the old place once it is bound back
+#23525	S17-channel/channel	a closed channel lists what is in it
+#23525	S17-channel/channel	a react that is done leaves the other values in the channel
+#23525	S17-channel/workers	a failed channel: the value first, then X::AdHoc with the payload, and Nil from poll
+#23525	S17-lowlevel/lock	a condition comes only from a lock
+#23525	S17-promise/basic	await wants something to wait for
+#23525	S17-promise/crowds	a vow is kept or broken once: after that X::Promise::Resolved with the promise, and nothing changes
+#23525	S17-promise/crowds	broken with a value or with none: X::AdHoc with that payload, by cause and by result
+#23525	S17-scheduler/scheduler	what cue does on the current thread, all in order
+#23525	S17-supply/blocks	a loop that emits stops when the one who takes is done
+#23525	S17-supply/clock	elems(1) speaks at most once a second, of the count so far
+#23525	S17-supply/convert	Channel receives the values in order
+#23525	S17-supply/head-tail	head and tail of * and Inf are everything
+#23525	S17-supply/head-tail	head(*-n) leaves out the last n
+#23525	S17-supply/head-tail	head(n) stops a supply block that has more to emit
+both	S17-supply/head-tail	tail is tail(1)
+#23525	S17-supply/head-tail	tail(*-n) leaves out the first n
+both	S17-supply/head-tail	tail(n) is the list tail
+both	S17-supply/limits	throttle with a limit of 0 holds everything until the control supply gives a limit
+both	S17-supply/live	rotor wants to be told a size
+#23525	S17-supply/live	what has nothing to do gives back the very supply
+both	S17-supply/map	first(:end) is the last value
+both	S17-supply/map	first(test, :end) is the last that passes
+#23525	S17-supply/map	flat emits the parts of each list
+#23525	S17-supply/map	flat takes away one level
+#23525	S17-supply/merge	migrate wants supplies
+#23525	S17-supply/min-max	minmax emits the range so far whenever it grows
+#23525	S17-supply/min-max	the last minmax is that of the list
+#23525	S17-supply/sort	grab(f) emits f of all the values
+#23525	S17-supply/sort	sort(key) is the list sort(key)
+#23525	S17-supply/start	each tap of an interval counts from 0
+#23525	S17-supply/start	interval counts from 0
+#23525	S17-supply/start	start(f) does not wait for the values before
+#23525	S17-supply/start	start(f).migrate follows the newest
+both	S17-supply/start	throttle of nothing is done
+#23525	S17-supply/start	throttle(1, f) keeps the order
+#23525	S17-supply/start	throttle(n, f) runs at most n at once
+#23525	S17-supply/start	throttle(n, f) runs f once for every value
+#23525	S17-supply/start	throttle(n, seconds) loses nothing and keeps the order
+#23525	S17-supply/whenever	a source made by on-demand is closed when it is done, however often a whenever taps it
+#23531	S19-command-line/main-arguments	-- ends the options, and is not an argument itself
+#23531	S19-command-line/main-arguments	a second -- is an argument
+#23531	S19-command-line/main-arguments	a value is everything after the first =
+#23531	S19-command-line/main-arguments	after the first positional everything is positional
+#23531	S19-command-line/main-arguments	an argument that looks like a number is that number and that string
+#23531	S19-command-line/main-arguments	if no MAIN fits, the usage gets the same arguments and the program exits with 2, or 0 for --help
+#23531	S19-command-line/main-arguments	one dash and two dashes are the same
+#23531	S19-command-line/main-arguments	options before positionals are the named arguments, the rest the positional ones
+#23531	S19-command-line/main-arguments	the name of a Bool or an Order is that value
+#23531	S19-command-line/main-arguments	the usage names every parameter of MAIN
+#23531	S19-command-line/main-arguments	with :bundling -abc is -a -b -c, and --abc is one name
+#23531	S19-command-line/main-arguments	with :named-anywhere -- still ends the options
+#23531	S19-command-line/main-arguments	with :named-anywhere options may stand after and between positionals
+#23531	S19-command-line/main-arguments	without it -abc is one name
+#23530	S22-package-format/local	a repository of the directory . has the path of $*CWD
+#23530	S22-package-format/local	need of a module that is not there is an error that names it
+#23530	S22-package-format/local	there is one repository for a directory
+#23530	S22-package-format/local	two directories that have a module of one name each give their own
+#23524	S24-testing/functions	isa-ok reports ok exactly when it should, and returns that
+both	S24-testing/programs	force_todo names the tests that may fail: they are marked TODO, and the run is good
+both	S24-testing/programs	ok with :todo is a test that is to be done: it may fail, and the run is good
+#23532	S26-documentation/blocks	$=pod has the outer blocks in the order they were written
+#23532	S26-documentation/blocks	=headN is a Heading of level N, =head one of level 1
+#23532	S26-documentation/blocks	a block that is not closed, or closed by another name, is an error
+#23532	S26-documentation/blocks	blocks nest to any depth
+#23532	S26-documentation/blocks	code between two blocks does not change them
+#23532	S26-documentation/code	a =begin code, input or output block keeps its text as written
+#23532	S26-documentation/code	a block opened with one name cannot be closed with another
+#23532	S26-documentation/code	a formatting code in input and output is read
+#23532	S26-documentation/code	and the abbreviated form
+#23532	S26-documentation/code	its text ends with the end of its last line
+#23532	S26-documentation/code	of two formatting codes only the allowed one is read
+#23532	S26-documentation/code	so does the paragraph form
+#23532	S26-documentation/configuration	every kind of block takes options
+#23532	S26-documentation/configuration	lines that start with = go on with the options
+#23532	S26-documentation/doc-cli	--doc writes the text of every block, in order, and does not run the program
+#23532	S26-documentation/doc-cli	so it is in EVALed code
+#23532	S26-documentation/formatting-codes	D<term|synonym;synonym> has the synonyms as meta
+#23532	S26-documentation/formatting-codes	E<> with several, divided by ;, is all of them
+#23532	S26-documentation/formatting-codes	E<NAME> is the character of that name
+#23532	S26-documentation/formatting-codes	E<entity> is what HTML means by it
+#23532	S26-documentation/formatting-codes	E<n> is the character with code n, in any radix
+#23532	S26-documentation/formatting-codes	a code inside C<> is text
+#23532	S26-documentation/formatting-codes	« » does what < > does
+#23532	S26-documentation/options	every kind of quotes gives a Str
+#23521	S26-documentation/samples	# as the first word of an abbreviated block is the option :numbered, and not text
+#23521	S26-documentation/samples	a + alone in a cell that is not escaped divides the row, and gives every row one more cell
+#23521	S26-documentation/samples	a blank after the last separator of a row makes no other cell
+#23521	S26-documentation/samples	a block at the end of the text needs no line end
+#23521	S26-documentation/samples	a code block with a line like =begin code in it is a code block
+#23521	S26-documentation/samples	a code block without text has its options
+#23521	S26-documentation/samples	a code stands between the angles that balance around it
+#23521	S26-documentation/samples	a non-breaking space typed in a string is there
+#23521	S26-documentation/samples	a run of all the breaking spaces is one space in a cell, a non-breaking one stays what it is, also between two others
+#23521	S26-documentation/samples	abbreviated blocks, alone and among the others
+both	S26-documentation/samples	also after a =for block at the same indentation
+#23521	S26-documentation/samples	an allowed formatting code in an indented code block is the second of its parts
+#23521	S26-documentation/samples	and what is after it stays, with its angle
+#23521	S26-documentation/samples	comments keep their text in one string
+#23521	S26-documentation/samples	definitions: the term, the options and the paragraphs
+#23521	S26-documentation/samples	delimited blocks: their name, and the paragraphs and blocks in them
+#23521	S26-documentation/samples	formatting codes, alone, in text, in links and in one another
+#23521	S26-documentation/samples	indented paragraphs are code blocks, between and after other blocks
+#23521	S26-documentation/samples	items with their levels, between paragraphs and with paragraphs in them
+#23521	S26-documentation/samples	paragraph blocks, alone and among the others
+#23521	S26-documentation/samples	so does a | alone in a cell
+both	S26-documentation/samples	so it is in code, input and output
+#23521	S26-documentation/samples	tables with every kind of separator, with headers and without
+#23521	S26-documentation/samples	tables with uneven rows, empty cells, borders, comments and escaped separators
+#23521	S26-documentation/samples	text further in than the block it is in is no code where the block has a name of its own
+#23521	S26-documentation/samples	the line after a =for or an abbreviated block belongs to it and is not code
+#23521	S26-documentation/samples	the options of blocks, with the types of their values
+both	S26-documentation/samples	the space around the text of C<> is kept
+#23521	S26-documentation/samples	words in angles that look like numbers are numbers as well
+#23532	S26-documentation/shapes	--doc=Text writes nested blocks with their formatting codes read, and warns about nothing
+#23532	S26-documentation/shapes	a separator at the end of a row makes an empty last cell
+#23532	S26-documentation/shapes	blank lines divide rows of several lines, under headers
+#23532	S26-documentation/shapes	in a code block an indented =begin or =end is text
+#23532	S26-documentation/tables	an empty table is an error
+#23532	S26-documentation/tables	so do columns divided by +, or by two spaces and more
+#23532	S26-documentation/tables	two rules with nothing between them are an error
+#23532	S26-documentation/tables	visible separators in one row and spaces in another are an error
+both	S26-documentation/variables	a comment before the declaration is what .VAR.WHY tells
+both	S26-documentation/variables	and both together, one line each
+both	S26-documentation/variables	so is one behind it
+both	S26-documentation/why-more	a comment after the parameters, on their line, is of the last parameter and not of the sub
+#23532	S26-documentation/why-more	a multi has no WHY of its own, its candidate has
+#23532	S26-documentation/why-more	a role group has the WHY of its plain role, and each role its own
+#23532	S26-documentation/why-more	comments around the initialiser of an attribute are both of the attribute
+#23532	S26-documentation/why-more	of two attributes on a line the last has the trailing comment
+#23532	S26-documentation/why-more	regexes, only subs, anonymous subs, blocks and candidates have their comments
+#23532	S26-documentation/whys	each of several things has its own comment, or none
+#23534	S29-any/isa	also a role of one's own, unless a class is nearer
+#23534	S29-any/isa	are with a type is True where every element is of it, and otherwise a Failure with the first that is not
+#23524	S29-context/die	die with a text throws an X::AdHoc with that message, left in $!
+#23524	S29-context/eval	$?FILE and a backtrace name the file
+#23524	S29-context/eval	the file in a backtrace is named exactly as it was given
+#23511	S29-conversions/conversions	ord sees the composed character
+#23513	S29-os/system	the encoding of the pipes is utf8 unless :enc says another
+#23513	S29-os/system	the output of a program can be split at a separator, as the text can
+#23513	S29-os/system	with :bin as bytes
+#23509	S32-array/adverb-model	a slice of indices, some twice, some past the end
+#23509	S32-array/adverb-model	adverbs that clash or are not known are refused, with their names and what they were asked of
+#23509	S32-array/adverb-model	one index, with any adverbs, spelt any way
+#23509	S32-array/adverb-shapes	a lazy range stops at the end of the array
+#23509	S32-array/adverb-shapes	a range of indices goes past the end
+#23509	S32-array/adverb-shapes	a range with its ends left out
+#23509	S32-array/adverb-shapes	a range without an end stops at the end of the array
+#23509	S32-array/adverb-shapes	a whole array [*]
+#23509	S32-array/adverb-shapes	a whole array [] with at least one adverb that says something
+#23509	S32-array/adverb-shapes	an index with a fraction is cut to a whole one
+#23509	S32-array/adverb-shapes	an index, one counted from the end, and the last: all counted before anything goes
+#23509	S32-array/adverb-shapes	one index counted from the end
+#23509	S32-array/adverb-shapes	one native index
+#23527	S32-array/edges	a typed array refuses to splice in what is not of its type, and stays as it was
+#23527	S32-array/edges	pop, shift, push, unshift, :delete and assigning past the end keep the holes and the length right
+#23527	S32-array/edges	splice takes its offset and its size as a number, a word that is one, a *, or something to call with what there is
+#23527	S32-array/edges	what needs the end of an endless array throws X::Cannot::Lazy
+#23510	S32-array/elems	Array.new, [ ] and assignment make the same array
+#23509	S32-array/multislice	every adverb, with one index, a list, an endless range, a block or a * at every level
+#23509	S32-array/multislice-table	a * beside a list or a block that gives one, in an array of arrays
+#23509	S32-array/multislice-table	single indices, however they are written, with every adverb
+#23510	S32-array/splice-table	splice, called in every way, gives and leaves arrays of the same type, also of any native integer
+#23510	S32-array/tables	a list or an array in a scalar is one index, the number of its elements
+both	S32-basics/subscripts	BIND-POS on an undefined scalar makes an array whose element is the variable itself
+#23510	S32-basics/subscripts	and on native arrays of every type
+#23510	S32-basics/subscripts	of an undefined scalar AT- gives Any and DELETE- gives Nil
+#23520	S32-basics/warn	quietly keeps a warning from being seen, and the value is still given
+both	S32-container/cat	(@a Z @b) = LIST gives the values to the two in turn
+both	S32-container/cat	a Hash gives its pairs
+both	S32-container/cat	a pattern matches on the lines that cat joins as on their text
+both	S32-container/cat	cat of nothing is empty, cat of one value or list is its values
+both	S32-container/cat	several lists, divided by commas or by ;, follow one another
+#23511	S32-encoding/encoding	bytes that are no UTF-8 come through a program as utf8-c8 and are the same bytes when written as it
+#23511	S32-encoding/encoding	every alternative name finds the same encoding
+#23511	S32-encoding/encoding	the case of a name does not matter
+#23520	S32-exceptions/compile-errors	types that are not there in a return type, or after hides and does
+#23520	S32-exceptions/compile-errors	what is not closed says what was opened and what would close it
+#23520	S32-exceptions/declaration-errors	comments, Pod and quotes that do not end
+#23520	S32-exceptions/misc	a call no candidate takes is X::Multi::NoMatch
+#23520	S32-exceptions/misc	a value of the wrong type assigned is X::TypeCheck::Assignment
+#23520	S32-exceptions/misc	a value of the wrong type passed is X::TypeCheck::Binding::Parameter
+#23520	S32-exceptions/misc	a variable not declared is X::Undeclared with its name
+#23520	S32-exceptions/misc	what is not a variable cannot be bound to: X::Bind
+#23522	S32-exceptions/run-time-errors	values that do not fit, as they are declared, returned and stored
+#23520	S32-exceptions/suggestions	what nothing uses is warned about once, as it was written
+#23520	S32-exceptions/suggestions	with a statement modifier, and only then, the warning offers Nil
+both	S32-hash/adverbs	a hash of Cool keys that names no type for its values gives Mu for a key that is not there
+#23509	S32-hash/adverbs	a key written as a word or as a string, with every spelling of the adverbs: the answer, and what is left
+#23509	S32-hash/adverbs	a range of keys
+#23509	S32-hash/adverbs	a slice of keys, some twice, some not there
+#23509	S32-hash/adverbs	a whole hash {*}
+#23509	S32-hash/adverbs	a whole hash {} with at least one adverb that says something
+#23509	S32-hash/adverbs	adverbs that clash or are not known are refused, with their names and what they were asked of
+#23509	S32-hash/adverbs	each subscript refuses two forms at once and adverbs it does not know, on each of the four
+#23509	S32-hash/adverbs	each subscript with each adverb, in every spelling, on a plain, an Int, a Cool and an Int and Cool hash
+#23509	S32-hash/adverbs	one key that is there, and one that is not, with every spelling of the adverbs
+both	S32-hash/adverbs	one key, with :exists and :kv or :p, one of them negated: the key and the answer
+#23509	S32-hash/adverbs	one key, with any adverbs, spelt any way
+#23509	S32-hash/adverbs	two keys that are there, one of the two, or none of them, with every spelling of the adverbs
+#23516	S32-hash/cases	a slice assigned to, its keys a List, an Array, a Seq, of a comb or of a gather
+#23516	S32-hash/exists-delete	an object hash tells 1 from "1"
+#23516	S32-hash/keys-values	invert gives one pair for each element of a list value, antipairs one for the list
+#23509	S32-hash/multislice	every adverb, with one key, a list of keys or a * at every level
+#23509	S32-hash/multislice	lists of keys give every combination, the last key fastest, Any where there is nothing
+#23509	S32-hash/multislice	the answer of one path with an adverb is a value that cannot be assigned to, also when the leaf is a hash or is not there
+#23509	S32-hash/multislice	the same tree with a * or a list of keys: each leaf once, in a list, deleted or not
+#23509	S32-hash/multislice	{**} finds leaves at every depth: :k, :v and :kv, :deepk and :deepkv with their paths, :tree the hashes too, and {||path} goes back
+#23509	S32-hash/multislice	{||path} is the path written out
+#23508	S32-hash/slice	a slice assignment returns the slice
+#23513	S32-io/asked-of-files	lines as a sub of a handle, of one just opened by name, with and without a number
+#23513	S32-io/cathandle	a handle given keeps its files apart from its line ends: those of the whole are used
+#23513	S32-io/cathandle	close is True and closes every handle that was given, and there is nothing more to read; so does DESTROY
+#23513	S32-io/cathandle	lines and words, with a limit or none; with :close all the handles are closed after, without it those not reached stay open
+#23513	S32-io/cathandle	open gives the cat handle itself, at every stage
+#23513	S32-io/cathandle	raku can be read back
+#23513	S32-io/chdir-indir	a :test chooses among all the names, . and .. too; without one those two are left out
+both	S32-io/chdir-indir	chdir with any checks goes to a directory whose mode allows them, and otherwise fails and stays
+both	S32-io/chdir-indir	indir with any checks runs its block there and gives its value, or fails without running it; the directory outside is as it was
+both	S32-io/child-secure	a child that is there or could be made is the path, cleaned
+#23513	S32-io/handles	a binary pipe all ways, and a million bytes through it
+#23513	S32-io/handles	a class that is an IO::Handle begins as that does, and what is open takes new line ends
+#23513	S32-io/handles	the pipe of a program: its lines, and its exit code from close
+#23514	S32-io/io-path	.raku.EVAL gives back a path with quotes and odd characters in it
+#23514	S32-io/io-path	a path from parts on Win32 is written with its volume
+#23514	S32-io/io-path	a path keeps the string it was made from
+both	S32-io/io-path	pred undoes succ where the name does not grow
+#23514	S32-io/io-path	relative is IO::Spec.abs2rel of the absolute path
+#23514	S32-io/io-path	sibling keeps the directory and changes the basename
+both	S32-io/io-path	succ and pred change the basename only
+#23514	S32-io/io-path	the IO() coercion type makes a path of a string
+#23514	S32-io/io-path	volume, dirname and basename are those of IO::Spec.split
+#23513	S32-io/io-path-extension	a name that ends with a dot has an empty extension, and a new one goes after that dot
+#23513	S32-io/io-path-extension	extension(new) replaces the last extension, or adds one where there is none
+#23514	S32-io/io-path-win	a Cygwin path under a drive has the drive for its volume
+#23514	S32-io/io-path-win	a Win32 path matches the same place written with the other slash
+#23514	S32-io/io-path-win	absolute is rel2abs from the path's own CWD or the base given, relative is abs2rel of it
+#23514	S32-io/io-path-win	sibling keeps volume and directory and changes the basename
+#23514	S32-io/io-path-win	volume, dirname and basename are those of IO::Spec::Win32.split
+#23514	S32-io/io-spec-unix	splitpath has no volume, and its directory and file are the path cut in two
+#23513	S32-io/io-spec-win	catdir of nothing is the empty string
+#23513	S32-io/move-copy-link	a symlink made with :!absolute holds the target as it is given, so it is looked for beside the link
+#23513	S32-io/open-modes	:bin of a handle stays through open: no encoding, and bytes
+#23513	S32-io/open-modes	a file that is there: what is written replaces it, goes after it, or goes over its beginning; a new one only is refused
+#23513	S32-io/open-modes	chomp, nl-in, nl-out and encoding given to open are what the handle says, whatever it was made with
+#23513	S32-io/open-modes	utf16 is read in the order that its mark says
+#23513	S32-io/open-modes	utf16le and utf16be in a file: the units in that order, with no mark, read back by slurp, lines and decode
+#23514	S32-io/path-kinds	a path of every kind is written by .raku and read back by EVAL, the same path
+#23514	S32-io/path-tables	the paths of every kind are what .IO of them gives
+#23514	S32-io/path-tables	two strings make no path, and the failure does not say that only names are taken
+#23514	S32-io/path-tables	volume, dirname, basename, and the string itself
+#23533	S32-io/sockets	a socket with an encoding prints and receives in it; the other end sees the bytes
+#23533	S32-io/sockets	nl-in and nl-out say what they were given
+#23533	S32-io/sockets	put adds nl-out, a new line if it is not told another
+#23533	S32-io/sockets	recv(n) takes the next n characters and leaves the others for the next one
+#23533	S32-io/sockets	what was accepted in one thread is received and answered in another, for one client and for many at once
+#23533	S32-io/sockets-async	a client of an encoding prints and reads in it
+#23533	S32-io/sockets-async	a datagram arrives whole, printed or written; one that is lost is sent again
+#23533	S32-io/sockets-async	a datagram tells where it is from, and can be answered
+#23533	S32-io/sockets-async	a port that is bound cannot be bound again, and once closed it can
+#23533	S32-io/sockets-async	a port that is held cannot be listened on: the supply quits with an exception
+#23533	S32-io/sockets-async	bytes written by the server arrive as they were, of any number, after nothing was written to it
+#23533	S32-io/sockets-async	one supply of listen tapped more than once is a server each time, with a port and clients of its own
+#23533	S32-io/sockets-async	the supply of a closed socket is done with nothing, as text and as bytes
+#23514	S32-io/spec-parts	join of a volume, a directory and a name puts one slash between them where it is missing; "." is not written before a name
+#23514	S32-io/spec-parts	rel2abs of what is absolute is that, whatever the base
+#23514	S32-io/spec-parts	rel2abs puts the path after the base; . is the base itself, and .. stays except under a root
+#23514	S32-io/spec-parts	splitpath cuts after the last slash, or keeps all as the directory when dots end it after a slash; catpath puts the three together again
+#23513	S32-io/spurt-slurp	slurp of a handle gives the rest, as the handle is opened; with :close it is closed after
+#23516	S32-list/by-hand	a list for a class is a path through hashes in hashes
+#23516	S32-list/by-hand	deepmap does its block to each leaf, duckmap to each leaf the block accepts; the nest stays as it was
+#23516	S32-list/by-hand	flat takes lists apart to any depth and leaves what an item or an Array holds, as method and as sub
+#23516	S32-list/by-hand	head, skip and tail of n, as method, as sub of what is bound and as sub of one item
+#23521	S32-list/by-hand-in-order	&& through all orders of a list is true with nothing false among them; a routine is asked for its answer
+both	S32-list/by-hand-in-order	a List that is sorted stays as it was
+#23521	S32-list/by-hand-in-order	a Range that goes to -Inf has nothing in it, also from its end
+#23521	S32-list/by-hand-in-order	a Seq as arguments, written down, and without its first
+#23521	S32-list/by-hand-in-order	a Seq in an assignment: alone it fills the array, beside something else it stays one Seq
+#23521	S32-list/by-hand-in-order	a Seq of a loop gives what its block gives, as long as the condition holds, and does the last part after each
+#23521	S32-list/by-hand-in-order	a Seq taken by its iterator, by <> or [] on the way, is used up for the next
+#23521	S32-list/by-hand-in-order	a Seq used up says so to each method
+#23521	S32-list/by-hand-in-order	a cached Seq gives all it has to each method, again and again
+#23521	S32-list/by-hand-in-order	a fold of one value is that value, by an operator or by a block, also one that can do without its second
+#23521	S32-list/by-hand-in-order	a gap that goes back before the beginning is out of range
+#23521	S32-list/by-hand-in-order	every bit of a number picked from 0 ..^ 2**n is set at some time
+#23521	S32-list/by-hand-in-order	min and max with :k, :v, :kv and :p give every place of the least and of the greatest, and leave the array as it was
+#23521	S32-list/by-hand-in-order	min, max and minmax, plain, with a comparison of two and with a key of one, as method, as sub, with :by and as reductions
+#23521	S32-list/by-hand-in-order	minmax of a Range by a key or a comparison is that of its list
+#23521	S32-list/by-hand-in-order	permutations: each place first in turn, then the permutations of the rest; n as a sub stands for ^n
+#23521	S32-list/by-hand-in-order	pick and roll give values of the list itself, pick no more than it has and each place once, roll as many as asked; the number may be a string
+#23521	S32-list/by-hand-in-order	pick and roll of a Range, its ends left out where it says so, and of Bool
+#23521	S32-list/by-hand-in-order	pick(*) does not always give the same order, nor roll the same values
+#23521	S32-list/by-hand-in-order	produce gives each step of a fold and reduce the last, as methods and as subs; [\op] and [op] are the same; a Hash stays one value on its way
+#23521	S32-list/by-hand-in-order	reduce by a sub that says it goes from the right does so, without a warning
+#23521	S32-list/by-hand-in-order	reduce through a raw parameter gives the place itself, to be assigned to
+#23521	S32-list/by-hand-in-order	reverse turns the list, not the string and not what it was called on
+#23521	S32-list/by-hand-in-order	roll(*) goes on for ever and knows it
+both	S32-list/by-hand-in-order	rotor of what a gather gives is rotor of the list
+#23521	S32-list/by-hand-in-order	rotor takes its sizes in turn, with a gap or an overlap after each; whole parts of numbers; a short last piece only with :partial
+#23521	S32-list/by-hand-in-order	sort :k gives the places in the order of their values, plain, by a key and by a comparison, as method and as sub
+#23521	S32-list/by-hand-in-order	sort of one thing is that thing
+#23521	S32-list/by-hand-in-order	sort with nothing, with a comparison of two and with a key of one puts each in its place, equals in the order they came; as method, as sub, bare, and stored in a variable
+#23521	S32-list/by-hand-in-order	ten numbers rolled below 2**64 are not alike in their last four bits
+both	S32-list/by-hand-in-order	the last step of produce is what reduce gives, also with a block whose last parameter may be left out
+#23521	S32-list/by-hand-in-order	the min, max and minmax of the parts, some of them empty, put together by the infix, by a reduction or by the method, are those of the whole
+#23521	S32-list/by-hand-in-order	three programs do not pick the same
+#23521	S32-list/by-hand-in-order	unique of a type object is that type object
+#23521	S32-list/by-hand-in-order	unique, repeated and squish, plain, with :as, with :with and with both, as method, as sub and with .=
+#23521	S32-list/by-hand-in-order	what classify gives is bound to two named arrays
+both	S32-list/cases	a block after a colon is the argument of grep
+#23516	S32-list/classify-list	a BagHash or MixHash has no levels
+#23516	S32-list/classify-list	a lazy list is refused
+#23516	S32-list/classify-list	categorize by paths: the item once for every path it has
+#23516	S32-list/classify-list	categorize-list: a list of lists is a path of levels for each
+#23516	S32-list/classify-list	categorize-list: the item goes under every key given, and under none when there are none
+#23516	S32-list/classify-list	classify and categorize :into a BagHash or MixHash count the keys
+#23516	S32-list/classify-list	classify and categorize, sub or method, :into a hash of any keys, empty or not
+#23516	S32-list/classify-list	classify-list and categorize-list on a BagHash or MixHash count the keys
+#23516	S32-list/classify-list	classify-list: a key for each item, whatever the mapper and the list are
+#23516	S32-list/classify-list	classify-list: a list of keys is one path of levels
+#23516	S32-list/classify-list	one value that is not a list is shared out as a list of one
+#23516	S32-list/classify-list	the items may come from a Seq that is not read yet
+#23516	S32-list/combinations	how many permutations there are, and that there are some, is known without making them
+#23516	S32-list/first	first with a range, type, regex or junction, under each adverb, from either end
+#23516	S32-list/first	the sub and the method agree
+#23516	S32-list/first	what first gives is the element itself, which can be changed there
+both	S32-list/grep	grep with a type, junction, regex or range, under each adverb
+#23516	S32-list/head-tail	a count that is not whole is cut towards zero
+#23516	S32-list/map	deepmap goes into lists, arrays and hashes of any depth, keeps their kinds, and leaves out what gives Empty
+#23516	S32-list/map	map changes the list through is rw and through $_
+#23516	S32-list/pick	the sub and the method follow the same rules
+both	S32-list/reduce	reduce of one element does not call a block that needs two
+#23516	S32-list/rotor	rotor with a list of sizes, some with a gap, an overlap or of nothing, cuts the groups one after another
+#23516	S32-list/rotor	rotor with sizes that never end takes as many as it needs
+#23516	S32-list/seq	a Seq of a Seq is the same Seq
+#23516	S32-list/seq	is-lazy of a used up lazy Seq dies, sinking one again does not, and elems keeps it
+#23516	S32-list/sort	[min] and [max] of a long range and a number take the range as one thing
+#23516	S32-list/sort	min and max in every form give the ends of the order written out, and leave the list alone
+#23516	S32-list/sort	min and max with :k, :v, :kv and :p, sub and method, name every place of the extreme, or none
+#23516	S32-list/sort	minmax is the range between the ends of the order written out: of the whole, of one value, of parts put together
+#23516	S32-list/sort	numbers with Inf and NaN, allomorphs and strings sort into the order written out
+#23516	S32-list/sort	the extremes of the parts, empty ones too, put together are the extremes of the whole
+#23516	S32-list/sort	the sort of one value is that value
+#23516	S32-list/unique	squish read by pull-one asks no more than it must by then
+#23516	S32-list/unique	unique, squish and repeated as a method, as a sub and in place
+both	S32-num/angles	both take whatever is Cool by its number, also a Complex one
+both	S32-num/angles	from-radians(UNIT) turns it back
+both	S32-num/angles	to-radians(UNIT) turns an angle into radians
+#23502	S32-num/complex	log(z, b) is log(z) / log(b)
+#23502	S32-num/complex-more	a Cool class that is a Complex: each function uses its Numeric, as invocant and as argument
+#23502	S32-num/complex-more	a real to a Complex base
+#23502	S32-num/complex-more	an imaginary part next to nothing is nothing for <=> and ≅
+#23502	S32-num/complex-more	log, log2, log10 and log to any base, for a Complex
+#23502	S32-num/complex-more	x\i is x times i, and a Complex, for a number, a numeric string and a Cool class
+#23502	S32-num/fatrat	FatRat ** Int is a FatRat
+both	S32-num/fatrat	x ** -1 == 1 / x
+#23502	S32-num/integers	Int.new takes whatever counts or reads as a whole number
+#23502	S32-num/integers	div and % by zero throw, native or not, when the result is used
+#23502	S32-num/integers	new on a subclass of Int gives that subclass
+#23502	S32-num/integers	polymod of a Num or Rat: the remainders rebuild it
+both	S32-num/log	log(10**n) is n * log(10), however large
+both	S32-num/log	log10 of 10**n is n, however large n
+#23502	S32-num/mixed	when the denominator outgrows 64 bits the result is the Num
+#23502	S32-num/power	anything to the 0 is 1, and 1 to anything is 1, NaN too
+#23502	S32-num/power	x with a superscript is x ** n, and *ⁿ is the function
+both	S32-num/rounders	a Num closer to zero than 0.5 rounds to 0
+both	S32-num/rounders	a Num with no fraction rounds to itself
+both	S32-num/rounders	round(x) is within 0.5 of x (Num)
+#23501	S32-num/six-e	e to the log of -x is -x
+#23501	S32-num/six-e	log of -x is log x + πi, as a sub and as a method
+#23501	S32-num/six-e	log of -x to a base is (log x + πi) / log base
+#23501	S32-num/six-e	log(-Inf) and log10(-Inf) as they are written
+#23501	S32-num/six-e	log10 of -x is log10 x + πi / log 10
+#23501	S32-num/six-e	log2 of -x is log2 x + πi / log 2
+#23501	S32-num/six-e	sqrt of -x is i times sqrt x, as a sub and as a method
+#23501	S32-num/six-e	sqrt of a negative square is the root times i
+#23501	S32-num/six-e	the root of -x squared is -x
+#23502	S32-num/sqrt	sqrt(x*x) is abs(x)
+#23502	S32-num/sqrt	x.sqrt is sqrt(x)
+#23502	S32-num/zero-denominator	the types themselves are false
+#23516	S32-scalar/defined	undefine of what is not a variable dies and leaves it; of one a routine lends, it undefines that
+#23511	S32-str/case	wordcase is tclc of each word: a letter and the word characters after it, with - or ' inside
+#23511	S32-str/case	wordcase takes another filter, and a condition on the words
+#23511	S32-str/case-mapping	characters with a mapping of their own: ß, ŉ, the ligatures, ǆ, Greek with marks or iota
+#23511	S32-str/case-mapping	the number of characters after a mapping is that of the mapped text: marks that do not compose stay one character
+#23511	S32-str/cool-strings	a substr-rw that is bound: what it is given is in the string and is what it then says, again and again
+#23511	S32-str/cool-strings	chop takes a count of any kind, and one past the beginning leaves nothing
+#23511	S32-str/encode	an encoding that does not exist throws
+#23511	S32-str/encode	utf8-c8 strings concatenate and still give their bytes
+#23511	S32-str/encode-tables	and it never joins the characters beside it: no mark, no joiner, no half of a pair
+#23511	S32-str/indent	each line is indented on its own, and the line ends stay
+#23511	S32-str/indent	indent by n puts more of the same white space, or n spaces after what is there
+#23511	S32-str/indent	the count may be a number of any kind, or a string that is one
+#23511	S32-str/index	nothing is found from a position past the end
+#23511	S32-str/numeric-strings	a malformed :radix<...> is refused: the radix, the digits, an underscore at an end, no bracket
+#23511	S32-str/numeric-strings	a radix prefix with a digit the radix does not have, with nothing, or with something after it, is refused
+both	S32-str/numeric-strings	i alone, with U+2212 before it, is minus i
+#23511	S32-str/points	comb with a block dies, and does not call it
+#23528	S32-str/points-numbers	a character that is no digit says where it is
+#23528	S32-str/points-numbers	a radix out of range says which
+#23528	S32-str/points-numbers	the bytes written down in encode.t
+#23528	S32-str/points-numbers	utf8-c8 gives any bytes back
+#23528	S32-str/points-numbers	utf8-c8 of surrogates and numbers beyond 0x10FFFF lives
+#23511	S32-str/search	a position below zero or beyond any Int size is a Failure of X::OutOfRange that says what it got
+#23511	S32-str/split	a regex that matches the empty string splits between the characters
+#23511	S32-str/split	lines of lines, each ended by a line end, are the lines
+#23511	S32-str/split	the last line end may be left out
+#23511	S32-str/split	the number of lines
+#23511	S32-str/split	with :!chomp the lines keep their ends and make the string
+both	S32-str/sprintf	%e has one digit before the point, also when rounding carries or the number is a power of ten
+#23511	S32-str/sprintf-flags	%g and %G: so many digits that count, the e form below 0.0001 and from the precision up
+both	S32-str/sprintf-flags	%g has no exponent from 0.0001 up, also with few digits
+both	S32-str/sprintf-flags	a mantissa that rounds up to ten is one, with the next power
+#23511	S32-str/substr	substr(0) and substr(0, chars) are the string
+#23511	S32-str/trim	chomp takes one line end off the end
+#23511	S32-str/trim	chomp takes only one line end
+#23511	S32-str/trim	chop takes the last character
+#23511	S32-str/trim	chop(0) changes nothing, chop(chars) leaves nothing
+#23511	S32-str/trim	chop(n) takes the last n characters
+#23515	S32-temporal/DateTime	Duration arithmetic is the arithmetic of its seconds
+#23515	S32-temporal/DateTime	a fraction of a second is written with six digits
+#23515	S32-temporal/DateTime	a leap second lies between 23:59:59 and the next midnight
+#23515	S32-temporal/DateTime	a second with a fraction
+both	S32-temporal/DateTime	a second with a fraction, before 1970
+#23515	S32-temporal/calendar	DateTime.truncated-to is midnight of the truncated Date
+#23515	S32-temporal/constructors	DateTime.now takes a zone and a formatter
+#23515	S32-temporal/constructors	a Date keeps its formatter
+#23515	S32-temporal/constructors	a Duration can be Inf, -Inf or NaN, and its tai is a rational
+#23515	S32-temporal/constructors	a Duration without a value is zero, and modulo zero dies
+#23515	S32-temporal/constructors	a day that does not exist is refused by every constructor
+#23515	S32-temporal/constructors	a string of another shape is refused
+#23515	S32-temporal/constructors	a string that is not a day is no Date
+#23515	S32-temporal/constructors	a time of day that does not exist is refused by every constructor
+#23515	S32-temporal/constructors	a zone of 60 minutes or more past the hour is out of range
+#23515	S32-temporal/constructors	clone of a Date moves one field, if the day is there
+#23515	S32-temporal/constructors	new with nothing, or with a number and a name it does not know, dies
+#23515	S32-temporal/constructors	nothing of a DateTime or a Date can be assigned
+#23515	S32-temporal/constructors	t and z may be small
+#23515	S32-temporal/edges	a Date and a DateTime of a far year are exact, written with the sign of the year
+#23515	S32-temporal/edges	a huge POSIX time
+#23515	S32-temporal/edges	a huge number of days or years moves the date exactly
+#23515	S32-temporal/edges	minus, plus and the Unicode minus with a fractional Duration, in other zones
+#23515	S32-temporal/edges	the difference of two Instants keeps the fraction, whatever the zones
+both	S32-temporal/juliandate	a Julian date cut to its decimals, and the moment it stands for: there and back
+#23515	S32-temporal/juliandate	day-fraction is the part of the day gone by
+#23515	S32-temporal/juliandate	the moment of a time of day, made of its fields, is the moment of its day and the part of it gone by
+#23515	S32-temporal/moments	a leap second in a zone of any size, given as any kind of number
+#23515	S32-temporal/moments	every constructor keeps a fraction of a second
+#23515	S32-temporal/moments	minus, plus and the Unicode minus count the leap seconds between, in any two zones
+both	S32-temporal/moments	times gives the seconds of work of the program, user and system, which only grow
+#23515	S32-temporal/moments	two Instants are as far apart as their POSIX times and the leap seconds between them
+#23515	S32-temporal/moments	two moments are ordered in time, whatever their zones, with a leap second between its neighbours
+both	S32-trig/hyperbolic	near zero sinh, tanh, asinh and atanh are x

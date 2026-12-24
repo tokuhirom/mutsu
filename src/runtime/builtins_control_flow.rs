@@ -244,13 +244,11 @@ impl Interpreter {
     pub(super) fn builtin_succeed(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
-        let mut sig = RuntimeError::succeed_signal();
-        sig.return_value = match args {
+        Err(self.succeed_error(match args {
             [] => None,
             [single] => Some(single.clone()),
             multiple => Some(Value::array(multiple.to_vec())),
-        };
-        Err(sig)
+        }))
     }
 
     pub(super) fn builtin_return_rw(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
