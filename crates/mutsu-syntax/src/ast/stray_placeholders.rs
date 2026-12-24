@@ -14,7 +14,7 @@ use super::parsed::{OuterArgs, RoutineSite};
 use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
-use super::{Expr, ParamDef, RoutineDeclarator, Stmt};
+use super::{Expr, ParamDef, RoutineDeclarator, SrcSpan, Stmt};
 use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt};
 
 /// A placeholder in a body that cannot take it.
@@ -22,8 +22,56 @@ use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_stmt};
 pub enum StrayPlaceholder {
     /// In a `do`/`try`/`once`/`gather` block, which has no signature.
     Block(String),
-    /// In a pointy block, whose signature is written out.
+    /// In a pointy block or a method whose signature is written out.
     Signature(String),
+    /// In a method without a signature, which never takes a placeholder.
+    Method {
+        placeholder: String,
+        name: String,
+        submethod: bool,
+    },
+    /// `@_` in the initializer of an attribute.
+    Attribute(String),
+}
+
+impl StrayPlaceholder {
+    /// The exception class, the placeholder and the message rakudo refuses
+    /// the program with.
+    // Cost: O(1).
+    pub fn into_error(self) -> (&'static str, String, String) {
+        match self {
+            StrayPlaceholder::Block(ph) => {
+                let message = format!(
+                    "Placeholder variable '{ph}' may not be used here because the surrounding \
+                     block does not take a signature."
+                );
+                ("X::Placeholder::Block", ph, message)
+            }
+            StrayPlaceholder::Signature(ph) => {
+                let message =
+                    format!("Placeholder variable '{ph}' cannot override existing signature");
+                ("X::Signature::Placeholder", ph, message)
+            }
+            StrayPlaceholder::Method {
+                placeholder: ph,
+                name,
+                submethod,
+            } => {
+                let declarator = if submethod { "submethod" } else { "method" };
+                let param = ph.replace(['^', ':'], "");
+                let message = format!(
+                    "Placeholder variables (eg. {ph}) cannot be used in a method.\n\
+                     Please specify an explicit signature, like {declarator} {name} ({param}) {{ ... }}"
+                );
+                ("X::AdHoc", ph, message)
+            }
+            StrayPlaceholder::Attribute(ph) => {
+                let message =
+                    format!("Cannot use placeholder parameter {ph} in an attribute initializer");
+                ("X::Placeholder::Attribute", ph, message)
+            }
+        }
+    }
 }
 
 /// Whether `@_` / `%_` is a variable at the current point.
@@ -192,10 +240,32 @@ impl<'ast> Visit<'ast> for StrayFinder {
                     walk_stmt(v, stmt);
                 });
             }
-            Stmt::MethodDecl { param_defs, .. } => {
+            Stmt::MethodDecl {
+                name,
+                param_defs,
+                body,
+                is_submethod,
+                spans,
+                ..
+            } => {
                 let mut inner = self.declared;
                 inner.hash = true;
                 inner.add_params(param_defs);
+                let explicit = !param_defs.is_empty()
+                    || spans.as_ref().is_some_and(|s| s.signature != SrcSpan::NONE);
+                self.nested(inner, |v| {
+                    v.found = v.first_in(body).map(|placeholder| {
+                        if explicit {
+                            StrayPlaceholder::Signature(placeholder)
+                        } else {
+                            StrayPlaceholder::Method {
+                                placeholder,
+                                name: name.resolve(),
+                                submethod: *is_submethod,
+                            }
+                        }
+                    });
+                });
                 let unread = !param_defs.iter().any(|pd| pd.name == "%_");
                 self.nested(inner, |v| {
                     v.method_hash_unread = unread;
@@ -206,6 +276,18 @@ impl<'ast> Visit<'ast> for StrayFinder {
             Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } | Stmt::HasDecl { .. } => {
                 let mut inner = self.declared;
                 inner.hash = true;
+                if let Stmt::HasDecl {
+                    default: Some(default),
+                    ..
+                } = stmt
+                {
+                    self.found = super::collect_unattached_placeholders(std::slice::from_ref(
+                        &Stmt::Expr(default.clone()),
+                    ))
+                    .into_iter()
+                    .find(|ph| !inner.has(ph))
+                    .map(StrayPlaceholder::Attribute);
+                }
                 self.nested(inner, |v| walk_stmt(v, stmt));
             }
             // `with X -> %_` declares the variable ahead of its block's body.
@@ -367,6 +449,38 @@ mod tests {
         assert_eq!(stray("with [1] -> @_ { do { @_ } }"), None);
         assert_eq!(stray("with {} -> %_ { do { %_ } }"), None);
         assert_eq!(stray("if [1] -> @_ { @_ }; -> { @_ }"), pointy);
+    }
+
+    #[test]
+    fn a_method_takes_no_placeholder() {
+        let method = |ph: &str| {
+            Some(StrayPlaceholder::Method {
+                placeholder: ph.to_string(),
+                name: "m".to_string(),
+                submethod: false,
+            })
+        };
+        assert_eq!(stray("class C { method m { @_ } }"), method("@_"));
+        assert_eq!(stray("role R { method m { $^a } }"), method("$^a"));
+        assert_eq!(stray("sub f { class C { method m { @_ } } }"), method("@_"));
+        assert_eq!(stray("sub f(*@_) { class C { method m { @_ } } }"), None);
+        assert_eq!(stray("class C { method m { { @_ }() } }"), None);
+        assert_eq!(stray("class C { method m { %_ } }"), None);
+        assert_eq!(stray("class C { method m(*@_) { @_ } }"), None);
+        assert_eq!(
+            stray("class C { method m() { @_ } }"),
+            Some(StrayPlaceholder::Signature("@_".to_string()))
+        );
+    }
+
+    #[test]
+    fn an_attribute_initializer_reads_the_slurpy_around_the_class() {
+        assert_eq!(
+            stray("class C { has $.a = @_[0] }"),
+            Some(StrayPlaceholder::Attribute("@_".to_string()))
+        );
+        assert_eq!(stray("sub f(*@_) { class C { has $.a = @_[0] } }"), None);
+        assert_eq!(stray("class C { has $.a = { @_[0] } }"), None);
     }
 
     #[test]

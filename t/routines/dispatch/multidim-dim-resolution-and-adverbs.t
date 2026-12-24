@@ -36,7 +36,7 @@ plan 21;
 
     @a = [[[42,666,99],],];
     @a[0;0;*-1] = (7,8,9);
-    is-deeply @a, [[[42,666,7],],],                   'WhateverCode subscript is slice (first elem)';
+    is-deeply @a, [[[42,666,(7,8,9)],],],             'WhateverCode subscript of one index stores the whole list';
 }
 
 # Non-Int (Str/Num/Rat) array indices coerce in both assignment and adverbs.

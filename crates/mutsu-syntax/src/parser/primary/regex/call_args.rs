@@ -197,6 +197,13 @@ fn parse_arg_list(input: &str, call: bool, try_sequence: bool) -> PResult<'_, Ve
                 || trimmed.starts_with(')')
                 || trimmed.starts_with(';')
             {
+                // `f(@a = 1, 2)`: a list assignment takes the comma list.
+                // `f((@a = 1), 2)`: the parentheses end it.
+                let (rest, assign_expr) = if input.starts_with('(') {
+                    (rest, assign_expr)
+                } else {
+                    crate::parser::stmt::assign::with_assigned_list(rest, assign_expr)?
+                };
                 (
                     rest,
                     crate::parser::stmt::keep_written_parens(input, assign_expr),

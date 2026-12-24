@@ -442,6 +442,13 @@ impl Interpreter {
             && let ValueView::Sub(data) = dispatcher.view()
         {
             let mut next: crate::value::SubData = (**data).clone();
+            // The dispatcher is the `proto`, whose core traits it answers.
+            let proto = crate::qualified::qualified(data.package, data.name);
+            if let Some(proto) = self.types.routines().proto_functions.get(&proto)
+                && let Some(traits) = proto.routine_cell().declared_traits()
+            {
+                cell.adopt_declared_traits(traits);
+            }
             next.routine_cell = cell;
             dispatcher = Value::sub_value(crate::gc::Gc::new(next));
         }

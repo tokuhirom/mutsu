@@ -119,8 +119,8 @@ pub const BLOCK_LEXICAL_SUB_PREFIX: &str = "__mutsu_block_lexical_sub::";
 pub const CLASS_LEXICAL_METHOD_PREFIX: &str = "__mutsu_class_lexical_method::";
 
 pub use crate::env_key_names::{
-    IMPLICIT_SELF_ASSIGN_NAME, LEX_SELF, is_dynamic_var_env_key, is_dynamic_var_name,
-    is_eval_context_lexical, is_magic_sigilless_key, is_plain_user_lexical,
+    IMPLICIT_SELF_ASSIGN_NAME, LEX_SELF, is_declaring_scope_lexical, is_dynamic_var_env_key,
+    is_dynamic_var_name, is_eval_context_lexical, is_magic_sigilless_key, is_plain_user_lexical,
     is_user_lexical_or_term_key, is_user_variable_key, sigiled_scalar_name,
 };
 
