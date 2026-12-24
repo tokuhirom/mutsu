@@ -4413,11 +4413,11 @@ pub(super) fn parameter(
     {
         return Ok(node);
     }
-    if let Some(value) = &pd.literal_value {
-        return super::literal_parameter::view_node(names, pd, &Item::from(value.clone()));
-    }
     if let Some(node) = super::literal_parameter::named_value_view(names, pd, type_setting) {
         return node;
+    }
+    if let Some(value) = &pd.literal_value {
+        return super::literal_parameter::view_node(names, pd, &Item::from(value.clone()));
     }
     let type_capture = match type_capture_name(pd) {
         Some(name) => Some(super::type_capture_ctor::capture_of(names, name, pd)?),

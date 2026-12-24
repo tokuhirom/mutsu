@@ -639,6 +639,10 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
         r = r2;
     }
     let (rest, mut body) = package_body_block(r)?;
+    // `anon class D { }.new`: the class is the first term of an expression.
+    if !crate::parser::stmt::statement_boundary::has_statement_separator(rest) {
+        return Err(PError::expected("statement (anon class is an operand)"));
+    }
     crate::rakuast::nested_methods::hoist(&mut body);
     super::reject_duplicate_methods(&user_name, &body, false)?;
     super::reject_duplicate_attributes(&user_name, &body)?;
