@@ -5,38 +5,88 @@
 //! decimal separator (only the integer part before the first '.' is
 //! affected).
 //!
-//! Supports the Unicode ranges specified in S03:
-//! - A-Z, a-z (ASCII)
-//! - Greek uppercase/lowercase
-//! - Hebrew
-//! - Multiple Unicode digit ranges
+//! The characters it steps through are Rakudo's: see `DIGIT_RANGES` and
+//! `LETTER_RANGES`.
 
-/// Unicode character ranges for Raku string increment/decrement (S03).
-/// Each range is (start, end) inclusive.
-const MAGIC_RANGES: &[(char, char)] = &[
+/// The ranges a carry leaves by their second character (`9` -> `10`), as Rakudo
+/// lists them: the decimal digits of each script and two pictograph pairs. Each
+/// range is (start, end) inclusive, in code point order.
+const DIGIT_RANGES: &[(char, char)] = &[
+    ('0', '9'),
+    ('\u{660}', '\u{669}'),
+    ('\u{6F0}', '\u{6F9}'),
+    ('\u{7C0}', '\u{7C9}'),
+    ('\u{966}', '\u{96F}'),
+    ('\u{9E6}', '\u{9EF}'),
+    ('\u{A66}', '\u{A6F}'),
+    ('\u{AE6}', '\u{AEF}'),
+    ('\u{B66}', '\u{B6F}'),
+    ('\u{BE6}', '\u{BEF}'),
+    ('\u{C66}', '\u{C6F}'),
+    ('\u{CE6}', '\u{CEF}'),
+    ('\u{D66}', '\u{D6F}'),
+    ('\u{DE6}', '\u{DEF}'),
+    ('\u{E50}', '\u{E59}'),
+    ('\u{ED0}', '\u{ED9}'),
+    ('\u{F20}', '\u{F29}'),
+    ('\u{1040}', '\u{1049}'),
+    ('\u{1090}', '\u{1099}'),
+    ('\u{17E0}', '\u{17E9}'),
+    ('\u{1810}', '\u{1819}'),
+    ('\u{1946}', '\u{194F}'),
+    ('\u{19D0}', '\u{19D9}'),
+    ('\u{1A80}', '\u{1A89}'),
+    ('\u{1A90}', '\u{1A99}'),
+    ('\u{1B50}', '\u{1B59}'),
+    ('\u{1BB0}', '\u{1BB9}'),
+    ('\u{1C40}', '\u{1C49}'),
+    ('\u{2080}', '\u{2089}'),
+    ('\u{A620}', '\u{A629}'),
+    ('\u{A900}', '\u{A909}'),
+    ('\u{A9D0}', '\u{A9D9}'),
+    ('\u{A9F0}', '\u{A9F9}'),
+    ('\u{AA50}', '\u{AA59}'),
+    ('\u{ABF0}', '\u{ABF9}'),
+    ('\u{FF10}', '\u{FF19}'),
+    ('\u{1F37A}', '\u{1F37B}'),
+    ('\u{1F42A}', '\u{1F42B}'),
+];
+
+/// The ranges a carry leaves by their first character (`Z` -> `AA`): letters,
+/// Roman and enclosed numbers, block elements and die faces.
+const LETTER_RANGES: &[(char, char)] = &[
     ('A', 'Z'),
     ('a', 'z'),
-    ('\u{0391}', '\u{03A9}'), // Greek uppercase
-    ('\u{03B1}', '\u{03C9}'), // Greek lowercase
-    ('\u{05D0}', '\u{05EA}'), // Hebrew
-    ('0', '9'),
-    ('\u{0660}', '\u{0669}'), // Arabic-Indic digits
-    ('\u{0966}', '\u{096F}'), // Devanagari digits
-    ('\u{09E6}', '\u{09EF}'), // Bengali digits
-    ('\u{0A66}', '\u{0A6F}'), // Gurmukhi digits
-    ('\u{0AE6}', '\u{0AEF}'), // Gujarati digits
-    ('\u{0B66}', '\u{0B6F}'), // Oriya digits
-    ('\u{0E50}', '\u{0E59}'), // Thai digits
+    ('\u{391}', '\u{3A9}'),
+    ('\u{3B1}', '\u{3C9}'),
+    ('\u{410}', '\u{42F}'),
+    ('\u{430}', '\u{44F}'),
+    ('\u{5D0}', '\u{5EA}'),
+    ('\u{1C50}', '\u{1C59}'),
+    ('\u{2160}', '\u{216B}'),
+    ('\u{2170}', '\u{217B}'),
+    ('\u{2460}', '\u{2473}'),
+    ('\u{2474}', '\u{2487}'),
+    ('\u{249C}', '\u{24B5}'),
+    ('\u{2581}', '\u{2588}'),
+    ('\u{2680}', '\u{2685}'),
+    ('\u{2776}', '\u{277F}'),
 ];
+
+/// The range of `ranges`, which are in code point order, that holds `ch`.
+// Cost: O(log r), r = ranges.
+fn find_range(ranges: &[(char, char)], ch: char) -> Option<(char, char)> {
+    let after = ranges.partition_point(|&(start, _)| start <= ch);
+    let range = *ranges.get(after.checked_sub(1)?)?;
+    (ch <= range.1).then_some(range)
+}
 
 /// Find which magic range a character belongs to.
 fn char_magic_range(ch: char) -> Option<(char, char)> {
-    for &(start, end) in MAGIC_RANGES {
-        if ch >= start && ch <= end {
-            return Some((start, end));
-        }
+    if !is_valid_range_member(ch) {
+        return None;
     }
-    None
+    find_range(LETTER_RANGES, ch).or_else(|| find_range(DIGIT_RANGES, ch))
 }
 
 /// Check if a character is in any magic range.
@@ -44,10 +94,11 @@ pub fn is_magic_char(ch: char) -> bool {
     char_magic_range(ch).is_some()
 }
 
-/// Check if a character is a valid member of its range (not an unassigned gap).
-/// Known gaps: U+03A2 (between Greek uppercase letters Rho and Sigma).
+/// Whether a character inside a range takes part in it: Rakudo leaves out
+/// U+03A2 (unassigned) and U+03C2 (the final sigma).
+// Cost: O(1).
 fn is_valid_range_member(ch: char) -> bool {
-    ch != '\u{03A2}'
+    !matches!(ch, '\u{3A2}' | '\u{3C2}')
 }
 
 /// Get the next valid character in a range, skipping gaps.
@@ -86,17 +137,7 @@ fn prev_char_in_range(ch: char, start: char) -> Option<char> {
 
 /// Check if a range is a digit range (needs '1' prefix on carry, not '0').
 fn is_digit_range(ch: char) -> bool {
-    matches!(
-        char_magic_range(ch),
-        Some(('0', '9'))
-            | Some(('\u{0660}', '\u{0669}'))
-            | Some(('\u{0966}', '\u{096F}'))
-            | Some(('\u{09E6}', '\u{09EF}'))
-            | Some(('\u{0A66}', '\u{0A6F}'))
-            | Some(('\u{0AE6}', '\u{0AEF}'))
-            | Some(('\u{0B66}', '\u{0B6F}'))
-            | Some(('\u{0E50}', '\u{0E59}'))
-    )
+    find_range(DIGIT_RANGES, ch).is_some()
 }
 
 /// Get the carry prefix character for a given range.
@@ -174,20 +215,16 @@ fn decrement_segment(chars: &[char]) -> Option<String> {
     }
 }
 
-/// Find the last contiguous run of magic characters in a char slice.
+/// Find the run of magic characters a char slice ends with: a string that ends
+/// in anything else (`"a/"`, `"a-b!"`) has nothing to increment.
 /// Returns (start_index, end_index) inclusive, or None.
 fn find_last_magic_segment(chars: &[char]) -> Option<(usize, usize)> {
-    let mut end = None;
-    for i in (0..chars.len()).rev() {
-        if is_magic_char(chars[i]) {
-            if end.is_none() {
-                end = Some(i);
-            }
-        } else if end.is_some() {
-            return Some((i + 1, end.unwrap()));
-        }
-    }
-    end.map(|e| (0, e))
+    let run = chars
+        .iter()
+        .rev()
+        .take_while(|c| is_magic_char(**c))
+        .count();
+    (run > 0).then(|| (chars.len() - run, chars.len() - 1))
 }
 
 /// Compute the successor of a string (Raku string increment).

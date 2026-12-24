@@ -183,6 +183,7 @@ pub(super) fn trait_node(
                 },
             }
         }
+        RoutineTrait::Also(item) => trait_node(names, item)?,
         RoutineTrait::Unsupported(name) => return Err(unsupported(name)),
     })
 }
@@ -195,6 +196,7 @@ pub(super) fn header_traits(names: &NameScope, body: &[Stmt]) -> Result<Vec<Item
     crate::ast::routine_trait::get(body)
         .unwrap_or_default()
         .iter()
+        .filter(|item| !matches!(item, RoutineTrait::Also(_)))
         .map(|item| trait_node(names, item).map(|node| Item::rakuast(Box::new(node))))
         .collect()
 }
@@ -212,7 +214,10 @@ pub(super) fn apply(
     };
     let mut nodes = Vec::with_capacity(traits.len());
     for item in traits {
-        nodes.push(Item::rakuast(Box::new(trait_node(names, item)?)));
+        // `also is TRAIT;` of a package body is a statement of that body.
+        if !matches!(item, RoutineTrait::Also(_)) {
+            nodes.push(Item::rakuast(Box::new(trait_node(names, item)?)));
+        }
     }
     node.fields.retain(|field| field.name != Some("traits"));
     let at = node
@@ -220,13 +225,15 @@ pub(super) fn apply(
         .iter()
         .position(|field| field.name == Some("body"))
         .unwrap_or(node.fields.len());
-    node.fields.insert(
-        at,
-        RakuAstField {
-            name: Some("traits"),
-            value: RakuAstFieldValue::List(nodes),
-        },
-    );
+    if !nodes.is_empty() {
+        node.fields.insert(
+            at,
+            RakuAstField {
+                name: Some("traits"),
+                value: RakuAstFieldValue::List(nodes),
+            },
+        );
+    }
     // Anonymous routine builders receive the folded return constraint too;
     // its written trait must not turn into an additional signature arrow.
     if traits
