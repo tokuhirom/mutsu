@@ -309,6 +309,9 @@ impl Interpreter {
     // for `CORE` / `SETTING`.
     pub(crate) fn package_stash_symbol(&self, package: &str, key: &str) -> Option<Option<Value>> {
         let package_name = Self::normalize_stash_package(package);
+        if self.lexicals.our_table().member_deleted(&package_name, key) {
+            return Some(None);
+        }
         // The core stash's entries are decided by the key alone (#17698).
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             return Some(self.core_stash_member(&package_name, key));

@@ -380,6 +380,11 @@ impl Compiler {
             flags |= 4;
         }
         flags |= adverb_bits << 4;
+        if delete {
+            flags |= crate::opcode::EXISTS_THEN_DELETE;
+        }
+        // The delete half reads the index the `:exists` half evaluated.
+        let mut index_slot = None;
         // Record which bracket the subscript was written with, so the VM can
         // read `$c[0]` positionally and `$c{0}` as a key lookup on the same
         // Associative target instead of guessing from the index's type.
@@ -396,7 +401,14 @@ impl Compiler {
                 target: t, index, ..
             } => {
                 self.compile_expr(t);
-                self.compile_expr(index);
+                self.compile_expr(crate::ast::subscript_adverb::unslipped_index(index));
+                if delete && !matches!(index.as_ref(), Expr::Literal(_)) {
+                    let name = format!("__mutsu_exists_idx_{}", self.code.locals.len());
+                    let slot = self.alloc_fresh_local(&name);
+                    self.code.emit(OpCode::Dup);
+                    self.code.emit(OpCode::SetLocal(slot));
+                    index_slot = Some(slot);
+                }
             }
             _ => {
                 self.compile_expr(target);
@@ -458,7 +470,12 @@ impl Compiler {
                     self.compile_expr(delete_target);
                     self.code.emit(OpCode::Pop);
                 }
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 let slot = self.local_map.get(&var_name).copied();
                 let name_idx = self.code.add_constant(Value::str(var_name));
                 self.emit_lex_import_subscript(delete_positional);
@@ -466,7 +483,12 @@ impl Compiler {
                     .emit(OpCode::DeleteIndexNamed(name_idx, slot, delete_kind));
             } else {
                 self.compile_expr(delete_target);
-                self.compile_expr(delete_index);
+                match index_slot {
+                    Some(slot) => {
+                        self.code.emit(OpCode::GetLocal(slot));
+                    }
+                    None => self.compile_expr(delete_index),
+                }
                 self.emit_lex_import_subscript(delete_positional);
                 self.code.emit(OpCode::DeleteIndexExpr(delete_kind));
             }
@@ -956,6 +978,16 @@ impl Compiler {
             _ => None,
         };
         let target = routine_pad.as_ref().unwrap_or(target);
+
+        // `MY::<$x>` before the scope's own `my $x`.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && self.emit_later_decl_read(&name, 0)
+        {
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
 
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame

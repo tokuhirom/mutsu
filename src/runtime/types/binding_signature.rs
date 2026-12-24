@@ -93,7 +93,7 @@ pub(crate) fn missing_required_named_message(
     }
     format!(
         "Required named parameter '{}' not passed",
-        pd.name.trim_start_matches(['@', '%', '&'])
+        pd.name.trim_start_matches(['@', '%', '&']).trim_start_matches(':')
     )
 }
 
@@ -1606,6 +1606,12 @@ impl Interpreter {
                         // Also bind the bare :key for GetArrayVar/GetHashVar fallback
                         self.env.insert(format!(":{}", key), val.clone());
                         consumed_named.insert(key.to_string());
+                    } else {
+                        // A named placeholder is a required parameter.
+                        return Err(RuntimeError::typed_msg(
+                            "X::AdHoc",
+                            format!("Required named parameter '{key}' not passed"),
+                        ));
                     }
                 } else if positional_idx < positional_args.len() {
                     let value = positional_args[positional_idx].clone();

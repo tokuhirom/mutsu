@@ -626,7 +626,11 @@ impl Interpreter {
                         match name.chars().next() {
                             Some('@') => Value::array(Vec::new()),
                             Some('%') => Value::hash(crate::value::HashData::default()),
-                            Some('&') => Value::NIL,
+                            // `our &f;` is the package's routine, if it has one.
+                            Some('&') => match self.resolve_code_var(&name[1..]) {
+                                code if code.is_nil() => Value::package(crate::sym!("Callable")),
+                                code => code,
+                            },
                             // A scalar's package-qualified storage key drops
                             // its sigil (`Foo::x`), so any other spelling is
                             // a scalar: bare `our $x;` holds the `Any` type
@@ -1111,7 +1115,7 @@ impl Interpreter {
                 // `unit_scope_lexical`), so an `env`-only test reports a module
                 // writing its own module-level lexical as undeclared. It is
                 // declared; the write below goes to the same store.
-                if self.module.strict_mode
+                if self.under_use_strict()
                     && !self.vardecl_context().get()
                     && !is_attr_twigil
                     && !is_internal_temp
@@ -7225,7 +7229,7 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.run_take_deferring_op(|vm| {
-                    vm.exec_hyper_func_op(
+                    let mutated = vm.exec_hyper_func_op(
                         code,
                         *name_idx,
                         *dwim_left,
@@ -7233,7 +7237,11 @@ impl Interpreter {
                         *writeback,
                         None,
                         compiled_fns,
-                    )
+                    )?;
+                    if *writeback {
+                        vm.stack.push(Value::truth(mutated));
+                    }
+                    Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
                 *ip += 1;
@@ -8302,8 +8310,21 @@ impl Interpreter {
                 key_idx,
                 rebinds,
                 visible,
+                ahead,
             } => {
+                if let Some(initialized) = *ahead {
+                    self.adopt_later_decl(code, *slot, *key_idx, initialized);
+                }
                 self.exec_box_outer_ref_op(code, *slot, *key_idx, *rebinds, *visible);
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::ShareLaterDecl {
+                key_idx,
+                type_idx,
+                rebinds,
+            } => {
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

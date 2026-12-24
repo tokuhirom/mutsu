@@ -346,11 +346,13 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     let (rest, name) = match rest.strip_prefix("::") {
         // `role :: does Callable { }`: the null name.
         Some(after)
-            if as_term && !after.starts_with(crate::parser::helpers::is_raku_identifier_start) =>
+            if as_term
+                && !after.starts_with('(')
+                && !after.starts_with(crate::parser::helpers::is_raku_identifier_start) =>
         {
             (after, crate::parser::next_anon_role_name())
         }
-        _ => qualified_ident(rest)?,
+        _ => crate::parser::stmt::sub::declared_or_known_name(rest)?,
     };
     let name_span = crate::parser::primary::source_span(name_start, rest);
     check_pseudo_package_in_decl(&name)?;
