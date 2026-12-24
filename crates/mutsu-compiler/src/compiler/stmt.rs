@@ -766,7 +766,9 @@ impl Compiler {
         // A statement that opens a block takes what it contains out of the
         // routine's own block (#20539).
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
+        let topic = self.enter_topic_stmt(stmt);
         self.compile_stmt_body(stmt);
+        self.leave_topic_construct(topic);
         self.routine_top_stmt = top;
         if let Stmt::VarDecl { name, .. } = stmt {
             self.publish_requested_outer_var(name);

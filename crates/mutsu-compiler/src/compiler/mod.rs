@@ -1210,6 +1210,7 @@ mod nqp_storage_adopt;
 mod nqp_typed_lowering;
 mod numeric_operand_names;
 mod outer_ref;
+mod outer_topic;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
@@ -1461,6 +1462,9 @@ pub struct Compiler {
     /// past a shadow lands where the slot, the env and every capture see it.
     /// Shared with the nested compilers of the unit.
     outer_write_names: std::sync::Arc<std::collections::HashMap<String, bool>>,
+    /// The enclosing topics `$OUTER::_` may name (see `outer_topic`), outermost
+    /// first, those of enclosing frames included.
+    saved_topics: Vec<outer_topic::SavedTopic>,
     /// The `OUTER::` keys of the variables that open scopes of this frame
     /// declare further down and share from their entry
     /// ([`OpCode::ShareLaterDecl`]).
@@ -2618,6 +2622,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
+            saved_topics: Vec::new(),
             keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
             role_param_scope: None,
@@ -3829,6 +3834,7 @@ impl Compiler {
         sub.in_eval_lineage |= self.in_eval_lineage;
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
+        sub.saved_topics.clone_from(&self.saved_topics);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
@@ -4254,6 +4260,12 @@ impl Compiler {
             // program's lexicals is there, and rakudo answers Nil (#17898).
             let idx = self.code.add_constant(Value::NIL);
             self.code.emit(OpCode::LoadConst(idx));
+            return;
+        }
+        if bare == "_"
+            && let Some(name) = self.outer_topic_name(depth)
+        {
+            self.compile_expr(&Expr::Var(name));
             return;
         }
         // A type the target scope declares is a compile-time constant: the

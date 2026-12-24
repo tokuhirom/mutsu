@@ -67,10 +67,12 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
+        let topic = self.enter_topic_expr(expr);
         match fatalize.then(|| self.fatal_call(expr)).flatten() {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
         }
+        self.leave_topic_construct(topic);
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
