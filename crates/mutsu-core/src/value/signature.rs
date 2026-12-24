@@ -806,7 +806,7 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         multi_invocant: p.multi_invocant && !is_implicit_topic,
         named: p.named,
         named_alias: p.named_alias,
-        slurpy: p.slurpy && !is_capture,
+        slurpy: (p.slurpy || p.onearg) && !is_capture,
         double_slurpy: p.double_slurpy,
         onearg: p.onearg,
         is_capture,

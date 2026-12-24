@@ -1,4 +1,3 @@
-use crate::ast::LitView;
 use crate::ast::ParamDef;
 use crate::parser::helpers::{ws, ws1};
 use crate::parser::parse_result::{PError, PResult, parse_char};
@@ -820,6 +819,19 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 p.slurpy = slurpy;
                 return Ok((r2, p));
             }
+            // `sub f(Inf)`, `sub f(K)` with `constant K = 5`: the constant's
+            // value is the literal.
+            if !named
+                && !slurpy
+                && let Some(value) = super::helpers::constant_literal(&tc)
+                && let Some(ty) = super::helpers::literal_param_type(&value)
+            {
+                let mut p = super::helpers::make_param(crate::ast::LITERAL_PARAM.to_string());
+                p.type_constraint = Some(ty.to_string());
+                p.literal_value = Some(value);
+                let rest = super::helpers::literal_param_tail(r2, &mut p)?;
+                return Ok((rest, p));
+            }
             // Bare identifier as type-only parameter (e.g., enum values in multi dispatch)
             // multi infix:<->(e1, e2) { ... }
             return super::helpers::type_only_param(r2, tc, named, slurpy);
@@ -922,20 +934,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         }
         let mut p = super::helpers::make_param(crate::ast::LITERAL_PARAM.to_string());
         // If no explicit type constraint, infer from the literal value type
-        p.type_constraint = type_constraint.or_else(|| {
-            Some(
-                match v.view() {
-                    LitView::Int(_) | LitView::BigInt(_) => "Int",
-                    LitView::Num(_) => "Num",
-                    LitView::Rat(..) | LitView::FatRat | LitView::BigRat => "Rat",
-                    LitView::Str(_) => "Str",
-                    LitView::Bool(_) => "Bool",
-                    LitView::Complex(..) => "Complex",
-                    _ => return None,
-                }
-                .to_string(),
-            )
-        });
+        p.type_constraint =
+            type_constraint.or_else(|| super::helpers::literal_param_type(&v).map(str::to_string));
         p.literal_value = Some(v);
         let rest = super::helpers::literal_param_tail(after_lit, &mut p)?;
         return Ok((rest, p));

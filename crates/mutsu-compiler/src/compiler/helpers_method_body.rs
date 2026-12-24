@@ -521,6 +521,27 @@ impl Compiler {
                 code.free_var_syms.push(sym);
             }
         }
+        // A name a default or `where` writes (`$w = $n++`) needs the shared
+        // cell a write in the body would give it.
+        let mut bound: Vec<String> = Vec::new();
+        Self::collect_signature_bound_names(param_defs, &mut bound);
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            let fold = |from: &[Symbol], to: &mut Vec<Symbol>| {
+                for sym in from {
+                    let plain = sym.with_str(|name| {
+                        crate::env::is_plain_user_lexical(name) && !bound.iter().any(|b| b == name)
+                    });
+                    if plain && !to.contains(sym) {
+                        to.push(*sym);
+                    }
+                }
+            };
+            fold(&chunk.code.free_var_writes, &mut code.free_var_writes);
+            fold(
+                &chunk.code.free_var_container_writes,
+                &mut code.free_var_container_writes,
+            );
+        });
     }
 
     /// [`Self::decl_time_param_free_var_syms`] for one expression.

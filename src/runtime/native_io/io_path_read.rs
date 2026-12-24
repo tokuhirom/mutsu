@@ -16,7 +16,7 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
-        let (_, _, _, bin, _, _, _, _, enc, _, _) = self.parse_io_flags_values(args);
+        let (_, _, _, bin, _, _, _, _, enc, _, _, _) = self.parse_io_flags_values(args);
         if p == "-" {
             // Rakudo slurps `$*IN` for the path `-`.
             let stdin = self.env.get("*IN").cloned().unwrap_or(Value::NIL).deref_container();
@@ -122,7 +122,7 @@ impl Interpreter {
         words: bool,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        let (_, _, _, _, chomp, nl_in, _, _, enc, _, _) = self.parse_io_flags_values(args);
+        let (_, _, _, _, chomp, nl_in, _, _, enc, _, _, _) = self.parse_io_flags_values(args);
         let utf8 = enc
             .as_deref()
             .is_none_or(|e| matches!(e.to_lowercase().as_str(), "utf-8" | "utf8"));
@@ -137,6 +137,7 @@ impl Interpreter {
             None,
             None,
             enc,
+            false,
             false,
             false,
             Some(std::path::Path::new(display)),
@@ -199,6 +200,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
         ) = self.parse_io_flags_values(args);
         if p == "-" {
             // Rakudo: `"-".IO.open` returns `$*IN` (read) or `$*OUT` (write/append)
@@ -243,6 +245,7 @@ impl Interpreter {
                 enc,
                 create,
                 exclusive,
+                truncate,
                 Some(std::path::Path::new(&p)),
             ) {
                 Ok(handle) => handle,

@@ -683,6 +683,8 @@ fn sub_signature_matches_value_unbound(
     value: &Value,
 ) -> Result<bool, RuntimeError> {
     let value = interpreter.coerce_via_user_capture(value);
+    // A deferred `.grep` / `.map` argument is counted by its elements.
+    interpreter.pulling_for_binding(|vm| vm.reify_map_grep_seq(value.unwrap_varref()))?;
     interpreter.reify_unread_lists(value.unwrap_varref())?;
     let value = &object_as_public_capture(interpreter, sub_params, value);
     let mut positional = positional_values_from_unpack_target(value);
@@ -1354,9 +1356,7 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
             }
             // If the param is required (not optional, no default), error
             if !sub_pd.optional_marker && sub_pd.default.is_none() && !sub_pd.named {
-                return Err(RuntimeError::new(
-                    "Too few positional arguments in sub-signature binding".to_string(),
-                ));
+                return Err(sub_signature_arity_error(sub_params, positional.len()));
             }
             // Explicitly bind optional params to their type object (Any/Mu,
             // or the constrained type) so that values from an outer scope
@@ -1697,13 +1697,31 @@ pub(in crate::runtime) fn bind_sub_signature_from_value(
     }
     // If there are unconsumed positional elements and no slurpy param, error
     let has_slurpy = sub_params.iter().any(|p| p.slurpy);
-    let has_positional_params = sub_params.iter().any(|p| !p.named && !p.slurpy);
+    // `[]` takes a list of no elements.
+    let has_positional_params =
+        sub_params.is_empty() || sub_params.iter().any(|p| !p.named && !p.slurpy);
     if has_positional_params && !has_slurpy && nested_positional_idx < positional.len() {
-        return Err(RuntimeError::new(
-            "Too many positional arguments in sub-signature binding".to_string(),
-        ));
+        return Err(sub_signature_arity_error(sub_params, positional.len()));
     }
     Ok(())
+}
+
+/// The error for a value of `got` positional parts that `sub_params` cannot
+/// take.
+// Cost: O(p), p = the parameters.
+fn sub_signature_arity_error(sub_params: &[ParamDef], got: usize) -> RuntimeError {
+    use super::arity_message::{too_few_positionals, too_many_positionals};
+    let positionals = || sub_params.iter().filter(|p| !p.named && !p.slurpy);
+    let min = positionals()
+        .filter(|p| !p.optional_marker && p.default.is_none())
+        .count();
+    let slurpy = sub_params.iter().any(|p| p.slurpy && !p.name.starts_with('%'));
+    let max = (!slurpy).then(|| positionals().count());
+    let message = match max {
+        Some(max) if got > max => too_many_positionals(min, max, got),
+        _ => too_few_positionals(min, max, got),
+    };
+    RuntimeError::new(format!("{message} in sub-signature"))
 }
 
 pub(in crate::runtime) fn sub_signature_target_from_remaining_args(args: &[Value]) -> Value {
