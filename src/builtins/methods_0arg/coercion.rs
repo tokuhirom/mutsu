@@ -326,8 +326,15 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::RangeExclStart(start, end)
         | ValueView::RangeExclBoth(start, end) => {
             let mut named = ValueMap::default();
-            named.insert("min".to_string(), Value::int(start));
-            named.insert("max".to_string(), Value::int(end));
+            let infinite = crate::builtins::methods_0arg::is_infinite_range(target);
+            let bound = |b: i64| match b {
+                i64::MIN => Value::num(f64::NEG_INFINITY),
+                i64::MAX => Value::num(f64::INFINITY),
+                b => Value::int(b),
+            };
+            named.insert("min".to_string(), bound(start));
+            named.insert("max".to_string(), bound(end));
+            named.insert("infinite".to_string(), Value::truth(infinite));
             named.insert(
                 "excludes-min".to_string(),
                 Value::truth(matches!(
@@ -342,7 +349,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
                     ValueView::RangeExcl(..) | ValueView::RangeExclBoth(..)
                 )),
             );
-            named.insert("is-int".to_string(), Value::TRUE);
+            named.insert("is-int".to_string(), Value::truth(!infinite));
             Ok(Value::capture(vec![], named))
         }
         ValueView::GenericRange {
@@ -352,8 +359,17 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             excl_end,
         } => {
             let mut named = ValueMap::default();
-            named.insert("min".to_string(), (**start).clone());
-            named.insert("max".to_string(), (**end).clone());
+            let bound = |b: &Value, open: f64| match b.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => Value::num(open),
+                _ => b.clone(),
+            };
+            named.insert("min".to_string(), bound(start, f64::NEG_INFINITY));
+            named.insert("max".to_string(), bound(end, f64::INFINITY));
+            if let Some(Ok(infinite)) =
+                crate::builtins::method_table::collections::range::infinite(target, &[])
+            {
+                named.insert("infinite".to_string(), infinite);
+            }
             named.insert("excludes-min".to_string(), Value::truth(excl_start));
             named.insert("excludes-max".to_string(), Value::truth(excl_end));
             let is_int = matches!(start.view(), ValueView::Int(_) | ValueView::BigInt(_))

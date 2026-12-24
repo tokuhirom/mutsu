@@ -77,6 +77,48 @@ impl Interpreter {
     }
 
 
+    /// `Range ~~ Range`: whether `l` lies inside `r`. A bound `r` excludes must
+    /// be excluded by `l` too, or lie strictly inside. NaN is inside nothing.
+    // Cost: O(1) for numeric endpoints, O(n) for strings, n = their length.
+    pub(crate) fn range_in_range(l: &Value, r: &Value) -> bool {
+        let (_, _, l_es, l_ee) = Self::range_exclusivity(l);
+        let (_, _, r_es, r_ee) = Self::range_exclusivity(r);
+        if Self::range_has_string_endpoints(r) {
+            let (l_min, l_max) = Self::range_raw_string_bounds(l);
+            let (r_min, r_max) = Self::range_raw_string_bounds(r);
+            let open_end = matches!(
+                range_raw_endpoints(r).1.view(),
+                ValueView::Whatever | ValueView::HyperWhatever
+            );
+            return (l_min > r_min || (l_min == r_min && (l_es || !r_es)))
+                && (open_end || l_max < r_max || (l_max == r_max && (l_ee || !r_ee)));
+        }
+        // A string that is no number compares with no numeric bound.
+        if Self::range_has_string_endpoints(l) {
+            let (start, end) = range_raw_endpoints(l);
+            if !is_numeric_text(&start) || !is_numeric_text(&end) {
+                return false;
+            }
+        }
+        let (l_min, l_max) = Self::range_raw_bounds_f64(l);
+        let (r_min, r_max) = Self::range_raw_bounds_f64(r);
+        (l_min > r_min || (l_min == r_min && (l_es || !r_es)))
+            && (l_max < r_max || (l_max == r_max && (l_ee || !r_ee)))
+    }
+
+    /// `Range ~~ Numeric`: whether the range has `count` elements.
+    // Cost: O(1) for numeric endpoints, O(e) for a string range, e = elements.
+    pub(crate) fn range_count_equals(range: &Value, count: &Value) -> bool {
+        let elems = if Self::range_has_string_endpoints(range)
+            && !crate::builtins::methods_0arg::is_infinite_range(range)
+        {
+            value_to_list(range).len() as f64
+        } else {
+            Self::range_elems_f64(range).max(0.0)
+        };
+        elems == count.to_f64()
+    }
+
     /// Compute element count of a range as f64.
     ///
     /// A `GenericRange` first tries an exact `BigInt` subtraction of its
@@ -259,11 +301,24 @@ impl Interpreter {
             ValueView::Array(..) | ValueView::Seq(..) | ValueView::Hash(..) => {
                 crate::value::radix_numeric::coerce_to_numeric(val.clone()).to_f64()
             }
+            ValueView::Str(_) if !is_numeric_text(val) => return false,
             _ => val.to_f64(),
         };
         let min_ok = if r_es { v > r_min } else { v >= r_min };
         let max_ok = if r_ee { v < r_max } else { v <= r_max };
         min_ok && max_ok
+    }
+}
+
+/// Whether a value compares as a number: anything but a string that does not
+/// parse as one.
+// Cost: O(n) for a string, n = its length; O(1) otherwise.
+fn is_numeric_text(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Str(s) => {
+            s.trim().is_empty() || crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_some()
+        }
+        _ => true,
     }
 }
 

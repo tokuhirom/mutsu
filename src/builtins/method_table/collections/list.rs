@@ -404,7 +404,7 @@ pub(crate) fn head(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
             };
             Some(Ok(Value::seq(values)))
         }
-        ValueView::Range(a, b) => {
+        ValueView::Range(a, b) if b != i64::MAX => {
             let items: Vec<Value> = (a..=b).take(n).map(Value::int).collect();
             Some(Ok(Value::seq(items)))
         }

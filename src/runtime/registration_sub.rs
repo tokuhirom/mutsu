@@ -3007,7 +3007,9 @@ impl Interpreter {
                     }
                 }
             } else {
-                numbering.auto()
+                numbering.auto(|last| {
+                    self.call_method_with_values(last.clone(), "succ", vec![])
+                })?
             };
             enum_variants.push((key.clone(), val));
         }
