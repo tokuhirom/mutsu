@@ -8332,6 +8332,25 @@ impl Interpreter {
                 self.exec_sigilless_aggregate_store_op(code, *name_idx, *slot)?;
                 *ip += 1;
             }
+            // Cost: O(c + e), c = binding cells in front of the container (1 in
+            // practice), e = elements stored when it is an Array or a Hash;
+            // plus a Proxy's STORE.
+            OpCode::AssignThroughLocal(slot) => {
+                self.exec_assign_through_local_op(*slot)?;
+                *ip += 1;
+            }
+            // Cost: O(c) plus the step and the store, c = binding cells in
+            // front of the container.
+            OpCode::StepThroughLocal { slot, label_idx } => {
+                self.exec_step_through_local_op(code, *slot, *label_idx)?;
+                *ip += 1;
+            }
+            // Cost: O(c), c = binding cells in front of the container.
+            OpCode::LocalHoldsContainer(slot) => {
+                let holds = self.local_holds_container(*slot);
+                self.stack.push(Value::truth(holds));
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::MarkSigillessBindSource => {
                 // The bind SOURCE, still on the stack: this op is emitted

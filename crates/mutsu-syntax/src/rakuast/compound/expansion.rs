@@ -268,6 +268,59 @@ pub fn build_compound_assign_expr(
         }
         Err(lhs) => lhs,
     };
+    // `$(@a[0]) += 1`: the item contextualizer names the same container.
+    let lhs = match lhs {
+        Expr::Contextualizer {
+            kind: crate::ast::ContextKind::Item,
+            inner,
+        } if !matches!(inner.peel_parens(), Expr::ArrayLiteral(_)) => {
+            return build_compound_assign_expr(*inner, op, rhs);
+        }
+        Expr::MethodCall {
+            target, name, args, ..
+        } if name == crate::sym!("item") && args.is_empty() => {
+            return build_compound_assign_expr(*target, op, rhs);
+        }
+        other => other,
+    };
+    // `l() += 3`, `$o.m() ~= "x"`: run the call once and store into the
+    // container it returned.
+    if crate::ast::call_result::is_container_call(&lhs) {
+        let (mut body, result) = crate::ast::call_result::bind_call(lhs);
+        let Expr::Var(name) = &result else {
+            unreachable!("a call's result is bound to a variable");
+        };
+        let store = match super::op::short_circuit_compound_assign_expr(
+            name,
+            result.clone(),
+            op,
+            rhs.clone(),
+        ) {
+            Some(store) => store,
+            None => build_compound_assign_expr(result, op, rhs)?,
+        };
+        body.push(Stmt::Expr(store));
+        return Ok(Expr::desugar_block(body));
+    }
+    // `(l() += 3) *= 2`: the inner assignment yields that container.
+    if let Expr::CompoundAssign { expanded, .. } = &lhs
+        && let Some(result) = crate::ast::call_result::bound_temporary(expanded)
+    {
+        let outer = build_compound_assign_expr(result, op, rhs)?;
+        return Ok(Expr::desugar_block(vec![
+            Stmt::Expr(lhs),
+            Stmt::Expr(outer),
+        ]));
+    }
+    let lhs = match crate::ast::call_result::hoist_call_root(lhs) {
+        Ok((decl, element)) => {
+            return Ok(Expr::desugar_block(vec![
+                decl,
+                Stmt::Expr(build_compound_assign_expr(element, op, rhs)?),
+            ]));
+        }
+        Err(lhs) => lhs,
+    };
     Ok(match lhs {
         // `(A || B) //= v`, `(A || B) ||= v`, `(A // B) //= v`: the left operator
         // yields the selected operand's container. When `A` is the selected
@@ -459,41 +512,6 @@ pub fn build_compound_assign_expr(
             body.push(Stmt::Expr(tail));
             Expr::desugar_block(body)
         }
-        Expr::MethodCall {
-            target, name, args, ..
-        } if name == crate::sym!("AT-POS") && args.len() == 1 => {
-            let index = args
-                .into_iter()
-                .next()
-                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
-            return Ok(compound_index_assign_expr(
-                *target,
-                index,
-                true,
-                |lhs_expr| compound_assigned_value_expr(lhs_expr, op, rhs),
-            ));
-        }
-        Expr::MethodCall {
-            target, name, args, ..
-        } => {
-            let target_var_name = crate::parser::method_lvalue_target_name(&target);
-            let current_value = Expr::MethodCall {
-                target: Box::new((*target).clone()),
-                name,
-                args: args.clone(),
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            };
-            let assigned_value = compound_assigned_value_expr(current_value, op, rhs);
-            method_lvalue_roundtrip_assign_expr(
-                *target,
-                target_var_name,
-                name.resolve(),
-                args,
-                assigned_value,
-            )
-        }
         // A short-circuiting operator on a bareword that names a type object
         // (`Int andthen= $x++`) stores only when it does not keep the target;
         // storing the kept value back would assign to the type object.
@@ -520,47 +538,6 @@ pub fn build_compound_assign_expr(
             expr: Box::new(compound_assigned_value_expr(Expr::BareWord(name), op, rhs)),
             is_bind: false,
         },
-        // `f() op= rhs` where `f` is an rw routine (`is rw`, or an explicit
-        // `return-rw` tail): the call result is a container, so the compound
-        // assignment writes through it. Without this arm the LHS fell through to
-        // the `other` arm below and compiled to an unconditional
-        // `__mutsu_assignment_ro`, so `f() += 1` died with "Cannot modify an
-        // immutable value" even though the plain `f() = v` form worked.
-        // `__mutsu_assign_named_sub_lvalue` resolves the routine at runtime and
-        // raises "sub is not rw" when it is not rw-capable.
-        Expr::Call {
-            ref name, ref args, ..
-        } if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) => {
-            let read_back = Expr::Call {
-                name: *name,
-                args: args.clone(),
-                listop: false,
-            };
-            let assign_through = |value: Expr| {
-                crate::rakuast::named_sub_lvalue_assign_expr(name.resolve(), args.clone(), value)
-            };
-            // A short-circuit `op=` must not assign at all when it short-circuits
-            // (`$a //= $b` is `$a // ($a = $b)`), so keep the assignment inside
-            // the RHS of the operator rather than always writing the combined
-            // value back. Otherwise `sub f() { 1 }; f() //= 5` — which raku lets
-            // live, because the defined LHS short-circuits before any write —
-            // would die with "sub is not rw".
-            if op.is_short_circuit() {
-                Expr::Binary {
-                    left: Box::new(read_back),
-                    op: op.token_kind(),
-                    right: Box::new(assign_through(rhs)),
-                    form: Default::default(),
-                }
-            } else {
-                assign_through(compound_assigned_value_expr(read_back, op, rhs))
-            }
-        }
-        // `$c() op= rhs`, `(&e)() op= rhs`: a call through an expression
-        // writes through the container its routine returns (#20494).
-        Expr::CallOn { target, args } => {
-            super::callon::compound_callon_assign_expr(*target, args, op, rhs)
-        }
         Expr::BracketArray(items, tc) => Expr::Binary {
             left: Box::new(Expr::BracketArray(items, tc)),
             op: op.token_kind(),

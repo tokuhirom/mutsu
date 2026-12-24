@@ -461,6 +461,9 @@ impl Interpreter {
             | OpCode::SetVarDynamic { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
+            | OpCode::AssignThroughLocal(..)
+            | OpCode::LocalHoldsContainer(..)
+            | OpCode::StepThroughLocal { .. }
             | OpCode::VarTraitCtl { .. }
             | OpCode::WheneverScope { .. }
             | OpCode::WrapPackageVarRef { .. } => self.exec_ops_group_15(code, ip, compiled_fns),

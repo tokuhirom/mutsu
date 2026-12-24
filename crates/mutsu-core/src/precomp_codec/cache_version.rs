@@ -179,7 +179,8 @@ pub fn interpreter_version() -> String {
     // 156: `TrOp::BoxB` (#23550).
     // 157: `ForLoopSpec::failed_source` (#23496).
     // 158: `OpCode::BindCallerVar` and `GetDynamicVar` are gone (#23523).
-    const CACHE_FORMAT_VERSION: u32 = 158;
+    // 159: `OpCode::AssignThroughLocal`, `LocalHoldsContainer`, `StepThroughLocal` (#23584).
+    const CACHE_FORMAT_VERSION: u32 = 159;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
