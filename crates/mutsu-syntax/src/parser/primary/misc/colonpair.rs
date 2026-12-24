@@ -920,7 +920,7 @@ pub fn signature_literal_expr(
             .iter()
             .any(|p| crate::ast::param_display::refused_onearg_sigil(p).is_some())
     {
-        return signature_of_routine(param_defs, return_type);
+        return crate::ast::signature_bind::signature_of_routine(param_defs, return_type);
     }
     // No interpreter is available at parse time, so a user-declared subset
     // parameter type in a bare `:(...)` signature literal is left unresolved
@@ -928,7 +928,7 @@ pub fn signature_literal_expr(
     match crate::parse_hooks::make_signature(&param_defs, return_type.clone()) {
         Some(sig) => crate::ast::Expr::Host(sig),
         // A tool that only parses keeps the routine form above.
-        None => signature_of_routine(param_defs, return_type),
+        None => crate::ast::signature_bind::signature_of_routine(param_defs, return_type),
     }
 }
 
@@ -939,35 +939,6 @@ fn text_signature_expr(text: &str) -> Expr {
     match crate::parse_hooks::make_text_signature(text) {
         Some(sig) => Expr::Host(sig),
         None => Expr::Literal(crate::ast::Literal::str_from(text)),
-    }
-}
-
-/// `sub (params) {}.signature`: the signature built when the expression
-/// runs, in the scope it is written in.
-// Cost: O(p), p = the parameters.
-fn signature_of_routine(
-    param_defs: Vec<crate::ast::ParamDef>,
-    return_type: Option<String>,
-) -> Expr {
-    let params = param_defs.iter().map(|p| p.name.clone()).collect();
-    let routine = Expr::AnonSubParams {
-        params,
-        param_defs,
-        return_type,
-        body: Vec::new(),
-        is_rw: false,
-        is_raw: false,
-        custom_traits: Default::default(),
-        is_whatever_code: false,
-        declarator: crate::ast::RoutineDeclarator::Sub,
-    };
-    Expr::MethodCall {
-        target: Box::new(routine),
-        name: Symbol::intern("signature"),
-        args: Vec::new(),
-        modifier: None,
-        quoted: false,
-        sugar: false,
     }
 }
 
