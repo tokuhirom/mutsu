@@ -1,6 +1,6 @@
 # ADR-23780: Builds share one feature set, and CI spends fewer runner minutes before it spends more runners
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (2026-12-25, tokuhirom)
 - **Issue**: [#23780](https://github.com/tokuhirom/mutsu/issues/23780)
 - **Related**: [ADR-11581](11581-ci-runner-budget.md) (kept: one job builds the release binary and
   runs the suites), [ADR-0075](0075-make-test-runs-tap-on-release-binary.md),
