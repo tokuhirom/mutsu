@@ -1805,6 +1805,8 @@ pub struct Compiler {
     unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
     /// Those of `unit_our_names` that mean an enclosing `my` in this body.
     my_over_our: std::collections::HashSet<String>,
+    /// Those that mean the `our` while a `my` further out has the name too.
+    our_over_my: std::collections::HashSet<String>,
     /// What the class body being compiled declares at its own level
     /// (`my_over_our.rs`).
     class_body_names: Option<my_over_our::ClassBodyNames>,
@@ -2702,6 +2704,7 @@ impl Compiler {
             declared_slots: HashSet::new(),
             unit_our_names: None,
             my_over_our: Default::default(),
+            our_over_my: Default::default(),
             class_body_names: None,
             eval_context_dead_routine: false,
             lexically_in_block: false,

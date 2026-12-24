@@ -194,6 +194,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         authoritative_free_vars,
         routine_scoped_free,
         my_over_our,
+        our_over_my,
         shadowed_body_lexicals,
         self_capture_decl_locals,
         captures_own_declaration,

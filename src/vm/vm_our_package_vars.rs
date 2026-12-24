@@ -77,6 +77,14 @@ impl Interpreter {
         self.our_package_var_key_for(name, sym)
     }
 
+    /// Whether the running code means an enclosing `my` by `name`, although the
+    /// package has a variable of the name (`CompiledCode::my_over_our`, #23622).
+    // Cost: O(m), m = the names the chunk records (none for most units).
+    pub(super) fn running_code_means_enclosing_my(&self, name: Symbol) -> bool {
+        self.running_code()
+            .is_some_and(|code| code.my_over_our.contains(&name))
+    }
+
     /// Sigil-agnostic core of [`Self::our_package_container_key`]: reconstruct
     /// the package-qualified `our_vars` key for a bare name as seen from the
     /// running routine. Callers own the sigil gate, because the two sigil
@@ -101,11 +109,7 @@ impl Interpreter {
         if self.running_frame_declares_local(name) {
             return None;
         }
-        // The running code means an enclosing `my` of this name (#23622).
-        if self
-            .running_code()
-            .is_some_and(|code| code.my_over_our.contains(&name_sym))
-        {
+        if self.running_code_means_enclosing_my(name_sym) {
             return None;
         }
         // Every candidate built below ends in this name's own `<sigil><bare>`

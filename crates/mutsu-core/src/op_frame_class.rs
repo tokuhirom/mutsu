@@ -126,6 +126,7 @@ impl OpCode {
             | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
             OpCode::SetLocalDecl { .. }
             | OpCode::DeclareOurScalar { .. }
+            | OpCode::RedeclareOurContainer { .. }
             | OpCode::MarkConstantContext
             | OpCode::MarkExplicitInitializerContext
             | OpCode::MarkVarDeclContext

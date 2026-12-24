@@ -1583,6 +1583,18 @@ pub enum OpCode {
         qualified_idx: u32,
         constraint_idx: Option<u32>,
     },
+    /// Ahead of the stores of a plain `our @x` / `our %x` declaration: when an
+    /// earlier declaration of the package variable `qualified_idx` left its
+    /// container, the slot takes that one and, with `assign`, the initializer
+    /// is assigned to it, so every name of the variable keeps naming one
+    /// container. Pushes whether the stores are still to run, for the
+    /// `JumpIfFalse` over them.
+    /// Stack: `[value] → [False]`, or `[value] → [value, True]`.
+    RedeclareOurContainer {
+        slot: u32,
+        qualified_idx: u32,
+        assign: bool,
+    },
     /// The bind-source tag of a package-qualified scalar (`my $x := $Pkg::y`,
     /// #13941), in place of [`Self::WrapVarRef`]. Pops the value the read
     /// pushed; when the package variable lives in a shared `ContainerRef`
@@ -8617,7 +8629,9 @@ pub struct CompiledCode {
     /// left untouched (`my $x = 1; { my $x = 2; { my $x = 3 }; say $OUTER::x }`
     /// must keep the outermost slot at `1`, #10856). Recorded only under shadow
     /// slots, and only for blocks that shadow a name declared two or more
-    /// scopes out.
+    /// scopes out. The slots of the chunk's `our` variables whose name means a
+    /// `my` after the block are listed too: the exit does not refresh that name
+    /// from the package variable (#23622).
     pub block_scope_protected_slots: rustc_hash::FxHashMap<u32, Box<[(Symbol, u32)]>>,
     /// Names `my`-declared (or `constant`-declared) in THIS code's body — the
     /// block's own fresh lexical bindings. The closure-exit caller-writeback
@@ -9153,6 +9167,9 @@ pub struct CompiledCode {
     /// declares a package variable of the name too: a by-name access must not
     /// resolve to that one (#23622).
     pub my_over_our: Vec<Symbol>,
+    /// The reverse: the names that mean the package variable in this code
+    /// although a `my` further out has the name too (#23622).
+    pub our_over_my: Vec<Symbol>,
     /// For the chunk of one class- or role-body statement: the body's own
     /// variables a nested scope of the statement declares again. The routines
     /// of the body, called from that scope, mean the body's (#23622).
@@ -10563,6 +10580,7 @@ impl CompiledCode {
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
             my_over_our: Vec::new(),
+            our_over_my: Vec::new(),
             shadowed_body_lexicals: Vec::new(),
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),

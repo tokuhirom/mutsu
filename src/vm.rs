@@ -316,6 +316,7 @@ pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
+mod vm_redeclare_our_container;
 mod vm_render_guards;
 mod vm_role_default_pun;
 mod vm_row_skip;

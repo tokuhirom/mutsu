@@ -2218,6 +2218,21 @@ impl Compiler {
                             && !is_constant
                             && !preapply_container_default
                             && !our_typed_aggregate;
+                        let redeclared = (our_dup
+                            && name.starts_with(['@', '%'])
+                            && type_constraint.is_none()
+                            && !is_native_type
+                            && !bind_vardecl
+                            && !is_bound_container_vardecl
+                            && custom_traits.is_empty()
+                            && marks.is_plain())
+                        .then(|| {
+                            self.emit_redeclare_our_container(
+                                slot,
+                                self.qualify_our_storage_name(spelled, name),
+                                !is_our_bare_decl,
+                            )
+                        });
                         if our_dup && name.starts_with(['@', '%']) {
                             // A lazy initializer is flagged once, so the local
                             // slot and the package store share one lazy list.
@@ -2360,6 +2375,9 @@ impl Compiler {
                                 }
                                 self.code.emit(OpCode::SetGlobal(idx));
                             }
+                        }
+                        if let Some(jump) = redeclared.flatten() {
+                            self.code.patch_jump(jump);
                         }
                     }
                 }

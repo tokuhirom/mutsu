@@ -1334,6 +1334,10 @@ impl Interpreter {
         //
         // The `MUTSU_NO_SHADOW_SLOTS` opt-out has no distinct shadow slots, so it
         // still needs the whole-array restore.
+        let protected_slots = code
+            .block_scope_protected_slots
+            .get(&((pre_start - 1) as u32))
+            .map_or(&[][..], |p| &p[..]);
         if let Some(saved) = saved_locals {
             // MUTSU_NO_SHADOW_SLOTS opt-out: no distinct shadow slots. The (B)
             // per-store env-write suppresses the env mirror, so `restored_env`
@@ -1385,10 +1389,6 @@ impl Interpreter {
             // Live enclosing bindings further out than the one each shadowed
             // name denotes after exit: the name-keyed `restored_env` value is
             // not theirs, so they keep their slot (#10856).
-            let protected_slots = code
-                .block_scope_protected_slots
-                .get(&((pre_start - 1) as u32))
-                .map_or(&[][..], |p| &p[..]);
             let reset_syms = block_declared
                 .iter()
                 .copied()
@@ -1465,6 +1465,10 @@ impl Interpreter {
             // alias is block-scoped and must not leak to the outer scope.
             let local_sym = crate::symbol::Symbol::intern(local_name);
             if !restored_env.contains_key_sym(local_sym) || fresh_keys.contains(&local_sym) {
+                continue;
+            }
+            // The name means an enclosing `my` after the block (#23622).
+            if protected_slots.contains(&(local_sym, *slot as u32)) {
                 continue;
             }
             if let Some(val) = self.get_our_var(qualified) {

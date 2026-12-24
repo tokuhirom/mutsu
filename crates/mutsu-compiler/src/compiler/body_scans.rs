@@ -306,9 +306,7 @@ pub(super) fn marks_readonly(stmts: &[Stmt]) -> bool {
 /// statement level or inside an expression (`foo(my $x = 5)`) — or a lexically
 /// scoped type (`my class`, `my package`, `my role`, `my subset`, `my enum`).
 /// An `our $x` counts: the package variable outlives the branch, but its short
-/// name is as lexical as a `my` (#23620). An `our` container or code variable
-/// does not: it has no cell the scope's exit could tell from an outer `my`'s
-/// value. `state` and dynamic declarations are not plain lexical shadows.
+/// name is as lexical as a `my` (#23620). An `our &f` does not. `state` and dynamic declarations are not plain lexical shadows.
 #[derive(Default)]
 struct BlockLocalDeclScan {
     found: bool,
@@ -330,10 +328,7 @@ impl<'ast> Visit<'ast> for BlockLocalDeclScan {
                 is_our,
                 is_dynamic: false,
                 ..
-            } if !self.types_only
-                && !self.dynamic_only
-                && !(*is_our && name.starts_with(['@', '%', '&'])) =>
-            {
+            } if !self.types_only && !self.dynamic_only && !(*is_our && name.starts_with('&')) => {
                 self.found = true
             }
             Stmt::VarDecl {

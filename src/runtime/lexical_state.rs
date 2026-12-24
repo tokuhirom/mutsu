@@ -305,6 +305,10 @@ pub(crate) struct LexicalState {
     /// so the ordinary program — which never declares a package `our` scalar —
     /// pays a single empty-set check on the variable hot path.
     pub(crate) our_scalar_cell_names: std::sync::Arc<std::collections::HashSet<String>>,
+    /// The package variables `our @x` / `our %x` declarations made
+    /// (`OpCode::RedeclareOurContainer`), by store key. A file-scope one is
+    /// spelled as the bare name, which other by-name stores use too.
+    pub(crate) declared_our_containers: std::sync::Arc<std::collections::HashSet<Symbol>>,
     /// Keyed by `(base key symbol, closure scope id)` instead of a formatted
     /// `String` — see `scoped_state_key`/`state_key_display`. Typed scopes
     /// distinguish routines, block clones, invocations and method-owning types.
@@ -482,6 +486,7 @@ impl LexicalState {
             escaping_our_env_param_names: Default::default(),
             escaped_our_sub_names: Default::default(),
             our_scalar_cell_names: Default::default(),
+            declared_our_containers: Default::default(),
             state_vars: rustc_hash::FxHashMap::default(),
             state_vars_unmigrated: Vec::new(),
             hoist_pending_cells: Vec::new(),
@@ -556,6 +561,7 @@ impl LexicalState {
             escaping_our_env_param_names: self.escaping_our_env_param_names.clone(),
             escaped_our_sub_names: self.escaped_our_sub_names.clone(),
             our_scalar_cell_names: self.our_scalar_cell_names.clone(),
+            declared_our_containers: self.declared_our_containers.clone(),
             state_vars: rustc_hash::FxHashMap::default(),
             state_vars_unmigrated: Vec::new(),
             // Pending hoist cells belong to the parent's frames.

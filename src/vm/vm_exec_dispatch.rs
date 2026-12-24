@@ -8197,6 +8197,15 @@ impl Interpreter {
                 self.exec_declare_our_scalar_op(code, *slot, *qualified_idx, *constraint_idx);
                 *ip += 1;
             }
+            // Cost: O(1), or O(e) for the list assignment of an e-element initializer.
+            OpCode::RedeclareOurContainer {
+                slot,
+                qualified_idx,
+                assign,
+            } => {
+                self.exec_redeclare_our_container_op(code, *slot, *qualified_idx, *assign)?;
+                *ip += 1;
+            }
             // Cost: O(1) amortized (name-index probes; see exec_set_var_dynamic_op), so a sub with
             // K `my` declarations pays O(K) per call.
             OpCode::SetVarDynamic { .. } => {

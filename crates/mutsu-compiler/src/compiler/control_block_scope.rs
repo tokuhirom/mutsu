@@ -178,7 +178,7 @@ impl Compiler {
         let Some((own, ancestors)) = self.local_scopes.split_last() else {
             return;
         };
-        let mut protected = Vec::new();
+        let mut protected = self.our_slots_over_enclosing_my();
         for (name, prev) in own.iter() {
             let Some(visible) = *prev else {
                 continue;

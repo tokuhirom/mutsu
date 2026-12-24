@@ -458,6 +458,7 @@ impl Interpreter {
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ReactScope { .. }
+            | OpCode::RedeclareOurContainer { .. }
             | OpCode::RegisterSubset { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::SetCallerVar { .. }
