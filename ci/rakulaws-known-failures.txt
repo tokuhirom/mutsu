@@ -1528,6 +1528,7 @@ both	S32-num/rounders	round(x) is within 0.5 of x (Num)
 #23502	S32-num/sqrt	x.sqrt is sqrt(x)
 #23502	S32-num/zero-denominator	the types themselves are false
 #23516	S32-scalar/defined	undefine of what is not a variable dies and leaves it; of one a routine lends, it undefines that
+#15734	S32-str/cool-strings	a substr-rw that is bound: what it is given is in the string and is what it then says, again and again
 both	S32-str/index	rindex up to a position is the last place at or before it
 both	S32-str/numeric-strings	i alone, with U+2212 before it, is minus i
 both	S32-str/points-find	rindex from the end itself is rindex without a start

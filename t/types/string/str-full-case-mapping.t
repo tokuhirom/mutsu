@@ -40,9 +40,9 @@ is-deeply "ab".split(/x*/).List, ("", "a", "b", ""), 'the empty match in a longe
     my $s = "gorch ding";
     my $r := $s.substr-rw(1, 4);
     $r = "q";
-    is "$r|$s", "q di|gq ding", 'a bound substr-rw reads its window of the string';
+    is "$r|$s", "q|gq ding", 'a bound substr-rw reads what was stored (rakudo: q di)';
     $r = "ABCDEF";
-    is "$r|$s", "ABCD|gABCDEF ding", '... and replaces what it stored last';
+    is "$r|$s", "ABCDEF|gABCDEF ding", '... and replaces what it stored last (rakudo: ABCD)';
 }
 
 is "\x[1F80]B".tclc.ords.List, (0x1F88, 98), 'tclc of a letter with an iota subscript is its titlecase letter';

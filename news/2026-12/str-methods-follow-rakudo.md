@@ -18,8 +18,6 @@ A run of RakuLaws found these differences from Rakudo (#23511):
 - `utf8-c8` keeps the bytes of text that is not in NFC through a concatenation.
 - `"".split(/x*/)` is `("", "")`; `"abc".comb({ ... })` is an `X::Multi::NoMatch`;
   `"abc".substr` is the whole string; `Uni.raku` is in lower case.
-- A variable bound to `.substr-rw(1, 4)` reads those four characters of the
-  string after a store, whatever the length of the text that was stored.
 - A mark does not compose with a byte that `utf8-c8` marked as not valid.
 - `(111, $a).chrs` reads a variable among the elements, and a mark given to `chrs`
   composes.
