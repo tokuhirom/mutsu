@@ -254,7 +254,7 @@ impl Interpreter {
     /// as an object hash of `key_type`: a coercion type converts a key, and
     /// one that does not fit is refused as `my %h{Int} = ...` refuses it.
     // Cost: O(n), n = entries.
-    fn checked_attr_hash_keys(
+    pub(crate) fn checked_attr_hash_keys(
         &mut self,
         owner: Option<Symbol>,
         attr: &str,

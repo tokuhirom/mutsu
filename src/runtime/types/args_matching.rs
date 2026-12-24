@@ -921,32 +921,6 @@ impl Interpreter {
                 {
                     return Ok(false);
                 }
-                if let Some(sub_params) = &pd.sub_signature {
-                    let Some(arg) = arg_for_checks.as_ref() else {
-                        return Ok(false);
-                    };
-                    if !sub_signature_matches_value(self, sub_params, arg)? {
-                        return Ok(false);
-                    }
-                    // A later parameter's `where` may name what this
-                    // destructure bound (`:left($rl) where { compare $ll, $rl }`).
-                    if needs_outer_bind {
-                        super::signature::bind_sub_signature_names_for_dispatch(
-                            self, sub_params, arg,
-                        );
-                    }
-                    // `is rw` narrowing for subsignature params: an `is rw`
-                    // parameter only binds to a writable variable argument, so a
-                    // candidate whose subsignature requires `is rw` must not match
-                    // a literal/constant argument.  Map each positional subsignature
-                    // param to the corresponding raw positional arg (the subsignature
-                    // consumes the capture's positional args in order, starting at
-                    // this param's own positional slot).
-                    let raw_start = positional_indices.get(p).copied().unwrap_or(args.len());
-                    if !self.dispatch.sub_signature_rw_args_writable(sub_params, args, raw_start) {
-                        return Ok(false);
-                    }
-                }
                 if let Some((sig_params, sig_ret)) = &pd.code_signature {
                     let Some(arg) = arg_for_checks.as_ref() else {
                         return Ok(false);
@@ -1049,6 +1023,33 @@ impl Interpreter {
                     // across the bindings rollback (A01-limits/misc.t).
                     self.restore_env_preserving_dynamics(saved);
                     if !ok? {
+                        return Ok(false);
+                    }
+                }
+                // The value is taken apart once its own `where` accepted it.
+                if let Some(sub_params) = &pd.sub_signature {
+                    let Some(arg) = arg_for_checks.as_ref() else {
+                        return Ok(false);
+                    };
+                    if !sub_signature_matches_value(self, sub_params, arg)? {
+                        return Ok(false);
+                    }
+                    // A later parameter's `where` may name what this
+                    // destructure bound (`:left($rl) where { compare $ll, $rl }`).
+                    if needs_outer_bind {
+                        super::signature::bind_sub_signature_names_for_dispatch(
+                            self, sub_params, arg,
+                        );
+                    }
+                    // `is rw` narrowing for subsignature params: an `is rw`
+                    // parameter only binds to a writable variable argument, so a
+                    // candidate whose subsignature requires `is rw` must not match
+                    // a literal/constant argument.  Map each positional subsignature
+                    // param to the corresponding raw positional arg (the subsignature
+                    // consumes the capture's positional args in order, starting at
+                    // this param's own positional slot).
+                    let raw_start = positional_indices.get(p).copied().unwrap_or(args.len());
+                    if !self.dispatch.sub_signature_rw_args_writable(sub_params, args, raw_start) {
                         return Ok(false);
                     }
                 }
@@ -1280,44 +1281,6 @@ impl Interpreter {
                     }
                 }
 
-                // A named parameter's sub-signature (`:$x! (Str $a, $b?)`)
-                // unpacks the supplied value, so a value that does not unpack
-                // to it makes the candidate inapplicable (a bare Str does not).
-                //
-                // An absent named parameter unpacks the value it would bind to
-                // (its type object, when it has no default), so a sub-signature
-                // that needs a positional makes a call without that name
-                // inapplicable: `multi f(:literal($) ($payload, *@rest)) {...}`
-                // does not match `f(:op(1))`, and so cannot out-rank a sibling
-                // `:op(@) (...)` candidate (SQL::Abstract, #16612).
-                if let Some(sub_params) = &pd.sub_signature {
-                    if let Some(ref val) = arg_val {
-                        if !super::signature::named_param_parens_accept(self, pd, sub_params, val)? {
-                            return Ok(false);
-                        }
-                    } else if pd.default.is_none()
-                        // `:a($u)` / `:a(@u)` only renames the variable; the
-                        // one-parameter "sub-signature" is not an unpack.
-                        && !pd.named_alias
-                        && !sub_signature_binds_nothing(sub_params)
-                    {
-                        return Ok(false);
-                    }
-                }
-
-                // The trailing sub-signature (`:q(@)! (% (:keyw!), $m)`) unpacks
-                // the same value; one that does not fit makes the candidate
-                // inapplicable instead of failing its bind later.
-                if let Some(outer) = &pd.outer_sub_signature {
-                    if let Some(ref val) = arg_val {
-                        if !sub_signature_matches_value(self, outer, val)? {
-                            return Ok(false);
-                        }
-                    } else if pd.default.is_none() && !sub_signature_binds_nothing(outer) {
-                        return Ok(false);
-                    }
-                }
-
                 // Check where constraint on named param. When the named arg is
                 // absent, the constraint is still evaluated against the value the
                 // parameter would bind to (its default, or the type-object
@@ -1407,6 +1370,45 @@ impl Interpreter {
                     // across the bindings rollback (A01-limits/misc.t).
                     self.restore_env_preserving_dynamics(saved);
                     if !ok? {
+                        return Ok(false);
+                    }
+                }
+
+                // Only a value its `where` accepted is taken apart.
+                // A named parameter's sub-signature (`:$x! (Str $a, $b?)`)
+                // unpacks the supplied value, so a value that does not unpack
+                // to it makes the candidate inapplicable (a bare Str does not).
+                //
+                // An absent named parameter unpacks the value it would bind to
+                // (its type object, when it has no default), so a sub-signature
+                // that needs a positional makes a call without that name
+                // inapplicable: `multi f(:literal($) ($payload, *@rest)) {...}`
+                // does not match `f(:op(1))`, and so cannot out-rank a sibling
+                // `:op(@) (...)` candidate (SQL::Abstract, #16612).
+                if let Some(sub_params) = &pd.sub_signature {
+                    if let Some(ref val) = arg_val {
+                        if !super::signature::named_param_parens_accept(self, pd, sub_params, val)? {
+                            return Ok(false);
+                        }
+                    } else if pd.default.is_none()
+                        // `:a($u)` / `:a(@u)` only renames the variable; the
+                        // one-parameter "sub-signature" is not an unpack.
+                        && !pd.named_alias
+                        && !sub_signature_binds_nothing(sub_params)
+                    {
+                        return Ok(false);
+                    }
+                }
+
+                // The trailing sub-signature (`:q(@)! (% (:keyw!), $m)`) unpacks
+                // the same value; one that does not fit makes the candidate
+                // inapplicable instead of failing its bind later.
+                if let Some(outer) = &pd.outer_sub_signature {
+                    if let Some(ref val) = arg_val {
+                        if !sub_signature_matches_value(self, outer, val)? {
+                            return Ok(false);
+                        }
+                    } else if pd.default.is_none() && !sub_signature_binds_nothing(outer) {
                         return Ok(false);
                     }
                 }

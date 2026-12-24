@@ -422,7 +422,12 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     drop(role_body);
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
-    super::reject_duplicate_methods(&name, &body, true)?;
+    let source = super::BodySource {
+        start: brace,
+        rest,
+        name: name_span,
+    };
+    super::reject_duplicate_methods(&name, &body, true, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
     // Handle `also is rw;` in the role body
     written.extend(super::written_also_traits(&mut body));
