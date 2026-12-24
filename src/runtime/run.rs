@@ -747,6 +747,12 @@ impl Interpreter {
         let stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
         let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
             self.split_block_phasers(&stmts);
+        // `-c`: the unit's block is never entered, so none of them runs.
+        let (pre_ph, enter_ph, success_ph, failure_ph, post_ph) = if compile_only {
+            Default::default()
+        } else {
+            (pre_ph, enter_ph, success_ph, failure_ph, post_ph)
+        };
         // A top-level END is dropped from the body outright: it is installed
         // above, and it closes over the unit scope, which is still alive at
         // exit — so there is nothing for the `PhaserEnd` opcode to capture.
@@ -934,25 +940,8 @@ impl Interpreter {
             // `-c`: what is left of the unit is the BEGIN prologue, the CHECK
             // phasers (reordered ahead of INIT and the mainline above), the
             // subs and types hoisted ahead of them and the check code they run.
-            let mut index = 0;
-            body_main.retain(|stmt| {
-                let keep = index < head_len
-                    || matches!(
-                        stmt,
-                        Stmt::Phaser {
-                            kind: crate::ast::PhaserKind::Check,
-                            ..
-                        } | Stmt::SubDecl { .. }
-                            | Stmt::ClassDecl { .. }
-                            | Stmt::RoleDecl { .. }
-                            | Stmt::Package { .. }
-                            | Stmt::EnumDecl { .. }
-                            | Stmt::SubsetDecl { .. }
-                            | Stmt::RunCheckCode
-                    );
-                index += 1;
-                keep
-            });
+            let rest = body_main.split_off(head_len.min(body_main.len()));
+            body_main.extend(crate::runtime::compile_only::compile_time_rest(rest));
         }
         let mut compiler = crate::compiler::Compiler::new();
         compiler.set_current_package(self.current_package());
@@ -1161,7 +1150,10 @@ impl Interpreter {
         // `Usage:` and exited 2 where raku exits 0 silently — which also made
         // `use <dist>; exit 0` an unusable probe for the dist-compatibility sweep,
         // since every dist exporting a MAIN dispatched it.
-        let main_result = if !self.eval.explicit_run_main && !self.control.is_halted() {
+        let main_result = if !compile_only
+            && !self.eval.explicit_run_main
+            && !self.control.is_halted()
+        {
             self.dispatch_main(&compiled_fns)
         } else {
             Ok(())

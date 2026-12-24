@@ -9,6 +9,7 @@ pub(crate) mod block_routine_shadow;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
+pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
