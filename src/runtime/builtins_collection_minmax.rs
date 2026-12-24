@@ -1,5 +1,4 @@
 use super::*;
-use crate::vm::vm_undefined_operands::is_undefined_operand;
 
 impl Interpreter {
     /// Apply :k, :v, :kv, :p adverbs to min/max result.
