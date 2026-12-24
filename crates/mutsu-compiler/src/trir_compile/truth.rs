@@ -15,15 +15,12 @@ impl TrirCompiler<'_> {
     /// Leave the truth of `e` on the int bank.
     // Cost: O(n), n = nodes of `e`.
     pub(super) fn compile_truth(&mut self, e: &Expr) -> Option<()> {
-        match ungrouped(e) {
+        match e.peel_parens() {
             Expr::Unary {
                 op: TokenKind::Bang,
                 expr,
                 ..
-            } => {
-                self.compile_truth(expr)?;
-                self.ops.push(TrOp::NotI);
-            }
+            } => self.compile_not(expr)?,
             Expr::Binary {
                 left, op, right, ..
             } if is_comparison(op) => {
@@ -42,6 +39,14 @@ impl TrirCompiler<'_> {
                 self.truthy(kind)?;
             }
         }
+        Some(())
+    }
+
+    /// `!operand`, as a 0/1 word.
+    // Cost: O(n), n = nodes of `operand`.
+    fn compile_not(&mut self, operand: &Expr) -> Option<()> {
+        self.compile_truth(operand)?;
+        self.ops.push(TrOp::NotI);
         Some(())
     }
 
@@ -71,22 +76,29 @@ impl TrirCompiler<'_> {
 }
 
 /// Whether `e` is an operator whose Raku value is a `Bool` that TRIR computes
-/// as a 0/1 word.
-// Cost: O(n), n = nodes of the `&&`/`||` chain.
+/// as a 0/1 word: `!`, a comparison, or a `&&`/`||` chain of them.
+// Cost: O(n), n = length of the `&&`/`||` chain.
 pub(super) fn is_truth_expr(e: &Expr) -> bool {
-    match ungrouped(e) {
-        Expr::Unary {
-            op: TokenKind::Bang,
-            ..
-        } => true,
-        Expr::Binary {
-            left, op, right, ..
-        } => {
-            is_comparison(op)
-                || (matches!(op, TokenKind::AndAnd | TokenKind::OrOr)
-                    && is_truth_expr(left)
-                    && is_truth_expr(right))
+    let mut e = e.peel_parens();
+    while let Expr::Binary {
+        left,
+        op: TokenKind::AndAnd | TokenKind::OrOr,
+        right,
+        ..
+    } = e
+    {
+        if !is_bool_operator(right.peel_parens()) {
+            return false;
         }
+        e = left.peel_parens();
+    }
+    is_bool_operator(e)
+}
+
+fn is_bool_operator(e: &Expr) -> bool {
+    match e {
+        Expr::Unary { op, .. } => *op == TokenKind::Bang,
+        Expr::Binary { op, .. } => is_comparison(op),
         _ => false,
     }
 }
@@ -94,13 +106,15 @@ pub(super) fn is_truth_expr(e: &Expr) -> bool {
 /// Whether [`TrirCompiler::compile_truth`] reads `e` without boxing it.
 // Cost: O(1) past the parentheses.
 pub(super) fn reads_as_truth(e: &Expr) -> bool {
-    match ungrouped(e) {
-        Expr::Unary { op, .. } => *op == TokenKind::Bang,
-        Expr::Binary { op, .. } => {
-            is_comparison(op) || matches!(op, TokenKind::AndAnd | TokenKind::OrOr)
-        }
-        _ => false,
-    }
+    let e = e.peel_parens();
+    is_bool_operator(e)
+        || matches!(
+            e,
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr,
+                ..
+            }
+        )
 }
 
 fn is_comparison(op: &TokenKind) -> bool {
@@ -113,11 +127,4 @@ fn is_comparison(op: &TokenKind) -> bool {
             | TokenKind::Gt
             | TokenKind::Gte
     )
-}
-
-fn ungrouped(mut e: &Expr) -> &Expr {
-    while let Expr::Grouped(inner) = e {
-        e = inner;
-    }
-    e
 }
