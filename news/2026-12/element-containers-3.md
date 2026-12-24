@@ -17,3 +17,5 @@
 - `:delete` of a position of a Range, Seq, Capture, Str or number dies with "Can
   not remove elements from a …" instead of doing nothing.
 - `.map(*)` and `.map(%h)` die with `X::Cannot::Map` and rakudo's text.
+- Reading an element at the end of a block (`{ @x[3] }`) while other threads
+  resize the array no longer fails with "range start index … out of range".
