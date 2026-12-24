@@ -1179,6 +1179,7 @@ mod loop_last_state;
 mod phaser_import_scope;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
+mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
 mod method_values;
@@ -1205,6 +1206,7 @@ mod package_traits;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
+mod runtime_key_store;
 mod static_info;
 mod static_outer;
 mod type_alias_resolve;
@@ -1446,6 +1448,10 @@ pub struct Compiler {
     /// past a shadow lands where the slot, the env and every capture see it.
     /// Shared with the nested compilers of the unit.
     outer_write_names: std::sync::Arc<std::collections::HashMap<String, bool>>,
+    /// The names the unit looks up through `CALLERS::` or in a caller's scopes
+    /// (`CALLER::LEXICAL::<$x>`): a closure keeps the enclosing scopes' ones it
+    /// does not mention itself, as its own frame may be the one that is asked.
+    caller_scope_names: std::sync::Arc<std::collections::BTreeSet<String>>,
     /// The lexical frame a role's parameter list (`role R[&f, $x]`) opens
     /// around its body, set only while that role's method bodies compile.
     /// Method bodies compile on a fresh compiler with no enclosing scopes, so
@@ -2568,6 +2574,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
             outer_write_names: Default::default(),
+            caller_scope_names: Default::default(),
             role_param_scope: None,
             in_role_body: false,
             role_type_param_names: Vec::new(),
@@ -3768,6 +3775,8 @@ impl Compiler {
         sub.in_eval_lineage |= self.in_eval_lineage;
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
+        sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
+        sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
         sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
         // Hand down every sigilless binding visible here (this frame's own plus
@@ -4247,6 +4256,12 @@ impl Compiler {
     /// Emit a read of `bare` via `UNIT::` (the compilation unit's outermost
     /// lexical scope): `$UNIT::x`, `UNIT::<$x>`.
     fn emit_unit_var_access(&mut self, bare: String) {
+        if let Some(unit_depth) = self.unit_scope_depth()
+            && self.later_declaring_scope(&bare, unit_depth).is_some()
+            && self.emit_enclosing_frame_capture(&bare, unit_depth)
+        {
+            return;
+        }
         let res = lex_scope::resolve_unit(
             &self.full_scope_chain(),
             &self.local_map,

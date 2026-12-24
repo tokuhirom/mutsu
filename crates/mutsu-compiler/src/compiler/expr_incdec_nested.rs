@@ -159,6 +159,14 @@ impl Compiler {
         {
             return false;
         }
+        // `CALLER::{$k}++`: the entry is the caller's variable, stored to by
+        // name as well.
+        if let Expr::Index { target, .. } = expr
+            && let Expr::PseudoStash(stash) = target.as_ref()
+            && super::runtime_key_store::is_caller_stash(stash)
+        {
+            return false;
+        }
         // A method root (`$o.h<k>++`) keeps the two-evaluation path: its
         // `IndexAssign` writes back through the method-lvalue machinery, which
         // a write through a bound temporary bypasses -- a typed-key hash

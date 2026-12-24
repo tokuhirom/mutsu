@@ -251,7 +251,7 @@ impl Compiler {
     /// Whether the innermost scope declares `pad_key` (a scalar's bare name,
     /// another variable's sigiled one).
     // Cost: O(n), n = names the innermost scope declares.
-    fn innermost_pad_declares(&self, pad_key: &str) -> bool {
+    pub(super) fn innermost_pad_declares(&self, pad_key: &str) -> bool {
         let Some(frame) = self.local_scopes.last().or(self.enclosing_scopes.last()) else {
             return false;
         };

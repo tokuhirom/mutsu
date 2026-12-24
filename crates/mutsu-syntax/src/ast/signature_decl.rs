@@ -133,11 +133,11 @@ impl SignatureVar {
 /// The list of plain declarations `decls` ([`Stmt::GroupDecl`]): the bare
 /// group declaration `my ($a, @b);`, or the comma list `my $a = 1, my $b = 2`
 /// when every item expanded to one plain declaration. The one producer of the
-/// variant. Anything else (no declaration at all, `my ()`, or an item whose
-/// expansion has more statements) stays a plain sequence.
+/// variant; `my ()` is the empty one. Anything else (an item whose expansion
+/// has more statements) stays a plain sequence.
 // Cost: O(d), d = `decls`.
 pub fn group_declaration(decls: Vec<Stmt>) -> Stmt {
-    if !decls.is_empty() && decls.iter().all(|s| matches!(s, Stmt::VarDecl { .. })) {
+    if decls.iter().all(|s| matches!(s, Stmt::VarDecl { .. })) {
         Stmt::GroupDecl(decls)
     } else {
         Stmt::SyntheticBlock(decls)

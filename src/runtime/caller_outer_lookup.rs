@@ -30,6 +30,12 @@ impl Interpreter {
             outer_depth += 1;
             rest = after;
         }
+        if outer_depth == 0
+            && let Some(after) = rest.strip_prefix("OUTERS::")
+        {
+            outer_depth = 1;
+            rest = after;
+        }
         let unit = outer_depth == 0 && rest.starts_with("UNIT::");
         if unit {
             rest = &rest["UNIT::".len()..];

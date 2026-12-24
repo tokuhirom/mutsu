@@ -3,7 +3,7 @@
 
 use crate::lvalue_call::{
     ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB, INCDEC_NAMED_SUB, INDEX_ASSIGN_METHOD,
-    INDEX_DELETE_METHOD,
+    INDEX_ASSIGN_METHOD_POS, INDEX_DELETE_METHOD,
 };
 use crate::value::Value;
 
@@ -110,7 +110,7 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 value: &args[2],
             }))
         }
-        INDEX_ASSIGN_METHOD if args.len() >= 5 => {
+        INDEX_ASSIGN_METHOD | INDEX_ASSIGN_METHOD_POS if args.len() >= 5 => {
             let index_pos = if args.len() >= 6 { 3 } else { 2 };
             Some(ValueLvalueCall::IndexAssignMethod(
                 ValueIndexAssignMethodArgs {

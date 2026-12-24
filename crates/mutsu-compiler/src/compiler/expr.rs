@@ -1539,7 +1539,9 @@ impl Compiler {
                 expanded,
                 ..
             } => {
-                if op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs) {
+                if (op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs))
+                    || self.compile_pseudo_stash_logical_assign(target, op, rhs)
+                {
                     return;
                 }
                 // `$.attr OP= v` is a read-modify-write through the public

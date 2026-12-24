@@ -819,6 +819,15 @@ impl Compiler {
             return;
         }
 
+        // `CALLER::OUTER::<$x>` is `$CALLER::OUTER::x`.
+        if let Expr::PseudoStash(stash) = target
+            && self.compile_caller_scope_read(stash, index)
+        {
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // Special case: CLIENT::<$x> is the lexical `CALLER::<$x>` of the nearest
         // caller living in another package, so the frame depth is only known at
         // run time: `GetCallerVar` with the `CLIENT_CALLER_DEPTH` sentinel.

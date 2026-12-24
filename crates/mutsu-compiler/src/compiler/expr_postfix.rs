@@ -53,6 +53,13 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        let step = |operand: Expr| Expr::PostfixOp {
+            op: TokenKind::PlusPlus,
+            expr: Box::new(operand),
+        };
+        if self.compile_runtime_key_step(expr, step) {
+            return;
+        }
         let scope_target = self.scope_name_step_target(expr);
         let expr = scope_target.as_ref().unwrap_or(expr);
         if let Some(var) = Self::temp_call_var(expr) {
@@ -166,6 +173,13 @@ impl Compiler {
         // records for every `(...)` must not hide the lvalue from the
         // shape dispatch below.
         let expr = expr.peel_parens();
+        let step = |operand: Expr| Expr::PostfixOp {
+            op: TokenKind::MinusMinus,
+            expr: Box::new(operand),
+        };
+        if self.compile_runtime_key_step(expr, step) {
+            return;
+        }
         let scope_target = self.scope_name_step_target(expr);
         let expr = scope_target.as_ref().unwrap_or(expr);
         if let Some(var) = Self::temp_call_var(expr) {

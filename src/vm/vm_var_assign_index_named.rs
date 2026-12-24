@@ -6765,6 +6765,11 @@ hash.insert(
         } else {
             target
         };
+        let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
+            super::vm_positional_index_key::positional_indices_as_int(idx)
+        } else {
+            idx
+        };
         if !is_positional
             && let Some(result) = self.try_stash_bound_entry_store(&target, &idx, &raw_val)?
         {

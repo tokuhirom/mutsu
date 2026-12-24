@@ -297,6 +297,14 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(());
         }
+        let stash = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if stash.starts_with("CALLER")
+            && let ValueView::Str(name) = key.deref_container().view()
+            && let Some(entry) = self.caller_stash_entry(stash, &name)
+        {
+            self.stack.push(entry?);
+            return Ok(());
+        }
         self.push_pseudo_stash_for_key(code, name_idx, &key)?;
         self.stack.push(key);
         self.exec_index_op_with_positional(false)
