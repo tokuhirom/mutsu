@@ -89,11 +89,43 @@ Follow the [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill. Who do
 3. **The user** pushes the `vX.Y.Z` tag on that commit from their own machine.
 4. **The user** approves the `release` environment about an hour later, once every build has
    passed. The Docker image does not wait for this approval; it is published from the tag directly.
-5. **The session** verifies the release (the skill's step 6) and completes the record under
-   `docs/releases/`.
+5. **The session** [checks what was published](#check-what-was-published), tells the user the result
+   for each place, and completes the record under `docs/releases/`.
 6. **The user** edits the release notes when they need it, for a known issue for example: a session is
    not permitted to edit a GitHub Release, so it hands over the text. The generated notes stop at
    125,000 characters, so a cycle with many pull requests loses the end of the list.
+
+### Check what was published
+
+(user decision, 2026-12-25)
+
+A green `release.yml` is not the end: look at each place a user installs from, and report each one by
+name. All of them must serve the new version.
+
+```bash
+V=2.0.0
+# GitHub Release: published, the latest, four tarballs and the checksums
+gh api "repos/tokuhirom/mutsu/releases/tags/v$V" --jq '.draft, .published_at, .assets[].name'
+gh api repos/tokuhirom/mutsu/releases/latest --jq .tag_name
+# npm
+curl -s https://registry.npmjs.org/@tokuhirom/mutsu | jq '."dist-tags".latest'
+# crates.io: all four crates
+for c in mutsu-syntax mutsu-core mutsu-compiler mutsu; do
+  echo "$c $(curl -s -A release-check "https://crates.io/api/v1/crates/$c" | jq -r .crate.max_version)"
+done
+# Docker: X.Y.Z and latest are the same image, for amd64 and arm64
+T=$(curl -s 'https://ghcr.io/token?scope=repository:tokuhirom/mutsu:pull' | jq -r .token)
+for t in "$V" latest; do
+  curl -s -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    "https://ghcr.io/v2/tokuhirom/mutsu/manifests/$t" | tee >(sha256sum >&2) | jq -c '[.manifests[].platform.architecture]'
+done
+```
+
+Then download one tarball, compare it with `mutsu-vX.Y.Z-SHA256SUMS.txt`, and run its `mutsu --version`,
+a script that uses a bundled library, and `mzef --version`.
+
+npm can answer with the old version for a few minutes after the job ends. Ask again before calling it
+a failure.
 
 ## 4. After the release: merge the post branch back
 
