@@ -135,6 +135,11 @@ impl Interpreter {
         // Every caller resolved `cf` past its wrap chain already (see
         // `any_scope_routine_prototype`), so only a pending scope prototype
         // keeps the chunk out here.
+        // A chunk checks its value once its frame is gone, where a return type
+        // the routine's unit hides would name the calling block's (#23541).
+        if self.unit_hides_type_of(&cf.code, cf.return_type.as_deref()) {
+            return None;
+        }
         if self.dispatch.any_scope_routine_prototype() || self.async_state.task_routine_call_armed()
         {
             return None;

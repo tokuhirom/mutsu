@@ -130,16 +130,14 @@ impl<R: Read + PollFd> Read for ExitAware<R> {
     }
 }
 
-/// Read a child's output pipe to its end, as `read_to_string` does: a read
-/// error other than a pending worker `exit`, or output that is not UTF-8,
-/// yields the empty string.
+/// Read a child's output pipe to its end: a read error other than a pending
+/// worker `exit` ends it early.
 // Cost: O(b), b = bytes read.
-pub(crate) fn slurp_pipe<R: Read + PollFd>(reader: R) -> Result<String, RuntimeError> {
+pub(crate) fn slurp_pipe<R: Read + PollFd>(reader: R) -> Result<Vec<u8>, RuntimeError> {
     let mut bytes = Vec::new();
     match ExitAware(reader).read_to_end(&mut bytes) {
         Err(err) if is_exit_pending(&err) => Err(RuntimeError::exit_handover_pending()),
-        Ok(_) => Ok(String::from_utf8(bytes).unwrap_or_default()),
-        Err(_) => Ok(String::new()),
+        _ => Ok(bytes),
     }
 }
 

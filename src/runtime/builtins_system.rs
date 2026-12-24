@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::pipe_buffer::PipeBuffer;
 use crate::symbol::Symbol;
 use std::sync::OnceLock;
 
@@ -303,8 +304,6 @@ pub(super) struct LiveProcState {
     pub(super) child: std::process::Child,
     pub(super) capture_out: bool,
     pub(super) capture_err: bool,
-    /// A binary pipe keeps its bytes; a text one reads CR-LF as LF.
-    pub(super) bin: bool,
 }
 
 type LiveProcMap = std::sync::Mutex<HashMap<i64, LiveProcState>>;
@@ -318,8 +317,8 @@ pub(super) fn live_proc_map() -> &'static LiveProcMap {
 pub(super) struct FinalizedProc {
     pub exitcode: i64,
     pub signal: i64,
-    pub captured_out: Option<String>,
-    pub captured_err: Option<String>,
+    pub captured_out: Option<PipeBuffer>,
+    pub captured_err: Option<PipeBuffer>,
 }
 
 type FinalizedProcMap = std::sync::Mutex<HashMap<i64, FinalizedProc>>;
@@ -333,13 +332,7 @@ pub(super) fn finalized_proc_map() -> &'static FinalizedProcMap {
 /// `shell(..., :out)` / `run(..., :out)`. Keyed by the `pipe-id` attribute
 /// on the IO::Pipe instance so that repeated method calls on the same
 /// logical pipe share cursor state even after the instance value is cloned.
-pub(crate) struct IoPipeState {
-    pub(crate) content: String,
-    pub(crate) cursor: usize,
-    pub(crate) closed: bool,
-}
-
-type IoPipeStateMap = std::sync::Mutex<HashMap<i64, IoPipeState>>;
+type IoPipeStateMap = std::sync::Mutex<HashMap<i64, PipeBuffer>>;
 
 pub(crate) fn io_pipe_state_map() -> &'static IoPipeStateMap {
     static MAP: OnceLock<IoPipeStateMap> = OnceLock::new();
@@ -379,13 +372,15 @@ pub(super) struct ProcOptions {
     pub(super) out_explicit: bool,
     pub(super) capture_in: bool,
     pub(super) in_pipe_pid: Option<i64>,
-    pub(super) in_pipe_content: Option<String>,
+    pub(super) in_pipe_content: Option<Vec<u8>>,
     pub(super) bin: bool,
     /// `:nl` (`:nl-in` too): the line separator the Proc's text pipes split
     /// `lines`/`get` on.
     pub(super) nl: Option<String>,
     /// `:enc`: the encoding the Proc's text pipes decode with.
     pub(super) enc: Option<String>,
+    /// `:!chomp`: `lines`/`get` keep the separator.
+    pub(super) chomp: Option<bool>,
     pub(super) win_verbatim_args: bool,
     /// When :out is given an IO::Handle, store the handle ID to dup the fd
     pub(super) out_handle_id: Option<usize>,

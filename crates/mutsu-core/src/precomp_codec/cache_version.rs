@@ -181,6 +181,7 @@ pub fn interpreter_version() -> String {
     // 158: `OpCode::BindCallerVar` and `GetDynamicVar` are gone (#23523).
     // 159: `OpCode::HyperFuncOp` pushes whether to store the left value.
     // 160: `OpCode::ShareLaterDecl`, `BoxOuterRef` gained `ahead` (#23567).
+    // 161: `Stmt::EnumDecl` gained `decl_id` (#23541).
     // 162: `Spelling` lost `HyperSlip`, which shifted its later variants (156 on
     //      `main`).
     // 163: `OpCode::AssignThroughLocal`, `LocalHoldsContainer`, `StepThroughLocal` (#23584).

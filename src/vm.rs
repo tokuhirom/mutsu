@@ -343,7 +343,7 @@ mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
 mod vm_set_upvalue;
-pub(crate) use vm_data_io_ops::OutputKind;
+pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
 mod vm_attr_share;
 mod vm_backtrace;

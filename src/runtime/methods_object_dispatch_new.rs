@@ -983,7 +983,7 @@ impl Interpreter {
                     .iter()
                     .any(|name| *name == crate::sym!("IO::CatHandle"));
             if is_cathandle_like && !self.has_user_method(class_key, "new") {
-                return Ok(self.build_io_cathandle(*class_name, &args));
+                return self.build_io_cathandle(*class_name, &args);
             }
             // A Proc::Async subclass inherits its slurpy command constructor.
             // Carry the native state through the normal subclass constructor

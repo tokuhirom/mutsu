@@ -4467,7 +4467,7 @@ impl Compiler {
                     self.unit_block_lexical_types.insert(name.resolve());
                 }
             }
-            // So are the block's `my subset`s.
+            // So are the block's `my subset`s and `my enum`s.
             for &(level, name) in &self.block_lexical_subset_decls {
                 if level == depth + 1 {
                     self.unit_block_lexicals.insert(name.resolve());

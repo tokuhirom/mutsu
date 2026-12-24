@@ -360,6 +360,7 @@ impl Interpreter {
         Option<String>,
         bool,
         bool,
+        bool,
     ) {
         let mut read = false;
         let mut write = false;
@@ -368,6 +369,8 @@ impl Interpreter {
         let mut chomp = true;
         let mut create = false;
         let mut exclusive = false;
+        let mut truncate = false;
+        let (mut wo_flag, mut a_flag, mut r_flag) = (false, false, false);
         let mut nl_in: Option<Vec<Vec<u8>>> = None;
         let mut out_buffer: Option<usize> = None;
         let mut nl_out: Option<String> = None;
@@ -376,8 +379,8 @@ impl Interpreter {
             if let ValueView::Pair(name, value) = arg.view() {
                 let truthy = value.truthy();
                 match name.as_str() {
-                    "r" => read = truthy,
-                    "w" => write = truthy,
+                    "r" => r_flag = truthy,
+                    "w" => wo_flag = truthy,
                     // `:rw` == `:mode<rw>, :create` — unlike a bare `:mode<rw>`
                     // (== `:update`), the `:rw` flag creates the file if missing.
                     "rw" => {
@@ -387,7 +390,8 @@ impl Interpreter {
                             create = true;
                         }
                     }
-                    "a" | "append" => append = truthy,
+                    "a" => a_flag = truthy,
+                    "append" => append = truthy,
                     // `:update` == `:mode<rw>`; `:ra` == :mode<rw>,:create,:append;
                     // `:rx` == :mode<rw>,:create,:exclusive; `:x` == :mode<wo>,
                     // :create,:exclusive (named-flag spellings of the open modes).
@@ -421,14 +425,14 @@ impl Interpreter {
                         }
                     }
                     "exclusive" => exclusive = truthy,
-                    "truncate" => {}
+                    "truncate" => truncate = truthy,
                     "bin" => bin = truthy,
                     "chomp" => chomp = truthy,
                     "create" => create = truthy,
                     "nl-in" => nl_in = Some(crate::runtime::handle_io::parse_nl_in_value(value)),
                     "nl-out" => nl_out = Some(value.to_string_value()),
                     "out-buffer" => out_buffer = crate::runtime::handle_io::parse_out_buffer_size(value),
-                    "enc" => enc = Some(value.to_string_value()),
+                    "enc" | "encoding" => enc = Some(value.to_string_value()),
                     "mode" => {
                         // :mode<ro> = read-only, :mode<wo> = write-only, :mode<rw> = read-write
                         let mode_str = value.to_string_value();
@@ -446,7 +450,19 @@ impl Interpreter {
                 }
             }
         }
-        if !read && !write && !append {
+        // The short flags stand for a mode and its options: `:w` is
+        // `:mode<wo>, :create, :truncate`, `:a` is `:mode<wo>, :create,
+        // :append`, and either with `:r` is `:mode<rw>`, `:create` (and
+        // `:append` for `:a`), as `:rw` and `:ra` are.
+        if wo_flag || a_flag {
+            write = true;
+            create = true;
+            read |= r_flag;
+            append |= a_flag;
+            truncate |= wo_flag && !read;
+        }
+        // `:append` alone names no mode: the handle only reads.
+        if !write {
             read = true;
         }
         (
@@ -463,6 +479,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
         )
     }
 
@@ -481,6 +498,7 @@ impl Interpreter {
         enc: Option<String>,
         create: bool,
         exclusive: bool,
+        truncate: bool,
         display_path: Option<&Path>,
     ) -> Result<Value, RuntimeError> {
         // The path `-` is the process's standard stream, as in Rakudo: STDOUT to
@@ -501,43 +519,36 @@ impl Interpreter {
                 &display_path.unwrap_or(path).to_string_lossy(),
             ));
         }
-        // `open(:create)` / `open(:exclusive)` with no write mode creates the file
-        // and yields a read handle (O_CREAT|O_RDONLY). Rust's `OpenOptions` rejects
-        // create without write access, so create the file first and open it plain.
-        let (create, exclusive) = if (create || exclusive) && !write && !append {
+        // `:append` on a handle that only reads has nothing to append.
+        let append = append && write;
+        // `:create`, `:exclusive` and `:truncate` apply to a reading handle too
+        // (O_CREAT|O_RDONLY), and `:truncate` to an appending one. Rust's
+        // `OpenOptions` rejects these, so prepare the file first and open it
+        // plain.
+        let needs_write_access = (create || exclusive || truncate) && !write;
+        let (create, exclusive, truncate) = if needs_write_access || (append && truncate) {
             let mut pre = fs::OpenOptions::new();
-            pre.write(true);
+            pre.write(true).truncate(truncate);
             if exclusive {
                 pre.create_new(true);
             } else {
-                pre.create(true);
+                pre.create(create);
             }
             pre.open(path)
                 .map_err(|err| native_io::fs_errors::open_failed(path, &err))?;
-            (false, false)
+            (false, false, false)
         } else {
-            (create, exclusive)
+            (create, exclusive, truncate)
         };
         let mut options = fs::OpenOptions::new();
-        options.read(read);
-        options.write(write || append);
-        if append {
-            options.append(true).create(true);
-        } else if write && !read {
-            if create {
-                // :create without truncate - create if missing but don't truncate
-                options.create(true);
-            } else {
-                options.create(true).truncate(true);
-            }
-        }
-        // Read-write (`:mode<rw>` / `:update`) does NOT create the file on its
-        // own — only `:create` (i.e. `:rw`) does. Opening a missing file for
-        // read-write without `:create` must fail (return a Failure), matching
-        // rakudo. So creation is driven solely by the explicit `:create` flag.
-        if create {
-            options.create(true);
-        }
+        // No mode creates or empties the file on its own: a missing file opened
+        // without `:create` fails, and only `:truncate` drops the old content.
+        options
+            .read(read)
+            .write(write)
+            .append(append)
+            .create(create)
+            .truncate(truncate);
         // :exclusive / :x — fail if the file already exists (O_EXCL). Takes
         // precedence over plain :create so `open(:create, :exclusive)` errors
         // on an existing file instead of opening it.
@@ -547,7 +558,7 @@ impl Interpreter {
         let file = options
             .open(path)
             .map_err(|err| native_io::fs_errors::open_failed(path, &err))?;
-        let mode = if read && (write || append) {
+        let mode = if read && write {
             IoHandleMode::ReadWrite
         } else if append {
             IoHandleMode::Append
@@ -587,7 +598,7 @@ impl Interpreter {
         // For utf16 encoding in write/append mode, write BOM at start
         let enc_lower = state.encoding.to_lowercase();
         let is_utf16_no_endian = enc_lower == "utf-16" || enc_lower == "utf16";
-        if is_utf16_no_endian && (write || append) {
+        if is_utf16_no_endian && write {
             // For append mode, only write BOM if file is empty
             let should_write_bom = if append {
                 state
