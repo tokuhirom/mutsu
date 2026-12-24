@@ -1,6 +1,6 @@
 //! A name declared twice in one class, role or grammar body.
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::Stmt;
 use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
@@ -103,9 +103,7 @@ fn lexical_method(stmt: &Stmt) -> Option<String> {
         return None;
     };
     // `my method foo {...}` announces the one that follows.
-    let stub = matches!(body.as_slice(), [Stmt::Expr(Expr::Call { name, .. })]
-        if crate::ast::stub::is_marker(name.as_str()));
-    if stub || !(*is_my || *is_our) {
+    if crate::ast::stub::is_stub_body(body) || !(*is_my || *is_our) {
         return None;
     }
     let name = name.resolve();
