@@ -126,6 +126,7 @@ pub(super) fn language_version_is_6e_or_newer(version: &str) -> bool {
     version.starts_with("6.e")
 }
 
+// ast-walkers: allow -- recognizes one shape: `.defined`, or a one-statement block of it
 pub(super) fn predicate_requires_defined(predicate: &Expr) -> bool {
     match predicate {
         Expr::MethodCall {

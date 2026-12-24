@@ -10,7 +10,7 @@ Plain para with C<code>.
 
 =end pod
 
-is $=pod[0].gist, q:to/EXPECTED/.chomp,
+is $=pod[0].gist, q:to/EXPECTED/,
 Pod::Block::Named{:name("pod")}
   Pod::Heading{:level("1")}
     Pod::Block::Para
@@ -31,8 +31,8 @@ is $=pod.gist, '[Pod::Block::Named{:name("pod")}' ~ "\n"
     ~ '    Plain para with ' ~ "\n"
     ~ '    Pod::FormattingCode{:type("C")}' ~ "\n"
     ~ '      code' ~ "\n"
-    ~ '    .]',
+    ~ '    .' ~ "\n]",
    '$=pod.gist wraps the block tree in brackets';
 
 my $empty = Pod::Block::Para.new(config => {}, contents => []);
-is $empty.gist, 'Pod::Block::Para', 'empty Pod attributes are omitted';
+is $empty.gist, "Pod::Block::Para\n", 'empty Pod attributes are omitted';
