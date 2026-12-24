@@ -185,15 +185,20 @@ impl Interpreter {
                 Ok([k, v]) => Ok(Value::value_pair(self.pair_key_fetching_proxy(k)?, v)),
                 Err(row) => Ok(Value::array(row)),
             },
-            RowCombine::SmartMatch => {
-                let mut acc = row.first().cloned().unwrap_or(Value::NIL);
-                for r in row.iter().skip(1) {
-                    acc = Value::truth(self.vm_try_smart_match(&acc, r)?);
+            RowCombine::SmartMatch if row.len() != 1 => {
+                for pair in row.windows(2) {
+                    if !self.vm_try_smart_match(&pair[0], &pair[1])? {
+                        return Ok(Value::FALSE);
+                    }
                 }
-                Ok(acc)
+                Ok(Value::TRUE)
             }
+            RowCombine::SmartMatch => Ok(row.into_iter().next().unwrap_or(Value::NIL)),
             RowCombine::Infix(op) => {
                 let shape = crate::compiled_operator::InfixShape::lower(op.as_str());
+                if row.len() > 2 {
+                    return self.combine_long_row(op.as_str(), shape.as_ref(), row);
+                }
                 let mut it = row.into_iter();
                 let mut acc = it.next().unwrap_or(Value::NIL);
                 for r in it {
@@ -203,6 +208,45 @@ impl Interpreter {
             }
             RowCombine::With { func, fold: true } => self.zip_with_combine_row(func, row),
             RowCombine::With { func, fold: false } => self.call_sub_value(func.clone(), row),
+        }
+    }
+
+    /// A row of three or more elements under `op`, grouped as `a op b op c`
+    /// written out is: a comparison chains, `**` and `=>` group to the right.
+    // Cost: O(n) operator calls, n = elements in the row.
+    fn combine_long_row(
+        &mut self,
+        op: &str,
+        shape: crate::compiled_operator::InfixRef<'_>,
+        row: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        use super::vm_misc_ops::ReductionAssoc;
+        match self.reduction_op_associativity(op) {
+            ReductionAssoc::Chain => {
+                for pair in row.windows(2) {
+                    let holds = self.eval_infix_shape(shape, &pair[0], &pair[1])?;
+                    if !holds.truthy() {
+                        return Ok(holds);
+                    }
+                }
+                Ok(Value::TRUE)
+            }
+            ReductionAssoc::Right => {
+                let mut rest = row.into_iter().rev();
+                let mut acc = rest.next().unwrap_or(Value::NIL);
+                for left in rest {
+                    acc = self.eval_infix_shape(shape, &left, &acc)?;
+                }
+                Ok(acc)
+            }
+            ReductionAssoc::Left | ReductionAssoc::List => {
+                let mut rest = row.into_iter();
+                let mut acc = rest.next().unwrap_or(Value::NIL);
+                for right in rest {
+                    acc = self.eval_infix_shape(shape, &acc, &right)?;
+                }
+                Ok(acc)
+            }
         }
     }
 

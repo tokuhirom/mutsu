@@ -932,6 +932,20 @@ impl Compiler {
                 );
                 self.compile_expr(&lowered);
             }
+            Expr::Call { name, args, .. }
+                if let Some(call) = self.assign_operator_call(&name.resolve(), args) =>
+            {
+                self.compile_expr(&call);
+            }
+            Expr::CallOn { target, args }
+                if let Expr::CodeVar(name) = target.as_ref()
+                    && let Some(call) = self.assign_operator_call(name, args) =>
+            {
+                self.compile_expr(&call);
+            }
+            Expr::CodeVar(name) if let Some(block) = self.assign_operator_block(name) => {
+                self.compile_expr(&block);
+            }
             // Container identity called as a function: `infix:<=:=>($a, $b)`
             // and `&[=:=]($a, $b)` are `$a =:= $b`. The operator form is the
             // one that sees the argument variables' containers (a call passes
