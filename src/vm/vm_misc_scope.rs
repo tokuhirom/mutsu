@@ -743,9 +743,7 @@ impl Interpreter {
         let mut result =
             self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
         // A suspended body goes on from where it stopped, with its subs.
-        let suspended = matches!(&result, Err(e)
-            if super::vm_try_catch_gather::is_gather_take_limit_signal(e)
-                || Self::is_await_park(e));
+        let suspended = matches!(&result, Err(e) if super::vm_try_catch_gather::is_suspension(e));
         if suspended {
             result = result.map_err(|e| {
                 let body_stack = self.suspended_body_stack(&e, code, stack_base);
@@ -1021,8 +1019,8 @@ impl Interpreter {
         let mut body_result = if let Err(e) = enter_result {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
-            self.reenter_suspended_block(code, body_start, resume_ip, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, resume_ip, queue_start, compiled_fns))
+            self.reenter_suspended_block(code, owned_slots);
+            self.run_range(code, resume_ip, queue_start, compiled_fns)
         } else {
             self.run_range(code, body_start, queue_start, compiled_fns)
         };

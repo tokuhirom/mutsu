@@ -288,9 +288,10 @@ impl Interpreter {
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
-            Some(at) => self
-                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
+            Some(at) => {
+                self.reenter_suspended_block(code, owned_slots);
+                self.run_range(code, at, body_end, compiled_fns)
+            }
             None => self.run_range(code, body_start, body_end, compiled_fns),
         };
         let suspension = match &res {

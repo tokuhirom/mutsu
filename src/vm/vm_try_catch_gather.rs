@@ -13,6 +13,13 @@
 use super::*;
 use crate::value::ForLoopResumeState;
 
+/// Whether `e` leaves a region that is only suspended: a lazy pull's take
+/// limit, or a frame parked in a call the region made.
+// Cost: O(m), m = length of the error message.
+pub(super) fn is_suspension(e: &RuntimeError) -> bool {
+    is_gather_take_limit_signal(e) || Interpreter::is_await_park(e)
+}
+
 /// What a suspended bare block or branch needs to go on where it stopped.
 pub(super) struct BlockSuspension {
     /// The operands its body had left on the stack.
@@ -75,6 +82,7 @@ impl Interpreter {
             resume_ip,
             body_stack,
             declared: Vec::new(),
+            own_env: Vec::new(),
             inner,
         });
         e
@@ -137,19 +145,15 @@ impl Interpreter {
         e
     }
 
-    /// Re-enter a suspended bare block or branch at `resume_ip`: replay the routine
-    /// declarations its body starts with, and give the names it had declared
+    /// Re-enter a suspended bare block or branch: give the names it had declared
     /// (`gather_resume_declared`) back to its scope. Their values are still in
     /// the block's slots.
-    // Cost: O(d) plus the registrations, d = names and leading declarations.
+    // Cost: O(d), d = names.
     pub(super) fn reenter_suspended_block(
         &mut self,
         code: &CompiledCode,
-        body_start: usize,
-        resume_ip: usize,
         owned_slots: &rustc_hash::FxHashSet<usize>,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
+    ) {
         for name in std::mem::take(&mut self.async_state.gather_resume_declared) {
             let hidden = self.env().get_sym(name).cloned();
             if let Some(saved) = self.topic_state.loop_local_saved_env.last_mut() {
@@ -168,14 +172,7 @@ impl Interpreter {
                 scope.insert(name);
             }
         }
-        for op_ip in body_start..resume_ip {
-            let OpCode::RegisterDecl(idx) = code.ops[op_ip] else {
-                break;
-            };
-            self.exec_register_decl_op(code, idx, compiled_fns)?;
-        }
         self.resume_body_stack();
-        Ok(())
     }
 }
 
@@ -208,6 +205,7 @@ impl crate::runtime::async_state::AsyncState {
             resume_ip,
             body_stack,
             declared,
+            own_env,
             inner,
             ..
         }) = self.gather_for_loop_resume.take()
@@ -217,6 +215,29 @@ impl crate::runtime::async_state::AsyncState {
         self.gather_for_loop_resume = inner.map(|b| *b);
         self.gather_resume_body_stack = body_stack;
         self.gather_resume_declared = declared;
+        self.gather_resume_own_env = own_env;
         Some(resume_ip)
+    }
+
+    /// The `do` block at `do_ip` that has just parked bound `own_env` for
+    /// itself: keep it with its resume state.
+    // Cost: O(1).
+    pub(super) fn keep_block_env(
+        &mut self,
+        code: &CompiledCode,
+        do_ip: usize,
+        bound: Vec<(Symbol, Value)>,
+    ) {
+        if let Some(ForLoopResumeState::TryCatch {
+            code_id,
+            loop_ip,
+            own_env,
+            ..
+        }) = &mut self.gather_for_loop_resume
+            && *code_id == code.ops.as_ptr() as usize
+            && *loop_ip == do_ip
+        {
+            *own_env = bound;
+        }
     }
 }

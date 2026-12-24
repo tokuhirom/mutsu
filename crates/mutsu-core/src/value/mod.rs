@@ -4354,6 +4354,9 @@ pub enum ForLoopResumeState {
         /// The names a bare block (`OpCode::BlockScope`) or branch had declared, which
         /// are its own again when the block resumes. Empty for other regions.
         declared: Vec<Symbol>,
+        /// What a scope-isolating `do` block (`OpCode::DoBlockExpr`) had bound
+        /// by name for itself. Empty for other regions.
+        own_env: Vec<(Symbol, Value)>,
         inner: Option<Box<ForLoopResumeState>>,
     },
 }
