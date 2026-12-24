@@ -1,3 +1,4 @@
+use crate::ast::routine_trait::{self, ParentKind, RoutineTrait, TraitArgument};
 use crate::ast::{Expr, RoutineDeclarator, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::parser::parse_result::PError;
@@ -160,6 +161,88 @@ fn also_is(stmt: &Stmt) -> Option<(&str, &[Expr])> {
     }
 }
 
+/// The value of an `also is NAME(ARG)` argument: a parenthesized one is
+/// grouped, which tells `("x")` from `<x>`. A list keeps its group, as in the
+/// header's `is NAME(1, 2)`.
+// Cost: O(size of the argument), for the copy.
+fn also_argument(arg: &Expr) -> Expr {
+    match arg {
+        Expr::Grouped(inner) if !matches!(**inner, Expr::ArrayLiteral(_)) => (**inner).clone(),
+        other => other.clone(),
+    }
+}
+
+/// The words of an argument written `<a b>`.
+// Cost: O(n), n = length of the words.
+fn also_words(arg: &Expr) -> Option<String> {
+    let word = |e: &Expr| match e {
+        Expr::Literal(literal) => literal.as_str().map(str::to_string),
+        _ => None,
+    };
+    match arg {
+        Expr::ArrayLiteral(items) => items
+            .iter()
+            .map(word)
+            .collect::<Option<Vec<_>>>()
+            .map(|words| words.join(" ")),
+        other => word(other),
+    }
+}
+
+/// The `also is TRAIT;` statements of a package body as its written-trait
+/// record keeps them, in source order.
+// Cost: O(s + a), s = statements of the body, a = size of the arguments.
+pub fn written_also_traits(body: &[Stmt]) -> Vec<RoutineTrait> {
+    body.iter()
+        .filter_map(|stmt| {
+            let (name, args) = also_is(stmt)?;
+            let item = match args {
+                [arg] if !name.contains('[') => RoutineTrait::Is {
+                    name: name.to_string(),
+                    argument: Some(match also_words(arg) {
+                        Some(words) => TraitArgument::Words(words),
+                        None => TraitArgument::Parentheses(also_argument(arg)),
+                    }),
+                },
+                _ if matches!(name, "rw" | "hidden") => RoutineTrait::Is {
+                    name: name.to_string(),
+                    argument: None,
+                },
+                _ => {
+                    let (name, args) = stmt_also_is_parent(stmt)?;
+                    RoutineTrait::Parent {
+                        kind: ParentKind::Is,
+                        name,
+                        args,
+                    }
+                }
+            };
+            Some(RoutineTrait::Also(Box::new(item)))
+        })
+        .collect()
+}
+
+/// Take the `also is TRAIT;` statements of a `module` or `package` body, which
+/// has no parent: every one of them is a trait, as in its header.
+// Cost: O(s + a), s = statements of the body, a = size of the arguments.
+pub fn take_package_also(body: &mut Vec<Stmt>, custom_traits: &mut Vec<(String, Option<Expr>)>) {
+    let written = written_also_traits(body);
+    if written.is_empty() {
+        return;
+    }
+    body.retain(|stmt| match stmt_also_is(stmt) {
+        Some(applied) => {
+            // As `parse_package_is_traits`: neither is a trait to dispatch.
+            if !matches!(applied.0.as_str(), "export" | "DEPRECATED") {
+                custom_traits.push(applied);
+            }
+            false
+        }
+        None => true,
+    });
+    routine_trait::append(body, written);
+}
+
 /// The parent an `also is Parent` / `also is Parent[ARGS]` statement names
 /// (not `rw`), as the header's `is Parent[ARGS]` spells it, with its
 /// arguments.
@@ -180,7 +263,7 @@ pub fn stmt_also_is_parent(stmt: &Stmt) -> Option<(String, Option<Vec<Expr>>)> {
 pub fn stmt_also_is_trait(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
     let (name, args) = also_is(stmt)?;
     match args {
-        [arg] if !name.contains('[') => Some((name.to_string(), Some(arg.clone()))),
+        [arg] if !name.contains('[') => Some((name.to_string(), Some(also_argument(arg)))),
         _ => None,
     }
 }
@@ -195,7 +278,7 @@ pub fn stmt_also_is(stmt: &Stmt) -> Option<(String, Option<Expr>)> {
             name.to_string(),
             Some(Expr::BracketArray(args.to_vec(), false)),
         )),
-        (None, [arg]) => Some((name.to_string(), Some(arg.clone()))),
+        (None, [arg]) => Some((name.to_string(), Some(also_argument(arg)))),
         (None, _) => Some((name.to_string(), None)),
     }
 }

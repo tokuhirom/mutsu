@@ -34,6 +34,13 @@ impl SpecKind {
 }
 
 impl SpecKind {
+    /// The kind an `IO::Path`'s `SPEC` attribute names, the platform's without
+    /// one.
+    // Cost: O(1), one string compare per class.
+    pub(crate) fn of_attr(spec: Option<&Value>) -> SpecKind {
+        spec.and_then(SpecKind::of).unwrap_or(SpecKind::platform())
+    }
+
     /// The classes whose rows the table answers this class's methods from, most
     /// derived first: Rakudo's `IO::Spec::Win32` is an `IO::Spec::Unix`, so it
     /// answers what it does not override from the `Unix` rows, and every class
