@@ -62,16 +62,28 @@ impl Compiler {
             }
             // The unit's prologue leaves the value of an initializer it ran.
             let value = match expr {
-                Expr::Host(value) => value.value().clone(),
+                Expr::Host(value) => Some(value.value().clone()),
+                // One of an `EVAL`ed program is in a slot the prologue filled.
+                Expr::ZenSlice(slot)
+                    if matches!(&**slot, Expr::Var(name)
+                        if crate::anon_names::is_begin_value_slot(name)) =>
+                {
+                    None
+                }
                 expr => match self.const_operand_begin_time(expr) {
-                    Some(value) => value,
+                    Some(value) => Some(value),
                     None => continue,
                 },
             };
             let storage = crate::term_names::decl_storage_name(name, *constant);
             let qualified = self.qualify_our_storage_name(name, &storage);
-            let value_idx = self.code.add_constant(value);
-            self.code.emit(OpCode::LoadConst(value_idx));
+            match value {
+                Some(value) => {
+                    let value_idx = self.code.add_constant(value);
+                    self.code.emit(OpCode::LoadConst(value_idx));
+                }
+                None => self.compile_expr(expr),
+            }
             let name_idx = self.code.add_constant(Value::str(qualified));
             self.code.emit(OpCode::SetGlobalRaw {
                 name_idx,

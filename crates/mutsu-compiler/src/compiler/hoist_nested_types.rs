@@ -260,7 +260,7 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
 /// Whether `expr` is built from literals alone, so that computing it has no
 /// effect and reads no variable.
 // Cost: O(n), n = size of `expr`.
-fn is_plain_value(expr: &Expr) -> bool {
+pub fn is_plain_value(expr: &Expr) -> bool {
     struct Plain(bool);
     impl<'ast> Visit<'ast> for Plain {
         fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -269,6 +269,7 @@ fn is_plain_value(expr: &Expr) -> bool {
                 Expr::Literal(_)
                     | Expr::Spelled(_)
                     | Expr::ArrayLiteral(_)
+                    | Expr::Grouped(_)
                     | Expr::Unary { .. }
                     | Expr::Binary { .. }
             );
