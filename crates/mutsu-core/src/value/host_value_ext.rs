@@ -98,6 +98,7 @@ impl HostObject for Value {
             ValueView::Enum { key, value, .. } => match value {
                 crate::value::EnumValue::Str(s) => Some(s.clone()),
                 crate::value::EnumValue::Int(_) => Some(key.to_string()),
+                value if value.marker_role() == Some("NumericEnumeration") => Some(key.to_string()),
                 crate::value::EnumValue::Generic(_) => None,
             },
             _ => None,

@@ -299,6 +299,15 @@ impl Interpreter {
             ),
         };
 
+        // A lone enum member steps through the members of its enum.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && let [seed] = seeds.as_slice()
+            && let Some(result) = self.eval_enum_sequence(seed, endpoint_kind.as_ref(), exclusive)?
+        {
+            return Ok(result);
+        }
+
         // Complex seeds with a Complex endpoint (`1+0i, 2+0i ... 18+0i`): the
         // pattern is deduced with Complex arithmetic, as the real-valued modes
         // below cannot represent it (they would read each seed as a Num and run

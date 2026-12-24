@@ -73,7 +73,11 @@ impl EnumValue {
         match self {
             EnumValue::Int(_) => Some("NumericEnumeration"),
             EnumValue::Str(_) => Some("StringyEnumeration"),
-            EnumValue::Generic(v) if v.is_numeric() => Some("NumericEnumeration"),
+            EnumValue::Generic(v)
+                if v.is_numeric() || matches!(v.view(), crate::value::ValueView::Bool(_)) =>
+            {
+                Some("NumericEnumeration")
+            }
             EnumValue::Generic(v) if matches!(v.view(), crate::value::ValueView::Str(_)) => {
                 Some("StringyEnumeration")
             }
@@ -89,7 +93,13 @@ impl Value {
     // Cost: O(1) plus a clone of the value.
     pub fn range_endpoint(&self) -> Value {
         match self.view() {
-            ValueView::Enum { value, .. } if value.marker_role().is_some() => value.to_value(),
+            ValueView::Enum { value, .. } => match value {
+                EnumValue::Generic(v) if let ValueView::Bool(b) = v.view() => {
+                    Value::int(i64::from(b))
+                }
+                _ if value.marker_role().is_some() => value.to_value(),
+                _ => self.clone(),
+            },
             _ => self.clone(),
         }
     }

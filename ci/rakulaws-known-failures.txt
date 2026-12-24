@@ -899,7 +899,6 @@ both	S12-construction/one-engine	new takes attributes for a parent as Parent{ ..
 #23517	S12-construction/six-e	a role that is reached by two ways runs once in each class, after the roles it does
 #23517	S12-construction/six-e	the order is that of .^mro(:roles), turned round
 both	S12-enums/enums	a value but a member: still the value, and of the enum
-both	S12-enums/enums	an enum declared Cool may hold numbers and strings
 both	S12-enums/enums	does with the enum itself gives an accessor that can be assigned
 both	S12-enums/more	a member cannot be mixed into a class
 both	S12-enums/more	a string, a number or an object with a member mixed in does the enum and matches it and the member

@@ -351,7 +351,7 @@ impl Interpreter {
                     // placeholder for an unresolved parenthesised body,
                     // handled by the undeclared-names check.)
                     for (vname, _) in variants {
-                        if vname.is_empty() || vname == "__DYNAMIC__" || *name == vname.as_str() {
+                        if vname.is_empty() || vname == "__DYNAMIC__" || name.as_str() == vname {
                             continue;
                         }
                         seen_types.insert(vname.clone(), false);

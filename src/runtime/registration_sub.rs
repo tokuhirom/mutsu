@@ -3065,6 +3065,11 @@ impl Interpreter {
             if registry.roles.contains_key(&role_key) {
                 registry.roles.remove(&role_key);
             }
+            // What is derived from the type keys (`type_keys_stamp`) has the
+            // members too, so other members make it another key.
+            if registry.enum_types.contains_key(enum_type_name) {
+                registry.enum_types.remove(enum_type_name);
+            }
             registry
                 .enum_types
                 .insert(enum_type_name.to_string(), enum_variants.clone());

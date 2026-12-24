@@ -2,7 +2,7 @@ use Test;
 
 # A range between members counts with their values; its ends stay members.
 
-plan 17;
+plan 22;
 
 enum Day <Sun Mon Tue>;
 
@@ -25,3 +25,10 @@ my @seen;
 @seen.push($_) for Sun..Tue;
 is-deeply @seen, [0, 1, 2], 'in a loop';
 is-deeply (Sun...Tue).List, (Sun, Mon, Tue), 'a sequence has the members';
+is-deeply (Tue ...^ Sun).List, (Tue, Mon), 'downwards, without the end';
+is-deeply (Sun ... 2).List, (Sun, Mon, Tue), 'to a number';
+is-deeply (Mon ... *)[^3].List, (Mon, Tue, Tue), 'without an end it stays at the last member';
+enum Letter (ex => 'x', wy => 'y', ze => 'z');
+is-deeply (ex ... ze).List, (ex, 'y', 'z'), 'a member that is a string';
+enum Switch (Off => False, On => True);
+is-deeply (Off..On).list, (0, 1), 'members that are Bools';

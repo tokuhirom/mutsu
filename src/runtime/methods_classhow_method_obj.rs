@@ -958,11 +958,7 @@ impl Interpreter {
             // with zero mismatches across a full `t/`+roast sweep by the
             // shadow check this cutover retires (#6402).
             // An enum's own methods are those of the roles it does.
-            if self
-                .types
-                .enum_own_methods(cn)
-                .is_some_and(|names| names.contains(&method_name))
-            {
+            if self.types.enum_declares(cn, method_name) {
                 native_declared.push("Enumeration");
                 continue;
             }

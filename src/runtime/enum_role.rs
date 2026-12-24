@@ -15,7 +15,7 @@
 use super::Interpreter;
 use crate::ast::{Expr, HostValue, Stmt};
 use crate::symbol::Symbol;
-use crate::value::{ENUM_ROLE_SITE, EnumValue, RuntimeError, Value, ValueView};
+use crate::value::{ENUM_ROLE_SITE, EnumValue, HostValueExt, RuntimeError, Value, ValueView};
 
 /// The parts of the role's source that stand for the enum's own: the
 /// attribute's type and a member's value are put into the parsed tree, since
@@ -56,8 +56,15 @@ impl Interpreter {
                 for part in body.iter_mut() {
                     match part {
                         Stmt::HasDecl {
-                            type_constraint, ..
-                        } => *type_constraint = Some(key.to_string()),
+                            type_constraint,
+                            default,
+                            ..
+                        } => {
+                            *type_constraint = Some(key.to_string());
+                            // Unset, it is the enum itself.
+                            let unset = Value::package(Symbol::intern(key));
+                            *default = Some(Expr::Host(HostValue::new(unset)));
+                        }
                         Stmt::MethodDecl { body, .. } => {
                             if let Some(value) = values.next() {
                                 put_member_value(body, value);
@@ -147,6 +154,15 @@ impl crate::runtime::type_state::TypeState {
             names.push("Str");
         }
         Some(names)
+    }
+
+    /// Whether `method` is one of the enum `key`'s own, which no role the enum
+    /// does replaces.
+    // Cost: O(1).
+    pub(crate) fn enum_declares(&self, key: &str, method: &str) -> bool {
+        self.enum_own_methods(key)
+            .is_some_and(|names| names.contains(&method))
+            && self.registry().user_method_overloads(key, method).is_none()
     }
 }
 

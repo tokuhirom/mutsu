@@ -1360,6 +1360,16 @@ impl Interpreter {
                     return self.call_function_compiled_first(fq.as_str(), args, fns);
                 }
             }
+            // A method an enum has of its own (`Mon.can('key')[0]`), as in
+            // `call_sub_value`.
+            if !args.is_empty() && package == crate::sym!("Enumeration") {
+                let invocant = args[0].clone();
+                return self.try_compiled_method_or_interpret(
+                    invocant,
+                    &name_str,
+                    args[1..].to_vec(),
+                );
+            }
             // A native method object of a core type (`$m.^can('pos')[0]($m)`):
             // it has no registry class and a core routine of the same name is
             // not the method, so it dispatches on its invocant (the same rule as
