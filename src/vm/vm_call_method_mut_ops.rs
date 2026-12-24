@@ -1026,6 +1026,7 @@ impl Interpreter {
         } else {
             target
         };
+        let target = self.vivified_append_receiver(target, method)?;
         // A Junction argument's autothreading is decided by the receiver's
         // candidates: a Proxy receiver is FETCHed first, as on `CallMethod`.
         let target = if args.iter().any(Value::is_junction_value)

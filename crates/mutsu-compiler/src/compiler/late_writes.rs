@@ -11,7 +11,7 @@
 //! running code that captured the variable. For the second the compiler scans
 //! the unit once for the variables its routines and closures write.
 
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{AssignOp, Expr, ParamDef, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt};
 use crate::opcode::OpCode;
 use crate::token_kind::TokenKind;
@@ -25,6 +25,9 @@ use super::Compiler;
 struct WriteScan {
     written: HashSet<String>,
     declared: HashSet<String>,
+    /// The scalars one of which is bound to the other (`$y := $x`), callables
+    /// included: a write to either changes both.
+    aliased: HashSet<String>,
     /// Collects what the callables of the tree write to variables of their
     /// surroundings, not what the tree itself writes.
     captured_only: bool,
@@ -37,10 +40,27 @@ impl WriteScan {
         let mut inner = Self::default();
         walk(&mut inner);
         let Self {
-            written, declared, ..
+            written,
+            declared,
+            aliased,
+            ..
         } = inner;
+        self.aliased.extend(aliased);
         self.written
             .extend(written.into_iter().filter(|name| !declared.contains(name)));
+    }
+
+    /// Record `name := source`.
+    // Cost: O(|name|).
+    fn alias(&mut self, name: &str, source: &Expr) {
+        let mut source = source.peel_parens();
+        while let Expr::Index { target, .. } = source {
+            source = target.peel_parens();
+        }
+        if let Some(key) = operand_key(source) {
+            self.aliased.insert(name.to_string());
+            self.aliased.insert(key);
+        }
     }
 
     fn write(&mut self, target: &Expr) {
@@ -84,7 +104,25 @@ impl<'ast> Visit<'ast> for WriteScan {
             Stmt::SubDecl { .. } | Stmt::MethodDecl { .. } => {
                 self.callable(|inner| walk_stmt(inner, stmt));
             }
-            _ => walk_stmt(self, stmt),
+            _ => {
+                match stmt {
+                    Stmt::VarDecl {
+                        name,
+                        expr,
+                        marks,
+                        bind,
+                        ..
+                    } if marks.bound || bind.is_some() => self.alias(name, expr),
+                    Stmt::Assign {
+                        name,
+                        expr,
+                        op: AssignOp::Bind,
+                        ..
+                    } => self.alias(name, expr),
+                    _ => {}
+                }
+                walk_stmt(self, stmt);
+            }
         }
     }
 
@@ -109,6 +147,11 @@ impl<'ast> Visit<'ast> for WriteScan {
                 expr: target,
                 ..
             } => self.write(target),
+            Expr::AssignExpr {
+                name,
+                expr,
+                is_bind: true,
+            } => self.alias(name, expr),
             _ => {}
         }
         walk_expr(self, expr);
@@ -174,7 +217,7 @@ pub(crate) fn has_late_write(operands: &[&Expr]) -> bool {
 }
 
 /// The variables the routines and closures of `body` write without declaring
-/// them.
+/// them, and those that share a container with another variable.
 // Cost: O(n * d), n = size of the tree, d = nesting depth of its callables.
 pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
     let mut scan = WriteScan {
@@ -184,6 +227,7 @@ pub(super) fn captured_writes(body: &[Stmt]) -> HashSet<String> {
     for stmt in body {
         scan.visit_stmt(stmt);
     }
+    scan.written.extend(scan.aliased);
     scan.written
 }
 
@@ -302,7 +346,8 @@ impl Compiler {
         if matches!(operand, Expr::ArrayVar(_) | Expr::HashVar(_)) {
             return false;
         }
-        let mut variable = operand;
+        // `@a[0] += v` reads the element.
+        let mut variable = Self::peel_assign_identity(operand);
         while let Expr::Index { target, index, .. } = variable {
             // The element is the one the subscripts named when it was reached.
             if !self.subscript_stays(index, later) {
@@ -384,6 +429,13 @@ mod tests {
             captured("class C { has $!v; method m { $!v = 1 } }"),
             ["!v"]
         );
+    }
+
+    #[test]
+    fn a_shared_container_counts() {
+        assert_eq!(captured("my $x; my $y := $x;"), ["x", "y"]);
+        assert_eq!(captured("sub f { my $x; my $y; $y := $x }"), ["x", "y"]);
+        assert!(captured("my $y := 5;").is_empty());
     }
 
     #[test]
