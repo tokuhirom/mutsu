@@ -26,7 +26,7 @@ PATH:
 ```bash
 mise use -g github:tokuhirom/mutsu       # latest release
 # or pin a version:
-mise use -g github:tokuhirom/mutsu@1.0.0
+mise use -g github:tokuhirom/mutsu@2.0.0
 
 mutsu -e 'say "Hello, World!"'
 mzef --version                            # the bundled Zef package manager
@@ -68,7 +68,7 @@ docker run --rm -v mutsu-home:/root ghcr.io/tokuhirom/mutsu \
     mutsu -e 'use JSON::OptIn; say "loaded"'
 ```
 
-Pin a version with a tag (`ghcr.io/tokuhirom/mutsu:1.0.0`); `:latest` tracks the
+Pin a version with a tag (`ghcr.io/tokuhirom/mutsu:2.0.0`); `:latest` tracks the
 newest release. Images are built from release tags only, so there is no
 development-branch tag.
 
@@ -89,6 +89,31 @@ npm install @tokuhirom/mutsu
 
 See [Run mutsu in a browser](docs/browser-embedding.md) for the `<mutsu-code>`
 component and the JavaScript API.
+
+### As a Rust library
+
+From 2.0 on, the interpreter is also published to crates.io, at the same version
+as the binaries. Add `mutsu` and use its `embed` module:
+
+```bash
+cargo add mutsu --features native,jit
+```
+
+```rust
+use mutsu::embed::{Raku, RakuValue};
+
+let mut raku = Raku::builder().build();
+let out = raku.run("sub double($x) { $x * 2 }; say double(21)").unwrap();
+assert_eq!(out.stdout, "42\n");
+let v = raku.call("double", &[RakuValue::Int(5)]).unwrap();
+assert_eq!(v, RakuValue::Int(10));
+```
+
+`mutsu::embed` is the only part of the crate that follows semver. The other
+published crates, `mutsu-syntax` (the parser), `mutsu-core` and `mutsu-compiler`,
+are implementation details of `mutsu`. The crates do not install the `mutsu`
+command; use one of the methods above for that. To embed mutsu in a C program,
+see [docs/embedding-c.md](docs/embedding-c.md).
 
 ### From source
 
@@ -125,31 +150,36 @@ the official [Roast](https://github.com/Raku/roast) spec suite
 only if every assertion it does not skip passes). The definition, and how
 it compares with other implementations' figures, is in
 [docs/roast-compatibility.md](docs/roast-compatibility.md).
-A full run of the suite on 2026-11-22 passed **195,587 of 196,001**
+A full run of the suite on 2026-12-24 passed **198,164 of 198,522**
 subtests (`HISTORY.tsv`).
 <!-- roast-compat:end -->
 
 Roast measures the language against its spec. The other question — *does the
-module I actually use work?* — is measured by running each zef distribution's own
-test suite under both rakudo and mutsu and comparing the two. As of the ledger
-summary of 2026-11-25, the ecosystem index has **1,688** distributions. **1,339**
-of them can be graded against a rakudo baseline, and **all 1,339 (100%)** pass
-every test file that rakudo passes (**100%** of test files and of assertions).
-Thirteen test files whose failure was traced to the distribution itself (a race or
-bug that rakudo also shows under the same conditions) are recorded as accepted
-divergences in
-[`ecosystem/accepted-divergences.toml`](ecosystem/accepted-divergences.toml)
-and left out of the count. Look up a particular distribution on the [ecosystem
+module I actually use work?* — is measured by running each distribution's own
+test suite under both rakudo and mutsu and comparing the two. rakudo is the
+denominator throughout: a test rakudo also fails is not counted against mutsu.
+As of 2026-12-24:
+
+| Index | Distributions | Graded against rakudo | Pass every test file rakudo passes |
+| --- | --- | --- | --- |
+| [zef ecosystem](https://raku.land/) | 1,727 | 1,369 | **1,369 (100%)** |
+| Raku Ecosystem Archive, distributions not in zef | 907 | 570 | **570 (100%)** |
+
+The rest have no rakudo baseline: rakudo itself fails or cannot load them on the
+test machine, a dependency is missing, or they are out of scope. Two lists are
+kept out of the figures, each entry with its reason: distributions that depend on
+rakudo or MoarVM internals (for example the `MoarVM::` namespace; 17 in the zef
+index) in [`ecosystem/exclude.txt`](ecosystem/exclude.txt), and single test files
+(15 in the zef index) whose pass on rakudo rests on an implementation artefact or
+a race, in [`ecosystem/accepted-divergences.toml`](ecosystem/accepted-divergences.toml).
+
+Look up a particular distribution on the [ecosystem
 page](https://tokuhirom.github.io/mutsu/ecosystem.html). The per-distribution
 records are on the [`ecosystem-data`](https://github.com/tokuhirom/mutsu/tree/ecosystem-data/ecosystem)
 branch, the metric over time is in
 [`history.tsv`](https://github.com/tokuhirom/mutsu/blob/ecosystem-data/ecosystem/history.tsv)
 and its chart [`history.svg`](https://github.com/tokuhirom/mutsu/blob/ecosystem-data/ecosystem/history.svg),
 and the method is in [docs/ecosystem-parity.md](docs/ecosystem-parity.md).
-rakudo is the denominator throughout: a test rakudo also fails is not counted
-against mutsu. Fourteen distributions that are deliberately out of scope (for
-example the `MoarVM::` namespace) are listed with their reasons in
-[`ecosystem/exclude.txt`](ecosystem/exclude.txt) and left out of these figures.
 
 ### Implementation
 
@@ -332,8 +362,10 @@ Usage:
 
 - **Not yet production-ready.** mutsu is under active development; expect gaps
   and behaviour changes between releases.
-- **Roast is not complete.** The remaining files and why each one fails are
-  listed in [docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why).
+- **15 Roast files are left out.** They are not among the 1,425 files Rakudo
+  runs: rakudo fails them too, they have no reference answer, or they contain
+  deliberate failures. Each one and its reason is listed in
+  [docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why).
 - **Some differences from rakudo are intentional.** Where mutsu deliberately
   behaves differently (for example, it reports itself as `mutsu`, not as MoarVM),
   [docs/rakudo-divergences.md](docs/rakudo-divergences.md) lists the known
@@ -359,10 +391,20 @@ make roast               # Whitelisted official Raku spec (Roast) tests
 ## Architecture
 
 ```
-Source -> Parser (src/parser/) -> Compiler (src/compiler/) -> VM (src/vm/) -> Output
+Source -> Parser -> Compiler -> VM -> Output
 ```
 
-mutsu uses a bytecode VM architecture. Source code is parsed into an AST, compiled to bytecode (`OpCode` instructions), and executed by the VM. See [docs/architecture.md](docs/architecture.md) for the module map.
+mutsu uses a bytecode VM architecture. Source code is parsed into an AST, compiled to bytecode (`OpCode` instructions), and executed by the VM. Each stage is its own crate:
+
+| Crate | What it holds |
+| --- | --- |
+| `crates/mutsu-syntax/` | The parser, the AST and RakuAST |
+| `crates/mutsu-core/` | Values, the garbage collector, environments and the bytecode format |
+| `crates/mutsu-compiler/` | The compiler from AST to bytecode |
+| `src/` (`mutsu`) | The VM, the runtime, the built-in methods and the `embed` API |
+| `crates/mutsu-cli/` | The `mutsu` and `mzef` commands |
+
+The WebAssembly build, the C ABI and the language server are in `crates/mutsu-wasm/`, `crates/mutsu-capi/` and `crates/mutsu-lsp/`. See [docs/architecture.md](docs/architecture.md) for the module map.
 
 ## Contributing
 
@@ -371,7 +413,7 @@ See [AGENTS.md](AGENTS.md) for development conventions, architecture details, an
 ## License
 
 mutsu is licensed under the **Artistic License 2.0** — see [LICENSE](LICENSE).
-That covers mutsu's own code (`src/`, `t/`, `docs/`, `benchmarks/`, `site/`, ...).
+That covers mutsu's own code (`src/`, `crates/`, `t/`, `docs/`, `benchmarks/`, `site/`, ...).
 
 This repository also contains a number of **vendored third-party trees, each of
 which keeps its own license**. They are not covered by mutsu's LICENSE:
@@ -379,13 +421,25 @@ which keeps its own license**. They are not covered by mutsu's LICENSE:
 | Path | What it is | License |
 | --- | --- | --- |
 | `vendor/zef/` | Upstream [Zef](https://github.com/ugexe/zef) package manager, shipped with mutsu as `share/mutsu/zef` | Artistic-2.0 — [`vendor/zef/LICENSE`](vendor/zef/LICENSE) |
-| `modules/OpenSSL/` | Bundled battery, shipped as `share/mutsu/modules` | MIT — `modules/OpenSSL/LICENSE` |
-| `modules/IO-Socket-SSL/` | Bundled battery, shipped as `share/mutsu/modules` | MIT — `modules/IO-Socket-SSL/LICENSE` |
+| `modules/*/` | The 42 bundled libraries, shipped as `share/mutsu/modules` | Each keeps its own — see the table below |
+| `vendor/rakudo/` | Rakudo's `RakuAST::Deparse` and its highlighter | Artistic-2.0 |
 | `roast/` | Official Raku spec test suite (development only, not shipped) | Artistic-2.0 — `roast/LICENSE` |
 | `roast/3rdparty/Unicode/` | Unicode data files used by roast | Unicode License Agreement — `roast/3rdparty/Unicode/LICENSE` |
 | `roast/3rdparty/wikipedia/` | Wikipedia text used by roast | CC BY-SA 3.0 — `roast/3rdparty/wikipedia/LICENSE` |
 | `raku-doc/` | Raku documentation (development only, not shipped) | Artistic-2.0 — `raku-doc/LICENSE` |
 | `old-design-docs/` | Original Raku design documents (development only, not shipped) | Artistic-2.0 — `old-design-docs/LICENSE` |
+
+The bundled libraries, by license (a library's own `LICENSE` file or `META6.json`
+is authoritative; versions and upstream links are on the [bundled-libraries
+page](https://tokuhirom.github.io/mutsu/batteries.html)):
+
+| License | Libraries |
+| --- | --- |
+| Artistic-2.0 | `Base64`, `CBOR::Simple`, `Cro::Core`, `Cro::HTTP`, `Cro::TLS`, `Crypt::Random`, `Digest`, `File::Directory::Tree`, `File::Temp`, `HTTP::HPACK`, `HTTP::Status`, `if`, `IO::Path::ChildSecure`, `IO::Socket::Async::SSL`, `JSON::Fast`, `JSON::Tiny`, `Log::Timeline`, `MIME::Base64`, `NativeHelpers::Blob`, `NativeLibs`, `OO::Monitors`, `Rakudo-Core`, `Slang::Tuxic`, `Slangify`, `Template::Mustache`, `Test::Util::ServerPort`, `Text::CSV`, `TinyFloats`, `URI`, `XML`, `YAMLish` |
+| MIT | `DateTime::Parse`, `Digest::HMAC`, `HTTP::UserAgent`, `IO::Socket::SSL`, `JSON::JWT`, `OpenSSL`, `Terminal::ANSI`, `UUID` |
+| BSD-2-Clause | `DBIish` |
+| Artistic-1.0-Perl | `Log::Async` |
+| Not stated upstream; [clarification requested](https://github.com/sergot/perl6-encode/issues/17) | `Encode` |
 
 The vendored trees are read-only mirrors pinned in `vendor.lock` and refreshed
 only via `scripts/update-vendor.sh` (see [docs/vendoring.md](docs/vendoring.md)).
