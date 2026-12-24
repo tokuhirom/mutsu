@@ -5003,6 +5003,12 @@ pub enum OpCode {
         own_slots_idx: u32,
         slots_idx: u32,
     },
+    /// First op of the run-time part of a split package body (`PackageScope`
+    /// with `lexicals_idx`) of which a nested scope declares some of the body's
+    /// own variables again: load each slot listed in the constant `slots_idx`
+    /// (an Array of Int) from the env by its name, so that the body's variable
+    /// has a slot beside the nested one's (#23622). Stack: `[] → []`.
+    SeedPackageBodySlots { slots_idx: u32 },
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.
@@ -11940,6 +11946,24 @@ impl CompiledCode {
     /// in this code. Locals only accessed via GetLocal don't need env sync,
     /// which reduces env size and makes method call env clones cheaper.
     /// The per-slot `state` flags that depend on the result follow it.
+    /// The slots a constant Array of Int lists.
+    // Cost: O(n), n = the array's length.
+    pub fn const_int_list(&self, idx: u32) -> Vec<usize> {
+        self.constants
+            .get(idx as usize)
+            .and_then(Value::as_list_items)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| match item.view() {
+                        ValueView::Int(slot) => usize::try_from(slot).ok(),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn compute_needs_env_sync(&mut self) {
         self.compute_needs_env_sync_body();
         self.compute_state_slot_flags();
@@ -12420,16 +12444,34 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // A split package body writes its variables back to the package's store
+        // from the env. Another package of the unit may declare the name too:
+        // the lookups by name above found the last slot of it only (#23622).
+        let mut seeded = vec![false; n];
+        for op in &self.ops {
+            if let OpCode::SeedPackageBodySlots { slots_idx } = op {
+                for slot in self.const_int_list(*slots_idx) {
+                    seeded[slot] = true;
+                }
+            }
+        }
+        if seeded.contains(&true) {
+            self.mark_same_named_slot_peers(&mut seeded);
+            for (slot, _) in seeded.iter().enumerate().filter(|(_, seeded)| **seeded) {
+                self.needs_env_sync[slot] = true;
+            }
+        }
         // `our $x` binds the bare name in the env to the package variable's
         // cell, and the exit of its scope gives the name back to the variable
         // it shadowed from there: an enclosing `my $x` needs its mirror
-        // (#23620).
+        // (#23620). Not another `our` slot of the name (two packages with an
+        // `our $x` each): it would overwrite that mirror with its own value.
         for (slot, _) in &self.our_locals {
             let Some(name) = self.locals.get(*slot) else {
                 continue;
             };
             for (peer, other) in self.locals.iter().enumerate() {
-                if other == name && peer != *slot {
+                if other == name && !self.our_locals.iter().any(|(s, _)| *s == peer) {
                     self.needs_env_sync[peer] = true;
                 }
             }

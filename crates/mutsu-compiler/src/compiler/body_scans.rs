@@ -12,7 +12,9 @@ use crate::ast::scope_scan::{
 };
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::opcode::OpCode;
 use crate::regex_tree::RegexNode;
+use crate::value::Value;
 
 /// Finds a `let`/`temp` save whose resolution belongs to the scanned block.
 ///
@@ -713,7 +715,48 @@ impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
+/// The variables the nested scopes of `stmts` declare and `stmts` itself does
+/// not.
+// Cost: O(n), n = size of `stmts`.
+fn names_nested_scopes_redeclare(stmts: &[Stmt]) -> Vec<&str> {
+    let mut nested = NestedDeclNames::default();
+    walk_stmts(&mut nested, stmts);
+    if nested.names.is_empty() {
+        return Vec::new();
+    }
+    let mut own = OwnDeclNames::default();
+    walk_stmts(&mut own, stmts);
+    nested
+        .names
+        .into_iter()
+        .filter(|name| !own.0.contains(name))
+        .collect()
+}
+
 impl super::Compiler {
+    /// Give the variables of a split package body that a nested scope of its
+    /// run-time part `body` declares again a slot, loaded where the body
+    /// starts (`OpCode::SeedPackageBodySlots`). Opens a scope for those slots,
+    /// which the caller closes, and says whether it did.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn open_split_body_slots(&mut self, body: &[Stmt], lexicals: &[String]) -> bool {
+        let names: Vec<&str> = names_nested_scopes_redeclare(body)
+            .into_iter()
+            .filter(|name| lexicals.iter().any(|lexical| lexical == name))
+            .collect();
+        if names.is_empty() {
+            return false;
+        }
+        self.push_local_scope();
+        let slots: Vec<Value> = names
+            .into_iter()
+            .map(|name| Value::int(i64::from(self.declare_local(name))))
+            .collect();
+        let slots_idx = self.code.add_constant(Value::array(slots));
+        self.code.emit(OpCode::SeedPackageBodySlots { slots_idx });
+        true
+    }
+
     /// Give the variables of a class or role body that a nested scope of the
     /// body statement `stmts` declares again a slot in the statement's chunk,
     /// seeded from the env on entry. The nested declaration is then a shadow
@@ -725,14 +768,8 @@ impl super::Compiler {
         if !self.body_statement_unit {
             return Vec::new();
         }
-        let mut nested = NestedDeclNames::default();
-        walk_stmts(&mut nested, stmts);
-        let mut own = OwnDeclNames::default();
-        walk_stmts(&mut own, stmts);
-        let names: Vec<&str> = nested
-            .names
+        let names: Vec<&str> = names_nested_scopes_redeclare(stmts)
             .into_iter()
-            .filter(|name| !own.0.contains(name))
             .filter(|name| {
                 self.package_body_lexicals.contains(*name)
                     || self.enclosing_package_ours.contains(*name)

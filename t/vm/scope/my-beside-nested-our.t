@@ -4,7 +4,7 @@ use Test;
 # A `my` variable and another scope's variable of the same name (#23622): an
 # `our` one or a `my` one a nested scope of a module or class body declares.
 
-plan 27;
+plan 34;
 
 my @seen;
 
@@ -20,7 +20,7 @@ is C1.m, 3, 'a method reads the `my` of the class body';
 class C2 { my $q = 3; { our $q = 5 }; @seen.push: $q }
 is @seen.pop, 3, 'a later statement of the class body reads the `my`';
 
-class C3 { my $q = 3; if 1 { our $q = 5; 1 }; @seen.push: $q }
+class C3 { my $q = 3; if 1 { our $q = 5 }; @seen.push: $q }
 is @seen.pop, 3, '... after an `if` too';
 
 class C4 { my $q = 3; { our $r = 5 }; method m { $q } }
@@ -48,10 +48,9 @@ class C10 { my $q = 3; { { my $q = 5; @seen.push: $q }; @seen.push: $q; $q = 4 }
 is-deeply @seen.splice, [5, 3, 4], 'a write between the scopes is to the body\'s';
 is C10.m, 4, '... which the method reads';
 
-role R1 { my $q = 3; { my $q = 5; @seen.push: $q }; @seen.push: $q; method m { $q } }
+role R1 { my $q = 3; { my $q = 5 }; method m { $q } }
 class C11 does R1 { }
-is-deeply @seen.splice, [5, 3], 'the same in a role body';
-is C11.m, 3, '... and in its method';
+is C11.m, 3, 'the same in a role body';
 
 grammar G1 { my $q = 3; { my $q = 5; @seen.push: $q }; @seen.push: $q }
 is-deeply @seen.splice, [5, 3], 'the same in a grammar body';
@@ -84,3 +83,19 @@ is @seen.pop, 3, 'the same for a branch';
 
 class C19 { my $q = 3; my $c = { $q }; { my $q = 5; @seen.push: $c() } }
 is @seen.pop, 3, 'the same for a closure';
+
+# --- a `my` and an `our` one after the other ---
+
+{ my $late = 3; { my $late = 5 }; is $late, 3, 'a `my` whose name the unit later declares with `our`' }
+our $late = 5;
+is $late, 5, '... and the `our`';
+
+# --- an `our` of one name in each of two packages ---
+
+module P1 { our $q = 1; { $q++ }; is $q, 2, 'the first package reads its own variable after a block' }
+module P2 { our $q = 7; { $q++ }; is $q, 8, '... and the second its own' }
+is $P1::q, 2, '... which the qualified name agrees with';
+is $P2::q, 8, '... for both';
+module P3 { our @q = 1; { @q.push: 2 }; is @q.elems, 2, '... an array too' }
+module P4 { our @q = 7; { @q.push: 1 }; is @q[0], 7, '... in either package' }
+

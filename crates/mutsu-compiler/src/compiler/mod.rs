@@ -1791,6 +1791,8 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
+    /// The slots a declaration of this chunk took (`declare_local`).
+    declared_slots: HashSet<u32>,
     /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
     /// `None` until the unit's statements were scanned.
     unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
@@ -2688,6 +2690,7 @@ impl Compiler {
             in_closure_body: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
+            declared_slots: HashSet::new(),
             unit_our_names: None,
             my_over_our: Default::default(),
             class_body_names: None,
@@ -3069,33 +3072,35 @@ impl Compiler {
     /// bare name) is what makes `our $x = ...;` inside ANY sub/method/closure/regex-
     /// token body actually write through to `$Pkg::x`, not just a same-named local.
     pub fn qualify_our_variable_name(&self, name: &str) -> String {
-        if self.current_package.contains("::&") {
-            let pkg = self
-                .enclosing_package
+        // A `my` of the package's body, a loop parameter or another lexical of
+        // the name says nothing about where the package variable lives
+        // (`class C { my $q; { our $q = 5 } }`, #23622).
+        let pkg = if self.current_package.contains("::&") {
+            self.enclosing_package
                 .as_deref()
-                .unwrap_or(&self.current_package);
-            if pkg == "GLOBAL" || name.contains("::") || name.is_empty() {
-                return name.to_string();
-            }
-            let first = name.chars().next().unwrap();
-            if matches!(first, '_' | '/' | '!' | '?' | '*' | '.' | '=')
-                || (first.is_ascii_digit() && name.chars().all(|c| c.is_ascii_digit()))
-            {
-                return name.to_string();
-            }
-            if let Some(sigil) = name.chars().next()
-                && matches!(sigil, '$' | '@' | '%' | '&')
-                && name.len() > 1
-            {
-                let twigil = name[1..].chars().next();
-                if matches!(twigil, Some('_' | '/' | '!' | '?' | '*' | '.' | '=')) {
-                    return name.to_string();
-                }
-                return format!("{sigil}{pkg}::{}", &name[1..]);
-            }
-            return format!("{pkg}::{name}");
+                .unwrap_or(&self.current_package)
+        } else if name.starts_with(crate::term_names::TERM_PREFIX) {
+            return name.to_string();
+        } else {
+            &self.current_package
+        };
+        if pkg == "GLOBAL" || name.contains("::") || name.is_empty() {
+            return name.to_string();
         }
-        self.qualify_variable_name(name)
+        let first = name.chars().next().unwrap();
+        if matches!(first, '_' | '/' | '!' | '?' | '*' | '.' | '=')
+            || (first.is_ascii_digit() && name.chars().all(|c| c.is_ascii_digit()))
+        {
+            return name.to_string();
+        }
+        if matches!(first, '$' | '@' | '%' | '&') && name.len() > 1 {
+            let twigil = name[1..].chars().next();
+            if matches!(twigil, Some('_' | '/' | '!' | '?' | '*' | '.' | '=')) {
+                return name.to_string();
+            }
+            return format!("{first}{pkg}::{}", &name[1..]);
+        }
+        format!("{pkg}::{name}")
     }
 
     /// Record a `my`/`state` declaration name for the innermost active
@@ -4148,6 +4153,7 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
+        self.declared_slots.insert(slot);
         let shadows_enclosing_frame = prev.is_none()
             && (self.enclosing_scope_may_declare(name)
                 || self.by_name_for_params.iter().any(|p| p == name));
@@ -6836,6 +6842,9 @@ impl Compiler {
         self.code.compute_needs_env_sync();
         // The statement after this one is another chunk: it reads the body's
         // variable from the env.
+        if self.body_statement_unit {
+            self.record_my_over_our();
+        }
         for slot in body_slots {
             self.code.needs_env_sync[slot as usize] = true;
             let name = Symbol::intern(&self.code.locals[slot as usize]);

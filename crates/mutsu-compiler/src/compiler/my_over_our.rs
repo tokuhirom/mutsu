@@ -153,4 +153,30 @@ impl Compiler {
         names.sort_unstable();
         self.code.my_over_our = names.into_iter().map(|n| Symbol::intern(n)).collect();
     }
+
+    /// Before a declaration of `name`: when the slot it would take over from a
+    /// scope that has ended belongs to a variable of the other kind (`my`
+    /// against `our`), leave that slot to it. What a store to a slot does
+    /// beyond the slot follows from `CompiledCode::our_locals`, so one slot
+    /// cannot be both (`{ my $q = 3 }; our $q = 5`).
+    // Cost: O(s + o), s = open scopes, o = `our` slots of the chunk.
+    pub(super) fn keep_my_and_our_slots_apart(&mut self, name: &str, is_our: bool) {
+        let Some(&slot) = self.local_map.get(name) else {
+            return;
+        };
+        if self.declared_slots.contains(&slot)
+            && self
+                .code
+                .our_locals
+                .iter()
+                .any(|(s, _)| *s == slot as usize)
+                != is_our
+            && !self
+                .local_scopes
+                .iter()
+                .any(|frame| frame.contains_key(name))
+        {
+            self.local_map.remove(name);
+        }
+    }
 }

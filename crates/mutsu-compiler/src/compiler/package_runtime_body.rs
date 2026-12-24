@@ -92,6 +92,7 @@ impl Compiler {
                 .filter(|name| name.starts_with('&'))
                 .cloned(),
         );
+        let slots_opened = self.open_split_body_slots(body, lexicals);
         if Self::has_catch_or_control(body) {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
             // a block's does (#22352).
@@ -101,6 +102,9 @@ impl Compiler {
             for s in body {
                 self.compile_stmt_discarding_value(s);
             }
+        }
+        if slots_opened {
+            self.pop_local_scope();
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.local_map.extend(shadowed);

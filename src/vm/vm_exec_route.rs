@@ -356,6 +356,7 @@ impl Interpreter {
             | OpCode::Return
             | OpCode::ReturnFromNonRoutine(..)
             | OpCode::RoutineMagic
+            | OpCode::SeedPackageBodySlots { .. }
             | OpCode::SetCurrentPackage { .. }
             | OpCode::SetPackageKind { .. }
             | OpCode::Subst { .. }

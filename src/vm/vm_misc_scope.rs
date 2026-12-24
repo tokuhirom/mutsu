@@ -133,7 +133,7 @@ impl Interpreter {
     /// An entry with no `::` is a FILE-scope `our` — `qualify_our_variable_name`
     /// collapses `GLOBAL::x` to the bare `x` — whose lexical scope is the whole
     /// compilation unit, so it is always in scope.
-    fn our_link_owner_in_scope(&self, qualified: &str) -> bool {
+    pub(super) fn our_link_owner_in_scope(&self, qualified: &str) -> bool {
         let Some(split) = crate::qualified::split_qualified_var(Symbol::intern(qualified)) else {
             // File-scope `our`: visible throughout the unit, nested packages
             // included.
@@ -1455,6 +1455,10 @@ impl Interpreter {
             let Some(local_name) = code.locals.get(*slot) else {
                 continue;
             };
+            // Two packages of the unit may each have an `our $x`, on one slot.
+            if !self.our_link_owner_in_scope(qualified) {
+                continue;
+            }
             // Only refresh slots whose lexical alias existed in the outer
             // scope (i.e., the outer scope also declared `our $x`). For
             // `our` declarations made only inside the block, the lexical

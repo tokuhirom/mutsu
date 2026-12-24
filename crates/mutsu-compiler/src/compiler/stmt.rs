@@ -1699,6 +1699,7 @@ impl Compiler {
                 // X::Syntax::Variable::Initializer.) Any other declaration is
                 // declared after its initializer, which compiler-synthesized
                 // self-copies (`-> $_ is copy` lowers to `my $_ = $_`) rely on.
+                self.keep_my_and_our_slots_apart(name, *is_our);
                 let early_slot = (init_sees_self || preapply_container_default)
                     .then(|| self.declare_local(name));
                 let declaring_scope =
