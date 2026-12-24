@@ -116,10 +116,10 @@ pub(crate) fn check_shaped_bounds(shape: &[usize], indices: &[Value]) -> Result<
         };
         if dim_idx < shape.len() && i >= shape[dim_idx] {
             return Err(RuntimeError::new(format!(
-                "Index {} for dimension {} out of range 0..{}",
+                "Index {} for dimension {} out of range (must be 0..{})",
                 i,
                 dim_idx + 1,
-                shape[dim_idx]
+                shape[dim_idx] - 1
             )));
         }
     }

@@ -1448,7 +1448,12 @@ impl Interpreter {
                         // rather than SetLocal, and had none of its rule.
                         decomposed
                     } else if let Some(refilled) = {
-                        let current = self.env().get(&name).cloned();
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
                             None => None,
