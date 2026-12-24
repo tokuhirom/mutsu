@@ -1,7 +1,7 @@
 # 3b-0: the `Value` API wall (NaN-boxing enabler)
 
 Status: **COMPLETE (2026-07-07).** Direct `Value::<Variant>` uses outside
-`src/value/` = **0** (ratchet baseline 0, enforced by `make test`). Landed as
+`src/value/` = **0**, and `scripts/check-value-wall.sh` bans new ones. Landed as
 slices a–e: a (#4287 exemplars) · b (#4301 `src/vm/`) · c (#4308 `src/builtins/`)
 · d (#4315 `src/runtime/`) · e (#4316 `src/compiler/` + `src/parser/` +
 stragglers). Next: **3b-1 (encoding decided by [ADR-0005](adr/0005-nanbox-representation-encoding.md),
@@ -124,11 +124,10 @@ any regression shows up in `benchmarks/` (fib / int-arith) immediately.
   seal (rename variants or make the enum private) so no new direct use can
   land; then 3b-1 can start. **All slices a–e landed 2026-07-07 — baseline is 0.**
 
-**Ratchet**: `scripts/check-value-wall.sh` counts direct variant mentions
-outside `src/value/` and fails if the count *rises* above
-`scripts/value-wall-baseline.txt`. Run as part of `make test`. When your PR
-lowers the count, lower the baseline in the same PR (the script prints the
-new number; `scripts/check-value-wall.sh --update` rewrites it).
+**Enforcement**: `scripts/check-value-wall.sh` (`make check-value-wall`, part of
+`make checks` and a CI step) fails on any direct variant mention outside
+`src/value/` and prints the offending lines. While the slices landed it was a
+ratchet over a recorded count; with the count at 0 it is a plain ban.
 
 ## 6. Open questions deferred to 3b-1
 
@@ -144,17 +143,17 @@ new number; `scripts/check-value-wall.sh --update` rewrites it).
 > **Step A landed (2026-07-11).** `Value` is now `pub struct Value(ValueRepr)`
 > with `ValueRepr` private to `crate::value`: writing `Value::Int(3)` or
 > matching a variant outside `src/value/` is a **compile error** (E0624 /
-> unnameable type), not just a ratchet failure. Inside `src/value/`, patterns
+> unnameable type), not just a failure of the check. Inside `src/value/`, patterns
 > and struct-like variant expressions use `Value(ValueRepr::..)`; tuple/unit
 > variant *expressions* go through variant-named constructor shims on `Value`
 > (private to `crate::value`) — the single funnel step B will turn into the
 > NaN-box tag-packing constructors. `mem::discriminant`-based variant
-> comparisons moved to the wall API `Value::same_variant()`. The ratchet stays
+> comparisons moved to the wall API `Value::same_variant()`. The check stays
 > as a cheap regression net. Step B (representation flip) remains gated on
 > ADR-0005 acceptance.
 
 The wall is at 0 but not yet *sealed* — nothing stops a future PR from writing
-`Value::Int(3)` again (the ratchet catches it in `make test`, but only after the
+`Value::Int(3)` again (the check catches it in `make test`, but only after the
 fact). **Decision (2026-07-07, [ADR-0005](adr/0005-nanbox-representation-encoding.md)
 Proposed): the seal is NOT a standalone step — it is folded into 3b-1 step A.**
 
@@ -174,7 +173,7 @@ anyway). Doing it standalone would touch those 1293 sites twice. So:
   current 48B enum → behavior and size unchanged, variants become compile-time
   private as a side effect).
 - **Representation flip = 3b-1 step B** (pointer-favored NaN-box behind the newtype).
-- The ratchet (`scripts/check-value-wall.sh` in `make test`) stays as the interim
+- The check (`scripts/check-value-wall.sh` in `make test`) stays as the interim
   guard until step A lands, and remains afterward as a cheap regression net.
 
 See ADR-0005 §2.2/§2.3 for the full rationale and slice plan.
