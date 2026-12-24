@@ -807,12 +807,17 @@ pub(in crate::parser) fn comma_items_expr(items: Vec<Expr>) -> Expr {
 /// The right operand of a list infix [`is_list_infix_source`] accepts.
 // Cost: O(1).
 fn list_infix_right_operand(source: &mut Expr) -> &mut Expr {
-    match source {
-        Expr::MethodCall { target, .. } => list_infix_right_operand(target),
-        Expr::Spelled(spelled) => list_infix_right_operand(&mut spelled.expr),
-        Expr::MetaOp { right, .. } | Expr::Binary { right, .. } => right,
-        Expr::InfixFunc { right, .. } => right.last_mut().expect("an infix has two operands"),
-        _ => unreachable!("is_list_infix_source accepts no other shape"),
+    let mut infix = source;
+    loop {
+        infix = match infix {
+            Expr::MethodCall { target, .. } => target,
+            Expr::Spelled(spelled) => &mut spelled.expr,
+            Expr::MetaOp { right, .. } | Expr::Binary { right, .. } => return right,
+            Expr::InfixFunc { right, .. } => {
+                return right.last_mut().expect("an infix has two operands");
+            }
+            _ => unreachable!("is_list_infix_source accepts no other shape"),
+        };
     }
 }
 

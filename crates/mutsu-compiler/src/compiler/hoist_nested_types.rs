@@ -29,7 +29,7 @@
 
 use super::Compiler;
 use crate::ast::{Expr, NestedTypeShell, Stmt};
-use crate::ast_visit::{Visit, walk_stmt};
+use crate::ast_visit::{Visit, walk_expr, walk_stmt};
 
 /// Collects class/role declarations nested in code, each with the packages
 /// enclosing it.
@@ -200,14 +200,25 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
 /// effect and reads no variable.
 // Cost: O(n), n = size of `expr`.
 fn is_plain_value(expr: &Expr) -> bool {
-    match expr {
-        Expr::Literal(_) => true,
-        Expr::Spelled(spelled) => is_plain_value(&spelled.expr),
-        Expr::ArrayLiteral(items) => items.iter().all(is_plain_value),
-        Expr::Unary { expr, .. } => is_plain_value(expr),
-        Expr::Binary { left, right, .. } => is_plain_value(left) && is_plain_value(right),
-        _ => false,
+    struct Plain(bool);
+    impl<'ast> Visit<'ast> for Plain {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 &= matches!(
+                expr,
+                Expr::Literal(_)
+                    | Expr::Spelled(_)
+                    | Expr::ArrayLiteral(_)
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+            );
+            if self.0 {
+                walk_expr(self, expr);
+            }
+        }
     }
+    let mut plain = Plain(true);
+    plain.visit_expr(expr);
+    plain.0
 }
 
 impl Compiler {
