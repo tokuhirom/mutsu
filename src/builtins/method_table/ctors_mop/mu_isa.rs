@@ -51,6 +51,15 @@ fn isa(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
         ValueView::Instance { class_name, .. } => class_name.resolve(),
         _ => crate::value::types::what_type_name(arg),
     };
+    // A block is no routine, though both are the same kind of value here.
+    if matches!(target.view(), ValueView::Sub(_))
+        && crate::value::type_name::value_type_name(target) == "Block"
+    {
+        return Some(Ok(Value::truth(matches!(
+            type_name.as_str(),
+            "Block" | "Code" | "Any" | "Mu"
+        ))));
+    }
     if type_name.contains('[') {
         // A parameterized built-in class instance (`Buf[uint8]`) is its own type.
         let is_own_class = matches!(

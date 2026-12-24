@@ -101,6 +101,96 @@ impl Interpreter {
         }
     }
 
+    /// [`OpCode::ShareLaterDecl`]: publish the empty container of a variable
+    /// the scope being entered declares further down.
+    // Cost: O(1).
+    pub(super) fn exec_share_later_decl_op(
+        &mut self,
+        code: &CompiledCode,
+        key_idx: u32,
+        type_idx: u32,
+        rebinds: bool,
+    ) {
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
+        let empty = match key.as_bytes().first() {
+            Some(b'@') => Value::real_array(Vec::new()),
+            Some(b'%') => Value::hash(crate::value::ValueMap::default()),
+            _ => code.constants[type_idx as usize].clone(),
+        };
+        let typed = match empty.view() {
+            ValueView::Package(name) if name != crate::symbol::wk::any() => Some(name),
+            _ => None,
+        };
+        let shared = empty.into_container_ref();
+        if let (Some(ty), ValueView::ContainerRef(cell)) = (typed, shared.view()) {
+            let bare = key.rsplit(':').next().unwrap_or(key);
+            crate::value::register_container_constraint_named(
+                &cell,
+                &ty.resolve(),
+                &format!("${bare}"),
+            );
+        }
+        let shared = if rebinds {
+            crate::vm::vm_register_ops::wrap_in_binding_cell(shared)
+        } else {
+            shared
+        };
+        let key = key.to_string();
+        self.env_mut().insert(key, shared);
+    }
+
+    /// The declaration of `slot` ran: make the container published at the
+    /// scope's entry the variable's own. What was stored in it is the
+    /// variable's value, unless the declaration is `initialized`.
+    // Cost: O(1).
+    pub(super) fn adopt_later_decl(
+        &mut self,
+        code: &CompiledCode,
+        slot: u32,
+        key_idx: u32,
+        initialized: bool,
+    ) {
+        let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
+        let Some(shared) = self
+            .env()
+            .get(key)
+            .filter(|v| v.is_container_ref())
+            .cloned()
+        else {
+            return;
+        };
+        let Some(cur) = self.locals.get(slot as usize).cloned() else {
+            return;
+        };
+        let stored = shared.clone().into_deref();
+        let untouched = match stored.view() {
+            ValueView::Array(items, ..) => items.is_empty(),
+            ValueView::Hash(map) => map.is_empty(),
+            _ => stored.is_any_type_object(),
+        };
+        let value = if initialized || untouched {
+            cur.clone().into_deref()
+        } else {
+            stored
+        };
+        let ValueView::ContainerRef(ahead) = shared.view() else {
+            return;
+        };
+        if let ValueView::ContainerRef(cell) = cur.view() {
+            // The slot already has a container that a closure may share: what
+            // took the one published at the entry reaches it through that.
+            Self::value_cell_of(&cell).store(value);
+            ahead.store(cur.clone());
+        } else {
+            let held = Self::value_cell_of(&ahead);
+            held.store(value);
+            self.locals[slot as usize] = shared.clone();
+            let name = code.locals[slot as usize].as_str();
+            self.register_container_cell_constraint_for_name(&Value::container_ref(held), name);
+            self.env_mut().insert(name.to_string(), shared.clone());
+        }
+    }
+
     /// [`OpCode::GetOuterCapture`]: read the published cell, or resolve the
     /// name the way `GetOuterVar` does when no cell was published.
     // Cost: O(1) amortized (one env lookup; the fallback is `get_outer_var`'s).

@@ -355,6 +355,27 @@ impl Interpreter {
         // Computed before the scan branch: `[\(|)] <a>, <a>`'s FIRST element is
         // `[(|)]("a")`, i.e. the same one-arg coercion the fold form applies.
         let is_set_op = crate::vm::vm_misc_reduction_setop::is_set_reduction_op(base_op);
+        // `[|] 5` is `infix:<|>(5)`: a junction of the one value.
+        let junction_kind = match base_op {
+            _ if callable.is_some() || negate => None,
+            "|" => Some(crate::value::JunctionKind::Any),
+            "&" => Some(crate::value::JunctionKind::All),
+            "^" => Some(crate::value::JunctionKind::One),
+            _ => None,
+        };
+        if let Some(kind) = junction_kind {
+            if scan && !list.is_empty() {
+                let prefixes = (1..=list.len())
+                    .map(|n| Value::junction(kind, list[..n].to_vec()))
+                    .collect();
+                self.stack.push(Value::seq(prefixes));
+                return Ok(());
+            }
+            if let [only] = list.as_slice() {
+                self.stack.push(Value::junction(kind, vec![only.clone()]));
+                return Ok(());
+            }
+        }
         if scan {
             if list.is_empty() {
                 self.stack.push(Value::seq(Vec::new()));

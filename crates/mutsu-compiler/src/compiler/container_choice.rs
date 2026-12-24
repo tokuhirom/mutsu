@@ -120,6 +120,49 @@ fn is_element(expr: &Expr) -> bool {
     matches!(expr, Expr::Index { .. })
 }
 
+/// `a ^^ b ^^ c` as the conditional that names the operand it answers, or
+/// `None` for another expression, or one whose operands cannot be read twice.
+/// The answer is the one true operand, `Nil` when there are two, and the last
+/// operand when there is none.
+// Cost: O(n * a), n = size of the operands, a = operands (at most 4).
+pub(super) fn xor_as_conditional(expr: &Expr) -> Option<Expr> {
+    let expr = expr.peel_parens();
+    if !matches!(
+        expr,
+        Expr::Binary {
+            op: TokenKind::XorXor,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let row = expr.flatten_binary_chain(&TokenKind::XorXor);
+    if row.len() > 4
+        || !row
+            .iter()
+            .all(|operand| Compiler::choice_reads_twice(operand))
+    {
+        return None;
+    }
+    let when = |test: &Expr, then_expr: Expr, else_expr: Expr| Expr::Ternary {
+        cond: Box::new(test.clone()),
+        then_expr: Box::new(then_expr),
+        else_expr: Box::new(else_expr),
+    };
+    let (last, before) = row.split_last()?;
+    let mut answer = (*last).clone();
+    for (i, test) in before.iter().enumerate().rev() {
+        let alone = row[i + 1..]
+            .iter()
+            .rev()
+            .fold((*test).clone(), |alone, other| {
+                when(other, Expr::Literal(Literal::NIL), alone)
+            });
+        answer = when(test, alone, answer);
+    }
+    Some(answer)
+}
+
 impl Compiler {
     /// Run `compile` as an expression of its own: what is asked of the bind
     /// source or the argument around it is not asked of `compile`'s operands.
@@ -153,6 +196,9 @@ impl Compiler {
     /// symbolic name.
     // Cost: O(a), a = arms of the conditional.
     pub(super) fn is_container_choice(&self, expr: &Expr) -> bool {
+        if let Some(conditional) = xor_as_conditional(expr) {
+            return self.is_container_choice(&conditional);
+        }
         let Some(choice) = Choice::of(expr) else {
             return false;
         };
@@ -213,7 +259,8 @@ impl Compiler {
         if !self.is_container_choice(expr) {
             return false;
         }
-        match Choice::of(expr) {
+        let conditional = xor_as_conditional(expr);
+        match Choice::of(conditional.as_ref().unwrap_or(expr)) {
             Some(Choice::Ternary {
                 cond,
                 then_expr,

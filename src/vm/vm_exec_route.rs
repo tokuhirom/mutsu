@@ -459,6 +459,7 @@ impl Interpreter {
             | OpCode::SetLocalDecl { .. }
             | OpCode::SetLocalRaw(..)
             | OpCode::SetVarDynamic { .. }
+            | OpCode::ShareLaterDecl { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
             | OpCode::VarTraitCtl { .. }

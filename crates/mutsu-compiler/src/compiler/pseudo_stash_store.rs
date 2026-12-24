@@ -234,10 +234,15 @@ impl Compiler {
             .local_scopes
             .last()
             .is_some_and(|scope| scope.contains_key(name));
-        if !declared && self.innermost_pad_declares(name) {
+        let ahead = self.key_shared_ahead(name, 0);
+        if !declared && ahead.is_none() && self.innermost_pad_declares(name) {
             return false;
         }
-        let name = if declared { name } else { "Nil" };
+        let name = match &ahead {
+            Some(key) => key,
+            None if declared => name,
+            None => "Nil",
+        };
         self.compile_expr(&Expr::AssignExpr {
             name: name.to_string(),
             expr: Box::new(value.clone()),

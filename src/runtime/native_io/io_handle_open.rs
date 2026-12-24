@@ -31,7 +31,7 @@ impl Interpreter {
         {
             return Ok(());
         }
-        let (.., bin, line_chomp, line_separators, out_buffer_capacity, nl_out, enc, _, _) =
+        let (.., bin, line_chomp, line_separators, out_buffer_capacity, nl_out, enc, _, _, _) =
             self.parse_io_flags_values(args);
         self.with_handle_mut(handle, |state| {
             if explicit.contains("chomp") {
@@ -163,6 +163,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
         ) = self.parse_io_flags_values(&merged_args);
         match self.open_file_handle(
             &path_buf,
@@ -177,6 +178,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
             Some(std::path::Path::new(&path_str)),
         ) {
             Ok(handle) => Ok(handle),
