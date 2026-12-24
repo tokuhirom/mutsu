@@ -412,7 +412,8 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
             {
                 vals.to_vec()
             }
-            ValueView::Slip(vals) => vals.to_vec(),
+            // `my $s = slip(1,2); @a.append($s)`: one element as well.
+            ValueView::Slip(vals) if !args[0].slip_is_itemized() => vals.to_vec(),
             // Same itemization guard as the Array arm above: an itemized
             // Hash (`my $h = {a=>1}; @a.append($h)`) is a single `$`-held
             // element and must NOT flatten into its pairs -- confirmed
@@ -436,7 +437,15 @@ pub(crate) fn flatten_append_args(args: Vec<Value>) -> Vec<Value> {
             _ => args,
         }
     } else {
-        args
+        // Beside another argument a Slip gives its elements, held or not.
+        let mut flat = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg.view() {
+                ValueView::Slip(vals) => flat.extend(vals.iter().cloned()),
+                _ => flat.push(arg),
+            }
+        }
+        flat
     };
     // Appended elements are COPIES, so a first-class element cell reaching
     // here as a plain value (`@a.append($p.value)`, ADR-0036) must be read

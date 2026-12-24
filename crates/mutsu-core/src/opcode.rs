@@ -2689,8 +2689,6 @@ pub enum OpCode {
         /// syntactic shape, not on whether the RHS happens to read the topic.
         rhs_is_bare_topic: bool,
     },
-    /// Scalarize a multi-match regex result: Nil -> 0, Positional -> elems, Match -> 1.
-    ScalarizeRegexMatchResult,
 
     // -- Divisibility --
     /// Infix `%%` (is divisible by). Stack: `[left, right] → [result]` (right on top).
@@ -13298,6 +13296,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
             // Element delete / increment mutate the named container in place
@@ -13427,6 +13426,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx: idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx: idx, .. }
             | OpCode::IndexElemAutoviv { name_idx: idx, .. }
                 if matches!(self.constants.get(*idx as usize).map(Value::view), Some(ValueView::Str(name)) if !name.starts_with(['@', '%', '&'])) =>
@@ -13458,6 +13458,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx, .. }
             | OpCode::IndexAssignExprNested { name_idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx, .. }
+            | OpCode::MultiDimIndexAssign { name_idx, .. }
             | OpCode::MultiDimIndexAssignNested { name_idx, .. }
             | OpCode::IndexElemAutoviv { name_idx, .. } => Some(*name_idx),
             // Element increment/decrement (`@a[$i]++`, `%h{$k}--`) and element

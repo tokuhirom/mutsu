@@ -76,6 +76,7 @@ impl Interpreter {
         let mut transforms = SubstCaseTransforms::default();
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
+                let value = &crate::runtime::methods_match_dispatch::match_adverb_value(value);
                 match key.as_str() {
                     "g" | "global" => global = value.truthy(),
                     "x" => x_count = Some(value.clone()),

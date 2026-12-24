@@ -330,16 +330,26 @@ impl Interpreter {
                     .get(&item.to_string_value())
                     .cloned()
                     .unwrap_or_else(mapper_miss),
-                ValueView::Array(values, ..) => {
+                ValueView::Array(values, kind) => {
                     let idx = crate::runtime::to_int(item);
-                    if idx < 0 {
-                        mapper_miss()
-                    } else {
-                        values
-                            .get(idx as usize)
-                            .cloned()
-                            .unwrap_or_else(mapper_miss)
+                    let found = usize::try_from(idx).ok().and_then(|i| values.get(i));
+                    match found {
+                        Some(value) => value.clone(),
+                        None if kind.is_real_array() => mapper_miss(),
+                        // A List has no default: a miss is `Nil`.
+                        None => Value::NIL,
                     }
+                }
+                // A Seq, a List that views one, a Slip and a Range answer an
+                // index as their subscript does, pulling no more than they need.
+                _ if mapper.is_range()
+                    || matches!(
+                        mapper.view(),
+                        ValueView::Seq(_) | ValueView::Slip(_) | ValueView::LazyList(_)
+                    ) =>
+                {
+                    let idx = Value::int(crate::runtime::to_int(item));
+                    self.call_method_with_values(mapper.clone(), "AT-POS", vec![idx])?
                 }
                 _ => Value::NIL,
             };
