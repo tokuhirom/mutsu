@@ -112,9 +112,9 @@ while the enclosing scopes are still open.
 - A **routine** may be called before its declaration. `resolve` then answers `Later`, and the site is
   settled when the scope that declares the name closes, or becomes `Undeclared` when the unit ends.
   A `BEGIN` cannot wait: for it a routine declared later is undeclared, as in rakudo.
-- A `my $x` after a use of an outer `$x` in the same scope does not change the earlier use. Closures
-  and `EVAL`s that run later see the new one through the scope table, since rakudo's pad has the name
-  from the scope's start.
+- A `my $x` after a use of an outer `$x` in the same scope is refused, as in rakudo and in mutsu
+  today ("already bound to an outer symbol"). An `EVAL` that ran in between is not a use: it sees the
+  new `$x`, undefined, because the scope table lists a name for the whole scope.
 - `use` adds its imports to the open scope at that point. A module's `EXPORT` sub has run by then
   (ADR-17558), so its names are ordinary entries. The analysis surfaces do not load modules; there an
   unknown name has the reason `NotLoaded`.
