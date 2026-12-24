@@ -260,4 +260,35 @@ fn given_source_holds(current: &Value, topic: &Value) -> bool {
         topic.clone()
     };
     current.same_binding(&topic) || crate::value::identity::values_identical(&current, &topic)
+
+    /// Bind the local `idx`, called `name`, to the container of this frame's
+    /// `$_`, whose value is `val`: both hold one cell from here on. The cell
+    /// stays in this frame's own env, because every caller has a topic of its
+    /// own. `false` when the topic is read-only or stands for another variable
+    /// (`given $x`), whose writes go by name.
+    // Cost: O(1) env and slot writes.
+    pub(super) fn bind_to_topic_cell(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        name: &str,
+        val: &Value,
+    ) -> bool {
+        if self.source_readonly_kind("_").is_some() || self.topic_state.topic_source_var.is_some() {
+            return false;
+        }
+        let topic = crate::symbol::wk::topic();
+        let cell = match self.env().get_sym(topic) {
+            Some(held) if held.is_container_ref() => held.clone(),
+            _ => val.clone().into_container_ref(),
+        };
+        self.env_mut().insert_sym(topic, cell.clone());
+        if let Some(slot) = code.locals.iter().position(|n| n == "_") {
+            self.locals[slot] = cell.clone();
+        }
+        self.locals[idx] = cell.clone();
+        self.set_env_with_main_alias(name, cell);
+        self.flush_local_to_env(code, idx);
+        true
+    }
 }

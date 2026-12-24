@@ -3204,6 +3204,17 @@ impl Interpreter {
             // time. The `is_rebind` twin one line up already promotes the pair
             // to a shared `ContainerRef` cell and gets every one of those
             // shapes right, so the declaration form takes the same route.
+            // The topic: `my $h := $_`. A loop, a `given` or a call puts its own
+            // topic under the name `_` and the enclosing one back at its end,
+            // so a write through `$h` cannot go by name (#23695).
+            if is_vardecl
+                && resolved_source == "_"
+                && val_is_simple_scalar
+                && !name.starts_with(['@', '%', '&'])
+                && self.bind_to_topic_cell(code, idx, name, &val)
+            {
+                return Ok(());
+            }
             // `is_percall_pseudo_var` is excluded for the reason spelled out at
             // its definition: `my $ex := $_` must capture the topic's current
             // referent, never promote `_` itself into a shared cell.
