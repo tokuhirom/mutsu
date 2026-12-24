@@ -44,8 +44,11 @@ pub use primary::{
     mark_anon_package_stmt, next_anon_class_name, next_anon_grammar_name, next_anon_role_name,
     prepend_does_header,
 };
+pub(crate) use stmt::class::nested_type_names;
 pub use stmt::class::push_also_is_parent;
-pub use stmt::class::stmt_is_also_is_rw;
+pub use stmt::class::{
+    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also,
+};
 pub use stmt::control::placeholder_loop_params;
 pub use stmt::control::{FOR_UNPACK, FOR_UNPACK_ARRAY, indexed_unpack_name};
 pub use stmt::decl::call_assign_invocant;

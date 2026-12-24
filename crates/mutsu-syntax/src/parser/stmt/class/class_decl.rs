@@ -939,11 +939,10 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     let mut implicit_grammar_parent = false;
     let mut body_parents: Vec<String> = Vec::new();
     let nested_types = nested_type_names(&body);
-    let mut rw_also = false;
+    written.extend(written_also_traits(&body));
     body.retain(|stmt| {
         if stmt_is_also_is_rw(stmt) {
             class_is_rw = true;
-            rw_also = true;
             false
         } else if stmt_is_also_is_hidden(stmt) {
             is_hidden = true;
@@ -1012,7 +1011,6 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
         marks: crate::ast::PackageMarks {
             leading_colons,
             trailing_colons,
-            rw_also,
             ..Default::default()
         },
         implicit_grammar_parent: false,
@@ -1098,12 +1096,17 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
         trait_name.push_str(suffix);
         (rest, parse_bracket_arg_exprs(suffix).unwrap_or_default())
     } else if rest.starts_with(['(', '<']) {
+        let parenthesized = rest.starts_with('(');
         let mut traits = Vec::new();
         let (rest, ()) = parse_custom_is_trait(rest, &trait_name, &mut Vec::new(), &mut traits)?;
-        (
-            rest,
-            traits.into_iter().filter_map(|(_, arg)| arg).collect(),
-        )
+        let args = traits.into_iter().filter_map(|(_, arg)| arg);
+        // The group tells `("x")` from `<x>` (`written_also_traits`).
+        let args = args.map(|arg| match arg {
+            Expr::Grouped(_) => arg,
+            arg if parenthesized => Expr::Grouped(Box::new(arg)),
+            arg => arg,
+        });
+        (rest, args.collect())
     } else if let Some((rest, pairs)) = hash_argument(rest) {
         (rest, vec![pairs])
     } else {
