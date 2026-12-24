@@ -6471,7 +6471,8 @@ impl Compiler {
         // first so it fires before any other statement runs.
         if self.is_mainline
             && (self.emit_regex_code_block_placeholder_die(stmts)
-                || self.emit_stray_block_placeholder_die(stmts))
+                || self.emit_stray_block_placeholder_die(stmts)
+                || self.emit_mainline_attribute_die(stmts))
         {
             self.code.compute_needs_env_sync();
             return self.take_compiled();

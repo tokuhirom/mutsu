@@ -2166,6 +2166,9 @@ impl Interpreter {
         binding: CodeVarBinding,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
+        if crate::vm::vm_value_helpers::const_str(code, name_idx).starts_with('!') {
+            self.refuse_type_object_attribute(code.const_sym(name_idx))?;
+        }
         // A block's `multi` called through the closure's binding while its
         // family is the live by-name one: the `CallFunc` path, with its
         // call-site caches, dispatches exactly that candidate set.

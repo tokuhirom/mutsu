@@ -768,6 +768,9 @@ impl Interpreter {
                     Some(s) => s,
                     None => unreachable!("SetGlobal name must be a string constant"),
                 };
+                if matches!(name_str.as_bytes(), [b'@' | b'%' | b'&', b'!', _, ..]) {
+                    self.refuse_private_attr_of_type_object(name_str)?;
+                }
                 // `&!f = ...`: the private code attribute of `self`, stored in
                 // its own slot so a same-named `$!f` is not overwritten
                 // (#17272).
@@ -5111,6 +5114,7 @@ impl Interpreter {
                         self.try_lean_local_array_push(code, slot, *target_name_idx)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*target_name_idx))?;
                     let pre = self.attr_container_op_prologue(code, *target_name_idx, *target_slot);
                     let push = |vm: &mut Self| {
                         vm.exec_array_push_op(
@@ -5418,6 +5422,7 @@ impl Interpreter {
                     self.try_lean_local_hash_delete(code, slot, *name_idx, *kind)
                 });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     let pre = self.attr_elem_env_snapshot(code, *name_idx);
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.with_slip_root_as_list(code, *name_idx, *slot, |vm| {
@@ -5451,6 +5456,7 @@ impl Interpreter {
                 if !*is_positional {
                     self.vivify_typed_scalar(code, *name_idx, None, false, None)?;
                 }
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 self.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
@@ -5469,6 +5475,7 @@ impl Interpreter {
                     *prefix_flags_idx,
                 );
                 self.vivify_typed_scalar(code, *name_idx, None, positional, None)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 self.exec_multi_dim_index_assign_nested_op(
                     code,
@@ -5878,6 +5885,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, true, false)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -5899,6 +5907,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, false, false)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -6030,6 +6039,7 @@ impl Interpreter {
                 target_slot,
             } => {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6060,6 +6070,7 @@ impl Interpreter {
                     *positional_flags_idx,
                 );
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
+                self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
@@ -6153,6 +6164,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, true, true)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,
@@ -6174,6 +6186,7 @@ impl Interpreter {
                         self.try_lean_local_hash_incdec(code, slot, *name_idx, false, true)
                     });
                 if !lean {
+                    self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                     self.with_package_lexical_seeded(code, *name_idx, |vm| {
                         vm.exec_inc_dec_index_dispatch(
                             code,

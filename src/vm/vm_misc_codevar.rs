@@ -165,6 +165,9 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        if name.starts_with('!') {
+            self.refuse_type_object_attribute(code.const_sym(name_idx))?;
+        }
         if let Some(val) = self.frame_amp_callable_at(code, name, slot) {
             self.stack.push(val);
             return Ok(());

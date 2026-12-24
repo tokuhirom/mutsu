@@ -613,7 +613,18 @@ impl crate::runtime::type_state::TypeState {
         match class_name {
             "Mu" => Vec::new(),
             "Any" => vec!["Mu".to_string()],
-            _ => vec!["Any".to_string()],
+            // A built-in type's parent is the next class of its MRO
+            // (`Int` is `Cool`, `Array` is `List`).
+            _ => {
+                let mro = crate::builtin_types::catalog::builtin_type_info(class_name)
+                    .map_or(&[][..], |info| info.mro);
+                let parent = mro
+                    .iter()
+                    .skip_while(|name| **name != class_name)
+                    .nth(1)
+                    .copied();
+                vec![parent.unwrap_or("Any").to_string()]
+            }
         }
     }
 

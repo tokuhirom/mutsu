@@ -30,6 +30,9 @@ impl Interpreter {
                 name
             )));
         }
+        if name.as_bytes().get(1) == Some(&b'!') {
+            self.refuse_type_object_attribute(code.const_sym(name_idx))?;
+        }
         // Phase 3 Stage 2b: array attributes (`@!a`/`@.a`) read straight
         // from `self`'s shared cell so a mutation in a nested method frame
         // is visible here.
@@ -243,6 +246,9 @@ impl Interpreter {
                 "X::Syntax::NoSelf: Variable {} used where no 'self' is available",
                 name
             )));
+        }
+        if name.as_bytes().get(1) == Some(&b'!') {
+            self.refuse_type_object_attribute(code.const_sym(name_idx))?;
         }
         // %?RESOURCES — build from the current package's distribution context
         if name == "%?RESOURCES" {

@@ -2084,7 +2084,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // by `:D...` is normally a colonpair adverb (`foo:Debug`). So they are
         // gated on the native-type name set *and* on the smiley not being the
         // prefix of a longer adverb name.
-        if (r.starts_with(":D") || r.starts_with(":U") || r.starts_with(":_"))
+        if super::term_literals::invalid_smiley(&full_name, r).is_none()
+            && (r.starts_with(":D") || r.starts_with(":U") || r.starts_with(":_"))
             && !r[2..].starts_with('<')
             && super::term_literals::can_name_type_smiley(&full_name)
             && (full_name
@@ -2096,6 +2097,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let smiley = &r[..2];
             full_name.push_str(smiley);
             r = &r[2..];
+        } else if let Some(smiley) = super::term_literals::invalid_smiley(&full_name, r) {
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&Some(format!(
+                "{full_name}:{smiley}"
+            )))?;
         }
         (r, full_name)
     };

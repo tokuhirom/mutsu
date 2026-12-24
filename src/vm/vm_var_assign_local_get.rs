@@ -748,6 +748,9 @@ impl Interpreter {
             self.stack.push(part);
             return Ok(());
         }
+        if matches!(name.as_bytes(), [b'@' | b'%', b'!', _, ..]) {
+            self.refuse_private_attr_of_type_object(name)?;
+        }
         // Method frames seed attribute locals from their declarations. On a
         // type-object invocant those defaults are metadata, not instance
         // storage: reading `$!attr` must fail before the seeded local can make

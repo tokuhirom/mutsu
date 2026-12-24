@@ -75,6 +75,8 @@ impl Interpreter {
         // Parse arguments.
         let mut method_name: Option<String> = None;
         let mut want_roles = false;
+        let mut want_methods = true;
+        let mut want_submethods = true;
         let mut order = WalkOrder::Canonical; // default ordering
         let mut omit_cb: Option<Value> = None;
         let mut include_cb: Option<Value> = None;
@@ -95,6 +97,8 @@ impl Interpreter {
                     "roles" => want_roles = v.truthy(),
                     "omit" => omit_cb = Some(v.clone()),
                     "include" => include_cb = Some(v.clone()),
+                    "methods" => want_methods = v.truthy(),
+                    "submethods" => want_submethods = v.truthy(),
                     _ => {
                         // `:canonical`/`:super`/`:breadth`/`:ascendant`/`:descendant`
                         // /`:preorder`/`:postorder` select the ordering.
@@ -160,7 +164,7 @@ impl Interpreter {
         for (kind, owner) in &walk_targets {
             if self
                 .types.lookup_own_walk_method(kind, owner, &receiver_class_name, &method_name)
-                .is_some()
+                .is_some_and(|m| if m.is_submethod { want_submethods } else { want_methods })
             {
                 // `:include(&cb)` / `:omit(&cb)` filter by calling the callback
                 // with the OWNER type object: keep the candidate only when
