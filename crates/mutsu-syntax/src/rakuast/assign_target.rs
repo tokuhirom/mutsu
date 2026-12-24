@@ -299,6 +299,12 @@ pub fn temporized_lvalue_of(stmt: &Stmt) -> Option<Expr> {
                 },
             })
         }
+        Stmt::Let {
+            value: Some(element),
+            nested_lvalue: true,
+            undefine_first: false,
+            ..
+        } if matches!(element.as_ref(), Expr::Index { .. }) => Some(element.as_ref().clone()),
         _ => None,
     }
 }

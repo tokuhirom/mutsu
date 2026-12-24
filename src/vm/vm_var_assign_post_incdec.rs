@@ -306,9 +306,6 @@ impl Interpreter {
         return_new: bool,
         is_positional: bool,
     ) -> Result<(), RuntimeError> {
-        if is_positional {
-            self.refuse_word_subscript_on_top(code, name_idx, slot)?;
-        }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // The variable's name as a `Symbol`, taken once from the chunk's
         // constant-symbol table rather than re-interned by each of the probes
@@ -341,6 +338,9 @@ impl Interpreter {
         let _target_is_sethash_incdec = declared_type_incdec
             .as_deref()
             .is_some_and(|t| t == "SetHash");
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let idx_val = self.stack.pop().unwrap_or(Value::NIL);
         // Read the base container for the `$c[i]++` / `$h<k>++` mutation. Prefer
         // this frame's live local slot under the (B) per-store env-write gate:

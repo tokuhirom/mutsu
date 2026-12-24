@@ -6549,7 +6549,7 @@ impl Compiler {
                                 // mainline is still visible to the wrapped
                                 // declaration's own X::Dynamic::Postdeclaration
                                 // check.
-                                self.compile_synthetic_block_inline(body);
+                                self.compile_sequence_value(stmt);
                             }
                             self.emit_unit_tail_result();
                             continue;

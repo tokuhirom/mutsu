@@ -3,12 +3,13 @@ use super::*;
 
 /// A positional subscript that is a `Bool`, a non-integer real or a
 /// numeric enum value names the element its `Int` does (`@a[True]` is
-/// `@a[1]`, `@a[1.7]` is `@a[1]`, `@a[B]` of `enum <A B>` is `@a[1]`).
+/// `@a[1]`, `@a[1.7]` is `@a[1]`, `@a[B]` of `enum <A B>` is `@a[1]`), and so
+/// does a string that is a number (`@a["1.7"]`).
 /// The chained element stores carry their keys as strings, where `"False"`,
 /// `"1.7"` or `"B"` would name no element; every other index passes
 /// unchanged.
 // Cost: O(1).
-pub(super) fn positional_index_as_int(index: Value) -> Value {
+pub(crate) fn positional_index_as_int(index: Value) -> Value {
     match index.view() {
         ValueView::Bool(b) => Value::int(i64::from(b)),
         // `Inf` and `NaN` name no element and have no `Int`: they pass
@@ -22,45 +23,76 @@ pub(super) fn positional_index_as_int(index: Value) -> Value {
             Some(i) => Value::int(i),
             None => index,
         },
+        ValueView::Str(s) => match crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) {
+            Some(n) => Value::int(crate::vm::vm_var_index_ops::numeric_index_to_int(&n)),
+            None => index,
+        },
         _ => index,
     }
 }
 
-impl Interpreter {
-    /// The positional subscript on top of the stack addresses an element of
-    /// the variable `name_idx`: a string that is no number is refused before
-    /// anything is stored (`$x["a"] = 1`, #23397). Only for a variable that
-    /// holds an Array or List, or nothing yet; a user type's `AT-POS` takes the
-    /// string as it is.
-    // Cost: O(1) for any other subscript; else O(l), l = its length.
-    pub(super) fn refuse_word_subscript_on_top(
-        &self,
-        code: &CompiledCode,
-        name_idx: u32,
-        slot: Option<u32>,
-    ) -> Result<(), RuntimeError> {
-        let Some(ValueView::Str(word)) = self.stack.last().map(Value::view) else {
-            return Ok(());
-        };
-        if crate::runtime::str_numeric::parse_raku_str_to_numeric(&word).is_some() {
-            return Ok(());
+fn is_str(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Str(_))
+}
+
+/// The subscript a write through `[ ]` addresses: a string, alone or in a
+/// slice, as the `Int` it numifies to. A string that is no number raises
+/// `X::Str::Numeric`, as it names no element and is never a key
+/// (`%h["a"] = 1`, #23434). Every other subscript passes unchanged.
+// Cost: O(n), n = elements of a list subscript, or length of a string one.
+pub(super) fn positional_store_index(index: Value) -> Result<Value, RuntimeError> {
+    let to_int = |v: &Value| -> Result<Value, RuntimeError> {
+        if !is_str(v) {
+            return Ok(v.clone());
         }
-        let takes_int = |held: &Value| {
-            held.with_deref(|held| match held.view() {
-                ValueView::Array(..) | ValueView::Nil => true,
-                ValueView::Package(name) => name == crate::sym!("Any"),
-                _ => false,
-            })
+        crate::runtime::utils::check_str_numeric(v)?;
+        Ok(positional_index_as_int(v.clone()))
+    };
+    if is_str(&index) {
+        return to_int(&index);
+    }
+    match index.view() {
+        // An itemized list is one subscript, its element count.
+        ValueView::Array(items, kind) if !kind.is_itemized() && items.iter().any(is_str) => {
+            let ints: Result<Vec<_>, _> = items.iter().map(to_int).collect();
+            Ok(Value::array(ints?))
+        }
+        _ => Ok(index),
+    }
+}
+
+impl Interpreter {
+    /// [`positional_store_index`] of `index`, unless a user
+    /// `postcircumfix:<[ ]>` could take the subscript: it is handed the
+    /// string as written.
+    // Cost: O(n), n = elements of a list subscript, or length of a string one.
+    pub(super) fn positional_index_to_store(
+        &mut self,
+        index: Value,
+    ) -> Result<Value, RuntimeError> {
+        let names_by_string = match index.view() {
+            ValueView::Str(_) => true,
+            ValueView::Array(items, _) => items.iter().any(is_str),
+            _ => false,
         };
-        let refused = match slot.and_then(|slot| self.locals.get(slot as usize)) {
-            Some(held) => takes_int(held),
-            None => self
-                .env()
-                .get_sym(code.const_sym(name_idx))
-                .is_none_or(takes_int),
-        };
-        if refused {
-            return Err(crate::builtins::methods_0arg::str_numeric_error(&word));
+        if !names_by_string
+            || self.user_subscript_candidate_possible(
+                crate::lexical_builtin_op::postcircumfix_of_subscript(true),
+                true,
+            )
+        {
+            return Ok(index);
+        }
+        positional_store_index(index)
+    }
+
+    /// Replaces the `[ ]` subscript on top of the stack with its
+    /// [`Self::positional_index_to_store`].
+    // Cost: as `positional_index_to_store`.
+    pub(super) fn positional_store_index_on_top(&mut self) -> Result<(), RuntimeError> {
+        if let Some(index) = self.stack.pop() {
+            let index = self.positional_index_to_store(index)?;
+            self.stack.push(index);
         }
         Ok(())
     }

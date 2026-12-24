@@ -92,7 +92,42 @@ pub(in crate::parser::stmt) fn my_decl(input: &str) -> PResult<'_, Stmt> {
             "statement (infix operator on declarator requires expression context)",
         ));
     }
+    // `my $x, my @y` is one list of declarations; with any other item after it
+    // (`my $x, 5`, `my ($a, $b), 5`), or none (`my $x,`), the declaration is a
+    // term of an ordinary list.
+    if is_bare_declaration(&stmt) && list_comma_follows(rest) {
+        let (rest, stmt) = super::parse_comma_chained_decls(rest, stmt, true)?;
+        if list_comma_follows(rest) {
+            return Err(PError::expected(
+                "statement (a list that starts with a declaration requires expression context)",
+            ));
+        }
+        return super::parse_statement_modifier(rest, stmt);
+    }
     Ok((rest, stmt))
+}
+
+/// Whether `stmt` declares variables and gives them no value: `my $x`,
+/// `my ($x, @y)`.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn is_bare_declaration(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::VarDecl {
+            has_initializer, ..
+        } => !has_initializer,
+        Stmt::GroupDecl(_) => true,
+        Stmt::Ast(node) => matches!(
+            node.as_ref(),
+            crate::ast::parsed::ParsedStmt::SignatureDecl(decl) if decl.init.is_none()
+        ),
+        _ => false,
+    }
+}
+
+/// Whether a `,` follows, and not a `,,`.
+// Cost: O(w), w = whitespace before it.
+fn list_comma_follows(rest: &str) -> bool {
+    ws(rest).is_ok_and(|(r, _)| r.starts_with(',') && !r.starts_with(",,"))
 }
 
 /// Whether `after` (the text right after a declaration with no initializer)
