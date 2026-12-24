@@ -1239,6 +1239,12 @@ impl Interpreter {
                         // role's `callsame` is the native `IO::Handle` method on
                         // the same handle, without the mixin.
                         self.call_method_with_values(plain, &name, args)?
+                    } else if let Some(plain) =
+                        self.handle_subclass_base_view(&invocant, &receiver_class)
+                    {
+                        // `Any` has a `print` and a `Str` too, but the built-in
+                        // handle class comes first.
+                        self.call_method_with_values(plain, &name, args)?
                     } else if matches!(invocant.view(), ValueView::Instance { .. }) {
                         // An instance whose class has no storage bridge
                         // (`Storage` handled it above): the default rendering.
