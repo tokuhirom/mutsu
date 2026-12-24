@@ -109,6 +109,7 @@ impl Interpreter {
         code: &CompiledCode,
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     ) {
         let key = crate::vm::vm_value_helpers::const_str(code, key_idx);
@@ -135,6 +136,10 @@ impl Interpreter {
         } else {
             shared
         };
+        if let Some(idx) = name_idx {
+            let name = crate::vm::vm_value_helpers::const_str(code, idx).to_string();
+            self.env_mut().insert(name, shared.clone());
+        }
         let key = key.to_string();
         self.env_mut().insert(key, shared);
     }

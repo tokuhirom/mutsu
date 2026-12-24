@@ -1186,6 +1186,7 @@ mod lazy_body_env_sync;
 mod lazy_body_reads;
 mod loop_last_state;
 mod phaser_import_scope;
+mod used_ahead;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
 mod caller_stash_store;

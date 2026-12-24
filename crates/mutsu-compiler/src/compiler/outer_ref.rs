@@ -255,7 +255,7 @@ impl Compiler {
     /// from its env entry, see it too. The cell is also published under the
     /// binding's `OUTER::` key, which is how that write finds it.
     pub(super) fn share_outer_written_decl(&mut self, stmt: &Stmt) {
-        if self.outer_write_names.is_empty() {
+        if self.outer_write_names.is_empty() && self.keys_shared_ahead.is_empty() {
             return;
         }
         let Stmt::VarDecl {
@@ -268,9 +268,10 @@ impl Compiler {
             return;
         };
         let names = &self.outer_write_names;
-        let Some(&rebinds) = names.get(name).or_else(|| names.get(ANY_NAME)) else {
+        let rebinds = names.get(name).or_else(|| names.get(ANY_NAME)).copied();
+        if rebinds.is_none() && self.keys_shared_ahead.is_empty() {
             return;
-        };
+        }
         let Some(&slot) = self.local_map.get(name) else {
             return;
         };
@@ -280,6 +281,10 @@ impl Compiler {
             .keys_shared_ahead
             .remove(&key)
             .then_some(*has_initializer);
+        if rebinds.is_none() && ahead.is_none() {
+            return;
+        }
+        let rebinds = rebinds.unwrap_or(false);
         let key_idx = self.code.add_constant(Value::str(key));
         self.code.note_rebound_slot(rebinds.then_some(slot));
         self.code.emit(OpCode::BoxOuterRef {
@@ -292,11 +297,12 @@ impl Compiler {
     }
 
     /// At the entry of the scope with the statements `stmts`: share each
-    /// variable it declares that the unit reaches through `OUTER::`, before the
-    /// declaration runs.
-    // Cost: O(s), s = statements; O(1) when the unit has no `OUTER::`.
+    /// variable it declares that the unit reaches through `OUTER::`, or that a
+    /// sub of the scope can use (`used_ahead`), before the declaration runs.
+    // Cost: O(s), s = statements, plus what `used_ahead` costs.
     pub(super) fn share_later_decls(&mut self, stmts: &[Stmt]) {
-        if self.outer_write_names.is_empty() {
+        let used_ahead = super::used_ahead::used_ahead(stmts);
+        if self.outer_write_names.is_empty() && used_ahead.is_empty() {
             return;
         }
         // A `for` body's frame is parked while its routines are hoisted.
@@ -319,7 +325,9 @@ impl Compiler {
             let names = &self.outer_write_names;
             if name.starts_with(['&', '\\', '*'])
                 || (name.starts_with(['@', '%']) && type_constraint.is_some())
-                || !(names.contains_key(name) || names.contains_key(ANY_NAME))
+                || !(names.contains_key(name)
+                    || names.contains_key(ANY_NAME)
+                    || used_ahead.contains(name))
                 || self
                     .pending_scope_frame
                     .as_ref()
@@ -332,7 +340,11 @@ impl Compiler {
                 .iter()
                 .any(|name| names.get(*name).copied().unwrap_or(false));
             let key = Self::outer_cell_key(name, scope);
+            // The subs of the scope find it by its plain name, unless that
+            // names a variable of an enclosing scope up to the declaration.
+            let named = used_ahead.contains(name) && !self.declared_further_out(name, scope);
             if self.keys_shared_ahead.insert(key.clone()) {
+                let name_idx = named.then(|| self.code.add_constant(Value::str(name.clone())));
                 let key_idx = self.code.add_constant(Value::str(key));
                 // A type of the program is not known by its name alone here.
                 let type_name = type_constraint
@@ -345,10 +357,22 @@ impl Compiler {
                 self.code.emit(OpCode::ShareLaterDecl {
                     key_idx,
                     type_idx,
+                    name_idx,
                     rebinds,
                 });
             }
         }
+    }
+
+    /// Whether a scope outside the one at index `scope` of the full scope chain
+    /// declares `name`.
+    // Cost: O(s), s = scopes in the chain.
+    fn declared_further_out(&self, name: &str, scope: usize) -> bool {
+        self.enclosing_scopes
+            .iter()
+            .chain(self.local_scopes.iter())
+            .take(scope)
+            .any(|frame| frame.declares(name))
     }
 
     /// Emit a read of `name`, which the scope `depth` out of this frame
