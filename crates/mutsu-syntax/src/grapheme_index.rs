@@ -21,7 +21,7 @@ thread_local! {
 // Cost: O(n), n = text length, for the ASCII scan or the content compare
 // against the remembered text (a memcmp); O(n) segmentation the first time a
 // long non-ASCII text is asked.
-fn graphemes_are_chars(text: &str) -> Option<bool> {
+pub fn graphemes_are_chars(text: &str) -> Option<bool> {
     use crate::grapheme_break::UnicodeSegmentation;
     if text.is_ascii() && !text.contains("\r\n") {
         return Some(true);
