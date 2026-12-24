@@ -236,6 +236,21 @@ impl Interpreter {
         Err(missing())
     }
 
+    /// Whether the frame `depth` callers up has a variable `name` in sight. A
+    /// frame that left no caller entry (an inlined call) is taken to have it.
+    // Cost: O(t + l), t = the frame's tiers, l = its locals.
+    pub(super) fn caller_frame_sees(&self, depth: usize, name: &str) -> bool {
+        self.env.contains_key(name)
+            || self
+                .callframe_stack
+                .len()
+                .checked_sub(depth)
+                .is_none_or(|index| {
+                    self.callframe_stack[index].env.contains_key(name)
+                        || self.frame_declares(index, name)
+                })
+    }
+
     /// Whether the frame the caller entry at `index` stands for has `name` as a
     /// variable of its own.
     // Cost: O(t + l), t = the frame's tiers, l = its locals.

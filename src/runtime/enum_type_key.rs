@@ -8,6 +8,62 @@
 
 use super::*;
 
+/// The key of the `my enum` type object `value`, when it has one of its own
+/// site ([`crate::runtime::type_state::TypeState::enum_storage_key`]).
+// Cost: O(n), n = length of the type's name.
+fn site_enum_key(value: &Value) -> Option<String> {
+    match value.view() {
+        ValueView::Package(sym) => {
+            let key = sym.as_str();
+            (key.contains('\u{0}') && crate::value::enum_display_name(key).is_some())
+                .then(|| key.to_string())
+        }
+        _ => None,
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The registry key of the enum declared at site `decl_id` whose
+    /// package-qualified name is `base`: the name itself, or, for a `my enum`
+    /// whose name another declaration's type holds already, a key of its own
+    /// site (`E\u{0}<decl_id>`, like a `my class`), so that it neither
+    /// replaces that type nor counts as it (#23541).
+    // Cost: O(1) hash probes.
+    pub(crate) fn enum_storage_key(&self, base: String, is_my: bool, decl_id: u64) -> String {
+        if !is_my || decl_id == 0 || base.is_empty() {
+            return base;
+        }
+        let registry = self.registry();
+        let taken = match registry.enum_sites.get(base.as_str()) {
+            Some(site) => *site != decl_id,
+            None => registry.enum_types.contains_key(base.as_str()),
+        };
+        if taken {
+            format!("{base}\u{0}{decl_id}")
+        } else {
+            base
+        }
+    }
+
+    /// Record that the `my enum` registered under `key` is declared at
+    /// `decl_id`, or that `key` is a package's enum again.
+    // Cost: O(1) amortized; writes nothing when it is recorded already.
+    pub(crate) fn note_enum_site(&mut self, key: &str, is_my: bool, decl_id: u64) {
+        let site = (is_my && decl_id != 0).then_some(decl_id);
+        if self.registry().enum_sites.get(key).copied() == site {
+            return;
+        }
+        match site {
+            Some(site) => {
+                self.registry_mut().enum_sites.insert(key.to_string(), site);
+            }
+            None => {
+                self.registry_mut().enum_sites.remove(key);
+            }
+        }
+    }
+}
+
 impl Interpreter {
     /// The `enum_types` key the enum spelled `name` resolves to here: the name
     /// itself when an enum is registered under it, else the type its lexical
@@ -15,6 +71,20 @@ impl Interpreter {
     /// holds. `None` when `name` names no enum.
     // Cost: O(d) hash probes, d = depth of the current package chain.
     pub(crate) fn resolve_enum_type_key(&self, name: &str) -> Option<String> {
+        // A `my enum` beside another type of its name goes by its site-specific
+        // key, which only the scope's binding of the name tells.
+        let shadowed_by = Symbol::lookup(name).and_then(|head| {
+            self.env.get_sym(head).and_then(site_enum_key).or_else(|| {
+                if !crate::symbol::may_have_lexical_storage(head) {
+                    return None;
+                }
+                let key = crate::term_names::lexical_type_key_sym(head);
+                self.env.get_sym(key).and_then(site_enum_key)
+            })
+        });
+        if shadowed_by.is_some() {
+            return shadowed_by;
+        }
         if self.types.registry().enum_types.contains_key(name) {
             return Some(name.to_string());
         }

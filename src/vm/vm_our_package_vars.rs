@@ -141,9 +141,15 @@ impl Interpreter {
             // The same exclusions and memoized key used by the VM's read
             // and write paths; no caller-frame names enter this lookup.
             if let Some(key) = crate::vm::vm_env_helpers::package_qualified_candidate(name, package)
-                && self.has_our_var(key.as_str())
             {
-                return Some(key);
+                // The package's code keeps a variable that was deleted from
+                // its stash, whatever the stash holds since.
+                if let Some(kept) = self.lexicals.our_table().deleted_variable_key(key) {
+                    return Some(kept);
+                }
+                if self.has_our_var(key.as_str()) {
+                    return Some(key);
+                }
             }
         }
         None

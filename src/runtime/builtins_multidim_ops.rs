@@ -225,6 +225,12 @@ impl Interpreter {
         target: &Value,
         indices: &[Value],
     ) -> Result<Vec<Value>, RuntimeError> {
+        // `%h{||@path}`: one written dimension holds the list of dimensions.
+        let path = match indices {
+            [only] => only.as_list_items().map(|items| items.to_vec()),
+            _ => None,
+        };
+        let indices = path.as_deref().unwrap_or(indices);
         // A Range (or Seq) in a subscript dimension is a multi-key slice
         // (`%h{1;1..3}`), so expand it to its element list up front — then the
         // existing multi-index path (`has_multi_indices` / collect-leaves) walks

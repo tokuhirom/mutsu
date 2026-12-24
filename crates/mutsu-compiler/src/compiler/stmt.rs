@@ -5378,6 +5378,11 @@ impl Compiler {
                 if *is_my && !name.as_str().is_empty() {
                     self.code.my_declared_sym.insert(*name);
                     self.code.my_declared_enum_sym.insert(*name);
+                    // A unit-level routine called from the block keeps
+                    // resolving the spelling to the unit's type (#23541).
+                    // A closure reads the block's type (#17711).
+                    self.note_block_lexical_type(*name);
+                    self.record_block_lexical_type_decl(*name);
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5842,10 +5847,7 @@ impl Compiler {
                 if let Some(&slot) = self.local_map.get(name) {
                     self.code.emit(OpCode::GetLocal(slot));
                 } else {
-                    let idx = self
-                        .code
-                        .add_constant(Value::str(self.qualify_variable_name(name)));
-                    self.code.emit(OpCode::GetGlobal(idx));
+                    self.emit_assigned_by_name(name);
                 }
             }
             _ => {

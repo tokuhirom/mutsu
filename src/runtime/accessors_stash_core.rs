@@ -17,8 +17,8 @@ impl Interpreter {
     /// for `CORE` / `SETTING`, or `None` when that build would hold none.
     ///
     /// The build lists `&name` for every built-in routine the program does
-    /// not itself declare; no other key is ever in it (`CORE::<v6c>` and the
-    /// other core symbols are answered by the stash's lazy `AT-KEY`).
+    /// not itself declare; a core type or term is answered here too, and the
+    /// others (`CORE::<v6c>`) by the stash's lazy `AT-KEY`.
     // Cost: O(1) for a non-`&` key; O(log n), n = rakudo's core sub names, for
     // a name that is not a built-in;
     // otherwise one `user_declares_routine` probe plus one `&name` resolution.
@@ -28,7 +28,10 @@ impl Interpreter {
             let topic = self.env.get("CORE::_").map(Value::deref_container);
             return Some(topic.unwrap_or_else(|| Value::package(crate::sym!("Any"))));
         }
-        let bare = key.strip_prefix('&')?;
+        let Some(bare) = key.strip_prefix('&') else {
+            // `CORE::<IO>`, `CORE::<True>`: what the bareword `CORE::True` is.
+            return self.core_setting_symbol(key);
+        };
         if self
             .lexicals
             .our_table()

@@ -19,6 +19,11 @@ impl Interpreter {
         idx: &Value,
         kind: SubscriptKind,
     ) -> Result<Option<Value>, RuntimeError> {
+        if kind != SubscriptKind::Positional
+            && let Some(answer) = self.delete_from_stash(target, idx)
+        {
+            return answer.map(Some);
+        }
         let object = target.deref_container();
         let object = object.descalarize();
         if !matches!(

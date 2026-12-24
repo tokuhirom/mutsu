@@ -24,10 +24,42 @@ impl Interpreter {
             "IterationEnd" => return Some(Value::iteration_end()),
             _ => {}
         }
-        (Self::is_builtin_type(rest)
+        if let Some(term) = Self::core_numeric_term(rest).or_else(|| Self::builtin_enum_variant_value(rest)) {
+            return Some(term);
+        }
+        (rest == "IO"
+            || Self::is_builtin_type(rest)
             || crate::known_types::is_known_type_constraint(rest)
             || crate::rakuast::is_registered_type_object(rest))
         .then(|| Value::package(Symbol::intern(rest)))
+    }
+
+    /// The names `CORE::` lists besides its routines: the unqualified core
+    /// types, the core enums' variants, the truth values and the constants.
+    // Cost: O(n), n = those names (about 500).
+    pub(super) fn core_term_and_type_names() -> impl Iterator<Item = &'static str> {
+        let variants = crate::builtin_enum_consts::ENUMS
+            .iter()
+            .flat_map(|e| e.variants.iter().map(|variant| variant.0));
+        ["IO", "True", "False", "Inf", "NaN", "e", "pi", "tau", "\u{1D452}", "\u{03C0}", "\u{03C4}"]
+            .into_iter()
+            .chain(variants)
+            .chain(crate::builtin_types::catalog::all_builtin_type_names().filter(|name| !name.contains([':', '['])))
+    }
+
+    /// The setting's truth values and numeric constants, by name.
+    // Cost: O(1).
+    fn core_numeric_term(name: &str) -> Option<Value> {
+        Some(match name {
+            "e" | "\u{1D452}" => Value::num(std::f64::consts::E),
+            "pi" | "\u{03C0}" => Value::num(std::f64::consts::PI),
+            "tau" | "\u{03C4}" => Value::num(std::f64::consts::TAU),
+            "True" => Value::truth(true),
+            "False" => Value::truth(false),
+            "Inf" => Value::num(f64::INFINITY),
+            "NaN" => Value::num(f64::NAN),
+            _ => return None,
+        })
     }
 
     pub(crate) fn resolve_indirect_type_name(&self, name: &str) -> Value {
@@ -203,17 +235,9 @@ impl Interpreter {
         {
             return value.clone();
         }
-        // Look up well-known numerical constants
-        match name {
-            "e" | "\u{1D452}" => return Value::num(std::f64::consts::E),
-            "pi" => return Value::num(std::f64::consts::PI),
-            "tau" | "\u{03C4}" => return Value::num(std::f64::consts::TAU),
-            // Core terms that are not constants in the env: `::('True')`.
-            "True" => return Value::truth(true),
-            "False" => return Value::truth(false),
-            "Inf" => return Value::num(f64::INFINITY),
-            "NaN" => return Value::num(f64::NAN),
-            _ => {}
+        // Core terms that are not constants in the env: `::('True')`.
+        if let Some(term) = Self::core_numeric_term(name) {
+            return term;
         }
         if !self.types.method_class_stack.is_empty() && self.module.world.loaded_modules.read().contains(name) {
             return Value::package(Symbol::intern(name));

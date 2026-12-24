@@ -845,6 +845,19 @@ impl Interpreter {
                 } else {
                     Ok(ret_val)
                 };
+                // The spec names the type the routine's own unit sees, not one
+                // of that spelling the calling block declares (#23541).
+                if self.unit_hides_type_of(&cf.code, cf.return_type.as_deref()) {
+                    let caller_env = self.take_env();
+                    self.set_env(crate::env::Env::scoped_child(caller_env.clone()));
+                    self.link_frame_to_code_unit(&cf.code);
+                    let checked = loan_env!(
+                        self,
+                        finalize_return_with_spec(base_result, cf.return_type.as_deref())
+                    );
+                    self.set_env(caller_env);
+                    return checked;
+                }
                 loan_env!(
                     self,
                     finalize_return_with_spec_memo(

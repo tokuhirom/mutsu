@@ -744,7 +744,7 @@ impl Interpreter {
         let mut result = Vec::new();
         let path: Vec<String> = Vec::new();
         hyperslice_recurse(&hash, &path, adverb, &mut result);
-        self.stack.push(Value::array(result));
+        self.stack.push(Value::seq(result));
         Ok(())
     }
 
@@ -1300,7 +1300,7 @@ pub(crate) fn hyperslice_recurse(
                 } else {
                     let key_array: Vec<Value> =
                         cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                    result.push(Value::array(key_array));
+                    result.push(Value::real_array(key_array));
                 }
             }
             HyperSliceAdverb::DeepKv => {
@@ -1309,7 +1309,7 @@ pub(crate) fn hyperslice_recurse(
                 } else {
                     let key_array: Vec<Value> =
                         cur_path.iter().map(|s| Value::str(s.clone())).collect();
-                    result.push(Value::array(key_array));
+                    result.push(Value::real_array(key_array));
                     result.push(value.clone());
                 }
             }

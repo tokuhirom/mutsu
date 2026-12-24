@@ -556,8 +556,45 @@ impl Interpreter {
         (code, fns)
     }
 
-
+    /// [`Self::eval_block_value_in_revision`], with an EVAL'd unit's own
+    /// `use v6.x` as the revision in force while it runs when it is newer than
+    /// the caller's: a `Str.AST` in it parses its string under that revision.
+    // Cost: O(s) besides the run, s = statements of an EVAL'd unit.
     fn eval_block_value_inner(
+        &mut self,
+        body: &[Stmt],
+        kind: CarrierBody,
+        record_free_var_writes: bool,
+        cache_id: Option<CarrierCacheKey>,
+        free_var_writes_out: Option<&mut Vec<String>>,
+        precompiled: Option<&crate::opcode::CompiledDeclExpr>,
+    ) -> Result<Value, RuntimeError> {
+        let own_version = kind
+            .is_eval_unit()
+            .then(|| body.iter().find_map(crate::parser::language_version_of_use))
+            .flatten();
+        let caller_version = own_version.and_then(|version| {
+            let caller = crate::parser::current_language_version();
+            (version > caller).then(|| {
+                crate::parser::set_current_language_version(&version);
+                caller
+            })
+        });
+        let result = self.eval_block_value_in_revision(
+            body,
+            kind,
+            record_free_var_writes,
+            cache_id,
+            free_var_writes_out,
+            precompiled,
+        );
+        if let Some(caller) = caller_version {
+            crate::parser::set_current_language_version(&caller);
+        }
+        result
+    }
+
+    fn eval_block_value_in_revision(
         &mut self,
         body: &[Stmt],
         kind: CarrierBody,
