@@ -95,6 +95,21 @@ impl Compiler {
         }
     }
 
+    /// `fail` in a routine, a closure or a `try` block of a fatal scope is
+    /// `die`: rakudo renames the call while it fatalizes the others (#23524).
+    // Cost: O(1).
+    pub(super) fn fatal_call_name(&self, name: Symbol) -> Symbol {
+        if self.fatalize_calls
+            && name == crate::sym!("fail")
+            && !self.user_listop_shadows.contains("fail")
+            && !self.amp_binding_in_active_scope("fail")
+        {
+            crate::sym!("die")
+        } else {
+            name
+        }
+    }
+
     /// Whether a subscript's target is the staging list of a destructuring
     /// (`my ($a, $b) = @s`), which rakudo assigns without a subscript call.
     // Cost: O(1).

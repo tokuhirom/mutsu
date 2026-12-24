@@ -7,6 +7,7 @@
 //! compiler maps between a constant's spelling and its storage key.
 
 use super::Compiler;
+use crate::ast::Stmt;
 use crate::opcode::OpCode;
 use crate::value::Value;
 
@@ -26,6 +27,42 @@ impl Compiler {
             storage.to_string()
         } else {
             qualified
+        }
+    }
+
+    /// Give the package its constants declared inside a body (`if 0 { constant
+    /// Z = 5 }`, `sub f { constant Z = 5 }`) at the head of the unit: a
+    /// constant is set when the program is compiled, whether or not its body
+    /// ever runs. Only an initializer the compiler can evaluate is handled
+    /// here; any other one still runs where it is written.
+    // Cost: O(n), n = size of `stmts`.
+    pub(super) fn publish_nested_constants(&mut self, stmts: &[Stmt]) {
+        for decl in super::body_scans::nested_constants(stmts) {
+            let Stmt::VarDecl {
+                name,
+                expr,
+                type_constraint: None,
+                constant,
+                ..
+            } = decl
+            else {
+                continue;
+            };
+            if name.starts_with(['@', '%', '&']) {
+                continue;
+            }
+            let Some(value) = self.const_operand(expr) else {
+                continue;
+            };
+            let storage = crate::term_names::decl_storage_name(name, *constant);
+            let qualified = self.qualify_our_storage_name(name, &storage);
+            let value_idx = self.code.add_constant(value);
+            self.code.emit(OpCode::LoadConst(value_idx));
+            let name_idx = self.code.add_constant(Value::str(qualified));
+            self.code.emit(OpCode::SetGlobalRaw {
+                name_idx,
+                constant: true,
+            });
         }
     }
 

@@ -1101,7 +1101,7 @@ impl Interpreter {
                 return None;
             }
             Some(RuntimeError::new(format!(
-                "X::Comp::Trait::Unknown: Unknown variable trait 'is {}'",
+                "X::Comp::Trait::Unknown: Can't use unknown trait 'is' -> '{}' in  variable declaration.",
                 trait_name
             )))
         }

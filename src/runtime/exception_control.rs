@@ -7,6 +7,21 @@ use super::*;
 const CONTROL_OWNERS: [&str; 2] = ["Exception", "Failure"];
 
 
+/// The control signal a built-in `CX::*` class stands for, when the signal
+/// needs nothing but its label to travel on.
+// Cost: O(1).
+fn payload_free_control(class: &str) -> Option<crate::value::Control> {
+    use crate::value::Control;
+    Some(match class {
+        "CX::Next" => Control::Next,
+        "CX::Last" => Control::Last,
+        "CX::Redo" => Control::Redo,
+        "CX::Proceed" => Control::Proceed,
+        "CX::Succeed" => Control::Succeed,
+        _ => return None,
+    })
+}
+
 impl Interpreter {
     /// Answer a control method of `Exception` or `Failure` from its row, for
     /// an instance or type object whose MRO reaches that owner (a user
@@ -267,6 +282,18 @@ impl Interpreter {
         // writes it to stderr and execution continues.
         if cn == "CX::Warn" {
             err.control = Some(crate::value::Control::Warn);
+        }
+        // `.rethrow` of a loop's or a `when`'s own signal in a CONTROL block
+        // sends it on to the construct it belongs to.
+        if let Some(control) = payload_free_control(&cn) {
+            err.control = Some(control);
+            if let ValueView::Instance { attributes, .. } = target.view()
+                && let Some(label) = attributes.as_map().get(crate::sym!("label"))
+                && !label.is_nil()
+            {
+                err.label = Some(label.to_string_value());
+            }
+            return Err(err);
         }
         err.exception = Some(Box::new(if defer_message {
             target

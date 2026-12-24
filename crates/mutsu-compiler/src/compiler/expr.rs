@@ -67,7 +67,18 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
-        self.compile_expr_inner(expr);
+        match expr {
+            Expr::Call { name, args, listop }
+                if fatalize && self.fatal_call_name(*name) != *name =>
+            {
+                self.compile_expr_inner(&Expr::Call {
+                    name: self.fatal_call_name(*name),
+                    args: args.clone(),
+                    listop: *listop,
+                })
+            }
+            _ => self.compile_expr_inner(expr),
+        }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -1949,6 +1960,7 @@ impl Compiler {
                 self.compile_do_block_node(body, label, *origin);
                 self.routine_top_stmt = top;
             }
+            Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
             Expr::DoStmt(stmt) => {
                 self.compile_expr_do_stmt(stmt);
             }

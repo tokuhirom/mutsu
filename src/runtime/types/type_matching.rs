@@ -1780,6 +1780,14 @@ impl Interpreter {
         {
             return true;
         }
+        // An enum type is an `Int` or a `Str` subtype, `Cool` included.
+        if let ValueView::Package(package_name) = value.view()
+            && self
+                .enum_base_type_mro(package_name.as_str())
+                .is_some_and(|mro| mro.contains(&constraint))
+        {
+            return true;
+        }
         let package_matches_type = |package_name: &str, type_name: &str| -> bool {
             let package_base = package_name.split('[').next().unwrap_or(package_name);
             let (package_base, _) = strip_type_smiley(package_base);
