@@ -208,6 +208,15 @@ pub(super) fn add_flags(
     }
 }
 
+/// Whether a declaration carries an internal mark no source spelling stands
+/// for: `.AST` has no node for it.
+// Cost: O(t), t = entries.
+pub(super) fn has_unspelled_mark(custom_traits: &[(String, Option<Expr>)]) -> bool {
+    custom_traits
+        .iter()
+        .any(|(t, _)| crate::ast::routine_trait::is_unspelled_mark(t))
+}
+
 /// Whether `name` is an internal trait of a `sub` declaration that the
 /// `.AST` view cannot carry. The operator-precedence record the parser derives
 /// from `is assoc` / `is tighter` is not one (lowering rebuilds it), nor is
@@ -218,6 +227,7 @@ pub(super) fn add_flags(
 pub(super) fn is_unlowered_internal(name: &str) -> bool {
     name.starts_with("__")
         && name != crate::op_prec::PREC_TRAIT
+        && !crate::ast::routine_trait::is_core_mark(name)
         && name != crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT
         && name != crate::compile_time_loader::PARSE_SCOPE_ORDER_TRAIT
 }

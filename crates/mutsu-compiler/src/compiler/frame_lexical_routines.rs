@@ -260,7 +260,9 @@ impl Compiler {
             if !plain
                 || !signature_alternates.is_empty()
                 || !export_tags.is_empty()
-                || !custom_traits.is_empty()
+                || !custom_traits
+                    .iter()
+                    .all(|(t, _)| crate::ast::routine_trait::is_core_mark(t))
                 || Some(*name) == last_decl
                 || self.lexical_dup_routines.contains(s)
                 || crate::builtin_functions::is_builtin_function(s)

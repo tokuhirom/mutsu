@@ -617,7 +617,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
     // (`if() {}`, `with() {}`). Raku rejects this with an X::Comp::Group whose
     // first sorrow is X::Syntax::KeywordAsFunction. Without a trailing block
     // (`loop(5)`) Raku instead reports an undeclared routine, so we only flag
-    // the block form here.
+    // the block form here. A sub of that name is called: `if with(1) { ... }`.
     if rest.starts_with('(')
         && matches!(
             name.as_str(),
@@ -632,6 +632,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 | "loop"
         )
         && parens_then_block(rest)
+        && !crate::parser::stmt::simple::is_user_declared_sub(&name)
     {
         return Err(keyword_as_function_error(&name));
     }
@@ -1119,19 +1120,19 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "while" => {
+        "while" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::while_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "until" => {
+        "until" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::until_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
-        "loop" => {
+        "loop" if !rest.starts_with('(') => {
             if let Ok((r, mut stmt)) = crate::parser::stmt::loop_stmt_pub(input) {
                 mark_bare_term(&mut stmt);
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
@@ -1697,7 +1698,9 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             // The prefix covers the whole comma list (`say quietly 1, 2`);
             // `quietly { ... }` (a block) and `quietly(...)` written without a
             // blank cover only their braces or parentheses.
-            let (r, expr) = if rest.starts_with('(') || r.starts_with('{') {
+            let (r, expr) = if r.starts_with('{') {
+                crate::parser::primary::primary(r)?
+            } else if rest.starts_with('(') {
                 expression(r)?
             } else {
                 let operand_start = r;
@@ -1718,10 +1721,14 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             let (r, _) = ws(rest)?;
             // sink expr — evaluate expression and discard result. The prefix
             // covers the whole comma list (`sink $i++, $i++` sinks both).
+            // A block is the whole operand (`sink { ... } // 3`).
             let operand_start = r;
-            let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
-            let (r, expr) =
-                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?;
+            let (r, expr) = if r.starts_with('{') {
+                crate::parser::primary::primary(r)?
+            } else {
+                let (r, expr) = crate::parser::stmt::assign::parse_comma_or_expr(r)?;
+                crate::parser::stmt::modifier::prefix_operand_expr(operand_start, r, expr)?
+            };
             return Ok((
                 r,
                 Expr::Call {

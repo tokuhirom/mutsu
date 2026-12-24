@@ -76,37 +76,8 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
         let (r, _) = ws(rest)?;
         // Chained *list* assignment to an `@`/`%` container absorbs the comma list
         // on its right (see [`parse_assign_expr_or_comma`]).
-        if r.starts_with(',')
-            && !r.starts_with(",,")
-            && let Some(expr) = list_assign_source(&assign_expr)
-        {
-            let (r2, _) = parse_char(r, ',')?;
-            let (r2, _) = ws(r2)?;
-            if !(r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']'])) {
-                let mut items = vec![expr.clone()];
-                let (mut r_iter, second) = expression_no_word_logical(r2)?;
-                items.push(second);
-                loop {
-                    let (r3, _) = ws(r_iter)?;
-                    if !r3.starts_with(',') || r3.starts_with(",,") {
-                        r_iter = r3;
-                        break;
-                    }
-                    let (r3, _) = parse_char(r3, ',')?;
-                    let (r3, _) = ws(r3)?;
-                    if r3.starts_with(';') || r3.is_empty() || r3.starts_with('}') {
-                        r_iter = r3;
-                        break;
-                    }
-                    let (r3, next) = expression_no_word_logical(r3)?;
-                    items.push(next);
-                    r_iter = r3;
-                }
-                return Ok((
-                    r_iter,
-                    with_list_source(assign_expr, Expr::ArrayLiteral(items)),
-                ));
-            }
+        if starts_assigned_list(r) && list_assign_source(&assign_expr).is_some() {
+            return with_assigned_list(rest, assign_expr);
         }
         if r.starts_with(',') && !r.starts_with(",,") {
             let (r, _) = parse_char(r, ',')?;
@@ -137,14 +108,65 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
     parse_comma_or_expr_no_word_logical(input)
 }
 
-/// The source of a list assignment to an `@`/`%` variable, which absorbs the
+/// Whether a comma and one more item follow at `r`.
+// Cost: O(1).
+fn starts_assigned_list(r: &str) -> bool {
+    r.strip_prefix(',').is_some_and(|r| {
+        !r.starts_with(',')
+            && ws(r).is_ok_and(|(r, _)| !r.is_empty() && !r.starts_with([';', '}', ')', ']']))
+    })
+}
+
+/// `assign` with the comma list at `rest` in its source, if it is a list
+/// assignment to an `@`/`%` variable (`@a = %h = 1, 2`, `f(@a = 1, 2)`); any
+/// other expression comes back as it is.
+// Cost: O(n), n = length of the list.
+pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult<'_, Expr> {
+    let Some(source) = list_assign_source(&assign) else {
+        return Ok((rest, assign));
+    };
+    let (r, source) = with_comma_list(rest, source.clone())?;
+    if r.len() == rest.len() {
+        return Ok((rest, assign));
+    }
+    Ok((r, with_list_source(assign, source)))
+}
+
+/// `first` with the items of the comma list at `rest`, if one follows.
+// Cost: O(n), n = length of the list.
+pub(super) fn with_comma_list(rest: &str, first: Expr) -> PResult<'_, Expr> {
+    let (mut r, _) = ws(rest)?;
+    if !starts_assigned_list(r) {
+        return Ok((rest, first));
+    }
+    let mut items = vec![first];
+    while r.starts_with(',') && !r.starts_with(",,") {
+        (r, _) = ws(&r[1..])?;
+        if r.is_empty() || r.starts_with([';', '}', ')', ']']) {
+            break;
+        }
+        let (after, next) = expression_no_word_logical(r)?;
+        items.push(next);
+        (r, _) = ws(after)?;
+    }
+    Ok((r, Expr::ArrayLiteral(items)))
+}
+
+/// `@a[0, 1]` / `%h<a b>`: a slice whose keys are written as a list.
+// Cost: O(1).
+fn is_list_slice(target: &Expr) -> bool {
+    matches!(target, Expr::Index { index, .. } if matches!(**index, Expr::ArrayLiteral(_)))
+}
+
+/// The source of a list assignment to an `@`/`%` variable or a slice, which absorbs the
 /// comma list on its right (`@a = %h = 1, 2`).
 // Cost: O(1).
 fn list_assign_source(expr: &Expr) -> Option<&Expr> {
     match expr {
         Expr::Ast(node) => match node.as_ref() {
             crate::ast::parsed::ParsedExpr::Assign(assign)
-                if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_)) =>
+                if matches!(assign.target, Expr::ArrayVar(_) | Expr::HashVar(_))
+                    || is_list_slice(&assign.target) =>
             {
                 Some(&assign.source)
             }
