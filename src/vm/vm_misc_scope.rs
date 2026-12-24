@@ -208,7 +208,17 @@ impl Interpreter {
         // qualified name, so any alias established by an earlier declaration
         // (a closure, another compiled unit) keeps tracking this one instead
         // of going stale.
-        let existing_cell = match self.env().get(&qualified).map(Value::view) {
+        // At file scope the qualified name IS the bare one, under which the env
+        // may hold an enclosing `my $x`'s own cell: the package store, and the
+        // `GLOBAL::` spelling written below, name the package's (#23620).
+        let stored = if qualified == local_name {
+            self.get_our_var(&qualified)
+                .filter(|value| value.is_container_ref())
+                .or_else(|| self.env().get(&format!("GLOBAL::{local_name}")).cloned())
+        } else {
+            self.env().get(&qualified).cloned()
+        };
+        let existing_cell = match stored.as_ref().map(Value::view) {
             Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
             _ => None,
         };
@@ -1442,6 +1452,13 @@ impl Interpreter {
                 continue;
             }
             if let Some(val) = self.get_our_var(qualified) {
+                // A package variable held in a cell needs no refresh: an outer
+                // `our` alias holds that very cell. An outer binding of the
+                // name that holds anything else is another variable, a `my $x`
+                // the block's `our $x` shadowed, and stays itself (#23620).
+                if val.is_container_ref() {
+                    continue;
+                }
                 if *slot < self.locals.len() {
                     self.locals[*slot] = val.clone();
                 }

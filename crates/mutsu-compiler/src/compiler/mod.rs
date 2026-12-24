@@ -4775,7 +4775,10 @@ impl Compiler {
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
         let tc_idx = self.type_alias_resolved_constant(tc_idx);
-        let scoped = !is_our
+        // The short name of a scalar `our` ends with its block like a `my`, and
+        // its record must not replace an enclosing same-named variable's; the
+        // package variable's own cell carries the type (#23620).
+        let scoped = (!is_our || Self::is_simple_scalar_store_name(name))
             && (self.is_routine || self.lexically_in_routine || self.lexically_in_block)
             && !name.starts_with('&')
             && !name.starts_with('*')
@@ -4790,7 +4793,9 @@ impl Compiler {
         if !is_our {
             self.note_declared_local(name);
         }
-        if !is_our && Self::is_simple_scalar_store_name(name) {
+        // The facts are kept per name, so an `our Str $x` still has a say: it
+        // keeps a same-named `my Int $x` of the chunk from settling its slot.
+        if Self::is_simple_scalar_store_name(name) {
             let tc = self
                 .code
                 .constants
@@ -4798,7 +4803,8 @@ impl Compiler {
                 .and_then(|c| c.as_str().map(str::to_owned));
             if let Some(tc) = tc {
                 self.code.note_declared_constraint(name, &tc);
-                let plain = crate::known_types::is_known_type_constraint(&tc)
+                let plain = !is_our
+                    && crate::known_types::is_known_type_constraint(&tc)
                     && !tc
                         .bytes()
                         .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));

@@ -4,7 +4,7 @@ use Test;
 # What a call may not pass: a named argument to a block whose only parameter is
 # the implicit `$_`, and the result of a native assignment to `is rw` (#23590).
 
-plan 21;
+plan 22;
 
 my $block = { $_ };
 throws-like { $block(foo => 1) }, Exception, message => /'Unexpected named argument \'foo\' passed'/,
@@ -48,4 +48,13 @@ subtest 'an invalid smiley is refused everywhere a type is written' => {
         'for 1 -> Int:foo $x { }' {
         throws-like $_, X::InvalidTypeSmiley, $_;
     }
+}
+
+# A native `is rw` parameter holds a reference, which its assignment leaves
+# (JSON::Fast hands `$pos = $pos + 1` on to the next parser this way).
+{
+    sub inner(int $pos is rw) { $pos = $pos + 1 }
+    sub outer(int $pos is rw) { inner($pos = $pos + 1); $pos }
+    my int $i = 0;
+    is outer($i), 2, 'assigning a native rw parameter passes the reference on';
 }

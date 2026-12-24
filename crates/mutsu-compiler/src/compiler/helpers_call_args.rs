@@ -2014,7 +2014,9 @@ impl Compiler {
 
     /// Whether `arg` stores into a native scalar as it is evaluated
     /// (`my int $x = 1`, `$x = 1`, `$x += 1`): the expression's result is the
-    /// stored value, with no container an `is rw` parameter could bind.
+    /// stored value, with no container an `is rw` parameter could bind. A
+    /// native `is rw` parameter is the exception: it holds a reference, which
+    /// its assignment leaves (JSON::Fast's `parse-array($text, $pos = $pos + 1)`).
     // Cost: O(1).
     pub(super) fn leaves_native_value(&self, arg: &Expr) -> bool {
         let target = match Self::peel_assign_parens(arg) {
@@ -2031,6 +2033,7 @@ impl Compiler {
         };
         target.is_some_and(|name| {
             !name.starts_with(['@', '%', '&'])
+                && !self.native_rw_params.contains(name)
                 && self
                     .local_types
                     .get(name)
