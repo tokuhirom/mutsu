@@ -46,6 +46,20 @@ fn topic_references_force_a_block() {
 }
 
 #[test]
+fn the_key_of_a_subscript_belongs_to_the_body() {
+    assert!(!is_hash("{ k => %h{$_} }"));
+    assert!(!is_hash("{ k => %h<a>{$_}.succ }"));
+    assert!(!is_hash("{ k => %h{$^x} }"));
+    assert!(!is_hash(r#"{ k => "%h{$_}" }"#));
+    assert!(is_hash("{ k => %h{$x} }"));
+    assert!(is_hash("{ k => %h{ (1, 2).map: { $_ } } }"));
+    assert!(is_hash("{ k => (1, 2).map: { $_ } }"));
+    assert!(is_hash("{ k => (1, 2).map({ $^x }) }"));
+    assert!(is_hash("{ :out{ .contains('a') }, :err('') }"));
+    assert!(is_hash("{ k => do{ $_ } }"));
+}
+
+#[test]
 fn punctuation_variables_are_terms_not_topic_calls() {
     // `$/` and `$!` end in punctuation, but `.from` / `.message` still has a
     // real invocant. Regression: `make { :pos($/.from) }` in a grammar action

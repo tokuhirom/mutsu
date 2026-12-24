@@ -222,10 +222,12 @@ impl Interpreter {
         // A native renderer stands in for the per-element `.Str`/`.gist`/`.raku`
         // call Rakudo would make, so a `Proxy` among the receiver's elements
         // (`(a => @buf[0])` with a bound Proxy) owes its FETCH, which only the
-        // full path runs (ADR-0040 §9.2; #15772).
-        if Self::renders_receiver_elements(crate::vm::vm_value_helpers::const_str(code, name_idx))
-            && Self::holds_nested_proxy(&self.stack[base])
-        {
+        // full path runs (ADR-0040 §9.2; #15772). So does a method that
+        // computes with the elements' values (#23277).
+        if crate::runtime::proxy_store::row_owes_element_fetch(
+            method_table::row(row).name_facts(),
+            &self.stack[base],
+        ) {
             return None;
         }
         // A row with effects is not re-run by the debug cross-check.

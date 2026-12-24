@@ -4264,8 +4264,12 @@ impl Compiler {
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });
+                // The block's own phasers and handlers run when its body ends,
+                // before the first event (#23463).
+                if Self::has_phasers(body) || Self::has_catch_or_control(body) {
+                    self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                if Self::branch_declares_block_local(body) {
+                } else if Self::branch_declares_block_local(body) {
                     self.compile_block_local_branch(body);
                 } else {
                     for s in body {
