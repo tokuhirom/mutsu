@@ -226,7 +226,7 @@ impl Interpreter {
                 // A Junction autothreads: one answer per eigenstate.
                 return Ok(Some(match only.view() {
                     ValueView::Junction { kind, values } => {
-                        Value::junction(kind.clone(), vec![Value::TRUE; values.len()])
+                        Value::junction(kind, vec![Value::TRUE; values.len()])
                     }
                     _ => Value::TRUE,
                 }));
@@ -249,7 +249,7 @@ impl Interpreter {
                 .iter()
                 .map(|state| self.call_infix_routine(op, std::slice::from_ref(state)))
                 .collect::<Result<Vec<_>, _>>()?;
-            return Ok(Some(Value::junction(kind.clone(), states)));
+            return Ok(Some(Value::junction(kind, states)));
         }
         self.call_method_with_values(only.clone(), coercion, vec![])
             .map(Some)
