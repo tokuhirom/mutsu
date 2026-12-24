@@ -1660,6 +1660,10 @@ impl Compiler {
             }
             // Code variable (&foo)
             Expr::CodeVar(name) => {
+                if let Some(own) = self.my_code_var(name) {
+                    self.compile_expr(&own);
+                    return;
+                }
                 self.fold_lexical_sub_free_vars_for_code_var(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
                 // A `&name` local in scope here is read through ITS slot: the

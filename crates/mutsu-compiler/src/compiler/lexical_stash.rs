@@ -248,6 +248,30 @@ impl Compiler {
         true
     }
 
+    /// What a 6.e `&MY::x` reads: the innermost scope's own `&x` variable, or
+    /// that scope's routine `x`, which no enclosing scope's stands in for.
+    /// `None` for any other name, and before 6.e.
+    // Cost: O(|name| + n), n = names the innermost scope declares.
+    pub(super) fn my_code_var(&self, name: &str) -> Option<Expr> {
+        let bare = name.strip_prefix("MY::")?;
+        if bare.is_empty()
+            || bare.contains("::")
+            || !super::compile_inputs::current_language_version_starts_with("6.e")
+        {
+            return None;
+        }
+        let own = format!("&{bare}");
+        if self.innermost_pad_declares(&own) {
+            return Some(Expr::CodeVar(bare.to_string()));
+        }
+        Some(Expr::Index {
+            target: Box::new(Expr::PseudoStash("MY::".to_string())),
+            index: Box::new(Expr::Literal(crate::ast::Literal::str(own))),
+            is_positional: false,
+            spelling: Default::default(),
+        })
+    }
+
     /// `expr` with the `@MY::x`, `%MY::x`, `@LEXICAL::x` or `%LEXICAL::x` it
     /// is, subscripts or calls a method on read through its own spelling:
     /// `@x` when the scope the stash names declares it, else the stash's
