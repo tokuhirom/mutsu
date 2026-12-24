@@ -69,7 +69,10 @@ pub(super) fn predeclarations(targets: &[Predeclared]) -> impl Iterator<Item = S
             super::native_type_default(&target.type_constraint)
         };
         Stmt::VarDecl {
-            marks: Default::default(),
+            marks: crate::ast::var_marks::VarMarks {
+                signature_element: true,
+                ..Default::default()
+            },
             anonymous: false,
             name: name.clone(),
             expr,
