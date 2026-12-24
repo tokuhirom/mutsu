@@ -201,10 +201,12 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(result) = unopened_setting(target_val, "nl-in", args.first()) {
+        // `$handle.nl-in: $in` names the list in `$in`.
+        let arg = args.first().map(Value::deref_container);
+        if let Some(result) = unopened_setting(target_val, "nl-in", arg.as_ref()) {
             return Ok(result.unwrap_or_else(default_nl_in));
         }
-        if let Some(arg) = args.first() {
+        if let Some(arg) = &arg {
             let _ = self.with_handle_mut_opt(target_val, |state| {
                 match arg.view() {
                     ValueView::Array(items, ..) => {
