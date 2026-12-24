@@ -109,6 +109,9 @@ impl Interpreter {
                 .refill_jagged_array(&current, &shape, assigned.clone())
                 .map(Some);
         }
+        if let Some(copied) = self.assign_from_shaped(Some(current), assigned)? {
+            return Ok(Some(copied));
+        }
         let Some(shape) = current.with_deref(crate::runtime::utils::shaped_array_shape) else {
             return Ok(None);
         };
@@ -123,20 +126,31 @@ impl Interpreter {
         if shape.len() > 1 {
             // The rows are taken elementwise, with the declaration's own checks.
             let dims = Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
-            return self
-                .try_native_array_construct(
-                    crate::sym!("Array"),
-                    "Array",
-                    &None,
-                    &[
-                        Value::pair("shape".to_string(), dims),
-                        Value::pair("data".to_string(), assigned.clone()),
-                    ],
-                )
-                .map(Some);
+            let filled = self.try_native_array_construct(
+                crate::sym!("Array"),
+                "Array",
+                &None,
+                &[
+                    Value::pair("shape".to_string(), dims),
+                    Value::pair("data".to_string(), assigned.clone()),
+                ],
+            )?;
+            let current = current.deref_container();
+            return Ok(Some(match self.types.container_type_metadata(&current) {
+                Some(info) => self.tag_container_metadata(filled, info),
+                None => filled,
+            }));
         }
         let current = current.deref_container();
-        let items = crate::runtime::value_to_list(assigned);
+        let mut items = crate::runtime::value_to_list(assigned);
+        if let Some(info) = self.types.container_type_metadata(&current) {
+            for item in &items {
+                if !item.is_nil() && !self.declared_type_accepts(&info.value_type, item)? {
+                    return Err(self.typecheck_assignment_failure(&info.value_type, item, None));
+                }
+            }
+            items = self.coerced_elements(&info.value_type, items)?;
+        }
         let item_count = items.len();
         let mut shaped_items = shaped_assign_items(items, shape[0])?;
         if item_count < shape[0] {
@@ -151,7 +165,7 @@ impl Interpreter {
         if let Some(info) = self.types.container_type_metadata(&current) {
             out = self.tag_container_metadata(out, info);
         }
-        Ok(Some(out))
+        Ok(Some(self.decay_nil_container_elements(out)))
     }
 
     /// Element-assign into a punned role object (`$obj{k} = v` / `$obj[i] = v`)

@@ -57,7 +57,7 @@ impl Interpreter {
                 .any(|e| Self::nested_index_elements(e).is_some())
             && let Some(items) = Self::positional_exists_items(target)
         {
-            let out = Self::nested_exists_slice(&items, &inner, negated, &adverb);
+            let out = Self::nested_exists_slice(&mut |i| exists_among(&items, i), &inner, negated, &adverb);
             return Ok(Value::array(out));
         }
         if let ValueView::Instance {
@@ -168,7 +168,12 @@ impl Interpreter {
     /// uninitialized slot); a Range/List is fully filled.
     pub(crate) fn positional_exists_items(target: &Value) -> Option<Vec<Value>> {
         match target.view() {
-            ValueView::Array(items, ..) => Some(items.to_vec()),
+            ValueView::Array(items, ..) => {
+                // Another thread may be restructuring a shared array.
+                let _read =
+                    crate::value::container_lock::ContainerStructGuard::acquire_for(None, target);
+                Some(items.to_vec())
+            }
             _ if target.is_range()
                 || matches!(
                     target.view(),
@@ -189,7 +194,7 @@ impl Interpreter {
     /// exists (negated by `:!exists`), formatted by the companion adverb
     /// (`none`/`k`/`v`/`kv`/`p`).
     pub(crate) fn nested_exists_slice(
-        items: &[Value],
+        exists_at: &mut dyn FnMut(i64) -> bool,
         indices: &[Value],
         negated: bool,
         adverb: &str,
@@ -198,7 +203,7 @@ impl Interpreter {
         for idx in indices {
             if let Some(sub) = Self::nested_index_elements(idx) {
                 out.push(Value::array(Self::nested_exists_slice(
-                    items, &sub, negated, adverb,
+                    exists_at, &sub, negated, adverb,
                 )));
                 continue;
             }
@@ -207,9 +212,7 @@ impl Interpreter {
                 ValueView::Num(f) => f as i64,
                 _ => idx.to_string_value().parse::<i64>().unwrap_or(-1),
             };
-            let raw_exists = i >= 0
-                && (i as usize) < items.len()
-                && !matches!(items[i as usize].view(), ValueView::Package(name) if name == crate::sym!("Any"));
+            let raw_exists = exists_at(i);
             let exists = if negated { !raw_exists } else { raw_exists };
             let key = Value::int(i);
             match adverb {
@@ -400,4 +403,14 @@ impl Interpreter {
             _ => Ok(Value::truth(exists)),
         }
     }
+}
+
+/// Whether the snapshot `items` has an element at `i`: a `Package("Any")` slot
+/// is a gap.
+// Cost: O(1).
+pub(crate) fn exists_among(items: &[Value], i: i64) -> bool {
+    usize::try_from(i)
+        .ok()
+        .and_then(|i| items.get(i))
+        .is_some_and(|item| !matches!(item.view(), ValueView::Package(name) if name == crate::sym!("Any")))
 }

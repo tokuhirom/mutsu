@@ -1448,7 +1448,12 @@ impl Interpreter {
                         // rather than SetLocal, and had none of its rule.
                         decomposed
                     } else if let Some(refilled) = {
-                        let current = self.env().get(&name).cloned();
+                        // `@!x` lives in the invocant's attribute cell.
+                        let current = self
+                            .env()
+                            .get(&name)
+                            .cloned()
+                            .or_else(|| self.read_self_attr_cell(&name));
                         match current {
                             Some(cur) => self.refill_shaped_array(&cur, &raw_val)?,
                             None => None,
@@ -7220,7 +7225,7 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.run_take_deferring_op(|vm| {
-                    vm.exec_hyper_func_op(
+                    let mutated = vm.exec_hyper_func_op(
                         code,
                         *name_idx,
                         *dwim_left,
@@ -7228,7 +7233,11 @@ impl Interpreter {
                         *writeback,
                         None,
                         compiled_fns,
-                    )
+                    )?;
+                    if *writeback {
+                        vm.stack.push(Value::truth(mutated));
+                    }
+                    Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
                 *ip += 1;

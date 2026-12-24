@@ -60,6 +60,7 @@ impl Interpreter {
                 ValueView::Pair(name, value) if name == "data" => Some(value.clone()),
                 _ => None,
             });
+            let has_data_arg = data.is_some();
             // If no :data, collect positional (non-Pair) args as data
             let data = if data.is_none() {
                 let positional: Vec<Value> = args
@@ -86,9 +87,7 @@ impl Interpreter {
                 && let Some(source_shape) = crate::runtime::utils::shaped_array_shape(data_val)
                 && source_shape != dims
             {
-                return Err(RuntimeError::new(
-                    "X::Assignment::ArrayShapeMismatch: Cannot assign a shaped array to another shaped array with a different shape",
-                ));
+                return Err(RuntimeError::array_shape_mismatch(&source_shape, &dims));
             }
             if let Some(data_val) = data {
                 // `my @a[2;2] = $rows`: a scalar container holding the List is
@@ -111,29 +110,27 @@ impl Interpreter {
                     | ValueView::GenericRange { .. } => crate::runtime::value_to_list(&data_val),
                     _ => vec![data_val.clone()],
                 };
-                // For 1D shaped arrays, flatten nested arrays in the data
-                // e.g. Array.new(:shape(5,), [1,2,3,4,0]) should produce [1,2,3,4,0]
+                // The elements of a one-dimensional array: a lone argument of
+                // `.new` is the list of them (`Array.new(:shape(2), [1, 2])`),
+                // any other value is one element.
                 let data_items = if dims.len() == 1 {
+                    let lone = !has_data_arg && data_items.len() == 1;
                     let mut flat = Vec::new();
                     for item in data_items {
                         match item.view() {
-                            ValueView::Array(inner, ..) => {
-                                flat.extend(inner.iter().cloned());
-                            }
-                            ValueView::Seq(inner) => {
-                                flat.extend(inner.iter().cloned());
-                            }
-                            ValueView::Slip(inner) => {
-                                flat.extend(inner.iter().cloned());
-                            }
-                            ValueView::Range(..)
+                            ValueView::Slip(inner) => flat.extend(inner.iter().cloned()),
+                            ValueView::Array(..)
+                            | ValueView::Seq(_)
+                            | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
                             | ValueView::RangeExclBoth(..)
-                            | ValueView::GenericRange { .. } => {
+                            | ValueView::GenericRange { .. }
+                                if lone =>
+                            {
                                 flat.extend(crate::runtime::value_to_list(&item));
                             }
-                            _ => flat.push(item.clone()),
+                            _ => flat.push(crate::builtins::method_table::stored_element(item)),
                         }
                     }
                     flat
@@ -203,7 +200,7 @@ impl Interpreter {
                         // List/Seq row (e.g. `<a b>`) to `ArrayKind::Array` so it
                         // renders as `[...]` and behaves like the `[a, b]` form.
                         use crate::value::ArrayKind;
-                        let val = if matches!(
+                        let val = if dims.len() > 1 && matches!(
                             val.view(),
                             ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList)
                         ) {
@@ -232,6 +229,10 @@ impl Interpreter {
                                     Value::pair("data".to_string(), val),
                                 ],
                             )?
+                        } else if base_class_name == "array"
+                            && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
+                        {
+                            Self::wrap_native_int_by_constraint(ty, val)?
                         } else {
                             val
                         };
@@ -351,6 +352,15 @@ impl Interpreter {
         {
             self.check_typed_array_items(constraint, &items)?;
             items = self.coerced_elements(constraint, items)?;
+        }
+        // A native element is stored in its width (`array[int8].new(300)`).
+        if base_class_name == "array"
+            && let Some(ty) = type_args.as_ref().and_then(|ta| ta.first())
+        {
+            items = items
+                .into_iter()
+                .map(|item| Self::wrap_native_int_by_constraint(ty, item))
+                .collect::<Result<_, _>>()?;
         }
         let mut result = if matches!(base_class_name, "Array" | "array") {
             // Build a real (mutable) Array, not an immutable List.

@@ -85,6 +85,14 @@ impl Interpreter {
                     return self.coerce_value_to_is_type(&type_name, sigil, value);
                 }
                 let value = self.attr_assignment_source(class, bare, sigil, value)?;
+                let shape = self
+                    .class_attributes_shared(class)
+                    .iter()
+                    .find(|attr| attr.sigil == sigil && attr.name == bare)
+                    .and_then(|attr| attr.declared_shape.clone());
+                if let Some(dims) = shape {
+                    return self.shaped_attr_value(class, bare, &dims, Some(&value));
+                }
                 let value = match (sigil, value.view()) {
                     ('@', _) => crate::runtime::types::attributive_array_param_value(value),
                     (_, ValueView::Hash(_)) => {

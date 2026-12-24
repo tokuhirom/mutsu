@@ -609,6 +609,9 @@ impl Interpreter {
 
         // When assigning Nil to a container element with `is default(...)`,
         // restore the default value instead of Nil.
+        // What a native element stores of the value (`300` is `44` in an
+        // `int8` array); the assignment's own value stays the one assigned.
+        let mut stored_value = None;
         let mut effective_value = if value.is_nil() {
             if let Some(def) = self.container_default(&current) {
                 def
@@ -722,6 +725,10 @@ impl Interpreter {
                         ));
                     }
                     effective_value = self.coerced_element(constraint, effective_value)?;
+                    stored_value = Some(Self::wrap_native_int_by_constraint(
+                        constraint,
+                        effective_value.clone(),
+                    )?);
                 }
             }
         }
@@ -760,7 +767,10 @@ impl Interpreter {
                     if idx >= items.len() && !crate::runtime::utils::is_shaped_array(&current) {
                         current.array_grow_to(idx);
                     }
-                    if current.array_set_in_place(idx, effective_value.clone()) {
+                    if current.array_set_in_place(
+ idx,
+ stored_value.as_ref().unwrap_or(&effective_value).clone(),
+) {
                         return Ok(effective_value);
                     }
                 }
@@ -794,7 +804,10 @@ impl Interpreter {
                     if idx >= items.len() && !crate::runtime::utils::is_shaped_array(&current) {
                         current.array_grow_to(idx);
                     }
-                    if current.array_set_in_place(idx, effective_value.clone()) {
+                    if current.array_set_in_place(
+ idx,
+ stored_value.as_ref().unwrap_or(&effective_value).clone(),
+) {
                         return Ok(effective_value);
                     }
                 }
@@ -872,7 +885,10 @@ impl Interpreter {
                 &method,
                 &current,
                 &index,
-                bound_cell.as_ref().unwrap_or(&effective_value),
+                bound_cell
+.as_ref()
+.or(stored_value.as_ref())
+.unwrap_or(&effective_value),
                 bound_cell.is_some(),
             )?
         {
