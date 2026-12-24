@@ -216,6 +216,19 @@ fn parse_angle_int(s: &str) -> Option<i64> {
     clean.parse::<i64>().ok().map(|n| sign * n)
 }
 
+/// The number of a literal term [`angle_word_is_numeric_literal`] accepts.
+///
+/// A complex term reads its parts as `Num`s, so the sign of a zero stays
+/// (`<-0-0i>`); the same text as a word reads them as `Int`s, which have no
+/// negative zero.
+// Cost: O(n), n = length of `term`.
+pub fn angle_number_term(term: &str) -> Literal {
+    match crate::numeral_text::parse_complex_text(&term.replace('\u{2212}', "-")) {
+        Some(((re, im), true)) => Literal::complex(re, im),
+        _ => angle_word_literal(term).without_allomorph(),
+    }
+}
+
 /// Whether a word is Raku's `complex_number` term, the full `re±im i`. A pure
 /// imaginary like `42i` is quote-words, so it stays a `ComplexStr`.
 fn is_angle_complex_literal(word: &str) -> bool {

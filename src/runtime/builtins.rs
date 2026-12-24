@@ -414,6 +414,10 @@ impl Interpreter {
             "made" => self.builtin_made(),
             "__mutsu_make_format" => self.builtin_make_format(&args),
             "__mutsu_quotewords_atom" => self.builtin_quotewords_atom(&args),
+            // A colonpair among the words (`« :b<c> »`) is no text.
+            "__mutsu_quotewords_val" if matches!(args[0].view(), ValueView::Pair(..) | ValueView::ValuePair(..)) => {
+                Ok(args[0].clone())
+            }
             "__mutsu_quotewords_val" => {
                 let text = self.stringify_value(args[0].clone())?;
                 Ok(crate::runtime::builtins_collection::builtin_val(&[Value::str(text)]))
