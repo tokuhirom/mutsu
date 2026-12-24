@@ -81,10 +81,7 @@ impl Interpreter {
             let head = self.call_method_with_values(from.clone(), "head", vec![count.clone()])?;
             // Read now, or the elements still to be computed count as missing.
             let head = match head.view() {
-                ValueView::Seq(body) => {
-                    self.reify_seq_body(&body)?;
-                    crate::runtime::value_to_list(&head)
-                }
+                ValueView::Seq(body) => self.reify_seq_body(&body)?,
                 ValueView::LazyList(lazy) => self.force_lazy_list_vm(&lazy)?,
                 _ => crate::runtime::value_to_list(&head),
             };
