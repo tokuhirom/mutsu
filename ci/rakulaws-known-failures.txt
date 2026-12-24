@@ -193,7 +193,6 @@ both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
 #23529	S02-types/types-more	a coercion type inside a coercion type: the value goes through both
 #23529	S02-types/types-more	a subset of a definite coercion type coerces, and refuses a coercion that gives a type object
-#23529	S02-types/types-more	a subset without a name
 #23529	S02-types/types-more	an attribute that is an Array or a Hash of the types a role was given
 #23516	S02-types/undefined-more	the one-argument forms of =:=, eqv and === are True
 #23527	S02-types/whatever	xx with a star repeats for ever, lazily; a star as a count or a bound means no limit
@@ -410,8 +409,6 @@ both	S03-smartmatch/cases	a signature with a type of its own that two parameters
 #23507	S03-smartmatch/matching	every range lies between -Inf and Inf; letters and NaN lie in no range of numbers
 #23507	S03-smartmatch/range	a range matches Range, and its number of elements
 #23522	S03-smartmatch/signature	a signature matches itself
-#23529	S03-smartmatch/types	a class matches a type iff it is that type or below it
-#23529	S03-smartmatch/types	x ~~ T is T.ACCEPTS(x), and x.isa(T) for a class
 #23516	S03-smartmatch/values	a whole number as a Rat or Num matches the string of the Int
 #23520	S04-blocks-and-statements/pointy	a block knows the line and the file it is written in
 #23520	S04-blocks-and-statements/pointy	a junction kept in an array reaches a pointy block whole
@@ -421,23 +418,19 @@ both	S04-blocks-and-statements/temp-phaser	temp asks the method TEMP of the obje
 both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, and what its TEMP block returns undoes it at the end of the scope
 both	S04-declarations/cases	COMPILING:: finds the constants of the code being compiled
 both	S04-declarations/cases	a constant can be a type: only its value fits
-#23524	S04-declarations/cases	my and our: the value each program gives
 #23524	S04-declarations/cases	state (@foo) = a list is set once, from an array or from a call
 both	S04-declarations/cases	use variables :D leaves a variable without a type alone
 #23529	S04-declarations/constant	a constant is seen in the blocks inside its scope and not outside
-#23529	S04-declarations/constant	a constant is set when the program is compiled, also in code that never runs
 #23529	S04-declarations/constant	a constant with @ made from a list is a List; one made from a Map is that Map; neither can be changed
 #23529	S04-declarations/constant	the value of a constant is computed once, however often its block runs
 both	S04-declarations/constant-forms	a constant made from a variable keeps its value when the variable changes
 #23529	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
 #23529	S04-declarations/declarations	my hides a my and an our from its own block inwards, and the blocks around it read their own
-#23529	S04-declarations/declarations	two my of one name in a scope are one variable
 #23520	S04-declarations/my-scope	a my in the head of if, unless, given, with, while, until, for or loop is seen in the block and after the statement
 #23520	S04-declarations/my-scope	a nested declaration of sigilless variables takes a nested list apart
 #23520	S04-declarations/my-scope	an our variable is known by its short name in its own block only, and by its full name everywhere
 #23529	S04-declarations/smiley	in a block with use variables, a declaration has its own smiley, or else that of the pragma
 both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
-#23524	S04-exception-handlers/catch-and-control	a CONTROL that rethrows a warning hands it to the CONTROL around it; one that resumes does not
 #23524	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
 #23524	S04-exceptions/cases	a typed Failure: the class, the payload, the message of the exception in it
 #23524	S04-exceptions/cases	a typed variable that cannot hold a Failure throws its exception
@@ -509,8 +502,6 @@ both	S05-capture/into-variables	which can be used further on in the same pattern
 #23498	S05-grammar/calls	a candidate with angle brackets in its name, and its action
 both	S05-grammar/cases	a grammar made from a plain class is a Grammar too
 #23497	S05-grammar/cases	the candidate taken, its text, its capture and its action
-#23497	S05-grammar/cases	the complaint about <sym> in a rule without a name names it
-#23497	S05-grammar/proto	<sym> anywhere else is an error
 both	S05-interpolation/cases	an undefined variable in a pattern warns
 both	S05-mass/classes	<alpha> holds an alphabetic character that is no letter too
 both	S05-mass/classes	\v and \h hold these white space characters, and share none
@@ -529,8 +520,6 @@ both	S05-mass/cut	when the piece behind :: does not match, the alternatives of t
 #23498	S05-mass/properties	<:NumericValue(range)> looks at its number
 #23498	S05-mass/property-members	bc<X> holds the characters of that direction
 #23498	S05-mass/recursive	each level is a capture in the one above
-#23499	S05-mass/rx	:ex finds every way of matching, in the order of backtracking
-#23499	S05-mass/rx	:ov finds the first way of matching at each position
 #23498	S05-mass/rx-modifiers	:i under each of its names, and with a number, matches any case; with 0 or ! it does not
 #23498	S05-mass/rx-modifiers	in a group :i holds to the end of the group, and what held before holds again after it
 #23498	S05-mass/rx-modifiers	switched on and off again in groups inside groups
@@ -566,7 +555,6 @@ both	S05-mass/rx-syntax	and so may the number of a capture
 #23498	S05-match/cases	after m:g, $/ starts where the first did and ends where the last did
 #23498	S05-match/cases	names and digits outside ASCII
 both	S05-match/cases	using a capture that is not there warns
-#23497	S05-metachars/anchors	a quantifier on an anchor is an error
 both	S05-metasyntax/alternation	a capture around an alternative does not change which one wins
 both	S05-metasyntax/alternation-length	a look ahead inside an alternative does not end what counts
 both	S05-metasyntax/angle-calls	<&foo()> matches what the text that foo gives would match
@@ -577,16 +565,12 @@ both	S05-metasyntax/angle-calls	behind a space the rest is a pattern, and the su
 both	S05-metasyntax/angle-calls	the same with quantifiers: <*ab+c>, and with a quoted piece: <*"ab"+c>
 both	S05-metasyntax/cases	angle-brackets.t: <!!!> dies as <...> does
 #23497	S05-metasyntax/cases	litvar.t: an undeclared array in a text that is a pattern is refused too
-#23497	S05-metasyntax/cases	unknown.t: the complaint about a+ + speaks of the quantifier
 #23498	S05-metasyntax/charset	classes are added with + and taken away with -, from left to right
 #23498	S05-metasyntax/charset	white space and comments in a class are nothing
 both	S05-metasyntax/class-lookahead	a look at a sum, a difference or an empty class holds where the class does, and takes nothing
 #23498	S05-metasyntax/code	a block in a string that is the pattern runs each time the match passes it
 #23498	S05-metasyntax/lookaround	<at(n)> matches at n
-#23497	S05-metasyntax/patterns	a : with nothing before it, is refused
 both	S05-metasyntax/patterns	an anchor in <?after > or <?before > holds where the anchor does
-#23497	S05-metasyntax/quantifiers	a quantifier needs something to repeat
-#23497	S05-metasyntax/quantifiers	an empty range is an error when it is compiled
 #23498	S05-modifier/case	:i in a pattern holds to the end of its group
 #23498	S05-modifier/case	:m matches where the strings without marks match
 both	S05-modifier/cases	:let keeps its value after a match and gives it back after none
@@ -598,7 +582,6 @@ both	S05-modifier/cases	a group with :!ratchet gives nothing back once it is lef
 #23498	S05-modifier/cases	m:g with :r and a capture inside lives and finds the first
 #23498	S05-modifier/cases	m:i:p after m:i:g:p finds no more
 #23498	S05-modifier/cases	my.t, ratchet.t, sigspace.t: a pattern and what it matches
-#23499	S05-modifier/combined	:x with :nth and :ov takes that many of those, or none
 both	S05-modifier/combined	and gives the old one back when it does not
 #23498	S05-modifier/letters	a bar through a letter is no mark
 #23498	S05-modifier/letters	a code that joins the one before it is passed over too

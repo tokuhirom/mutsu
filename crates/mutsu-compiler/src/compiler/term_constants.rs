@@ -8,8 +8,8 @@
 
 use super::Compiler;
 use crate::ast::{Expr, Stmt};
-use crate::value::HostValueExt;
 use crate::opcode::OpCode;
+use crate::value::HostValueExt;
 use crate::value::Value;
 
 impl Compiler {
