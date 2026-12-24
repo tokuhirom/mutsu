@@ -1275,27 +1275,6 @@ impl Interpreter {
             }
         }
 
-        // `Cool`'s numeric methods are `self.Numeric.METHOD` (Rakudo's
-        // `Cool.abs` and kin), so an instance of a `Cool` subclass computes
-        // them through its own `Numeric` (`class C is Cool { method Numeric
-        // {...} }; C.new.abs`, `roast/S32-num/cool-num.t`). A `Real` class
-        // has the role's rows instead (ADR-11276 §9.179).
-        // TODO: compile to bytecode -- a `Cool` row reached through the
-        // instance's MRO walk (`shapeless_row`) with an interpreter twin that
-        // calls the instance's `Numeric`.
-        if let ValueView::Instance { class_name, .. } = target.view()
-            && crate::value::cool_numeric_method(method)
-            && self.has_user_method(class_name.as_str(), "Numeric")
-            && self
-                .types.class_mro(class_name.as_str())
-                .iter()
-                .any(|c| *c == crate::sym!("Cool"))
-            && let Ok(numeric) = self.call_method_with_values(target.clone(), "Numeric", vec![])
-            && numeric != target
-        {
-            return self.call_method_with_values(numeric, method, args);
-        }
-
         // A subclass of a built-in type (`class P is Pair`, `class B is Bag`,
         // `class I is Int`) inherits every method of its base: a method the
         // class does not declare runs on the base value it carries
@@ -2041,21 +2020,6 @@ impl Interpreter {
                     return Err(RuntimeError::new(
                         super::types::arity_message::too_many_positionals(max + 1, max + 1, got + 1),
                     ));
-                }
-                // `Any`'s `invert` (`self.list.invert`) reaches a `Capture` and a
-                // `Version`, which have no row of their own for it.
-                // TODO: compile to bytecode -- give `Any` a real `invert` row
-                // and let `DispatchShape::reaches` open it.
-                match (method, target.view()) {
-                    ("invert", ValueView::Capture { positional, .. }) if args.is_empty() => {
-                        let items = Value::real_array(positional.to_vec());
-                        return self.call_method_with_values(items, method, args);
-                    }
-                    ("invert", ValueView::Version { .. }) if args.is_empty() => {
-                        let items = Value::real_array(vec![target.clone()]);
-                        return self.call_method_with_values(items, method, args);
-                    }
-                    _ => {}
                 }
                 // A subset's type object answers the methods of its base
                 // (`my subset S of R; S.COERCE(..)` reaches `R`'s).

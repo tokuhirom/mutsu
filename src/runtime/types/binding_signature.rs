@@ -275,7 +275,7 @@ impl Interpreter {
         // a `where { $t ~= 'a' }` clause can mutate a captured-outer caller
         // lexical by name. The write reaches env, but the owning caller slot is
         // refreshed only by the call site's blanket pull — a no-op once
-        // env_dirty is removed. `eval_block_value_recording_writes` records the
+        // env_dirty is removed. `eval_precompiled_block_value` records the
         // clause's compile-time `free_var_writes` into the retain-on-miss
         // caller-var writeback, drained at the call site.
         //
